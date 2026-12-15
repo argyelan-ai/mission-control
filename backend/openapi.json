@@ -256,6 +256,15 @@
         ]
       }
     },
+    "/api/v1/agent/boards/{board_id}/task-counts": {
+      "get": {
+        "operationId": "agent_task_counts_api_v1_agent_boards__board_id__task_counts_get",
+        "summary": "Agent Task Counts",
+        "tags": [
+          "agent-status"
+        ]
+      }
+    },
     "/api/v1/agent/boards/{board_id}/tasks": {
       "get": {
         "operationId": "agent_list_tasks_api_v1_agent_boards__board_id__tasks_get",

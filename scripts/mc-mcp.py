@@ -19,6 +19,15 @@ tool):
 Worker flow (ADR-101): an agent-mode process started with MC_MCP_WORKER=1 also
 gets the tools to work cards (mc_next_task, mc_progress, mc_finish,
 mc_handbook) and the server instructions that explain the loop.
+
+Sealed places (ADR-110 §6): every tool declares who it is for and the scope
+its MC routes need (`@_tool(audience, scope)`); a function without a
+declaration is never registered. A sealed place — MC_SEAL_PROFILE in the
+environment (the sealed container renders it), or `GET /agent/me` answering
+`sealed: true` at start — gets exactly the tools of its tool catalog
+(backend/app/egress_proxy/tool_catalogs/<profile>.json, the same file the
+guard's tool gate reads), minus those whose scope the token does not hold.
+An unreadable catalog leaves a sealed place with no tools at all.
 """
 
 import argparse
@@ -26,6 +35,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -71,6 +81,26 @@ AGENT_MODE = _agent_mode_from_env()
 
 def _is_agent() -> bool:
     return AGENT_MODE or _agent_mode_from_env()
+
+
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+def _worker_mode_from_env() -> bool:
+    """Opt-in: MC_MCP_WORKER=1 next to an agent token. A harness with its own
+    bridge (it polls and sends heartbeats itself) and a guest session (ADR-100,
+    scope comms:talk only) never get the worker tools."""
+    return (
+        AGENT_MODE
+        and not _session_file()
+        and os.environ.get("MC_MCP_WORKER", "").strip().lower() in _TRUTHY
+    )
+
+
+# Decided once at start, like AGENT_MODE.
+WORKER_MODE = _worker_mode_from_env()
+# ADR-100 §2: a guest session gains neither worker nor vault tools.
+GUEST_MODE = bool(_session_file())
 
 
 def _load_env() -> dict:
@@ -270,15 +300,153 @@ def _agent_tasks(board_id: str = "", status: str = "", limit: int = 200) -> tupl
 mcp = FastMCP("Mission Control")
 
 
-def _operator_tool(fn):
-    """Register a tool only in operator mode. In agent mode the function
-    stays importable but is not offered in the MCP tool list."""
-    if AGENT_MODE:
-        return fn
-    return mcp.tool()(fn)
+# ── Tool declarations and the sealed catalog (ADR-110 §6) ─────────────────────
+#
+# Every tool is registered through `_tool(audience, scope)`, never with the
+# FastMCP decorator directly (tests/test_mc_mcp_tool_catalog.py holds that):
+#
+# audience — who is offered the tool outside a sealed place:
+#   everyone         operator, agents and guest sessions
+#   operator         operator mode only (admin path)
+#   worker           agent mode with MC_MCP_WORKER=1 (ADR-101)
+#   not_guest        operator and agents, never a guest session (ADR-100 §2)
+#   agent_not_guest  agents only, never a guest session
+# scope — what the tool's MC routes need from an agent token: an MC scope
+#   ("tasks:read"), "agent" (any agent token, the route checks no scope),
+#   "none" (no MC call) or "operator" (admin path only).
+#
+# A sealed place is offered exactly the tools of its catalog whose scope the
+# token holds; the audience rules do not apply there.
+
+_AUDIENCES = frozenset({"everyone", "operator", "worker", "not_guest", "agent_not_guest"})
+_SCOPE_RE = re.compile(r"[a-z]+:[a-z]+|heartbeat|agent|none|operator")
+_CATALOG_NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_PROFILE_RE = re.compile(r"[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*")
+DEFAULT_SEAL_PROFILE = "sealed.reader"
+
+# name -> (audience, scope), for every declared tool, registered or not
+TOOL_DECLARATIONS: dict[str, tuple[str, str]] = {}
+_REGISTERED: set[str] = set()
 
 
-@mcp.tool()
+def _say(text: str) -> None:
+    print(f"mc-mcp: {text}", file=sys.stderr)
+
+
+def _catalog_path(profile: str) -> Path | None:
+    explicit = os.environ.get("MC_MCP_TOOL_CATALOG", "").strip()
+    if explicit:
+        return Path(explicit)
+    for candidate in (
+        Path(__file__).resolve().parent / "tool_catalogs" / f"{profile}.json",
+        PROJECT_DIR / "backend" / "app" / "egress_proxy" / "tool_catalogs" / f"{profile}.json",
+    ):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def load_catalog_tools(profile: str) -> frozenset[str]:
+    """The tool names of a sealed tool catalog — the one list the guard's
+    tool gate also reads (`sealed_tool_names()`). Anything wrong (no file,
+    not JSON, another profile, a bad name) yields no tools: fail closed."""
+    if not _PROFILE_RE.fullmatch(profile or ""):
+        _say("sealed profile name is invalid — no tools registered")
+        return frozenset()
+    path = _catalog_path(profile)
+    try:
+        if path is None:
+            raise ValueError("tool catalog not found")
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(doc, dict) or doc.get("profile") != profile:
+            raise ValueError("tool catalog names another profile")
+        names = [t.get("name") if isinstance(t, dict) else None for t in doc.get("tools") or []]
+        if not names or not all(isinstance(n, str) and _CATALOG_NAME_RE.fullmatch(n) for n in names):
+            raise ValueError("tool catalog has an invalid tool entry")
+    except (OSError, ValueError) as exc:
+        _say(f"sealed place without a usable tool catalog ({exc}) — no tools registered")
+        return frozenset()
+    return frozenset(names)
+
+
+# Decided once at start from the environment (no network): a sealed
+# container carries MC_SEAL_PROFILE. `_settle_tools()` adds the row's own
+# answer (`GET /agent/me` → sealed) before the server starts.
+SEAL_PROFILE = os.environ.get("MC_SEAL_PROFILE", "").strip()
+SEALED_TOOLS: frozenset[str] | None = load_catalog_tools(SEAL_PROFILE) if SEAL_PROFILE else None
+
+
+def _offered(name: str, audience: str) -> bool:
+    if SEALED_TOOLS is not None:
+        return name in SEALED_TOOLS and audience != "operator"
+    if audience == "everyone":
+        return True
+    if audience == "operator":
+        return not AGENT_MODE
+    if audience == "worker":
+        return WORKER_MODE
+    if audience == "not_guest":
+        return not GUEST_MODE
+    return AGENT_MODE and not GUEST_MODE  # agent_not_guest
+
+
+def _tool(audience: str, scope: str):
+    """Declare a tool and register it when this process may offer it. A
+    declaration that is not understood registers nothing."""
+    def register(fn):
+        name = fn.__name__
+        if audience not in _AUDIENCES or not isinstance(scope, str) or not _SCOPE_RE.fullmatch(scope):
+            _say(f"tool {name} has no valid declaration — not registered")
+            return fn
+        TOOL_DECLARATIONS[name] = (audience, scope)
+        if not _offered(name, audience):
+            return fn
+        _REGISTERED.add(name)
+        return mcp.tool()(fn)
+    return register
+
+
+def _sealed_allowed(catalog: frozenset[str], scopes) -> set[str]:
+    """Catalog tools a sealed token may be offered: declared, not operator,
+    and — when MC said which scopes the token holds — within them."""
+    held = set(scopes) if isinstance(scopes, list) else None
+    out = set()
+    for name in catalog:
+        decl = TOOL_DECLARATIONS.get(name)
+        if decl is None or "operator" in decl:
+            continue
+        if held is not None and decl[1] not in ("agent", "none") and decl[1] not in held:
+            continue
+        out.add(name)
+    return out
+
+
+def _seal_to(allowed: set[str]) -> None:
+    """Narrow the registered tools to `allowed` — it only ever removes."""
+    for name in sorted(_REGISTERED - allowed):
+        mcp.local_provider.remove_tool(name)
+        _REGISTERED.discard(name)
+    # worker instructions describe tools a sealed place does not have
+    mcp.instructions = None
+
+
+def _settle_tools() -> str:
+    """Once, before serving: ask MC who this token is. A sealed row keeps
+    only its catalog tools within its effective scopes. Returns the mode."""
+    global SEALED_TOOLS
+    if not AGENT_MODE or GUEST_MODE:
+        return "operator" if not AGENT_MODE else "guest"
+    me = _agent_call("GET", "/agent/me")
+    known = isinstance(me, dict) and not _is_error(me)
+    if SEALED_TOOLS is None and not (known and me.get("sealed") is True):
+        return "agent"
+    if SEALED_TOOLS is None:
+        SEALED_TOOLS = load_catalog_tools(DEFAULT_SEAL_PROFILE)
+    _seal_to(_sealed_allowed(SEALED_TOOLS, me.get("effective_scopes") if known else None))
+    return "sealed"
+
+
+@_tool("everyone", "tasks:read")
 def mc_agents(board_id: str = "") -> str:
     """List all agents — optionally filtered by board_id.
     As an agent: only the agents of the own board."""
@@ -294,7 +462,9 @@ def mc_agents(board_id: str = "") -> str:
             f"{a.get('provision_status', '?')} | id={str(a.get('id', '?'))[:8]}"
             for a in (r or [])
         ]
-        return "\n".join(lines) if lines else "No agents found"
+        if not lines:
+            return "No agents found"
+        return "\n".join([f"{len(lines)} agents on this board (complete list)."] + lines)
     params = {}
     if board_id:
         params["board_id"] = board_id
@@ -349,29 +519,69 @@ def _get_tasks_from_boards(board_id: str = "", status: str = "", limit: int = 20
     return all_tasks
 
 
-@mcp.tool()
+def _count_line(by_status: dict) -> str:
+    return ", ".join(f"{st} {n}" for st, n in sorted(by_status.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def _task_totals(counts, status: str, fetched: int, limit: int) -> list[str]:
+    """The lines that say how much of the board a task slice is (ADR-110 §6:
+    a model read a 20-row default as the total — "19 done" against 199)."""
+    if _is_error(counts) or not isinstance(counts, dict) or not isinstance(counts.get("total"), int):
+        reason = counts["error"] if _is_error(counts) else "no count in the answer"
+        return [f"Total unknown (task counts unavailable: {reason}). Showing {fetched} rows, newest "
+                f"first; the list stops at limit={limit}, so these may not be all."]
+    by_status = counts.get("by_status") if isinstance(counts.get("by_status"), dict) else {}
+    total = counts["total"]
+    head = f"Board total: {total} tasks" + (f" — {_count_line(by_status)}." if by_status else ".")
+    matching = by_status.get(status, 0) if status else total
+    scope = f" with status {status}" if status else ""
+    shown = f"Showing {fetched} of {matching}{scope}, newest first."
+    if fetched < matching:
+        shown += " Use the totals above for counts; raise limit (max 200) or filter by status to list more."
+    return [head, shown]
+
+
+@_tool("everyone", "tasks:read")
 def mc_tasks(board_id: str = "", status: str = "", agent_name: str = "", limit: int = 20) -> str:
     """List tasks — filterable by board_id, status (inbox/in_progress/review/done/blocked/failed), agent_name.
-    As an agent: only the own board."""
+    As an agent: only the own board. The first lines give the board's totals
+    (all tasks and per status) and how many of them are shown — use those
+    numbers for counts, never the number of listed rows."""
     if _is_agent():
-        tasks, err = _agent_tasks(board_id=board_id, status=status, limit=limit)
+        bid, err = _agent_board(board_id)
         if err:
             return err
+        tasks, err = _agent_tasks(board_id=bid, status=status, limit=limit)
+        if err:
+            return err
+        header = _task_totals(_agent_call("GET", f"/agent/boards/{bid}/task-counts"),
+                              status, len(tasks), max(1, min(int(limit or 200), 200)))
     else:
+        # the operator routes return every matching task, no slice
         tasks = _get_tasks_from_boards(board_id=board_id, status=status, limit=limit)
+        by_status: dict[str, int] = {}
+        for t in tasks:
+            by_status[t.get("status", "?")] = by_status.get(t.get("status", "?"), 0) + 1
+        header = [f"Total: {len(tasks)} tasks" + (f" with status {status}" if status else "")
+                  + (f" — {_count_line(by_status)}" if by_status else "") + "; all listed."]
+    fetched = len(tasks)
     if agent_name:
         tasks = [t for t in tasks if agent_name.lower() in (t.get("assigned_agent_name") or "").lower()]
-    lines = []
+        header.append(f"Agent filter '{agent_name}' applies to the {fetched} rows shown only: "
+                      f"{len(tasks)} of them match.")
+    lines = list(header)
     for t in tasks:
         title = t.get("title", "?")[:50]
         st = t.get("status", "?")
         agent = t.get("assigned_agent_name") or "—"
         tid = t.get("id", "?")[:8]
         lines.append(f"[{st}] {title} | {agent} | id={tid}")
-    return "\n".join(lines) if lines else "No tasks found"
+    if not tasks:
+        lines.append("No tasks found")
+    return "\n".join(lines)
 
 
-@mcp.tool()
+@_tool("everyone", "tasks:read")
 def mc_task_detail(task_id: str, board_id: str = "") -> str:
     """Task details incl. comments — task_id may also be an 8-character prefix."""
     if _is_agent():
@@ -422,7 +632,7 @@ def mc_task_detail(task_id: str, board_id: str = "") -> str:
     return "\n".join(lines)
 
 
-@_operator_tool
+@_tool("operator", "operator")
 def mc_create_task(title: str, description: str = "", board_id: str = "",
                    agent_name: str = "", priority: str = "medium") -> str:
     """Create a new task (operator only — agents do not get this tool)."""
@@ -457,7 +667,7 @@ def mc_create_task(title: str, description: str = "", board_id: str = "",
     return f"Task created: {result.get('id', '?')[:8]} — {result.get('title', '?')}"
 
 
-@mcp.tool()
+@_tool("everyone", "tasks:write")
 def mc_patch_task(task_id: str, status: str = "", comment: str = "", board_id: str = "",
                   attempt_id: str = "", comment_type: str = "message") -> str:
     """Update the task status and/or add a comment.
@@ -583,7 +793,7 @@ def _fmt_checklist(items) -> str:
     )
 
 
-@mcp.tool()
+@_tool("everyone", "tasks:write")
 def mc_checklist_add(task_id: str, items: list[str], board_id: str = "") -> str:
     """Create checklist/todo items for a task (bulk).
 
@@ -612,7 +822,7 @@ def mc_checklist_add(task_id: str, items: list[str], board_id: str = "") -> str:
     return "Checklist created:\n" + _fmt_checklist(r)
 
 
-@mcp.tool()
+@_tool("everyone", "tasks:read")
 def mc_checklist(task_id: str, board_id: str = "") -> str:
     """Read a task's checklist (item titles, status, IDs)."""
     task_id, board_id, err = _resolve_task_board(task_id, board_id)
@@ -627,7 +837,7 @@ def mc_checklist(task_id: str, board_id: str = "") -> str:
     return _fmt_checklist(r)
 
 
-@mcp.tool()
+@_tool("everyone", "tasks:write")
 def mc_checklist_done(task_id: str, item_id: str, status: str = "done", board_id: str = "") -> str:
     """Set the status of a checklist item (default: done).
 
@@ -657,7 +867,7 @@ def mc_checklist_done(task_id: str, item_id: str, status: str = "done", board_id
     return f"Item {str(item_id)[:8]} → {status}"
 
 
-@_operator_tool
+@_tool("operator", "operator")
 def mc_bridge_status() -> str:
     """CLI-Bridge Status + Queue-Status aller Agents (operator only — it reads
     every agent's host queue; ADR-114 §9)."""
@@ -685,7 +895,7 @@ def mc_bridge_status() -> str:
     return "\n".join(lines)
 
 
-@_operator_tool
+@_tool("operator", "operator")
 def mc_restart_worker(agent_slug: str) -> str:
     """Restart the worker (and shell) session of a CLI agent."""
     result = _bridge("POST", f"/worker/{agent_slug}/restart")
@@ -696,7 +906,7 @@ def mc_restart_worker(agent_slug: str) -> str:
     return f"Restart {agent_slug}: worker={worker} shell={shell}"
 
 
-@_operator_tool
+@_tool("operator", "operator")
 def mc_logs(service: str = "backend", lines: int = 30) -> str:
     """Docker Compose Logs abrufen.
     service: backend | frontend | db | redis | caddy
@@ -713,7 +923,7 @@ def mc_logs(service: str = "backend", lines: int = 30) -> str:
         return f"Error: {e}"
 
 
-@_operator_tool
+@_tool("operator", "operator")
 def mc_system_status() -> str:
     """Overview: Docker services, backend health, bridge, active tmux sessions."""
     lines = []
@@ -761,7 +971,7 @@ def mc_system_status() -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
+@_tool("everyone", "project:read")
 def mc_get_project(project_id: str) -> str:
     """Fetch project details + phases + briefing (for agent context).
     As an agent: only projects of the own board (permission project:read)."""
@@ -786,7 +996,7 @@ def mc_get_project(project_id: str) -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
+@_tool("everyone", "tasks:read")
 def mc_get_deliverables(task_id: str, board_id: str = "") -> str:
     """Fetch the deliverables of a task.
 
@@ -815,7 +1025,7 @@ def mc_get_deliverables(task_id: str, board_id: str = "") -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
+@_tool("everyone", "tasks:write")
 def mc_register_deliverable(
     task_id: str,
     board_id: str = "",
@@ -883,7 +1093,7 @@ def mc_register_deliverable(
     return result
 
 
-@mcp.tool()
+@_tool("everyone", "agent")
 def mc_inbox() -> str:
     """Fetch new thread messages and acknowledge them (nudge+pull, W2.1).
 
@@ -935,7 +1145,7 @@ def mc_inbox() -> str:
     return result
 
 
-@mcp.tool()
+@_tool("everyone", "chat:write")
 def mc_msg(body: str, thread_id: str = "", message_type: str = "message") -> str:
     """Post a message into a chat thread — return channel for MCP-only agents.
 
@@ -989,7 +1199,7 @@ def mc_msg(body: str, thread_id: str = "", message_type: str = "message") -> str
     )
 
 
-@mcp.tool()
+@_tool("everyone", "tasks:read")
 def mc_box_status(box: str = "") -> str:
     """Box facts, read-only (ADR-100): is a GPU box free?
 
@@ -1052,7 +1262,7 @@ def _session_inbox() -> str:
     return "\n\n---\n\n".join(blocks)
 
 
-@mcp.tool()
+@_tool("everyone", "comms:talk")
 def mc_who() -> str:
     """Who is reachable across harnesses (ADR-100) — "alive" and "listening"
     are shown apart: a paused agent can be alive but not listening."""
@@ -1078,7 +1288,7 @@ def mc_who() -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
+@_tool("everyone", "comms:talk")
 def mc_send(to: str, body: str) -> str:
     """Send a message to ONE named session (address from mc_who) — ADR-100.
 
@@ -1128,7 +1338,7 @@ def _ext_line(r: dict) -> str:
     return line
 
 
-@mcp.tool()
+@_tool("everyone", "agent")
 def ext_request(name: str, source: str, reason: str, ref: str = "",
                 target_agent_id: str = "", chat_id: str = "", task_id: str = "") -> str:
     """Ask the operator for a skill — files a request that waits for approval.
@@ -1179,7 +1389,7 @@ def ext_request(name: str, source: str, reason: str, ref: str = "",
     return f"{head} Check it with ext_status(request_id=\"{rid}\").{tail}"
 
 
-@mcp.tool()
+@_tool("everyone", "agent")
 def ext_status(request_id: str = "") -> str:
     """Your install requests (pending / approved / rejected, failure reason),
     or one of them by id. Read-only, same as `mc ext status`."""
@@ -1190,10 +1400,16 @@ def ext_status(request_id: str = "") -> str:
     rows = [resp] if request_id else ((resp or {}).get("requests") or [])
     if not rows:
         return "No install requests."
-    return "\n".join(_ext_line(r) for r in rows)
+    if request_id:
+        return _ext_line(rows[0])
+    total = (resp or {}).get("total")
+    head = (f"Showing {len(rows)} of {total} install requests, newest first."
+            if isinstance(total, int) else
+            f"Showing {len(rows)} install requests, newest first (total not reported).")
+    return "\n".join([head] + [_ext_line(r) for r in rows])
 
 
-@_operator_tool
+@_tool("operator", "operator")
 def mc_complete_phase(project_id: str, phase_id: str) -> str:
     """Mark a phase as completed.
 
@@ -1223,41 +1439,6 @@ def mc_complete_phase(project_id: str, phase_id: str) -> str:
 # its cards through these tools. They are a thin layer over the agent routes the
 # `mc` command uses; finishing runs the command's own `mc finish`, so the
 # pre-finish checks exist exactly once.
-
-_TRUTHY = {"1", "true", "yes", "on"}
-
-
-def _worker_mode_from_env() -> bool:
-    """Opt-in: MC_MCP_WORKER=1 next to an agent token. A harness with its own
-    bridge (it polls and sends heartbeats itself) and a guest session (ADR-100,
-    scope comms:talk only) never get the worker tools."""
-    return (
-        AGENT_MODE
-        and not _session_file()
-        and os.environ.get("MC_MCP_WORKER", "").strip().lower() in _TRUTHY
-    )
-
-
-# Decided once at start, like AGENT_MODE.
-WORKER_MODE = _worker_mode_from_env()
-# ADR-100 §2: a guest session gains neither worker nor vault tools.
-GUEST_MODE = bool(_session_file())
-
-
-def _worker_tool(fn):
-    """Register a tool only for a worker (MC_MCP_WORKER=1 in agent mode)."""
-    return mcp.tool()(fn) if WORKER_MODE else fn
-
-
-def _vault_tool(agent_only: bool = False):
-    """Register a vault tool: never for a guest session; `agent_only` tools
-    (writing) not for the operator either."""
-    def register(fn):
-        if GUEST_MODE or (agent_only and not AGENT_MODE):
-            return fn
-        return mcp.tool()(fn)
-    return register
-
 
 _NO_CARD = "no active card. Call mc_next_task first."
 _NOTE_CAP = 20000
@@ -1681,7 +1862,7 @@ def _on_idle(resp: dict) -> str:
     return _IDLE
 
 
-@_worker_tool
+@_tool("worker", "agent")
 def mc_next_task() -> str:
     """Fetch your next card from Mission Control and accept it.
 
@@ -1715,7 +1896,7 @@ def mc_next_task() -> str:
     return "\n\n".join([*notes, body])
 
 
-@_worker_tool
+@_tool("worker", "tasks:write")
 def mc_progress(note: str, task_id: str = "") -> str:
     """Save a short progress note on the card you are working on.
 
@@ -1856,7 +2037,7 @@ def _cli_notes(out: str, err: str) -> list[str]:
     return [ln.lstrip("#").strip() for ln in lines if ln.lstrip("#").strip()]
 
 
-@_worker_tool
+@_tool("worker", "tasks:write")
 def mc_finish(message: str, review: bool = False, task_id: str = "", workdir: str = "") -> str:
     """Finish the card you are working on. This is the only way to finish a card.
 
@@ -1994,7 +2175,7 @@ def _vault_call(method: str, path: str, **kwargs):
     return _api(method, path, **kwargs)
 
 
-@_vault_tool()
+@_tool("not_guest", "vault:read")
 def mc_vault_search(q: str, limit: int = 10, type: str = "", agent: str = "") -> str:
     """Search the vault (Mission Control's shared knowledge: notes, lessons, decisions).
 
@@ -2031,7 +2212,7 @@ def mc_vault_search(q: str, limit: int = 10, type: str = "", agent: str = "") ->
     return "\n".join(lines)
 
 
-@_vault_tool()
+@_tool("not_guest", "vault:read")
 def mc_vault_read(path: str) -> str:
     """Read one vault note in full.
 
@@ -2053,7 +2234,7 @@ def mc_vault_read(path: str) -> str:
     return "\n".join([*lines, "", content]) if lines else content
 
 
-@_vault_tool(agent_only=True)
+@_tool("agent_not_guest", "vault:write")
 def mc_vault_write(
     title: str, content: str, type: str = "note", tags: list[str] | None = None,
     task_id: str = "", related_notes: list[str] | None = None,
@@ -2095,13 +2276,11 @@ def mc_vault_write(
 _SEARCH_MAX = 20  # same cap as backend/app/routers/search.py MAX_RESULTS
 
 
-def _web_search_tool(fn):
-    """Agents and the operator; never a guest session — the proxy accepts a
-    user or agent token only (ADR-100: a session carries comms:talk only)."""
-    return fn if GUEST_MODE else mcp.tool()(fn)
+# web_search: agents and the operator; never a guest session — the proxy
+# accepts a user or agent token only (ADR-100: a session carries comms:talk only).
 
 
-@_web_search_tool
+@_tool("not_guest", "web:search")
 def web_search(query: str, lang: str = "", n: int = 8) -> str:
     """Search the web through Mission Control (its SearXNG engine).
 
@@ -2208,7 +2387,7 @@ mc_inbox / mc_msg (your messages; reply in a thread).
 """
 
 
-@_worker_tool
+@_tool("worker", "none")
 def mc_handbook() -> str:
     """How Mission Control works and how you work with it: the loop, progress
     notes, the checklist, finishing, the vault, and what never to do. Read it
@@ -2227,7 +2406,7 @@ Work in this loop:
 Read mc_handbook once before your first card. The tool answers name the next step — follow them."""
 
 
-if WORKER_MODE:
+if WORKER_MODE and SEALED_TOOLS is None:
     from fastmcp.server.middleware import Middleware
 
     class _StampCalls(Middleware):
@@ -2242,4 +2421,5 @@ if WORKER_MODE:
 
 
 if __name__ == "__main__":
+    _say(f"tools: {_settle_tools()} mode, {len(_REGISTERED)} registered")
     mcp.run()

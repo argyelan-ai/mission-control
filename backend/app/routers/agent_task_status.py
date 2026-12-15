@@ -34,6 +34,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlmodel.ext.asyncio.session import AsyncSession
+from sqlalchemy import func
 from sqlmodel import select, or_, and_
 
 from app.auth import require_agent
@@ -964,6 +965,32 @@ async def agent_list_tasks(
         }
         for t in tasks
     ]
+
+
+@router.get("/boards/{board_id}/task-counts")
+async def agent_task_counts(
+    board_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
+):
+    """How many tasks the own board holds — in total and per status.
+
+    The list route returns a newest-first slice (``limit``); a tool that
+    shows it states "N of M" from these numbers, so a model cannot report a
+    20-row slice as the whole board (ADR-110 §6, measured in S1r2: "19 done"
+    against 199). Counts only — no title, no text.
+    """
+    if agent.board_id != board_id:
+        raise HTTPException(status_code=403, detail="Agent not assigned to this board")
+    rows = (
+        await session.exec(
+            select(Task.status, func.count())
+            .where(Task.board_id == board_id)
+            .group_by(Task.status)
+        )
+    ).all()
+    by_status = {str(st): int(n) for st, n in rows}
+    return {"total": sum(by_status.values()), "by_status": dict(sorted(by_status.items()))}
 
 
 @router.get("/boards/{board_id}/tasks/{task_id}/detail", dependencies=[Depends(require_unsealed)])
