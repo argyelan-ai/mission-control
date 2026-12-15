@@ -24,6 +24,7 @@ Slugs are made up.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import uuid
 
@@ -62,6 +63,29 @@ async def _further_chat(make_agent, native: str):
         await chat_record.pin_native_session(s, row, native)
         await s.commit()
     return agent, chat
+
+
+def _taking_turns():
+    """A session factory for the follow AND the test's own writes that lets
+    only one of them hold a session at a time.
+
+    The SQLite lane's engine is a ``StaticPool``: every session gets the SAME
+    connection. When the follow's read session closes (a rollback) between
+    the test's flush and its commit, that rollback silently undoes the
+    test's write — the chat is never marked deleted and the follow rightly
+    goes on (CI run 49438927941; about 2 in 5 runs on a loaded machine).
+    Postgres gives each session its own transaction, so there the two never
+    touch; here they take turns, which is what separate transactions mean.
+    """
+    lock = asyncio.Lock()
+
+    @contextlib.asynccontextmanager
+    async def _session():
+        async with lock:
+            async with _test_factory() as s:
+                yield s
+
+    return _session
 
 
 async def _wait(predicate, timeout: float = 5.0) -> bool:
@@ -214,7 +238,8 @@ async def test_the_follow_stops_when_the_chat_is_deleted_or_changes_owner(
     make_agent, host_home, flag_on,  # noqa: F811
 ):
     agent, chat = await _further_chat(make_agent, "s-gone")
-    manager = chat_live.ChatLiveManager(session_factory=_test_factory)
+    session = _taking_turns()
+    manager = chat_live.ChatLiveManager(session_factory=session)
     manager.POLL_INTERVAL = 0.01
     manager.RESOLVE_PENDING_SECONDS = 0.01
     manager.RESOLVE_PENDING_MAX = 0.02
@@ -223,7 +248,7 @@ async def test_the_follow_stops_when_the_chat_is_deleted_or_changes_owner(
     try:
         await asyncio.sleep(0.1)
         assert manager.watching(key)
-        async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        async with session() as s:
             row = await s.get(type(chat), chat.id)
             row.owner_user_id = uuid.uuid4()
             s.add(row)
@@ -237,7 +262,7 @@ async def test_the_follow_stops_when_the_chat_is_deleted_or_changes_owner(
     await manager.acquire(key2, agent2)
     try:
         await asyncio.sleep(0.1)
-        async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        async with session() as s:
             # deleted_at alone (delete_chat also archives — the follow must
             # not depend on that).
             from datetime import datetime, timezone
