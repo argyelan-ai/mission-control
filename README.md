@@ -48,10 +48,11 @@ the dedicated recipe is ~1.8× faster. The DeepSeek-V4.1-Flash-1214 recipe
 ~64 tok/s single stream and ~118 tok/s at 4 streams (upstream's numbers,
 not ours). It reads images, and its install downloads ~420 GB and builds the
 engine image locally (hours, once). **Catalog status:** `gb10_validated` is
-`true` for the GLM recipe (installed from zero and started from the UI on
-2× GB10) and `false` for the DeepSeek recipe until it has been installed
-through MC and measured; if you install one and hit a mismatch, open an issue
-with your own numbers. How it works:
+`true` for both: GLM was installed from zero and started from the UI on
+2× GB10; the DeepSeek recipe was switched to and from through MC on 2× GB10
+and answered text and image requests (its install from zero through MC is not
+yet proven); if you install one and hit a mismatch, open an issue with your
+own numbers. How it works:
 [ADR-077](docs/decisions/077-rezept-modell-ein-startbefehl.md)
 · [Runtimes](docs/handbook/concepts/runtimes.md).
 
