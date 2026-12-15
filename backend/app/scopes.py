@@ -146,6 +146,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.APPROVALS_CREATE,
         Scope.CHAT_WRITE,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.PROJECT_READ,
         Scope.PROJECT_WRITE,
         Scope.TASKS_HELP,
@@ -162,6 +163,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.APPROVALS_CREATE,
         Scope.CHAT_WRITE,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.TASKS_HELP,
         Scope.VAULT_READ,
     ],
@@ -173,6 +175,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.APPROVALS_CREATE,
         Scope.CHAT_WRITE,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.PROJECT_READ,
         Scope.PROJECT_WRITE,
         Scope.TASKS_HELP,
@@ -193,6 +196,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.CHAT_WRITE,
         Scope.CONTENT_SUBMIT,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.PROJECT_READ,
         Scope.PROJECT_WRITE,
         Scope.TASKS_HELP,
@@ -207,6 +211,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.CHAT_WRITE,
         Scope.CONTENT_SUBMIT,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.TASKS_HELP,
         Scope.VAULT_READ,
         Scope.VAULT_WRITE,
@@ -219,6 +224,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.MEMORY_WRITE,
         Scope.CHAT_WRITE,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.TASKS_HELP,
         Scope.CREDENTIALS_READ,
     ],
@@ -230,6 +236,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.MEMORY_WRITE,
         Scope.CHAT_WRITE,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.DEPLOY_EXECUTE,
         Scope.TASKS_HELP,
         Scope.CREDENTIALS_READ,
