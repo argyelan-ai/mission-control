@@ -71,7 +71,7 @@ async def test_get_next_task_409_on_first_candidate_tries_next(
         f"expected a dispatched task, got {result!r} -- the 409 on "
         "candidate A must not abort the whole endpoint"
     )
-    assert result["task"].id == candidate_b.id, (
+    assert result["task"]["id"] == candidate_b.id, (
         "must skip the raced candidate A and dispatch candidate B instead"
     )
 
