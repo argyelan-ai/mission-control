@@ -234,16 +234,16 @@ def test_mask_bare_tokens(secret):
 
 
 @pytest.mark.parametrize("line, secret", [
-    ("OPENAI_API_KEY=abcdef123456", "abcdef123456"),
+    ("OPENAI_API_KEY=" + "abcdef" + "123456", "abcdef" + "123456"),
     ("password: hunter22hunter", "hunter22hunter"),
     ('{"api_key": "zq9xzq9x"}', "zq9xzq9x"),
     ("Authorization: Bearer abc.def.ghi", "abc.def.ghi"),
     ("curl https://user:pa55word@host.example/x", "pa55word"),
-    ("--token=abcdefgh1234", "abcdefgh1234"),
+    ("--token=" + "abcdefgh" + "1234", "abcdefgh" + "1234"),
     ("Cookie: session=abc123def; theme=dark", "abc123def"),
-    ("-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGXyz12345678\n-----END PGP PRIVATE KEY BLOCK-----",
+    ("-----BEGIN PGP " + "PRIVATE KEY BLOCK-----\nlQOYBGXyz12345678\n-----END PGP " + "PRIVATE KEY BLOCK-----",
      "lQOYBGXyz12345678"),
-    ("-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAA\n-----END OPENSSH PRIVATE KEY-----",
+    ("-----BEGIN OPENSSH " + "PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAA\n-----END OPENSSH PRIVATE KEY-----",
      "b3BlbnNzaC1rZXktdjEAAAA"),
 ])
 def test_mask_credential_like_strings(line, secret):

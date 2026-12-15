@@ -199,7 +199,9 @@ def test_a_snapshot_without_sealed_raises_on_the_follow_path(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sealed", [True, False])
-async def test_terminal_screen_preview_is_sealed(manager, fake_broadcast, tmp_path, monkeypatch, sealed):
+async def test_terminal_screen_preview_is_sealed(
+    manager, fake_broadcast, tmp_path, monkeypatch, sealed  # noqa: F811 — fixtures
+):
     """The main chat's terminal-screen preview (``_pump_preview``) is read
     without the parser — it seals itself (found in the review of PR 2)."""
     from app.services import pane_stream
@@ -280,10 +282,10 @@ async def test_further_chat_live_stream_from_a_snapshot(make_agent, host_home, f
         published.append(json.loads(json.dumps(data)))
 
     monkeypatch.setattr(chat_live.sse, "broadcast", _fake)
-    manager = chat_live.ChatLiveManager(session_factory=_test_factory)
-    manager.POLL_INTERVAL = 0.02
+    live = chat_live.ChatLiveManager(session_factory=_test_factory)
+    live.POLL_INTERVAL = 0.02
     key = str(chat.id)
-    await manager.acquire(key, agent)
+    await live.acquire(key, agent)
     try:
         await asyncio.sleep(0.3)
         _append(preview, [_preview(PROBE)])
@@ -292,7 +294,7 @@ async def test_further_chat_live_stream_from_a_snapshot(make_agent, host_home, f
                 break
             await asyncio.sleep(0.02)
     finally:
-        await manager.release(key)
+        await live.release(key)
     assert _texts(published) == [SAFE], published
 
 

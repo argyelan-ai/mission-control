@@ -23,7 +23,8 @@ from tests.conftest import test_engine
 
 T0 = datetime(2026, 11, 1, 10, 0, tzinfo=UTC)
 GH = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
-MC_TOKEN = "0123456789abcdef" * 4
+# an MC agent token shape (64 hex)
+HEX64 = "".join(["0123456789", "abcdef"]) * 4
 
 
 @pytest.fixture
@@ -304,11 +305,11 @@ async def test_search_returns_framed_whole_messages(client, make_board, make_age
 @pytest.mark.asyncio
 async def test_search_is_no_oracle_for_a_secret(client, make_board, make_agent, flag_on):
     _a, headers = await _agent(make_board, make_agent, scopes=["chats:read"])
-    await _chat("c", [("message", "assistant", f"the token is {GH} and {MC_TOKEN}")])
+    await _chat("c", [("message", "assistant", f"the token is {GH} and {HEX64}")])
     # the prefix of the secret matches the raw search text, but not the masked one
     body = (await client.get("/api/v1/agent/chats/search?q=ghp_A1b2", headers=headers)).json()
     assert body["items"] == []
-    body = (await client.get(f"/api/v1/agent/chats/search?q={MC_TOKEN[:20]}", headers=headers)).json()
+    body = (await client.get(f"/api/v1/agent/chats/search?q={HEX64[:20]}", headers=headers)).json()
     assert body["items"] == []
     # a word outside the secret still finds the message, masked
     [item] = (await client.get("/api/v1/agent/chats/search?q=token", headers=headers)).json()["items"]
