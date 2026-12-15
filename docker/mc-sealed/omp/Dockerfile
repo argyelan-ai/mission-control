@@ -4,7 +4,9 @@
 # profile + vectors, manifest, entrypoint, label), plus
 #   - the place check as the manifest's harness_check (place_check.py: omp
 #     version, offline model settings, one MCP server, pins, provider lock
-#     read-back, gate self-test),
+#     read-back, gate self-test, and the live gate probe gate_probe.py: the
+#     real omp against a loopback stand-in model, a built-in tool must be
+#     blocked by the gate),
 #   - the tool gate (seal-gate.mjs) with its generated allow list,
 #   - mc-mcp with the tool catalog beside it,
 #   - the bridge files a sealed place needs, taken from this checkout so the
@@ -25,7 +27,8 @@ ARG OMP_BASE_IMAGE=mc-omp-agent:latest
 FROM ${OMP_BASE_IMAGE}
 
 USER root
-RUN pip3 install --no-cache-dir --break-system-packages "fastmcp>=3.0.0,<4" "httpx>=0.27,<1" \
+# Exact pins, the backend's lock (backend/requirements.lock; a test holds them equal).
+RUN pip3 install --no-cache-dir --break-system-packages "fastmcp==3.4.4" "httpx==0.28.1" \
     && groupmod -g 10001 agent \
     && usermod -u 10001 -g 10001 agent \
     && mkdir -p /home/agent/.omp/profiles/mc-agent/agent /work \
@@ -41,13 +44,14 @@ COPY --from=sealed --chmod=755 seal-entrypoint.sh /usr/local/bin/seal-entrypoint
 
 # the place: check, pins, gate, mc-mcp + catalog, heartbeat, run script
 COPY --chmod=444 pins.json gate-names.json seal-gate.mjs gate-selftest.mjs /opt/mc-seal/omp/
-COPY --chmod=755 harness_check.py place_check.py sealed_heartbeat.py sealed-run.sh /opt/mc-seal/omp/
+COPY --chmod=755 harness_check.py place_check.py gate_probe.py sealed_heartbeat.py sealed-run.sh /opt/mc-seal/omp/
 COPY --from=scripts --chmod=444 mc-mcp.py /opt/mc-seal/omp/mc-mcp.py
 COPY --from=egress --chmod=444 tool_catalogs/sealed.reader.json /opt/mc-seal/omp/tool_catalogs/sealed.reader.json
 COPY --from=bridge --chmod=644 acp_client.py acp_chat.py /opt/omp-bridge/
 
 # The pins were measured on one omp version: refuse to build on another.
-RUN python3 -c "import json,subprocess,sys; pin=json.load(open('/opt/mc-seal/omp/pins.json'))['omp_version']; p=subprocess.run(['omp','--version'],capture_output=True,text=True); sys.exit(0 if pin in (p.stdout+p.stderr).split() else 'omp version differs from pins.json: '+(p.stdout+p.stderr).strip()[:80])"
+# (omp prints `omp/18.14.2`: compare the x.y.z tokens, not whitespace words.)
+RUN python3 -c "import json,re,subprocess,sys; pin=json.load(open('/opt/mc-seal/omp/pins.json'))['omp_version']; p=subprocess.run(['omp','--version'],capture_output=True,text=True); out=p.stdout+p.stderr; sys.exit(0 if pin in re.findall(r'(?<![0-9.])[0-9]+[.][0-9]+[.][0-9]+(?![0-9.])', out) else 'omp version differs from pins.json: '+out.strip()[:80])"
 
 LABEL mc.seal="1" mc.seal.harness="omp"
 ENV HOME=/home/agent \

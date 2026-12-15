@@ -29,11 +29,14 @@ docs/setup/sealed-place.md).
 from __future__ import annotations
 
 import asyncio
+import fcntl
+import hashlib
 import json
 import logging
 import os
 import re
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -46,6 +49,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.agent import Agent, sealed_row_problems
 from app.services import sealed_workloads as sw
+from app.services.compose_renderer import write_compose_agents
 from app.services.harness_compat import supports_tool_allowlist
 
 logger = logging.getLogger(__name__)
@@ -82,6 +86,10 @@ _RUNTIME_ENV_KEYS = ("OPENAI_MODEL", "OMP_CONTEXT_WINDOW", "OMP_MAX_TOKENS", "OM
 _ENV_LINE_RE = re.compile(r"^([A-Z][A-Z0-9_]*)=")
 
 Runner = Callable[[list[str]], Any]
+
+#: Provisioned places the last render left out, with why (slug → problems):
+#: the health flag the watch reports every round until the row holds again.
+LEFT_OUT: dict[str, list[str]] = {}
 
 
 class SealedPlaceError(Exception):
@@ -120,8 +128,8 @@ def model_origin(endpoint: str | None) -> str:
     if not endpoint:
         raise SealedPlaceError(["the runtime has no endpoint"])
     parts = urlsplit(endpoint.strip())
-    if parts.scheme != "http" or not parts.netloc or parts.query or parts.fragment:
-        raise SealedPlaceError(["the runtime endpoint must be a plain http origin"])
+    if parts.scheme != "http" or not parts.netloc or parts.query or parts.fragment or "@" in parts.netloc:
+        raise SealedPlaceError(["the runtime endpoint must be a plain http origin (no user, no query)"])
     if parts.path.rstrip("/") not in ("", "/v1"):
         raise SealedPlaceError(["the runtime endpoint path must be empty or /v1"])
     origin = f"http://{parts.netloc}"
@@ -150,6 +158,12 @@ async def place_problems(session: AsyncSession, agent: Agent) -> list[str]:
         problems.append("the harness has no tool allow-list (tool_allowlist)")
     if agent.agent_runtime != "cli-bridge":
         problems.append("a sealed place runs as a container (agent_runtime cli-bridge)")
+    if agent.archived_at is not None:
+        problems.append("the sealed place is archived")
+    if agent.slug:
+        clash = await token_env_clash(session, agent)
+        if clash:
+            problems.append(f"another agent's slug maps to the same token variable ({sw.mc_token_env(agent.slug)})")
     runtime = await _runtime(session, agent)
     if runtime is None:
         problems.append("a sealed place needs a model runtime")
@@ -163,6 +177,14 @@ async def place_problems(session: AsyncSession, agent: Agent) -> list[str]:
         except SealedPlaceError as exc:
             problems.extend(exc.problems)
     return problems
+
+
+async def token_env_clash(session: AsyncSession, agent: Agent) -> bool:
+    """Whether another agent's slug gives the same ``MC_TOKEN_<SUFFIX>`` —
+    ``a-b`` and ``a_b`` share one line in ``docker/.env.agents``."""
+    suffix = sw.env_suffix(agent.slug)
+    rows = await session.exec(select(Agent.slug).where(Agent.id != agent.id, Agent.slug.is_not(None)))
+    return any(sw.env_suffix(slug) == suffix for slug in rows.all())
 
 
 async def workload_for(session: AsyncSession, agent: Agent) -> sw.SealedWorkload:
@@ -211,6 +233,9 @@ async def collect_workloads(session: AsyncSession, *, include: Agent | None = No
     A place whose row no longer holds is left out (logged): it is not
     rendered, so it cannot start."""
     agents = {a.id: a for a in await provisioned_places(session)}
+    seen = {a.slug for a in agents.values()}
+    for slug in [s for s in LEFT_OUT if s not in seen]:
+        LEFT_OUT.pop(slug, None)
     if include is not None:
         agents[include.id] = include
     if exclude is not None:
@@ -219,10 +244,15 @@ async def collect_workloads(session: AsyncSession, *, include: Agent | None = No
     for a in sorted(agents.values(), key=lambda x: x.slug):
         try:
             out.append(await workload_for(session, a))
+            LEFT_OUT.pop(a.slug, None)
         except SealedPlaceError as exc:
             if include is not None and a.id == include.id:
                 raise
-            logger.error("sealed place %s left out of the render: %s", a.slug, exc)
+            # Loud: a provisioned place that is not rendered cannot start
+            # (and a running one loses its binding at the guard's next
+            # start). The health cycle reports it every round (``left_out``).
+            LEFT_OUT[a.slug] = list(exc.problems)
+            logger.error("SEALED PLACE LEFT OUT of the render: %s — %s", a.slug, "; ".join(exc.problems))
     return out
 
 
@@ -241,23 +271,45 @@ def set_env_line(path: Path, name: str, value: str | None) -> bool:
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name) or (value is not None and ("\n" in value or not value)):
         raise ValueError("invalid env line")
     target = _resolve(path)
-    lines = target.read_text(encoding="utf-8").splitlines() if target.exists() else []
-    kept = [ln for ln in lines if (m := _ENV_LINE_RE.match(ln)) is None or m.group(1) != name]
-    if value is not None:
-        kept.append(f"{name}={value}")
-    if kept == lines:
-        return False
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".env.agents.", dir=str(target.parent))
+    # One writer at a time (two provisions, start-all.sh's regeneration):
+    # read-modify-replace under an exclusive lock next to the file.
+    lock_fd = os.open(str(target.parent / f".{target.name}.lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(kept) + ("\n" if kept else ""))
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-    return True
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        lines = target.read_text(encoding="utf-8").splitlines() if target.exists() else []
+        kept = [ln for ln in lines if (m := _ENV_LINE_RE.match(ln)) is None or m.group(1) != name]
+        if value is not None:
+            kept.append(f"{name}={value}")
+        if kept == lines:
+            return False
+        fd, tmp = tempfile.mkstemp(prefix=".env.agents.", dir=str(target.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(kept) + ("\n" if kept else ""))
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, target)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        return True
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
+
+
+def env_line_value(path: Path, name: str) -> str | None:
+    """The value of ``NAME=…`` in an env file, or ``None``."""
+    target = _resolve(path)
+    try:
+        lines = target.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return None
+    for ln in lines:
+        m = _ENV_LINE_RE.match(ln)
+        if m and m.group(1) == name:
+            return ln[len(name) + 1:]
+    return None
 
 
 async def _store_token(session: AsyncSession, agent: Agent, raw_token: str) -> None:
@@ -320,29 +372,104 @@ def compose_args(*sub: str) -> list[str]:
 
 # ── life cycle ───────────────────────────────────────────────────────────────
 
+#: A container counts as gone only when the daemon says so — a deferred,
+#: timed-out or unreachable docker call proves nothing.
+_NO_SUCH = ("No such object", "No such container")
+NOT_REMOVED = ("the sealed place's container was not removed (docker busy, unreachable or in an "
+               "update drain); nothing else was changed — run remove again")
+RUNNING_PROBLEM = "stop the sealed place before provisioning it again"
+UNKNOWN_PROBLEM = "docker could not say whether the sealed place runs; nothing was changed"
+GUARD_EXEC_TRIES = 5
+
+
+def _run(run: Runner | None) -> Runner:
+    # Looked up at call time, so tests (and the routes under test) can swap
+    # the module's docker runner.
+    return run or _docker
+
+
+def bindings_file_path() -> Path:
+    """The bindings file next to the fleet file MC renders."""
+    from app.services import compose_renderer
+
+    return Path(compose_renderer.DEFAULT_COMPOSE_PATH).parent / sw.BINDINGS_DIRNAME / sw.BINDINGS_FILENAME
+
+
+def is_gone(name: str, *, run: Runner | None = None) -> bool:
+    proc = _run(run)(["inspect", "-f", "{{.Id}}", name])
+    if proc.returncode == 0:
+        return False
+    return any(marker in (proc.stderr or "") for marker in _NO_SUCH)
+
+
+def take_down(name: str, *, run: Runner | None = None) -> bool:
+    """Stop, remove, then confirm with the daemon that ``name`` is gone.
+    The stop comes first: it is allowed in an update drain (``rm`` is not),
+    so a place that cannot be removed now at least no longer runs."""
+    run = _run(run)
+    if is_gone(name, run=run):
+        return True
+    run(["stop", "-t", "20", name])
+    run(["rm", "-f", "-v", name])
+    return is_gone(name, run=run)
+
+
+def running_state(slug: str, *, run: Runner | None = None) -> bool | None:
+    """``True`` running, ``False`` not running or absent, ``None`` unknown."""
+    run = _run(run)
+    proc = run(["inspect", "-f", "{{json .State}}", sw.sealed_service_name(slug)])
+    if proc.returncode != 0:
+        return False if any(m in (proc.stderr or "") for m in _NO_SUCH) else None
+    try:
+        state = json.loads(proc.stdout)
+    except ValueError:
+        return None
+    if not isinstance(state, dict):
+        return None
+    return bool(state.get("Running")) or bool(state.get("Restarting"))
+
 
 async def provision(session: AsyncSession, agent: Agent, *, compose_path: Path | None = None,
-                    env_agents_path: Path | None = None) -> dict[str, Any]:
-    """Render ``agent``'s sealed place (no container is started)."""
+                    env_agents_path: Path | None = None, run: Runner | None = None) -> dict[str, Any]:
+    """Render ``agent``'s sealed place (no container is started).
+
+    Order: check the row, refuse while the place runs (or while docker
+    cannot say), render without writing, then rotate the token and write.
+    A failed write takes the rotation back (env line, vault secret, token
+    hash) — the place keeps the token it had."""
     from app.auth import generate_agent_token
-    from app.services.compose_renderer import write_compose_agents
+    from app.services import compose_renderer
+    from app.services.secrets_helper import get_secret_plaintext_by_key
 
     workloads = await collect_workloads(session, include=agent)  # raises SealedPlaceError
-    raw_token, token_hash = generate_agent_token()
-    agent.agent_token_hash = token_hash
-    agent.tools_md = None  # a sealed row keeps no token text (TOOLS.md is a fleet file)
-    agent.provision_status = "provisioning"
-    session.add(agent)
-    await session.commit()
-    await _store_token(session, agent, raw_token)  # commits
+    running = await asyncio.to_thread(running_state, agent.slug, run=run)
+    if running is None:
+        raise SealedPlaceError([UNKNOWN_PROBLEM])
+    if running:
+        raise SealedPlaceError([RUNNING_PROBLEM])
+    path = compose_path or compose_renderer.DEFAULT_COMPOSE_PATH
+    # Render first, write nothing: a render that fails rotates nothing.
+    await compose_renderer.render_compose_agents(session, compose_path=path, sealed_workloads=workloads)
+    sw.render_bindings(workloads)
+
     env_path = env_agents_path or default_env_agents_path()
-    set_env_line(env_path, sw.mc_token_env(agent.slug), raw_token)
+    env_name = sw.mc_token_env(agent.slug)
+    old_line = env_line_value(env_path, env_name)
+    old_secret = await get_secret_plaintext_by_key(session, token_key(agent.slug))
+    old_hash = agent.agent_token_hash
+    ident = (agent.id, agent.slug, agent.name)
+    raw_token, token_hash = generate_agent_token()
     try:
-        written = await write_compose_agents(session, compose_path, sealed_workloads=workloads)
-    except Exception:
-        agent.provision_status = "error"
+        agent.agent_token_hash = token_hash
+        agent.tools_md = None  # a sealed row keeps no token text (TOOLS.md is a fleet file)
+        agent.provision_status = "provisioning"
         session.add(agent)
         await session.commit()
+        await _store_token(session, agent, raw_token)  # commits
+        set_env_line(env_path, env_name, raw_token)
+        written = await write_compose_agents(session, compose_path, sealed_workloads=workloads)
+    except BaseException:
+        await _undo_rotation(session, ident, env_path, env_name, old_line, old_secret, old_hash)
         raise
     agent.provision_status = "provisioned"
     agent.provisioned_at = datetime.now(timezone.utc)
@@ -352,49 +479,129 @@ async def provision(session: AsyncSession, agent: Agent, *, compose_path: Path |
         "slug": agent.slug,
         "service": sw.sealed_service_name(agent.slug),
         "guard": sw.GUARD_SERVICE,
-        "token_env": sw.mc_token_env(agent.slug),
+        "token_env": env_name,
         "compose": written.get("path"),
         "places": [w.slug for w in workloads],
     }
 
 
-def start(agent: Agent, *, run: Runner = _docker) -> dict[str, Any]:
-    """Compose up of the guard and the place, then the outside check."""
+async def _undo_rotation(session: AsyncSession, ident: tuple[uuid.UUID, str, str], env_path: Path,
+                         env_name: str, old_line: str | None, old_secret: str | None,
+                         old_hash: str | None) -> None:
+    agent_id, slug, name = ident
+    try:
+        set_env_line(env_path, env_name, old_line)
+    except Exception:  # noqa: BLE001 — the rest of the undo still runs
+        logger.exception("sealed place %s: env line not restored", slug)
+    try:
+        await session.rollback()
+        agent = await session.get(Agent, agent_id)
+        if old_secret is not None:
+            await _store_token(session, agent, old_secret)
+        else:
+            await _drop_token(session, agent)
+            await session.commit()
+        agent.agent_token_hash = old_hash
+        agent.provision_status = "error"
+        session.add(agent)
+        await session.commit()
+    except Exception:  # noqa: BLE001
+        logger.exception("sealed place %s (%s): token rotation not taken back", slug, name)
+
+
+def check_config(slug: str, *, run: Runner | None = None) -> list[str]:
+    """``docker compose config`` (merged, interpolated) through the ADR-114
+    checks, before anything starts. Empty = sealed as rendered."""
+    proc = _run(run)(compose_args("config", "--format", "json"))
+    if proc.returncode != 0:
+        return ["compose_config_failed"]
+    try:
+        doc = json.loads(proc.stdout)
+    except ValueError:
+        return ["compose_config_unreadable"]
+    if not isinstance(doc, dict):
+        return ["compose_config_unreadable"]
+    violations = sw.check_compose_config(doc)
+    name = sw.sealed_service_name(slug)
+    if name not in (doc.get("services") or {}):
+        violations.append(f"{name}: service_missing")
+    return violations
+
+
+def guard_sees_bindings(*, run: Runner | None = None, bindings_path: Path | None = None,
+                        sleep: Callable[[float], None] = time.sleep) -> bool:
+    """The guard reads the very bindings file MC wrote — not a file of
+    another checkout (``MC_REPO_PATH`` must be the stack's checkout: the
+    guard mounts ``./docker/egress`` of the compose project)."""
+    run = _run(run)
+    try:
+        mine = (bindings_path or bindings_file_path()).read_text(encoding="utf-8")
+    except OSError:
+        return False
+    for attempt in range(GUARD_EXEC_TRIES):
+        proc = run(["exec", sw.GUARD_CONTAINER, "cat", sw.GUARD_BINDINGS_FILE])
+        if proc.returncode == 0:
+            return proc.stdout == mine
+        if attempt + 1 < GUARD_EXEC_TRIES:
+            sleep(1.0)  # the guard may still be (re)starting
+    return False
+
+
+def start(agent: Agent, *, run: Runner | None = None, bindings_path: Path | None = None,
+          sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
+    """Check the merged compose config, compose up of the guard and the
+    place, check the guard reads MC's bindings file, then the outside
+    check. Any failure after ``up`` stops the place again."""
+    run = _run(run)
     name = sw.sealed_service_name(agent.slug)
+    violations = check_config(agent.slug, run=run)
+    if violations:
+        return {"ok": False, "step": "compose_config", "violations": violations}
+    # ``up`` recreates the guard whenever its service changed — and every
+    # binding change changes it (``MC_EGRESS_BINDINGS_SHA256``).
     up = run(compose_args("up", "-d", "--no-deps", sw.GUARD_SERVICE, name))
     if up.returncode != 0:
         return {"ok": False, "step": "compose_up", "violations": []}
+    if not guard_sees_bindings(run=run, bindings_path=bindings_path, sleep=sleep):
+        run(["stop", "-t", "5", name])
+        return {"ok": False, "step": "guard_bindings", "violations": ["guard_bindings_differ"]}
     violations = sw.enforce_sealed_container(agent.slug, run=run)
     return {"ok": not violations, "step": "outside_check", "violations": violations}
 
 
-def stop(agent: Agent, *, run: Runner = _docker) -> dict[str, Any]:
-    proc = run(["stop", "-t", "20", sw.sealed_service_name(agent.slug)])
+def stop(agent: Agent, *, run: Runner | None = None) -> dict[str, Any]:
+    proc = _run(run)(["stop", "-t", "20", sw.sealed_service_name(agent.slug)])
     return {"ok": proc.returncode == 0}
 
 
 async def remove(session: AsyncSession, agent: Agent, *, compose_path: Path | None = None,
-                 env_agents_path: Path | None = None, run: Runner = _docker,
+                 env_agents_path: Path | None = None, run: Runner | None = None,
                  drop_volumes: bool = True) -> dict[str, Any]:
     """The way back: no container, no service, no token, no volume; the
-    guard goes with the last place. Idempotent."""
-    from app.services.compose_renderer import write_compose_agents
+    guard goes with the last place, otherwise it is recreated without the
+    binding. Idempotent.
 
+    Nothing is touched before the daemon confirms the container is gone
+    (``SealedPlaceError`` otherwise, the place stopped if it could be). The
+    steps after that report each result; ``ok`` is ``False`` when one did
+    not hold (the health cycle recreates a guard with old bindings)."""
+    run = _run(run)
     name = sw.sealed_service_name(agent.slug)
-    steps: dict[str, Any] = {}
-    steps["container_removed"] = run(["rm", "-f", "-v", name]).returncode == 0
+    if not await asyncio.to_thread(take_down, name, run=run):
+        raise SealedPlaceError([NOT_REMOVED])
+    steps: dict[str, Any] = {"container_removed": True}
     remaining = await collect_workloads(session, exclude=agent.id)
     await write_compose_agents(session, compose_path, sealed_workloads=remaining)
     steps["rendered_without"] = True
     if not remaining:
-        steps["guard_removed"] = run(["rm", "-f", sw.GUARD_CONTAINER]).returncode == 0
-    elif steps["container_removed"]:
-        # The guard reloads its bindings only on start: recreate it so it
-        # forgets the removed workload.
+        steps["guard_removed"] = await asyncio.to_thread(take_down, sw.GUARD_CONTAINER, run=run)
+    else:
+        # The guard reads its bindings only at start: recreate it so it
+        # forgets the removed workload (and its token variable).
         steps["guard_recreated"] = run(compose_args(
             "up", "-d", "--no-deps", "--force-recreate", sw.GUARD_SERVICE)).returncode == 0
-    steps["token_line_removed"] = set_env_line(
-        env_agents_path or default_env_agents_path(), sw.mc_token_env(agent.slug), None)
+    steps["token_line_removed"] = True
+    set_env_line(env_agents_path or default_env_agents_path(), sw.mc_token_env(agent.slug), None)
     await _drop_token(session, agent)
     if drop_volumes:
         vols = [sw.egress_volume(agent.slug)] + [sw.session_volume(agent.slug, n) for n, _ in SEALED_OMP_VOLUMES]
@@ -404,14 +611,15 @@ async def remove(session: AsyncSession, agent: Agent, *, compose_path: Path | No
     agent.provisioned_at = None
     session.add(agent)
     await session.commit()
+    steps["ok"] = all(v for v in steps.values() if isinstance(v, bool))
     return steps
 
 
 # ── the health cycle (outside check + exit code → error card) ────────────────
 
 
-def container_state(slug: str, *, run: Runner = _docker) -> dict[str, Any] | None:
-    proc = run(["inspect", "-f", "{{json .State}}", sw.sealed_service_name(slug)])
+def container_state(slug: str, *, run: Runner | None = None) -> dict[str, Any] | None:
+    proc = _run(run)(["inspect", "-f", "{{json .State}}", sw.sealed_service_name(slug)])
     if proc.returncode != 0:
         return None
     try:
@@ -464,32 +672,105 @@ async def report_seal_failure(session: AsyncSession, agent: Agent, case: str, ma
     return written > 0
 
 
-async def watch_once(session: AsyncSession, *, run: Runner = _docker) -> list[dict[str, Any]]:
-    """One health cycle over every provisioned sealed place."""
-    results = []
-    for agent in await provisioned_places(session):
-        state = container_state(agent.slug, run=run)
+ORPHAN_CASE = "orphan"
+
+
+def sealed_container_slugs(*, run: Runner | None = None) -> set[str]:
+    """Slugs of every ``mc-sealed-*`` container the daemon knows, any state."""
+    proc = _run(run)(["ps", "-a", "--filter", f"name={sw.SEALED_PREFIX}", "--format", "{{.Names}}"])
+    if proc.returncode != 0:
+        return set()
+    return {n[len(sw.SEALED_PREFIX):] for n in proc.stdout.split()
+            if n.startswith(sw.SEALED_PREFIX) and len(n) > len(sw.SEALED_PREFIX)}
+
+
+def keep_guard_current(*, run: Runner | None = None, bindings_path: Path | None = None) -> str:
+    """Recreate a running guard whose bindings hash is not the file's (a
+    remove whose recreate was deferred, a hand edit); take a guard down
+    when no bindings file is left."""
+    run = _run(run)
+    proc = run(["inspect", "-f", "{{json .Config.Env}}", sw.GUARD_CONTAINER])
+    if proc.returncode != 0:
+        return "absent"
+    try:
+        env = dict(e.split("=", 1) for e in json.loads(proc.stdout) if "=" in e)
+    except (ValueError, TypeError):
+        env = {}
+    path = bindings_path or bindings_file_path()
+    try:
+        want = hashlib.sha256(path.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return "removed" if take_down(sw.GUARD_CONTAINER, run=run) else "remove_failed"
+    if env.get("MC_EGRESS_BINDINGS_SHA256") == want:
+        return "current"
+    ok = run(compose_args("up", "-d", "--no-deps", "--force-recreate", sw.GUARD_SERVICE)).returncode == 0
+    logger.warning("egress guard held other bindings than the file: recreate %s", "done" if ok else "failed")
+    return "recreated" if ok else "recreate_failed"
+
+
+async def watch_once(session: AsyncSession, *, run: Runner | None = None) -> list[dict[str, Any]]:
+    """One health cycle over every sealed row and every ``mc-sealed-*``
+    container, whatever the row's status:
+
+    - a running place gets the outside check; a running container whose row
+      is not a provisioned, unarchived sealed place (or that has no row) is
+      stopped — nothing but a provisioned place may run sealed;
+    - a seal-check exit code becomes one error event (rows) and a stop;
+    - a provisioned row the render left out is reported (``left_out``);
+    - the guard is recreated when it holds other bindings than the file.
+    """
+    run = _run(run)
+    rows = {a.slug: a for a in (await session.exec(
+        select(Agent).where(Agent.sealed == True).order_by(Agent.slug)  # noqa: E712
+    )).all() if a.slug}
+    slugs = set(rows) | await asyncio.to_thread(sealed_container_slugs, run=run)
+    results: list[dict[str, Any]] = []
+    if not slugs:
+        return results
+    for slug in sorted(slugs):
+        agent = rows.get(slug)
+        expected = (agent is not None and agent.provision_status == "provisioned"
+                    and agent.archived_at is None)
+        if expected:
+            problems = await place_problems(session, agent)
+            if problems:
+                LEFT_OUT[slug] = problems
+                logger.error("SEALED PLACE LEFT OUT of the render: %s — %s", slug, "; ".join(problems))
+                results.append({"slug": slug, "state": "left_out", "problems": problems})
+        state = container_state(slug, run=run)
         if state is None:
-            results.append({"slug": agent.slug, "state": "absent"})
+            if expected:
+                results.append({"slug": slug, "state": "absent"})
             continue
-        running = bool(state.get("Running")) and not state.get("Restarting")
-        if running:
-            violations = sw.enforce_sealed_container(agent.slug, run=run)
+        name = sw.sealed_service_name(slug)
+        if bool(state.get("Running")) and not state.get("Restarting"):
+            violations = sw.enforce_sealed_container(slug, run=run)
             if violations:
-                marker = f"outside-{state.get('StartedAt', '')}"
-                await report_seal_failure(session, agent, OUTSIDE_CASE, marker)
-                results.append({"slug": agent.slug, "state": "stopped", "case": OUTSIDE_CASE})
+                if agent is not None:
+                    await report_seal_failure(session, agent, OUTSIDE_CASE, f"outside-{state.get('StartedAt', '')}")
+                results.append({"slug": slug, "state": "stopped", "case": OUTSIDE_CASE})
+            elif not expected:
+                run(["stop", "-t", "5", name])
+                logger.warning("sealed container %s runs without a provisioned row: stopped", name)
+                results.append({"slug": slug, "state": "stopped", "case": ORPHAN_CASE})
             else:
-                results.append({"slug": agent.slug, "state": "running"})
+                results.append({"slug": slug, "state": "running"})
             continue
         case = seal_case(state.get("ExitCode"))
         if case is None:
-            results.append({"slug": agent.slug, "state": "exited", "exit": state.get("ExitCode")})
+            if expected:
+                results.append({"slug": slug, "state": "exited", "exit": state.get("ExitCode")})
             continue
         # A failed seal does not loop: stop the restart policy's next round.
-        run(["stop", "-t", "5", sw.sealed_service_name(agent.slug)])
-        await report_seal_failure(session, agent, case, str(state.get("FinishedAt", "")))
-        results.append({"slug": agent.slug, "state": "seal_failed", "case": case})
+        run(["stop", "-t", "5", name])
+        if agent is not None:
+            await report_seal_failure(session, agent, case, str(state.get("FinishedAt", "")))
+        else:
+            logger.warning("sealed container %s without a row failed its seal (%s): stopped", name, case)
+        results.append({"slug": slug, "state": "seal_failed", "case": case})
+    guard = await asyncio.to_thread(keep_guard_current, run=run)
+    if guard not in ("current", "absent"):
+        results.append({"slug": sw.GUARD_SERVICE, "state": guard})
     return results
 
 
@@ -497,8 +778,8 @@ WATCH_INTERVAL_S = 60
 
 
 async def watch_loop(interval: float = WATCH_INTERVAL_S) -> None:  # pragma: no cover - lifespan
-    """Lifespan task: ``watch_once`` every ``interval`` seconds. Cheap while
-    no sealed place is provisioned (one query, no docker call)."""
+    """Lifespan task: ``watch_once`` every ``interval`` seconds (one query
+    and one ``docker ps`` while no sealed place exists)."""
     from app.database import engine
 
     while True:
@@ -514,35 +795,50 @@ async def watch_loop(interval: float = WATCH_INTERVAL_S) -> None:  # pragma: no 
 
 # ── command line (runbook) ───────────────────────────────────────────────────
 
+OPS = ("check", "provision", "start", "stop", "remove", "watch", "guard")
+
+
+async def run_op(session: AsyncSession, op: str, agent: Agent | None) -> dict[str, Any]:
+    """One operator command; ``ok`` is ``False`` whenever a step did not hold."""
+    try:
+        if op == "watch":
+            return {"ok": True, "places": await watch_once(session)}
+        if op == "guard":
+            seen = await asyncio.to_thread(guard_sees_bindings)
+            return {"ok": seen, "guard_reads_mc_bindings": seen}
+        if agent is None or not agent.sealed:
+            return {"ok": False, "error": "no sealed place with this slug"}
+        if op == "check":
+            problems = await place_problems(session, agent)
+            return {"ok": not problems, "problems": problems}
+        if op == "provision":
+            return {"ok": True, **await provision(session, agent)}
+        if op == "start":
+            problems = await place_problems(session, agent)
+            if problems:
+                return {"ok": False, "problems": problems}
+            return await asyncio.to_thread(start, agent)
+        if op == "stop":
+            return await asyncio.to_thread(stop, agent)
+        if op == "remove":
+            return await remove(session, agent)
+    except SealedPlaceError as exc:
+        return {"ok": False, "problems": exc.problems}
+    return {"ok": False, "error": "unknown command"}
+
 
 async def _cli(argv: Sequence[str]) -> int:  # pragma: no cover - operator tool
     from app.database import engine
 
-    if len(argv) != 2 or argv[0] not in ("check", "provision", "start", "stop", "remove", "watch"):
-        print("usage: python -m app.services.sealed_places {check|provision|start|stop|remove|watch} <slug>")
+    if not argv or argv[0] not in OPS or (argv[0] not in ("watch", "guard") and len(argv) != 2):
+        print("usage: python -m app.services.sealed_places "
+              "{check|provision|start|stop|remove} <slug> | watch | guard")
         return 2
-    op, slug = argv
     async with AsyncSession(engine, expire_on_commit=False) as session:
-        agent = (await session.exec(select(Agent).where(Agent.slug == slug))).first()
-        if agent is None or not agent.sealed:
-            print(json.dumps({"ok": False, "error": "no sealed place with this slug"}))
-            return 1
-        try:
-            if op == "check":
-                problems = await place_problems(session, agent)
-                out: Any = {"ok": not problems, "problems": problems}
-            elif op == "provision":
-                out = {"ok": True, **await provision(session, agent)}
-            elif op == "start":
-                out = start(agent)
-            elif op == "stop":
-                out = stop(agent)
-            elif op == "remove":
-                out = {"ok": True, **await remove(session, agent)}
-            else:
-                out = {"ok": True, "places": await watch_once(session)}
-        except SealedPlaceError as exc:
-            out = {"ok": False, "problems": exc.problems}
+        agent = None
+        if len(argv) == 2:
+            agent = (await session.exec(select(Agent).where(Agent.slug == argv[1]))).first()
+        out = await run_op(session, argv[0], agent)
     print(json.dumps(out))
     return 0 if out.get("ok") else 1
 

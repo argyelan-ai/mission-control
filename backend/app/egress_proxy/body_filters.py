@@ -373,8 +373,10 @@ HEARTBEAT_STATUSES = frozenset({"idle", "working"})
 #: ``services/chat_record.py`` NATIVE_ID_PATTERN.
 NATIVE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}")
 SWITCH_STATUSES = frozenset({"done", "failed"})
-SWITCH_ERROR_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
-MAX_SWITCH_ERROR_DETAIL = 2000
+#: ``services/chat_switch.py`` REPORTABLE_CODES — an enum, never free text
+#: (a test holds the two equal). The bridge's free ``detail`` is dropped.
+SWITCH_ERROR_CODES = frozenset({"process_start_failed", "new_session_failed", "model_unreachable",
+                                "provider_error"})
 MAX_REAL_TOKENS = 1 << 40
 MC_BODY_MAX_DEPTH = 4
 
@@ -419,7 +421,8 @@ def _mc_switch_result(body: bytes, *, model: str = "") -> FilteredBody:
     """``PUT …/chats/{chat_id}/switch/{event_id}/result``: ``status``, and
     optionally ``nativeSessionId``, ``nativeResume``, ``realTokens`` and
     ``error: {code, detail?}`` — the fields of the backend's
-    ``SwitchResultBody``, each re-checked."""
+    ``SwitchResultBody``, each re-checked; ``error.code`` is one of
+    ``SWITCH_ERROR_CODES`` and ``error.detail`` is dropped."""
     doc = _mc_doc(body)
     _only_keys(doc, {"status", "nativeSessionId", "nativeResume", "realTokens", "error"})
     if doc.get("status") not in SWITCH_STATUSES:
@@ -440,15 +443,10 @@ def _mc_switch_result(body: bytes, *, model: str = "") -> FilteredBody:
         err = _object(doc["error"])
         _only_keys(err, {"code", "detail"})
         code = err.get("code")
-        if not isinstance(code, str) or not SWITCH_ERROR_CODE_RE.fullmatch(code):
+        if not isinstance(code, str) or code not in SWITCH_ERROR_CODES:
             raise _invalid()
-        rebuilt: dict[str, Any] = {"code": code}
-        if err.get("detail") is not None:
-            detail = _string(err["detail"])
-            if len(detail) > MAX_SWITCH_ERROR_DETAIL:
-                raise _invalid()
-            rebuilt["detail"] = detail
-        out["error"] = rebuilt
+        # ``detail`` is the bridge's free text: it never leaves the place.
+        out["error"] = {"code": code}
     return FilteredBody(body=dumps_canonical(out), stream=False)
 
 

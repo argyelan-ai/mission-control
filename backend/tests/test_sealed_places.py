@@ -47,7 +47,7 @@ class Recorder:
             return SimpleNamespace(returncode=1, stdout="", stderr="")
         if args[:2] == ["inspect", "-f"]:
             if self.state is None:
-                return SimpleNamespace(returncode=1, stdout="", stderr="")
+                return SimpleNamespace(returncode=1, stdout="", stderr=f"Error: No such object: {args[-1]}")
             return SimpleNamespace(returncode=0, stdout=json.dumps(self.state), stderr="")
         if args[0] == "inspect":
             doc = self.inspect
@@ -67,6 +67,9 @@ def fleet(tmp_path, fake_redis, monkeypatch):
     compose = docker / "docker-compose.agents.yml"
     monkeypatch.setattr(compose_renderer, "DEFAULT_COMPOSE_PATH", compose)
     monkeypatch.setattr(sealed_places, "default_env_agents_path", lambda: env)
+    # No container exists unless a test says so (tests/test_sealed_places_lifecycle.py
+    # replaces this with a stateful stand-in).
+    monkeypatch.setattr(sealed_places, "_docker", Recorder())
 
     async def _get_redis():
         return fake_redis
@@ -250,29 +253,6 @@ def _sealed_inspect(slug: str) -> dict:
     }
 
 
-def test_start_runs_compose_up_then_the_outside_check(monkeypatch):
-    agent = SimpleNamespace(slug="hand")
-    good = _sealed_inspect("hand")
-    if sw.check_sealed_inspect(good, "hand"):
-        pytest.skip("inspect fixture does not match this ADR-114 version")
-    rec = Recorder(inspect=good)
-    result = sealed_places.start(agent, run=rec)
-    assert result == {"ok": True, "step": "outside_check", "violations": []}
-    up = rec.calls[0]
-    assert up[0] == "compose" and up[-4:] == ["-d", "--no-deps", "egress-guard", "mc-sealed-hand"]
-    assert rec.calls[1] == ["inspect", "mc-sealed-hand"]
-    assert not any(c[0] == "stop" for c in rec.calls)
-
-
-def test_start_stops_a_place_the_outside_check_refuses():
-    bad = _sealed_inspect("hand")
-    bad["HostConfig"]["NetworkMode"] = "mission-control_default"
-    rec = Recorder(inspect=bad)
-    result = sealed_places.start(SimpleNamespace(slug="hand"), run=rec)
-    assert result["ok"] is False and result["violations"]
-    assert ["stop", "-t", "5", "mc-sealed-hand"] in rec.calls
-
-
 @pytest.mark.asyncio
 async def test_start_route_needs_a_provisioned_place(auth_client, make_board, make_agent, fleet):
     agent = await _place(make_board, make_agent)
@@ -354,7 +334,8 @@ async def test_watch_is_idle_without_sealed_places(make_board, make_agent):
     rec = Recorder()
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         assert await sealed_places.watch_once(s, run=rec) == []
-    assert rec.calls == []
+    # one read-only listing of sealed containers, nothing else
+    assert rec.calls == [["ps", "-a", "--filter", "name=mc-sealed-", "--format", "{{.Names}}"]]
 
 
 def test_every_seal_exit_code_has_its_words_in_both_languages():
@@ -363,50 +344,6 @@ def test_every_seal_exit_code_has_its_words_in_both_languages():
         assert msgs["seal_failed"]
         for case in list(sealed_places.SEAL_EXIT_CASES.values()) + [sealed_places.OUTSIDE_CASE]:
             assert msgs[f"seal_failed_{case}Body"], (lang, case)
-
-
-# ── remove: the way back ─────────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_remove_takes_everything_back(auth_client, make_board, make_agent, fleet):
-    agent = await _place(make_board, make_agent)
-    assert (await auth_client.post(f"/api/v1/agents/{agent.id}/provision")).status_code == 200
-    rec = Recorder()
-    async with AsyncSession(test_engine, expire_on_commit=False) as s:
-        steps = await sealed_places.remove(s, await s.get(Agent, agent.id), run=rec)
-    assert steps["container_removed"] and steps["guard_removed"] and steps["token_line_removed"]
-    text = fleet.compose.read_text()
-    assert f"mc-sealed-{agent.slug}" not in text and "egress-guard" not in text
-    assert not fleet.bindings.exists()
-    assert _env(fleet.env) == {"MC_TOKEN_OTHER": "fleet-token-value"}
-    assert ["rm", "-f", "-v", f"mc-sealed-{agent.slug}"] in rec.calls
-    assert ["rm", "-f", "mc-egress-guard"] in rec.calls
-    assert ["volume", "rm", "-f", f"mc-egress-{agent.slug}", f"mc-sealed-{agent.slug}-omp"] in rec.calls
-    async with AsyncSession(test_engine, expire_on_commit=False) as s:
-        keys = {r.key for r in (await s.exec(select(Secret))).all()}
-        row = await s.get(Agent, agent.id)
-    assert sealed_places.token_key(agent.slug) not in keys
-    assert row.provision_status == "local" and row.agent_token_hash is None
-    # idempotent
-    async with AsyncSession(test_engine, expire_on_commit=False) as s:
-        await sealed_places.remove(s, await s.get(Agent, agent.id), run=Recorder())
-
-
-@pytest.mark.asyncio
-async def test_remove_of_one_place_keeps_the_guard_for_the_other(auth_client, make_board, make_agent, fleet):
-    a = await _place(make_board, make_agent)
-    b = await _place(make_board, make_agent)
-    for x in (a, b):
-        assert (await auth_client.post(f"/api/v1/agents/{x.id}/provision")).status_code == 200
-    rec = Recorder()
-    async with AsyncSession(test_engine, expire_on_commit=False) as s:
-        steps = await sealed_places.remove(s, await s.get(Agent, a.id), run=rec)
-    assert steps.get("guard_recreated") is True and "guard_removed" not in steps
-    services = yaml.safe_load(fleet.compose.read_text())["services"]
-    assert f"mc-sealed-{b.slug}" in services and f"mc-sealed-{a.slug}" not in services
-    assert [x["workload"] for x in json.loads(fleet.bindings.read_text())["bindings"]] == [b.slug]
-    assert sw.mc_token_env(b.slug) in _env(fleet.env)
 
 
 def test_env_line_keeps_a_symlinked_file_a_symlink(tmp_path):

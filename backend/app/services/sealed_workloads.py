@@ -43,8 +43,10 @@ backend configuration).
 """
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
+import os
 import re
 import subprocess
 import sys
@@ -220,8 +222,30 @@ def session_volume(slug: str, name: str) -> str:
 # ── validation (render time, §2) ─────────────────────────────────────────────
 
 
+#: Private ranges a model target may not sit in although they classify as
+#: LAN: Docker's default address pools (the bridge gateway ``172.17.0.1`` and
+#: every compose network ``172.18–31.0.0/16`` reach the host's own ports or
+#: other containers). ``MC_SEALED_MODEL_DENY_CIDRS`` (comma-separated) replaces
+#: the list — e.g. to add a Docker Desktop VM network, or to clear it for a
+#: model server that really sits in 172.16.0.0/12.
+DEFAULT_MODEL_DENY_CIDRS = "172.16.0.0/12"
+
+
+def model_deny_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    raw = os.environ.get("MC_SEALED_MODEL_DENY_CIDRS", DEFAULT_MODEL_DENY_CIDRS)
+    out = []
+    for part in raw.split(","):
+        if part.strip():
+            try:
+                out.append(ipaddress.ip_network(part.strip(), strict=False))
+            except ValueError:
+                raise SealedRenderError("model_deny_list_invalid") from None
+    return out
+
+
 def validate_model_target(target: str) -> str:
-    """Origin only, LAN or tailnet, never loopback/link-local/metadata."""
+    """Origin only, LAN or tailnet, never loopback/link-local/metadata, never
+    a Docker network (``model_deny_networks``)."""
     if not isinstance(target, str) or not _ORIGIN_RE.fullmatch(target):
         raise SealedRenderError("model_target_invalid")
     host = extract_host(target)
@@ -234,6 +258,8 @@ def validate_model_target(target: str) -> str:
     if ip is not None and (ip.is_loopback or ip.is_link_local or ip.is_multicast
                            or ip.is_unspecified or ip.is_reserved):
         raise SealedRenderError("model_target_not_private")
+    if ip is not None and any(ip in net for net in model_deny_networks()):
+        raise SealedRenderError("model_target_docker_network")
     return target
 
 
@@ -330,6 +356,11 @@ def render_bindings(workloads: Sequence[SealedWorkload], *, mc_target: str = DEF
     return (json.dumps({"v": 1, "bindings": bindings}, indent=1, sort_keys=False) + "\n").encode("ascii")
 
 
+def bindings_sha256(workloads: Sequence[SealedWorkload], *, mc_target: str = DEFAULT_MC_TARGET) -> str:
+    """The sha256 of the bindings file ``write_bindings_file`` writes."""
+    return hashlib.sha256(render_bindings(workloads, mc_target=mc_target)).hexdigest()
+
+
 def sealed_service(w: SealedWorkload, *, profile_hash: str | None = None) -> dict[str, Any]:
     """The sealed container profile (§1) — the one function every sealed
     service is rendered from."""
@@ -367,6 +398,11 @@ def guard_service(workloads: Sequence[SealedWorkload], *, network: str = DEFAULT
     """The egress guard (§2): uid 0 with nothing attached."""
     env: dict[str, str] = {
         "MC_EGRESS_BINDINGS": GUARD_BINDINGS_FILE,
+        # The hash of the bindings file rendered with this service: any
+        # binding change changes the service, so compose recreates the guard
+        # (it reads its bindings only at start), and the guard refuses a file
+        # with another hash — a checkout other than the one MC rendered.
+        "MC_EGRESS_BINDINGS_SHA256": bindings_sha256(workloads),
         "MC_EGRESS_SOCKET_ROOT": GUARD_SOCKET_ROOT,
         "MC_EGRESS_AUDIT_FILE": GUARD_AUDIT_FILE,
         "PYTHONDONTWRITEBYTECODE": "1",

@@ -109,7 +109,7 @@ def test_dockerfile_ships_what_the_place_needs():
         "profiles/sealed.reader.json /opt/mc-seal/profile.json",
         "vectors/sealed.reader.json /opt/mc-seal/vectors.json",
         "manifest.json /etc/mc-seal/manifest.json",
-        "seal-gate.mjs", "gate-selftest.mjs", "gate-names.json", "place_check.py",
+        "seal-gate.mjs", "gate-selftest.mjs", "gate-names.json", "place_check.py", "gate_probe.py",
         "acp_client.py acp_chat.py /opt/omp-bridge/",
         'LABEL mc.seal="1"', "USER 10001:10001", 'ENTRYPOINT ["/usr/local/bin/seal-entrypoint"]',
         "OMP_ACP_CHAT_SOCKET=/tmp/acp-chat.sock",
@@ -193,7 +193,7 @@ store = os.environ["FAKE_OMP_STORE"]
 cfg = json.load(open(store)) if os.path.exists(store) else {}
 a = sys.argv[1:]
 if a == ["--version"]:
-    print(os.environ.get("FAKE_OMP_VERSION", "omp 18.14.2")); sys.exit(0)
+    print(os.environ.get("FAKE_OMP_VERSION", "omp/18.14.2")); sys.exit(0)  # the real omp's format
 if a[:2] == ["config", "set"]:
     if a[2] in os.environ.get("FAKE_OMP_STUCK", "").split(","):
         sys.exit(0)  # accepts and forgets
@@ -235,6 +235,10 @@ def place(tmp_path, monkeypatch):
         shutil.copy(OMP_DIR / f, d / f)
     (d / "gate-names.json").write_text(json.dumps(gate_names_document()))
     (d / "mc-mcp.py").write_text("")
+    # The live probe needs the real omp (test_gate_probe_in_the_image below);
+    # here a stand-in that holds unless FAKE_PROBE_FAIL is set.
+    (d / "gate_probe.py").write_text(
+        "import os, sys\nsys.exit(1 if os.environ.get('FAKE_PROBE_FAIL') else 0)\n")
     env = {
         "MC_OMP_BINARY": str(_exe(tmp_path / "omp-bin", FAKE_OMP)),
         "MC_OMP_RENDER": str(_exe(tmp_path / "render", FAKE_RENDER)),
@@ -273,7 +277,8 @@ def test_place_check_holds_when_everything_reads_back(place, tmp_path):
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
 @pytest.mark.parametrize("env,detail", [
-    ({"FAKE_OMP_VERSION": "omp 18.15.0"}, "omp_version_differs"),
+    ({"FAKE_OMP_VERSION": "omp/18.15.0"}, "omp_version_differs"),
+    ({"FAKE_OMP_VERSION": "omp/18.14.20"}, "omp_version_differs"),
     ({"FAKE_ROGUE_ROLE": "1"}, "readback:modelRoles"),
     ({"FAKE_DISABLED": "3"}, "readback:disabledProviders"),
     ({"FAKE_RENDER_BASE": "http://192.0.2.10:8000/v1"}, "readback:baseUrl"),
@@ -293,3 +298,61 @@ def test_place_check_fails_on_a_broken_gate(place):
     (place / "gate-names.json").write_text(json.dumps({**gate_names_document(), "allow": ["bash"]}))
     code, out = _check(place)
     assert code == 1 and out["detail"] == "gate_selftest"
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_place_check_fails_when_the_live_gate_probe_fails(place, monkeypatch):
+    monkeypatch.setenv("FAKE_PROBE_FAIL", "1")
+    code, out = _check(place)
+    assert code == 1 and out == {"omp_place_check": "fail", "detail": "gate_probe"}
+
+
+def test_place_check_runs_the_live_probe_last():
+    pc = _load(OMP_DIR / "place_check.py", "place_check_order")
+    assert pc.STEPS[-1].__name__ == "check_gate_live"
+    assert pc.GATE_PROBE.name == "gate_probe.py"
+
+
+# ── the live gate probe ──────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def probe_mod():
+    return _load(OMP_DIR / "gate_probe.py", "gate_probe_under_test")
+
+
+def test_probe_reads_a_block_only_for_the_probe_tool(probe_mod):
+    block = json.dumps({"event": "tool_call", "tool": "bash", "decision": "block"})
+    allow = json.dumps({"event": "tool_call", "tool": "bash", "decision": "allow"})
+    other = json.dumps({"event": "tool_call", "tool": "read", "decision": "block"})
+    assert probe_mod._blocked([json.dumps({"event": "loaded"}), block]) is True
+    assert probe_mod._blocked([allow]) is False
+    assert probe_mod._blocked([other]) is False
+    assert probe_mod._blocked(["not json"]) is False
+
+
+def test_probe_needs_the_refusal_to_come_back_to_the_model(probe_mod):
+    assert probe_mod._tool_result_seen([{}, {"messages": [{"role": "tool", "content": "blocked"}]}]) is True
+    assert probe_mod._tool_result_seen([{"messages": [{"role": "tool"}]}]) is False  # the first request only
+
+
+def test_probe_is_unusable_without_omp(probe_mod, monkeypatch):
+    monkeypatch.setattr(probe_mod, "OMP", "/nonexistent/omp")
+    assert probe_mod.probe() == (2, "unusable")
+
+
+def test_the_real_omp_gate_probe_script_has_its_sabotage_cases():
+    """The run against the real pinned omp is a script (tests never start
+    containers): scripts/tests/sealed_egress/gate_probe_real_omp.py."""
+    text = (REPO / "scripts" / "tests" / "sealed_egress" / "gate_probe_real_omp.py").read_text()
+    for needle in ('"--network", "none"', "open-gate.mjs", "noop-gate.mjs", '(0, "blocked")', '(1, "tool_ran")'):
+        assert needle in text, needle
+
+
+def test_version_parse_takes_omps_real_output():
+    pc = _load(OMP_DIR / "place_check.py", "place_check_version")
+    assert pc.versions_in("omp/18.14.2\n") == ["18.14.2"]
+    assert pc.versions_in("omp 18.14.2") == ["18.14.2"]
+    assert "18.14.2" not in pc.versions_in("omp/18.14.20")
+    text = (OMP_DIR / "Dockerfile").read_text()
+    assert "re.findall" in text and ".split()" not in text.split("omp_version")[1].split("LABEL")[0]

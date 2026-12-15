@@ -101,6 +101,22 @@ async def archive_agent(session: AsyncSession, agent: Agent) -> Agent:
             current_task_id=agent.current_task_id,
         )
 
+    if getattr(agent, "sealed", False) is True:
+        # ADR-110 PR 5: an archived sealed place keeps nothing that runs or
+        # authenticates — container, binding, token line, vault secret,
+        # token hash go (restore does not start it; provision + start do).
+        # Not best-effort: a place that cannot be removed is not archived.
+        from app.services import sealed_places
+
+        await sealed_places.remove(session, agent)
+        agent.archived_at = utcnow()
+        agent.status = "offline"
+        session.add(agent)
+        await session.commit()
+        await session.refresh(agent)
+        logger.info("Sealed place %s archived (removed)", agent.name)
+        return agent
+
     runtime = getattr(agent, "agent_runtime", None)
     try:
         if runtime == "host":
@@ -134,6 +150,15 @@ async def restore_agent(session: AsyncSession, agent: Agent) -> Agent:
         )
     if agent.archived_at is None:
         return agent  # idempotent no-op
+
+    if getattr(agent, "sealed", False) is True:
+        # A sealed place was removed when it was archived: restore only
+        # clears the flag. Provision and start bring it back (runbook).
+        agent.archived_at = None
+        session.add(agent)
+        await session.commit()
+        await session.refresh(agent)
+        return agent
 
     runtime = getattr(agent, "agent_runtime", None)
     # Clear the flag BEFORE rendering: the compose renderer skips archived

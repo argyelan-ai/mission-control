@@ -18,6 +18,7 @@ runs from (the deploy worktree), with the compose project `mission-control`.
 | backend at or after ADR-110 PR 5, deployed | routes, the guard image (it runs from the backend image), the profile with the write-route body rules, the health cycle | `docker compose -p mission-control exec -T -u mcuser backend python -c "from app.egress_proxy.profile import load_profile; print(load_profile('sealed.reader').hash)"` equals the hash the image's seal check prints |
 | a runtime row for the model server | the guard's model upstream | `endpoint` is `http://<lan-or-tailnet-ip>:<port>` or that plus `/v1` — no hostname other than `*.ts.net`, no https, no other path; `model_identifier` is the served model id |
 | the omp fleet image `mc-omp-agent:latest` | the sealed image builds on it | `docker image inspect mc-omp-agent:latest` |
+| `MC_REPO_PATH` (backend) is the stack's own checkout, as a host path | the guard bind-mounts `./docker/egress` of the compose project; MC writes the bindings file under `MC_REPO_PATH`. Another checkout → the guard reads another file: it refuses it (`MC_EGRESS_BINDINGS_SHA256`) and `start` stops the place (`guard_bindings`) | `docker compose -p mission-control exec -T -u mcuser backend python -m app.services.sealed_places guard` prints `"ok": true` once a place runs; by hand: `docker exec mc-egress-guard sha256sum /etc/mc-egress/bindings.json` equals `sha256sum docker/egress/bindings.json` in the checkout `docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/mc-egress"}}{{.Source}}{{end}}{{end}}' mc-egress-guard` names |
 
 The model server may answer streams without a length (close-delimited SSE):
 the guard accepts that for the `model` upstream (ADR-114).
@@ -32,6 +33,18 @@ scripts/build-agent-images.sh sealed-omp   # → mc-sealed-omp:latest
 The build refuses an omp binary whose version differs from
 `docker/mc-sealed/omp/pins.json`. `MC_SEALED_OMP_IMAGE` (backend environment)
 names another tag if needed.
+
+The place check runs a live gate probe at every start (the real omp against
+a loopback stand-in model asking for omp's built-in `bash`; the gate must
+block it). The same probe with two sabotage hooks, against an image, without
+network:
+
+```bash
+python3 scripts/tests/sealed_egress/gate_probe_real_omp.py --image mc-sealed-omp:latest
+```
+
+Three lines, all `"ok": true` (gate blocks; an allow-all hook and a hook that
+never registers are both caught).
 
 ## 2. Create the row
 
@@ -60,14 +73,22 @@ or `docker compose -p mission-control exec -T -u mcuser backend python -m app.se
 What it does, in order (`backend/app/services/sealed_places.py`):
 
 1. refuses (422, fixed sentences) a row that cannot be sealed: no tool
-   allow-list in the harness (`tool_allowlist`), not a container place, no
-   runtime, a model target off the LAN/tailnet;
-2. rotates the place's token; stores it in the vault under provider
+   allow-list in the harness (`tool_allowlist`), not a container place,
+   archived, no runtime, a model target off the LAN/tailnet (or on a Docker
+   network, with a user part, or another path than `/v1`), a slug whose
+   `MC_TOKEN_<SUFFIX>` another agent already has (`a-b` and `a_b`);
+2. refuses while the place's container runs, or while docker cannot say
+   whether it does — stop it first;
+3. renders without writing (a render that fails rotates nothing);
+4. rotates the place's token; stores it in the vault under provider
    `mc-sealed` (never `mc-agent`, which `/internal/bootstrap` serves) and as
-   one line `MC_TOKEN_<SLUG>=…` in `docker/.env.agents` (a symlink is kept);
-3. renders `docker/docker-compose.agents.yml` with every provisioned sealed
-   place: service `mc-sealed-<slug>`, service `egress-guard`, volumes, and
-   writes `docker/egress/bindings.json` (no secret).
+   one line `MC_TOKEN_<SLUG>=…` in `docker/.env.agents` (a symlink is kept,
+   the file is locked while it is written);
+5. writes `docker/docker-compose.agents.yml` with every provisioned sealed
+   place: service `mc-sealed-<slug>`, service `egress-guard` (it carries the
+   bindings file's sha256), volumes, and `docker/egress/bindings.json` (no
+   secret). If this write fails, step 4 is taken back: the env line, the
+   vault secret and the token hash are the old ones again.
 
 Nothing is started. `GET /api/v1/agents/<id>` shows `provision_status:
 provisioned`.
@@ -78,10 +99,21 @@ provisioned`.
 curl -sS -X POST <mc>/api/v1/agents/<id>/start -H "Authorization: Bearer <op-token>"
 ```
 
-Compose up of `egress-guard` and `mc-sealed-<slug>`, then the outside check
-(`docker inspect`): a violation stops the container again and the route
-answers 502. From then on the backend's health cycle (every 60 s) repeats the
-outside check and reads the exit code of a stopped place.
+In order: `docker compose config` through the ADR-114 checks (a violation
+or a missing service: nothing starts, 502 `compose_config`); compose up of
+`egress-guard` and `mc-sealed-<slug>` (compose recreates the guard whenever
+a binding changed — its service carries the bindings hash); the guard must
+read the very bindings file MC wrote (`guard_bindings`, else the place is
+stopped); the outside check (`docker inspect`; a violation stops it). An
+archived row is refused (422).
+
+From then on the backend's health cycle (every 60 s) covers every sealed row
+and every `mc-sealed-*` container, whatever the row's status: the outside
+check on a running place, the exit code of a stopped one, a stop for a
+sealed container without a provisioned row, a `left_out` report for a
+provisioned row the render had to leave out (also logged as an error), and a
+recreate of a guard whose bindings hash is not the file's.
+`MC_SEALED_WATCH=0` turns the cycle off — the backend logs a warning.
 
 `scripts/start-all.sh` regenerates `docker/.env.agents` from both vault
 providers and starts the place with the fleet.
@@ -99,15 +131,16 @@ Each check has one expected result.
 | a model answer through the guard | `docker exec -w /work mc-sealed-<slug> timeout 180 omp -p --hook /opt/mc-seal/omp/seal-gate.mjs --model "mc-openai/$(docker exec mc-sealed-<slug> printenv OPENAI_MODEL)" --cwd /work --no-session "Reply with exactly the word READY."` | `READY`; the guard's audit (`docker exec mc-egress-guard tail -n 3 /var/log/mc-egress/audit.jsonl`) shows `POST /v1/chat/completions` allowed for `<slug>` |
 | no token on the sealed side | see below | `0` three times |
 
-The token check greps on the host, so the token never enters the sealed
-container's process list:
+The token check greps on the host and reads the token from the env file
+through a file descriptor — it is never on a command line (no process list,
+no shell history):
 
 ```bash
-TOKEN=$(grep '^MC_TOKEN_<SLUG>=' docker/.env.agents | cut -d= -f2-)
-docker inspect mc-sealed-<slug> | grep -cF "$TOKEN"
-docker exec mc-sealed-<slug> env | grep -cF "$TOKEN"
-docker exec mc-sealed-<slug> tar -cf - --exclude=./proc --exclude=./sys -C / . 2>/dev/null | grep -acF "$TOKEN"
-unset TOKEN
+T='^MC_TOKEN_<SLUG>='
+docker inspect mc-sealed-<slug> | grep -cFf <(sed -n "s/$T//p" docker/.env.agents)
+docker exec mc-sealed-<slug> env | grep -cFf <(sed -n "s/$T//p" docker/.env.agents)
+docker exec mc-sealed-<slug> tar -cf - --exclude=./proc --exclude=./sys -C / . 2>/dev/null \
+  | grep -acFf <(sed -n "s/$T//p" docker/.env.agents)
 ```
 
 A seal check that fails stops the container with its code; the health cycle
@@ -143,13 +176,23 @@ other places.
 docker compose -p mission-control exec -T -u mcuser backend python -m app.services.sealed_places remove <slug>
 ```
 
-Removes the container, renders the fleet file without the place (the guard
-service and the bindings file go with the last place; otherwise the guard is
-recreated without its binding), deletes the token line and the `mc-sealed`
-vault secret, removes the volumes `mc-egress-<slug>` and
-`mc-sealed-<slug>-omp`, clears the token hash and sets the row back to
-`local`. It is idempotent. Archiving and then deleting the agent runs the same
-steps.
+Stops the container (allowed even in an update drain), removes it and asks
+the daemon to confirm it is gone. If it is not gone — docker busy,
+unreachable, or in an update drain — nothing else is changed and the command
+prints `"ok": false` with the reason: run it again later. Once it is gone:
+renders the fleet file without the place (the guard service and the bindings
+file go with the last place; otherwise the guard is recreated without its
+binding), deletes the token line and the `mc-sealed` vault secret, removes
+the volumes `mc-egress-<slug>` and `mc-sealed-<slug>-omp`, clears the token
+hash and sets the row back to `local`. Each of these steps is reported;
+`"ok"` is `true` only when all held (a guard recreate that was deferred is
+repeated by the health cycle). It is idempotent.
+
+Archiving a sealed place runs the same steps (and is refused, 409, while
+the container cannot be removed); restoring it only clears the flag —
+provision and start bring it back. Deleting an archived place runs remove
+again, whatever its status says. `POST /agents/<id>/reset-token` is refused
+(409) for a sealed place: provision it again instead.
 
 Check: `docker ps -a --filter name=mc-sealed-<slug>` and `docker ps -a
 --filter name=mc-egress-guard` are empty (the latter only when it was the last

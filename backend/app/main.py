@@ -263,12 +263,17 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error("Claude chat idle sweep failed to schedule: %s", e, exc_info=True)
     # ── Sealed places: outside check + seal exit code → error card ─────
-    # (ADR-110 PR 5). One query per minute; no docker call while no sealed
-    # place is provisioned. MC_SEALED_WATCH=0 turns the loop off (tests).
+    # (ADR-110 PR 5). One query and one `docker ps` per minute.
+    # MC_SEALED_WATCH=0 turns the loop off (tests) — logged as a warning.
     app.state.sealed_watch_task = None
     if os.environ.get("MC_SEALED_WATCH", "1") != "0":
         from app.services import sealed_places as _sealed_places
         app.state.sealed_watch_task = asyncio.create_task(_sealed_places.watch_loop())
+    else:
+        logger.warning(
+            "MC_SEALED_WATCH=0: the sealed-place health cycle is OFF — no outside check, "
+            "no seal-failure card, no stop of an unexpected sealed container"
+        )
     yield
     _sealed_watch = getattr(app.state, "sealed_watch_task", None)
     if _sealed_watch is not None and not _sealed_watch.done():

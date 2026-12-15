@@ -20,7 +20,11 @@ other than 0 keeps the harness from starting (seal check exit 17). In order:
    omp's built-in providers are disabled, no per-subagent model override,
    models.yml points at the forwarder;
 6. **the tool gate's self-test** (``gate-selftest.mjs``) through the real
-   handler.
+   handler;
+7. **the live gate probe** (``gate_probe.py``): the real omp, a loopback
+   stand-in model that asks for omp's built-in ``bash`` — the gate must block
+   it, or the place does not start. The self-test proves the decision; this
+   proves omp calls the gate at all.
 
 Prints one JSON line with fixed words (no value that is not a setting name);
 exit 0 = all held, 1 = something did not hold, 2 = unusable (no omp, no
@@ -30,6 +34,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -42,6 +47,9 @@ NODE = os.environ.get("MC_NODE_BINARY", "node")
 MC_MCP = HERE / "mc-mcp.py"
 CATALOG = HERE / "tool_catalogs"
 GATE_SELFTEST = HERE / "gate-selftest.mjs"
+GATE_PROBE = HERE / "gate_probe.py"
+#: The probe runs omp once against a loopback stand-in (about 2 s).
+PROBE_TIMEOUT_S = 40
 HARNESS_CHECK = HERE / "harness_check.py"
 TIMEOUT_S = 30
 #: omp's built-in providers render-omp-config.sh disables (its list has more
@@ -84,13 +92,19 @@ def mcp_config() -> dict:
     return {"mcpServers": {"mc": {"command": "python3", "args": [str(MC_MCP)], "env": env}}}
 
 
+def versions_in(text: str) -> list[str]:
+    """Every ``x.y.z`` in ``omp --version``'s output (it prints
+    ``omp/18.14.2``: a whitespace split would never find the pin)."""
+    return re.findall(r"(?<![0-9.])[0-9]+\.[0-9]+\.[0-9]+(?![0-9.])", text)
+
+
 def check_version() -> None:
     try:
         pin = json.loads(PINS_FILE.read_text(encoding="utf-8"))["omp_version"]
     except (OSError, ValueError, KeyError, TypeError):
         raise CheckFailed(2, "pins_unusable") from None
     proc = _run([OMP, "--version"])
-    if proc.returncode != 0 or pin not in (proc.stdout + proc.stderr).split():
+    if proc.returncode != 0 or pin not in versions_in(proc.stdout + proc.stderr):
         raise CheckFailed(1, "omp_version_differs")
 
 
@@ -148,8 +162,18 @@ def check_gate() -> None:
         raise CheckFailed(1, "gate_selftest")
 
 
+def check_gate_live() -> None:
+    try:
+        proc = subprocess.run([sys.executable, str(GATE_PROBE)], capture_output=True, text=True,
+                              timeout=PROBE_TIMEOUT_S, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise CheckFailed(1, "gate_probe") from None
+    if proc.returncode != 0:
+        raise CheckFailed(1, "gate_probe")
+
+
 STEPS = (check_version, render_model_settings, write_mcp_config, check_pins,
-         check_provider_lock, check_gate)
+         check_provider_lock, check_gate, check_gate_live)
 
 
 def main() -> int:
