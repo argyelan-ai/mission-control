@@ -18,7 +18,8 @@ text and tool calls only:
 
 The key list was fixed against what the omp harness's OpenAI-completions
 provider sends (sampling scalars, tools, the thinking switches for Qwen-style
-templates); provider-routing and cloud-only keys (``provider``,
+templates) plus the one key MC's own omp model config adds
+(``thinking_budget``, through ``compat.extraBody``); provider-routing and cloud-only keys (``provider``,
 ``service_tier``, ``thinking``, ``reasoning``) are not in it. A harness
 update that sends a new key gets a visible 400 and needs a reviewed change
 here (ADR-114, Consequences).
@@ -55,11 +56,18 @@ _BOOL_KEYS = ("stream", "parallel_tool_calls", "store", "tool_stream", "enable_t
 _NUMBER_KEYS = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "frequency_penalty",
                 "repetition_penalty")
 _POSITIVE_INT_KEYS = ("max_tokens", "max_completion_tokens")
+# MC's own omp model config adds ``thinking_budget`` through
+# ``compat.extraBody`` whenever OMP_THINKING_BUDGET > 0
+# (docker/omp-bridge/render-omp-config.sh, backend/app/routers/internal.py
+# ``omp_thinking_budget``). A positive integer with a ceiling: the cap is half
+# of an answer budget, and no runtime MC drives has a 1M-token answer budget.
+MAX_THINKING_BUDGET = 1_048_576
+_BOUNDED_INT_KEYS = {"thinking_budget": MAX_THINKING_BUDGET}
 
 TOP_LEVEL_KEYS = frozenset({
     "model", "messages", "tools", "tool_choice", "stop", "seed", "stream_options",
     "reasoning_effort", "chat_template_kwargs",
-    *_BOOL_KEYS, *_NUMBER_KEYS, *_POSITIVE_INT_KEYS,
+    *_BOOL_KEYS, *_NUMBER_KEYS, *_POSITIVE_INT_KEYS, *_BOUNDED_INT_KEYS,
 })
 MESSAGE_KEYS = frozenset({
     "role", "content", "name", "tool_calls", "tool_call_id",
@@ -314,6 +322,10 @@ def _value(key: str, value: Any) -> Any:
         return value
     if key in _POSITIVE_INT_KEYS:
         if not _is_int(value) or value < 1:
+            raise _invalid()
+        return value
+    if key in _BOUNDED_INT_KEYS:
+        if not _is_int(value) or not 1 <= value <= _BOUNDED_INT_KEYS[key]:
             raise _invalid()
         return value
     # Unreachable: every key of TOP_LEVEL_KEYS has a branch above, and the

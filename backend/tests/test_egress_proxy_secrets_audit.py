@@ -220,7 +220,7 @@ def test_decision_line_shape():
     assert rec == {
         "ts": "2026-12-14T10:00:00Z", "id": "req-1", "workload": "vector-workload",
         "profile": "sealed.reader", "profile_hash": w.profile.hash, "upstream": "mc",
-        "rule": "GET /api/v1/agent/boards/{id}/tasks", "method": "GET",
+        "rule": "GET /api/v1/agent/boards/{board_id}/tasks", "method": "GET",
         "path": "/mc/api/v1/agent/boards/b1/tasks", "decision": "allow", "reason": "ok",
     }
     assert b"secretvalue" not in line  # query values never logged

@@ -143,6 +143,7 @@ def test_sealed_container_profile():
     assert env["MC_API_URL"] == "http://127.0.0.1:18080/mc"
     assert env["OPENAI_BASE_URL"] == "http://127.0.0.1:18080/model/v1"
     assert env["MC_TOKEN"] == env["OPENAI_API_KEY"] == PLACEHOLDER_TOKEN
+    assert env["MC_AGENT_TOKEN"] == PLACEHOLDER_TOKEN  # mc-mcp agent mode (S1r)
     assert env["MC_SEAL_PROFILE_HASH"] == load_profile("sealed.reader").hash
     assert not any("${" in str(v) for v in env.values())
 
@@ -267,6 +268,70 @@ def test_refused_declarations(workloads, code):
     with pytest.raises(sw.SealedRenderError) as exc:
         apply(TEMPLATE, workloads)
     assert exc.value.code == code
+
+
+# ── credential names: precise (S1r 2026-12-15) ─────────────────────────────
+
+# A real credential name in a declared environment is refused; the sabotage
+# list of the old substring rule's job, kept by the precise one.
+REAL_CREDENTIAL_NAMES = [
+    "MC_TOKEN", "MC_TOKEN_READER", "MC_TOKEN_X", "MC_MODEL_KEY_READER", "MC_MODEL_KEY",
+    "MC_AGENT_TOKEN", "MC_AGENT_ENV_FILE", "MC_COMMS_SESSION_FILE",
+    "GH_TOKEN", "GITHUB_TOKEN", "HF_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN",
+    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "XAI_API_KEY", "SERVICE_APIKEY", "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY", "JWT_SECRET_KEY", "CLIENT_SECRET", "DB_PASSWORD", "SMTP_PASSWD",
+    "GPG_PASSPHRASE", "GOOGLE_APPLICATION_CREDENTIALS", "OAUTH_CLIENT", "SESSION_COOKIE",
+    "HTTP_AUTHORIZATION", "DATABASE_URL", "REDIS_URL", "DOCKER_HOST", "SSH_AUTH_SOCK",
+    "CLI_BRIDGE_TOKEN", "LOCAL_AUTH_TOKEN", "github_token", "ACCESS_TOKEN", "REFRESH_TOKEN",
+]
+
+# Harness settings that only look like one: counts and limits.
+NOT_CREDENTIAL_NAMES = [
+    "OMP_MAX_TOKENS", "MAX_TOKENS", "OMP_CONTEXT_WINDOW", "OMP_THINKING_BUDGET",
+    "OMP_IMAGE_COUNT_BUDGET", "OMP_MODEL_INPUT", "TOKENIZERS_PARALLELISM", "GPG_KEY",
+    "PYTHONPATH", "LD_LIBRARY_PATH", "MC_SEAL_PROFILE_HASH",
+]
+
+
+@pytest.mark.parametrize("name", REAL_CREDENTIAL_NAMES)
+def test_real_credential_names_are_refused(name):
+    assert sw.is_credential_name(name)
+    with pytest.raises(sw.SealedRenderError) as exc:
+        apply(TEMPLATE, [wl(environment={name.upper(): "x"})])
+    assert exc.value.code == "environment_credential_refused"
+
+
+@pytest.mark.parametrize("name", NOT_CREDENTIAL_NAMES)
+def test_count_and_limit_names_are_not_credentials(name):
+    assert not sw.is_credential_name(name)
+
+
+def test_omp_max_tokens_renders_and_passes_every_check():
+    """S1r: a sealed omp place must be able to set its output limit."""
+    out = apply(TEMPLATE, [wl(environment={"OMP_MAX_TOKENS": "65536", "OMP_THINKING_BUDGET": "16384"})])
+    svc = _services(out)["mc-sealed-reader"]
+    assert svc["environment"]["OMP_MAX_TOKENS"] == "65536"
+    assert sw.check_sealed_service_config("mc-sealed-reader", svc) == []
+
+
+def test_sealed_environment_holds_no_real_credential():
+    svc = _services(apply(TEMPLATE, [wl(environment={"OMP_MAX_TOKENS": "65536"})]))["mc-sealed-reader"]
+    creds = {k: v for k, v in svc["environment"].items() if sw.is_credential_name(k)}
+    assert set(creds) == {"MC_TOKEN", "MC_AGENT_TOKEN", "OPENAI_API_KEY"}
+    assert set(creds.values()) == {PLACEHOLDER_TOKEN}
+
+
+def test_declaring_mc_agent_token_is_refused_even_as_the_placeholder():
+    with pytest.raises(sw.SealedRenderError) as exc:
+        apply(TEMPLATE, [wl(environment={"MC_AGENT_TOKEN": PLACEHOLDER_TOKEN})])
+    assert exc.value.code == "environment_credential_refused"
+
+
+def test_real_mc_agent_token_in_the_running_container_is_caught():
+    svc = _services(apply(TEMPLATE, [wl()]))["mc-sealed-reader"]
+    svc["environment"]["MC_AGENT_TOKEN"] = "a-real-token"
+    assert "mc-sealed-reader: credential_in_environment:MC_AGENT_TOKEN" in sw.check_sealed_service_config(
+        "mc-sealed-reader", svc)
 
 
 def test_public_model_target_is_refused(monkeypatch):

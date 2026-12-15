@@ -7,6 +7,7 @@ import pytest
 
 from app.egress_proxy import codes
 from app.egress_proxy.body_filters import (
+    MAX_THINKING_BUDGET,
     MESSAGE_KEYS,
     TOP_LEVEL_KEYS,
     BodyRefused,
@@ -81,7 +82,7 @@ def test_allow_lists_are_the_documented_ones():
         "presence_penalty", "frequency_penalty", "repetition_penalty",
         "max_tokens", "max_completion_tokens", "stop", "seed", "store",
         "tool_stream", "reasoning_effort", "enable_thinking", "preserve_thinking",
-        "chat_template_kwargs",
+        "chat_template_kwargs", "thinking_budget",
     })
     assert MESSAGE_KEYS == frozenset({
         "role", "content", "name", "tool_calls", "tool_call_id",
@@ -168,10 +169,54 @@ def test_every_top_level_key_passes_with_a_valid_value():
         "stop": "x", "seed": -3, "store": False, "tool_stream": True, "reasoning_effort": "none",
         "enable_thinking": False, "preserve_thinking": True,
         "chat_template_kwargs": {"enable_thinking": True, "preserve_thinking": False},
+        "thinking_budget": 16384,
     }
     assert set(body) == TOP_LEVEL_KEYS
     out = _filter(body)
     assert out == {**body, "model": "m"}
+
+
+# ── what omp really sends (S1r, 2026-12-15) ────────────────────────────
+#
+# Re-checked against the image the fleet runs: `mc-omp-agent:latest`,
+# `omp --version` = omp/18.14.2. Its chat-completions body builder
+# (packages/ai/src/providers/openai-completions.ts) sets model, messages,
+# stream, stream_options, store, the sampling scalars, stop, tools,
+# tool_choice, max_tokens / max_completion_tokens, the reasoning switches
+# (reasoning_effort, chat_template_kwargs, enable_thinking, tool_stream) and
+# then merges `compat.extraBody`. The binary itself never writes
+# `thinking_budget`; MC's own docker/omp-bridge/render-omp-config.sh puts it
+# into `compat.extraBody` whenever OMP_THINKING_BUDGET > 0. The S1r re-run
+# saved the request omp sent with the S1 model settings; this is its key set,
+# and the guard refused it with 400 egress_body_unknown_key before this fix.
+OMP_18_14_2_S1R_REQUEST_KEYS = frozenset({
+    "max_completion_tokens", "messages", "model", "reasoning_effort", "store",
+    "stream", "stream_options", "thinking_budget", "tools",
+})
+
+
+def test_omp_request_with_mc_thinking_budget_passes():
+    assert OMP_18_14_2_S1R_REQUEST_KEYS <= TOP_LEVEL_KEYS
+    body = {
+        "model": "x", "messages": [{"role": "user", "content": "a"}], "stream": True,
+        "stream_options": {"include_usage": True}, "store": False, "reasoning_effort": "high",
+        "max_completion_tokens": 131072, "thinking_budget": 65536,
+        "tools": [{"type": "function", "function": {"name": "f", "parameters": {"type": "object"}}}],
+    }
+    assert set(body) == OMP_18_14_2_S1R_REQUEST_KEYS
+    assert _filter(body)["thinking_budget"] == 65536
+
+
+@pytest.mark.parametrize("value", [0, -1, 1.5, "1024", True, None, MAX_THINKING_BUDGET + 1, [1024], {"v": 1}])
+def test_thinking_budget_must_be_a_bounded_positive_integer(value):
+    body = {"messages": [{"role": "user", "content": "a"}], "thinking_budget": value}
+    assert _refused(body) == codes.BODY_INVALID
+
+
+@pytest.mark.parametrize("value", [1, 1024, MAX_THINKING_BUDGET])
+def test_thinking_budget_edges_pass(value):
+    body = {"messages": [{"role": "user", "content": "a"}], "thinking_budget": value}
+    assert _filter(body)["thinking_budget"] == value
 
 
 def test_every_message_key_passes_with_a_valid_value():

@@ -4,6 +4,52 @@
 **Date:** 2026-12-14
 **Scope:** Architecture/Direction · Security · Infra/Runtime · Docker · Backend/Services
 
+> **Status note — practical corrections from the S1 re-run (S1r, 2026-12-15).**
+> The decisions below stand unchanged. The by-hand re-run on this design
+> (network row and offline start passed; the tool lock failed closed on its
+> allow side) found gaps between the design and the code that calls it,
+> fixed in one follow-up PR:
+>
+> 1. **Profile and tools are held together.** `sealed.reader` (§5 shows its
+>    first state) served no `mc-mcp` read tool completely. The sealed MC tool
+>    catalog is now data next to the profile
+>    (`backend/app/egress_proxy/tool_catalogs/sealed.reader.json`): seven read
+>    tools (`mc_agents`, `mc_tasks`, `mc_checklist`, `mc_get_project`,
+>    `mc_get_deliverables`, `mc_box_status`, `ext_status`) with the exact GET
+>    routes they call. The profile's MC side is exactly those routes plus
+>    `/health` (the seal check's probe), still GET-only; `mc_tasks`' `limit`
+>    is an allowed query name. A parity test runs every catalog tool against
+>    a recording stub through the real `decide()` and fails on a refused
+>    call, an undeclared route or an unused rule. Left out, with the reason
+>    in the catalog: `mc_task_detail` (its route returns the task's
+>    encrypted credential fields), `mc_who` (needs the `comms:talk` grant,
+>    outside the sealed scope set), `mc_inbox` (acks = writes), vault and
+>    web search.
+> 2. **`thinking_budget`** joins the `openai.text_only` allow-list as a
+>    bounded positive integer: MC's own omp model config adds it through
+>    `compat.extraBody` (re-checked against omp 18.14.2).
+> 3. **Credential names are matched precisely** (reserved prefixes
+>    `MC_TOKEN_`/`MC_MODEL_KEY_`, known secret names, credential words as
+>    whole name parts), so `OMP_MAX_TOKENS` can be set on a sealed place.
+> 4. **`MC_AGENT_TOKEN`** is part of the fixed sealed environment, set to the
+>    placeholder, so `mc-mcp` runs in agent mode; still no real credential
+>    inside.
+> 5. **Guard down (§7):** omp 18.14.2 repeats a failed turn up to ten times,
+>    so the place showed nothing for minutes. The sealed omp pins
+>    (`docker/mc-sealed/omp/pins.json`, applied and read back by
+>    `harness_check.py`, the harness read-back of §8 a 8) now include
+>    `retry.enabled=false` next to `tools.xdev=false` and
+>    `mcp.startupTimeoutMs=15000`. omp's own transport retries (6 HTTP
+>    attempts plus one provider retry) have **no setting** in 18.14.2: the
+>    "model unreachable" state therefore appears after about **32 s**
+>    (measured), not "at once". Faster needs an omp option or the guard
+>    health of `/_egress/health` read by the harness side (ADR-110).
+> 6. **Tool-gate names.** omp names an MCP tool `mcp__<server>_<tool>` and
+>    drops a leading `<server>_` from the tool (`mc_tasks` → `mcp__mc_tasks`).
+>    The gate is ADR-110's; it takes its allow list from
+>    `app.egress_proxy.tool_catalog.sealed_tool_names()`, which refuses a
+>    catalog where two tools would share one name.
+
 ## Context
 
 MC is about to run its first **sealed workload**: an agent place that reads

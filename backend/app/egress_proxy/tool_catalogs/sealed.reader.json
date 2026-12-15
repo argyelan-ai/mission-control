@@ -1,0 +1,25 @@
+{
+ "comment": "The sealed MC tool catalog for profile sealed.reader (ADR-114 S1r corrections). Every tool here is an mc-mcp read tool a sealed place may call in agent mode; routes are the exact upstream calls it makes, written as the profile writes them. tests/test_sealed_tool_catalog_parity.py runs each tool against a recording stub and holds this file, the profile and scripts/mc-mcp.py together. ADR-110 builds its tool gate from sealed_tool_names().",
+ "profile": "sealed.reader",
+ "mcp_server": "mc",
+ "tools": [
+  {"name": "mc_agents", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/agents"]},
+  {"name": "mc_tasks", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/tasks"]},
+  {"name": "mc_checklist", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/checklist"]},
+  {"name": "mc_get_project", "routes": ["GET /api/v1/agent/projects/{project_id}"]},
+  {"name": "mc_get_deliverables", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables"]},
+  {"name": "mc_box_status", "routes": ["GET /api/v1/agent/boxes/status"]},
+  {"name": "ext_status", "routes": ["GET /api/v1/agent/install-requests", "GET /api/v1/agent/install-requests/{request_id}"]}
+ ],
+ "probe_routes": [
+  {"route": "GET /health", "reason": "the seal check's liveness call through the guard (ADR-114 §8 a 6); no tool calls it"}
+ ],
+ "excluded": [
+  {"name": "mc_task_detail", "reason": "GET .../tasks/{task_id}/detail returns the whole task row, including credentials_encrypted and credential_id; a sealed place must not receive credential material, even encrypted. Back in the catalog once the agent detail route drops those fields."},
+  {"name": "mc_who", "reason": "GET /agent/comms/who needs the comms:talk grant, which also unlocks mc_send; it is outside the sealed scope set, so the route would only ever answer 403."},
+  {"name": "mc_inbox", "reason": "acknowledges what it reads (POST /agent/me/inbox/ack): a write."},
+  {"name": "mc_vault_search", "reason": "the vault is excluded for sealed places (right-hand concept, ADR-110)."},
+  {"name": "mc_vault_read", "reason": "the vault is excluded for sealed places (right-hand concept, ADR-110)."},
+  {"name": "web_search", "reason": "a sealed place does not search the web (right-hand concept, ADR-110)."}
+ ]
+}

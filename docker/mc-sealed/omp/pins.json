@@ -1,0 +1,9 @@
+{
+ "comment": "omp settings a sealed omp place pins and reads back before the harness starts (ADR-114 §8 a 8, §9; S1r corrections). harness_check.py applies them with `omp config set` and reads each back with `omp config get`; a sealed omp image names it as its manifest's harness_check. Measured on omp 18.14.2.",
+ "omp_version": "18.14.2",
+ "pins": {
+  "tools.xdev": "false",
+  "mcp.startupTimeoutMs": "15000",
+  "retry.enabled": "false"
+ }
+}
