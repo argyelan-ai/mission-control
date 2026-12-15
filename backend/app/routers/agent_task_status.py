@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -919,17 +919,22 @@ async def agent_list_tasks(
     status_filter: str | None = Query(None, alias="status"),
     assigned_agent_id: uuid.UUID | None = Query(None),
     parent_task_id: uuid.UUID | None = Query(None),
+    project_id: uuid.UUID | None = Query(None),
+    since: datetime | None = Query(None),
     limit: int = Query(50, le=200),
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
 ):
-    """List a board's tasks — with optional filters."""
+    """List a board's tasks — with optional filters.
+
+    ``project_id`` keeps one project's tasks; ``since`` (ISO date or time,
+    UTC when no zone is given) keeps tasks changed on or after it
+    (``updated_at``). Each row carries its project and its dates, so a
+    reader can answer "this week" from the data (ADR-110 S2)."""
     if agent.board_id != board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
 
-    query = select(Task).where(Task.board_id == board_id)
-    if status_filter:
-        query = query.where(Task.status == status_filter)
+    query = _task_filter(select(Task).where(Task.board_id == board_id), status_filter, project_id, since)
     if assigned_agent_id:
         query = query.where(Task.assigned_agent_id == assigned_agent_id)
     if parent_task_id:
@@ -948,6 +953,14 @@ async def agent_list_tasks(
         )
         agent_map = {str(a.id): a.name for a in agents_result.all()}
 
+    project_ids = {t.project_id for t in tasks if t.project_id}
+    project_map: dict[str, str] = {}
+    if project_ids:
+        projects_result = await session.exec(
+            select(Project).where(Project.id.in_(project_ids))  # type: ignore[attr-defined]
+        )
+        project_map = {str(p.id): p.name for p in projects_result.all()}
+
     return [
         {
             "id": str(t.id),
@@ -958,6 +971,8 @@ async def agent_list_tasks(
             "assigned_agent_id": str(t.assigned_agent_id) if t.assigned_agent_id else None,
             "assigned_agent_name": agent_map.get(str(t.assigned_agent_id)) if t.assigned_agent_id else None,
             "parent_task_id": str(t.parent_task_id) if t.parent_task_id else None,
+            "project_id": str(t.project_id) if t.project_id else None,
+            "project_name": project_map.get(str(t.project_id)) if t.project_id else None,
             "created_at": t.created_at.isoformat() if t.created_at else None,
             "updated_at": t.updated_at.isoformat() if t.updated_at else None,
             "dispatched_at": t.dispatched_at.isoformat() if t.dispatched_at else None,
@@ -967,9 +982,25 @@ async def agent_list_tasks(
     ]
 
 
+def _task_filter(query, status_filter: str | None, project_id: uuid.UUID | None, since: datetime | None):
+    """The filters the task list and the task counts share, so "N of M"
+    always counts the same set the list was cut from."""
+    if status_filter:
+        query = query.where(Task.status == status_filter)
+    if project_id:
+        query = query.where(Task.project_id == project_id)
+    if since is not None:
+        if since.tzinfo is None:
+            since = since.replace(tzinfo=timezone.utc)
+        query = query.where(Task.updated_at >= since)  # type: ignore[operator]
+    return query
+
+
 @router.get("/boards/{board_id}/task-counts")
 async def agent_task_counts(
     board_id: uuid.UUID,
+    project_id: uuid.UUID | None = Query(None),
+    since: datetime | None = Query(None),
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
 ):
@@ -978,17 +1009,14 @@ async def agent_task_counts(
     The list route returns a newest-first slice (``limit``); a tool that
     shows it states "N of M" from these numbers, so a model cannot report a
     20-row slice as the whole board (ADR-110 §6, measured in S1r2: "19 done"
-    against 199). Counts only — no title, no text.
+    against 199). Counts only — no title, no text. ``project_id`` and
+    ``since`` narrow the count exactly as they narrow the list.
     """
     if agent.board_id != board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
-    rows = (
-        await session.exec(
-            select(Task.status, func.count())
-            .where(Task.board_id == board_id)
-            .group_by(Task.status)
-        )
-    ).all()
+    query = _task_filter(select(Task.status, func.count()).where(Task.board_id == board_id),
+                         None, project_id, since)
+    rows = (await session.exec(query.group_by(Task.status))).all()
     by_status = {str(st): int(n) for st, n in rows}
     return {"total": sum(by_status.values()), "by_status": dict(sorted(by_status.items()))}
 

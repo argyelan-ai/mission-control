@@ -4,9 +4,10 @@
  "mcp_server": "mc",
  "tools": [
   {"name": "mc_agents", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/agents"]},
-  {"name": "mc_tasks", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/task-counts"]},
+  {"name": "mc_tasks", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/task-counts", "GET /api/v1/agent/boards/{board_id}/projects"]},
   {"name": "mc_checklist", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/checklist"]},
-  {"name": "mc_get_project", "routes": ["GET /api/v1/agent/projects/{project_id}"]},
+  {"name": "mc_projects", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/projects"]},
+  {"name": "mc_get_project", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/projects", "GET /api/v1/agent/projects/{project_id}"]},
   {"name": "mc_get_deliverables", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables"]},
   {"name": "mc_box_status", "routes": ["GET /api/v1/agent/boxes/status"]},
   {"name": "ext_status", "routes": ["GET /api/v1/agent/install-requests", "GET /api/v1/agent/install-requests/{request_id}"]}

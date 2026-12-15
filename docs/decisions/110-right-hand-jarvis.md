@@ -239,7 +239,8 @@ whole installation, and the ADR says so.
 
 - **The catalog is data** next to the guard profile
   (`backend/app/egress_proxy/tool_catalogs/sealed.reader.json`, built by
-  #1157): today seven read tools with the exact routes they call; a parity
+  #1157): today eight read tools (seven, plus `mc_projects` after S2) with
+  the exact routes they call; a parity
   test holds catalog, profile and `mc-mcp` together.
 - **The tool gate** (`seal-gate.mjs`, PR 5) is separate from the lesson
   guard: its allow list is generated from `sealed_tool_names()`, exact
@@ -254,6 +255,23 @@ whole installation, and the ADR says so.
 - **Tools say how much they did not show (PR 4).** A list tool returns the
   total next to its slice ("N of M", or counts per status). S1r2 measured
   why: a 20-row default read as a total.
+- **Amendment 2026-12-16 (after S2): an eighth catalog tool, `mc_projects`.**
+  S2 measured wrong or guessed answers where a read tool lacked data: no
+  project list (the model guessed project ids — seven MC 422s), no project
+  or dates on `mc_tasks` rows ("the last 7 days" was invented), no progress
+  in `mc_get_project`, no active/paused in `mc_agents` (11 of 16 were
+  paused). Fix, by the rule below (catalog entry, profile line and
+  allowlist line in one PR): `mc_projects` reads the existing agent route
+  `GET /agent/boards/{board_id}/projects` (now open to a sealed place, a
+  fixed field list without `project_config`, task counts per project,
+  `project:read` or `tasks:read`); `mc_get_project` and
+  `mc_tasks(project=…)` take a project name or id prefix and answer an
+  unknown name with the list instead of a guess; `mc_tasks` rows carry
+  project and dates, with `since_days` (`since`) and `project_id` filters
+  that the totals follow; `mc_get_project` shows tasks done of all next to
+  the stored progress value; `mc_agents` shows `operational_mode` and
+  `status`. The guard names an MC 403 `egress_upstream_forbidden`, a 401
+  stays `egress_upstream_auth_failed`.
 - **New read tools (PR 4):** `mc_chats`, `mc_chat_read`, `mc_chat_search`,
   each with a catalog entry, a profile line and an allowlist line in the
   same PR. `mc_request` (PR 7b) and `mc_card` (ADR-113 K1s) follow the same

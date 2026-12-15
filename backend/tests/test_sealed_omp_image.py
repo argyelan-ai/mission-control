@@ -46,7 +46,8 @@ def test_gate_names_are_generated_from_the_catalog():
     committed = json.loads((OMP_DIR / "gate-names.json").read_text())
     assert committed == gate_names_document()
     assert set(committed["allow"]) == set(sealed_tool_names())
-    assert len(committed["allow"]) == 7
+    # ADR-110 S2: the eighth tool is mc_projects (a project list, so ids are looked up, not guessed)
+    assert len(committed["allow"]) == 8
 
 
 def _gate_copy(tmp_path: Path, names: dict | str | None) -> Path:

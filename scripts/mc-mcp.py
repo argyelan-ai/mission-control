@@ -277,15 +277,17 @@ def _agent_board(board_id: str = "") -> tuple[str, str]:
     return bid, ""
 
 
-def _agent_tasks(board_id: str = "", status: str = "", limit: int = 200) -> tuple[list[dict], str]:
-    """Tasks of the agent's own board (newest first, max 200).
-    Returns (tasks, error)."""
+def _agent_tasks(board_id: str = "", status: str = "", limit: int = 200,
+                 filters: dict | None = None) -> tuple[list[dict], str]:
+    """Tasks of the agent's own board (newest first, max 200); ``filters``
+    adds ``project_id`` / ``since``. Returns (tasks, error)."""
     bid, err = _agent_board(board_id)
     if err:
         return [], err
     params: dict = {"limit": max(1, min(int(limit or 200), 200))}
     if status:
         params["status"] = status
+    params.update(filters or {})
     r = _agent_call("GET", f"/agent/boards/{bid}/tasks", params=params)
     if _is_error(r):
         return [], f"Error: {r['error']}"
@@ -457,14 +459,24 @@ def mc_agents(board_id: str = "") -> str:
         r = _agent_call("GET", f"/agent/boards/{bid}/agents")
         if _is_error(r):
             return f"Error: {r['error']}"
+        agents = r if isinstance(r, list) else []
+        if not agents:
+            return "No agents found"
+        # operational_mode: active | paused (a paused agent gets no work);
+        # status: idle | busy | offline … (ADR-110 S2: "11 of 16 paused" was invisible)
+        modes: dict[str, int] = {}
+        for a in agents:
+            mode = a.get("operational_mode") or "?"
+            modes[mode] = modes.get(mode, 0) + 1
         lines = [
             f"- {a.get('name', '?')} | {a.get('role') or '?'} | "
+            f"{a.get('operational_mode') or '?'} · {a.get('status') or '?'} | "
             f"{a.get('provision_status', '?')} | id={str(a.get('id', '?'))[:8]}"
-            for a in (r or [])
+            for a in agents
         ]
-        if not lines:
-            return "No agents found"
-        return "\n".join([f"{len(lines)} agents on this board (complete list)."] + lines)
+        head = (f"{len(agents)} agents on this board (complete list): {_count_line(modes)}. "
+                "Columns: name | role | mode · status | provisioning | id.")
+        return "\n".join([head] + lines)
     params = {}
     if board_id:
         params["board_id"] = board_id
@@ -490,11 +502,14 @@ def _get_boards() -> list:
     return result if isinstance(result, list) else result.get("boards", [])
 
 
-def _get_tasks_from_boards(board_id: str = "", status: str = "", limit: int = 200) -> list[dict]:
+def _get_tasks_from_boards(board_id: str = "", status: str = "", limit: int = 200,
+                           project_id: str = "") -> list[dict]:
     """Load tasks from one or all boards. Returns tasks with a _board_id field."""
     params: dict = {"limit": limit}
     if status:
         params["status"] = status
+    if project_id:
+        params["project_id"] = project_id
     if board_id:
         result = _api("GET", f"/boards/{board_id}/tasks", params=params)
         if "error" in result:
@@ -523,16 +538,18 @@ def _count_line(by_status: dict) -> str:
     return ", ".join(f"{st} {n}" for st, n in sorted(by_status.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
-def _task_totals(counts, status: str, fetched: int, limit: int) -> list[str]:
+def _task_totals(counts, status: str, fetched: int, limit: int, scope: str = "") -> list[str]:
     """The lines that say how much of the board a task slice is (ADR-110 §6:
-    a model read a 20-row default as the total — "19 done" against 199)."""
+    a model read a 20-row default as the total — "19 done" against 199).
+    ``scope`` names the project / since filter the counts were narrowed by."""
     if _is_error(counts) or not isinstance(counts, dict) or not isinstance(counts.get("total"), int):
         reason = counts["error"] if _is_error(counts) else "no count in the answer"
         return [f"Total unknown (task counts unavailable: {reason}). Showing {fetched} rows, newest "
                 f"first; the list stops at limit={limit}, so these may not be all."]
     by_status = counts.get("by_status") if isinstance(counts.get("by_status"), dict) else {}
     total = counts["total"]
-    head = f"Board total: {total} tasks" + (f" — {_count_line(by_status)}." if by_status else ".")
+    head = (f"Tasks {scope}: {total}" if scope else f"Board total: {total} tasks") + (
+        f" — {_count_line(by_status)}." if by_status else ".")
     matching = by_status.get(status, 0) if status else total
     scope = f" with status {status}" if status else ""
     shown = f"Showing {fetched} of {matching}{scope}, newest first."
@@ -541,29 +558,76 @@ def _task_totals(counts, status: str, fetched: int, limit: int) -> list[str]:
     return [head, shown]
 
 
+def _day(value) -> str:
+    """An ISO timestamp → its date (YYYY-MM-DD), '?' when missing."""
+    return value[:10] if isinstance(value, str) and len(value) >= 10 else "?"
+
+
+def _today() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def _since_date(days: int) -> str:
+    from datetime import timedelta
+    return (datetime.now(timezone.utc).date() - timedelta(days=max(0, int(days)))).isoformat()
+
+
+def _task_line(t: dict) -> str:
+    title = (t.get("title") or "?")[:50]
+    st = t.get("status", "?")
+    agent = t.get("assigned_agent_name") or "—"
+    project = t.get("project_name") or ("project " + str(t["project_id"])[:8] if t.get("project_id") else "no project")
+    dates = f"created {_day(t.get('created_at'))} · updated {_day(t.get('updated_at'))}"
+    if t.get("completed_at"):
+        dates += f" · done {_day(t.get('completed_at'))}"
+    tid = str(t.get("id", "?"))[:8]
+    return f"[{st}] {title} | {agent} | {project} | {dates} | id={tid}"
+
+
 @_tool("everyone", "tasks:read")
-def mc_tasks(board_id: str = "", status: str = "", agent_name: str = "", limit: int = 20) -> str:
-    """List tasks — filterable by board_id, status (inbox/in_progress/review/done/blocked/failed), agent_name.
-    As an agent: only the own board. The first lines give the board's totals
-    (all tasks and per status) and how many of them are shown — use those
-    numbers for counts, never the number of listed rows."""
+def mc_tasks(board_id: str = "", status: str = "", agent_name: str = "", limit: int = 20,
+             project: str = "", since_days: int = 0) -> str:
+    """List tasks — filterable by board_id, status (inbox/in_progress/review/done/blocked/failed),
+    agent_name, project (id, id prefix or name — see mc_projects) and since_days (only tasks
+    changed in the last N days, e.g. 7 for "this week").
+    As an agent: only the own board. The first lines give today's date and the totals
+    (all tasks and per status, narrowed by project / since_days) and how many of them are
+    shown — use those numbers for counts, never the number of listed rows. Each row shows
+    status, title, agent, project, its dates (created · updated · done) and a short id."""
+    since = _since_date(since_days) if since_days and int(since_days) > 0 else ""
+    project_id = ""
+    if project:
+        project_id, err = _resolve_project(project, board_id)
+        if err:
+            return err
+    scope = " ".join(x for x in (
+        f"in project {project}" if project else "",
+        f"changed since {since}" if since else "",
+    ) if x)
     if _is_agent():
         bid, err = _agent_board(board_id)
         if err:
             return err
-        tasks, err = _agent_tasks(board_id=bid, status=status, limit=limit)
+        filters = {k: v for k, v in (("project_id", project_id), ("since", since)) if v}
+        tasks, err = _agent_tasks(board_id=bid, status=status, limit=limit, filters=filters)
         if err:
             return err
-        header = _task_totals(_agent_call("GET", f"/agent/boards/{bid}/task-counts"),
-                              status, len(tasks), max(1, min(int(limit or 200), 200)))
+        counts = (_agent_call("GET", f"/agent/boards/{bid}/task-counts", params=filters) if filters
+                  else _agent_call("GET", f"/agent/boards/{bid}/task-counts"))
+        header = _task_totals(counts, status, len(tasks), max(1, min(int(limit or 200), 200)), scope)
     else:
         # the operator routes return every matching task, no slice
-        tasks = _get_tasks_from_boards(board_id=board_id, status=status, limit=limit)
+        tasks = _get_tasks_from_boards(board_id=board_id, status=status, limit=limit,
+                                       project_id=project_id)
+        if since:
+            tasks = [t for t in tasks if _day(t.get("updated_at")) >= since]
         by_status: dict[str, int] = {}
         for t in tasks:
             by_status[t.get("status", "?")] = by_status.get(t.get("status", "?"), 0) + 1
-        header = [f"Total: {len(tasks)} tasks" + (f" with status {status}" if status else "")
+        header = [f"Total: {len(tasks)} tasks" + (f" {scope}" if scope else "")
+                  + (f" with status {status}" if status else "")
                   + (f" — {_count_line(by_status)}" if by_status else "") + "; all listed."]
+    header.append(f"Today (UTC): {_today()}. Dates below are UTC days.")
     fetched = len(tasks)
     if agent_name:
         tasks = [t for t in tasks if agent_name.lower() in (t.get("assigned_agent_name") or "").lower()]
@@ -571,11 +635,7 @@ def mc_tasks(board_id: str = "", status: str = "", agent_name: str = "", limit: 
                       f"{len(tasks)} of them match.")
     lines = list(header)
     for t in tasks:
-        title = t.get("title", "?")[:50]
-        st = t.get("status", "?")
-        agent = t.get("assigned_agent_name") or "—"
-        tid = t.get("id", "?")[:8]
-        lines.append(f"[{st}] {title} | {agent} | id={tid}")
+        lines.append(_task_line(t))
     if not tasks:
         lines.append("No tasks found")
     return "\n".join(lines)
@@ -971,28 +1031,127 @@ def mc_system_status() -> str:
     return "\n".join(lines)
 
 
+_UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def _list_projects(board_id: str = "") -> tuple[list[dict], str]:
+    """Projects of the own board (agent) or of one / every board (operator).
+    Returns (projects, error)."""
+    if _is_agent():
+        bid, err = _agent_board(board_id)
+        if err:
+            return [], err
+        r = _agent_call("GET", f"/agent/boards/{bid}/projects")
+        if _is_error(r):
+            return [], f"Error: {r['error']}"
+        return (r if isinstance(r, list) else []), ""
+    bids = [board_id] if board_id else [b.get("id") for b in _get_boards() if b.get("id")]
+    out: list[dict] = []
+    for bid in bids:
+        r = _api("GET", f"/boards/{bid}/projects")
+        if _is_error(r):
+            return [], f"Error: {r['error']}"
+        out.extend(r if isinstance(r, list) else [])
+    return out, ""
+
+
+def _resolve_project(needle: str, board_id: str = "") -> tuple[str, str]:
+    """A project id from an id, an id prefix or a name (exact, then prefix,
+    then part of the name). A full UUID passes without a lookup. Returns
+    (project_id, error); the error lists the projects to pick from, so a
+    model never has to guess an id (ADR-110 S2: seven 422s from guesses)."""
+    needle = (needle or "").strip()
+    if not needle:
+        return "", "Error: no project given — list them with mc_projects."
+    if _UUID_RE.fullmatch(needle):
+        return needle.lower(), ""
+    projects, err = _list_projects(board_id)
+    if err:
+        return "", err
+    low = needle.lower()
+
+    def name(p: dict) -> str:
+        return (p.get("name") or "").strip().lower()
+
+    matches = ([p for p in projects if name(p) == low]
+               or [p for p in projects if name(p).startswith(low) or str(p.get("id", "")).lower().startswith(low)]
+               or [p for p in projects if low in name(p)])
+    if len(matches) == 1:
+        return str(matches[0].get("id")), ""
+    pool = matches or projects
+    listing = "; ".join(f"{p.get('name') or '?'} (id={p.get('id')})" for p in pool[:30])
+    if not matches:
+        return "", f"Error: no project matches '{needle}'. Projects: {listing or 'none'}."
+    return "", f"Error: '{needle}' matches {len(matches)} projects: {listing}. Pass the id."
+
+
+def _progress_line(counts) -> str:
+    if not isinstance(counts, dict) or not isinstance(counts.get("total"), int):
+        return ""
+    total, done = counts["total"], int(counts.get("done") or 0)
+    if not total:
+        return "Tasks: none yet."
+    rest = {k: v for k, v in (counts.get("by_status") or {}).items() if k != "done"}
+    tail = f" — open: {_count_line(rest)}" if rest else ""
+    return f"Tasks: {done} of {total} done ({round(100 * done / total)} %){tail}."
+
+
 @_tool("everyone", "project:read")
 def mc_get_project(project_id: str) -> str:
-    """Fetch project details + phases + briefing (for agent context).
+    """Fetch one project: status, description, progress (tasks done of all, and the
+    stored progress value), briefing and phases.
+    project_id: the project's id, an id prefix or its name (see mc_projects).
     As an agent: only projects of the own board (permission project:read)."""
+    pid, err = _resolve_project(project_id)
+    if err:
+        return err
     if _is_agent():
-        data = _agent_call("GET", f"/agent/projects/{project_id}")
+        data = _agent_call("GET", f"/agent/projects/{pid}")
     else:
-        data = _api("GET", f"/projects/{project_id}")
-    if "error" in data:
-        return f"Error: {data['error']}"
+        data = _api("GET", f"/projects/{pid}")
+    if _is_error(data) or not isinstance(data, dict):
+        return f"Error: {data['error'] if _is_error(data) else 'no project in the answer'}"
     project = data
-    phases = project.get("phases", [])
-    briefing = project.get("briefing_doc") or "_Kein Briefing vorhanden._"
+    phases = project.get("phases") or []
+    briefing = project.get("briefing_doc") or "_No briefing._"
 
     lines = [
         f"# Project: {project.get('name', 'Unknown')}",
-        f"Status: {project.get('status', '?')}",
-        f"\n## Briefing\n{briefing}",
-        f"\n## Phases ({len(phases)})",
+        f"Status: {project.get('status', '?')} · type {project.get('project_type') or '?'} · "
+        f"priority {project.get('priority') or '?'} · id={project.get('id', pid)}",
     ]
+    progress = _progress_line(project.get("task_counts"))
+    if progress:
+        lines.append(progress)
+    if isinstance(project.get("progress_pct"), int):
+        lines.append(f"Stored progress value: {project['progress_pct']} % (set by hand or the planner; "
+                     "the task count is live).")
+    if project.get("description"):
+        lines.append(f"Description: {str(project['description'])[:600]}")
+    lines += [f"\n## Briefing\n{briefing}", f"\n## Phases ({len(phases)})"]
     for p in phases:
-        lines.append(f"- [{p['status']}] {p['title']} (order={p['order']})")
+        lines.append(f"- [{p.get('status', '?')}] {p.get('title', '?')} (order={p.get('order', '?')})")
+    return "\n".join(lines)
+
+
+@_tool("everyone", "project:read")
+def mc_projects(board_id: str = "") -> str:
+    """List the projects — name, status, tasks done of all, stored progress value and id.
+    Use the id or the name with mc_get_project and mc_tasks(project=...).
+    As an agent: only the projects of the own board."""
+    projects, err = _list_projects(board_id)
+    if err:
+        return err
+    if not projects:
+        return "No projects found"
+    lines = [f"{len(projects)} projects (complete list). Columns: name | status | tasks done of all | "
+             "stored progress | id."]
+    for p in projects:
+        c = p.get("task_counts")
+        tasks = (f"{int(c.get('done') or 0)} of {c['total']} tasks done"
+                 if isinstance(c, dict) and isinstance(c.get("total"), int) else "tasks ?")
+        pct = f"{p['progress_pct']} %" if isinstance(p.get("progress_pct"), int) else "?"
+        lines.append(f"- {p.get('name') or '?'} | {p.get('status') or '?'} | {tasks} | {pct} | id={p.get('id', '?')}")
     return "\n".join(lines)
 
 

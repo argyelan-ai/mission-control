@@ -40,6 +40,7 @@ OPERATOR_TOOLS = frozenset({
     "ext_request", "ext_status", "mc_agents", "mc_box_status", "mc_bridge_status", "mc_checklist",
     "mc_checklist_add", "mc_checklist_done", "mc_complete_phase", "mc_create_task",
     "mc_get_deliverables", "mc_get_project", "mc_inbox", "mc_logs", "mc_msg", "mc_patch_task",
+    "mc_projects",  # ADR-110 S2: a project list for everyone, so ids are looked up
     "mc_register_deliverable", "mc_restart_worker", "mc_send", "mc_system_status", "mc_task_detail",
     "mc_tasks", "mc_vault_read", "mc_vault_search", "mc_who", "web_search",
 })
@@ -137,7 +138,7 @@ def test_sealed_drops_catalog_tools_outside_the_tokens_scopes(monkeypatch, tmp_p
     mod = _load(monkeypatch, tmp_path, {"MC_AGENT_TOKEN": AGENT_TOKEN, "MC_SEAL_PROFILE": "sealed.reader"})
     FakeMC(overrides=_me(True, ["tasks:read", "heartbeat"])).install(mod, monkeypatch)
     mod._settle_tools()
-    _assert_exact(_names(mod), SEALED_TOOLS - {"mc_get_project"})
+    _assert_exact(_names(mod), SEALED_TOOLS - {"mc_get_project", "mc_projects"})
 
 
 def test_sealed_environment_keeps_the_catalog_when_mc_cannot_answer(monkeypatch, tmp_path):
@@ -247,16 +248,24 @@ def test_catalog_tool_scopes_match_the_routes_they_call(monkeypatch, tmp_path):
     mod = _load(monkeypatch, tmp_path, {})
     for tool in CATALOG.tools:
         _aud, scope = mod.TOOL_DECLARATIONS[tool.name]
-        needed = set()
         for route in tool.routes:
             path = route.split(" ", 1)[1].replace("{request_id}", "{approval_id}")
             if path == "/api/v1/agent/me":
                 continue  # the own row, no scope
-            needed |= route_scopes[path]
-        if scope == "agent":
-            assert needed == set(), (tool.name, needed)
-        else:
-            assert needed == {frozenset({scope})}, (tool.name, scope, needed)
+            options = route_scopes[path]
+            if scope == "agent":
+                assert options == set(), (tool.name, route, options)
+            else:
+                # the declared scope alone opens the route (ADR-110 S2: the
+                # project list takes project:read or tasks:read)
+                assert options and any(opt <= {scope} for opt in options), (tool.name, scope, route, options)
+
+
+def test_project_tools_declare_project_read_and_mc_tasks_tasks_read(monkeypatch, tmp_path):
+    mod = _load(monkeypatch, tmp_path, {})
+    assert mod.TOOL_DECLARATIONS["mc_projects"] == ("everyone", "project:read")
+    assert mod.TOOL_DECLARATIONS["mc_get_project"] == ("everyone", "project:read")
+    assert mod.TOOL_DECLARATIONS["mc_tasks"] == ("everyone", "tasks:read")
 
 
 # ── totals: "N of M" ──────────────────────────────────────────────────
@@ -322,7 +331,10 @@ def test_mc_tasks_without_counts_says_the_total_is_unknown(agent_mod, monkeypatc
 def test_mc_tasks_empty_board_still_shows_totals(agent_mod, monkeypatch):
     _tasks_fake([], counts=(200, {"total": 0, "by_status": {}})).install(agent_mod, monkeypatch)
     out = agent_mod.mc_tasks()
-    assert out.splitlines() == ["Board total: 0 tasks.", "Showing 0 of 0, newest first.", "No tasks found"]
+    lines = out.splitlines()
+    assert lines[:2] == ["Board total: 0 tasks.", "Showing 0 of 0, newest first."]
+    assert lines[2].startswith("Today (UTC): ")  # ADR-110 S2: "this week" needs today's date
+    assert lines[3:] == ["No tasks found"]
 
 
 def test_mc_tasks_operator_counts_what_it_lists(monkeypatch, tmp_path):
@@ -343,4 +355,4 @@ def test_ext_status_states_n_of_m(agent_mod, monkeypatch):
 
 def test_mc_agents_says_the_list_is_complete(agent_mod, monkeypatch):
     FakeMC().install(agent_mod, monkeypatch)
-    assert agent_mod.mc_agents().splitlines()[0] == "1 agents on this board (complete list)."
+    assert agent_mod.mc_agents().splitlines()[0].startswith("1 agents on this board (complete list)")
