@@ -4,6 +4,11 @@
 **Date:** 2026-12-12
 **Scope:** Architecture/Direction · Frontend/Pages · Backend/API · Backend/Services · Security
 
+> **Note (2026-12-15) — [ADR-110](110-right-hand-jarvis.md) has landed.** The approval contract §7
+> points to is ADR-110 §8; it states the "fetch and pin before the card,
+> never run" exception from its side. The install kinds move into the
+> registry in the right-hand build's PR 3. Nothing in this ADR changes.
+
 ## Context
 
 An agent can do more when it has *capabilities*: skills (text instructions),

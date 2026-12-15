@@ -118,8 +118,16 @@ next to stages 1–2 (F #1138 and 0 #1139 done); new kinds only after the measur
 **Sealed workloads ([ADR-114](decisions/114-sealed-egress.md), operator decision 2026-12-14):**
 a sealed container gets no network at all; one Unix socket leads to one egress guard that rebuilds
 every request against an allow-list, attaches the credentials and logs before it forwards (fail
-closed). Four small PRs, invisible, then the by-hand pre-trial is repeated as the gate before the
-right-hand build (ADR-110, pending) continues.
+closed). Four small PRs, invisible (done, #1153–#1157); the by-hand pre-trial was repeated as the
+gate and passed every row (2026-12-15).
+
+**The right hand ([ADR-110](decisions/110-right-hand-jarvis.md), operator decisions E1–E5 of 2026-12-12):**
+Jarvis in front as a normal, sealed chat place: it reads through a fixed tool catalog and changes
+things only through request cards the operator taps in MC. Order 0 (the ADR) → 1 (flag, scopes,
+route allowlist and probe) → 5 (the sealed place on ADR-114) → 2 (chat read routes, neutraliser) →
+4 (tool catalog in `mc-mcp`) → by-hand acceptance trial S2 → 7a (stage 1: read only) → 3 → 6 → 7b
+(stage 2: cards), next to stages 1–2; the old voice worker is retired two weeks after the new
+place starts.
 
 ---
 

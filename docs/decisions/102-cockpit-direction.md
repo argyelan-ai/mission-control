@@ -4,6 +4,13 @@
 **Datum:** 2026-11-17
 **Scope:** Architecture/Direction · Docs
 
+> **Note (2026-12-15) — [ADR-110](110-right-hand-jarvis.md).** "Voice is a function in every chat" is
+> how the right hand is built: Jarvis is a normal chat place with a profile,
+> spoken to through the chat's own voice (ADR-091, now accepted) — not a
+> separate assistant. The separate voice worker is retired in its own PR two
+> weeks after the new place starts (ADR-110 decision E5). Nothing in this ADR
+> changes.
+
 ## Kontext
 
 Since ADR-085 the north star was "an autonomous team the operator leads, not

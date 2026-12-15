@@ -1,6 +1,6 @@
 # ADR-100 — MC is the foundation under every harness; talking across harnesses belongs to it
 
-**Status:** Accepted (2026-11-01) · amends PRINCIPLES §2 rule 4 (new exception) and §8 rule 3, ROADMAP E5 (the `mc` back-channel leaves the delete list) · re-justifies ADR-090 (see §5) · touches ADR-016, ADR-075, ADR-085, ADR-086, ADR-089 · partially superseded by [ADR-102](102-cockpit-direction.md) (2026-11-17) — "not a competing chat app" and §5 no longer hold (MC's own chat is the home for every harness); §1, §2, §6 and §8 stay
+**Status:** Accepted (2026-11-01) · amends PRINCIPLES §2 rule 4 (new exception) and §8 rule 3, ROADMAP E5 (the `mc` back-channel leaves the delete list) · re-justifies ADR-090 (see §5) · touches ADR-016, ADR-075, ADR-085, ADR-086, ADR-089 · partially superseded by [ADR-102](102-cockpit-direction.md) (2026-11-17) — "not a competing chat app" and §5 no longer hold (MC's own chat is the home for every harness); §1, §2, §6 and §8 stay · §3 and §6 clarified by [ADR-110](110-right-hand-jarvis.md) (2026-12-15, see the last Nachtrag)
 **Datum:** 2026-11-01
 **Scope:** Architecture/Direction · Backend/API · Backend/Auth · scripts/mc-cli · scripts/mc-mcp · Frontend/Inbox
 
@@ -286,3 +286,15 @@ voice calls) and credentials the operator bound to a task (they arrive with
 the dispatch, not on the agent's request). A terminal session token reaches
 none of these routes. Code: `backend/app/services/comms_credential_brake.py`,
 rule `R-comms-credential-brake`.
+
+## Nachtrag (2026-12-15) — §3 / §6: an operator-approved chat message is not cross-harness talk (ADR-110)
+
+[ADR-110 — The right hand](110-right-hand-jarvis.md) §8 adds the request
+kinds `chat_send` and `chat_new`: a sealed place proposes a message, the
+operator taps the card in MC, and **MC** sends the shown text through the
+chat's own input path, as the operator's message. That is not a seventh
+capability on the closed list of §3 and not a message under §6: no session
+talks to a session, the sender is the operator, and nothing travels through
+the comms message path. A sealed place never holds `comms:talk`. The list
+of §3 and the four conditions of §6 are unchanged.
+

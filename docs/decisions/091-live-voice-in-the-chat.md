@@ -1,6 +1,6 @@
 # ADR-091 — Live voice in the chat: the chat agent's ears and mouth over OpenAI Realtime (WebRTC from the browser)
 
-**Status:** Proposed (draft, needs the operator's approval) · would amend ADR-083 decision 2 and ADR-089 §6 (order "voice note first, live later")
+**Status:** Accepted (operator decisions E1–E5 given 2026-12-12; E1's condition — pre-trial with measured numbers — met 2026-12-15 by S1r2; E3 of [ADR-110](110-right-hand-jarvis.md) accepts this ADR with the voice addendum at the end) · amends ADR-083 decision 2 and ADR-089 §6 (order "voice note first, live later")
 **Datum:** 2026-10-12
 **Scope:** Frontend/Chat · Backend/Services · Voice
 
@@ -115,6 +115,29 @@
 - The operator's speech goes to OpenAI. From PR 3 short, redacted progress
   digests do too; never tool output, files or keys.
 - Mic only over HTTPS (the browser's rule): via the tailnet HTTPS address.
+
+## Addendum (2026-12-15) — accepted with ADR-110; what the cloud voice hears
+
+Accepted by operator decision E3 of
+[ADR-110](110-right-hand-jarvis.md), given 2026-12-12. The decision above is unchanged; the
+heading "Decision (proposed)" is kept as written. Three points are added:
+
+1. **The agent's finished answer is read aloud through the cloud voice.**
+   The Negative section says only "short, redacted progress digests" go to
+   OpenAI. As built, the voice also receives the chat agent's final reply
+   (shortened by MC) to speak it. For the right-hand place of ADR-110 that
+   means: what Jarvis answers by voice leaves the machine as text to be
+   spoken. Never sent: tool output, files, keys, card data.
+2. **A notice at the mic** says so before a call starts. **Text stays
+   local:** a typed question and its typed answer never reach the cloud
+   voice.
+3. **A spoken "yes" is never an approval** (decision 4) also holds for the
+   request cards of ADR-110 §8: the voice says what is asked and asks for a
+   tap.
+
+Not decided here: a voice tool `show(kind, query)`
+([ADR-113](113-chat-cards.md) §8). If it comes, it comes after the cards
+measurement, through a further addendum to this ADR.
 
 ## References
 
