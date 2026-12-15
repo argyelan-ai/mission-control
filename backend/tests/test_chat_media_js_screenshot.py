@@ -39,7 +39,7 @@ def session(tmp_path, monkeypatch):
 def _omp():
     from app.services.transcript_adapters import adapter_for
 
-    return adapter_for(SimpleNamespace(harness="omp"))
+    return adapter_for(SimpleNamespace(sealed=False, harness="omp"))
 
 
 def test_fixture_is_the_live_shape():

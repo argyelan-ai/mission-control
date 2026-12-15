@@ -72,6 +72,21 @@ SEALED_ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/chat-record/agent/me/chats/{chat_id}/resume"): (
         "own chat only: how the harness resumes the chat's session; data only, starts nothing"
     ),
+    # The chat read routes (ADR-110 §5, PR 2): chats:read (opt-in), text
+    # only, framed {source, trust, text}, masked and neutralised; the admin
+    # view. The guard profile gains them with the mc-mcp tools (PR 4).
+    ("GET", "/api/v1/agent/chats"): (
+        "chat list (chats:read, opt-in): id, masked title, place, last activity; "
+        "no text; tool mc_chats (PR 4)"
+    ),
+    ("GET", "/api/v1/agent/chats/search"): (
+        "chat search over message text (chats:read): framed, masked, neutralised, "
+        "<= 4000 chars per item, no hit inside a masked secret; tool mc_chat_search (PR 4)"
+    ),
+    ("GET", "/api/v1/agent/chats/{chat_id}/messages"): (
+        "one chat's user/assistant message text only (chats:read): framed, masked, "
+        "neutralised, <= 4000 chars per item; tool mc_chat_read (PR 4)"
+    ),
     # Write route 1 (ADR-110 §5).
     ("POST", "/api/v1/agent/me/heartbeat"): (
         "write 1: status from a two-value enum (idle, working), nothing else "

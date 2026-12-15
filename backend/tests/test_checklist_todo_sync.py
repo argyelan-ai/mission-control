@@ -23,6 +23,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.services import checklist_todo_sync as sync
 from app.services.transcript_adapters import adapter_for
 from tests.conftest import test_engine
+from tests.seal_helpers import unsealed
 
 
 def _todos(*pairs):
@@ -245,7 +246,7 @@ def _claude_todo_line(uid: str, ts: str, todos) -> str:
 
 
 def _fake_adapter(session_file):
-    base = adapter_for(None)
+    base = unsealed(adapter_for(None))
     return dataclasses.replace(
         base,
         resolve_transcript_dir=lambda agent: session_file.parent,
@@ -366,7 +367,7 @@ def _dispatch_text(task_id) -> str:
 def _omp_tree_adapter(root):
     from types import SimpleNamespace
 
-    base = adapter_for(SimpleNamespace(harness="omp"))
+    base = adapter_for(SimpleNamespace(sealed=False, harness="omp"))
     return dataclasses.replace(
         base,
         resolve_transcript_dir=lambda agent: root,

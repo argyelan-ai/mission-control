@@ -22,6 +22,7 @@ import pytest
 
 import app.services.transcript_chat as tc
 from app.services import transcript_adapters
+from tests.seal_helpers import unsealed
 
 pytestmark = pytest.mark.asyncio
 
@@ -51,7 +52,7 @@ async def test_fast_ticks_stream_every_snapshot_but_scan_for_sessions_at_their_o
         scans.append(time.monotonic())
         return None
 
-    base = transcript_adapters.adapter_for(None)
+    base = unsealed(transcript_adapters.adapter_for(None))
     adapter = dataclasses.replace(base, find_active_session=_find,
                                   preview_channel=lambda path: preview)
     monkeypatch.setattr(transcript_adapters, "adapter_for", lambda agent: adapter)
@@ -91,7 +92,7 @@ async def test_pane_preview_is_read_at_its_own_pace_not_every_tick(tmp_path, mon
     debounces over two readings; the 0.1 s tick must change neither."""
     session = tmp_path / "s.jsonl"
     session.write_text("")
-    base = transcript_adapters.adapter_for(None)
+    base = unsealed(transcript_adapters.adapter_for(None))
     adapter = dataclasses.replace(base, find_active_session=lambda tdir: None, preview_channel=None)
     monkeypatch.setattr(transcript_adapters, "adapter_for", lambda agent: adapter)
     pumps: list[float] = []
@@ -174,7 +175,7 @@ async def test_a_replaced_preview_file_is_read_from_its_start(tmp_path):
     preview = tmp_path / "previews" / "2026-12-04T08-00-00_s1_abcdef.jsonl"
     preview.parent.mkdir()
     preview.write_text(json.dumps(_preview("old turn")) + "\n")
-    adapter = dataclasses.replace(transcript_adapters.adapter_for(None),
+    adapter = dataclasses.replace(unsealed(transcript_adapters.adapter_for(None)),
                                   preview_channel=lambda path: preview)
     tail = tc.PreviewChannelTail(adapter)
     assert await tail.poll(session) == []  # starts at the end: nothing old
@@ -194,7 +195,7 @@ async def test_a_rewritten_preview_file_is_noticed_by_its_first_line(tmp_path):
     preview = tmp_path / "previews" / "2026-12-04T08-00-00_s1_abcdef.jsonl"
     preview.parent.mkdir()
     preview.write_text(json.dumps({**_preview("old turn"), "id": "aaaa1111"}) + "\n")
-    adapter = dataclasses.replace(transcript_adapters.adapter_for(None),
+    adapter = dataclasses.replace(unsealed(transcript_adapters.adapter_for(None)),
                                   preview_channel=lambda path: preview)
     tail = tc.PreviewChannelTail(adapter)
     assert await tail.poll(session) == []

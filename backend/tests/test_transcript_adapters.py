@@ -18,6 +18,7 @@ class _Agent:
         self.slug = slug
         self.agent_runtime = agent_runtime
         self.harness = harness
+        self.sealed = False
 
 
 def test_omp_agent_gets_the_omp_adapter():
@@ -67,7 +68,9 @@ def test_hermes_shares_the_omp_adapter():
 
 def test_claude_parser_factory_is_stateless():
     a = adapter_for(_Agent(harness="claude"))
-    assert a.new_parser() is transcript_chat.parse_transcript_line
+    # ADR-110 §7: every parser is wrapped by the seal gate; the wrapped one
+    # is still the stateless function itself.
+    assert a.new_parser()._parser is transcript_chat.parse_transcript_line
 
 
 def test_omp_parser_factory_returns_a_fresh_instance_each_time():
@@ -76,7 +79,8 @@ def test_omp_parser_factory_returns_a_fresh_instance_each_time():
     a = adapter_for(_Agent(harness="omp"))
     p1, p2 = a.new_parser(), a.new_parser()
     assert p1 is not p2
-    assert isinstance(p1, omp_chat.OmpLineParser)
+    assert isinstance(p1._parser, omp_chat.OmpLineParser)
+    assert p1._parser is not p2._parser
 
 
 def test_every_adapter_offers_the_full_contract():
@@ -119,6 +123,10 @@ def test_every_adapter_offers_the_full_contract():
                 # ``adapter_for_harness`` reports "no_reader" for it, never
                 # a silent wrong glob.
                 assert value is None or (isinstance(value, str) and value), (harness, field.name)
+            elif field.name == "sealed":
+                # ADR-110 §7: copied verbatim from the agent; the parser
+                # wrapper is strict about it.
+                assert value is None or isinstance(value, bool), (harness, field.name)
             else:
                 assert callable(value), (harness, field.name)
 

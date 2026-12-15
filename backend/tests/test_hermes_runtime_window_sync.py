@@ -32,6 +32,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.seal_helpers import unsealed
+
 from app.models.agent import Agent
 from app.models.runtime import Runtime
 
@@ -340,7 +342,7 @@ def test_bind_runtime_window_leaves_the_claude_parser_alone():
 
     claude = transcript_adapters.adapter_for(Agent(name="Rex", harness="claude"))
     bound = transcript_adapters.bind_runtime_window(claude, WINDOW)
-    assert bound.new_parser() is transcript_chat.parse_transcript_line
+    assert bound.new_parser()._parser is transcript_chat.parse_transcript_line
 
     omp = transcript_adapters.adapter_for(Agent(name="OmpAgent", harness="omp"))
     assert transcript_adapters.bind_runtime_window(omp, None) is omp
@@ -399,7 +401,7 @@ async def test_tailer_streams_the_runtime_window_and_observes_it(tmp_path, monke
     monkeypatch.setattr(transcript_chat, "get_observed_model_windows", _no_observed)
     monkeypatch.setattr(runtime_window, "agent_runtime_window", _window)
     monkeypatch.setattr(
-        transcript_adapters, "adapter_for", lambda _agent: transcript_adapters._omp_adapter("hermes")
+        transcript_adapters, "adapter_for", lambda _agent: unsealed(transcript_adapters._omp_adapter("hermes"))
     )
 
     session_file = tmp_path / "omp-sessions" / "--workspace--" / "sess1.jsonl"
@@ -480,7 +482,7 @@ async def test_tailer_follows_a_runtime_switch_without_reconnect(tmp_path, monke
     monkeypatch.setattr(runtime_window, "agent_runtime_window", _snapshot_window)
     monkeypatch.setattr(runtime_window, "current_agent_runtime_window", _current_window)
     monkeypatch.setattr(
-        transcript_adapters, "adapter_for", lambda _agent: transcript_adapters._omp_adapter("hermes")
+        transcript_adapters, "adapter_for", lambda _agent: unsealed(transcript_adapters._omp_adapter("hermes"))
     )
 
     session_file = tmp_path / "omp-sessions" / "--workspace--" / "sess1.jsonl"

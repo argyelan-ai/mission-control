@@ -314,7 +314,13 @@ async def import_session_file(
     return written
 
 
-_AGENT_FIELDS = ("id", "name", "slug", "harness", "runtime_id", "model", "workspace_path", "agent_runtime")
+#: ``sealed`` (ADR-110 §7): the further-chat follow and live paths build
+#: their adapter from this snapshot, and every emit point needs the real
+#: column value — a snapshot of an object without it carries ``None`` and
+#: the emit point raises.
+_AGENT_FIELDS = (
+    "id", "name", "slug", "harness", "runtime_id", "model", "workspace_path", "agent_runtime", "sealed",
+)
 
 
 def agent_snapshot(agent: Any) -> SimpleNamespace:

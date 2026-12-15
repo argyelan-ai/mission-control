@@ -35,7 +35,7 @@ CONTAINER_SESSIONS = "/home/agent/.omp/profiles/mc-agent/agent/sessions"
 def _omp():
     from app.services.transcript_adapters import adapter_for
 
-    return adapter_for(SimpleNamespace(harness="omp"))
+    return adapter_for(SimpleNamespace(sealed=False, harness="omp"))
 
 
 def _find(root: Path):
@@ -271,7 +271,7 @@ def _set_drivers(monkeypatch, *, omp: str = "acp", hermes: str = "native"):
 def _hermes():
     from app.services.transcript_adapters import adapter_for
 
-    return adapter_for(SimpleNamespace(harness="hermes"))
+    return adapter_for(SimpleNamespace(sealed=False, harness="hermes"))
 
 
 def _stale_pointer_tree(tmp_path: Path):
@@ -331,7 +331,7 @@ def test_native_checklist_fallback_reads_the_task_tui(tmp_path, monkeypatch):
     root, _old, tui = _stale_pointer_tree(tmp_path)
     from app.services.transcript_adapters import adapter_for
 
-    adapter = adapter_for(SimpleNamespace(harness="omp", agent_runtime="cli-bridge", slug="x"))
+    adapter = adapter_for(SimpleNamespace(sealed=False, harness="omp", agent_runtime="cli-bridge", slug="x"))
     assert adapter.find_active_session(root)[0] == tui
 
 

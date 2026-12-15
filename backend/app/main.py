@@ -56,6 +56,7 @@ install_log_redaction()
 from app.routers import (
     activity,
     agent_chat,
+    agent_chats,
     chat_files,
     agent_comments,
     agent_comms,
@@ -479,6 +480,7 @@ app.include_router(files.router)  # /api/v1/files — global Files browser (port
 app.include_router(deliverable_view.router)  # /api/v1/deliverable-view — multi-file HTML deliverables in a sandboxed frame
 app.include_router(agents.router)
 app.include_router(agent_templates.router)
+app.include_router(agent_chats.router)  # ADR-110 §5 PR 2 — agent read routes for chats (chats:read)
 app.include_router(agent_scoped.router)
 app.include_router(agent_comms.router)  # ADR-100 — talking across harnesses
 app.include_router(comms.router)  # ADR-100 — guest cards (admin)

@@ -25,6 +25,7 @@ import pytest
 from PIL import Image
 
 from app.services import chat_media
+from tests.seal_helpers import unsealed, unsealed_stand_in  # noqa: F401 — fixture used by name
 
 AGENT = str(uuid.UUID("11111111-2222-3333-4444-555555555555"))
 OTHER = str(uuid.UUID("99999999-2222-3333-4444-555555555555"))
@@ -303,7 +304,7 @@ def test_claude_history_shows_a_reference_never_base64(tmp_path, media_root):
     path = tmp_path / "sess.jsonl"
     path.write_text("\n".join(_claude_lines(raw)) + "\n")
     ctx = chat_media.MediaContext(AGENT, tmp_path)
-    events = _history(path, adapter_for(None), ctx)["events"]
+    events = _history(path, unsealed(adapter_for(None)), ctx)["events"]
     tool = next(e for e in events if e["kind"] == "tool")
     sha = hashlib.sha256(raw).hexdigest()
     assert [i["id"] for i in tool["images"]] == [sha]
@@ -319,7 +320,7 @@ def test_claude_history_without_media_shows_no_picture_and_no_base64(tmp_path):
     raw = _png()
     path = tmp_path / "sess.jsonl"
     path.write_text("\n".join(_claude_lines(raw)) + "\n")
-    events = _history(path, adapter_for(None), None)["events"]
+    events = _history(path, unsealed(adapter_for(None)), None)["events"]
     tool = next(e for e in events if e["kind"] == "tool")
     assert "images" not in tool
     assert base64.b64encode(raw).decode()[:32] not in json.dumps(events)
@@ -334,7 +335,7 @@ def test_omp_history_turns_bridge_references_into_images(tmp_path, media_root):
     sdir, sha = _bridge_session(tmp_path, raw)
     path = sdir / "2026-10-13T08-00-00_s-1.jsonl"
     path.write_text("\n".join(_omp_lines(sha, len(raw))) + "\n")
-    adapter = adapter_for(SimpleNamespace(harness="omp", agent_runtime="cli-bridge", slug="x", id=AGENT))
+    adapter = adapter_for(SimpleNamespace(sealed=False, harness="omp", agent_runtime="cli-bridge", slug="x", id=AGENT))
     ctx = chat_media.MediaContext(AGENT, sdir)
     events = _history(path, adapter, ctx)["events"]
     tool = next(e for e in events if e["kind"] == "tool")
@@ -353,7 +354,7 @@ def test_omp_history_with_a_missing_file_shows_no_picture(tmp_path):
     sdir.mkdir(parents=True)
     path = sdir / "2026-10-13T08-00-00_s-1.jsonl"
     path.write_text("\n".join(_omp_lines("b" * 64, 10)) + "\n")
-    adapter = adapter_for(SimpleNamespace(harness="omp", agent_runtime="cli-bridge", slug="x", id=AGENT))
+    adapter = adapter_for(SimpleNamespace(sealed=False, harness="omp", agent_runtime="cli-bridge", slug="x", id=AGENT))
     events = _history(path, adapter, chat_media.MediaContext(AGENT, sdir))["events"]
     tool = next(e for e in events if e["kind"] == "tool")
     assert "images" not in tool
@@ -417,7 +418,7 @@ async def test_route_rejects_bad_ids_and_variants(auth_client, make_agent):
 # ── the live tailer ─────────────────────────────────────────────────────────
 
 
-async def test_tailer_publishes_the_reference_not_the_bytes(tmp_path, monkeypatch, media_root):
+async def test_tailer_publishes_the_reference_not_the_bytes(tmp_path, monkeypatch, media_root, unsealed_stand_in):
     import asyncio
 
     import app.services.transcript_chat as transcript_chat

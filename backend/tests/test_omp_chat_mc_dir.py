@@ -420,7 +420,7 @@ async def test_11_tailer_moves_once_to_the_moved_copy_and_never_back(tmp_path, m
     _set_acp(monkeypatch)
     root, ws, _native_file, legacy, _ = _tree(tmp_path, "legacy")
     _pointer(ws, _container_path(legacy, root), CHAT)
-    omp = transcript_adapters.adapter_for(SimpleNamespace(harness="omp"))
+    omp = transcript_adapters.adapter_for(SimpleNamespace(sealed=False, harness="omp"))
     monkeypatch.setattr(transcript_adapters, "adapter_for", lambda agent: omp)
     published: list[dict] = []
 

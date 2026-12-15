@@ -31,7 +31,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from tests.conftest import test_engine
 
-pytestmark = pytest.mark.asyncio
+from tests.seal_helpers import unsealed, unsealed_stand_in  # noqa: E402,F401 — fixture used by name
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("unsealed_stand_in")]
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -515,7 +517,7 @@ async def test_tailer_preview_channel_skips_preexisting_snapshots(
     monkeypatch.setattr(
         transcript_adapters,
         "adapter_for",
-        lambda _agent: transcript_adapters._omp_adapter(),
+        lambda _agent: unsealed(transcript_adapters._omp_adapter()),
     )
     sessions_root = tmp_path / "omp-sessions"
     session_file = sessions_root / "--workspace--" / "sess1.jsonl"
@@ -810,6 +812,7 @@ class _StubAgent:
     def __init__(self, agent_runtime: str, slug: str):
         self.agent_runtime = agent_runtime
         self.slug = slug
+        self.sealed = False
 
 
 async def test_tailer_no_state_probe_when_agent_absent(manager, fake_broadcast, tmp_path):
@@ -2304,7 +2307,7 @@ async def test_history_todos_follow_the_task_the_agent_works(auth_client: AsyncC
                       "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}}) + "\n"
     )
     adapter = dataclasses.replace(
-        real_adapter_for(SimpleNamespace(harness="omp")),
+        real_adapter_for(SimpleNamespace(sealed=False, harness="omp")),
         resolve_transcript_dir=lambda a: root,
         transcript_allowed=lambda a, p: root in p.parents,
     )

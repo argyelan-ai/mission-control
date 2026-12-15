@@ -44,7 +44,20 @@ REDACTED = "<redacted>"
 #: ``routers/heads.py`` (``mask_log`` used only this one call site).
 _BARE_TOKENS = re.compile(
     r"\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}"
-    r"|hf_[A-Za-z0-9]{30,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b"
+    r"|hf_[A-Za-z0-9]{30,}|eyJ[\w-]+\.[\w-]+\.[\w-]+"
+    # ADR-110 §5 (the agent chat read routes use this masker too): Slack,
+    # Stripe-style, AWS access key id, Google API key, GitLab, npm tokens.
+    r"|xox[abprs]-[A-Za-z0-9-]{10,}|[rsp]k_(?:live|test)_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}"
+    r"|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36})\b"
+    # An MC agent token is 64 hex characters (auth.generate_agent_token). A
+    # 40-character git commit stays readable; a sha256 digest written as
+    # ``sha256:<hex>`` too.
+    r"|(?<![\w:])[A-Fa-f0-9]{64}(?![\w])"
+)
+
+#: A PEM private key block — the whole block goes.
+_PRIVATE_KEY_BLOCK = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)", re.DOTALL
 )
 
 #: ``SOME_API_KEY=value`` / ``SOME_TOKEN: value`` / ``SOME_SECRET=value`` —
@@ -153,7 +166,7 @@ def mask_text(text: str, extra: tuple[str, ...] = ()) -> str:
     """``redact_secrets`` + bare-token shapes + the extra shape patterns
     above + every ``extra`` value this run's own ``head.env`` carries
     (longer than a few characters)."""
-    out = _BARE_TOKENS.sub(REDACTED, redact_secrets(text))
+    out = _BARE_TOKENS.sub(REDACTED, redact_secrets(_PRIVATE_KEY_BLOCK.sub(REDACTED, text)))
     out = _ENV_STYLE_SECRET.sub(lambda m: f"{m.group(1) or ''}{m.group(2)}{m.group(3)}{REDACTED}", out)
     out = _HEADER_SECRET.sub(lambda m: f"{m.group(1)}{REDACTED}", out)
     out = _AUTH_SCHEME_SECRET.sub(lambda m: f"{m.group(1)}{REDACTED}", out)
