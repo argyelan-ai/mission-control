@@ -240,7 +240,9 @@ async def create_agent(
 
     # Auto-generated TOOLS.md with the correct token (will never be available in plaintext again)
     board_id_str = str(payload.board_id) if payload.board_id else None
-    tools_md = _generate_tools_md(payload.name, payload.emoji or "🤖", raw_token, board_id_str, is_board_lead=payload.is_board_lead, scopes=payload.scopes)
+    # A sealed place keeps no token text at rest (ADR-110 PR 5): TOOLS.md is
+    # a fleet file, and the place's token lives only on the guard side.
+    tools_md = None if payload.sealed else _generate_tools_md(payload.name, payload.emoji or "🤖", raw_token, board_id_str, is_board_lead=payload.is_board_lead, scopes=payload.scopes)
 
     # Resolve the optional LLM-runtime binding BEFORE creating the agent —
     # a bad slug should 404 without leaving a half-created agent behind.
@@ -1261,10 +1263,13 @@ async def archive_agent_endpoint(
     agent = await session.get(Agent, agent_id)
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
+    from app.services.sealed_places import SealedPlaceError
     try:
         agent = await archive_agent(session, agent)
     except AgentBusyError as e:
         raise HTTPException(status_code=409, detail=str(e))
+    except SealedPlaceError as e:
+        raise HTTPException(status_code=409, detail="; ".join(e.problems))
     except SingletonAgentError as e:
         raise HTTPException(status_code=422, detail=str(e))
     return {"id": str(agent.id), "archived_at": agent.archived_at}
@@ -1399,6 +1404,21 @@ async def delete_agent(
             status_code=409,
             detail="Agent must be archived before it can be deleted.",
         )
+
+    # ADR-110 PR 5: a sealed place leaves nothing behind — container,
+    # sealed service, guard binding (and the guard with the last place),
+    # token line, vault secret, volumes. The same steps as the runbook's
+    # "remove".
+    # Always, whatever the status says: remove is idempotent, and a remove
+    # that stopped half-way (container confirmed gone, a later step not)
+    # must be retried here, not skipped.
+    if agent.sealed:
+        from app.services import sealed_places
+
+        try:
+            await sealed_places.remove(session, agent)
+        except sealed_places.SealedPlaceError as exc:
+            raise HTTPException(status_code=409, detail="; ".join(exc.problems))
 
     # Gateway cleanup removed (Phase 29). DB delete + FK cleanup is now
     # the sole persistence; cli-bridge containers are managed centrally
@@ -1920,6 +1940,15 @@ async def reset_agent_token(
     agent = await session.get(Agent, agent_id)
     if not agent:
         raise HTTPException(status_code=404, detail="Agent nicht gefunden")
+    if agent.sealed:
+        # ADR-110 PR 5: a sealed place's token lives only on the guard side
+        # (vault provider mc-sealed + docker/.env.agents). A fleet reset would
+        # write it into TOOLS.md and the mc-agent provider that
+        # /internal/bootstrap serves, and leave the guard with a dead token.
+        raise HTTPException(
+            status_code=409,
+            detail="A sealed place gets a new token only by provisioning it again (stop, then POST /provision).",
+        )
 
     raw_token, token_hash = generate_agent_token()
 
@@ -2011,9 +2040,16 @@ async def provision_agent_on_gateway(
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
     if agent.sealed:
-        # ADR-110 §4 / ADR-114 §2: a sealed place is rendered only as a sealed
-        # workload, never provisioned as a fleet agent.
-        raise HTTPException(status_code=409, detail="A sealed place is not provisioned as a fleet agent")
+        # ADR-110 §4 / ADR-114 §2 (PR 5): a sealed place is rendered only as a
+        # sealed workload — its own service, the egress guard and the guard's
+        # binding; the token is rotated and held on the guard side only.
+        # Nothing is started here (POST /agents/{id}/start does that).
+        from app.services import sealed_places
+
+        try:
+            return await sealed_places.provision(session, agent)
+        except sealed_places.SealedPlaceError as exc:
+            raise HTTPException(status_code=422, detail="; ".join(exc.problems))
 
     # CLI-Bridge agents have their own provision endpoint in cli_terminal.py —
     # since agents.router is registered before cli_terminal.router, we intercept here.

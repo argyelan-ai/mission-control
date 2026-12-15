@@ -191,14 +191,24 @@ def test_every_call_of_a_catalog_tool_is_allowed_by_the_profile(sealed_mod, monk
 
 
 def test_no_profile_mc_rule_is_unused():
-    used = {r for t in CATALOG.tools for r in t.routes} | set(CATALOG.probe_routes)
+    used = ({r for t in CATALOG.tools for r in t.routes} | set(CATALOG.probe_routes)
+            | {h.route for h in CATALOG.harness_routes})
     assert used == _mc_rule_ids()
 
 
-def test_every_mc_rule_is_get_only():
-    for rule in PROFILE.upstreams["mc"].rules:
-        assert rule.method == "GET" and rule.body is None and not rule.stream, rule.rule_id
-    assert PROFILE.upstreams["mc"].limits.max_request_body == 0
+def test_every_tool_route_is_a_get_and_every_mc_write_is_a_harness_route_with_its_body_rule():
+    """Tools only read (ADR-110 §6). The only MC writes of the profile are
+    the harness routes (write routes 1–3, ADR-110 §5), each with the body
+    rule the catalog names."""
+    tool_routes = {r for t in CATALOG.tools for r in t.routes} | set(CATALOG.probe_routes)
+    by_id = {r.rule_id: r for r in PROFILE.upstreams["mc"].rules}
+    for route in tool_routes:
+        assert by_id[route].method == "GET" and by_id[route].body is None, route
+    for h in CATALOG.harness_routes:
+        assert by_id[h.route].body == h.body, h.route
+    writes = {rid for rid, r in by_id.items() if r.method != "GET"}
+    assert writes == {h.route for h in CATALOG.harness_routes if h.body is not None}
+    assert len(writes) == 3
 
 
 def test_sealed_place_registers_exactly_the_catalog_and_excluded_ones_exist(sealed_mod):

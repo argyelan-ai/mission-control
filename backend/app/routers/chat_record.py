@@ -321,7 +321,8 @@ async def _close_claude_chat(agent, chat) -> None:
 async def _stop_omp_chat(agent, chat) -> None:
     from app.services import acp_chat_transport
 
-    transport = acp_chat_transport.DockerCtlTransport(agent.slug, chat_id=str(chat.id))
+    transport = acp_chat_transport.DockerCtlTransport(
+        agent.slug, chat_id=str(chat.id), **acp_chat_transport.sealed_kw(agent))
     await transport.queue_clear()
     await transport.cancel()
 

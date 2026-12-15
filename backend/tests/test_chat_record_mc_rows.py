@@ -29,6 +29,7 @@ TRANSCRIPT_WRITERS = {"services/chat_record.py", "services/chat_record_import.py
 MC_WRITERS = {
     "services/chat_switch.py": "MC_KEY_SWITCH",
     "routers/install_requests.py": "MC_KEY_INSTALL_REQUEST",
+    "services/sealed_places.py": "MC_KEY_SEAL",
 }
 
 

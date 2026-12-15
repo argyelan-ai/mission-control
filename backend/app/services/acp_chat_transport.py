@@ -207,6 +207,12 @@ def headless_chat_kind(agent) -> str | None:
     return None
 
 
+def sealed_kw(agent) -> dict[str, bool]:
+    """``{"sealed": True}`` for a sealed place, else nothing — so a fleet
+    agent's transport is constructed exactly as before."""
+    return {"sealed": True} if getattr(agent, "sealed", False) is True else {}
+
+
 class DockerCtlTransport:
     """Control channel into an agent container, via the CLI shim.
 
@@ -215,13 +221,22 @@ class DockerCtlTransport:
     that is waited for — that belongs on the event loop, not in the
     tailer's shared thread pool."""
 
-    def __init__(self, slug: str, chat_id: str | None = None):
+    def __init__(self, slug: str, chat_id: str | None = None, *, sealed: bool = False):
         """``chat_id``: a further chat of this agent (chats slice S2,
         ``acp_chat_chats``) — every op then names it (``chatId``) and the
         daemon runs it in that chat's own session. None = the agent's own
-        chat; the request stays byte-identical to before."""
+        chat; the request stays byte-identical to before.
+
+        ``sealed``: the agent is a sealed place (ADR-110 PR 5) — its chat
+        daemon runs in ``mc-sealed-<slug>``, not ``mc-agent-<slug>``."""
         self._slug = slug
         self._chat_id = chat_id
+        self._container = f"{'mc-sealed-' if sealed else 'mc-agent-'}{slug}"
+
+    @classmethod
+    def for_agent(cls, agent, chat_id: str | None = None) -> "DockerCtlTransport":
+        """The transport of ``agent``'s container, sealed or not."""
+        return cls(agent.slug, chat_id=chat_id, **sealed_kw(agent))
 
     def _request(self, op: str, payload: dict[str, Any] | None) -> tuple[list[str], bytes | None]:
         """argv of the ctl call, plus the JSON for its stdin — or None when
@@ -241,7 +256,7 @@ class DockerCtlTransport:
         stdin = op in _STDIN_OPS or len(encoded.encode("utf-8")) > _ARGV_PAYLOAD_MAX_BYTES
         argv = [
             "docker", "exec", *(["-i"] if stdin else []), "-e", "LANG=C.UTF-8", "-u", "agent",
-            f"mc-agent-{self._slug}",
+            self._container,
             "python3", CTL_PATH, op,
         ]
         if stdin:
@@ -273,7 +288,7 @@ class DockerCtlTransport:
 
         if proc.returncode == _CTL_EXIT_UNREACHABLE:
             raise AcpChatUnreachableError(
-                f"acp_chat_ctl {op}: socket unreachable in mc-agent-{self._slug}"
+                f"acp_chat_ctl {op}: socket unreachable in {self._container}"
             )
 
         if (
@@ -427,7 +442,8 @@ def transport_for(agent, chat_id: str | None = None) -> ChatTransport:
 
     kind = _target_kind(agent)
     if kind == "acp-docker":
-        return DockerCtlTransport(agent.slug, chat_id=chat_id) if chat_id else DockerCtlTransport(agent.slug)
+        kw = sealed_kw(agent)
+        return DockerCtlTransport(agent.slug, chat_id=chat_id, **kw) if chat_id else DockerCtlTransport(agent.slug, **kw)
     if chat_id:
         raise InputNotSupportedError()
     if kind == "acp-http":

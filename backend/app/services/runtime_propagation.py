@@ -185,6 +185,11 @@ def is_model_sync_target(agent: Agent, runtime: Runtime) -> bool:
     """
     if agent.archived_at is not None:
         return False
+    if agent.sealed is True:
+        # ADR-110 PR 5: a sealed place has no fleet container to reload; its
+        # model is part of its rendered seal and changes only by removing
+        # and provisioning it again.
+        return False
     if agent.agent_runtime == "cli-bridge":
         return True
     if agent.agent_runtime == "host":
@@ -559,8 +564,8 @@ async def mark_agents_for_recreate(session: AsyncSession, harness: str) -> int:
     result = await session.exec(select(Agent))
     flagged = 0
     for agent in result.all():
-        if agent.agent_runtime != "cli-bridge":
-            continue
+        if agent.agent_runtime != "cli-bridge" or agent.sealed is True:
+            continue  # a sealed place runs its own image (mc-sealed-omp)
         effective = agent.harness
         if effective is None:
             runtime = (

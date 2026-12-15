@@ -683,6 +683,11 @@ build and goes to the operator.
   `backend/app/services/compose_renderer.py` (guard service, volumes,
   bindings, sealed container profile), the sealed image's entrypoint
   (forwarder, `seal-check`), `scripts/mc-mcp.py` (`mc_bridge_status`)
+- First declared workload (ADR-110 PR 5): `backend/app/services/sealed_places.py`
+  renders a sealed row through `apply_sealed_section`; the first MC write
+  rules (body rules `mc.heartbeat`, `mc.native_session`, `mc.switch_result`,
+  catalog section `harness_routes`); operator runbook
+  [`docs/setup/sealed-place.md`](../setup/sealed-place.md)
 - Reused: `backend/app/services/address_classify.py` (address knowledge,
   also used by ADR-112's `egress_guard.py`)
 - Related ADRs: ADR-011 (containers poll), ADR-086 (harness and runtime

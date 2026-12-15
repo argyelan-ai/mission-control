@@ -214,8 +214,18 @@ def default_command() -> list[str]:
     The guards run tools/guards/bash-hook.sh before every bash call and
     post-push-hook.sh after a push — the same checks as the Claude Code hooks.
     Kill switch: OMP_GUARD_HOOK=0. A missing hook file means no guards (old image).
+    A sealed place (MC_SEAL_PROFILE set) runs the tool gate instead and fails
+    closed: no switch, and a missing gate raises.
     """
     cmd = ["omp", "acp"]
+    if os.environ.get("MC_SEAL_PROFILE"):
+        # A sealed place (ADR-110 §1): the tool gate is the ONLY hook, it
+        # must exist, and nothing turns it off — no OMP_GUARD_HOOK switch,
+        # no "missing file = no hook". Without the gate omp is not started.
+        gate = os.environ.get("OMP_SEAL_GATE_HOOK", "/opt/mc-seal/omp/seal-gate.mjs")
+        if not os.path.isfile(gate):
+            raise RuntimeError("sealed place without its tool gate — omp is not started")
+        return cmd + ["--hook", gate]
     hook = os.environ.get("OMP_GUARD_HOOK_FILE", "/opt/omp-bridge/guard-hook.mjs")
     if os.environ.get("OMP_GUARD_HOOK", "1") != "0" and os.path.isfile(hook):
         cmd += ["--hook", hook]

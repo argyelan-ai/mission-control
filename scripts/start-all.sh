@@ -73,7 +73,11 @@ from app.services.encryption import safe_decrypt
 
 async def gen():
     async with AsyncSession(engine) as session:
-        result = await session.exec(select(Secret).where(Secret.provider == 'mc-agent'))
+        # mc-sealed (ADR-110 PR 5): a sealed place's token — the same
+        # MC_TOKEN_<SLUG> line, read only by the egress guard's environment.
+        # Left out here, this regeneration would drop it and the guard
+        # would come up without the place's credential.
+        result = await session.exec(select(Secret).where(Secret.provider.in_(('mc-agent', 'mc-sealed'))))
         lines = []
         for s in result.all():
             # Sanitize to a valid shell env-var name and align with the
@@ -83,7 +87,8 @@ async def gen():
             # sanitizing hyphens → underscores yields MC_TOKEN_HOST_TESTPILOT,
             # matching compose's \${MC_TOKEN_HOST_TESTPILOT}. Kept as defense
             # against any legacy space-form key that predates the migration.
-            raw = s.key.replace('mc_token_', '').upper()
+            raw = s.key.replace('mc_sealed_token_', '', 1) if s.provider == 'mc-sealed' else s.key.replace('mc_token_', '')
+            raw = raw.upper()
             name = re.sub(r'[^A-Z0-9_]', '_', raw)
             val = safe_decrypt(s.encrypted_value)
             if val:

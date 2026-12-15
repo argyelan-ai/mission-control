@@ -185,12 +185,15 @@ def _decide(request: Request, workload: WorkloadPolicy) -> Decision:
         if any(name not in rule.query for name, _ in pairs):
             raise Refusal(codes.QUERY_DENIED)
 
+        # A body only where the rule has a body rule (ADR-110 PR 5 put the
+        # first body rules on MC: its other rules still take none, whatever
+        # the upstream's limit); the upstream's limit bounds those bodies.
+        if rule.body is None and body:
+            raise Refusal(codes.BODY_NOT_ALLOWED)
         if len(body) > policy.limits.max_request_body:
             raise Refusal(codes.BODY_TOO_LARGE)
         binding = workload.binding.upstreams[upstream]
         if rule.body is None:
-            if body:
-                raise Refusal(codes.BODY_NOT_ALLOWED)
             forward_body = b""
             stream = False
         else:
@@ -234,17 +237,26 @@ def refusal(code: str, workload: WorkloadPolicy, method: object = "", target: ob
     return _refuse(code, workload, _audit_method(method), _audit_path(target), upstream, rule)
 
 
-def request_body_limit(target: str, workload: WorkloadPolicy) -> int:
-    """How many body bytes the socket proxy may read for this target before
-    it answers 413 — decided from the first path segment alone, so a large
-    body is refused before it is buffered. 0 for anything that is not an
-    upstream (the guard's own paths, unknown upstreams, odd targets)."""
+def request_body_limit(target: str, workload: WorkloadPolicy, method: str = "GET") -> int:
+    """How many body bytes the socket proxy may read for this request before
+    it answers 413 — decided from the request line alone, so a large body is
+    refused before it is buffered. The upstream's limit for a rule with a
+    body rule; 0 for everything else (a rule without a body rule, the
+    guard's own paths, unknown upstreams, odd targets)."""
     if not isinstance(target, str) or not target.startswith("/"):
         return 0
     first = target[1:].split("/", 1)[0].split("?", 1)[0]
     if first not in UPSTREAMS:
         return 0
-    return workload.profile.upstreams[first].limits.max_request_body
+    try:
+        segments, _ = split_target(target)
+    except Refusal:
+        return 0
+    policy = workload.profile.upstreams[first]
+    rule, _ = _match(policy.rules, segments[1:], method if isinstance(method, str) else "")
+    if rule is None or rule.body is None:
+        return 0
+    return policy.limits.max_request_body
 
 
 def health_body(workloads: Sequence[WorkloadPolicy]) -> bytes:

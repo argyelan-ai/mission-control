@@ -14,6 +14,12 @@
  "probe_routes": [
   {"route": "GET /health", "reason": "the seal check's liveness call through the guard (ADR-114 §8 a 6); no tool calls it"}
  ],
+ "harness_routes": [
+  {"route": "POST /api/v1/agent/me/heartbeat", "body": "mc.heartbeat", "caller": "bridge", "reason": "write 1 (ADR-110 §5): the sealed bridge reports idle or working; the body rule keeps only that enum"},
+  {"route": "GET /api/v1/chat-record/agent/me/chats/{chat_id}/resume", "caller": "chat_daemon", "reason": "own chat only: how the chat daemon resumes a chat's session; data only"},
+  {"route": "PUT /api/v1/chat-record/agent/me/chats/{chat_id}/native-session", "body": "mc.native_session", "caller": "chat_daemon", "reason": "write 2: the chat daemon pins the session it opened for its own chat; the body rule keeps only the id"},
+  {"route": "PUT /api/v1/chat-record/agent/me/chats/{chat_id}/switch/{event_id}/result", "body": "mc.switch_result", "caller": "chat_daemon", "reason": "write 3: the chat daemon reports how a restart of its own chat ended; the body rule rebuilds the closed result schema"}
+ ],
  "excluded": [
   {"name": "mc_task_detail", "reason": "GET .../tasks/{task_id}/detail returns the whole task row, including credentials_encrypted and credential_id; a sealed place must not receive credential material, even encrypted. Back in the catalog once the agent detail route drops those fields."},
   {"name": "mc_who", "reason": "GET /agent/comms/who needs the comms:talk grant, which also unlocks mc_send; it is outside the sealed scope set, so the route would only ever answer 403."},

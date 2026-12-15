@@ -58,6 +58,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 # The real values are kept in MC_TEST_ORIGINAL_* the first time: xdist
 # workers (and any pytest a test starts) inherit this process's env, which
 # by then already holds the stand-in.
+# The sealed-place watch (ADR-110 PR 5) is a lifespan loop over docker; a
+# test drives sealed_places.watch_once itself.
+os.environ.setdefault("MC_SEALED_WATCH", "0")
 for _key in ("HOME_HOST", "MC_REPO_PATH"):
     os.environ.setdefault(f"MC_TEST_ORIGINAL_{_key}", os.environ.get(_key, ""))
 _REAL_HOME = Path.home()

@@ -1,0 +1,9 @@
+{
+ "comment": "The sealed omp place's own copy of docker/mc-sealed/manifest.json (ADR-114 §8 a; ADR-110 PR 5). Same forwarder and sockets; plus the omp session volume and the place check as harness_check.",
+ "v": 1,
+ "forwarder": {"binary": "/usr/bin/socat", "port": 18080, "max_children": 16, "stream_timeout_s": 3600},
+ "sockets": {"tcp": ["127.0.0.1:18080"], "tcp6": [], "udp": [], "udp6": [], "unix": []},
+ "socket_files": [],
+ "mounts": {"tmpfs": ["/tmp", "/work"], "volumes": ["/home/agent/.omp"]},
+ "harness_check": ["/usr/bin/python3", "/opt/mc-seal/omp/place_check.py"]
+}

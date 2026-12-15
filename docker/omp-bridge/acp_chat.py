@@ -260,7 +260,13 @@ def _now_iso() -> str:
 
 
 def default_socket_path() -> str:
-    """`$OMP_HOME/acp-chat.sock`, with the image's OMP_HOME as fallback."""
+    """`$OMP_ACP_CHAT_SOCKET` when set (a sealed place keeps it on its /tmp
+    tmpfs, so no socket file outlives the container — the seal check refuses
+    socket files at start); otherwise `$OMP_HOME/acp-chat.sock`, with the
+    image's OMP_HOME as fallback."""
+    explicit = os.environ.get("OMP_ACP_CHAT_SOCKET", "").strip()
+    if explicit:
+        return explicit
     home = os.environ.get("OMP_HOME") or "/home/agent/.omp"
     return os.path.join(home, _DEFAULT_SOCKET_NAME)
 

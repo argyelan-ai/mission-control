@@ -3,6 +3,7 @@
 Environment (paths are the guard container's; PR D renders them):
 
 - ``MC_EGRESS_BINDINGS``     the rendered bindings file (default ``/etc/mc-egress/bindings.json``)
+- ``MC_EGRESS_BINDINGS_SHA256``  the file's sha256 as rendered; another file → exit 2
 - ``MC_EGRESS_SOCKET_ROOT``  one directory per workload, each a named volume
   (default ``/run/mc-egress``; socket ``<root>/<slug>/egress.sock``)
 - ``MC_EGRESS_AUDIT_FILE``   the append-only audit file on the audit volume
@@ -22,6 +23,7 @@ opened, 4 no binding could be served (none valid, or no socket path usable),
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import signal
 import sys
@@ -33,6 +35,7 @@ from app.egress_proxy.bindings_file import BINDINGS_FILE_INVALID, load_bindings
 from app.egress_proxy.server import AuditLog, Guard, GuardStartError, oplog
 
 DEFAULT_BINDINGS = "/etc/mc-egress/bindings.json"
+BINDINGS_FILE_DIFFERS = "bindings_file_differs"
 DEFAULT_SOCKET_ROOT = "/run/mc-egress"
 DEFAULT_AUDIT_FILE = "/var/log/mc-egress/audit.jsonl"
 SHUTDOWN_GRACE_S = 5.0
@@ -57,6 +60,12 @@ async def run(env: Mapping[str, str]) -> int:
     log = sys.stderr.buffer
     try:
         raw = Path(env.get("MC_EGRESS_BINDINGS", DEFAULT_BINDINGS)).read_bytes()
+        want = env.get("MC_EGRESS_BINDINGS_SHA256", "")
+        if want and hashlib.sha256(raw).hexdigest() != want:
+            # Not the file MC rendered with this service: another checkout
+            # (MC_REPO_PATH) or a stale file. Serve nothing.
+            oplog(log, "guard_exit", code=BINDINGS_FILE_DIFFERS)
+            return EXIT_BINDINGS
         loaded = load_bindings(raw, env)
     except (OSError, BindingError):
         oplog(log, "guard_exit", code=BINDINGS_FILE_INVALID)

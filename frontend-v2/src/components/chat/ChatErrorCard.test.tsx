@@ -513,4 +513,24 @@ describe("Chat error card — busy is information, not an error", () => {
     render(<ChatMessage ev={mkError()} />);
     expect(screen.getByTestId("chat-error-card")).toHaveAttribute("data-tone", "error");
   });
+
+  it("a failed seal check (ADR-110 PR 5) shows the sentence of its case, in both languages", () => {
+    render(
+      <ChatMessage
+        ev={mkError({ text: "seal_failed: harness", error: { code: "seal_failed", detail: "harness" } })}
+      />
+    );
+    expect(screen.getByTestId("chat-error-card")).toHaveAttribute("data-code", "seal_failed");
+    expect(screen.getByTestId("chat-error-line")).toHaveTextContent("Seal check failed");
+    expect(screen.getByTestId("chat-error-body")).toHaveTextContent("tool gate did not read back");
+    expect(tDe("error.seal_failed")).toBe(de.chat.error.seal_failed);
+    expect(tDe("error.seal_failed")).not.toBe(tEn("error.seal_failed"));
+    for (const c of [
+      "interfaces", "sockets", "socket_files", "mounts", "canaries", "matrix",
+      "guard_health", "harness", "connect", "config", "forwarder", "outside",
+    ]) {
+      expect(tEn(`error.seal_failed_${c}Body`)).not.toContain("error.");
+      expect(tDe(`error.seal_failed_${c}Body`)).not.toContain("error.");
+    }
+  });
 });

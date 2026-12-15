@@ -411,6 +411,42 @@ telephony ADR.
 | **6** | the request card as an entry in `chat.card` and `inbox.card`, EN + DE | yellow, visible (390 px pictures, both languages) |
 | **7b** | `mc_request` enabled, stage-2 acceptance by voice | yellow |
 
+**PR 5 as built** (`backend/app/services/sealed_places.py`, image
+`docker/mc-sealed/omp/`, runbook `docs/setup/sealed-place.md`): `/provision`
+renders a sealed row (no more 409); the token is rotated and held only on the
+guard side (vault provider `mc-sealed`, one `MC_TOKEN_<SLUG>` line read by the
+guard's interpolation); start = compose up of guard + place, then the outside
+check; the health cycle in the backend lifespan repeats it and turns a
+seal-check exit code into one `seal_failed` error event (case word per code,
+EN/DE); remove takes back container, render, token line, secret and volumes.
+The image's harness check (`place_check.py`) adds the omp version pin, the
+offline model settings, the one-MCP-server config, the provider lock
+read-back and the gate self-test to the pins. Write routes 1–3 and the resume
+GET are profile rules with body rules (`mc.heartbeat`, `mc.native_session`,
+`mc.switch_result`); a rule without a body rule now takes no body whatever the
+upstream's limit, so MC's GETs stay bodiless. A sealed row never switches its
+runtime, is never a model-sync or image-recreate target, and is never rebound
+to a slot row. Not in PR 5: importing the place's chat transcript into MC
+(the place has no host folder; S2 decides).
+
+Hardened after review: remove touches nothing until the daemon confirms the
+container is gone (stop first — allowed in an update drain); archive removes
+the place (refused while it cannot), restore only clears the flag, delete
+always retries remove, reset-token is refused for a sealed row; provision
+refuses while the place runs or docker cannot say, renders before it rotates
+and takes a failed rotation back; start checks the merged compose config
+first and that the guard reads MC's bindings file (the guard service carries
+the file's sha256 and the guard refuses any other file, so every binding
+change recreates it); the health cycle covers every sealed row and every
+`mc-sealed-*` container whatever the status, stops a sealed container with no
+provisioned row, reports a left-out row and recreates a stale guard; one
+token variable per agent (`a-b`/`a_b` refused); model targets on Docker
+networks or with a user part are refused; a switch result's error is an enum
+code (its free detail is dropped); the place check runs a live gate probe —
+the real omp against a loopback stand-in model asking for a built-in tool,
+which the gate must block (`scripts/tests/sealed_egress/gate_probe_real_omp.py`
+runs it with two sabotage hooks).
+
 Stage 1 answers "what are the agents doing", "what is this agent doing",
 "what did it write", "do you remember", "show the picture from the project"
 (an MC file), "progress", "write a mail" (a draft as text). Stage 2 adds

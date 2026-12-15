@@ -18,6 +18,7 @@
 #   scripts/build-agent-images.sh              # build both images
 #   scripts/build-agent-images.sh claude       # only mc-claude-agent
 #   scripts/build-agent-images.sh openclaude   # only mc-agent-base (Sparky)
+#   scripts/build-agent-images.sh sealed-omp   # the sealed omp place (ADR-110), needs mc-omp-agent
 #   scripts/build-agent-images.sh --no-cache   # pass-through to docker
 
 set -euo pipefail
@@ -79,7 +80,7 @@ DOCKER_ARGS=()
 SYNC_ONLY=0
 for arg in "$@"; do
   case "$arg" in
-    claude|openclaude|omp|mc-omp-agent|kimi|mc-kimi-agent|both|all) WHICH="$arg" ;;
+    claude|openclaude|omp|mc-omp-agent|kimi|mc-kimi-agent|sealed-omp|mc-sealed-omp|both|all) WHICH="$arg" ;;
     --sync-only) SYNC_ONLY=1 ;;   # CI: materialize shared sources, no build
     -*|--*) DOCKER_ARGS+=("$arg") ;;
     *) echo "Unknown argument: $arg" >&2; exit 1 ;;
@@ -209,6 +210,28 @@ build_image_omp() {
   tag_prefixed "$tag"
 }
 
+# The sealed omp place (ADR-110 PR 5): FROM the omp image above, plus the
+# seal files. Named build contexts instead of copies: the profile, vectors and
+# catalog come from the guard's own package, mc-mcp from scripts/, the bridge
+# files from docker/omp-bridge — nothing is materialised into the tree.
+# Not part of `all`: only an operator who runs a sealed place builds it.
+build_image_sealed_omp() {
+  local tag="$1"
+  if ! docker image inspect mc-omp-agent:latest >/dev/null 2>&1; then
+    echo "✗ mc-omp-agent:latest is missing — build it first: $0 omp" >&2
+    exit 1
+  fi
+  echo "→ Building $tag from docker/mc-sealed/omp"
+  docker build "${DOCKER_ARGS[@]+"${DOCKER_ARGS[@]}"}" \
+    -f "$ROOT/docker/mc-sealed/omp/Dockerfile" \
+    --build-context "sealed=$ROOT/docker/mc-sealed" \
+    --build-context "egress=$ROOT/backend/app/egress_proxy" \
+    --build-context "bridge=$ROOT/docker/omp-bridge" \
+    --build-context "scripts=$ROOT/scripts" \
+    -t "$tag" "$ROOT/docker/mc-sealed/omp"
+  tag_prefixed "$tag"
+}
+
 if [ "$SYNC_ONLY" = "1" ]; then
   sync_cli_into "$ROOT/docker/mc-claude-agent"
   sync_poll_into "$ROOT/docker/mc-claude-agent"
@@ -233,6 +256,9 @@ case "$WHICH" in
     ;;
   kimi|mc-kimi-agent)
     build_image_kimi mc-kimi-agent:latest "$ROOT/docker/mc-kimi-agent" --build-arg "KIMI_VERSION=$KIMI_VERSION" --build-arg "KIMI_SHA256=$KIMI_SHA256"
+    ;;
+  sealed-omp|mc-sealed-omp)
+    build_image_sealed_omp mc-sealed-omp:latest
     ;;
   both)
     build_image mc-claude-agent:latest "$ROOT/docker/mc-claude-agent" --build-arg "CLAUDE_VERSION=$CLAUDE_VERSION"

@@ -498,10 +498,15 @@ async def test_compose_renderer_never_renders_a_sealed_place(make_board, make_ag
 
 
 @pytest.mark.asyncio
-async def test_provision_route_refuses_a_sealed_place(auth_client, make_board, make_agent):
+async def test_provision_route_never_provisions_a_sealed_place_as_a_fleet_agent(auth_client, make_board, make_agent):
+    """PR 5 replaced the 409 with the sealed path (tests/test_sealed_places.py);
+    a row the sealed path cannot carry is refused, never fleet-provisioned."""
     _b, agent, _raw = await _sealed(make_board, make_agent)
     resp = await auth_client.post(f"/api/v1/agents/{agent.id}/provision")
-    assert resp.status_code == 409, resp.text
+    assert resp.status_code == 422, resp.text
+    assert "model runtime" in resp.text
+    async with AsyncSession(test_engine) as s:
+        assert (await s.get(Agent, agent.id)).provision_status == "local"
 
 
 def test_scope_enum_has_no_duplicate_values():

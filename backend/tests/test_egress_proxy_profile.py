@@ -98,6 +98,11 @@ def test_sealed_reader_routes_are_exactly_the_reviewed_ones():
             ("GET", "/api/v1/agent/boxes/status", [], False, None),
             ("GET", "/api/v1/agent/install-requests", [], False, None),
             ("GET", "/api/v1/agent/install-requests/{request_id}", [], False, None),
+            ("GET", "/api/v1/chat-record/agent/me/chats/{chat_id}/resume", [], False, None),
+            ("POST", "/api/v1/agent/me/heartbeat", [], False, "mc.heartbeat"),
+            ("PUT", "/api/v1/chat-record/agent/me/chats/{chat_id}/native-session", [], False, "mc.native_session"),
+            ("PUT", "/api/v1/chat-record/agent/me/chats/{chat_id}/switch/{event_id}/result", [], False,
+             "mc.switch_result"),
         ],
         "model": [
             ("POST", "/v1/chat/completions", [], True, "openai.text_only"),
@@ -106,19 +111,29 @@ def test_sealed_reader_routes_are_exactly_the_reviewed_ones():
     }
 
 
-def test_sealed_reader_mc_side_is_read_only_and_has_no_heartbeat():
+def test_sealed_reader_mc_writes_are_exactly_write_routes_1_to_3_each_with_a_body_rule():
+    """ADR-110 §5 (PR 5): the sealed container calls write routes 1–3 itself
+    (its bridge's heartbeat, the chat daemon's two own-chat PUTs). Each has a
+    body rule that rebuilds the body; every other MC rule stays a GET
+    without a body."""
     profile = load_profile("sealed.reader")
+    writes = {(r.method, r.path): r.body for r in profile.upstreams["mc"].rules if r.method != "GET"}
+    assert writes == {
+        ("POST", "/api/v1/agent/me/heartbeat"): "mc.heartbeat",
+        ("PUT", "/api/v1/chat-record/agent/me/chats/{chat_id}/native-session"): "mc.native_session",
+        ("PUT", "/api/v1/chat-record/agent/me/chats/{chat_id}/switch/{event_id}/result"): "mc.switch_result",
+    }
     for rule in profile.upstreams["mc"].rules:
-        assert rule.method == "GET"
-        assert "heartbeat" not in rule.path
-    assert profile.upstreams["mc"].limits.max_request_body == 0
+        if rule.method == "GET":
+            assert rule.body is None and not rule.stream
+    assert profile.upstreams["mc"].limits.max_request_body == 8192
 
 
 def test_sealed_reader_limits():
     profile = load_profile("sealed.reader")
     mc, model = profile.upstreams["mc"].limits, profile.upstreams["model"].limits
     assert (mc.concurrent, mc.max_request_body, mc.max_response_body, mc.idle_timeout_s, mc.total_timeout_s) == (
-        8, 0, 8 * 1024 * 1024, 30, 30)
+        8, 8192, 8 * 1024 * 1024, 30, 30)
     assert (model.concurrent, model.max_request_body, model.max_response_body) == (2, 16 * 1024 * 1024, None)
 
 
@@ -225,10 +240,11 @@ def test_profile_mc_routes_are_within_the_sealed_route_allowlist():
         assert (rule.method, _norm(rule.path)) in allowed, rule.rule_id
 
 
-def _backend_get_routes() -> set[str]:
-    """Every ``@router.get(...)`` path joined with its router prefix, read
-    from the router sources (no app import: no database needed)."""
-    routes: set[str] = set()
+def _backend_routes() -> set[tuple[str, str]]:
+    """Every ``@router.<method>(...)`` path joined with its router prefix, as
+    ``(METHOD, path)``, read from the router sources (no app import: no
+    database needed)."""
+    routes: set[tuple[str, str]] = set()
     for path in sorted((BACKEND / "app" / "routers").glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         prefix = ""
@@ -243,17 +259,22 @@ def _backend_get_routes() -> set[str]:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for dec in node.decorator_list:
                     if (isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute)
-                            and dec.func.attr == "get" and getattr(dec.func.value, "id", None) == "router"
+                            and dec.func.attr in ("get", "post", "put", "patch", "delete")
+                            and getattr(dec.func.value, "id", None) == "router"
                             and dec.args and isinstance(dec.args[0], ast.Constant)):
-                        routes.add(_norm(prefix + dec.args[0].value))
+                        routes.add((dec.func.attr.upper(), _norm(prefix + dec.args[0].value)))
     return routes
 
 
-def test_profile_mc_routes_exist_as_backend_get_routes():
-    routes = _backend_get_routes()
-    assert "/api/v1/agent/me" in routes  # the scan itself works
+def _backend_get_routes() -> set[str]:
+    return {path for method, path in _backend_routes() if method == "GET"}
+
+
+def test_profile_mc_routes_exist_as_backend_routes_of_the_same_method():
+    routes = _backend_routes()
+    assert ("GET", "/api/v1/agent/me") in routes  # the scan itself works
     for rule in load_profile("sealed.reader").upstreams["mc"].rules:
-        assert _norm(rule.path) in routes, rule.rule_id
+        assert (rule.method, _norm(rule.path)) in routes, rule.rule_id
 
 
 # A ``{name}`` segment matches any literal, so a parameter rule can also
@@ -272,10 +293,10 @@ def _could_match(rule_path: str, route: str) -> bool:
 
 
 def test_parameter_rules_reach_no_unreviewed_backend_route():
-    routes = _backend_get_routes()
+    routes = _backend_routes()
     extra = set()
     for rule in load_profile("sealed.reader").upstreams["mc"].rules:
-        for route in routes:
-            if route != _norm(rule.path) and _could_match(rule.path, route):
+        for method, route in routes:
+            if method == rule.method and route != _norm(rule.path) and _could_match(rule.path, route):
                 extra.add((rule.rule_id, route))
     assert extra == REVIEWED_SHADOWED_ROUTES

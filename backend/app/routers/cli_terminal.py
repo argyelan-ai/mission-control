@@ -1854,6 +1854,26 @@ async def _create_agent_container(agent: Agent) -> dict[str, str]:
     return result
 
 
+async def _start_sealed_place(session: AsyncSession, agent: Agent) -> dict:
+    """ADR-110 PR 5: a sealed place starts only provisioned, only on a
+    harness with a tool allow-list, and only as its rendered sealed service
+    — then the outside check runs (a violation stops it again)."""
+    from app.services import sealed_places
+
+    problems = await sealed_places.place_problems(session, agent)
+    if problems:
+        raise HTTPException(status_code=422, detail="; ".join(problems))
+    if agent.provision_status != "provisioned":
+        raise HTTPException(status_code=409, detail="Provision the sealed place first")
+    result = await asyncio.to_thread(sealed_places.start, agent)
+    if not result["ok"]:
+        raise HTTPException(
+            status_code=502,
+            detail=f"sealed place did not start sealed ({result['step']}: {', '.join(result['violations']) or 'failed'})",
+        )
+    return {"ok": True, "container": f"mc-sealed-{agent.slug}", "state": "running"}
+
+
 @router.post("/agents/{agent_id}/start")
 async def start_agent_container(
     agent_id: uuid.UUID,
@@ -1864,6 +1884,8 @@ async def start_agent_container(
     agent = await session.get(Agent, agent_id)
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
+    if agent.sealed:
+        return await _start_sealed_place(session, agent)
     container_name = _container_name_for(agent)
     if await _get_container_state(container_name) == "not-found":
         await _create_agent_container(agent)
@@ -1884,6 +1906,11 @@ async def stop_agent_container(
     agent = await session.get(Agent, agent_id)
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
+    if agent.sealed:
+        from app.services import sealed_places
+
+        result = await asyncio.to_thread(sealed_places.stop, agent)
+        return {"ok": result["ok"], "container": f"mc-sealed-{agent.slug}", "state": "exited"}
     container_name = _container_name_for(agent)
     await _docker_action("stop", container_name, timeout=30)
     logger.info("Container stopped: %s (agent=%s)", container_name, agent_id)

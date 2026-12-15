@@ -342,6 +342,12 @@ class HarnessCapabilities:
     #: 2026-11-28: a fresh omp chat lists exactly the assigned skills); kimi
     #: is unmeasured and stays off.
     cli_skills: bool
+    #: ADR-110 §1: the harness can run with a tool gate that allows exactly
+    #: the sealed tool catalog and fails closed (omp: ``seal-gate.mjs`` as an
+    #: ``omp acp --hook``, checked by the seal check). Only a harness with it
+    #: may carry a sealed place; provisioning, start and switch refuse a
+    #: sealed row without it.
+    tool_allowlist: bool = False
 
 
 HARNESS_CAPABILITIES: dict[str, HarnessCapabilities] = {
@@ -368,6 +374,7 @@ HARNESS_CAPABILITIES: dict[str, HarnessCapabilities] = {
         cli_plugins=False,
         mcp_servers=False,
         cli_skills=True,  # reads ~/.claude/skills (live 2026-11-28)
+        tool_allowlist=True,  # seal-gate.mjs (docker/mc-sealed/omp), ADR-110 PR 5
     ),
     "kimi": HarnessCapabilities(
         settings_extras=False,
@@ -405,6 +412,11 @@ def capabilities_for(harness: str | None) -> HarnessCapabilities:
             cli_skills=False,
         ),
     )
+
+
+def supports_tool_allowlist(harness: str | None) -> bool:
+    """ADR-110 §1: may this harness carry a sealed place?"""
+    return capabilities_for(harness).tool_allowlist is True
 
 
 def settings_extras_for(harness: str | None, runtime: Runtime | None) -> bool:

@@ -805,8 +805,14 @@ class Guard:
                        workload)
         if probe.decision == REFUSE and not probe.reason.startswith(BODY_REASON_PREFIX):
             return probe
-        limit = request_body_limit(target, workload)
+        limit = request_body_limit(target, workload, method)
         declared = next((v for n, v in headers if n.lower() == "content-length"), None)
+        has_body = "transfer-encoding" in names or (declared is not None and int(declared) > 0)
+        if limit == 0 and has_body and probe.decision == ALLOW:
+            # The request line matched a rule without a body rule: no body,
+            # and it is not read.
+            return refusal(codes.BODY_NOT_ALLOWED, workload, method, target,
+                           upstream=probe.upstream, rule=probe.rule)
         if declared is not None and int(declared) > limit:
             return refusal(codes.BODY_TOO_LARGE, workload, method, target)
         if "transfer-encoding" in names or (declared is not None and int(declared) > 0):
