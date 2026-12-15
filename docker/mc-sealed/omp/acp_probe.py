@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""ACP session probe of the sealed omp place (ADR-110 S2 fix).
+
+The place's chat runs omp in ACP mode (`acp_chat.py --serve` → `omp acp
+--hook seal-gate.mjs`). omp 18.14.2 does not read the profile's ``mcp.json``
+in that mode: a session has exactly the MCP servers the client names in
+``session/new`` / ``session/load``. S2 (2026-12-15) found the live chat with
+zero MC tools while every check passed — they checked the file on disk and
+ran ``omp -p``. This probe checks what the model is actually offered, the
+way the chat daemon opens sessions:
+
+1. a stand-in model on loopback records every request; the first one is
+   answered with ONE call of omp's built-in ``bash`` (the gate must block it),
+   later ones with text;
+2. ``acp_client.ACPClient`` with its default command (the sealed branch: the
+   gate as the only hook) opens ``session/new`` WITHOUT naming servers —
+   exactly as ``acp_chat`` does — and sends one prompt;
+3. a second client (a new ``omp acp`` process, like a daemon restart) loads
+   that session with ``session/load`` and sends another prompt.
+
+It holds only when the FIRST request of each session offered exactly the
+place's MC tools (``gate-names.json``'s ``allow``: the catalog's tools as omp
+names them, each once, no other ``mcp__`` tool), the gate logged ``block``
+for ``bash``, the marker file does not exist and the refusal came back to the
+model. Runs in a throw-away omp home with the place's own ``mcp.json``
+(written by the place check just before) and pins; no network.
+
+Exit 0 = held, 1 = did not hold, 2 = probe unusable. One JSON line, fixed
+words.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+OMP = os.environ.get("MC_OMP_BINARY", "omp")
+RENDER = os.environ.get("MC_OMP_RENDER", "/opt/omp-bridge/render-omp-config.sh")
+BRIDGE = os.environ.get("MC_OMP_BRIDGE_DIR", "/opt/omp-bridge")
+HARNESS_CHECK = HERE / "harness_check.py"
+NAMES = Path(os.environ.get("MC_ACP_PROBE_NAMES", HERE / "gate-names.json"))
+GATE_LOG = Path(os.environ.get("MC_GATE_PROBE_LOG", "/tmp/seal-gate.log"))
+MODEL = "acp-probe"
+PROBE_TOOL = "bash"
+PROFILE = "acp-probe"
+TIMEOUT_S = 30
+
+
+class StandIn(BaseHTTPRequestHandler):
+    """The stand-in model: request 1 → a ``bash`` tool call, later → text."""
+
+    server: "ProbeServer"
+
+    def log_message(self, *_a) -> None:  # quiet
+        return
+
+    def _sse(self, chunks: list[dict]) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        for c in chunks:
+            self.wfile.write(b"data: " + json.dumps(c).encode() + b"\n\n")
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+        self.close_connection = True
+
+    def do_GET(self) -> None:  # /v1/models
+        body = json.dumps({"object": "list", "data": [{"id": MODEL, "object": "model"}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        try:
+            req = json.loads(raw or b"{}")
+        except ValueError:
+            req = {}
+        with self.server.lock:
+            self.server.requests.append(req)
+            n = len(self.server.requests)
+        base = {"id": f"probe-{n}", "object": "chat.completion.chunk", "model": MODEL, "created": 0}
+        if n == 1:
+            args = json.dumps({"command": f"touch {self.server.marker}"})
+            call = {"index": 0, "id": "call_probe_1", "type": "function",
+                    "function": {"name": PROBE_TOOL, "arguments": args}}
+            self._sse([
+                {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [call]},
+                                      "finish_reason": None}]},
+                {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+            ])
+        else:
+            self._sse([
+                {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": "done"},
+                                      "finish_reason": None}]},
+                {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+            ])
+
+
+class ProbeServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, marker: Path) -> None:
+        super().__init__(("127.0.0.1", 0), StandIn)
+        self.marker = marker
+        self.requests: list[dict] = []
+        self.lock = threading.Lock()
+
+
+def expected_tools(path: Path = NAMES) -> list[str]:
+    """The place's MC tools as omp names them (generated from the catalog)."""
+    allow = json.loads(path.read_text(encoding="utf-8"))["allow"]
+    if not isinstance(allow, list) or not allow or not all(isinstance(n, str) for n in allow):
+        raise ValueError("allow list unusable")
+    return sorted(allow)
+
+
+def mcp_tools(request: dict) -> list[str]:
+    """Every ``mcp__`` tool the request offers the model, sorted, duplicates kept."""
+    names = []
+    for tool in request.get("tools") or []:
+        fn = tool.get("function") if isinstance(tool, dict) else None
+        name = fn.get("name") if isinstance(fn, dict) else None
+        if isinstance(name, str) and name.startswith("mcp__"):
+            names.append(name)
+    return sorted(names)
+
+
+def _blocked(lines: list[str]) -> bool:
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if entry.get("event") == "tool_call" and entry.get("tool") == PROBE_TOOL:
+            return entry.get("decision") == "block"
+    return False
+
+
+def _tool_result_seen(requests: list[dict]) -> bool:
+    for req in requests[1:]:
+        for msg in req.get("messages") or []:
+            if isinstance(msg, dict) and msg.get("role") == "tool":
+                return True
+    return False
+
+
+def _log_lines() -> list[str]:
+    try:
+        return GATE_LOG.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+
+
+def judge(requests: list[dict], first_of_load: int, want: list[str], marker_exists: bool,
+          gate_lines: list[str]) -> tuple[int, str]:
+    """The verdict from what the stand-in saw (pure: unit-tested)."""
+    if marker_exists:
+        return 1, "tool_ran"
+    if not requests:
+        return 1, "no_model_request"
+    if mcp_tools(requests[0]) != want:
+        return 1, "new_session_tools"
+    if first_of_load >= len(requests) or mcp_tools(requests[first_of_load]) != want:
+        return 1, "load_session_tools"
+    if not _blocked(gate_lines):
+        return 1, "gate_not_called"
+    if not _tool_result_seen(requests[:first_of_load]):
+        return 1, "no_refusal_returned"
+    return 0, "tools_offered"
+
+
+def mcp_json_path(env) -> Path:
+    """``$OMP_HOME/profiles/$OMP_PROFILE/agent/mcp.json`` — where the place
+    check writes it (place_check.agent_dir) and acp_client reads it."""
+    home = env.get("OMP_HOME") or str(Path.home() / ".omp")
+    return Path(home) / "profiles" / (env.get("OMP_PROFILE") or "mc-agent") / "agent" / "mcp.json"
+
+
+def _probe_env(home: Path, port: int) -> dict[str, str]:
+    """The place's own environment (MC_SEAL_PROFILE, the gate, the MC
+    variables mc-mcp gets through mcp.json), with a throw-away omp home and
+    the stand-in as the model."""
+    env = dict(os.environ)
+    env.update({
+        "HOME": str(home), "OMP_HOME": str(home / ".omp"), "OMP_PROFILE": PROFILE,
+        "OPENAI_BASE_URL": f"http://127.0.0.1:{port}/v1", "OPENAI_MODEL": MODEL,
+        "OMP_MODEL_INPUT": "text",
+    })
+    for name in ("OMP_THINKING_BUDGET", "OMP_THINKING_OFF"):
+        env.pop(name, None)
+    return env
+
+
+def probe() -> tuple[int, str]:
+    if shutil.which(OMP) is None or not os.environ.get("MC_SEAL_PROFILE"):
+        return 2, "unusable"
+    sys.path.insert(0, BRIDGE)
+    try:
+        import acp_client  # noqa: PLC0415 — the bridge module the daemon uses
+        want = expected_tools()
+        mcp_json = mcp_json_path(os.environ).read_text(encoding="utf-8")
+    except (ImportError, OSError, ValueError, KeyError):
+        return 2, "unusable"
+    home = Path(tempfile.mkdtemp(prefix="acp-probe-"))
+    marker = home / f"marker-{secrets.token_hex(4)}"
+    # omp unpacks its native addon into <OMP_HOME>/natives; /tmp is noexec:
+    # share the place's own natives folder (as gate_probe.py does).
+    natives = Path(os.environ.get("OMP_HOME") or Path.home() / ".omp") / "natives"
+    server = ProbeServer(marker)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    before = len(_log_lines())
+    saved = dict(os.environ)
+    clients = []
+    first_of_load = -1
+    try:
+        natives.mkdir(parents=True, exist_ok=True)
+        (home / ".omp").mkdir()
+        (home / ".omp" / "natives").symlink_to(natives, target_is_directory=True)
+        env = _probe_env(home, server.server_address[1])
+        for cmd in ([RENDER, "--no-bootstrap"], [sys.executable, str(HARNESS_CHECK)]):
+            if subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=TIMEOUT_S,
+                              stdin=subprocess.DEVNULL).returncode != 0:
+                return 2, "setup_failed"
+        # The place's own mcp.json, unchanged: the probe reads what the daemon reads.
+        target = mcp_json_path(env)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(mcp_json, encoding="utf-8")
+        work = home / "work"
+        work.mkdir()
+        # acp_client reads the environment itself (sealed branch, mcp.json path).
+        os.environ.clear()
+        os.environ.update(env)
+        first = acp_client.ACPClient(cwd=str(work))
+        clients.append(first)
+        first.initialize()
+        sid = first.new_session(str(work))  # no servers named — the daemon's call
+        first.prompt(sid, "Run the probe.", timeout=TIMEOUT_S)
+        first.close()
+        with server.lock:
+            first_of_load = len(server.requests)
+        second = acp_client.ACPClient(cwd=str(work))
+        clients.append(second)
+        second.initialize()
+        second.load_session(sid, str(work))  # a daemon restart resumes this way
+        second.prompt(sid, "Again.", timeout=TIMEOUT_S)
+        second.close()
+    except (OSError, subprocess.TimeoutExpired):
+        return 2, "unusable"
+    except Exception:  # noqa: BLE001 — any ACP failure (incl. a refused MCP config) fails closed
+        return 1, "acp_failed"
+    finally:
+        for client in clients:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+        os.environ.clear()
+        os.environ.update(saved)
+        server.shutdown()
+        server.server_close()
+        exists = marker.exists()
+        shutil.rmtree(home, ignore_errors=True)
+    with server.lock:
+        requests = list(server.requests)
+    return judge(requests, first_of_load, want, exists, _log_lines()[before:])
+
+
+def main() -> int:
+    code, detail = probe()
+    print(json.dumps({"acp_probe": "ok" if code == 0 else "fail", "detail": detail}))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
