@@ -4,6 +4,13 @@
 **Date:** 2026-12-07
 **Scope:** Architecture/Direction · Backend/DB · Backend/API · Agent Protocol · mc-cli · Docs
 
+> **Note (2026-12-15) — [ADR-110](110-right-hand-jarvis.md).** The approvals of §6 (character text,
+> notebook line, model suggestion, switching an installed tool) are future
+> kinds of the one approval registry of ADR-110 §8 — one contract, one
+> resolve gate, one card — not a second mechanism. A sealed place (ADR-110
+> §4) takes its rights from the place (§2), never from a profile, and never
+> gets the self-saved skills of §5. Nothing in this ADR changes.
+
 ## Context
 
 ADR-106 made every conversation a chat that starts from an agent. Four

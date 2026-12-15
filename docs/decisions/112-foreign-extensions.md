@@ -4,6 +4,11 @@
 **Date:** 2026-12-12
 **Scope:** Architecture/Direction · Security · Backend/Services · Backend/API · Frontend/Shell · Frontend/Settings · Docs
 
+> **Note (2026-12-15) — [ADR-110](110-right-hand-jarvis.md) has landed.** The approval contract of §8
+> is ADR-110 §8 (the extension action becomes a kind of that registry); the
+> rule for agent write routes that S7 follows is ADR-110 §5; the `inbox.card`
+> contract is ADR-110 §8. Nothing in this ADR changes.
+
 ## Context
 
 ADR-107 gave MC one registry per extension point and made built-in parts its

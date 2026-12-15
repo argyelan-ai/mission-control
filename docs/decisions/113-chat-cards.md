@@ -4,6 +4,13 @@
 **Date:** 2026-12-13
 **Scope:** Architecture/Direction · Frontend/Chat · Backend/Services · Backend/API · Voice · Security · Docs
 
+> **Note (2026-12-15) — [ADR-110](110-right-hand-jarvis.md) has landed.** It records, from its side,
+> what §6 and §7 state as requirements: the agent cards route as the fifth
+> named write route of the sealed route allowlist (added by PR K1s, ADR-110
+> §5), `write_card()` and `/cards/resolve` as emit points 4 and 5 (ADR-110
+> §7), the one neutraliser module, and `chat:session`. The voice tool `show`
+> stays undecided (ADR-091 addendum). Nothing in this ADR changes.
+
 ## Context
 
 When the operator talks to Jarvis (or any agent) on the phone, the answer is

@@ -4,6 +4,15 @@
 **Date:** 2026-12-14
 **Scope:** Architecture/Direction · Security · Infra/Runtime · Docker · Backend/Services
 
+> **Note (2026-12-15) — [ADR-110](110-right-hand-jarvis.md) has landed.** It owns what this ADR leaves
+> to it: the `agents.sealed` flag and `sealed: true` in `/agent/me`, the
+> sealed scope set, the route allowlist that replaces the parity test's
+> placeholder, the tool gate, and the UI. It drops the relay design in favour
+> of this ADR and reports a failed seal check through the exit code (§5
+> here). A write route a sealed container calls itself gets its profile line
+> and body rule in the PR that adds the caller (ADR-110 §5). The S1r2 numbers
+> are in ADR-110 §10. Nothing in this ADR changes.
+
 > **Status note — practical corrections from the S1 re-run (S1r, 2026-12-15).**
 > The decisions below stand unchanged. The by-hand re-run on this design
 > (network row and offline start passed; the tool lock failed closed on its

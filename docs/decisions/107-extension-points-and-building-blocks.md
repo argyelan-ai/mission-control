@@ -4,6 +4,13 @@
 **Date:** 2026-12-04
 **Scope:** Architecture/Direction · Frontend/Shell · Frontend/Chat · Frontend/Settings · Docs
 
+> **Note (2026-12-15) — [ADR-110](110-right-hand-jarvis.md).** The right-hand build follows
+> "registries before their entries" for three places: `approval.type` is
+> promoted from a hook to a registry (ADR-110 §8 owns the entry contract),
+> and the request card is one entry each in `chat.card` and `inbox.card`.
+> The sealed-place view is an entry of `chat.panel`. Nothing in this ADR
+> changes.
+
 ## Context
 
 ADR-093 §4 says: providers, harnesses and recipes are entries in a registry,

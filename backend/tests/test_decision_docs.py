@@ -78,7 +78,10 @@ from app.services.decision_docs import (
 # +1 on 2026-12-14: ADR-114 (sealed workloads: no network, one socket, one
 #   egress guard) — Accepted, operator decision of 2026-12-14 on the S1
 #   pre-trial finding. 110 stays reserved for the right-hand ADR.
-EXPECTED_DECISION_DOCS = 111
+# +1 on 2026-12-15: ADR-110 (the right hand: Jarvis in front, a sealed place,
+#   changes only through cards) — Accepted, operator decisions E1–E5 (the
+#   number reserved above), with the numbers of the S1r2 pre-trial.
+EXPECTED_DECISION_DOCS = 112
 
 
 def _repo_root() -> Path:
