@@ -632,7 +632,7 @@ class RuntimeWatcher:
         ):
             own_answer = True
         else:
-            own_answer = await self._served_answer_is_own(session, runtime)
+            own_answer = await self._served_answer_is_own(session, runtime, served=served)
             anchor_checked = True
         await engine_death.remember_answer(redis, runtime.slug, served=served, own=own_answer)
         if not runtime.is_slot:
@@ -643,6 +643,7 @@ class RuntimeWatcher:
                 await self._maybe_lift_stop_intent(
                     session, redis, runtime,
                     own_verified=own_answer if anchor_checked else None,
+                    served=served,
                 )
             except Exception:  # noqa: BLE001 — bookkeeping may not cost the probe
                 logger.exception("stop-intent check failed for %s", runtime.slug)
@@ -663,7 +664,7 @@ class RuntimeWatcher:
             session.add(runtime)
             await session.commit()
         try:
-            await self._confirm_autostart_recipe(session, runtime)
+            await self._confirm_autostart_recipe(session, runtime, served=served)
         except Exception:  # noqa: BLE001 — Buchhaltung darf die Probe nicht kosten
             logger.exception("autostart bookkeeping failed for %s", runtime.slug)
         # Engine silent about its window (neither /v1/models nor /health said
@@ -863,7 +864,7 @@ class RuntimeWatcher:
         return window_would_change(runtime, served_ctx)
 
     async def _served_answer_is_own(
-        self, session: AsyncSession, runtime: Runtime
+        self, session: AsyncSession, runtime: Runtime, *, served: str | None = None
     ) -> bool:
         """Does the /v1/models answer actually come from THIS row's engine?
 
@@ -885,6 +886,13 @@ class RuntimeWatcher:
         the box mid-stall like 15.08.) counts as NOT own: rewriting a row's
         identity on evidence we could not verify is exactly the poisoning
         this guard exists to stop. The next healthy tick re-evaluates.
+
+        A running anchor is necessary, not sufficient: it proves "a process
+        with this name runs", not "it is THIS row's engine". Two rows (or a
+        row and a catalog recipe) can share one handle — a new recipe
+        generation that re-uses the previous one's process name. With
+        ``served`` given, an answer whose model is claimed by someone else
+        (:meth:`_served_model_claimed_elsewhere`) is not this row's either.
         """
         from shlex import quote as shlex_quote
 
@@ -928,23 +936,87 @@ class RuntimeWatcher:
                     f"{shlex_quote(anchor)} 2>/dev/null",
                     host=host, timeout=20,
                 )
-                return ec == 0 and out.strip() == "running"
-            # One rule for host engines: the same check that start, state and
-            # stop use — process OR container, one hit is enough. If it raises
-            # (SSH dead, check itself faulty), this falls back to "not own"
-            # below.
-            return await anchor_running(
-                {
-                    "runtime_type": runtime.runtime_type,
-                    "process_name": process,
-                    "container_name": container,
-                },
-                host=host,
-            )
+                running = ec == 0 and out.strip() == "running"
+            else:
+                # One rule for host engines: the same check that start, state
+                # and stop use — process OR container, one hit is enough. If
+                # it raises (SSH dead, check itself faulty), this falls back to
+                # "not own" below.
+                running = await anchor_running(
+                    {
+                        "runtime_type": runtime.runtime_type,
+                        "process_name": process,
+                        "container_name": container,
+                    },
+                    host=host,
+                )
         except Exception as exc:  # noqa: BLE001
             logger.debug("probe-guard: anchor check failed for %s (%s): %s",
                          runtime.slug, anchor, exc)
             return False
+        if not running:
+            return False
+        if served and await self._served_model_claimed_elsewhere(session, runtime, served):
+            logger.info(
+                "probe-guard: %s's anchor %r runs, but the served model %r is "
+                "claimed by another recipe/row — not this row's answer",
+                runtime.slug, anchor, served,
+            )
+            return False
+        return True
+
+    @staticmethod
+    async def _served_model_claimed_elsewhere(
+        session: AsyncSession, runtime: Runtime, served: str
+    ) -> bool:
+        """Does the served model belong to someone other than this row?
+
+        Asked only once this row's anchor is known to run, and only when the
+        answer differs from the row's own model id (a matching answer is the
+        row's — variants of one model are ``_model_id_shared_on_port``'s job).
+        "Someone else" is, in this order:
+
+        * a catalog recipe serving that model which this row is NOT an
+          instance of (``recipe_switcher.match_strength``) — unless another
+          catalog recipe of that model IS this row's (a stale model id on the
+          recipe's own instance must still be corrected), or
+        * another enabled, non-slot row on the same endpoint that already
+          carries that model.
+
+        Field finding: a new recipe generation re-used the previous
+        generation's process handle; the old row's anchor ran (it was the new
+        engine), the watcher wrote the new model into the old row, and the
+        recipe matcher then took that row for the new recipe's instance.
+        """
+        from sqlalchemy import func
+
+        from app.models.local_recipe import LocalRecipe
+        from app.services.recipe_switcher import match_strength
+
+        wanted = served.strip().lower()
+        if not wanted or wanted == (runtime.model_identifier or "").strip().lower():
+            return False
+        recipes = (
+            await session.exec(
+                select(LocalRecipe).where(func.lower(LocalRecipe.model_identifier) == wanted)
+            )
+        ).all()
+        if recipes:
+            return not any(match_strength(recipe, runtime) for recipe in recipes)
+        if not runtime.endpoint:
+            return False
+        other = (
+            await session.exec(
+                select(Runtime.id).where(
+                    Runtime.enabled.is_(True),
+                    Runtime.is_slot.is_(False),
+                    Runtime.endpoint == runtime.endpoint,
+                    Runtime.id != runtime.id,
+                    func.lower(Runtime.model_identifier) == wanted,
+                ).limit(1)
+            )
+        ).first()
+        return other is not None
 
     async def _handle_drift(
         self, session: AsyncSession, redis, runtime: Runtime, served: str
@@ -960,6 +1032,16 @@ class RuntimeWatcher:
             return
 
         await redis.delete(key)
+        # Never into a paused row: the row was loaded at the start of the
+        # tick; a pause (``enabled = false``, e.g. for a hand test) may have
+        # landed since. A paused row is by definition not the owner of what
+        # the port serves — read the flag fresh from the DB, not the copy.
+        still_enabled = (
+            await session.exec(select(Runtime.enabled).where(Runtime.id == runtime.id))
+        ).first()
+        if not still_enabled:
+            logger.info("runtime %s: drift to %r dropped — row is paused", runtime.slug, served)
+            return
         old = runtime.model_identifier
         runtime.model_identifier = served
         session.add(runtime)
@@ -1689,6 +1771,7 @@ class RuntimeWatcher:
 
     async def _maybe_lift_stop_intent(
         self, session: AsyncSession, redis, runtime: Runtime, *, own_verified: bool | None,
+        served: str | None = None,
     ) -> bool:
         """ADR-096 §11.1: a stop intent ends with the row's own next start —
         also one MC did not issue (``start.sh`` by hand after a stop via MC, a
@@ -1722,7 +1805,7 @@ class RuntimeWatcher:
         }):
             return False  # nothing on the box to tell this row's engine apart
         own = own_verified if own_verified is not None else \
-            await self._served_answer_is_own(session, runtime)
+            await self._served_answer_is_own(session, runtime, served=served)
         if not own:
             return False
         await clear_stop_intent(runtime.slug)
@@ -1918,7 +2001,9 @@ class RuntimeWatcher:
                 detail={"slug": runtime.slug, "attempts": attempt},
             )
 
-    async def _confirm_autostart_recipe(self, session: AsyncSession, runtime: Runtime) -> None:
+    async def _confirm_autostart_recipe(
+        self, session: AsyncSession, runtime: Runtime, *, served: str | None = None
+    ) -> None:
         """The box's autostart recipe follows the recipe that REALLY runs.
 
         Live finding 05.09.2026: a click on DeepSeek applied the recipe
@@ -1939,7 +2024,7 @@ class RuntimeWatcher:
         host = await session.get(Host, runtime.host_id)
         if host is None or host.autostart_recipe_slug == recipe_slug:
             return
-        if not await self._served_answer_is_own(session, runtime):
+        if not await self._served_answer_is_own(session, runtime, served=served):
             return
         old = host.autostart_recipe_slug
         host.autostart_recipe_slug = recipe_slug
