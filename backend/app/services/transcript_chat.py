@@ -2911,6 +2911,8 @@ class ChatTailerManager:
                 "agent_id": str(getattr(agent, "id", "") or ""),
                 # For re-arming the stream (_rearm_preview).
                 "agent": agent,
+                # The place's seal state, read once (ADR-110 §7, strict).
+                "sealed": getattr(agent, "sealed", None),
             }
         except Exception:  # noqa: BLE001
             logger.warning("preview: start failed", exc_info=True)
@@ -3032,7 +3034,7 @@ class ChatTailerManager:
         await sse.broadcast(
             channel,
             "chat_event",
-            seal_event(getattr(state.get("agent"), "sealed", None), {
+            seal_event(state.get("sealed"), {
                 "kind": "preview",
                 "uuid": None,
                 "ts": datetime.now(timezone.utc).isoformat(),

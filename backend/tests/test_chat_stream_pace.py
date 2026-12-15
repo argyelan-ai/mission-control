@@ -142,7 +142,7 @@ async def test_pane_preview_renders_only_when_something_changed(tmp_path, monkey
     stream.write_bytes(b"hello world ")
     screen = _CountingScreen()
     state = {"path": stream, "offset": 0, "screen": screen, "last_sent": "",
-             "pending": None, "anchor": ""}
+             "pending": None, "anchor": "", "sealed": False}
     sent: list[str] = []
 
     async def _fake(channel, event_type, data):
