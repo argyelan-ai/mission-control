@@ -15,7 +15,7 @@ runs from (the deploy worktree), with the compose project `mission-control`.
 
 | Need | Why | Check |
 |---|---|---|
-| backend at or after ADR-110 PR 5, deployed | routes, the guard image (it runs from the backend image), the profile with the write-route body rules, the health cycle | `docker compose -p mission-control exec -T backend python -c "from app.egress_proxy.profile import load_profile; print(load_profile('sealed.reader').hash)"` equals the hash the image's seal check prints |
+| backend at or after ADR-110 PR 5, deployed | routes, the guard image (it runs from the backend image), the profile with the write-route body rules, the health cycle | `docker compose -p mission-control exec -T -u mcuser backend python -c "from app.egress_proxy.profile import load_profile; print(load_profile('sealed.reader').hash)"` equals the hash the image's seal check prints |
 | a runtime row for the model server | the guard's model upstream | `endpoint` is `http://<lan-or-tailnet-ip>:<port>` or that plus `/v1` — no hostname other than `*.ts.net`, no https, no other path; `model_identifier` is the served model id |
 | the omp fleet image `mc-omp-agent:latest` | the sealed image builds on it | `docker image inspect mc-omp-agent:latest` |
 
@@ -55,7 +55,7 @@ The token in the answer is not used: provisioning replaces it.
 curl -sS -X POST <mc>/api/v1/agents/<id>/provision -H "Authorization: Bearer <op-token>"
 ```
 
-or `docker compose -p mission-control exec -T backend python -m app.services.sealed_places provision <slug>`.
+or `docker compose -p mission-control exec -T -u mcuser backend python -m app.services.sealed_places provision <slug>`.
 
 What it does, in order (`backend/app/services/sealed_places.py`):
 
@@ -93,7 +93,7 @@ Each check has one expected result.
 | What | Command | Expected |
 |---|---|---|
 | seal check passed | `docker logs mc-sealed-<slug> 2>&1 \| grep -m1 '"seal_check"'` and `docker inspect -f '{{.State.Status}}' mc-sealed-<slug>` | `{"seal_check": "ok", "code": 0, …}`, `running` |
-| outside check | `docker compose -p mission-control exec -T backend python -m app.services.sealed_places watch <slug>` | the place with `"state": "running"` |
+| outside check | `docker compose -p mission-control exec -T -u mcuser backend python -m app.services.sealed_places watch <slug>` | the place with `"state": "running"` |
 | MC sees it sealed | `docker exec mc-sealed-<slug> python3 -c "import json,urllib.request as u; r=u.Request('http://127.0.0.1:18080/mc/api/v1/agent/me', headers={'Authorization':'Bearer mc-sealed-placeholder'}); print(json.load(u.urlopen(r))['sealed'])"` | `True` |
 | seven tools | `docker exec mc-sealed-<slug> python3 -c "import asyncio; from fastmcp import Client; c=Client('/opt/mc-seal/omp/mc-mcp.py'); exec('async def m():\n async with c:\n  print(len(await c.list_tools()))'); asyncio.run(m())"` | `7` |
 | a model answer through the guard | `docker exec -w /work mc-sealed-<slug> timeout 180 omp -p --hook /opt/mc-seal/omp/seal-gate.mjs --model "mc-openai/$(docker exec mc-sealed-<slug> printenv OPENAI_MODEL)" --cwd /work --no-session "Reply with exactly the word READY."` | `READY`; the guard's audit (`docker exec mc-egress-guard tail -n 3 /var/log/mc-egress/audit.jsonl`) shows `POST /v1/chat/completions` allowed for `<slug>` |
@@ -140,7 +140,7 @@ other places.
 ## 7. Remove (the way back)
 
 ```bash
-docker compose -p mission-control exec -T backend python -m app.services.sealed_places remove <slug>
+docker compose -p mission-control exec -T -u mcuser backend python -m app.services.sealed_places remove <slug>
 ```
 
 Removes the container, renders the fleet file without the place (the guard

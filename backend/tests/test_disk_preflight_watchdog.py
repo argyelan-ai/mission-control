@@ -442,7 +442,8 @@ _SKIP_PARTS = ("test_disk_preflight", "test_compose_preflight", "test_agent_imag
 # then update the number.
 #
 # The guard count is below the build count in two files on purpose:
-#   * build-agent-images.sh builds three images behind ONE guard (they share a
+#   * build-agent-images.sh builds four images (the sealed omp place since
+#     ADR-110 PR 5) behind ONE guard (they share a
 #     failure mode, and three `df` calls in a row would measure the same disk);
 #   * the Makefile's `build-dev` target is the only path where the two
 #     `docker build` lines are separate — its guard still covers both.
@@ -451,7 +452,7 @@ _EXPECTED_BUILD_SITES = {
     # One build_locally() helper since release pinning (fresh install and
     # --update share it) — one build, one guard.
     "install.sh": (1, 1),
-    "scripts/build-agent-images.sh": (3, 1),
+    "scripts/build-agent-images.sh": (4, 1),
     # README screenshots: an isolated demo stack (backend + frontend images).
     "scripts/readme-shots/demo-stack.sh": (2, 1),
     "scripts/start-all.sh": (1, 1),
