@@ -27,7 +27,7 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 | Kind | harness | harness | harness | harness | harness | harness | harness | session |
 | Places | container, host | container, host | container, host | container, host | host | host | host | — |
 | **Maturity** | **stable** — the lead agent runs on it (host) and heads are offered; dev ring complete except ssh-push | **experimental** — no live agent; head run unproven; host binary far behind the pinned version | **stable** — the local-model agent (container, ACP chat with thinking, tools, resume); pinned 18.14.2 | **frozen** — task loop wired, but no live agent, no MC chat, cloud only, not offered as head (needs --yolo) | **frozen** — agent paused since quiet mode (ADR-085); MC chat kept until its own app is stable (ADR-100 §5) | **frozen** — agent paused since quiet mode (ADR-085); xAI cloud only; no MC chat; not offered as head | **frozen** — voice concierge, no task loop; to be replaced by the lead agent's voice (ROADMAP Stop 3) | **beta** — ADR-100 stage 2c, shipped 2026-11-01 (#1014, #1015); Claude Code hook only, not yet measured in daily use |
-| Last verified | 2026-11-02 | 2026-11-02 | 2026-12-16 | 2026-11-02 | 2026-11-02 | 2026-11-02 | 2026-11-02 | 2026-11-02 |
+| Last verified | 2026-11-02 | 2026-11-02 | 2026-12-15 | 2026-11-02 | 2026-11-02 | 2026-11-02 | 2026-11-02 | 2026-11-02 |
 | Dev-ring score | C: 23 yes / 1 no / 0 open; H: 23 yes / 1 no / 0 open | C: 20 yes / 1 no / 3 open; H: 21 yes / 1 no / 2 open | C: 23 yes / 1 no / 0 open; H: 21 yes / 1 no / 2 open | C: 22 yes / 1 no / 1 open; H: 22 yes / 1 no / 1 open | H: 14 yes / 1 no / 9 open | H: 22 yes / 1 no / 1 open | not in the ring | not in the ring |
 | Open cells (this table) | 3 | 10 | 2 | 4 | 10 | 10 | 4 | 4 |
 
@@ -175,7 +175,7 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 56. [`scripts/mc-mcp.py:670-686`](../scripts/mc-mcp.py#L670-L686)
 57. [`backend/app/services/mcp_sync.py:39-66`](../backend/app/services/mcp_sync.py#L39-L66)
 58. [`docker/omp-bridge/acp_client.py:255-290`](../docker/omp-bridge/acp_client.py#L255-L290)
-59. live measurement — 2026-12-16 omp 18.14.2 acp against a loopback stand-in model, sealed test image, no network: session/new with mcpServers [] or only the profile mcp.json → 0 mcp__ tools; with the mc server → 7 (from the first turn only with OMP_MCP_STARTUP_TIMEOUT_MS=15000); same after session/load in a new process
+59. live measurement — 2026-12-15 omp 18.14.2 acp against a loopback stand-in model, sealed test image, no network: session/new with mcpServers [] or only the profile mcp.json → 0 mcp__ tools; with the mc server → 7 (from the first turn only with OMP_MCP_STARTUP_TIMEOUT_MS=15000); same after session/load in a new process
 60. [`scripts/hermes-config-patch.py:76-84`](../scripts/hermes-config-patch.py#L76-L84)
 61. [`scripts/mc-mcp.py:1-30`](../scripts/mc-mcp.py#L1-L30)
 62. [`scripts/mc-mcp.py:62-74`](../scripts/mc-mcp.py#L62-L74)
