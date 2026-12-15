@@ -45,6 +45,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -155,7 +156,13 @@ async def _find_paused_instance(
             .order_by(Runtime.created_at.desc())
         )
     ).all()
-    return next((rt for rt in rows if recipe_matches_runtime(recipe, rt)), None)
+    # A pause is a decision about a row KNOWN to be this recipe's instance:
+    # only an explicit link (back-link or recipe_ref) counts here. A paused
+    # row that merely carries the same model id may be another recipe's row
+    # (drift on a shared port/handle wrote it) — taking it for this recipe's
+    # instance turned a start into a 409 ``runtime_paused`` for a row the
+    # operator never paused for this recipe.
+    return best_instance(recipe, rows, min_strength=MATCH_RECIPE_REF)
 
 
 async def _resume_paused_instance(session: AsyncSession, instance: Runtime) -> None:
@@ -279,19 +286,29 @@ def endpoint_port(endpoint: str | None) -> int | None:
         return None
 
 
-def recipe_matches_runtime(recipe: LocalRecipe, runtime: Runtime) -> bool:
-    """Is this runtime an instance of this recipe?
+#: Strength of the link between a recipe and a runtime row
+#: (:func:`match_strength`). Higher wins wherever several rows match.
+MATCH_NONE = 0
+MATCH_MODEL_ID = 1
+MATCH_RECIPE_REF = 2
+MATCH_BACKLINK = 3
 
-    Three signals, from strongest to weakest:
-      1. ``runtimes.topology.recipe_slug`` — the explicit link that
+
+def match_strength(recipe: LocalRecipe, runtime: Runtime) -> int:
+    """How strongly is this runtime linked to this recipe? ``MATCH_NONE`` = not
+    an instance. The signals of :func:`recipe_matches_runtime`, ranked:
+
+      3. ``runtimes.topology.recipe_slug`` — the explicit link that
          :func:`build_runtime_from_recipe` sets on creation.
       2. ``recipe_ref`` appears in the ``launch_command`` — this is what the existing
          sparkrun runtimes look like (contract: stay unchanged).
-      3. same ``model_identifier`` — the same signal the catalog
-         page has always used for its "running" badge.
+      1. same ``model_identifier`` — the same signal the catalog
+         page has always used for its "running" badge. The weakest: a model
+         id is a coincidence two rows can share (two recipe generations of
+         one model family, or a row whose id the watcher's drift wrote).
 
     A SLOT row is NEVER the instance of a recipe (ADR-078). By definition it carries the
-    ``model_identifier`` of the recipe currently running — signal 3
+    ``model_identifier`` of the recipe currently running — signal 1
     would match exactly this recipe, and since the slot row has no
     start command, the running recipe could never be started again
     (422 "Start command missing"). The same exclusion also makes the "running" badge
@@ -299,7 +316,7 @@ def recipe_matches_runtime(recipe: LocalRecipe, runtime: Runtime) -> bool:
     the same rule).
     """
     if runtime.is_slot:
-        return False
+        return MATCH_NONE
     topology = runtime.topology if isinstance(runtime.topology, dict) else {}
     backlink = topology.get("recipe_slug")
     if backlink:
@@ -309,12 +326,45 @@ def recipe_matches_runtime(recipe: LocalRecipe, runtime: Runtime) -> bool:
         # recipes on the same port, the watcher wrote the running one's model
         # to the stopped instance — and the switcher considered the
         # running recipe stopped).
-        return backlink == recipe.slug
+        return MATCH_BACKLINK if backlink == recipe.slug else MATCH_NONE
     ref = (recipe.recipe_ref or "").strip()
     if ref and runtime.launch_command and ref in runtime.launch_command:
-        return True
+        return MATCH_RECIPE_REF
     model = (recipe.model_identifier or "").strip().lower()
-    return bool(model) and (runtime.model_identifier or "").strip().lower() == model
+    if model and (runtime.model_identifier or "").strip().lower() == model:
+        return MATCH_MODEL_ID
+    return MATCH_NONE
+
+
+def recipe_matches_runtime(recipe: LocalRecipe, runtime: Runtime) -> bool:
+    """Is this runtime an instance of this recipe? Any signal of
+    :func:`match_strength` counts; where several rows match, pick with
+    :func:`best_instance` instead of taking the first."""
+    return match_strength(recipe, runtime) > MATCH_NONE
+
+
+def best_instance(
+    recipe: LocalRecipe, rows: Iterable[Runtime], *, min_strength: int = MATCH_MODEL_ID
+) -> Runtime | None:
+    """The row that is most clearly this recipe's instance, or None.
+
+    The strongest link wins (explicit back-link over ``recipe_ref`` over a
+    bare model-id coincidence); within one strength, an enabled row beats a
+    paused one; otherwise the input order decides (callers pass rows in their
+    preferred order, e.g. newest first). A row matched only by model id must
+    never shadow a row that is explicitly linked — that is how a drift-poisoned
+    row of an older recipe generation got taken for the new recipe's instance.
+    """
+    best: Runtime | None = None
+    best_key: tuple[int, int] | None = None
+    for rt in rows:
+        strength = match_strength(recipe, rt)
+        if strength < max(min_strength, MATCH_MODEL_ID):
+            continue
+        key = (strength, 1 if rt.enabled else 0)
+        if best_key is None or key > best_key:
+            best, best_key = rt, key
+    return best
 
 
 def has_launch_command(recipe: LocalRecipe) -> bool:
@@ -776,7 +826,7 @@ async def list_host_recipes(session: AsyncSession, host: Host) -> list[dict[str,
     entries: list[dict[str, Any]] = []
     for recipe in recipes:
         matching = [rt for rt in runtimes if recipe_matches_runtime(recipe, rt)]
-        instance = next((rt for rt in matching if rt.host_id == host.id), None)
+        instance = best_instance(recipe, (rt for rt in matching if rt.host_id == host.id))
         running = bool(instance is not None and running_by_id[instance.id])
 
         busy_hosts = sorted(
@@ -1311,14 +1361,7 @@ async def start_recipe_on_host(
     nodes = recipe_nodes(recipe.topology)
     resolved = resolved_host_from_row(host)
     state = await load_fleet_state(session)
-    instance = next(
-        (
-            rt
-            for rt in state.runtimes
-            if rt.host_id == host.id and recipe_matches_runtime(recipe, rt)
-        ),
-        None,
-    )
+    instance = best_instance(recipe, (rt for rt in state.runtimes if rt.host_id == host.id))
     paused = False
     if instance is None:
         instance = await _find_paused_instance(session, recipe, host)
