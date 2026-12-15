@@ -43,6 +43,9 @@ OPERATOR_ONLY = {
 # guest session) sees. Enumerate, do not list: a new tool — or an operator
 # tool that loses its gate — changes this set and fails the test, so every
 # addition to what an agent can call is a deliberate edit here.
+# ADR-110 PR 4 left this set unchanged on purpose: only a sealed place is
+# narrowed (to its catalog) — the per-mode sets, sealed included, are in
+# tests/test_mc_mcp_tool_catalog.py.
 AGENT_TOOLS = frozenset({
     "ext_request",
     "ext_status",
