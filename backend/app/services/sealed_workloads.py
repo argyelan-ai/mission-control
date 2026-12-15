@@ -841,7 +841,7 @@ def enforce_sealed_container(slug: str, *, run: Runner = _docker) -> list[str]:
     sealed workload exists.
     """
     name = sealed_service_name(slug)
-    proc = run(["inspect", name])
+    proc = run(["container", "inspect", name])
     try:
         items = json.loads(proc.stdout) if proc.returncode == 0 else None
         doc = items[0] if isinstance(items, list) and len(items) == 1 else None

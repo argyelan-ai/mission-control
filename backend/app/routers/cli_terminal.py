@@ -1801,7 +1801,7 @@ def _container_name_for(agent: Agent) -> str:
 async def _get_container_state(container_name: str) -> str:
     """Returns a container's state: running, exited, not-found."""
     proc = await asyncio.create_subprocess_exec(
-        "docker", "inspect", "-f", "{{.State.Status}}", container_name,
+        "docker", "container", "inspect", "-f", "{{.State.Status}}", container_name,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )

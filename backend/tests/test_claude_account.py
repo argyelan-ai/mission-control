@@ -110,8 +110,13 @@ class FakeDocker:
         self.inputs.append(input)
         verb = args[0]
         if verb == "inspect":
+            # Untyped inspect is refused outright here: through the socket
+            # proxy a missing name ends on the swarm endpoints (SWARM=0, 403),
+            # so the code must ask the typed ``container inspect``.
+            return 1, "Error response from daemon: Request forbidden by administrative rules\n"
+        if args[:2] == ["container", "inspect"]:
             lines = []
-            for name in args[3:]:
+            for name in args[4:]:
                 if name in self.started_at:
                     status, iso = self.started_at[name]
                     lines.append(f"/{name}|{status}|{iso}")
@@ -248,7 +253,8 @@ async def test_lists_running_claude_agents_started_before_the_token_changed(
     ids = {a["id"] for a in body["stale_agents"]}
     assert str(fresh.id) not in ids and str(stopped.id) not in ids and str(other.id) not in ids
     # One inspect call for all containers, and nothing that acts on them.
-    assert docker.verbs() == ["inspect"]
+    assert docker.verbs() == ["container"]
+    assert docker.calls[0][:2] == ["container", "inspect"]
 
 
 async def test_a_busy_stale_agent_is_marked_busy(auth_client, docker, make_agent, make_board, make_task):

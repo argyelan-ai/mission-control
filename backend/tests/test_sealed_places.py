@@ -45,11 +45,16 @@ class Recorder:
         self.calls.append(list(args))
         if args[0] in self.fail:
             return SimpleNamespace(returncode=1, stdout="", stderr="")
-        if args[:2] == ["inspect", "-f"]:
-            if self.state is None:
-                return SimpleNamespace(returncode=1, stdout="", stderr=f"Error: No such object: {args[-1]}")
-            return SimpleNamespace(returncode=0, stdout=json.dumps(self.state), stderr="")
         if args[0] == "inspect":
+            # Untyped inspect through the socket proxy (SWARM=0): refused.
+            return SimpleNamespace(returncode=1, stdout="",
+                                   stderr="Error response from daemon: Request forbidden by administrative rules\n")
+        if args[:3] == ["container", "inspect", "-f"]:
+            if self.state is None:
+                return SimpleNamespace(returncode=1, stdout="",
+                                       stderr=f"Error response from daemon: No such container: {args[-1]}")
+            return SimpleNamespace(returncode=0, stdout=json.dumps(self.state), stderr="")
+        if args[:2] == ["container", "inspect"]:
             doc = self.inspect
             return SimpleNamespace(returncode=0 if doc else 1, stdout=json.dumps([doc]) if doc else "", stderr="")
         return SimpleNamespace(returncode=0, stdout="", stderr="")

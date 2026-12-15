@@ -1301,7 +1301,7 @@ def _agent_container_running(container_name: str) -> bool | None:
 
     try:
         result = subprocess.run(
-            ["docker", "inspect", "-f", "{{.State.Running}}", container_name],
+            ["docker", "container", "inspect", "-f", "{{.State.Running}}", container_name],
             capture_output=True,
             text=True,
             timeout=15,
@@ -1327,7 +1327,7 @@ def inspect_container_image(container_name: str) -> str | None:
 
     try:
         result = subprocess.run(
-            ["docker", "inspect", "-f", "{{.Config.Image}}", container_name],
+            ["docker", "container", "inspect", "-f", "{{.Config.Image}}", container_name],
             capture_output=True,
             text=True,
             timeout=15,
@@ -1476,7 +1476,7 @@ async def wait_for_agent_healthy(
     while time.time() < deadline:
         try:
             proc = subprocess.run(
-                ["docker", "inspect", "--format", "{{.State.Status}}", container_name],
+                ["docker", "container", "inspect", "--format", "{{.State.Status}}", container_name],
                 capture_output=True,
                 text=True,
                 timeout=5,

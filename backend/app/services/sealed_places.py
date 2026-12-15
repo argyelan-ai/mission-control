@@ -374,6 +374,11 @@ def compose_args(*sub: str) -> list[str]:
 
 #: A container counts as gone only when the daemon says so — a deferred,
 #: timed-out or unreachable docker call proves nothing.
+#: Every inspect here is typed (``container inspect``): an untyped ``inspect``
+#: of a missing name walks every object type and ends on the swarm endpoints,
+#: which the socket proxy refuses (SWARM=0, 403 "Request forbidden by
+#: administrative rules") — the "No such" answer never arrives, and a place
+#: that does not exist could never be provisioned in a proxied stack.
 _NO_SUCH = ("No such object", "No such container")
 NOT_REMOVED = ("the sealed place's container was not removed (docker busy, unreachable or in an "
                "update drain); nothing else was changed — run remove again")
@@ -396,7 +401,7 @@ def bindings_file_path() -> Path:
 
 
 def is_gone(name: str, *, run: Runner | None = None) -> bool:
-    proc = _run(run)(["inspect", "-f", "{{.Id}}", name])
+    proc = _run(run)(["container", "inspect", "-f", "{{.Id}}", name])
     if proc.returncode == 0:
         return False
     return any(marker in (proc.stderr or "") for marker in _NO_SUCH)
@@ -417,7 +422,7 @@ def take_down(name: str, *, run: Runner | None = None) -> bool:
 def running_state(slug: str, *, run: Runner | None = None) -> bool | None:
     """``True`` running, ``False`` not running or absent, ``None`` unknown."""
     run = _run(run)
-    proc = run(["inspect", "-f", "{{json .State}}", sw.sealed_service_name(slug)])
+    proc = run(["container", "inspect", "-f", "{{json .State}}", sw.sealed_service_name(slug)])
     if proc.returncode != 0:
         return False if any(m in (proc.stderr or "") for m in _NO_SUCH) else None
     try:
@@ -621,7 +626,7 @@ async def remove(session: AsyncSession, agent: Agent, *, compose_path: Path | No
 
 
 def container_state(slug: str, *, run: Runner | None = None) -> dict[str, Any] | None:
-    proc = _run(run)(["inspect", "-f", "{{json .State}}", sw.sealed_service_name(slug)])
+    proc = _run(run)(["container", "inspect", "-f", "{{json .State}}", sw.sealed_service_name(slug)])
     if proc.returncode != 0:
         return None
     try:
@@ -691,7 +696,7 @@ def keep_guard_current(*, run: Runner | None = None, bindings_path: Path | None 
     remove whose recreate was deferred, a hand edit); take a guard down
     when no bindings file is left."""
     run = _run(run)
-    proc = run(["inspect", "-f", "{{json .Config.Env}}", sw.GUARD_CONTAINER])
+    proc = run(["container", "inspect", "-f", "{{json .Config.Env}}", sw.GUARD_CONTAINER])
     if proc.returncode != 0:
         return "absent"
     try:

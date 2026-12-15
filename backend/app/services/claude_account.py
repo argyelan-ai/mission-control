@@ -178,7 +178,7 @@ async def _container_starts(names: list[str]) -> dict[str, tuple[str, datetime |
     if not names:
         return {}
     _code, out = await _run_docker(
-        ["inspect", "--format", "{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}", *names]
+        ["container", "inspect", "--format", "{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}", *names]
     )
     # Exit code 1 only means "one of them does not exist" — the others still print.
     found: dict[str, tuple[str, datetime | None]] = {}
