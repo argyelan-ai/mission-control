@@ -290,11 +290,11 @@ class OmpChatDriver:
     @staticmethod
     def _transport(agent: Any, chat: Any):
         from app.services import chat_switch
-        from app.services.acp_chat_transport import DockerCtlTransport
+        from app.services.acp_chat_transport import DockerCtlTransport, sealed_kw
 
         if agent is None or not further_chats_supported(agent):
             raise chat_switch.DriverUnavailable("no_chat_daemon")
-        return DockerCtlTransport.for_agent(agent, chat_id=str(chat.id))
+        return DockerCtlTransport(agent.slug, chat_id=str(chat.id), **sealed_kw(agent))
 
     async def is_busy(self, agent: Any, chat: Any) -> bool | None:
         if chat.agent_default:

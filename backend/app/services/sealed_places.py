@@ -458,7 +458,7 @@ async def report_seal_failure(session: AsyncSession, agent: Agent, case: str, ma
             session, chat, native_session_id=f"seal-{agent.slug}", harness=agent.harness,
             runtime_id=agent.runtime_id, model=None, place="container", transcript_path=None,
         )
-    key = f"seal:{agent.slug}:{marker}"
+    key = f"{chat_record.MC_KEY_SEAL}{agent.slug}:{marker}"
     written = await chat_record.upsert_events(session, chat.id, row.id, [(key, seal_error_event(case, key))])
     await session.commit()
     return written > 0

@@ -421,3 +421,13 @@ def test_start_all_regenerates_the_sealed_token_line_too():
     text = (REPO / "scripts" / "start-all.sh").read_text()
     assert "'mc-agent', 'mc-sealed'" in text
     assert "mc_sealed_token_" in text
+
+
+def test_a_sealed_place_is_never_a_model_sync_target():
+    from app.services.runtime_propagation import is_model_sync_target
+
+    rt = SimpleNamespace(runtime_type="openai_compatible")
+    sealed = SimpleNamespace(archived_at=None, sealed=True, agent_runtime="cli-bridge", harness="omp")
+    plain = SimpleNamespace(archived_at=None, sealed=False, agent_runtime="cli-bridge", harness="omp")
+    assert is_model_sync_target(sealed, rt) is False
+    assert is_model_sync_target(plain, rt) is True

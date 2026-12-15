@@ -72,7 +72,9 @@ MC_KEY_SWITCH = "switch:"
 MC_KEY_INSTALL_REQUEST = "install-request:"
 #: Reserved for chat cards (concept "chat cards", not written yet).
 MC_KEY_CARD = "card:"
-MC_KEY_PREFIXES: tuple[str, ...] = (MC_KEY_SWITCH, MC_KEY_INSTALL_REQUEST, MC_KEY_CARD)
+#: A sealed place's failed seal check (ADR-110 PR 5, ``sealed_places``).
+MC_KEY_SEAL = "seal:"
+MC_KEY_PREFIXES: tuple[str, ...] = (MC_KEY_SWITCH, MC_KEY_INSTALL_REQUEST, MC_KEY_CARD, MC_KEY_SEAL)
 
 
 def is_mc_key(key: str | None) -> bool:
