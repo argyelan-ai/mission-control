@@ -4332,7 +4332,7 @@ REGISTRY: dict[str, CommandSpec] = {
         name="search",
         help="Web search through MC: `mc search <words> [--lang de] [--n 8]` — title, url, snippet",
         endpoints=("GET /search",),
-        scope="",  # routers/search.py: require_user_or_agent, no scope
+        scope="web:search",  # routers/search.py: an agent token needs web:search (ADR-110)
         handler=_cmd_search,
         add_args=_add_search_args,
     ),

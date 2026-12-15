@@ -1262,6 +1262,10 @@ async def render_compose_agents(
             # them again would resurrect the container on the next switch or
             # start-all.sh. restore_agent clears the flag before it renders.
             Agent.archived_at.is_(None),  # type: ignore[union-attr]
+            # ADR-110 §4 / ADR-114 §2: a sealed place is never a fleet
+            # service — it is rendered only as a sealed workload (no
+            # network, one socket to the egress guard).
+            Agent.sealed == False,  # noqa: E712
         )
     )
     agents = list(result.all())

@@ -225,6 +225,7 @@ async def find_agent_by_role(
         Agent.board_id == board_id,
         Agent.role == role.value,
         Agent.agent_runtime.in_(NON_GATEWAY_RUNTIMES),  # type: ignore[union-attr]
+        Agent.sealed == False,  # noqa: E712  (ADR-110 §4: a sealed place takes no work)
     )
     if exclude_agent_id:
         query = query.where(Agent.id != exclude_agent_id)
@@ -272,6 +273,7 @@ async def find_agent_by_role(
         Agent.board_id == board_id,
         Agent.is_board_lead == True,  # noqa: E712
         Agent.agent_runtime.in_(NON_GATEWAY_RUNTIMES),  # type: ignore[union-attr]
+        Agent.sealed == False,  # noqa: E712  (ADR-110 §4)
     )
     if exclude_agent_id:
         lead_query = lead_query.where(Agent.id != exclude_agent_id)
@@ -323,11 +325,16 @@ async def find_dispatch_target(
     # dispatch targets, so we fall through to normal selection instead).
     if task.assigned_agent_id:
         assigned = await session.get(Agent, task.assigned_agent_id)
-        if assigned and assigned.archived_at is None:
+        if assigned and assigned.archived_at is None and not assigned.sealed:
             return assigned, "explicit_assignment"
 
+    # ADR-110 §4: a sealed place is never a dispatch target.
     result = await session.exec(
-        select(Agent).where(Agent.board_id == board_id, Agent.archived_at.is_(None))
+        select(Agent).where(
+            Agent.board_id == board_id,
+            Agent.archived_at.is_(None),
+            Agent.sealed == False,  # noqa: E712
+        )
     )
     agents = result.all()
 

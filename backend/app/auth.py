@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -616,17 +617,24 @@ def _agent_token_cache_key(raw_token: str) -> str:
     return f"mc:agent-auth:{sha}"
 
 
-def _agent_token_cache_value(agent_id: uuid.UUID, token_hash: str) -> str:
-    """Cache value: the agent id plus a fingerprint of the stored token hash.
+def _agent_token_cache_value(agent) -> str:
+    """Cache value: the agent id plus a fingerprint of what the token was
+    verified against — the stored token hash, the ``sealed`` flag and the
+    stored scope list.
 
-    The fingerprint binds the entry to the hash the token was verified
-    against. When the hash is replaced (token reset, re-provision) the entry
-    no longer matches and the old token is refused at once instead of living
-    on until the entry expires. It is a SHA256 prefix of the stored hash —
+    The fingerprint binds the entry to that state. When the hash is replaced
+    (token reset, re-provision, a migration downgrade that clears it) or the
+    seal or the scopes change (ADR-110 §4), the entry no longer matches: it
+    is purged on the next lookup and the token is verified afresh, instead
+    of the old entry living on until it expires. It is a SHA256 prefix —
     neither the token nor the stored hash itself goes to Redis.
     """
-    fingerprint = hashlib.sha256(token_hash.encode()).hexdigest()[:32]
-    return f"{agent_id}:{fingerprint}"
+    state = json.dumps(
+        [agent.agent_token_hash, getattr(agent, "sealed", False) is True, sorted(agent.scopes or [])],
+        separators=(",", ":"),
+    )
+    fingerprint = hashlib.sha256(state.encode()).hexdigest()[:32]
+    return f"{agent.id}:{fingerprint}"
 
 
 async def _resolve_agent_from_token(token: str, session: AsyncSession) -> "Agent | None":
@@ -655,12 +663,13 @@ async def _resolve_agent_from_token(token: str, session: AsyncSession) -> "Agent
                 agent
                 and agent.agent_token_hash
                 and hmac.compare_digest(
-                    cached, _agent_token_cache_value(agent.id, agent.agent_token_hash)
+                    cached, _agent_token_cache_value(agent)
                 )
             ):
                 return agent
-            # Entry no longer valid: agent deleted, token replaced, or an entry
-            # in the old format (agent id only). Drop it and verify again.
+            # Entry no longer valid: agent deleted, token replaced, seal or
+            # scopes changed, or an entry in an old format. Drop it (the
+            # purge, ADR-110 §4) and verify again.
             await redis.delete(cache_key)
     except Exception:
         pass  # Redis unavailable — fall back to PBKDF2
@@ -678,7 +687,7 @@ async def _resolve_agent_from_token(token: str, session: AsyncSession) -> "Agent
                 redis = await get_redis()
                 await redis.set(
                     cache_key,
-                    _agent_token_cache_value(agent.id, agent.agent_token_hash),
+                    _agent_token_cache_value(agent),
                     ex=300,
                 )
             except Exception:
@@ -816,3 +825,14 @@ async def require_user_or_agent(
 # Semantically identical to require_user_or_agent, but a more explicit name.
 require_user_or_control_plane = require_user_or_agent
 require_control_plane = require_agent  # Agents only (internal control)
+
+
+# ── Markers for the sealed route probe (ADR-110 §5, app/sealed_routes.py) ──
+# The probe walks every route's dependency tree and decides from these which
+# routes a sealed agent token can reach. A dependency that authenticates a
+# credential without one of these markers leaves the route "unreviewed" and
+# turns the probe red until it is classified.
+require_user.refuses_agent_tokens = True  # type: ignore[attr-defined]
+require_bench_view.refuses_agent_tokens = True  # type: ignore[attr-defined]
+require_agent.accepts_agent_tokens = True  # type: ignore[attr-defined]
+require_user_or_agent.accepts_agent_tokens = True  # type: ignore[attr-defined]

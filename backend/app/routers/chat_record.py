@@ -27,7 +27,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import Role, require_agent, require_role
 from app.database import get_session, release_session
-from app.scopes import Scope, require_scope
+from app.scopes import Scope, require_any_scope
 from app.services import chat_record, chat_record_search, chat_switch, chat_turn_state
 
 logger = logging.getLogger(__name__)
@@ -589,7 +589,7 @@ async def _own_chat(session: AsyncSession, agent, chat_id: uuid.UUID):
 async def agent_pin_chat_session(
     chat_id: uuid.UUID,
     body: PinBody,
-    agent=Depends(require_scope(Scope.CHAT_WRITE)),
+    agent=Depends(require_any_scope(Scope.CHAT_WRITE, Scope.CHAT_SESSION)),
     session: AsyncSession = Depends(get_session),
 ):
     """The harness reports the native session it opened for this chat (omp:
@@ -622,7 +622,7 @@ async def agent_report_switch_result(
     chat_id: uuid.UUID,
     event_id: uuid.UUID,
     body: SwitchResultBody,
-    agent=Depends(require_scope(Scope.CHAT_WRITE)),
+    agent=Depends(require_any_scope(Scope.CHAT_WRITE, Scope.CHAT_SESSION)),
     session: AsyncSession = Depends(get_session),
 ):
     """The harness side reports how a restart ended: ``done`` once the new

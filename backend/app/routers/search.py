@@ -32,7 +32,7 @@ import time
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.auth import require_user_or_agent
+from app.scopes import Scope, require_scope_if_agent
 from app.config import settings
 from app.redis_client import get_redis
 
@@ -204,7 +204,9 @@ async def web_search(
     q: str = Query(..., max_length=QUERY_MAX, description="Search words"),
     lang: str | None = Query(None, pattern=_LANG_RE, description="Language, e.g. de or en"),
     n: int = Query(DEFAULT_RESULTS, ge=1, le=MAX_RESULTS, description="Number of results"),
-    actor=Depends(require_user_or_agent),
+    # ADR-110 §4: an agent token needs web:search (every explicit scope list
+    # got it by migration 0232; a sealed place never holds it, E4).
+    actor=Depends(require_scope_if_agent(Scope.WEB_SEARCH)),
 ):
     query = " ".join(q.split())
     if not query:

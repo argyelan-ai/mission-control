@@ -193,6 +193,10 @@ async def check_dispatch_allowed(
         if intent not in _REVIEW_INTENTS:
             return False, "Task in planning phase — dispatch blocked"
 
+    # ADR-110 §4: a sealed place is offered no work.
+    if agent is not None and getattr(agent, "sealed", False) is True:
+        return False, f"Agent {agent.name} is a sealed place"
+
     # rule: R-paused-no-dispatch - paused agents receive no dispatch
     # 3. Agent PAUSED
     if agent and agent.operational_mode == "paused":

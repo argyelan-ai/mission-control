@@ -61,13 +61,13 @@ class GroupRunningError(Exception):
 
 
 class GroupMemberNotCapable(Exception):
-    """Member without comm_v2 (or archived) — the router answers 409,
+    """Member without comm_v2 (or archived, or sealed) — the router answers 409,
     mirror of input_not_supported in the sessions chat."""
 
     def __init__(self, agent_names: list[str]):
         self.agent_names = agent_names
         super().__init__(
-            "Not group-capable (comm_v2 missing or archived): "
+            "Not group-capable (comm_v2 missing, archived or sealed): "
             + ", ".join(agent_names)
         )
 
@@ -112,6 +112,8 @@ async def _load_capable_agents(
         a.name
         for a in agents
         if not getattr(a, "comm_v2", False) or a.archived_at is not None
+        # ADR-110 §4: a sealed place is no group member.
+        or getattr(a, "sealed", False) is True
     ]
     if incapable:
         raise GroupMemberNotCapable(incapable)

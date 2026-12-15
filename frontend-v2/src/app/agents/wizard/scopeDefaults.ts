@@ -1,5 +1,5 @@
 // Mirror of backend/app/scopes.py (Scope enum + DEFAULT_SCOPES, verified
-// 2026-07-10). Kept in sync manually; the wizard pre-fills from these, the
+// 2026-07-10; web:search added with ADR-110). Kept in sync manually; the wizard pre-fills from these, the
 // backend (`get_agent_effective_scopes`) is the actual enforcer. Note: there
 // are 22 scopes today, not 16 — scopes.py grew credentials/vault/telegram/comms (ADR-100)
 // scopes after the original 16-scope design.
@@ -27,6 +27,7 @@ export const ALL_SCOPES: string[] = [
   "vault:write",
   "telegram:send",
   "comms:talk",
+  "web:search",
 ];
 
 export const ROLE_DEFAULT_SCOPES: Record<string, string[]> = {
@@ -43,6 +44,7 @@ export const ROLE_DEFAULT_SCOPES: Record<string, string[]> = {
     "approvals:create",
     "chat:write",
     "heartbeat",
+    "web:search",
     "project:read",
     "project:write",
     "tasks:help",
@@ -59,6 +61,7 @@ export const ROLE_DEFAULT_SCOPES: Record<string, string[]> = {
     "approvals:create",
     "chat:write",
     "heartbeat",
+    "web:search",
     "tasks:help",
     "vault:read",
   ],
@@ -70,6 +73,7 @@ export const ROLE_DEFAULT_SCOPES: Record<string, string[]> = {
     "approvals:create",
     "chat:write",
     "heartbeat",
+    "web:search",
     "project:read",
     "project:write",
     "tasks:help",
@@ -86,6 +90,7 @@ export const ROLE_DEFAULT_SCOPES: Record<string, string[]> = {
     "chat:write",
     "content:submit",
     "heartbeat",
+    "web:search",
     "project:read",
     "project:write",
     "tasks:help",
@@ -100,6 +105,7 @@ export const ROLE_DEFAULT_SCOPES: Record<string, string[]> = {
     "chat:write",
     "content:submit",
     "heartbeat",
+    "web:search",
     "tasks:help",
     "vault:read",
     "vault:write",
@@ -112,6 +118,7 @@ export const ROLE_DEFAULT_SCOPES: Record<string, string[]> = {
     "memory:write",
     "chat:write",
     "heartbeat",
+    "web:search",
     "tasks:help",
     "credentials:read",
   ],
@@ -123,6 +130,7 @@ export const ROLE_DEFAULT_SCOPES: Record<string, string[]> = {
     "memory:write",
     "chat:write",
     "heartbeat",
+    "web:search",
     "deploy:execute",
     "tasks:help",
     "credentials:read",

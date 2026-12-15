@@ -6,8 +6,9 @@
 - ``sealed.reader`` is pinned route by route: MC is GET-only without the
   heartbeat, the model side is chat completions (text rule) and the model
   list;
-- parity: every MC route of the profile is in the sealed route allowlist and
-  exists as a GET route of the backend.
+- parity: every MC route of the profile is in the sealed route allowlist
+  (``app/sealed_routes.py``, ADR-110 §5) and exists as a GET route of the
+  backend.
 """
 from __future__ import annotations
 
@@ -206,24 +207,11 @@ def test_profile_error_carries_no_profile_text():
 
 # ── parity with the sealed route allowlist and the backend ─────────────
 
-# Placeholder until ADR-110 lands its checked-in sealed route allowlist; then
-# this list is replaced by an import of that allowlist (ADR-114 §5: the MC
-# rule list is not a second truth).
-# S1r (2026-12-15): widened to the routes the sealed tool catalog's tools
-# really call (tool_catalogs/sealed.reader.json, held to mc-mcp by
-# test_sealed_tool_catalog_parity.py).
-SEALED_ROUTE_ALLOWLIST_PLACEHOLDER = frozenset({
-    ("GET", "/health"),
-    ("GET", "/api/v1/agent/me"),
-    ("GET", "/api/v1/agent/boards/{id}/tasks"),
-    ("GET", "/api/v1/agent/boards/{id}/agents"),
-    ("GET", "/api/v1/agent/boards/{id}/tasks/{id}/checklist"),
-    ("GET", "/api/v1/agent/boards/{id}/tasks/{id}/deliverables"),
-    ("GET", "/api/v1/agent/projects/{id}"),
-    ("GET", "/api/v1/agent/boxes/status"),
-    ("GET", "/api/v1/agent/install-requests"),
-    ("GET", "/api/v1/agent/install-requests/{id}"),
-})
+# ADR-110 §5: the checked-in sealed route allowlist is the truth; the guard
+# profile is what a sealed container can reach and must be a subset of it
+# (ADR-114 §5: the MC rule list is not a second truth). The allowlist itself
+# is held equal to what a sealed token reaches by tests/test_sealed_route_probe.py.
+from app.sealed_routes import SEALED_ROUTE_ALLOWLIST  # noqa: E402
 
 
 def _norm(path: str) -> str:
@@ -231,7 +219,7 @@ def _norm(path: str) -> str:
 
 
 def test_profile_mc_routes_are_within_the_sealed_route_allowlist():
-    allowed = {(m, _norm(p)) for m, p in SEALED_ROUTE_ALLOWLIST_PLACEHOLDER}
+    allowed = {(m, _norm(p)) for m, p in SEALED_ROUTE_ALLOWLIST}
     for rule in load_profile("sealed.reader").upstreams["mc"].rules:
         assert (rule.method, _norm(rule.path)) in allowed, rule.rule_id
 

@@ -25,7 +25,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import require_agent
-from app.scopes import Scope, get_agent_effective_scopes, require_scope
+from app.scopes import Scope, get_agent_effective_scopes, require_scope, require_unsealed
 from app.database import get_session
 from app.models.agent import Agent
 from app.models.memory import BoardMemory
@@ -215,7 +215,7 @@ class AgentCommentCreate(BaseModel):
 # ─────────────────────────────────────────────────────────────────────
 # Endpoints
 # ─────────────────────────────────────────────────────────────────────
-@router.get("/boards/{board_id}/tasks/{task_id}/comments")
+@router.get("/boards/{board_id}/tasks/{task_id}/comments", dependencies=[Depends(require_unsealed)])
 async def agent_list_comments(
     board_id: uuid.UUID,
     task_id: uuid.UUID,
@@ -295,7 +295,7 @@ async def agent_add_comment(
 # TASKS_WRITE here, the same right the board route above asks for any task
 # on the agent's board; everything else stays TASKS_MANAGE.
 # ─────────────────────────────────────────────────────────────────────
-@router.post("/tasks/{task_id}/comments", status_code=status.HTTP_201_CREATED)
+@router.post("/tasks/{task_id}/comments", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_unsealed)])
 async def agent_add_comment_by_task_id(
     task_id: uuid.UUID,
     payload: AgentCommentCreate,

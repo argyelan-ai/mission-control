@@ -9,7 +9,7 @@ from enum import StrEnum
 
 from fastapi import Depends, HTTPException, status
 
-from app.auth import require_agent
+from app.auth import require_agent, require_user_or_agent
 
 
 class Scope(StrEnum):
@@ -47,6 +47,19 @@ class Scope(StrEnum):
     # operator decides per agent. Terminal sessions get it through a guest
     # card, never as a row in `agents`.
     COMMS_TALK = "comms:talk"
+    # ADR-110 §4 (right hand): read the chat list, chat text and chat search
+    # through the agent read routes (PR 2). Opt-in, see OPT_IN_SCOPES.
+    CHATS_READ = "chats:read"
+    # ADR-110 §4/§8: file a request of a registered kind (PR 3); never a
+    # legacy approval type. Opt-in, see OPT_IN_SCOPES.
+    REQUESTS_CREATE = "requests:create"
+    # ADR-110 §4: lead your own chats — the own-chat plumbing a harness daemon
+    # needs (pin the native session, report a switch result). The narrow half
+    # of chat:write, which also opens outward routes (chat channels).
+    CHAT_SESSION = "chat:session"
+    # ADR-110 §4 / E4: the agent web search (GET /api/v1/search). Every
+    # explicit scope list got it by migration 0232; a sealed place never holds it.
+    WEB_SEARCH = "web:search"
 
 
 class AgentRole(StrEnum):
@@ -95,9 +108,34 @@ NON_WORKER_ROLES: frozenset[AgentRole] = frozenset({
 
 ALL_SCOPES: list[str] = [s.value for s in Scope]
 
+# ADR-110 §4: the single place that says which scopes count only when listed
+# explicitly in an agent's scope list. The empty-list fallback ("all scopes",
+# backward compat) and the role defaults never contain them, and no migration
+# grants them. comms:talk (ADR-100) reads the same set.
+OPT_IN_SCOPES: frozenset[str] = frozenset({
+    Scope.COMMS_TALK.value,
+    Scope.CHATS_READ.value,
+    Scope.REQUESTS_CREATE.value,
+})
+
+# What "all scopes" means wherever no explicit list is given: the empty-list
+# fallback, the lead/orchestrator role defaults, the unknown-template default.
+DEFAULT_ALL_SCOPES: list[str] = [s for s in ALL_SCOPES if s not in OPT_IN_SCOPES]
+
+# ADR-110 §4: the only scopes a sealed place may hold. Its stored list must be
+# non-empty (empty would mean "all") and a subset of this set.
+SEALED_ALLOWED: frozenset[str] = frozenset({
+    Scope.TASKS_READ.value,
+    Scope.PROJECT_READ.value,
+    Scope.CHATS_READ.value,
+    Scope.CHAT_SESSION.value,
+    Scope.REQUESTS_CREATE.value,
+    Scope.HEARTBEAT.value,
+})
+
 # Default scopes per role (AgentRole key)
 DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
-    AgentRole.LEAD: ALL_SCOPES,  # includes CREDENTIALS_READ via ALL_SCOPES
+    AgentRole.LEAD: DEFAULT_ALL_SCOPES,  # includes CREDENTIALS_READ; never an opt-in scope
     AgentRole.DEVELOPER: [
         Scope.TASKS_READ,
         Scope.TASKS_WRITE,
@@ -108,6 +146,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.APPROVALS_CREATE,
         Scope.CHAT_WRITE,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.PROJECT_READ,
         Scope.PROJECT_WRITE,
         Scope.TASKS_HELP,
@@ -124,6 +163,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.APPROVALS_CREATE,
         Scope.CHAT_WRITE,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.TASKS_HELP,
         Scope.VAULT_READ,
     ],
@@ -135,6 +175,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.APPROVALS_CREATE,
         Scope.CHAT_WRITE,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.PROJECT_READ,
         Scope.PROJECT_WRITE,
         Scope.TASKS_HELP,
@@ -155,6 +196,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.CHAT_WRITE,
         Scope.CONTENT_SUBMIT,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.PROJECT_READ,
         Scope.PROJECT_WRITE,
         Scope.TASKS_HELP,
@@ -169,6 +211,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.CHAT_WRITE,
         Scope.CONTENT_SUBMIT,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.TASKS_HELP,
         Scope.VAULT_READ,
         Scope.VAULT_WRITE,
@@ -181,6 +224,7 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.MEMORY_WRITE,
         Scope.CHAT_WRITE,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.TASKS_HELP,
         Scope.CREDENTIALS_READ,
     ],
@@ -192,34 +236,46 @@ DEFAULT_SCOPES: dict[AgentRole, list[str]] = {
         Scope.MEMORY_WRITE,
         Scope.CHAT_WRITE,
         Scope.HEARTBEAT,
+        Scope.WEB_SEARCH,  # was scope-free before ADR-110
         Scope.DEPLOY_EXECUTE,
         Scope.TASKS_HELP,
         Scope.CREDENTIALS_READ,
         Scope.VAULT_READ,
         Scope.VAULT_WRITE,
     ],
-    AgentRole.ORCHESTRATOR: ALL_SCOPES,
-    AgentRole.RELAY: ALL_SCOPES,  # Gateway/relay runtime — full access like lead
+    AgentRole.ORCHESTRATOR: DEFAULT_ALL_SCOPES,
+    AgentRole.RELAY: DEFAULT_ALL_SCOPES,  # Gateway/relay runtime — full access like lead
 }
 
 
 def get_default_scopes(template_name: str | AgentRole) -> list[str]:
-    """Look up default scopes for a role or template name. Fallback: ALL_SCOPES."""
+    """Look up default scopes for a role or template name. Fallback:
+    DEFAULT_ALL_SCOPES (never an opt-in scope)."""
     if isinstance(template_name, AgentRole):
-        return list(DEFAULT_SCOPES.get(template_name, ALL_SCOPES))
+        return list(DEFAULT_SCOPES.get(template_name, DEFAULT_ALL_SCOPES))
     # Legacy: string-based lookup
     try:
         role = AgentRole(template_name.lower())
-        return list(DEFAULT_SCOPES.get(role, ALL_SCOPES))
+        return list(DEFAULT_SCOPES.get(role, DEFAULT_ALL_SCOPES))
     except ValueError:
-        return list(ALL_SCOPES)
+        return list(DEFAULT_ALL_SCOPES)
 
 
 def get_agent_effective_scopes(agent) -> list[str]:
-    """Effective scopes of an agent. Empty list = ALL_SCOPES (backward compat)."""
-    if agent.scopes:
-        return list(agent.scopes)
-    return list(ALL_SCOPES)
+    """Effective scopes of an agent.
+
+    - An explicit list counts as written.
+    - An empty list means "all scopes" (backward compat) — minus the opt-in
+      scopes (ADR-110 §4), which count only when listed explicitly.
+    - A sealed place (ADR-110 §4) holds at most ``SEALED_ALLOWED``; an empty
+      list on a sealed row (the validators refuse it) grants nothing.
+    """
+    stored = list(agent.scopes or [])
+    if getattr(agent, "sealed", False) is True:
+        return [s for s in stored if s in SEALED_ALLOWED]
+    if stored:
+        return stored
+    return list(DEFAULT_ALL_SCOPES)
 
 
 def require_scope(*scopes: Scope):
@@ -241,7 +297,64 @@ def require_scope(*scopes: Scope):
                 detail=f"Missing scopes: {', '.join(missing)}",
             )
         return agent
+    # Read by the sealed route probe (app/sealed_routes.py): the route opens
+    # for a caller that holds every scope of at least one option.
+    _check.scope_options = (frozenset(s.value for s in scopes),)
     return _check
+
+
+def require_any_scope(*scopes: Scope):
+    """Like :func:`require_scope`, but one of the scopes is enough.
+
+    ADR-110 §4: the two own-chat routes accept ``chat:write`` or the narrow
+    ``chat:session``."""
+    async def _check(agent=Depends(require_agent)):
+        effective = get_agent_effective_scopes(agent)
+        if not any(s.value in effective for s in scopes):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Missing scopes: one of {', '.join(s.value for s in scopes)}",
+            )
+        return agent
+    _check.scope_options = tuple(frozenset({s.value}) for s in scopes)
+    return _check
+
+
+def require_scope_if_agent(scope: Scope):
+    """Login users pass; an agent token needs ``scope``.
+
+    For routes a user and an agent share (``require_user_or_agent``) — the
+    web search (ADR-110 §4, ``web:search``)."""
+    async def _check(actor=Depends(require_user_or_agent)):
+        if actor.get("type") == "agent" and scope.value not in get_agent_effective_scopes(actor["agent"]):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Missing scopes: {scope.value}",
+            )
+        return actor
+    _check.scope_options = (frozenset({scope.value}),)
+    return _check
+
+
+SEALED_REFUSED_DETAIL = "A sealed place cannot use this route (ADR-110)"
+
+
+async def require_unsealed(agent=Depends(require_agent)):
+    """ADR-110 §4: an agent that is not sealed — a sealed token gets 403.
+
+    Closes the task loop (poll, recovery, next task, inbox and its ack, the
+    second heartbeat route) and every other agent route outside the sealed
+    route allowlist (app/sealed_routes.py)."""
+    if getattr(agent, "sealed", False) is not False:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SEALED_REFUSED_DETAIL)
+    return agent
+
+
+async def require_user_or_unsealed_agent(actor=Depends(require_user_or_agent)):
+    """``require_unsealed`` for routes a login user and an agent share."""
+    if actor.get("type") == "agent" and getattr(actor["agent"], "sealed", False) is not False:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SEALED_REFUSED_DETAIL)
+    return actor
 
 
 def require_agent_on_board(agent, board_id) -> None:
@@ -257,3 +370,8 @@ def require_agent_on_board(agent, board_id) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Agent not assigned to this board",
         )
+
+
+# Markers for the sealed route probe (ADR-110 §5, app/sealed_routes.py).
+require_unsealed.closes_sealed = True  # type: ignore[attr-defined]
+require_user_or_unsealed_agent.closes_sealed = True  # type: ignore[attr-defined]

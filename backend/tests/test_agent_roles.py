@@ -57,15 +57,19 @@ def test_get_default_scopes_with_uppercase_string():
 
 
 def test_get_default_scopes_unknown_returns_all():
-    """Unknown template name → ALL_SCOPES."""
+    """Unknown template name → every scope except the opt-in ones (ADR-110 §4)."""
+    from app.scopes import DEFAULT_ALL_SCOPES
+
     scopes = get_default_scopes("unknown_role")
-    assert scopes == list(ALL_SCOPES)
+    assert scopes == list(DEFAULT_ALL_SCOPES)
 
 
 def test_get_default_scopes_lead_has_all():
-    """Lead has all scopes."""
+    """Lead has every scope except the opt-in ones (ADR-110 §4)."""
+    from app.scopes import DEFAULT_ALL_SCOPES
+
     scopes = get_default_scopes(AgentRole.LEAD)
-    assert scopes == list(ALL_SCOPES)
+    assert scopes == list(DEFAULT_ALL_SCOPES)
 
 
 # ── Agent.role Validator Tests ────────────────────────────────────────

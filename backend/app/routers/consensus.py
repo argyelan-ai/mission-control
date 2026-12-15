@@ -21,7 +21,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import require_agent
 from app.comment_types import activity_comment_filter
-from app.scopes import Scope, require_scope
+from app.scopes import Scope, require_scope, require_unsealed
 from app.database import get_session
 from app.models.agent import Agent
 from app.models.board import Board
@@ -183,7 +183,7 @@ async def create_consensus(
 
 @router.get(
     "/consensus/{consensus_id}",
-    dependencies=[Depends(require_scope(Scope.TASKS_READ))],
+    dependencies=[Depends(require_scope(Scope.TASKS_READ)), Depends(require_unsealed)],
 )
 async def get_consensus_status(
     consensus_id: uuid.UUID,

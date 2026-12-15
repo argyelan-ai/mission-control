@@ -37,7 +37,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel import select, or_, and_
 
 from app.auth import require_agent
-from app.scopes import Scope, require_agent_on_board, require_scope
+from app.scopes import Scope, require_agent_on_board, require_scope, require_unsealed
 from app.database import get_session
 from app.comment_types import activity_comment_filter
 from app.models.agent import Agent
@@ -759,7 +759,7 @@ async def _dependencies_met(session: AsyncSession, task: Task) -> bool:
 # ─────────────────────────────────────────────────────────────────────
 
 
-@router.get("/boards/{board_id}/tasks/next")
+@router.get("/boards/{board_id}/tasks/next", dependencies=[Depends(require_unsealed)])
 async def get_next_task(
     board_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -966,7 +966,7 @@ async def agent_list_tasks(
     ]
 
 
-@router.get("/boards/{board_id}/tasks/{task_id}/detail")
+@router.get("/boards/{board_id}/tasks/{task_id}/detail", dependencies=[Depends(require_unsealed)])
 async def agent_get_task_detail(
     board_id: uuid.UUID,
     task_id: uuid.UUID,
@@ -1087,7 +1087,7 @@ async def agent_delete_task(
     )
 
 
-@router.get("/boards/{board_id}/tasks/pipeline")
+@router.get("/boards/{board_id}/tasks/pipeline", dependencies=[Depends(require_unsealed)])
 async def agent_get_pipeline(
     board_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -1134,7 +1134,7 @@ async def agent_get_pipeline(
 
 # NOTE: GET /{task_id} must come AFTER static paths like /pipeline and /next
 # (Router Ordering Rule — CLAUDE.md). Static segments must be declared first.
-@router.get("/boards/{board_id}/tasks/{task_id}")
+@router.get("/boards/{board_id}/tasks/{task_id}", dependencies=[Depends(require_unsealed)])
 async def agent_get_task(
     board_id: uuid.UUID,
     task_id: uuid.UUID,
@@ -3421,7 +3421,7 @@ async def agent_update_task(
     return agent_task_view(task)
 
 
-@router.get("/boards/{board_id}/tasks/{task_id}/events")
+@router.get("/boards/{board_id}/tasks/{task_id}/events", dependencies=[Depends(require_unsealed)])
 async def agent_get_task_events(
     board_id: uuid.UUID,
     task_id: uuid.UUID,
@@ -3629,7 +3629,7 @@ async def agent_save_checkpoint(
     )
 
 
-@router.get("/boards/{board_id}/tasks/{task_id}/checkpoint")
+@router.get("/boards/{board_id}/tasks/{task_id}/checkpoint", dependencies=[Depends(require_unsealed)])
 async def agent_get_latest_checkpoint(
     board_id: uuid.UUID,
     task_id: uuid.UUID,

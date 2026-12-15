@@ -4,7 +4,8 @@ from contextlib import asynccontextmanager
 
 from app.utils import create_tracked_task as _create_background_task
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
@@ -452,6 +453,17 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 from app.validation_errors import install_validation_error_handlers
 
 install_validation_error_handlers(app)
+
+
+# ADR-110 §4: a write that breaks a sealed-place rule (model listeners in
+# models/agent.py and models/sealed_guards.py) is the caller's error, not a 500.
+from app.models.agent import SealedPlaceError as _SealedPlaceError
+
+
+@app.exception_handler(_SealedPlaceError)
+async def _sealed_place_error_handler(request: Request, exc: _SealedPlaceError):
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
 app.add_middleware(PathExemptSlowAPIMiddleware)
 
 # Register all routers
