@@ -536,6 +536,15 @@ class Settings(BaseSettings):
         Path(os.environ.get("HOME_HOST", str(Path.home())))
         / "Workspace" / "Projects" / "mission-control"
     )
+    # Absolute HOST path of the checkout whose docker/ folder the backend
+    # writes to (docker-compose.yml mounts <compose project dir>/docker at
+    # MC_REPO_PATH/docker). Empty = MC_REPO_PATH is that host path itself (one
+    # checkout — the setup.sh default). Set it when the stack runs from a
+    # different checkout than MC_REPO_PATH names (a deploy worktree): bind
+    # sources the backend renders for the docker daemon — the egress guard's
+    # bindings folder (ADR-114) — then name this checkout, absolute, so the
+    # backend's compose calls and the host's (start-all.sh) agree.
+    mc_repo_host_path: str = ""
     # The stable host-agent checkout (docker/shared/ensure-checkout.sh,
     # MC_CHECKOUT_PATH) — the lead host agent's working directory. Its Claude
     # Code project dir is the ONLY place the token harvester books on the lead

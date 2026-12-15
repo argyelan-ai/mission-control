@@ -345,6 +345,10 @@ services:
       # renderer) needs it INSIDE the container; the volume interpolation
       # below only resolves it on the host.
       MC_REPO_PATH: ${MC_REPO_PATH:-${HOME}/Workspace/Projects/mission-control}
+      # Host path of the checkout this stack runs from, when it is not
+      # MC_REPO_PATH (a deploy worktree). Empty = MC_REPO_PATH. The egress
+      # guard's bindings folder is rendered from it (docs/setup/sealed-place.md).
+      MC_REPO_HOST_PATH: ${MC_REPO_HOST_PATH:-}
       # The lead host agent's working dir (docker/shared/ensure-checkout.sh).
       # Empty = its default under HOME_HOST. The token harvester books only
       # this checkout's ~/.claude project dir on the lead.
@@ -638,6 +642,7 @@ services:
       DOCKER_HOST: tcp://docker-socket-proxy:2375
       HOME_HOST: ${HOME}
       MC_REPO_PATH: ${MC_REPO_PATH:-${HOME}/Workspace/Projects/mission-control}
+      MC_REPO_HOST_PATH: ${MC_REPO_HOST_PATH:-}
       MC_CHECKOUT_PATH: ${MC_CHECKOUT_PATH:-}
       MC_AGENT_IMAGE_PREFIX: ${MC_AGENT_IMAGE_PREFIX-ghcr.io/argyelan-ai/}
       MC_AGENT_IMAGE_TAG: ${MC_AGENT_IMAGE_TAG:-latest}

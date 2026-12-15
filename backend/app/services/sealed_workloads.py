@@ -47,6 +47,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -80,8 +81,11 @@ GUARD_AUDIT_DIR = "/var/log/mc-egress"
 GUARD_AUDIT_FILE = f"{GUARD_AUDIT_DIR}/audit.jsonl"
 
 # On the host: next to the fleet file, never committed (``.gitignore``).
-# Relative to the compose project directory (the repository root: every
-# compose caller passes ``-f docker-compose.yml`` first).
+# The default bind source is relative to the compose project directory (the
+# repository root: every compose caller passes ``-f docker-compose.yml``
+# first). That is right only while the backend's ``MC_REPO_PATH`` is the host
+# path of the checkout the stack runs from; ``MC_REPO_HOST_PATH`` makes the
+# source absolute otherwise (``bindings_host_dir``).
 BINDINGS_DIRNAME = "egress"
 BINDINGS_FILENAME = "bindings.json"
 BINDINGS_HOST_DIR = f"./docker/{BINDINGS_DIRNAME}"
@@ -393,8 +397,37 @@ def sealed_service(w: SealedWorkload, *, profile_hash: str | None = None) -> dic
     return svc
 
 
+# Characters a host path may not carry into a compose short-syntax bind
+# (``:`` and ``,`` split it, ``$`` is interpolated) or into one YAML line.
+_HOST_PATH_FORBIDDEN = re.compile(r"[:,$\x00-\x1f\x7f\"'\\]")
+
+
+def bindings_host_dir(repo_host_path: str = "") -> str:
+    """The bind source of the guard's bindings folder (``/etc/mc-egress``).
+
+    ``repo_host_path`` is ``MC_REPO_HOST_PATH``: the absolute host path of
+    the checkout whose ``docker/`` folder the backend writes to (mounted at
+    ``MC_REPO_PATH/docker``). Empty → ``./docker/egress``, resolved by the
+    docker daemon against the compose project directory — the same folder
+    as long as ``MC_REPO_PATH`` *is* that host path. Set → the absolute
+    ``<repo_host_path>/docker/egress``: the backend's compose calls (project
+    directory ``MC_REPO_PATH``) and the host's (``scripts/start-all.sh``,
+    ``scripts/egress-guard-sync.sh``, run from the checkout) read this one
+    string from the same fleet file, so both name the same source and compose
+    does not recreate the guard back and forth.
+    """
+    raw = repo_host_path.strip()
+    if not raw:
+        return BINDINGS_HOST_DIR
+    if not raw.startswith("/") or _HOST_PATH_FORBIDDEN.search(raw) or ".." in raw.split("/"):
+        raise SealedRenderError("repo_host_path_invalid")
+    root = posixpath.normpath(raw)
+    return posixpath.join(root, "docker", BINDINGS_DIRNAME)
+
+
 def guard_service(workloads: Sequence[SealedWorkload], *, network: str = DEFAULT_MC_NETWORK,
-                  image: str, mc_target: str = DEFAULT_MC_TARGET) -> dict[str, Any]:
+                  image: str, mc_target: str = DEFAULT_MC_TARGET,
+                  bindings_dir: str = BINDINGS_HOST_DIR) -> dict[str, Any]:
     """The egress guard (§2): uid 0 with nothing attached."""
     env: dict[str, str] = {
         "MC_EGRESS_BINDINGS": GUARD_BINDINGS_FILE,
@@ -412,7 +445,7 @@ def guard_service(workloads: Sequence[SealedWorkload], *, network: str = DEFAULT
         env[mc_token_env(w.slug)] = "${%s:-}" % mc_token_env(w.slug)
         if w.model_needs_key:
             env[model_key_env(w.slug)] = "${%s:-}" % model_key_env(w.slug)
-    volumes = [f"{BINDINGS_HOST_DIR}:{GUARD_BINDINGS_DIR}:ro", f"{AUDIT_VOLUME}:{GUARD_AUDIT_DIR}:rw"]
+    volumes = [f"{bindings_dir}:{GUARD_BINDINGS_DIR}:ro", f"{AUDIT_VOLUME}:{GUARD_AUDIT_DIR}:rw"]
     volumes += [f"{egress_volume(w.slug)}:{GUARD_SOCKET_ROOT}/{w.slug}:rw" for w in workloads]
     return {
         "image": image,
@@ -463,7 +496,8 @@ def volume_declarations(workloads: Sequence[SealedWorkload]) -> dict[str, dict[s
 
 def render_services(workloads: Sequence[SealedWorkload], *, network: str = DEFAULT_MC_NETWORK,
                     guard_image: str | None = None,
-                    mc_target: str = DEFAULT_MC_TARGET) -> dict[str, dict[str, Any]]:
+                    mc_target: str = DEFAULT_MC_TARGET,
+                    bindings_dir: str = BINDINGS_HOST_DIR) -> dict[str, dict[str, Any]]:
     validate_workloads(workloads)
     if not workloads:
         return {}
@@ -471,7 +505,7 @@ def render_services(workloads: Sequence[SealedWorkload], *, network: str = DEFAU
     if not guard_image or not _IMAGE_RE.fullmatch(guard_image):
         raise SealedRenderError("guard_image_unknown")
     services = {GUARD_SERVICE: guard_service(workloads, network=network, image=guard_image,
-                                             mc_target=mc_target)}
+                                             mc_target=mc_target, bindings_dir=bindings_dir)}
     for w in workloads:
         services[sealed_service_name(w.slug)] = sealed_service(w, profile_hash=profile_hash)
     return services
@@ -506,7 +540,8 @@ def _top_level_key_index(lines: list[str], key: str) -> int | None:
 
 def apply_sealed_section(content: str, workloads: Sequence[SealedWorkload] | None, *,
                          network: str = DEFAULT_MC_NETWORK, guard_image: str | None = None,
-                         mc_target: str = DEFAULT_MC_TARGET) -> str:
+                         mc_target: str = DEFAULT_MC_TARGET,
+                         bindings_dir: str = BINDINGS_HOST_DIR) -> str:
     """Put the generated sealed block into the fleet file text.
 
     ``None`` → the text is returned unchanged (today's callers). A list is
@@ -528,7 +563,8 @@ def apply_sealed_section(content: str, workloads: Sequence[SealedWorkload] | Non
         text = "\n".join(lines) + ("\n" if had_newline else "")
         return _restore_empty_map(text, "services")
 
-    services = render_services(workloads, network=network, guard_image=guard_image, mc_target=mc_target)
+    services = render_services(workloads, network=network, guard_image=guard_image, mc_target=mc_target,
+                               bindings_dir=bindings_dir)
     svc_block = [BEGIN_SERVICES] + _yaml_block(services, 2) + [END_SERVICES]
     idx = _top_level_key_index(lines, "services")
     if idx is None:
