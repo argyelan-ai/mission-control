@@ -51,6 +51,7 @@
     "GET /api/v1/agent/boards/{board_id}/credentials",
     "GET /api/v1/agent/boards/{board_id}/credentials/{credential_id}",
     "GET /api/v1/agent/boards/{board_id}/projects",
+    "GET /api/v1/agent/boards/{board_id}/task-counts",
     "GET /api/v1/agent/boards/{board_id}/tasks",
     "GET /api/v1/agent/boards/{board_id}/tasks/next",
     "GET /api/v1/agent/boards/{board_id}/tasks/pipeline",

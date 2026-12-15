@@ -4,7 +4,7 @@
  "mcp_server": "mc",
  "tools": [
   {"name": "mc_agents", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/agents"]},
-  {"name": "mc_tasks", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/tasks"]},
+  {"name": "mc_tasks", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/task-counts"]},
   {"name": "mc_checklist", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/checklist"]},
   {"name": "mc_get_project", "routes": ["GET /api/v1/agent/projects/{project_id}"]},
   {"name": "mc_get_deliverables", "routes": ["GET /api/v1/agent/me", "GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables"]},

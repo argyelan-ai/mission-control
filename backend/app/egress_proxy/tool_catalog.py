@@ -11,7 +11,10 @@ listed probe. A tool that would need a write or a route that hands out
 credential material is not in the catalog; ``excluded`` says why.
 
 The tool gate itself belongs to the right-hand build (ADR-110). It takes its
-allow list from ``sealed_tool_names()``, never from a second list.
+allow list from ``sealed_tool_names()``, never from a second list. mc-mcp
+reads the same file (``load_catalog_tools`` in ``scripts/mc-mcp.py``): a
+sealed place is offered exactly these tools (ADR-110 PR 4); the gate stays
+as the second wall.
 
 omp's naming rule (measured on omp 18.14.2, S1r 2026-12-15): an MCP tool is
 offered as ``mcp__<server>_<tool>``, and a tool name that starts with

@@ -97,12 +97,12 @@
    {"id": "mc-mcp", "label": "MC tools over MCP (mc-mcp)", "cells": {
     "claude": {"status": "no", "note": "no mc-mcp entry is rendered for claude agents (MCP servers come from the per-agent registry)", "since": "2026-11-02", "recheck": "an mc-mcp entry in mcp_sync's rendered mcpServers", "evidence": ["backend/app/services/mcp_sync.py:39-66"]},
     "openclaude": {"status": "no", "note": "same as claude — no mc-mcp entry rendered", "since": "2026-11-02", "recheck": "an mc-mcp entry in mcp_sync's rendered mcpServers", "evidence": ["backend/app/services/mcp_sync.py:39-66"]},
-    "omp": {"status": "partial", "note": "MC renders no mc-mcp entry for its omp agents (they use the `mc` CLI and the bridge); an omp process registered by hand works cards through the worker flow (ADR-101) — needs tool discovery off, see docs/setup/mcp-worker.md", "evidence": ["docs/specs/chat-over-acp.md:604", "live:2026-11-13 omp 16.2.13 (print mode, local model, only the mc server): handbook, next task, checklist, progress, vault write, finish refused on an open checklist item, then card done in 69 s"]},
+    "omp": {"status": "partial", "note": "MC renders no mc-mcp entry for its omp agents (they use the `mc` CLI and the bridge); an omp process registered by hand works cards through the worker flow (ADR-101) — needs tool discovery off, see docs/setup/mcp-worker.md. A sealed place (ADR-110) is offered only its tool catalog's tools within its scopes, and `mc_tasks` / `ext_status` state \"N of M\"; the sealed omp image that runs it comes with ADR-110 PR 5 (mc-mcp module text, cited in the hermes cell)", "evidence": ["docs/specs/chat-over-acp.md:604", "live:2026-11-13 omp 16.2.13 (print mode, local model, only the mc server): handbook, next task, checklist, progress, vault write, finish refused on an open checklist item, then card done in 69 s"]},
     "kimi": {"status": "open", "note": "no kimi MCP config for mc-mcp found"},
-    "hermes": {"status": "yes", "note": "the config patcher registers `mcp_servers.mc` in agent mode", "evidence": ["scripts/hermes-config-patch.py:76-84", "scripts/mc-mcp.py:1-16"]},
+    "hermes": {"status": "yes", "note": "the config patcher registers `mcp_servers.mc` in agent mode", "evidence": ["scripts/hermes-config-patch.py:76-84", "scripts/mc-mcp.py:1-30"]},
     "grok": {"status": "open", "note": "no mc-mcp reference in the grok bridge"},
     "jarvis": {"status": "no", "note": "not a tool-using CLI", "since": "2026-09-16", "recheck": "jarvis gains an MCP client", "evidence": ["backend/app/services/host_harness_adapter.py:363-375"]},
-    "guest-session": {"status": "partial", "note": "mc-mcp switches to agent mode on the session file; the operator registers it by hand", "evidence": ["scripts/mc-mcp.py:52-64"]}
+    "guest-session": {"status": "partial", "note": "mc-mcp switches to agent mode on the session file; the operator registers it by hand", "evidence": ["scripts/mc-mcp.py:62-74"]}
    }},
    {"id": "offered-as-head", "label": "Offered as a head (one job, own worktree)", "cells": {
     "claude": {"status": "yes", "evidence": ["backend/app/services/heads/pairs.py:27-29"]},
@@ -224,7 +224,7 @@
     "omp": {"status": "no", "note": "CARD.md does not list who/send (CARD_VERBS); only `mc docs tasks` / `mc help` show them", "since": "2026-11-02", "recheck": "`who`/`send` in agent_doc_constants.CARD_VERBS", "evidence": ["backend/app/agent_doc_constants.py:214-218"]},
     "kimi": {"status": "no", "note": "CARD.md does not list who/send (CARD_VERBS); only `mc docs tasks` / `mc help` show them", "since": "2026-11-02", "recheck": "`who`/`send` in agent_doc_constants.CARD_VERBS", "evidence": ["backend/app/agent_doc_constants.py:214-218"]},
     "grok": {"status": "no", "note": "CARD.md does not list who/send (CARD_VERBS); only `mc docs tasks` / `mc help` show them", "since": "2026-11-02", "recheck": "`who`/`send` in agent_doc_constants.CARD_VERBS", "evidence": ["backend/app/agent_doc_constants.py:214-218"]},
-    "hermes": {"status": "yes", "note": "the `mc_who` / `mc_send` MCP tools carry their own docstrings", "evidence": ["scripts/mc-mcp.py:1054-1055", "scripts/mc-mcp.py:1080-1081"]},
+    "hermes": {"status": "yes", "note": "the `mc_who` / `mc_send` MCP tools carry their own docstrings", "evidence": ["scripts/mc-mcp.py:1265-1266", "scripts/mc-mcp.py:1291-1292"]},
     "jarvis": {"status": "no", "note": "voice worker, no task loop — not wired", "since": "2026-09-16", "recheck": "jarvis gains a task loop (it would then enter the dev ring)", "evidence": ["backend/app/services/host_harness_adapter.py:363-375"]},
     "guest-session": {"status": "yes", "note": "setup and verbs in the hook README", "evidence": ["scripts/comms/claude-code/README.md:1-30"]}
    }},
@@ -273,7 +273,7 @@
     "openclaude": {"status": "yes", "note": "`mc box` verb in the image", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4268-4269", "docker/mc-agent-base/Dockerfile:128-131"]},
     "omp": {"status": "yes", "note": "`mc box` verb, live in the container", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4268-4269", "live:2026-11-02 omp container: `mc` on PATH, verbs include finish/hello/who/send/box"]},
     "kimi": {"status": "yes", "note": "`mc box` verb in the image", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4268-4269", "docker/mc-kimi-agent/Dockerfile:123-126"]},
-    "hermes": {"status": "yes", "note": "`mc_box_status` MCP tool", "evidence": ["scripts/mc-mcp.py:991-992"]},
+    "hermes": {"status": "yes", "note": "`mc_box_status` MCP tool", "evidence": ["scripts/mc-mcp.py:1202-1203"]},
     "grok": {"status": "open", "note": "depends on the `mc` CLI on the grok host, which is unproven"},
     "jarvis": {"status": "no", "note": "voice worker, no task loop — not wired", "since": "2026-09-16", "recheck": "jarvis gains a task loop (it would then enter the dev ring)", "evidence": ["backend/app/services/host_harness_adapter.py:363-375"]},
     "guest-session": {"status": "open", "note": "box status needs tasks:read; a session token carries only comms:talk — not measured"}
@@ -283,10 +283,10 @@
     "openclaude": {"status": "partial", "note": "`mc search` verb in the image after a rebuild — not yet run live", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4327-4328", "docker/mc-agent-base/Dockerfile:128-131"]},
     "omp": {"status": "partial", "note": "`mc search` verb (omp agents use the `mc` CLI) — not yet run live", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4327-4328", "backend/app/routers/search.py:92-93"]},
     "kimi": {"status": "partial", "note": "`mc search` verb in the image after a rebuild — not yet run live", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4327-4328", "docker/mc-kimi-agent/Dockerfile:123-126"]},
-    "hermes": {"status": "partial", "note": "MCP tool `web_search` (agent mode, own token) — not yet run live", "evidence": ["scripts/mc-mcp.py:2103-2104"]},
+    "hermes": {"status": "partial", "note": "MCP tool `web_search` (agent mode, own token) — not yet run live", "evidence": ["scripts/mc-mcp.py:2283-2284"]},
     "grok": {"status": "open", "note": "depends on the `mc` CLI on the grok host, which is unproven"},
     "jarvis": {"status": "no", "note": "voice worker, no task loop — not wired", "since": "2026-11-28", "recheck": "jarvis gains a task loop (it would then enter the dev ring)"},
-    "guest-session": {"status": "no", "note": "the proxy takes a user or agent token; a session token (comms:talk only) is refused and mc-mcp does not offer `web_search` to a session", "since": "2026-11-28", "recheck": "routers/search.py accepts comms session tokens", "evidence": ["scripts/mc-mcp.py:2103-2104"]}
+    "guest-session": {"status": "no", "note": "the proxy takes a user or agent token; a session token (comms:talk only) is refused and mc-mcp does not offer `web_search` to a session", "since": "2026-11-28", "recheck": "routers/search.py accepts comms session tokens", "evidence": ["scripts/mc-mcp.py:2283-2284"]}
    }}
   ]},
   {"group": "Extensions", "rows": [
@@ -305,7 +305,7 @@
     "openclaude": {"status": "yes", "note": "`mc ext` verb in the image", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4255-4267", "docker/mc-agent-base/Dockerfile:128-131"]},
     "omp": {"status": "yes", "note": "`mc ext` verb in the image; the installed skill lands in the synced skills folder and takes effect from the next chat start (see skills-plugins)", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4255-4267", "docker/omp-bridge/Dockerfile:150-152"]},
     "kimi": {"status": "partial", "note": "`mc ext` verb in the image; MC skill files are not applied to kimi (see skills-plugins)", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4255-4267", "docker/mc-kimi-agent/Dockerfile:123-126"]},
-    "hermes": {"status": "partial", "note": "MCP tools `ext_request` / `ext_status`; MC skill files are not applied to hermes (see skills-plugins)", "evidence": ["scripts/mc-mcp.py:1130-1131"]},
+    "hermes": {"status": "partial", "note": "MCP tools `ext_request` / `ext_status`; MC skill files are not applied to hermes (see skills-plugins)", "evidence": ["scripts/mc-mcp.py:1341-1342"]},
     "grok": {"status": "open", "note": "depends on the `mc` CLI on the grok host, which is unproven"},
     "jarvis": {"status": "no", "note": "voice worker, no tool loop", "since": "2026-11-28", "recheck": "jarvis gains a task loop or an MCP client", "evidence": ["backend/app/services/host_harness_adapter.py:363-375"]},
     "guest-session": {"status": "open", "note": "the install-request routes take an agent token; whether a guest session token passes require_agent is not measured"}
@@ -629,21 +629,21 @@
    {"harness": "openclaude", "place": "host", "cap": "cli-task-state", "status": "yes", "proof": "mc CLI in image (docker/mc-agent-base/mc-cli/) or host checkout (scripts/mc-cli) - harness-agnostic; test_mc_cli_endpoints guards endpoints"},
    {"harness": "openclaude", "place": "host", "cap": "cli-delegate", "status": "yes", "proof": "mc CLI in image (docker/mc-agent-base/mc-cli/) or host checkout (scripts/mc-cli) - harness-agnostic; test_mc_cli_endpoints guards endpoints"},
    {"harness": "openclaude", "place": "host", "cap": "cli-docs", "status": "yes", "proof": "mc CLI in image (docker/mc-agent-base/mc-cli/) or host checkout (scripts/mc-cli) - harness-agnostic; test_mc_cli_endpoints guards endpoints"},
-   {"harness": "hermes", "place": "host", "cap": "cli-ack", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:460-461"]},
+   {"harness": "hermes", "place": "host", "cap": "cli-ack", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:670-671"]},
    {"harness": "hermes", "place": "container", "cap": "cli-ack", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
-   {"harness": "hermes", "place": "host", "cap": "cli-comment", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:460-461"]},
+   {"harness": "hermes", "place": "host", "cap": "cli-comment", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:670-671"]},
    {"harness": "hermes", "place": "container", "cap": "cli-comment", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
-   {"harness": "hermes", "place": "host", "cap": "cli-checklist", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:586-587", "scripts/mc-mcp.py:630-631"]},
+   {"harness": "hermes", "place": "host", "cap": "cli-checklist", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:796-797", "scripts/mc-mcp.py:840-841"]},
    {"harness": "hermes", "place": "container", "cap": "cli-checklist", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
-   {"harness": "hermes", "place": "host", "cap": "cli-deliverable", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:817-818"]},
+   {"harness": "hermes", "place": "host", "cap": "cli-deliverable", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:1028-1029"]},
    {"harness": "hermes", "place": "container", "cap": "cli-deliverable", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
-   {"harness": "hermes", "place": "host", "cap": "cli-finish", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:460-476"]},
+   {"harness": "hermes", "place": "host", "cap": "cli-finish", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:670-686"]},
    {"harness": "hermes", "place": "container", "cap": "cli-finish", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
    {"harness": "hermes", "place": "host", "cap": "cli-ask", "status": "open", "proof": "hermes has no mc CLI on its PATH (hermes-bridge.py:958-963) and mc-mcp offers no tool for this verb in agent mode — the old 'mc CLI via host checkout' proof did not hold"},
    {"harness": "hermes", "place": "container", "cap": "cli-ask", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
-   {"harness": "hermes", "place": "host", "cap": "cli-inbox", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:885-886"]},
+   {"harness": "hermes", "place": "host", "cap": "cli-inbox", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:1096-1097"]},
    {"harness": "hermes", "place": "container", "cap": "cli-inbox", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
-   {"harness": "hermes", "place": "host", "cap": "cli-msg-thread", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:937-938"]},
+   {"harness": "hermes", "place": "host", "cap": "cli-msg-thread", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:1148-1149"]},
    {"harness": "hermes", "place": "container", "cap": "cli-msg-thread", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
    {"harness": "hermes", "place": "host", "cap": "cli-memory", "status": "open", "proof": "hermes has no mc CLI on its PATH (hermes-bridge.py:958-963) and mc-mcp offers no tool for this verb in agent mode — the old 'mc CLI via host checkout' proof did not hold"},
    {"harness": "hermes", "place": "container", "cap": "cli-memory", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
@@ -655,7 +655,7 @@
    {"harness": "hermes", "place": "container", "cap": "cli-park", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
    {"harness": "hermes", "place": "host", "cap": "cli-worker-restart", "status": "open", "proof": "hermes has no mc CLI on its PATH (hermes-bridge.py:958-963) and mc-mcp offers no tool for this verb in agent mode — the old 'mc CLI via host checkout' proof did not hold"},
    {"harness": "hermes", "place": "container", "cap": "cli-worker-restart", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
-   {"harness": "hermes", "place": "host", "cap": "cli-task-state", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:460-461"]},
+   {"harness": "hermes", "place": "host", "cap": "cli-task-state", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:670-671"]},
    {"harness": "hermes", "place": "container", "cap": "cli-task-state", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
    {"harness": "hermes", "place": "host", "cap": "cli-delegate", "status": "open", "proof": "hermes has no mc CLI on its PATH (hermes-bridge.py:958-963) and mc-mcp offers no tool for this verb in agent mode — the old 'mc CLI via host checkout' proof did not hold"},
    {"harness": "hermes", "place": "container", "cap": "cli-delegate", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
@@ -701,7 +701,7 @@
    {"harness": "kimi", "place": "host", "cap": "deliverable-get", "status": "yes", "proof": "mc deliverable-get CommandSpec (scripts/mc-cli/mc_cli/commands.py) in image or host checkout - harness-agnostic"},
    {"harness": "openclaude", "place": "container", "cap": "deliverable-get", "status": "yes", "proof": "mc CLI baked into mc-agent-base (harness-agnostic CommandSpec registry)", "evidence": ["docker/mc-agent-base/Dockerfile:128-131"]},
    {"harness": "openclaude", "place": "host", "cap": "deliverable-get", "status": "yes", "proof": "mc deliverable-get CommandSpec (scripts/mc-cli/mc_cli/commands.py) in image or host checkout - harness-agnostic"},
-   {"harness": "hermes", "place": "host", "cap": "deliverable-get", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:788-789"]},
+   {"harness": "hermes", "place": "host", "cap": "deliverable-get", "status": "yes", "proof": "mc-mcp tool in agent mode (hermes has no mc CLI on its PATH)", "evidence": ["scripts/hermes-bridge.py:958-963", "scripts/mc-mcp.py:999-1000"]},
    {"harness": "hermes", "place": "container", "cap": "deliverable-get", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"},
    {"harness": "grok", "place": "host", "cap": "deliverable-get", "status": "yes", "proof": "mc deliverable-get via host checkout scripts/mc-cli (cli_bridge_runner.py:7)"},
    {"harness": "grok", "place": "container", "cap": "deliverable-get", "status": "no", "proof": "host-only harness (harness_compat.py:330-337)", "since": "2026-09-16", "recheck": "new container image appearing in docker/"}

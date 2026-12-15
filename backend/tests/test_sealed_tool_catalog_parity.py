@@ -14,7 +14,8 @@ together with the real code:
 - the routes a tool hits are exactly the ones the catalog declares;
 - every MC rule of the profile is hit by a tool or is a listed probe — no
   dead allowance;
-- the catalog's tools are registered in agent mode, its excluded tools exist;
+- a sealed place registers exactly the catalog's tools (ADR-110 PR 4), and
+  the catalog's excluded tools exist;
 - ``sealed_tool_names()`` yields omp's names for the gate of ADR-110.
 """
 from __future__ import annotations
@@ -41,6 +42,7 @@ from app.services import sealed_workloads
 
 REPO = Path(__file__).resolve().parents[2]
 MCMCP_PATH = REPO / "scripts" / "mc-mcp.py"
+CATALOG_PATH = REPO / "backend" / "app" / "egress_proxy" / "tool_catalogs" / "sealed.reader.json"
 
 CATALOG = load_tool_catalog("sealed.reader")
 PROFILE = load_profile("sealed.reader")
@@ -78,6 +80,7 @@ def _payload(path: str):
         f"{a}/boards/{BOARD}/agents": [{"id": "agent-1-uuid", "name": "Builder", "role": "developer"}],
         f"{a}/boards/{BOARD}/tasks": [{"id": TASK, "title": "Card", "status": "inbox",
                                        "assigned_agent_name": "Builder"}],
+        f"{a}/boards/{BOARD}/task-counts": {"total": 1, "by_status": {"inbox": 1}},
         f"{a}/boards/{BOARD}/tasks/{TASK}/checklist": [{"id": ITEM, "title": "Step", "status": "pending"}],
         f"{a}/boards/{BOARD}/tasks/{TASK}/deliverables": [{"title": "Report", "deliverable_type": "document",
                                                            "scope": "task"}],
@@ -127,6 +130,9 @@ def _load_sealed_mcmcp(monkeypatch, tmp_path):
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     shutil.copy(MCMCP_PATH, scripts / "mc-mcp.py")
+    # the sealed image ships the catalog next to mc-mcp (its default search path)
+    (scripts / "tool_catalogs").mkdir()
+    shutil.copy(CATALOG_PATH, scripts / "tool_catalogs" / "sealed.reader.json")
     spec = importlib.util.spec_from_file_location("mc_mcp_sealed_parity", scripts / "mc-mcp.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -195,9 +201,9 @@ def test_every_mc_rule_is_get_only():
     assert PROFILE.upstreams["mc"].limits.max_request_body == 0
 
 
-def test_catalog_tools_are_registered_in_agent_mode_and_excluded_ones_exist(sealed_mod):
+def test_sealed_place_registers_exactly_the_catalog_and_excluded_ones_exist(sealed_mod):
     names = {t.name for t in asyncio.run(sealed_mod.mcp.list_tools())}
-    assert set(CATALOG.tool_names()) <= names
+    assert names == set(CATALOG.tool_names())
     for excluded in CATALOG.excluded:
         assert hasattr(sealed_mod, excluded), excluded
 

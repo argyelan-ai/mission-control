@@ -15,7 +15,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -526,23 +526,26 @@ async def list_install_requests(
     agent: Agent = Depends(require_agent),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """The calling agent's own install requests (filed by it or for it), newest first."""
+    """The calling agent's own install requests (filed by it or for it), newest first.
+
+    ``total`` counts all of them, not only the ``limit`` newest in
+    ``requests`` — a tool says "N of M" instead of passing a slice off as
+    the whole (ADR-110 §6)."""
     me = str(agent.id)
+    mine = (
+        Approval.action_type.in_(_INSTALL_ACTIONS),
+        or_(
+            Approval.payload["requester_agent_id"].as_string() == me,  # type: ignore[index]
+            Approval.payload["target_agent_id"].as_string() == me,  # type: ignore[index]
+        ),
+    )
     rows = (
         await session.exec(
-            select(Approval)
-            .where(
-                Approval.action_type.in_(_INSTALL_ACTIONS),
-                or_(
-                    Approval.payload["requester_agent_id"].as_string() == me,  # type: ignore[index]
-                    Approval.payload["target_agent_id"].as_string() == me,  # type: ignore[index]
-                ),
-            )
-            .order_by(Approval.created_at.desc())
-            .limit(limit)
+            select(Approval).where(*mine).order_by(Approval.created_at.desc()).limit(limit)
         )
     ).all()
-    return {"requests": [_request_out(r) for r in rows if _concerns(r, agent)]}
+    total = (await session.exec(select(func.count()).select_from(Approval).where(*mine))).one()
+    return {"requests": [_request_out(r) for r in rows if _concerns(r, agent)], "total": int(total)}
 
 
 def _frontmatter(text: str) -> dict[str, str]:
