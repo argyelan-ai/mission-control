@@ -270,7 +270,7 @@ def test_odd_target_types_refused(target):
 def test_bytes_like_bodies_are_bodies():
     for body in (bytearray(b"x"), memoryview(b"x")):
         d = decide(Request("GET", "/mc/health", [], body), WORKLOAD)
-        assert (d.decision, d.reason) == ("refuse", codes.BODY_TOO_LARGE)
+        assert (d.decision, d.reason) == ("refuse", codes.BODY_NOT_ALLOWED)
     ok = json.dumps({"messages": [{"role": "user", "content": "x"}]}).encode()
     d = decide(Request("POST", "/model/v1/chat/completions", [("content-type", "application/json")], bytearray(ok)), WORKLOAD)
     assert d.decision == "allow"

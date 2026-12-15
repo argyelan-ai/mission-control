@@ -359,8 +359,104 @@ def _openai_text_only(body: bytes, *, model: str) -> FilteredBody:
     return FilteredBody(body=dumps_canonical(out), stream=out.get("stream") is True)
 
 
+# ── MC write routes of a sealed place (ADR-110 §5, write routes 1–3) ─────────
+#
+# A sealed container calls three MC write routes itself: the heartbeat (its
+# bridge) and the two own-chat routes of the omp chat daemon. Each body is
+# rebuilt from a closed schema — the backend's own models are the ceiling, the
+# rule is narrower where the backend would accept more (the heartbeat's free
+# ``task_id`` / ``attempt_id`` / ``context_pct`` never leave a sealed place).
+# ``model`` is the binding's model id; MC bodies ignore it.
+
+#: ``routers/agents.py`` SEALED_HEARTBEAT_STATUSES — the two-value enum.
+HEARTBEAT_STATUSES = frozenset({"idle", "working"})
+#: ``services/chat_record.py`` NATIVE_ID_PATTERN.
+NATIVE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}")
+SWITCH_STATUSES = frozenset({"done", "failed"})
+SWITCH_ERROR_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+MAX_SWITCH_ERROR_DETAIL = 2000
+MAX_REAL_TOKENS = 1 << 40
+MC_BODY_MAX_DEPTH = 4
+
+
+def _mc_doc(body: bytes) -> dict:
+    try:
+        doc = loads_strict(body, max_depth=MC_BODY_MAX_DEPTH)
+    except StrictJsonError as exc:
+        raise BodyRefused(exc.code) from None
+    if not isinstance(doc, dict):
+        raise _invalid()
+    return doc
+
+
+def _native_id(v: Any) -> str:
+    if not isinstance(v, str) or not NATIVE_ID_RE.fullmatch(v):
+        raise _invalid()
+    return v
+
+
+def _mc_heartbeat(body: bytes, *, model: str = "") -> FilteredBody:
+    """``POST /api/v1/agent/me/heartbeat``: ``{"status": "idle"|"working"}``
+    and nothing else."""
+    doc = _mc_doc(body)
+    _only_keys(doc, {"status"})
+    if doc.get("status") not in HEARTBEAT_STATUSES:
+        raise _invalid()
+    return FilteredBody(body=dumps_canonical({"status": doc["status"]}), stream=False)
+
+
+def _mc_native_session(body: bytes, *, model: str = "") -> FilteredBody:
+    """``PUT …/chats/{chat_id}/native-session``: ``{"nativeSessionId": id}``."""
+    doc = _mc_doc(body)
+    _only_keys(doc, {"nativeSessionId"})
+    if "nativeSessionId" not in doc:
+        raise _invalid()
+    return FilteredBody(body=dumps_canonical({"nativeSessionId": _native_id(doc["nativeSessionId"])}),
+                        stream=False)
+
+
+def _mc_switch_result(body: bytes, *, model: str = "") -> FilteredBody:
+    """``PUT …/chats/{chat_id}/switch/{event_id}/result``: ``status``, and
+    optionally ``nativeSessionId``, ``nativeResume``, ``realTokens`` and
+    ``error: {code, detail?}`` — the fields of the backend's
+    ``SwitchResultBody``, each re-checked."""
+    doc = _mc_doc(body)
+    _only_keys(doc, {"status", "nativeSessionId", "nativeResume", "realTokens", "error"})
+    if doc.get("status") not in SWITCH_STATUSES:
+        raise _invalid()
+    out: dict[str, Any] = {"status": doc["status"]}
+    if doc.get("nativeSessionId") is not None:
+        out["nativeSessionId"] = _native_id(doc["nativeSessionId"])
+    if "nativeResume" in doc:
+        if not _is_bool(doc["nativeResume"]):
+            raise _invalid()
+        out["nativeResume"] = doc["nativeResume"]
+    if doc.get("realTokens") is not None:
+        tokens = doc["realTokens"]
+        if not _is_int(tokens) or not 0 <= tokens <= MAX_REAL_TOKENS:
+            raise _invalid()
+        out["realTokens"] = tokens
+    if doc.get("error") is not None:
+        err = _object(doc["error"])
+        _only_keys(err, {"code", "detail"})
+        code = err.get("code")
+        if not isinstance(code, str) or not SWITCH_ERROR_CODE_RE.fullmatch(code):
+            raise _invalid()
+        rebuilt: dict[str, Any] = {"code": code}
+        if err.get("detail") is not None:
+            detail = _string(err["detail"])
+            if len(detail) > MAX_SWITCH_ERROR_DETAIL:
+                raise _invalid()
+            rebuilt["detail"] = detail
+        out["error"] = rebuilt
+    return FilteredBody(body=dumps_canonical(out), stream=False)
+
+
 BodyFilter = Callable[..., FilteredBody]
 
 BODY_FILTERS: dict[str, BodyFilter] = {
     "openai.text_only": _openai_text_only,
+    "mc.heartbeat": _mc_heartbeat,
+    "mc.native_session": _mc_native_session,
+    "mc.switch_result": _mc_switch_result,
 }

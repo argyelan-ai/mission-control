@@ -129,12 +129,26 @@ async def test_declared_oversize_body_is_refused_before_it_is_read():
         assert w.model.connections == 0
 
 
+async def test_chunked_body_on_a_rule_without_body_rule_is_refused_unread():
+    async with world() as w:
+        reader, writer = await w.open()
+        # a GET rule takes no body; the body never ends and is never read
+        writer.write(b"GET /mc/health HTTP/1.1\r\nhost: x\r\ntransfer-encoding: chunked\r\n\r\n"
+                     b"5\r\nhello\r\n")
+        await writer.drain()
+        resp = parse_response(await read_all(reader, 5))
+        writer.close()
+        assert resp.status == 400 and resp.json() == {"error": codes.BODY_NOT_ALLOWED}
+        assert w.mc.connections == 0
+
+
 async def test_chunked_body_over_the_limit_is_refused_without_upstream_contact():
     async with world() as w:
         reader, writer = await w.open()
-        # the first chunk is already over the MC limit (0); the body never ends
-        writer.write(b"GET /mc/health HTTP/1.1\r\nhost: x\r\ntransfer-encoding: chunked\r\n\r\n"
-                     b"5\r\nhello\r\n")
+        # the first chunk is already over the MC write limit (8192); the body never ends
+        writer.write(b"POST /mc/api/v1/agent/me/heartbeat HTTP/1.1\r\nhost: x\r\n"
+                     b"content-type: application/json\r\ntransfer-encoding: chunked\r\n\r\n"
+                     b"2001\r\n" + b"a" * 0x2001 + b"\r\n")
         await writer.drain()
         resp = parse_response(await read_all(reader, 5))
         writer.close()

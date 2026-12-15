@@ -232,17 +232,23 @@ def test_health_body_reports_profile_id_and_hash_only():
     assert HEALTH_PATH == "/_egress/health"
 
 
-@pytest.mark.parametrize("target,limit", [
-    ("/model/v1/chat/completions", 16 * 1024 * 1024),
-    ("/model?x", 16 * 1024 * 1024),
-    ("/mc/api/v1/agent/me", 0),
-    ("/_egress/health", 0),
-    ("/web/x", 0),
-    ("http://backend:8000/x", 0),
-    ("", 0),
+@pytest.mark.parametrize("method,target,limit", [
+    ("POST", "/model/v1/chat/completions", 16 * 1024 * 1024),
+    ("GET", "/model/v1/models", 0),
+    ("POST", "/model?x", 0),
+    ("GET", "/mc/api/v1/agent/me", 0),
+    ("POST", "/mc/api/v1/agent/me/heartbeat", 8192),
+    ("PUT", "/mc/api/v1/chat-record/agent/me/chats/c1/native-session", 8192),
+    ("GET", "/mc/api/v1/agent/me/heartbeat", 0),
+    ("GET", "/_egress/health", 0),
+    ("GET", "/web/x", 0),
+    ("GET", "http://backend:8000/x", 0),
+    ("GET", "", 0),
 ])
-def test_request_body_limit_is_known_before_the_body_is_read(target, limit):
-    assert request_body_limit(target, WORKLOAD) == limit
+def test_request_body_limit_is_known_before_the_body_is_read(method, target, limit):
+    """The upstream's limit only for a rule with a body rule; every other
+    request line may carry no body (ADR-110 PR 5)."""
+    assert request_body_limit(target, WORKLOAD, method) == limit
 
 
 # ── refusals the socket proxy decides itself (ADR-114 PR C) ────────────
