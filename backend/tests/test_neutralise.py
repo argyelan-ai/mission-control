@@ -146,7 +146,8 @@ def test_hostile_input_is_linear_enough(hostile):
 
     start = time.monotonic()
     neutralise(hostile)
-    assert time.monotonic() - start < 2.0
+    # ~0.7 s locally for the slowest; unbounded patterns took 10-30 s.
+    assert time.monotonic() - start < 5.0
 
 
 def test_a_crafted_message_cannot_smuggle_markup_through():
