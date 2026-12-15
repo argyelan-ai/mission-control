@@ -33,6 +33,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.task import Task
+from app.services.neutralise import seal_text
 from app.services.transcript_adapters import adapter_for
 from app.services.transcript_chat import preview_event, read_history
 
@@ -86,10 +87,13 @@ def _aware(dt: datetime | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def last_preview(preview_file: Path) -> dict[str, Any] | None:
+def last_preview(preview_file: Path, sealed: Any) -> dict[str, Any] | None:
     """The newest ``acp-preview`` snapshot of a preview file as a ``preview``
     event, read from the file's END only. Live tool output lines are skipped
-    (the running tool's card already says it runs). Never raises."""
+    (the running tool's card already says it runs). Never raises for the
+    file; ``sealed`` is the place's seal state (ADR-110 §7 emit point 3) and
+    raises ``SealStateUnknown`` unless it is a real ``bool``."""
+    seal_text(sealed, None)
     try:
         with open(preview_file, "rb") as fh:
             size = fh.seek(0, 2)
@@ -110,7 +114,7 @@ def last_preview(preview_file: Path) -> dict[str, Any] | None:
         content, ts = d.get("content"), d.get("timestamp")
         if not isinstance(content, str) or not content or not isinstance(ts, str):
             return None
-        return preview_event(content, ts, d.get("data"))
+        return preview_event(seal_text(sealed, content), ts, d.get("data"))
     return None
 
 
@@ -136,7 +140,7 @@ def _read_task_session(adapter: Any, path: Path) -> tuple[str | None, list[dict[
     if adapter.preview_channel is not None:
         pfile = adapter.preview_channel(path)
         if pfile is not None:
-            preview = last_preview(pfile)
+            preview = last_preview(pfile, adapter.sealed)
     if preview is not None:
         # A snapshot the transcript already overtook (the thought ended in a
         # tool call, the answer landed) is not live any more — same rule as

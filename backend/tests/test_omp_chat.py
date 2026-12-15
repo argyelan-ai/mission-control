@@ -585,6 +585,7 @@ class _Agent:
         self.slug = slug
         self.agent_runtime = agent_runtime
         self.harness = harness
+        self.sealed = False
 
 
 @pytest.fixture
@@ -967,6 +968,7 @@ def test_read_history_with_the_omp_adapter_surfaces_the_omp_turns(tmp_path):
 
     class _Agent:
         harness = "omp"
+        sealed = False
 
     f = tmp_path / "sess.jsonl"
     f.write_text("\n".join([SESSION_LINE, USER_LINE, ASSISTANT_LINE]) + "\n")
@@ -1477,6 +1479,7 @@ def test_history_merges_diff_locations_and_true_stats_onto_the_card(tmp_path):
 
     class _Agent:
         harness = "omp"
+        sealed = False
 
     f = tmp_path / "sess.jsonl"
     f.write_text("\n".join([SESSION_LINE, ACP_EDIT_SEED_LINE, ACP_TOOL_OUTPUT_LINE,

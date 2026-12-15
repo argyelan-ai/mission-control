@@ -18,14 +18,16 @@ from app.services.chat_changes import MAX_COMBINED_LINES, aggregate_changes
 from app.services.chat_diff import capture_texts
 from app.services.transcript_adapters import adapter_for
 from app.services.transcript_chat import read_history
+from tests.seal_helpers import unsealed
 
 
 class _Omp:
     harness = "omp"
+    sealed = False
 
 
 OMP = adapter_for(_Omp())
-CLAUDE = adapter_for(None)
+CLAUDE = unsealed(adapter_for(None))
 
 OMP_SESSION_LINE = json.dumps({
     "type": "session", "version": 3, "id": "01a1-test-session",

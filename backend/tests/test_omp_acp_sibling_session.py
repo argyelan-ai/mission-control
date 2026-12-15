@@ -24,7 +24,7 @@ NEW = "01a134b7-0000-7000-8000-000000000002"
 def _omp():
     from app.services.transcript_adapters import adapter_for
 
-    return adapter_for(SimpleNamespace(harness="omp"))
+    return adapter_for(SimpleNamespace(sealed=False, harness="omp"))
 
 
 def _native(folder: Path, stamp: str, sid: str, *entries_ts: str) -> Path:
@@ -104,7 +104,7 @@ async def test_open_chat_is_not_ended_while_omps_sibling_is_newest(tmp_path, mon
         return True
 
     monkeypatch.setattr(tc, "process_alive", _alive)
-    agent = SimpleNamespace(harness="omp", agent_runtime="cli-bridge", slug="acp-one")
+    agent = SimpleNamespace(sealed=False, harness="omp", agent_runtime="cli-bridge", slug="acp-one")
     # A page that still holds omp's file must not read "ended" either.
     assert await tc.resolve_aliveness(agent, native, _omp()) == "idle"
     assert await tc.resolve_aliveness(agent, bridge, _omp()) == "idle"

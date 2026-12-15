@@ -58,6 +58,7 @@ from app.models.agent import Agent
 from app.models.deliverable import TaskDeliverable
 from app.models.task import Task, TaskComment, TaskEvent
 from app.services.chat_run_context import review_run_holds
+from app.services.neutralise import seal_text
 from app.services.chat_task_activity import task_context
 from app.services.transcript_adapters import adapter_for
 from app.services.transcript_chat import preview_event, read_history
@@ -671,12 +672,14 @@ def _attempt_rows(opened: _Opened, adapter: Any, n: int) -> _Attempt:
     return attempt
 
 
-def _last_preview(opened: _Opened) -> dict[str, Any] | None:
+def _last_preview(opened: _Opened, sealed: Any) -> dict[str, Any] | None:
     """The newest ``acp-preview`` snapshot of an (opened) preview file, read
     from its END only. Same reading as ``chat_task_activity.last_preview``,
-    on a file opened with ``O_NOFOLLOW``."""
+    on a file opened with ``O_NOFOLLOW``; ``sealed`` as there (ADR-110 §7
+    emit point 3, strict)."""
     try:
         with opened.fh as fh:
+            seal_text(sealed, None)  # strict; inside the with, so the file closes
             size = fh.seek(0, 2)
             fh.seek(max(0, size - _PREVIEW_TAIL_BYTES))
             chunk = fh.read()
@@ -695,7 +698,7 @@ def _last_preview(opened: _Opened) -> dict[str, Any] | None:
         content, ts = d.get("content"), d.get("timestamp")
         if not isinstance(content, str) or not content or not isinstance(ts, str):
             return None
-        return preview_event(content, ts, d.get("data"))
+        return preview_event(seal_text(sealed, content), ts, d.get("data"))
     return None
 
 
@@ -718,9 +721,9 @@ def _open_preview(agent: Any, adapter: Any, tdir: Path, last: Path) -> _Opened |
     return open_pinned(tdir, ppath, binary=True)
 
 
-def _live_row(preview: _Opened, newest: datetime | None, text_max: int) -> dict[str, Any] | None:
+def _live_row(preview: _Opened, newest: datetime | None, text_max: int, sealed: Any) -> dict[str, Any] | None:
     stale = _now() - preview.st.st_mtime > _STALE_S
-    ev = _last_preview(preview)
+    ev = _last_preview(preview, sealed)
     if ev is None:
         return None
     p_ts = _parse_ts(ev.get("ts"))
@@ -1137,7 +1140,7 @@ def task_steps(agent: Any, task: Task, live: bool, query: StepsQuery, if_none_ma
         updated = [current[i] for i in query.open_ids if i in current and i not in sent]
         live_row = None
         if preview is not None:
-            live_row = _live_row(preview, attempts[-1].newest_ts, _LIVE_TEXT_MAX)
+            live_row = _live_row(preview, attempts[-1].newest_ts, _LIVE_TEXT_MAX, adapter.sealed)
             preview = None  # closed by _live_row
         return Answer(200, {
             **base,
@@ -1252,7 +1255,7 @@ def step_detail(agent: Any, task: Task, live: bool, row_id: str, if_none_match: 
             # while only the preview changes this is a hit, not a parse of a
             # tens-of-MB attempt file on every 2 s poll.
             newest = _attempt_rows(last, adapter, handles[-1][0]).newest_ts
-            row = _live_row(preview, newest, _DETAIL_LIVE_MAX)
+            row = _live_row(preview, newest, _DETAIL_LIVE_MAX, adapter.sealed)
             preview = None
             return Answer(200, {"liveRow": row}, tag)
 

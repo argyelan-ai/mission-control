@@ -2195,6 +2195,10 @@ class PreviewChannelTail:
 
     def __init__(self, adapter: Any, allowed: Any = None) -> None:
         self._resolve = getattr(adapter, "preview_channel", None)
+        #: ADR-110 §7 emit point 2: the place's seal state, verbatim — a
+        #: preview file is read without the adapter's parser, so the poll
+        #: seals its events itself (strict).
+        self._sealed = getattr(adapter, "sealed", None)
         #: Optional gate for a resolved preview file (``chat_live``: inside
         #: the agent's folder and allowed by the harness).
         self._allowed = allowed
@@ -2207,6 +2211,9 @@ class PreviewChannelTail:
         self._state = None
 
     async def poll(self, session_path: Path) -> list[dict[str, Any]]:
+        from app.services.neutralise import seal_event
+
+        seal_event(self._sealed, None)  # strict on every tick
         if self._resolve is None:
             return []
         resolved = await asyncio.to_thread(self._resolve, session_path)
@@ -2222,7 +2229,8 @@ class PreviewChannelTail:
                 self._state = {"path": resolved, "buffer": b"", **ident}
         if self._state is None:
             return []
-        return await asyncio.to_thread(_read_preview_channel, self._state)
+        events = await asyncio.to_thread(_read_preview_channel, self._state)
+        return [seal_event(self._sealed, e) for e in events]
 
 
 class ChatTailerManager:
@@ -2903,6 +2911,8 @@ class ChatTailerManager:
                 "agent_id": str(getattr(agent, "id", "") or ""),
                 # For re-arming the stream (_rearm_preview).
                 "agent": agent,
+                # The place's seal state, read once (ADR-110 §7, strict).
+                "sealed": getattr(agent, "sealed", None),
             }
         except Exception:  # noqa: BLE001
             logger.warning("preview: start failed", exc_info=True)
@@ -3017,16 +3027,20 @@ class ChatTailerManager:
 
         state["last_sent"] = stable
         text = stable
+        from app.services.neutralise import seal_event
+
+        # The terminal-screen preview is read without the adapter's parser:
+        # it seals itself, like the preview channel (ADR-110 §7, strict).
         await sse.broadcast(
             channel,
             "chat_event",
-            {
+            seal_event(state.get("sealed"), {
                 "kind": "preview",
                 "uuid": None,
                 "ts": datetime.now(timezone.utc).isoformat(),
                 "text": text,
                 "source": "pane",
-            },
+            }),
         )
 
     async def _compute_pane_state(

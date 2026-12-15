@@ -501,6 +501,33 @@
         ]
       }
     },
+    "/api/v1/agent/chats": {
+      "get": {
+        "operationId": "list_chats_api_v1_agent_chats_get",
+        "summary": "List Chats",
+        "tags": [
+          "agent-chats"
+        ]
+      }
+    },
+    "/api/v1/agent/chats/search": {
+      "get": {
+        "operationId": "search_chats_api_v1_agent_chats_search_get",
+        "summary": "Search Chats",
+        "tags": [
+          "agent-chats"
+        ]
+      }
+    },
+    "/api/v1/agent/chats/{chat_id}/messages": {
+      "get": {
+        "operationId": "chat_messages_api_v1_agent_chats__chat_id__messages_get",
+        "summary": "Chat Messages",
+        "tags": [
+          "agent-chats"
+        ]
+      }
+    },
     "/api/v1/agent/comms/bye": {
       "post": {
         "operationId": "bye_api_v1_agent_comms_bye_post",

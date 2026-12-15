@@ -20,6 +20,7 @@ from app.services.transcript_chat import (
     parse_transcript_line,
     read_history,
 )
+from tests.seal_helpers import unsealed
 
 SPAWN = (
     '{"type":"assistant","uuid":"a1","timestamp":"2026-11-13T10:26:40Z","isSidechain":false,'
@@ -153,7 +154,7 @@ def test_history_end_to_end_background_helper(tmp_path: Path):
     """The whole path the chat loads: spawn, launch result, completion."""
     path = tmp_path / "s.jsonl"
     path.write_text("\n".join([SPAWN, ASYNC_RESULT, NOTIFICATION]) + "\n")
-    out = read_history(path, adapter=adapter_for(None))
+    out = read_history(path, adapter=unsealed(adapter_for(None)))
     (tool,) = [e for e in out["events"] if e["kind"] == "tool"]
     assert tool["helpers"][0]["state"] == "working"
     assert tool["helpers"][0]["id"] == "ab717b9bd5f79182d"

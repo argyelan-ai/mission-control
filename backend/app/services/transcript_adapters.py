@@ -247,6 +247,14 @@ class TranscriptAdapter:
     #: chat too.
     tasks_in_own_session: Callable[[], bool] = lambda: False
 
+    #: ADR-110 §7 (lock 5): the place's ``agents.sealed``, copied VERBATIM
+    #: by ``adapter_for`` (``True`` / ``False``, or ``None`` when the object
+    #: it got carries no such field). ``adapter_for`` stays lenient — it
+    #: always returns an adapter; the emit points are strict: the parser
+    #: wrapper (``with_seal``) and ``PreviewChannelTail.poll`` raise
+    #: ``SealStateUnknown`` unless this is a real ``bool``.
+    sealed: bool | None = None
+
 
 def _claude_adapter(
     name: str = CLAUDE, process_name: str = "claude"
@@ -372,7 +380,48 @@ def adapter_for(agent: Any | None) -> TranscriptAdapter:
     """
     harness = getattr(agent, "harness", None)
     builder = _BUILDERS.get(harness or CLAUDE, _claude_adapter)
-    return builder()
+    # Emit point 1 of ADR-110 §7: every adapter's parser is wrapped, so the
+    # history, the tailer's live frames, the record import and the follow
+    # all carry neutralised text for a sealed place.
+    return with_seal(builder(), getattr(agent, "sealed", None))
+
+
+class _SealingParser:
+    """A parser whose every event passes ``seal_event`` (strict). Other
+    attributes (``set_runtime_window`` & co.) are the wrapped parser's."""
+
+    def __init__(self, parser: Any, sealed: Any) -> None:
+        self._parser = parser
+        self._sealed = sealed
+
+    def __call__(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        from app.services.neutralise import seal_event
+
+        # Strict on every call, also one that yields nothing: a missing
+        # seal state is loud on every path, never a silent "not sealed".
+        seal_event(self._sealed, None)
+        events = self._parser(*args, **kwargs)
+        if self._sealed is False or not events:
+            return events
+        return [seal_event(True, e) for e in events]
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._parser, name)
+
+
+def with_seal(adapter: TranscriptAdapter, sealed: Any) -> TranscriptAdapter:
+    """``adapter`` with ``sealed`` set and its parser wrapped (ADR-110 §7).
+
+    Re-wraps from the RAW parser when ``adapter`` is already wrapped, so a
+    second call replaces the seal state instead of stacking a second check
+    (tests build an unsealed adapter from ``adapter_for(None)`` this way)."""
+    base = getattr(adapter.new_parser, "_unsealed", adapter.new_parser)
+
+    def new_parser(*args: Any, **kwargs: Any):
+        return _SealingParser(base(*args, **kwargs), sealed)
+
+    new_parser._unsealed = base  # type: ignore[attr-defined]
+    return dataclasses.replace(adapter, new_parser=new_parser, sealed=sealed)
 
 
 def bind_runtime_window(adapter: TranscriptAdapter, window: int | None) -> TranscriptAdapter:

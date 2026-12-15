@@ -13,13 +13,15 @@ from app.services import chat_todos
 from app.services.omp_chat import OmpLineParser
 from app.services.transcript_adapters import adapter_for
 from app.services.transcript_chat import parse_transcript_line, read_history
+from tests.seal_helpers import unsealed
 
 FIXTURES = Path(__file__).parent / "fixtures" / "todo"
-CLAUDE = adapter_for(None)
+CLAUDE = unsealed(adapter_for(None))
 
 
 class _OmpAgent:
     harness = "omp"
+    sealed = False
 
 
 OMP = adapter_for(_OmpAgent())

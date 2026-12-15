@@ -15,10 +15,11 @@ import pytest
 
 from app.services.transcript_adapters import adapter_for
 from app.services.transcript_chat import read_history
+from tests.seal_helpers import unsealed
 
 #: The Claude adapter that this file tests throughout. ``read_history``
 #: demands it explicitly — there is no silent default any more.
-CLAUDE = adapter_for(None)
+CLAUDE = unsealed(adapter_for(None))
 
 # ── Fixture builders ─────────────────────────────────────────────────────────
 
@@ -170,7 +171,7 @@ _EXPECTED_KIND_UUIDS = [
 def test_read_history_demands_an_adapter(tmp_path):
     """No silent fallback to Claude Code any more.
 
-    The formerly built-in ``adapter=None`` -> ``adapter_for(None)`` gave
+    The formerly built-in ``adapter=None`` -> ``unsealed(adapter_for(None))`` gave
     EVERY path the Claude parser, no matter which harness wrote it.
     On a real omp transcript that yielded ZERO events with
     ``startedAt`` set — a healthy-looking, empty session. Exactly

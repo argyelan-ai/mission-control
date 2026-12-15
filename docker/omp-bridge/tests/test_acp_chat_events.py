@@ -84,6 +84,7 @@ def as_history(lines: list[str], tmp: Path) -> dict:
     agent.slug = "alpha"
     agent.agent_runtime = "cli-bridge"
     agent.harness = "omp"
+    agent.sealed = False  # ADR-110 §7: every emit point needs a real seal state
     adapter = transcript_adapters.adapter_for(agent)
 
     import app.services.omp_chat as omp_chat

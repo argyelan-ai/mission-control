@@ -31,7 +31,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from tests.conftest import test_engine
 
-pytestmark = pytest.mark.asyncio
+from tests.seal_helpers import unsealed, unsealed_stand_in  # noqa: E402,F401 — fixture used by name
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("unsealed_stand_in")]
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -515,7 +517,7 @@ async def test_tailer_preview_channel_skips_preexisting_snapshots(
     monkeypatch.setattr(
         transcript_adapters,
         "adapter_for",
-        lambda _agent: transcript_adapters._omp_adapter(),
+        lambda _agent: unsealed(transcript_adapters._omp_adapter()),
     )
     sessions_root = tmp_path / "omp-sessions"
     session_file = sessions_root / "--workspace--" / "sess1.jsonl"
@@ -810,6 +812,7 @@ class _StubAgent:
     def __init__(self, agent_runtime: str, slug: str):
         self.agent_runtime = agent_runtime
         self.slug = slug
+        self.sealed = False
 
 
 async def test_tailer_no_state_probe_when_agent_absent(manager, fake_broadcast, tmp_path):
@@ -1670,7 +1673,7 @@ async def test_preview_is_only_sent_once_two_readings_agree(tmp_path, fake_broad
 
     stream = tmp_path / "flicker.log"
     stream.write_bytes("● An answer that is long enough.\r\n".encode())
-    state = {"path": stream, "offset": 0, "screen": PanePreview(), "last_sent": "", "pending": None}
+    state = {"path": stream, "offset": 0, "screen": PanePreview(), "last_sent": "", "pending": None, "sealed": False}
 
     await manager._pump_preview("chan", state)
     assert not [d for _, _, d in fake_broadcast if d.get("kind") == "preview"], (
@@ -1704,7 +1707,7 @@ async def test_preview_keeps_its_size_when_the_stream_file_is_truncated(
 
     stream = tmp_path / "trunc.log"
     stream.write_bytes(b"x" * 100)
-    state = {"path": stream, "offset": 0, "screen": PanePreview(cols=168, rows=45), "last_sent": "", "pending": None}
+    state = {"path": stream, "offset": 0, "screen": PanePreview(cols=168, rows=45), "last_sent": "", "pending": None, "sealed": False}
     await manager._pump_preview("chan", state)
     stream.write_bytes(b"neu")          # emptied and shorter -> from the start
     await manager._pump_preview("chan", state)
@@ -1775,7 +1778,7 @@ async def test_preview_sends_the_stable_prefix_while_the_text_keeps_growing(
 
     stream = tmp_path / "grow.log"
     stream.write_bytes("First line of the answer, long enough.\r\nSecond".encode())
-    state = {"path": stream, "offset": 0, "screen": PanePreview(), "last_sent": "", "pending": None}
+    state = {"path": stream, "offset": 0, "screen": PanePreview(), "last_sent": "", "pending": None, "sealed": False}
     await manager._pump_preview("chan", state)
     with open(stream, "ab") as fh:
         fh.write(" line keeps growing.\r\nThird".encode())
@@ -2057,7 +2060,7 @@ async def test_preview_starts_after_the_text_the_operator_just_sent(
     agent_chat_input.note_sent("agent-1", "Please a list, a table and a code block.")
     state = {
         "path": stream, "offset": 0, "screen": PanePreview(), "last_sent": "",
-        "pending": None, "anchor": "", "agent_id": "agent-1",
+        "pending": None, "anchor": "", "agent_id": "agent-1", "sealed": False,
     }
     await manager._pump_preview("chan", state)
     await manager._pump_preview("chan", state)
@@ -2197,7 +2200,7 @@ async def test_sending_a_message_rearms_a_torn_stream_and_drops_the_frozen_scree
     stream.write_bytes("● Old 404 message from before the restart\r\nStatus 1 %\r\n".encode())
     state = {
         "path": stream, "offset": 0, "screen": PanePreview(), "last_sent": "",
-        "pending": None, "anchor": "", "agent_id": "agent-1", "agent": agent,
+        "pending": None, "anchor": "", "agent_id": "agent-1", "agent": agent, "sealed": False,
     }
     # Load the frozen picture into the emulator (the stream was alive until then).
     monkeypatch.setattr(pane_stream, "ensure", _async_return(None))
@@ -2304,7 +2307,7 @@ async def test_history_todos_follow_the_task_the_agent_works(auth_client: AsyncC
                       "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}}) + "\n"
     )
     adapter = dataclasses.replace(
-        real_adapter_for(SimpleNamespace(harness="omp")),
+        real_adapter_for(SimpleNamespace(sealed=False, harness="omp")),
         resolve_transcript_dir=lambda a: root,
         transcript_allowed=lambda a, p: root in p.parents,
     )
