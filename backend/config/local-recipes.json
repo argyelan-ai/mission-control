@@ -51,5 +51,57 @@
       "community"
     ],
     "notes": "LICENCE - NON-COMMERCIAL USE ONLY (CC BY-NC-ND drafter): the default drafter incoai/GLM-5.3-Flash-DFlash2 is licensed CC BY-NC-ND 4.0, so this recipe as shipped may only be used non-commercially. Licence-free alternative: DRAFTER=mtp uses the checkpoint's own MTP head instead - no extra licence, ~5-10% slower decode and only ONE request at a time. The drafter is the recipe's DRAFTER line in env_map (one-line change); after changing it, run the install again (it downloads only what is missing) and restart. Two DGX Sparks serve GLM-5.3 Flash (EXL3 4 bpw routed experts) with TensorFold tensor parallelism over the Sparks' RoCE link: 1,048,576-token window per request, up to 4 requests at once, served name GLM-5.3-Flash-EXL3 (the same name as the vLLM recipe, so agents keep working). MC talks to the head only; start.sh starts rank 1 on the worker itself over SSH (container glm53-flash-tf on both boxes) and stop.sh removes both. PREREQUISITES: 2x GB10 with 128 GB; the two Sparks cabled over QSFP with RoCE v2 and addresses on one subnet (set the worker's fabric address on its box in MC, else its SSH address is used); key-based SSH login from the head to the worker (the user MC knows for the worker box); Docker with the NVIDIA runtime, your user in the docker group, and rsync on both; ~205 GB free on each box. INSTALL (hours, once): MC writes WORKER/FABRIC_PEER/PORT/PREPARE/DRAFTER into the recipe's .env on the head, checks out the pinned commit, pulls the published image by digest on both boxes and compares the registry digest (RepoDigests) and then the image content (upstream's image_ident - not the local image ID, which differs between containerd and classic image stores), then runs the recipe's prepare.sh: checkpoint Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold (~176 GB, pinned revision) and drafter download on the head, rsync to the worker. START: ./start.sh with PREPARE=0 (the install prepares, a start only starts); first start compiles kernels (~5 min), later starts take 2-6 min; ready when GET /v1/models answers on port 8000. Needs ~110 GiB MemAvailable on each box at start: MC stops other exclusive models on BOTH boxes first. MC drops the page cache on the head before every start (drop_page_cache=true): right after the install's download the cache holds so much that start.sh found too little MemAvailable and sized the window at ~224k instead of 1M tokens - seen twice on 2026-10-18, only a cache drop fixed it. The install also takes back files of this recipe that root left in the Hugging Face cache on either box (stale download locks are removed, the rest is handed back to your user by a one-off container - no sudo), so a later download as your user does not stop with PermissionError. Validated on 2x GB10 by MC on 2026-10-18 (gb10_validated=true): installed from zero and started from the UI, decode 58 / 45 tok/s, HumanEval 100/100, GSM8K 97.5 %, tool calls ok. Pinned to upstream v1.10 (commit 549fdc562c47). Also answers Anthropic's /v1/messages on the same port."
+  },
+  {
+    "slug": "deepseek-v41-flash-1214-exl3-tensorfold",
+    "display_name": "DeepSeek V4.1 Flash 1214 EXL3 2.9bpw — TensorFold (2× Spark)",
+    "description": "DeepSeek-V4.1-Flash-1214 (EXL3 2.92 bpw) with TensorFold across two DGX Sparks (tensor parallel over RoCE): 1M-token window, 4 requests at once, images and video via a vision sidecar, OpenAI /v1 API on port 8000. Installs itself on both boxes.",
+    "summary": {
+      "en": "DeepSeek V4.1 Flash 1214 on two DGX Sparks: 1M-token window, 4 requests at once, reads images, OpenAI API on port 8000; it installs itself on both boxes. The install downloads ~420 GB and builds the engine, which takes hours once.",
+      "de": "DeepSeek V4.1 Flash 1214 auf zwei DGX Sparks: 1 Mio. Token Kontext, 4 Anfragen gleichzeitig, liest Bilder, OpenAI-API auf Port 8000; installiert sich selbst auf beiden Boxen. Die Installation lädt ~420 GB und baut den Motor, das dauert einmalig Stunden."
+    },
+    "engine": "ssh_process",
+    "model_identifier": "DeepSeek-V4.1-Flash-1214",
+    "quant": "exl3-2.9bpw",
+    "est_weights_gb": 213.0,
+    "min_vram_gb": 110.0,
+    "context_len": 1048576,
+    "arch": "arm64",
+    "gb10_validated": false,
+    "recipe_ref": "https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks",
+    "author": "MiaAI-Lab (engine: TensorFold by ashhart)",
+    "author_url": "https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks",
+    "process_name": "dsv41-1017-exl3-tf",
+    "install_template": "(\nset -euo pipefail\nD={src_dir}/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks\nREV=209f390852dc6b828767535744856bc5873f0e8c\nWEIGHTS=Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw\nWEIGHTS_REV=d6b31baf100cc5952ca854a1111f7bbf0bf7545f\nmkdir -p \"$D\" && cd \"$D\"\n[ -d .git ] || git init -q\ngit remote get-url origin >/dev/null 2>&1 || git remote add origin https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks\ngit fetch -q --depth 1 origin \"$REV\"\ngit checkout -q --detach \"$REV\"\necho \"[mc] recipe at $REV\"\nsource scripts/config.sh\nsource scripts/nodes.sh\n[ \"$WORKER\" = \"{worker_ssh}\" ] || die \"WORKER is '$WORKER' but MC chose '{worker_ssh}': scripts/local.sh or the environment overrides MC's .env - remove WORKER there\"\n[ \"$TP\" = 2 ] || die \"TP is '$TP' but this recipe runs on two Sparks\"\nneed_worker 1\ncommand -v hf >/dev/null || die \"the Hugging Face CLI ('hf') is not installed on the head: pip install -U huggingface_hub, then install again\"\necho \"[mc] downloading $WEIGHTS @ ${WEIGHTS_REV:0:8} into $MODEL_DIR (~213 GB; resumes)\"\nmkdir -p \"$MODEL_DIR\"\nhf download \"$WEIGHTS\" --revision \"$WEIGHTS_REV\" --local-dir \"$MODEL_DIR\" --max-workers 8\n[ -s \"$MODEL_DIR/config.json\" ] || die \"$MODEL_DIR has no config.json after the download\"\n./scripts/prepare.sh\n)",
+    "launch_template": "cd {src_dir}/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks && exec setsid ./start.sh < /dev/null",
+    "stop_template": "cd {src_dir}/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks && ./stop.sh",
+    "source_url": "https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks",
+    "source_registry": "builtin",
+    "topology": {
+      "nodes": 2,
+      "tp": 2
+    },
+    "port": 8000,
+    "exclusive": true,
+    "env_file": "~/code/mc-engines/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/.env",
+    "env_map": {
+      "WORKER": "{worker_ssh}",
+      "FABRIC_PEER": "{worker_fabric_ip}",
+      "PORT": "{port}",
+      "PREPARE": "0"
+    },
+    "drop_page_cache": true,
+    "supports_vision": true,
+    "tags": [
+      "general",
+      "reasoning",
+      "coding",
+      "vision",
+      "long-context",
+      "duo",
+      "ssh-process",
+      "community"
+    ],
+    "notes": "Two DGX Sparks serve DeepSeek-V4.1-Flash-1214 (EXL3 1.7.1 mul1 codebook, 2.92 bpw, quantized by Mia-AiLab) with TensorFold tensor parallelism over the Sparks' RoCE link: 1,048,576-token window per request, up to 4 requests at once, served name DeepSeek-V4.1-Flash-1214 (the server accepts any model name in a request). Vision: a GPU vision sidecar (container dsv41-vision) runs next to rank 0 on the head and reads images and video frames. MC talks to the head only; start.sh starts rank 1 on the worker itself over SSH and stop.sh removes both ranks and the vision sidecar. The containers are called dsv41-1017-exl3-tf: upstream kept the container name of its earlier 1017 recipe, the weights served are 1214. PREREQUISITES: 2x GB10 with 128 GB; the two Sparks cabled over QSFP with RoCE v2 and addresses on one subnet (set the worker's fabric address on its box in MC, else its SSH address is used); key-based SSH login from the head to the worker; Docker with the NVIDIA runtime, your user in the docker group, and rsync on both boxes; the Hugging Face CLI (hf) on the head. Disk (derived from the recipe's scripts, not measured by us): head ~520 GB (EXL3 weights ~213 GB + Engram shards ~203 GB in the Hugging Face cache + packed rank-0 Engram ~101 GB) plus ~101 GB more while the rank-1 Engram pack is staged before it is copied to the worker; worker ~320 GB (weights + packed rank-1 Engram); plus the engine image on both. INSTALL (hours, once): MC writes WORKER/FABRIC_PEER/PORT/PREPARE into the recipe's .env on the head and checks out the pinned commit. The recipe's prepare.sh does not download the EXL3 weights (it stops with 'MODEL_DIR does not exist'), so the install downloads Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw (~213 GB, pinned revision) into the recipe's MODEL_DIR first, then runs prepare.sh: it builds the engine image locally (there is no published image; ~20-30 min) and copies it to the worker, rsyncs the weights to the worker, downloads Engram shards 47 and 48 of deepseek-ai/DeepSeek-V4.1-Flash-1214 (~203 GB, pinned revision) and packs them per rank, and generates the sm_121 Triton AOT assets. Re-running the install skips what is already done. START: ./start.sh with PREPARE=0 (the install prepares, a start only starts); the first start takes ~10 min; ready when GET /v1/models answers on port 8000. Config precedence in the recipe: environment > scripts/local.sh > .env > defaults; the recipe's own default port is 8888, MC runs it on 8000 via PORT. After load ~3-5 GiB MemAvailable remain per box: MC stops other exclusive models on BOTH boxes first and drops the page cache on the head before every start (drop_page_cache=true). Thinking is on by default; disable it per request with \"chat_template_kwargs\": {\"enable_thinking\": false} (what upstream's own tools send). STATUS: on 2026-12-15 MC's maintainers started this recipe by hand with start.sh on 2x GB10 and verified answers on /v1/models and chat completions; the install path through MC and a spark-bench-standard measurement are still open, so gb10_validated is false. Upstream's own published numbers (not measured by us): ~64 tok/s single stream, ~118 tok/s aggregate at 4 streams. Pinned to upstream commit 209f390852dc; a later upstream commit (f0e2a37) adds VISION_ON_WORKER and is not pinned. Also answers Anthropic's /v1/messages on the same port."
   }
 ]

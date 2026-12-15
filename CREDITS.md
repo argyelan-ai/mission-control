@@ -6,12 +6,13 @@ maintainers of the coding harnesses it drives. Thank you.
 
 ## Model recipes
 
-The recipe in `backend/config/local-recipes.json` names an external model, quantization and engine. Where the exact
+Each recipe in `backend/config/local-recipes.json` names an external model, quantization and engine. Where the exact
 upstream repo is public and pinned in the recipe, it is linked directly.
 
 | Recipe | Model / engine | Author(s) | Link | Licence |
 |---|---|---|---|---|
 | GLM-5.3 Flash EXL3 (TensorFold, 2x Spark) | GLM-5.3-Flash (Z.ai/zai-org), EXL3 quant, served via **TensorFold**, speculative drafting via **DFlash2** | Z.ai (model) · ashhart (TensorFold engine) · Mia's AI Lab / MiaAI-Lab (EXL3 quant + DGX-Spark recipe) · Inco AI / incoai (DFlash2 drafter) | [github.com/ashhart/TensorFold](https://github.com/ashhart/TensorFold) · [github.com/MiaAI-Lab/GLM-5.3-Flash-EXL3-2x-DGX-Sparks-TensorFold](https://github.com/MiaAI-Lab/GLM-5.3-Flash-EXL3-2x-DGX-Sparks-TensorFold) · [huggingface.co/incoai/GLM-5.3-Flash-DFlash2](https://huggingface.co/incoai/GLM-5.3-Flash-DFlash2) | **NON-COMMERCIAL ONLY with the default drafter** — DFlash2 is CC BY-NC-ND 4.0; see note below. GLM-5.3-Flash itself is MIT. |
+| DeepSeek V4.1 Flash 1214 EXL3 2.9bpw (TensorFold, 2x Spark) | DeepSeek-V4.1-Flash-1214 (DeepSeek), EXL3 `mul1` 2.92 bpw quant, served via **TensorFold** (EXL3 format from **ExLlamaV3**) | DeepSeek (model, incl. the Engram tables) · Mia's AI Lab / Mia-AiLab (EXL3 quant) · ashhart (TensorFold engine) · turboderp (ExLlamaV3 / EXL3) · Mia's AI Lab / MiaAI-Lab (DGX-Spark recipe) | [huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) · [huggingface.co/Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw](https://huggingface.co/Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw) · [github.com/ashhart/TensorFold](https://github.com/ashhart/TensorFold) · [github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks) | Model: MIT · EXL3 quant: MIT · TensorFold: Apache-2.0 · ExLlamaV3: MIT · recipe: Apache-2.0 |
 
 **Note on the GLM-5.3 Flash TensorFold recipe:** the recipe's default drafter
 (`incoai/GLM-5.3-Flash-DFlash2`) is licensed **CC BY-NC-ND 4.0** — non-commercial,
@@ -24,6 +25,7 @@ in the recipe's own `notes` field in `local-recipes.json` as well.
 
 | Model family | Publisher | Licence |
 |---|---|---|
+| DeepSeek-V4.1-Flash-1214 | DeepSeek ([deepseek-ai](https://huggingface.co/deepseek-ai)) | MIT |
 | GLM-5.3 / GLM-5.3-Flash | Z.ai ([zai-org](https://huggingface.co/zai-org)) | GLM-5.3-Flash: MIT. GLM-5.3 (full): Z.ai's own "GLM-5.3 license" (extra clause for very large hosters) |
 
 ## Quantizations / engines
@@ -31,7 +33,8 @@ in the recipe's own `notes` field in `local-recipes.json` as well.
 | Project | Author(s) | Link | Licence |
 |---|---|---|---|
 | EXL3 / ExLlamaV3 | turboderp(-org) | [github.com/turboderp-org/exllamav3](https://github.com/turboderp-org/exllamav3) | MIT |
-| TensorFold | ashhart | [github.com/ashhart/TensorFold](https://github.com/ashhart/TensorFold) | unverified — check upstream repo for current licence |
+| DeepSeek-V4.1-Flash-1214 EXL3 `mul1` 2.92 bpw quant | Mia's AI Lab ([Mia-AiLab](https://huggingface.co/Mia-AiLab)) | [huggingface.co/Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw](https://huggingface.co/Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw) | MIT |
+| TensorFold | ashhart | [github.com/ashhart/TensorFold](https://github.com/ashhart/TensorFold) | Apache-2.0 |
 | DFlash2 (speculative drafting) | Inco AI (incoai) | [inco.ai/blog/dflash2](https://inco.ai/blog/dflash2/) · [huggingface.co/incoai](https://huggingface.co/incoai) | CC BY-NC-ND 4.0 (non-commercial, no derivatives) — see note above |
 | vLLM | vLLM project / Sky Computing Lab, UC Berkeley | [github.com/vllm-project/vllm](https://github.com/vllm-project/vllm) | Apache 2.0 |
 
