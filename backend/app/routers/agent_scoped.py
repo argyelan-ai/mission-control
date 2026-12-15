@@ -76,7 +76,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel import select, or_, and_
 
 from app.auth import require_agent
-from app.scopes import Scope, get_agent_effective_scopes, require_agent_on_board, require_scope, require_unsealed
+from app.scopes import (
+    Scope, get_agent_effective_scopes, require_agent_on_board, require_any_scope, require_scope, require_unsealed,
+)
 from app.database import get_session
 from app.models.agent import Agent
 from app.services.agent_language_defaults import apply_language_defaults
@@ -756,6 +758,10 @@ async def agent_list_board_agents(
             "emoji": a.emoji,
             "is_board_lead": a.is_board_lead,
             "provision_status": a.provision_status,
+            # ADR-110 S2: "which agents are working" needs live state, not
+            # only provisioning — idle/offline and active/paused.
+            "status": a.status,
+            "operational_mode": a.operational_mode,
         }
         for a in agents
     ]
@@ -829,13 +835,55 @@ async def agent_get_agent_detail(
     }
 
 
-@router.get("/boards/{board_id}/projects", dependencies=[Depends(require_unsealed)])
+async def project_task_counts(
+    session: AsyncSession, board_id: uuid.UUID, project_ids: list[uuid.UUID],
+) -> dict[uuid.UUID, dict]:
+    """Tasks per project of one board: ``{project_id: {total, done, by_status}}``.
+
+    Counts only (no titles). ``done / total`` is a project's progress from
+    its tasks; the stored ``progress_pct`` is a separate, hand-kept number
+    (ADR-110 S2: a model answered "progress" without either)."""
+    out: dict[uuid.UUID, dict] = {
+        pid: {"total": 0, "done": 0, "by_status": {}} for pid in project_ids
+    }
+    if not project_ids:
+        return out
+    from sqlalchemy import func
+
+    rows = (
+        await session.exec(
+            select(Task.project_id, Task.status, func.count())
+            .where(Task.board_id == board_id, Task.project_id.in_(project_ids))  # type: ignore[union-attr]
+            .group_by(Task.project_id, Task.status)
+        )
+    ).all()
+    for pid, st, n in rows:
+        entry = out[pid]
+        entry["by_status"][str(st)] = int(n)
+        entry["total"] += int(n)
+    for entry in out.values():
+        entry["done"] = entry["by_status"].get("done", 0)
+        entry["by_status"] = dict(sorted(entry["by_status"].items()))
+    return out
+
+
+def _iso(v: datetime | None) -> str | None:
+    return v.isoformat() if v else None
+
+
+@router.get("/boards/{board_id}/projects")
 async def agent_list_projects(
     board_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
+    # project:read is what the list is about; tasks:read stays enough, as
+    # before, for the agents and `mc projects` that already read it.
+    agent: Agent = Depends(require_any_scope(Scope.PROJECT_READ, Scope.TASKS_READ)),
 ):
-    """List all projects of a board."""
+    """List the projects of the agent's own board — a fixed field list
+    (no ``project_config``, no chat-channel ids) with task counts per
+    project. Read only; a sealed place reaches it (ADR-110 §5 allowlist,
+    catalog tool ``mc_projects``) so a model looks ids up instead of
+    guessing them (S2: seven 422s from guessed project ids)."""
     if agent.board_id != board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
 
@@ -846,8 +894,28 @@ async def agent_list_projects(
             .order_by(Project.created_at.desc())
         )
     ).all()
+    counts = await project_task_counts(session, board_id, [p.id for p in projects])
 
-    return projects
+    return [
+        {
+            "id": str(p.id),
+            "board_id": str(p.board_id),
+            "name": p.name,
+            "description": p.description,
+            "project_type": p.project_type,
+            "status": p.status,
+            "priority": p.priority,
+            "progress_pct": p.progress_pct,
+            "github_repo_url": p.github_repo_url,
+            "workspace_path": p.workspace_path,
+            "parent_project_id": str(p.parent_project_id) if p.parent_project_id else None,
+            "created_at": _iso(p.created_at),
+            "updated_at": _iso(p.updated_at),
+            "completed_at": _iso(p.completed_at),
+            "task_counts": counts[p.id],
+        }
+        for p in projects
+    ]
 
 
 @router.get("/projects/{project_id}")
@@ -896,6 +964,7 @@ async def agent_get_project(
         "resume_briefing": project.resume_briefing,
         "parent_project_id": _id(project.parent_project_id),
         "last_active_phase_id": _id(project.last_active_phase_id),
+        "task_counts": (await project_task_counts(session, project.board_id, [project.id]))[project.id],
         "phases": [
             {
                 "id": str(p.id),

@@ -59,9 +59,11 @@ ITEM = "4f906182-5555-4666-8777-d88899990000"
 # (own board vs. given board, task prefix vs. full id, filters).
 SCENARIOS: dict[str, list[dict]] = {
     "mc_agents": [{}, {"board_id": BOARD}],
-    "mc_tasks": [{}, {"status": "inbox"}, {"board_id": BOARD, "limit": 5}, {"agent_name": "builder"}],
+    "mc_tasks": [{}, {"status": "inbox"}, {"board_id": BOARD, "limit": 5}, {"agent_name": "builder"},
+                 {"project": PROJECT, "since_days": 7, "status": "done"}, {"project": "P"}],
     "mc_checklist": [{"task_id": TASK[:8]}, {"task_id": TASK}, {"task_id": TASK, "board_id": BOARD}],
-    "mc_get_project": [{"project_id": PROJECT}],
+    "mc_get_project": [{"project_id": PROJECT}, {"project_id": "P"}, {"project_id": PROJECT[:8]}],
+    "mc_projects": [{}, {"board_id": BOARD}],
     "mc_get_deliverables": [{"task_id": TASK[:8]}, {"task_id": TASK, "board_id": BOARD}],
     "mc_box_status": [{}, {"box": "box-one"}],
     "ext_status": [{}, {"request_id": REQUEST}],
@@ -84,7 +86,11 @@ def _payload(path: str):
         f"{a}/boards/{BOARD}/tasks/{TASK}/checklist": [{"id": ITEM, "title": "Step", "status": "pending"}],
         f"{a}/boards/{BOARD}/tasks/{TASK}/deliverables": [{"title": "Report", "deliverable_type": "document",
                                                            "scope": "task"}],
-        f"{a}/projects/{PROJECT}": {"name": "P", "status": "active", "phases": []},
+        f"{a}/projects/{PROJECT}": {"name": "P", "status": "active", "phases": [],
+                                    "task_counts": {"total": 2, "done": 1, "by_status": {"done": 1, "inbox": 1}}},
+        f"{a}/boards/{BOARD}/projects": [{"id": PROJECT, "name": "P", "status": "active", "progress_pct": 50,
+                                          "task_counts": {"total": 2, "done": 1,
+                                                          "by_status": {"done": 1, "inbox": 1}}}],
         f"{a}/boxes/status": {"boxes": [{"slug": "box-one", "display_name": "Box one", "verdict": "free",
                                          "runtimes": []}]},
         f"{a}/install-requests": {"requests": [{"approval_id": REQUEST, "status": "pending"}]},
@@ -256,6 +262,8 @@ def test_sealed_tool_names_are_omps_names():
     assert sealed_tool_names() == frozenset({
         "mcp__mc_agents", "mcp__mc_tasks", "mcp__mc_checklist", "mcp__mc_get_project",
         "mcp__mc_get_deliverables", "mcp__mc_box_status", "mcp__mc_ext_status",
+        # ADR-110 S2 (amendment in §6): the project list, so a model looks ids up
+        "mcp__mc_projects",
     })
 
 

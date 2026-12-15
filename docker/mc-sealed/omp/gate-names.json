@@ -8,6 +8,7 @@
   "mcp__mc_ext_status",
   "mcp__mc_get_deliverables",
   "mcp__mc_get_project",
+  "mcp__mc_projects",
   "mcp__mc_tasks"
  ],
  "excluded": [

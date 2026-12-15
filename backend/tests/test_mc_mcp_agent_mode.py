@@ -57,6 +57,7 @@ AGENT_TOOLS = frozenset({
     "mc_get_deliverables",
     "mc_get_project",
     "mc_inbox",
+    "mc_projects",  # ADR-110 S2
     "mc_msg",
     "mc_patch_task",
     "mc_register_deliverable",

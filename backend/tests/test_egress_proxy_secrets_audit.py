@@ -184,14 +184,17 @@ def test_response_transfer_encoding_other_than_chunked_refused():
     assert (plan.status, plan.reason) == (502, codes.UPSTREAM_PROTOCOL)
 
 
-@pytest.mark.parametrize("status", [401, 403])
-def test_upstream_auth_failure_body_replaced(status):
+@pytest.mark.parametrize("status,code", [(401, codes.UPSTREAM_AUTH_FAILED), (403, codes.UPSTREAM_FORBIDDEN)])
+def test_upstream_auth_failure_body_replaced(status, code):
+    """401 = the guard's credential was refused; 403 = MC took it and refused
+    the request (scope, another board). Distinct codes (ADR-110 S2: a 403
+    read as a broken credential)."""
     plan = filter_response(status, [("content-type", "text/plain"), ("content-length", "999"),
                                     ("www-authenticate", "Bearer x")])
     assert plan.status == status
-    assert plan.reason == codes.UPSTREAM_AUTH_FAILED
-    assert plan.replace_body == codes.error_body(codes.UPSTREAM_AUTH_FAILED, status)
-    assert json.loads(plan.replace_body) == {"error": codes.UPSTREAM_AUTH_FAILED, "status": status}
+    assert plan.reason == code
+    assert plan.replace_body == codes.error_body(code, status)
+    assert json.loads(plan.replace_body) == {"error": code, "status": status}
     assert plan.headers == [("content-type", "application/json"),
                             ("content-length", str(len(plan.replace_body)))]
 
