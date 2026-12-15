@@ -137,8 +137,15 @@ async def test_provision_renders_the_sealed_place_and_keeps_the_token_guard_side
 
     token = _env(fleet.env)[sw.mc_token_env(agent.slug)]
     assert token and _env(fleet.env)["MC_TOKEN_OTHER"] == "fleet-token-value"
-    # the token is nowhere on the sealed side, nor in the bindings file
+    # the token is nowhere on the sealed side, nor in the bindings file — not
+    # as a value and not as an interpolation of a credential variable
     assert token not in json.dumps(svc)
+    for key, value in svc["environment"].items():
+        assert "${" not in str(value), key
+        if sw.is_credential_name(key):
+            assert value == "mc-sealed-placeholder", key
+    assert {svc["environment"][k] for k in ("MC_TOKEN", "MC_AGENT_TOKEN", "OPENAI_API_KEY")} == {
+        "mc-sealed-placeholder"}
     assert token not in fleet.compose.read_text()
     assert token not in fleet.bindings.read_text()
     assert oct(fleet.env.stat().st_mode & 0o777) == "0o600"
