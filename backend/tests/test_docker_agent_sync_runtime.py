@@ -565,7 +565,7 @@ async def test_wait_for_agent_healthy_default_unchanged_backward_compat():
 
     helper_mock.assert_not_called()
     cmd = run_mock.call_args.args[0]
-    assert cmd[:2] == ["docker", "inspect"]
+    assert cmd[:3] == ["docker", "container", "inspect"]
     assert result["healthy"] is True
 
 

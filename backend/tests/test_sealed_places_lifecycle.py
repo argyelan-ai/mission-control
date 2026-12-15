@@ -1,7 +1,8 @@
 """ADR-110 PR 5 review: the sealed place's life cycle holds under failure.
 
 A stateful stand-in for docker (``FakeDocker``) keeps containers, answers
-``inspect`` like the daemon (``No such object``), and can defer what an
+``container inspect`` like the daemon (``No such container``) and an untyped
+``inspect`` of a missing name like the socket proxy (403), and can defer what an
 update drain defers (``rm``, ``up``, ``volume rm`` → 125) or be unreachable
 altogether. Each test names the review finding it covers.
 """
@@ -26,6 +27,8 @@ from tests.conftest import test_engine
 from tests.test_sealed_places import SEALED_SCOPES, _env, _get, _place, _runtime, _sealed_inspect, fleet  # noqa: F401
 
 GUARD = sw.GUARD_CONTAINER
+#: What the socket proxy answers an untyped ``inspect`` of a missing name.
+PROXY_403 = "Error response from daemon: Request forbidden by administrative rules\n"
 
 
 def _r(code: int = 0, out: str = "", err: str = "") -> SimpleNamespace:
@@ -104,10 +107,19 @@ class FakeDocker:
                     return _r(1, "", "No such file")
             return _r(1, "", "no")
         if a[0] == "inspect":
+            # Untyped, through tecnativa/docker-socket-proxy (SWARM=0): a known
+            # container answers, a missing name walks on to the swarm endpoints
+            # and the proxy refuses — never "No such object".
+            name = a[-1]
+            if name not in self.containers:
+                return _r(1, "", PROXY_403)
+            return _r(0, "sha256:x\n")
+        if a[:2] == ["container", "inspect"]:
+            a = a[1:]
             if a[1] == "-f":
                 name, fmt = a[3], a[2]
                 if name not in self.containers:
-                    return _r(1, "", f"Error: No such object: {name}")
+                    return _r(1, "", f"Error response from daemon: No such container: {name}")
                 if ".Config.Env" in fmt:
                     return _r(0, json.dumps(self.guard_env or []))
                 if ".State" in fmt:
@@ -115,7 +127,7 @@ class FakeDocker:
                 return _r(0, "sha256:x\n")
             name = a[1]
             if name not in self.containers:
-                return _r(1, "", f"Error: No such object: {name}")
+                return _r(1, "", f"Error response from daemon: No such container: {name}")
             doc = self.inspect_doc(name)
             return _r(0, json.dumps([doc])) if doc else _r(1, "", "no")
         return _r()
@@ -600,7 +612,8 @@ def test_start_checks_config_then_up_then_guard_then_outside(tmp_path):
     out = sealed_places.start(SimpleNamespace(slug="hand"), run=fake, bindings_path=mine, sleep=lambda _s: None)
     assert out == {"ok": True, "step": "outside_check", "violations": []}
     kinds = [(c[0], _compose_sub(c)[0] if c[0] == "compose" else None) for c in fake.calls]
-    assert kinds == [("compose", "config"), ("compose", "up"), ("exec", None), ("inspect", None)]
+    assert kinds == [("compose", "config"), ("compose", "up"), ("exec", None), ("container", None)]
+    assert fake.calls[-1] == ["container", "inspect", "mc-sealed-hand"]
     up = fake.calls[1]
     assert up[-4:] == ["-d", "--no-deps", "egress-guard", "mc-sealed-hand"]
     assert not any(c[0] == "stop" for c in fake.calls)
@@ -658,3 +671,52 @@ async def test_remove_of_one_place_keeps_the_guard_for_the_other(auth_client, ma
     assert sw.mc_token_env(b.slug) in _env(fleet.env)
     assert services[sw.GUARD_SERVICE]["environment"]["MC_EGRESS_BINDINGS_SHA256"] == hashlib.sha256(
         fleet.bindings.read_bytes()).hexdigest()
+
+
+# ── through the socket proxy: only typed inspects get a "No such" answer ─────
+# Live finding: the backend reaches docker through tecnativa/docker-socket-proxy
+# (SWARM=0). An untyped ``docker inspect`` of a missing name walks every object
+# type, ends on the swarm endpoints and gets 403 "Request forbidden by
+# administrative rules" — so a place that did not exist read as "docker could
+# not say" and could never be provisioned.
+
+
+def test_a_missing_place_reads_gone_and_not_running_through_the_proxy():
+    fake = FakeDocker()
+    assert sealed_places.is_gone("mc-sealed-nobody", run=fake) is True
+    assert sealed_places.running_state("nobody", run=fake) is False
+    assert sealed_places.container_state("nobody", run=fake) is None
+    assert all(c[:2] == ["container", "inspect"] for c in fake.calls), fake.calls
+
+
+@pytest.mark.asyncio
+async def test_provision_proceeds_through_the_proxy_when_no_place_exists(
+        auth_client, make_board, make_agent, fleet, docker):
+    agent = await _place(make_board, make_agent)
+    resp = await auth_client.post(f"/api/v1/agents/{agent.id}/provision")
+    assert resp.status_code == 200, resp.text
+    assert (await _get(agent.id)).provision_status == "provisioned"
+    asked = [c for c in docker.calls if "inspect" in c[:2]]
+    assert asked and all(c[:2] == ["container", "inspect"] for c in asked), asked
+
+
+def _refused(args):
+    return _r(1, "", PROXY_403)
+
+
+def test_a_refused_inspect_still_counts_as_unknown():
+    # Fail closed: a 403 (or any answer that is not "No such") proves nothing.
+    assert sealed_places.is_gone("mc-sealed-hand", run=_refused) is False
+    assert sealed_places.running_state("hand", run=_refused) is None
+    assert sealed_places.container_state("hand", run=_refused) is None
+
+
+@pytest.mark.asyncio
+async def test_provision_refuses_when_the_proxy_refuses_the_typed_inspect_too(
+        auth_client, make_board, make_agent, fleet, monkeypatch):
+    monkeypatch.setattr(sealed_places, "_docker", _refused)
+    agent = await _place(make_board, make_agent)
+    resp = await auth_client.post(f"/api/v1/agents/{agent.id}/provision")
+    assert resp.status_code != 200
+    assert sealed_places.UNKNOWN_PROBLEM in resp.text
+    assert (await _get(agent.id)).provision_status != "provisioned"

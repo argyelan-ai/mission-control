@@ -498,14 +498,15 @@ class FakeDocker:
 
     def __call__(self, args):
         self.calls.append(args)
-        out = json.dumps([self.doc]) if args[0] == "inspect" else ""
-        return subprocess.CompletedProcess(args, self.rc if args[0] == "inspect" else 0, out, "")
+        typed = args[:2] == ["container", "inspect"]
+        out = json.dumps([self.doc]) if typed else ""
+        return subprocess.CompletedProcess(args, self.rc if typed else 0, out, "")
 
 
 def test_enforce_leaves_a_sealed_container_running():
     fake = FakeDocker(sealed_inspect())
     assert sw.enforce_sealed_container("reader", run=fake) == []
-    assert fake.calls == [["inspect", "mc-sealed-reader"]]
+    assert fake.calls == [["container", "inspect", "mc-sealed-reader"]]
 
 
 def test_enforce_stops_on_a_mismatch():
