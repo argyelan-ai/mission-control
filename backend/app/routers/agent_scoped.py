@@ -87,6 +87,7 @@ from app.models.chat import ChatMessage
 from app.models.memory import BoardMemory
 from app.services.board_memory_gate import board_memory_write_skipped, require_board_memory_writes
 from app.models.task import Task, TaskComment
+from app.services.task_views import agent_task_view
 from app.services.harness_compat import is_voice_harness
 from app.services import approval_text
 from app.services.activity import emit_event
@@ -684,7 +685,7 @@ async def agent_get_board(
     # Enrich tasks with agent_name
     enriched_tasks = []
     for t in tasks:
-        td = t.model_dump()
+        td = agent_task_view(t)
         td["assigned_agent_name"] = agent_map.get(t.assigned_agent_id)
         enriched_tasks.append(td)
 

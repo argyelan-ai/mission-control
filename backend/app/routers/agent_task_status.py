@@ -44,6 +44,7 @@ from app.models.agent import Agent
 from app.models.approval import Approval
 from app.models.board import Board, Project
 from app.models.task import Task, TaskComment, TaskDependency
+from app.services.task_views import agent_task_view
 from app.services.activity import emit_event
 from app.services.task_state import lock_and_set
 from app.services.work_context import (
@@ -905,7 +906,7 @@ async def get_next_task(
             from app.services.encryption import safe_decrypt
             credentials = safe_decrypt(task.credentials_encrypted)
 
-        return {"task": task, "context": context, "credentials": credentials}
+        return {"task": agent_task_view(task), "context": context, "credentials": credentials}
 
     # 4. No task available
     return Response(status_code=204)
@@ -986,7 +987,7 @@ async def agent_get_task_detail(
         assigned = await session.get(Agent, task.assigned_agent_id)
         assigned_name = assigned.name if assigned else None
 
-    data = task.model_dump()
+    data = agent_task_view(task)
     data["assigned_agent_name"] = assigned_name
     return data
 
@@ -1150,7 +1151,7 @@ async def agent_get_task(
     if task.assigned_agent_id:
         assigned = await session.get(Agent, task.assigned_agent_id)
         assigned_name = assigned.name if assigned else None
-    data = task.model_dump()
+    data = agent_task_view(task)
     data["assigned_agent_name"] = assigned_name
     return data
 
@@ -1673,7 +1674,7 @@ async def agent_create_task(
             logger.info("Implicit ACK: parent task '%s' by %s (subtask created)", parent.title, agent.name)
 
     # Enrich the response with dispatch feedback
-    result = task.model_dump()
+    result = agent_task_view(task)
     result["assigned_agent_name"] = target_agent.name if target_agent else None
     if dispatch_info:
         result["dispatch"] = dispatch_info
@@ -1761,7 +1762,7 @@ async def agent_hold_task(
     )
     await session.commit()
     await session.refresh(task)
-    return task.model_dump()
+    return agent_task_view(task)
 
 
 @router.post("/boards/{board_id}/tasks/{task_id}/release")
@@ -1802,7 +1803,7 @@ async def agent_release_task(
     from app.services.dispatch import auto_dispatch_task
     create_tracked_task(auto_dispatch_task(str(task.id), str(task.board_id)))
 
-    return task.model_dump()
+    return agent_task_view(task)
 
 
 @router.post("/boards/{board_id}/tasks/{task_id}/reassign")
@@ -1910,10 +1911,10 @@ async def agent_reassign_task(
         # Blocked: task_context_builder already posted a blocker comment,
         # set status=blocked and unassigned the task — reflect that back.
         await session.refresh(task)
-        return task.model_dump()
+        return agent_task_view(task)
 
     await session.refresh(task)
-    return task.model_dump()
+    return agent_task_view(task)
 
 
 @router.patch("/boards/{board_id}/tasks/{task_id}")
@@ -3414,10 +3415,10 @@ async def agent_update_task(
             # workspace-setup failure here left the response looking like a
             # normal successful reassignment).
             await session.refresh(task)
-            return task
+            return agent_task_view(task)
         await session.refresh(task)
 
-    return task
+    return agent_task_view(task)
 
 
 @router.get("/boards/{board_id}/tasks/{task_id}/events")
