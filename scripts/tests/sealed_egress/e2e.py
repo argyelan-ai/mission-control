@@ -104,7 +104,8 @@ class World:
         # started here. Nothing of the live stack is referenced.
         template = template.replace("mission-control_default", NETWORK)
         text = sw.apply_sealed_section(template, [self.workload()], network=NETWORK,
-                                       guard_image=self.backend_image)
+                                       guard_image=self.backend_image,
+                                       mc_target=f"http://{STUB_IP}:8000")
         self.fleet.parent.mkdir(parents=True, exist_ok=True)
         self.fleet.write_text(text)
         sw.write_bindings_file(self.workdir / "docker" / sw.BINDINGS_DIRNAME, [self.workload()],

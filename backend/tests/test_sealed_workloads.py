@@ -537,3 +537,24 @@ def test_module_imports_no_settings_or_database():
             "or m.startswith(('sqlmodel','sqlalchemy','fastapi'))]; print(bad); sys.exit(1 if bad else 0)")
     p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=BACKEND)
     assert p.returncode == 0, p.stdout + p.stderr
+
+
+def test_guard_hash_follows_the_mc_target_the_bindings_file_is_written_with(tmp_path):
+    """The guard's MC_EGRESS_BINDINGS_SHA256 and the bindings file come from one
+    mc_target: a fleet file rendered for another MC address than the default
+    must carry the hash of the file written for that address, or the guard
+    refuses its own bindings (bindings_file_differs)."""
+    target = "http://mc.test:8000"
+    text = sw.apply_sealed_section(TEMPLATE, [wl()], mc_target=target,
+                                   guard_image=sw.backend_image_ref(REPO / "docker-compose.yml"))
+    written = sw.write_bindings_file(tmp_path, [wl()], mc_target=target)
+    import hashlib
+
+    import yaml
+
+    env = yaml.safe_load(text)["services"][sw.GUARD_SERVICE]["environment"]
+    assert env["MC_EGRESS_BINDINGS_SHA256"] == hashlib.sha256(written.read_bytes()).hexdigest()
+    default = sw.apply_sealed_section(TEMPLATE, [wl()],
+                                      guard_image=sw.backend_image_ref(REPO / "docker-compose.yml"))
+    assert yaml.safe_load(default)["services"][sw.GUARD_SERVICE]["environment"][
+        "MC_EGRESS_BINDINGS_SHA256"] == sw.bindings_sha256([wl()])

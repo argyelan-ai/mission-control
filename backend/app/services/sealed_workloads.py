@@ -394,7 +394,7 @@ def sealed_service(w: SealedWorkload, *, profile_hash: str | None = None) -> dic
 
 
 def guard_service(workloads: Sequence[SealedWorkload], *, network: str = DEFAULT_MC_NETWORK,
-                  image: str) -> dict[str, Any]:
+                  image: str, mc_target: str = DEFAULT_MC_TARGET) -> dict[str, Any]:
     """The egress guard (§2): uid 0 with nothing attached."""
     env: dict[str, str] = {
         "MC_EGRESS_BINDINGS": GUARD_BINDINGS_FILE,
@@ -402,7 +402,8 @@ def guard_service(workloads: Sequence[SealedWorkload], *, network: str = DEFAULT
         # binding change changes the service, so compose recreates the guard
         # (it reads its bindings only at start), and the guard refuses a file
         # with another hash — a checkout other than the one MC rendered.
-        "MC_EGRESS_BINDINGS_SHA256": bindings_sha256(workloads),
+        # ``mc_target`` must be the one the bindings file is written with.
+        "MC_EGRESS_BINDINGS_SHA256": bindings_sha256(workloads, mc_target=mc_target),
         "MC_EGRESS_SOCKET_ROOT": GUARD_SOCKET_ROOT,
         "MC_EGRESS_AUDIT_FILE": GUARD_AUDIT_FILE,
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -461,14 +462,16 @@ def volume_declarations(workloads: Sequence[SealedWorkload]) -> dict[str, dict[s
 
 
 def render_services(workloads: Sequence[SealedWorkload], *, network: str = DEFAULT_MC_NETWORK,
-                    guard_image: str | None = None) -> dict[str, dict[str, Any]]:
+                    guard_image: str | None = None,
+                    mc_target: str = DEFAULT_MC_TARGET) -> dict[str, dict[str, Any]]:
     validate_workloads(workloads)
     if not workloads:
         return {}
     profile_hash = load_profile(PROFILE_ID).hash
     if not guard_image or not _IMAGE_RE.fullmatch(guard_image):
         raise SealedRenderError("guard_image_unknown")
-    services = {GUARD_SERVICE: guard_service(workloads, network=network, image=guard_image)}
+    services = {GUARD_SERVICE: guard_service(workloads, network=network, image=guard_image,
+                                             mc_target=mc_target)}
     for w in workloads:
         services[sealed_service_name(w.slug)] = sealed_service(w, profile_hash=profile_hash)
     return services
@@ -502,7 +505,8 @@ def _top_level_key_index(lines: list[str], key: str) -> int | None:
 
 
 def apply_sealed_section(content: str, workloads: Sequence[SealedWorkload] | None, *,
-                         network: str = DEFAULT_MC_NETWORK, guard_image: str | None = None) -> str:
+                         network: str = DEFAULT_MC_NETWORK, guard_image: str | None = None,
+                         mc_target: str = DEFAULT_MC_TARGET) -> str:
     """Put the generated sealed block into the fleet file text.
 
     ``None`` → the text is returned unchanged (today's callers). A list is
@@ -524,7 +528,7 @@ def apply_sealed_section(content: str, workloads: Sequence[SealedWorkload] | Non
         text = "\n".join(lines) + ("\n" if had_newline else "")
         return _restore_empty_map(text, "services")
 
-    services = render_services(workloads, network=network, guard_image=guard_image)
+    services = render_services(workloads, network=network, guard_image=guard_image, mc_target=mc_target)
     svc_block = [BEGIN_SERVICES] + _yaml_block(services, 2) + [END_SERVICES]
     idx = _top_level_key_index(lines, "services")
     if idx is None:
