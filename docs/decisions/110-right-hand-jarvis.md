@@ -411,6 +411,24 @@ telephony ADR.
 | **6** | the request card as an entry in `chat.card` and `inbox.card`, EN + DE | yellow, visible (390 px pictures, both languages) |
 | **7b** | `mc_request` enabled, stage-2 acceptance by voice | yellow |
 
+**PR 5 as built** (`backend/app/services/sealed_places.py`, image
+`docker/mc-sealed/omp/`, runbook `docs/setup/sealed-place.md`): `/provision`
+renders a sealed row (no more 409); the token is rotated and held only on the
+guard side (vault provider `mc-sealed`, one `MC_TOKEN_<SLUG>` line read by the
+guard's interpolation); start = compose up of guard + place, then the outside
+check; the health cycle in the backend lifespan repeats it and turns a
+seal-check exit code into one `seal_failed` error event (case word per code,
+EN/DE); remove takes back container, render, token line, secret and volumes.
+The image's harness check (`place_check.py`) adds the omp version pin, the
+offline model settings, the one-MCP-server config, the provider lock
+read-back and the gate self-test to the pins. Write routes 1–3 and the resume
+GET are profile rules with body rules (`mc.heartbeat`, `mc.native_session`,
+`mc.switch_result`); a rule without a body rule now takes no body whatever the
+upstream's limit, so MC's GETs stay bodiless. A sealed row never switches its
+runtime, is never a model-sync or image-recreate target, and is never rebound
+to a slot row. Not in PR 5: importing the place's chat transcript into MC
+(the place has no host folder; S2 decides).
+
 Stage 1 answers "what are the agents doing", "what is this agent doing",
 "what did it write", "do you remember", "show the picture from the project"
 (an MC file), "progress", "write a mail" (a draft as text). Stage 2 adds

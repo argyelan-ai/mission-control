@@ -558,7 +558,8 @@ async def ensure_slot_runtimes(session: AsyncSession) -> dict[str, Any]:
         )
         runtime_by_id = {rt.id: rt for rt in host_runtimes}
         for agent in agents:
-            if agent.agent_runtime != REBINDABLE_AGENT_RUNTIME:
+            if agent.agent_runtime != REBINDABLE_AGENT_RUNTIME or agent.sealed is True:
+                # a sealed place's runtime is part of its rendered seal
                 continue
             harness = agent.harness or derive_harness(runtime_by_id.get(agent.runtime_id))
             if not is_compatible(harness, slot):
