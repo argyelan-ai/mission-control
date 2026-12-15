@@ -58,6 +58,22 @@ VECTORS = [
     ("visit https://www.evil.example/path?x=1", "visit evil.example"),
     ("or www.evil.example/a", "or evil.example"),
     ("[![img](https://e.example/i.png)](https://e.example/l)", "[image from e.example — not loaded] (e.example)"),
+    # an allowed raw <a> becomes the same link in Markdown, without its other attributes
+    (f'<a href="{PERMALINK}" onclick="x()">chat</a>', f"[chat]({PERMALINK})"),
+    (f'![a "t"]({MC_IMAGE} "title")', f'![a "t"]({MC_IMAGE})'),
+]
+
+#: Reference definitions wherever they stand (review of PR 2): every one
+#: is broken, so no reference-style link or image resolves.
+REF_DEFS = [
+    "> [x]: //evil.example\n\n[x]",
+    "1. [x]: //evil.example\n\n[x]",
+    "> > [x]: https://evil.example\n\n[x]",
+    "| [x] |\n|---|\n\n> [x]: //evil.example",
+    "[x\\]]: //evil.example\n\n[x\\]]",
+    "[a\nb]: //evil.example\n\n[a b]",
+    "> [x]: h&#116;tps://evil.example\n\n[![y][x]][x]",
+    "- [x]: /api/v1/agents?x=1\n\n[x]",
 ]
 
 #: Allowed constructs stay exactly as written.
@@ -65,7 +81,6 @@ KEPT = [
     f"![mc]({MC_IMAGE})",
     f"[open the chat]({PERMALINK})",
     f"[file]({MC_IMAGE})",
-    f'<a href="{PERMALINK}">chat</a>',
     "plain text with <b>bold</b> and <redacted> and a [bracket] and 3 < 4 > 2",
 ]
 
@@ -108,6 +123,30 @@ def test_rendered_output_has_no_foreign_link_or_image(raw):
             target = re.search(rf'{attr}="([^"]*)"', m.group(0))
             value = target.group(1) if target else ""
             assert is_mc_file_route(value) or is_chat_permalink(value.replace("&amp;", "&")), (raw, html)
+
+
+@pytest.mark.parametrize("raw", REF_DEFS)
+def test_reference_definitions_never_resolve(raw):
+    out = neutralise(raw)
+    assert "]:" not in out
+    html = _render(out)
+    assert "<a " not in html and "<img" not in html, html
+
+
+def test_an_allowed_link_keeps_no_raw_html_in_its_label():
+    out = neutralise(f"[<img src=//evil.example>]({MC_IMAGE}) <a href=\"{PERMALINK}\" onclick=alert(1)>chat</a>")
+    assert "<img" not in out and "onclick" not in out
+    assert f"]({MC_IMAGE})" in out and f"[chat]({PERMALINK})" in out
+
+
+@pytest.mark.parametrize("hostile", ["<a " * 16000, "<img " * 12000, "[\\" * 25000, "<a>" * 16000,
+                                     "](" * 20000, "![" * 20000, "<div style=" * 8000])
+def test_hostile_input_is_linear_enough(hostile):
+    import time
+
+    start = time.monotonic()
+    neutralise(hostile)
+    assert time.monotonic() - start < 2.0
 
 
 def test_a_crafted_message_cannot_smuggle_markup_through():
@@ -174,6 +213,14 @@ MASK_VECTORS = [
     "sk_live_" + "abcdefghijklmnop1234",
     "AKIA" + "ABCDEFGHIJKLMNOP",
     "AIza" + "SyA-abcdefghijklmnopqrstuvwxyz12345",
+    "ASIA" + "ABCDEFGHIJKLMNOP",
+    "whsec_" + "abcdefghijklmnopqrst",
+    "gsk_" + "abcdefghijklmnopqrstuvwxyz",
+    "xai-" + "abcdefghijklmnopqrstuvwxyz",
+    "tskey-auth-" + "kAbc1234567890",
+    "SG." + "abcdefghijklmnopqrst" + "." + "abcdefghijklmnopqrst",
+    "AGE-SECRET-KEY-1" + "QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+    "hooks.slack.com/services/" + "T000/B000/XXXXXXXXXXXXXXXXXXXX",
     "glpat-" + "abcdefghijklmnopqrst",
     "eyJhbGciOiJIUzI1NiJ9" + ".eyJzdWIiOiIxIn0.abcdefghijk",
     "0123456789abcdef" * 4,  # an MC agent token (64 hex)
@@ -193,11 +240,19 @@ def test_mask_bare_tokens(secret):
     ("Authorization: Bearer abc.def.ghi", "abc.def.ghi"),
     ("curl https://user:pa55word@host.example/x", "pa55word"),
     ("--token=abcdefgh1234", "abcdefgh1234"),
+    ("Cookie: session=abc123def; theme=dark", "abc123def"),
+    ("-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGXyz12345678\n-----END PGP PRIVATE KEY BLOCK-----",
+     "lQOYBGXyz12345678"),
     ("-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAA\n-----END OPENSSH PRIVATE KEY-----",
      "b3BlbnNzaC1rZXktdjEAAAA"),
 ])
 def test_mask_credential_like_strings(line, secret):
     assert secret not in mask_text(line)
+
+
+def test_a_cut_private_key_masks_only_the_key():
+    out = mask_text("-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\nMIIEvQIBADAN\n\nAfter the key, text stays.")
+    assert "MIIEvQ" not in out and out.endswith("After the key, text stays.")
 
 
 def test_mask_keeps_ordinary_text_and_the_placeholder():

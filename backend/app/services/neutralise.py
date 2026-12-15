@@ -169,11 +169,11 @@ def _link_text(text: str, target: str) -> str:
 # ── patterns ─────────────────────────────────────────────────────────────
 
 #: Bracketed text with one level of nested brackets (``[a [b] c]``).
-_BRACKET = r"\[((?:[^\[\]\\]|\\.|\[(?:[^\[\]\\]|\\.)*\])*)\]"
+_BRACKET = r"\[((?:[^\[\]\\]|\\.|\[(?:[^\[\]\\]|\\.){0,500}\]){0,1000})\]"
 #: An inline destination: ``<…>`` or a run without spaces and with balanced
 #: parentheses one level deep, then an optional title.
 _DEST = (
-    r"\(\s*(<[^<>\n]*>|(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*)"
+    r"\(\s*(<[^<>\n]{0,2000}>|(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.){0,500}\)){0,2000})"
     r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?\s*\)"
 )
 _INLINE_IMAGE = re.compile(r"!" + _BRACKET + _DEST)
@@ -181,16 +181,18 @@ _INLINE_LINK = re.compile(_BRACKET + _DEST)
 _REF_IMAGE = re.compile(r"!" + _BRACKET + r"(?:\[[^\[\]\n]*\])?")
 _REF_DEF = re.compile(r"(?m)^[ \t]{0,3}\[([^\]\n]+)\]:[ \t]*(\S+)[^\n]*$")
 _AUTOLINK = re.compile(r"<([A-Za-z][A-Za-z0-9+.\-]{1,31}:[^\s<>]*|[^\s<>@]+@[^\s<>@]+)>")
-_HTML_IMG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
-_HTML_A = re.compile(r"<a\b([^>]*)>(.*?)</a\s*>", re.IGNORECASE | re.DOTALL)
-_HTML_A_OPEN = re.compile(r"<a\b[^>]*>", re.IGNORECASE)
+#: Tag bodies are bounded ({0,N}): an unclosed ``<a `` repeated thousands
+#: of times must not make every start scan to the end of the text.
+_HTML_IMG = re.compile(r"<img\b[^>]{0,2000}>?", re.IGNORECASE)
+_HTML_A = re.compile(r"<a\b([^>]{0,2000})>(.{0,2000}?)</a\s*>", re.IGNORECASE | re.DOTALL)
+_HTML_A_OPEN = re.compile(r"<a\b[^>]{0,2000}>?", re.IGNORECASE)
 #: Any other raw tag that carries an address in an attribute (or a CSS
 #: ``url(``): ``<iframe src>``, ``<video poster>``, ``<object data>``,
 #: ``<form action>``, ``<svg><image href>``, ``<meta … url=…>``, ``style``.
 _HTML_URL_TAG = re.compile(
-    r"<[A-Za-z][A-Za-z0-9:-]*\b[^>]*?"
+    r"<[A-Za-z][A-Za-z0-9:-]{0,64}\b[^>]{0,2000}?"
     r"(?:\b(?:src|srcset|href|xlink:href|action|formaction|data|poster|background|cite|ping|lowsrc|dynsrc|content)\s*="
-    r"|url\s*\()[^>]*>",
+    r"|url\s*\()[^>]{0,2000}>?",
     re.IGNORECASE,
 )
 _ATTR = re.compile(r"""\b(?:src|href|xlink:href|data|poster|action)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""", re.IGNORECASE)
@@ -225,15 +227,27 @@ def neutralise(text: str) -> str:
         kept.append(s)
         return f"{_STASH}{len(kept) - 1}{_STASH}"
 
+    # An allowed construct is rebuilt from its parts — its label
+    # neutralised too (raw HTML inside the brackets of an allowed link must
+    # not survive), its title dropped — and kept out of the later passes.
     def inline_image(m: re.Match[str]) -> str:
         target = _dest(m.group(2))
-        return keep(m.group(0)) if _allowed_image(target) else _image_marker(target)
+        if _allowed_image(target):
+            return keep(f"![{neutralise(m.group(1))}]({target})")
+        return _image_marker(target)
 
     def inline_link(m: re.Match[str]) -> str:
         label, target = m.group(1), _dest(m.group(2))
         if _allowed_link(target):
-            return keep(m.group(0))
+            return keep(f"[{neutralise(label)}]({target})")
         return _link_text(label, target)
+
+    def html_link(m: re.Match[str]) -> str:
+        target = _attr_target(m.group(1))
+        inner = re.sub(r"<[^>]{0,2000}>", "", m.group(2))
+        if _allowed_link(target):
+            return keep(f"[{neutralise(inner)}]({target})")
+        return _link_text(inner, target)
 
     # Images first, so a linked image ``[![x](a)](b)`` loses its image
     # before the link around it is read.
@@ -247,18 +261,16 @@ def neutralise(text: str) -> str:
     # Raw HTML: <img> → marker, <a>…</a> → its text + host, any other tag
     # with an address in an attribute → a plain marker.
     text = _HTML_IMG.sub(lambda m: _image_marker(_attr_target(m.group(0))), text)
-    text = _HTML_A.sub(
-        lambda m: keep(m.group(0)) if _allowed_link(_attr_target(m.group(1)))
-        else _link_text(re.sub(r"<[^>]*>", "", m.group(2)), _attr_target(m.group(1))),
-        text,
-    )
+    text = _HTML_A.sub(html_link, text)
     text = _HTML_A_OPEN.sub(lambda m: f"(link to {host_of(_attr_target(m.group(0)))})", text)
     text = _HTML_URL_TAG.sub("[embedded element — not loaded]", text)
     text = _BARE_URL.sub(lambda m: host_of(m.group(0) if "://" in m.group(0) else "http://" + m.group(0)), text)
     # Last wall: whatever bracket syntax survived the patterns can no longer
-    # form a link (``] (`` is no inline link; ``\[`` opens no definition).
-    text = text.replace("](", "] (")
-    text = re.sub(r"(?m)^([ \t]{0,3})\[(?=[^\]\n]*\]:)", r"\1\\[", text)
+    # form a link. ``] (`` is no inline link; ``]\:`` is no reference
+    # definition — wherever it stands (a blockquote, a list item, a table
+    # cell, a multi-line or escaped label), so no reference-style link or
+    # image can resolve.
+    text = text.replace("](", "] (").replace("]:", "]\\:")
     if kept:
         text = re.sub(f"{_STASH}(\\d+){_STASH}", lambda m: kept[int(m.group(1))], text)
     return text

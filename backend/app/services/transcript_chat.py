@@ -3025,16 +3025,20 @@ class ChatTailerManager:
 
         state["last_sent"] = stable
         text = stable
+        from app.services.neutralise import seal_event
+
+        # The terminal-screen preview is read without the adapter's parser:
+        # it seals itself, like the preview channel (ADR-110 §7, strict).
         await sse.broadcast(
             channel,
             "chat_event",
-            {
+            seal_event(getattr(state.get("agent"), "sealed", None), {
                 "kind": "preview",
                 "uuid": None,
                 "ts": datetime.now(timezone.utc).isoformat(),
                 "text": text,
                 "source": "pane",
-            },
+            }),
         )
 
     async def _compute_pane_state(

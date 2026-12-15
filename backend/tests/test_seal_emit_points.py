@@ -39,6 +39,12 @@ from app.services import transcript_adapters
 from app.services.neutralise import SealStateUnknown
 from app.services.transcript_adapters import adapter_for
 from tests.conftest import test_engine
+from tests.test_agent_chat_router import (  # noqa: F401 — fixtures used by name
+    _async_return,
+    _wait_until,
+    fake_broadcast,
+    manager,
+)
 from tests.test_chat_record import (  # noqa: F401 — fixtures used by name
     _append,
     _assistant_text,
@@ -189,6 +195,37 @@ def test_a_snapshot_without_sealed_raises_on_the_follow_path(tmp_path):
     assert snap.sealed is None
     with pytest.raises(SealStateUnknown):
         tc.read_history(_claude_file(tmp_path), adapter=adapter_for(snap))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sealed", [True, False])
+async def test_terminal_screen_preview_is_sealed(manager, fake_broadcast, tmp_path, monkeypatch, sealed):
+    """The main chat's terminal-screen preview (``_pump_preview``) is read
+    without the parser — it seals itself (found in the review of PR 2)."""
+    from app.services import pane_stream
+
+    session_file = tmp_path / "sess-prev.jsonl"
+    session_file.write_text("")
+    stream_file = tmp_path / "pane.log"
+    stream_file.write_bytes(b"")
+    monkeypatch.setattr(pane_stream, "start", _async_return(stream_file))
+    monkeypatch.setattr(pane_stream, "stop", _async_return(None))
+    monkeypatch.setattr(tc, "capture_pane", _async_return("❯ "))
+    agent = SimpleNamespace(agent_runtime="cli-bridge", slug="rex", harness="claude", sealed=sealed)
+    await manager.acquire("agent-prev", session_file, agent)
+    try:
+        stream_file.write_bytes(f"● {PROBE}\r\n".encode())
+        assert await _wait_until(
+            lambda: any(d.get("kind") == "preview" and "go" in d.get("text", "") for _, _, d in fake_broadcast),
+            timeout=3.0,
+        )
+    finally:
+        await manager.release("agent-prev")
+    texts = [d["text"] for _, _, d in fake_broadcast if d.get("kind") == "preview"]
+    if sealed:
+        assert all("https://" not in t for t in texts) and any("probe.example — not loaded" in t for t in texts), texts
+    else:
+        assert any("https://probe.example" in t for t in texts), texts
 
 
 # ── emit point 2: the further chat's live preview ────────────────────────

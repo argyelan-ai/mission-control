@@ -191,7 +191,8 @@ async def search_chats(
                 "eventId": h["eventId"],
                 "role": h.get("role"),
                 "ts": h.get("ts"),
-                "matches": h.get("matches"),
+                # No match count: it is counted on the raw text and would
+                # tell how many messages a secret's prefix matches.
             },
             text,
         ))
