@@ -25,7 +25,7 @@ from app.models.agent import Agent
 from app.models.approval import Approval
 from app.models.chat_record import Chat, ChatSession
 from app.redis_client import RedisKeys, get_redis
-from app.scopes import get_agent_effective_scopes
+from app.scopes import get_agent_effective_scopes, require_unsealed
 from app.services import chat_record, install_executor
 from app.services.install_allowlist import (
     AllowlistError,
@@ -87,7 +87,7 @@ def _resource_field(install_type: str) -> str:
 # ── Endpoint ─────────────────────────────────────────────────────────────
 
 
-@router.post("", response_model=InstallRequestResponse)
+@router.post("", response_model=InstallRequestResponse, dependencies=[Depends(require_unsealed)])
 async def create_install_request(
     body: InstallRequestCreate,
     response: Response,
@@ -562,7 +562,7 @@ def _frontmatter(text: str) -> dict[str, str]:
     return out
 
 
-@router.get("/search")
+@router.get("/search", dependencies=[Depends(require_unsealed)])
 async def search_extensions(
     q: str = Query(..., min_length=1, max_length=200),
     agent: Agent = Depends(require_agent),

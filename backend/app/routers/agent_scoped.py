@@ -76,7 +76,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel import select, or_, and_
 
 from app.auth import require_agent
-from app.scopes import Scope, require_agent_on_board, require_scope
+from app.scopes import Scope, get_agent_effective_scopes, require_agent_on_board, require_scope, require_unsealed
 from app.database import get_session
 from app.models.agent import Agent
 from app.services.agent_language_defaults import apply_language_defaults
@@ -333,7 +333,7 @@ class ChatMessageCreate(BaseModel):
     content: str
 
 
-@router.post("/heartbeat")
+@router.post("/heartbeat", dependencies=[Depends(require_unsealed)])
 async def agent_heartbeat(
     payload: HeartbeatPayload,
     session: AsyncSession = Depends(get_session),
@@ -504,7 +504,13 @@ async def agent_get_me(
         "board_id": str(agent.board_id) if agent.board_id else None,
         "agent_runtime": agent.agent_runtime,
         "model": agent.model,
-        "scopes": agent.scopes or [],  # [] = all scopes (backward compat)
+        "scopes": agent.scopes or [],  # stored list; [] = all non-opt-in scopes (backward compat)
+        # ADR-110 §4: what the token really holds (the empty-list fallback
+        # resolved, opt-in scopes only when listed, a sealed place capped
+        # to SEALED_ALLOWED) and whether this is a sealed place. The seal
+        # check of a sealed container requires ``sealed: true`` (ADR-114 §8).
+        "effective_scopes": get_agent_effective_scopes(agent),
+        "sealed": agent.sealed is True,
         "cli_skills": agent.cli_skills,  # None = all, [] = none, [...] = allowlist
         "cli_plugins": agent.cli_plugins,
         "skill_filter": agent.skill_filter,
@@ -634,7 +640,7 @@ async def agent_memory_search(
     return {"query": q, "hits": hits[:limit]}
 
 
-@router.get("/boards/{board_id}")
+@router.get("/boards/{board_id}", dependencies=[Depends(require_unsealed)])
 async def agent_get_board(
     board_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -823,7 +829,7 @@ async def agent_get_agent_detail(
     }
 
 
-@router.get("/boards/{board_id}/projects")
+@router.get("/boards/{board_id}/projects", dependencies=[Depends(require_unsealed)])
 async def agent_list_projects(
     board_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -2377,7 +2383,7 @@ def _apply_thread_char_budget(rows: list) -> tuple[list, bool, bool]:
     return list(reversed(kept)), False, False
 
 
-@router.get("/me/thread")
+@router.get("/me/thread", dependencies=[Depends(require_unsealed)])
 async def agent_read_own_thread(
     task_id: uuid.UUID | None = Query(None),
     since_seq: int | None = Query(None, ge=0),
@@ -2550,7 +2556,7 @@ def _activity_events_event_types(event_type: str | None) -> list[str] | None:
     return types or None
 
 
-@router.get("/me/activity-events")
+@router.get("/me/activity-events", dependencies=[Depends(require_unsealed)])
 async def agent_list_activity_events(
     event_type: str | None = Query(None, description="Single type or comma-separated list, e.g. 'task.blocked,task.stuck'"),
     since: datetime | None = Query(None),
@@ -2663,7 +2669,7 @@ async def agent_list_activity_events(
     }
 
 
-@router.get("/me/activity-events/summary")
+@router.get("/me/activity-events/summary", dependencies=[Depends(require_unsealed)])
 async def agent_activity_events_summary(
     event_type: str | None = Query(None, description="Single type or comma-separated list"),
     since: datetime | None = Query(None),
@@ -3116,7 +3122,7 @@ async def agent_list_deliverables(
     return [_serialize(d) for d in deliverables]
 
 
-@router.get("/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}")
+@router.get("/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}", dependencies=[Depends(require_unsealed)])
 async def agent_get_deliverable(
     board_id: uuid.UUID,
     task_id: uuid.UUID,
@@ -5248,7 +5254,7 @@ async def agent_box_status(
     return await read_box_status(session)
 
 
-@router.get("/operator")
+@router.get("/operator", dependencies=[Depends(require_unsealed)])
 async def agent_get_operator(
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
@@ -5284,7 +5290,7 @@ async def agent_get_operator(
     }
 
 
-@router.get("/voice/config")
+@router.get("/voice/config", dependencies=[Depends(require_unsealed)])
 async def agent_get_voice_config(
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
@@ -5317,7 +5323,7 @@ async def agent_get_voice_config(
 _VOICE_WORKER_VAULT_KEYS = {"openai_api_key": "OPENAI_API_KEY"}
 
 
-@router.get("/voice/credentials")
+@router.get("/voice/credentials", dependencies=[Depends(require_unsealed)])
 async def agent_get_voice_credentials(
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
@@ -5358,7 +5364,7 @@ class VoiceUnsupportedModelReport(BaseModel):
     api: str
 
 
-@router.post("/voice/unsupported-model")
+@router.post("/voice/unsupported-model", dependencies=[Depends(require_unsealed)])
 async def agent_report_voice_unsupported_model(
     payload: VoiceUnsupportedModelReport,
     session: AsyncSession = Depends(get_session),

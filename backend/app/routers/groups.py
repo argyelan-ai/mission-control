@@ -184,7 +184,11 @@ async def eligible_members(
     agents = (
         await session.exec(
             select(Agent)
-            .where(Agent.comm_v2 == True, Agent.archived_at.is_(None))  # noqa: E712
+            .where(
+                Agent.comm_v2 == True,  # noqa: E712
+                Agent.archived_at.is_(None),
+                Agent.sealed == False,  # noqa: E712  (ADR-110 §4)
+            )
             .order_by(Agent.name.asc())  # type: ignore[union-attr]
         )
     ).all()

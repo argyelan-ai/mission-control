@@ -184,8 +184,8 @@ CANONICAL_VERB_SCOPES: dict[str, str | None] = {
     # POST/GET /agent/install-requests — require_agent only; the operator's
     # approval is the gate, an agent may request for itself.
     "ext": None,
-    # GET /api/v1/search — require_user_or_agent, no scope (routers/search.py).
-    "search": None,
+    # GET /api/v1/search — web:search for an agent token (routers/search.py, ADR-110).
+    "search": "web:search",
 }
 
 
@@ -193,13 +193,17 @@ def filter_verbs_by_scopes(scopes: list[str] | None) -> dict[str, str]:
     """CANONICAL_VERBS, filtered to what the given effective scopes allow.
 
     Mirrors the `_has(scope)` pattern in services/tools_md_builder.py:
-    scopes=None or scopes=[] means ALL_SCOPES (backward compat — an agent
-    row with no scopes column set never loses tools), and a verb whose
+    scopes=None or scopes=[] means every scope except the opt-in ones
+    (backward compat — an agent row with no scopes column set never loses
+    tools; ADR-110 §4), and a verb whose
     CANONICAL_VERB_SCOPES entry is None (base verb, no require_scope
     beyond require_agent) is always included.
     """
     if not scopes:
-        return dict(CANONICAL_VERBS)
+        # The empty-list fallback never holds an opt-in scope (ADR-110 §4).
+        from app.scopes import DEFAULT_ALL_SCOPES
+
+        scopes = DEFAULT_ALL_SCOPES
     allowed = set(scopes)
     return {
         verb: desc

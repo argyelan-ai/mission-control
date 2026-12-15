@@ -65,7 +65,7 @@ Every agent has four independent configuration layers:
 Rendered via `backend/templates/SOUL.md.j2` — a Jinja2 template with role-specific branches. Never edit directly in the DB — it is overwritten on the next reprovision. To change: edit the template → rebuild the backend → sync-config.
 
 **2. Scopes (API access)**
-Stored as a JSON array in `agents.scopes` (DB). Controls TOOLS.md generation and backend `require_scope()` checks. Authoritative source: `DEFAULT_SCOPES` in `backend/app/scopes.py`. An empty array `[]` = ALL_SCOPES (backward compat).
+Stored as a JSON array in `agents.scopes` (DB). Controls TOOLS.md generation and backend `require_scope()` checks. Authoritative source: `DEFAULT_SCOPES` in `backend/app/scopes.py`. An empty array `[]` = every scope except the opt-in ones (`OPT_IN_SCOPES`: `comms:talk`, `chats:read`, `requests:create` — they count only when listed explicitly, ADR-110 §4). A sealed place (`agents.sealed`, ADR-110) holds a non-empty list within `SEALED_ALLOWED` and reaches only the routes in `backend/app/sealed_routes.py`.
 
 **3. CLI Plugins (Claude Code extensions)**
 Stored as a JSON array in `agents.cli_plugins` (DB). Rendered into `settings.json` as an `enabledPlugins` dict. Shared cache under `~/.openclaw/plugins/`. Change via `PATCH /api/v1/agents/{id}/skills` with `update_cli_plugins: true`.
@@ -83,7 +83,7 @@ Autonomous top-level orchestrator. The orchestrator receives tasks from the oper
 
 ### Scopes
 
-The orchestrator has ALL_SCOPES (all 18 scopes) — identical to the `lead` default for backward-compat reasons:
+The orchestrator has every scope except the opt-in ones (`DEFAULT_ALL_SCOPES`) — identical to the `lead` default for backward-compat reasons:
 
 - `tasks:read` — task read access
 - `tasks:write` — task status changes
@@ -152,7 +152,7 @@ OpenClaw Gateway relay. The relay agent is the front door for the operator — i
 
 ### Scopes
 
-The relay agent has ALL_SCOPES (all 18 scopes) — identical to orchestrator:
+The relay agent has every scope except the opt-in ones (`DEFAULT_ALL_SCOPES`) — identical to orchestrator:
 
 - `tasks:read`, `tasks:write`, `tasks:create`, `tasks:manage`
 - `knowledge:read`, `knowledge:write`

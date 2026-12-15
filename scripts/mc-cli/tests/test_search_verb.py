@@ -95,7 +95,7 @@ def test_search_rejects_n_out_of_range():
 def test_search_is_registered():
     spec = commands.REGISTRY["search"]
     assert spec.endpoints == ("GET /search",)
-    assert spec.scope == ""
+    assert spec.scope == "web:search"
 
 
 def test_rate_limit_429_is_not_retried(monkeypatch):

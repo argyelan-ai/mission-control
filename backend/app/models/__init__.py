@@ -104,3 +104,4 @@ __all__ = [
 ]
 from app.models.runtime_token import RuntimeTokenCounter, RuntimeTokenHour  # noqa: F401
 from app.models.voice_live_call import VoiceLiveCall  # noqa: F401
+from app.models import sealed_guards as _sealed_guards  # noqa: F401,E402  (ADR-110 §4 listeners)

@@ -487,7 +487,8 @@ function RevisionSection({
               }}
             >
               <option value="">{t("assignAgentPlaceholder")}</option>
-              {agents.map((a) => (
+              {/* ADR-110 §4: a sealed place takes no tasks. */}
+              {agents.filter((a) => !a.sealed).map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.emoji} {a.name}
                 </option>

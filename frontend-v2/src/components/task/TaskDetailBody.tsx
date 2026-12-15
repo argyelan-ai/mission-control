@@ -1079,7 +1079,10 @@ export function TaskDetailBody({
                   ? t("detail.factAgentDelivered", { name: deliverer.name })
                   : t("unassigned")
           }
-          options={agents.map((a) => ({ id: a.id, label: a.name, active: a.id === task.assigned_agent_id }))}
+          options={agents
+            // ADR-110 §4: a sealed place takes no tasks.
+            .filter((a) => !a.sealed)
+            .map((a) => ({ id: a.id, label: a.name, active: a.id === task.assigned_agent_id }))}
           onSelect={(id) => id && updateMutation.mutate({ assigned_agent_id: id } as Partial<Task>)}
         />
       </PropRow>

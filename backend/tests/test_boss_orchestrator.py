@@ -7,8 +7,11 @@ def test_orchestrator_role_exists():
 
 
 def test_orchestrator_has_all_scopes():
+    # Every scope except the opt-in ones (ADR-110 §4).
+    from app.scopes import OPT_IN_SCOPES
+
     scopes = DEFAULT_SCOPES[AgentRole.ORCHESTRATOR]
-    assert set(scopes) == set(ALL_SCOPES)
+    assert set(scopes) == set(ALL_SCOPES) - OPT_IN_SCOPES
 
 
 def test_orchestrator_in_non_worker_roles():

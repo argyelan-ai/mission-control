@@ -35,7 +35,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.agent import Agent
 from app.redis_client import get_redis
-from app.scopes import Scope
+from app.scopes import Scope, get_agent_effective_scopes
 from app.utils import ensure_aware
 
 ALIVE_WINDOW_S = 90
@@ -78,10 +78,15 @@ def presence_key(kind: str, principal_id: uuid.UUID | str) -> str:
 
 def agent_may_talk(agent: Agent) -> bool:
     """Explicit opt-in: comms:talk must be in the agent's stored scope list.
-    An empty list means "all scopes" elsewhere (backward compat) — not here:
-    a message is a new way in for prompt injection, so the operator grants
-    it per agent (security review, ADR-100 §6). Archived agents never talk."""
-    return agent.archived_at is None and Scope.COMMS_TALK.value in (agent.scopes or [])
+    An empty list means "all scopes" elsewhere (backward compat) — minus the
+    opt-in scopes (``scopes.OPT_IN_SCOPES``, ADR-110 §4), comms:talk among
+    them: a message is a new way in for prompt injection, so the operator
+    grants it per agent (security review, ADR-100 §6). Archived agents never
+    talk; a sealed place never holds comms:talk (ADR-110 §8)."""
+    return (
+        agent.archived_at is None
+        and Scope.COMMS_TALK.value in get_agent_effective_scopes(agent)
+    )
 
 
 def agent_address(agent: Agent) -> str:

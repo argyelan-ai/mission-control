@@ -806,6 +806,9 @@ export interface Agent {
   // rendered for such an agent; `?view=terminal` stays as a deep link.
   // Absent on older backends = not headless.
   headless_chat?: boolean;
+  // ADR-110 §4: a sealed place (the right hand). It takes no tasks, so the
+  // assignment pickers leave it out. Absent on older backends = not sealed.
+  sealed?: boolean;
   // Derived by the backend (models/agent.py computed field, from the
   // transcript adapter): this agent runs a task in a session of its OWN
   // beside the chat, so the chat shows the task's steps itself (spec A).

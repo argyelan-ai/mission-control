@@ -543,6 +543,7 @@ export function TaskFormFields({
   const availableAgents = useMemo(
     () => (agents ?? []).filter((a) => {
       if (a.status === "archived") return false;
+      if (a.sealed) return false; // ADR-110 §4: a sealed place takes no tasks
       if (a.board_id == null) return true;
       if (a.board_id === activeBoardId) return true;
       return false;

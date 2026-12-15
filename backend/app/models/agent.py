@@ -229,6 +229,18 @@ class Agent(SQLModel, table=True):
         sa_column=Column(Boolean, server_default=text("false"), nullable=False),
     )
 
+    # ADR-110 §4 (right hand): a sealed place reads through a fixed catalog,
+    # leads its own chats and changes nothing by itself. Set ONLY when the
+    # row is created (an existing place is never sealed afterwards: its
+    # history would hold un-neutralised rows). A sealed row must have a
+    # board, no Discord channel and a non-empty scope list within
+    # scopes.SEALED_ALLOWED — enforced on every insert and update by the
+    # mapper listeners below, so no write path can skip it. Migration 0232.
+    sealed: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, server_default=text("false"), nullable=False),
+    )
+
     requires_git_workflow: bool = Field(default=True)
     # Split from the former single `language` field (Migration 0201): one
     # field can't steer both audiences without ambiguity — agent-to-agent
@@ -349,6 +361,57 @@ def _agent_fill_slug(mapper, connection, target: "Agent") -> None:
     """Populate the stable filesystem slug on insert (never on rename)."""
     if not target.slug and target.name:
         target.slug = target.name.lower().replace(" ", "-")
+
+
+class SealedPlaceError(ValueError):
+    """A write would break a sealed-place rule (ADR-110 §4). The app maps it
+    to 422 (main.py); the message names the rule, never row data."""
+
+
+def sealed_row_problems(agent: "Agent") -> list[str]:
+    """What keeps ``agent`` from being a valid sealed row (empty = valid).
+
+    The one place the sealed-row rules live; the create route answers 422
+    with these before the listeners below would refuse the flush."""
+    from app.scopes import SEALED_ALLOWED
+
+    problems: list[str] = []
+    if agent.board_id is None:
+        problems.append("a sealed place needs a board")
+    if agent.discord_channel_id:
+        problems.append("a sealed place has no Discord channel")
+    scopes = list(agent.scopes or [])
+    if not scopes:
+        problems.append("a sealed place needs an explicit, non-empty scope list")
+    outside = sorted(s for s in scopes if s not in SEALED_ALLOWED)
+    if outside:
+        problems.append(f"scopes outside the sealed set: {', '.join(outside)}")
+    return problems
+
+
+def _refuse_invalid_sealed_row(agent: "Agent") -> None:
+    if agent.sealed is not True and agent.sealed is not False:
+        raise SealedPlaceError("sealed must be true or false")
+    if agent.sealed:
+        problems = sealed_row_problems(agent)
+        if problems:
+            raise SealedPlaceError("; ".join(problems))
+
+
+@event.listens_for(Agent, "before_insert")
+def _agent_sealed_on_insert(mapper, connection, target: "Agent") -> None:
+    _refuse_invalid_sealed_row(target)
+
+
+@event.listens_for(Agent, "before_update")
+def _agent_sealed_on_update(mapper, connection, target: "Agent") -> None:
+    from sqlalchemy import inspect as sa_inspect
+
+    history = sa_inspect(target).attrs.sealed.history
+    if history.has_changes() and target.sealed is True:
+        # ADR-110 §4: sealing happens only at creation, never afterwards.
+        raise SealedPlaceError("a place is sealed only when it is created")
+    _refuse_invalid_sealed_row(target)
 
 
 class AgentMetrics(SQLModel, table=True):

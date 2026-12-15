@@ -13,6 +13,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel import select
 
 from app.auth import Role, require_agent, require_control_plane, require_role, require_user, require_user_or_control_plane
+from app.scopes import require_unsealed, require_user_or_unsealed_agent
 from app.database import get_session
 from app.models.agent import Agent, AgentMetrics
 from app.services.agent_language_defaults import apply_language_defaults
@@ -69,6 +70,9 @@ class AgentCreate(BaseModel):
     skill_filter: list[str] | None = None
     # cli-bridge plugin allowlist. None = all installed plugins.
     cli_plugins: list[str] | None = None
+    # ADR-110 §4: a sealed place (the right hand). Only here, at creation —
+    # AgentUpdate has no such field, an existing place is never sealed later.
+    sealed: bool = False
 
     @field_validator("harness")
     @classmethod
@@ -190,6 +194,10 @@ class AgentHeartbeatPayload(BaseModel):
     attempt_id: str | None = None
 
 
+# ADR-110 §4: the only heartbeat statuses a sealed place may report.
+SEALED_HEARTBEAT_STATUSES = frozenset({"idle", "working"})
+
+
 class ConfigFileUpdate(BaseModel):
     content: str
 
@@ -220,6 +228,14 @@ async def create_agent(
 ):
     from app.auth import generate_agent_token
     payload.scopes = _explicit_scopes_or_422(payload.scopes)
+    if payload.sealed:
+        from app.models.agent import sealed_row_problems
+
+        problems = sealed_row_problems(
+            Agent(name=payload.name, board_id=payload.board_id, scopes=payload.scopes, sealed=True)
+        )
+        if problems:
+            raise HTTPException(status_code=422, detail="; ".join(problems))
     raw_token, token_hash = generate_agent_token()
 
     # Auto-generated TOOLS.md with the correct token (will never be available in plaintext again)
@@ -249,11 +265,19 @@ async def create_agent(
         soul_md=payload.soul_md,
         skill_filter=payload.skill_filter,
         cli_plugins=payload.cli_plugins,
+        sealed=payload.sealed,
     )
     await apply_language_defaults(session, agent)  # Settings → Language: fleet default for new agents
     session.add(agent)
     await session.commit()
     await session.refresh(agent)
+    if agent.sealed:
+        # ADR-110 §4 / ADR-114: a sealed place is never provisioned as a
+        # fleet agent and its token never goes to the bootstrap vault — the
+        # egress guard holds it once the sealed renderer starts the place.
+        result = agent.model_dump()
+        result["token"] = raw_token  # returned once, never stored in plaintext
+        return result
     # Vault write mc_token_{slug} — /internal/bootstrap delivers the token to
     # the container (Fresh-Install-Fix 2026-07-02: before this there was NO
     # write path, poll.sh crash-looped with 'MC_TOKEN is not set').
@@ -1628,7 +1652,7 @@ def _validate_tools_md(content: str) -> list[str]:
 
 # ── Actions ───────────────────────────────────────────────────────────────────
 
-@router.post("/agents/{agent_id}/trigger")
+@router.post("/agents/{agent_id}/trigger", dependencies=[Depends(require_user_or_unsealed_agent)])
 async def trigger_agent(
     agent_id: uuid.UUID,
     payload: TriggerPayload,
@@ -1652,7 +1676,7 @@ async def trigger_agent(
     )
 
 
-@router.post("/agents/{agent_id}/reset")
+@router.post("/agents/{agent_id}/reset", dependencies=[Depends(require_user_or_unsealed_agent)])
 async def reset_agent(
     agent_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -1769,7 +1793,7 @@ async def agent_health_check(
     }
 
 
-@router.post("/agents/{agent_id}/heartbeat")
+@router.post("/agents/{agent_id}/heartbeat", dependencies=[Depends(require_user_or_unsealed_agent)])
 async def trigger_heartbeat(
     agent_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -1986,6 +2010,10 @@ async def provision_agent_on_gateway(
     agent = await session.get(Agent, agent_id)
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
+    if agent.sealed:
+        # ADR-110 §4 / ADR-114 §2: a sealed place is rendered only as a sealed
+        # workload, never provisioned as a fleet agent.
+        raise HTTPException(status_code=409, detail="A sealed place is not provisioned as a fleet agent")
 
     # CLI-Bridge agents have their own provision endpoint in cli_terminal.py —
     # since agents.router is registered before cli_terminal.router, we intercept here.
@@ -2312,7 +2340,7 @@ async def sync_agent_config_to_gateway(
 
 
 # Agent configurations for the coordination setup (at the end of the file, so the router code above stays clear)
-from app.scopes import ALL_SCOPES, DEFAULT_SCOPES, AgentRole
+from app.scopes import DEFAULT_ALL_SCOPES, DEFAULT_SCOPES, AgentRole
 
 AGENT_CONFIGS = {
     "henry": {
@@ -2322,7 +2350,7 @@ AGENT_CONFIGS = {
         "role": "lead",
         "is_board_lead": True,
         "skills": [],
-        "scopes": ALL_SCOPES,
+        "scopes": DEFAULT_ALL_SCOPES,  # never an opt-in scope (ADR-110 §4)
         "rules_md": """## When you are stuck (ERROR RECOVERY)
 - 1st attempt: analyze the error, try an alternative approach
 - 2nd attempt: if that doesn't work either → IMMEDIATELY:
@@ -3451,7 +3479,7 @@ async def _run_end_signal_binds(session: AsyncSession, agent: Agent, task: Task)
     return other_delivered is None
 
 
-@router.get("/agent/me/poll")
+@router.get("/agent/me/poll", dependencies=[Depends(require_unsealed)])
 async def agent_poll(
     agent: Agent = Depends(require_agent),
     session: AsyncSession = Depends(get_session),
@@ -4019,7 +4047,7 @@ async def agent_poll(
     }
 
 
-@router.get("/agent/me/active-task-recovery")
+@router.get("/agent/me/active-task-recovery", dependencies=[Depends(require_unsealed)])
 async def agent_active_task_recovery(
     request: Request,
     agent: Agent = Depends(require_agent),
@@ -4152,7 +4180,7 @@ async def agent_active_task_recovery(
     }
 
 
-@router.get("/agent/me/inbox")
+@router.get("/agent/me/inbox", dependencies=[Depends(require_unsealed)])
 async def agent_inbox(
     agent: Agent = Depends(require_agent),
     session: AsyncSession = Depends(get_session),
@@ -4210,7 +4238,7 @@ class _InboxAck(BaseModel):
     seq: int
 
 
-@router.post("/agent/me/inbox/ack")
+@router.post("/agent/me/inbox/ack", dependencies=[Depends(require_unsealed)])
 async def agent_inbox_ack(
     payload: _InboxAck,
     agent: Agent = Depends(require_agent),
@@ -4272,7 +4300,7 @@ async def agent_inbox_ack(
     }
 
 
-@router.post("/agent/me/recover-task")
+@router.post("/agent/me/recover-task", dependencies=[Depends(require_unsealed)])
 async def agent_recover_task(
     request: Request,
     agent: Agent = Depends(require_agent),
@@ -4712,6 +4740,16 @@ async def agent_heartbeat(
     import datetime
 
     from app.models.task import Task as _Task
+
+    # ADR-110 §4: a sealed place reports a status from a two-value enum and
+    # nothing else — no task, no attempt, no context value is stored from it.
+    if agent.sealed:
+        if payload.status not in SEALED_HEARTBEAT_STATUSES:
+            raise HTTPException(
+                status_code=422,
+                detail=f"status must be one of: {', '.join(sorted(SEALED_HEARTBEAT_STATUSES))}",
+            )
+        payload = AgentHeartbeatPayload(status=payload.status)
 
     # Bauplan Lauf 2 Teil 3 (21.09.2026): captured BEFORE any mutation below,
     # so the working->idle flank check further down compares against the

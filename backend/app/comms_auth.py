@@ -68,3 +68,11 @@ async def require_guest_card(
     if card is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Guest card unknown, expired or revoked")
     return card
+
+
+# Markers for the sealed route probe (ADR-110 §5, app/sealed_routes.py): an
+# agent token counts here only with comms:talk, which a sealed place never
+# holds; a guest card is never an agent token.
+require_comms_principal.accepts_agent_tokens = True  # type: ignore[attr-defined]
+require_comms_principal.scope_options = (frozenset({"comms:talk"}),)  # type: ignore[attr-defined]
+require_guest_card.refuses_agent_tokens = True  # type: ignore[attr-defined]
