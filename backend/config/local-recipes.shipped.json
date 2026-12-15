@@ -14,6 +14,7 @@
       "sha256:c35e158d256c979191e00efdc04b224a5a52a9087afb6d29ea0ce0fddb70ac2b"
     ],
     "deepseek-v41-flash-1214-exl3-tensorfold": [
+      "sha256:2f688f632b40bf50c7e3b605a01d043dc62bdde893c9c6ecb11da81d857a2341",
       "sha256:8659021c2d74922c9daa2727b40c4ecd5fed9f7e9ee2bdbcda59b2c42449f3c7"
     ],
     "gemma4-27b-nvfp4": [
