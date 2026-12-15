@@ -79,8 +79,9 @@ from app.services.decision_docs import (
 #   egress guard) — Accepted, operator decision of 2026-12-14 on the S1
 #   pre-trial finding. 110 stays reserved for the right-hand ADR.
 # +1 on 2026-12-15: ADR-110 (the right hand: Jarvis in front, a sealed place,
-#   changes only through cards) — Accepted, operator decisions E1–E5 (the
-#   number reserved above), with the numbers of the S1r2 pre-trial.
+#   changes only through cards) — Accepted, operator decisions E1–E5 of 2026-12-12
+#   (the number reserved above); E1's condition, the pre-trial with numbers,
+#   met by S1r2 on 2026-12-15.
 EXPECTED_DECISION_DOCS = 112
 
 

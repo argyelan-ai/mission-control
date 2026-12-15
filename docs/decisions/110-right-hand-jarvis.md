@@ -1,6 +1,6 @@
 # ADR-110 — The right hand: Jarvis in front, a sealed place that reads, changes only through cards the operator taps
 
-**Status:** Accepted (2026-12-15, operator decision E1 on the right-hand concept, given with the merge of this ADR; decisions E2–E5 in §13) · the network lock is owned by [ADR-114](114-sealed-egress.md) and replaces the concept's internal network and relay (§3) · sets [ADR-091](091-live-voice-in-the-chat.md) to Accepted with a voice addendum (E3) · amends ADR-089 R3 and ADR-100 §3 / §6 (§8) · declares the approvals of ADR-109 §6, the install kinds of ADR-111 §7 and the extension actions of ADR-112 §8 as kinds of one registry (§8) · carries the fifth write route and emit points 4 and 5 that [ADR-113](113-chat-cards.md) §6 expects (§6, §7) · follows ADR-107 (registries before entries), ADR-106 / ADR-109 §2 (rights come from the place) and ADR-093 (visible and changeable in MC)
+**Status:** Accepted (operator decisions E1–E5 given 2026-12-12; E1's condition — pre-trial with measured numbers — met 2026-12-15 by S1r2; the decisions are in §13) · the network lock is owned by [ADR-114](114-sealed-egress.md) and replaces the concept's internal network and relay (§3) · sets [ADR-091](091-live-voice-in-the-chat.md) to Accepted with a voice addendum (E3) · amends ADR-089 R3 and ADR-100 §3 / §6 (§8) · declares the approvals of ADR-109 §6, the install kinds of ADR-111 §7 and the extension actions of ADR-112 §8 as kinds of one registry (§8) · carries the fifth write route and emit points 4 and 5 that [ADR-113](113-chat-cards.md) §6 expects (§6, §7) · follows ADR-107 (registries before entries), ADR-106 / ADR-109 §2 (rights come from the place) and ADR-093 (visible and changeable in MC)
 **Date:** 2026-12-15
 **Scope:** Architecture/Direction · Security · Backend/Auth · Backend/API · Agent Protocol · mc-mcp · Frontend/Chat · Voice · Docs
 
@@ -507,6 +507,9 @@ data, and records d and e in this ADR as a dated note.
   existing error card.
 
 ### 13. Operator decisions recorded here
+
+Given on 2026-12-12 on the concept's recommendations. E1 was conditional on
+the pre-trial with measured numbers; S1r2 met that on 2026-12-15 (§10).
 
 | # | Question | Decision |
 |---|---|---|

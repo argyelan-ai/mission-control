@@ -121,7 +121,7 @@ every request against an allow-list, attaches the credentials and logs before it
 closed). Four small PRs, invisible (done, #1153–#1157); the by-hand pre-trial was repeated as the
 gate and passed every row (2026-12-15).
 
-**The right hand ([ADR-110](decisions/110-right-hand-jarvis.md), operator decisions E1–E5):**
+**The right hand ([ADR-110](decisions/110-right-hand-jarvis.md), operator decisions E1–E5 of 2026-12-12):**
 Jarvis in front as a normal, sealed chat place: it reads through a fixed tool catalog and changes
 things only through request cards the operator taps in MC. Order 0 (the ADR) → 1 (flag, scopes,
 route allowlist and probe) → 5 (the sealed place on ADR-114) → 2 (chat read routes, neutraliser) →

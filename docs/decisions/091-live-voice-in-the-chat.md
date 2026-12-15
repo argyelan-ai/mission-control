@@ -1,6 +1,6 @@
 # ADR-091 — Live voice in the chat: the chat agent's ears and mouth over OpenAI Realtime (WebRTC from the browser)
 
-**Status:** Accepted (2026-12-15, operator decision E3 of [ADR-110](110-right-hand-jarvis.md), with the voice addendum at the end) · amends ADR-083 decision 2 and ADR-089 §6 (order "voice note first, live later")
+**Status:** Accepted (operator decisions E1–E5 given 2026-12-12; E1's condition — pre-trial with measured numbers — met 2026-12-15 by S1r2; E3 of [ADR-110](110-right-hand-jarvis.md) accepts this ADR with the voice addendum at the end) · amends ADR-083 decision 2 and ADR-089 §6 (order "voice note first, live later")
 **Datum:** 2026-10-12
 **Scope:** Frontend/Chat · Backend/Services · Voice
 
@@ -119,7 +119,7 @@
 ## Addendum (2026-12-15) — accepted with ADR-110; what the cloud voice hears
 
 Accepted by operator decision E3 of
-[ADR-110](110-right-hand-jarvis.md). The decision above is unchanged; the
+[ADR-110](110-right-hand-jarvis.md), given 2026-12-12. The decision above is unchanged; the
 heading "Decision (proposed)" is kept as written. Three points are added:
 
 1. **The agent's finished answer is read aloud through the cloud voice.**
