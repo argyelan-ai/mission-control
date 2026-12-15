@@ -167,6 +167,12 @@ def test_a_broken_catalog_offers_nothing(monkeypatch, tmp_path, doc):
     assert _names(mod) == set()
 
 
+@pytest.mark.parametrize("profile", ["../sealed.reader", "Sealed.Reader", "sealed..reader", "a b"])
+def test_an_invalid_seal_profile_offers_nothing(monkeypatch, tmp_path, profile):
+    mod = _load(monkeypatch, tmp_path, {"MC_AGENT_TOKEN": AGENT_TOKEN, "MC_SEAL_PROFILE": profile + "x"})
+    assert _names(mod) == set()
+
+
 def test_mc_mcp_reads_the_one_catalog(monkeypatch, tmp_path):
     mod = _load(monkeypatch, tmp_path, {})
     assert mod.load_catalog_tools("sealed.reader") == SEALED_TOOLS
