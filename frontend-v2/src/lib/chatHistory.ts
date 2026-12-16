@@ -13,6 +13,10 @@ import { useEffect, useState } from "react";
  * - Opening a chat from the list pushes the chat's URL on top of the list.
  *
  * Desktop shows list and chat side by side; it keeps one entry per link.
+ *
+ * On the phone that list entry shows as the chat drawer over the chat (the
+ * same drawer as the header's sidebar icon, lib/chatDrawerStore.ts), not
+ * the old full-screen list; dismissing it goes forward to the chat again.
  */
 
 export type ChatKind = "agent" | "group" | "head";

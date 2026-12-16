@@ -265,6 +265,15 @@ case "${OMP_THINKING_BUDGET:-}" in
         fi
         ;;
 esac
+# Thinking off (ADR-110 §10, a sealed place's default): OMP_THINKING_OFF=1
+# sends chat_template_kwargs.enable_thinking=false on every request — the
+# per-request switch vLLM/SGLang chat templates read (omp's own thinking
+# level "off" only sends reasoning_effort "minimal", which such a server
+# ignores). Wins over a thinking cap: an off switch with a budget beside it
+# would be two answers to one question. Only the exact value 1 turns it on.
+if [ "${OMP_THINKING_OFF:-}" = "1" ]; then
+    _COMPAT_YAML=$(printf '\n        compat:\n          extraBody:\n            chat_template_kwargs:\n              enable_thinking: false')
+fi
 # 600: the file carries the API key (apiKey).
 _atomic_write "${MODELS_DIR}/models.yml" 600 <<YAML
 providers:

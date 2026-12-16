@@ -24,7 +24,14 @@ other than 0 keeps the harness from starting (seal check exit 17). In order:
 7. **the live gate probe** (``gate_probe.py``): the real omp, a loopback
    stand-in model that asks for omp's built-in ``bash`` — the gate must block
    it, or the place does not start. The self-test proves the decision; this
-   proves omp calls the gate at all.
+   proves omp calls the gate at all;
+8. **the ACP session probe** (``acp_probe.py``): the real ``omp acp`` opened
+   the way the chat daemon opens it (``acp_client``, sealed branch,
+   ``session/new`` then ``session/load`` in a new process) against the
+   stand-in model — the model must be offered exactly the catalog's MC tools
+   (``gate-names.json``) and the gate must block ``bash``. Step 3 only proves
+   the file; omp's ACP mode does not read it (S2, 2026-12-15), so this is the
+   check that the real chat has its tools.
 
 Prints one JSON line with fixed words (no value that is not a setting name);
 exit 0 = all held, 1 = something did not hold, 2 = unusable (no omp, no
@@ -48,8 +55,11 @@ MC_MCP = HERE / "mc-mcp.py"
 CATALOG = HERE / "tool_catalogs"
 GATE_SELFTEST = HERE / "gate-selftest.mjs"
 GATE_PROBE = HERE / "gate_probe.py"
+ACP_PROBE = HERE / "acp_probe.py"
 #: The probe runs omp once against a loopback stand-in (about 2 s).
 PROBE_TIMEOUT_S = 40
+#: Two omp ACP processes, two prompts, mc-mcp started twice (about 5 s).
+ACP_PROBE_TIMEOUT_S = 90
 HARNESS_CHECK = HERE / "harness_check.py"
 TIMEOUT_S = 30
 #: omp's built-in providers render-omp-config.sh disables (its list has more
@@ -172,8 +182,18 @@ def check_gate_live() -> None:
         raise CheckFailed(1, "gate_probe")
 
 
+def check_acp_session() -> None:
+    try:
+        proc = subprocess.run([sys.executable, str(ACP_PROBE)], capture_output=True, text=True,
+                              timeout=ACP_PROBE_TIMEOUT_S, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise CheckFailed(1, "acp_probe") from None
+    if proc.returncode != 0:
+        raise CheckFailed(1, "acp_probe")
+
+
 STEPS = (check_version, render_model_settings, write_mcp_config, check_pins,
-         check_provider_lock, check_gate, check_gate_live)
+         check_provider_lock, check_gate, check_gate_live, check_acp_session)
 
 
 def main() -> int:
