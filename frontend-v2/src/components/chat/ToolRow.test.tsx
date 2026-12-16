@@ -247,3 +247,37 @@ describe("ToolRow — chat elements redesign (01.12.2026)", () => {
     expect(screen.queryByTestId("tool-row-ok")).toBeNull();
   });
 });
+
+describe("ToolRow — an opened command row (16.12.2026)", () => {
+  const LONG = "python3 - <<'PYEOF'\nimport paramiko\nc = paramiko.SSHClient()\nPYEOF";
+  const cmd = () =>
+    mkEvent({
+      name: "bash",
+      title: "$ python3 - <<'PYEOF' import paramiko",
+      detail: { i: `$ ${LONG}`, command: LONG, timeout: 60 },
+      result: "\n\n\nMittwoch 21:27:55\n11009770\n\n",
+    });
+
+  it("shows the command once, wrapped — not as JSON repeating it under two keys", async () => {
+    render(<ToolRow ev={cmd()} detailLevel="normal" />);
+    await userEvent.setup().click(screen.getByRole("button", { expanded: false }));
+    const shown = screen.getByTestId("tool-command");
+    expect(shown.textContent).toBe(LONG);
+    expect(shown).toHaveClass("whitespace-pre-wrap");
+    expect(screen.queryByText(/"command"/)).toBeNull();
+    expect(screen.queryByText(/"timeout"/)).toBeNull();
+  });
+
+  it("the output starts with its first real line (no blank lines around it)", async () => {
+    render(<ToolRow ev={cmd()} detailLevel="normal" />);
+    await userEvent.setup().click(screen.getByRole("button", { expanded: false }));
+    expect(screen.getByTestId("tool-result").textContent).toBe("Mittwoch 21:27:55\n11009770");
+  });
+
+  it("a non-command input still shows as JSON", async () => {
+    render(<ToolRow ev={mkEvent()} detailLevel="normal" />);
+    await userEvent.setup().click(screen.getByRole("button", { expanded: false }));
+    expect(screen.queryByTestId("tool-command")).toBeNull();
+    expect(screen.getByText(/"file_path"/)).toBeInTheDocument();
+  });
+});

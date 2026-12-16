@@ -82,6 +82,19 @@ function LiveOutput({ text }: { text: string }) {
 
 type DetailLevelProp = DetailLevel;
 
+/** The command a command row ran, as text — or null when the call's input
+ *  holds no plain command string (then the input shows as JSON). */
+export function commandText(detail: Record<string, unknown> | null | undefined): string | null {
+  const cmd = detail?.command;
+  return typeof cmd === "string" && cmd.trim() ? cmd : null;
+}
+
+/** Tool output without the blank lines a shell prints before and after it:
+ *  an opened row should start with its first real line (K3). */
+export function trimBlankLines(text: string): string {
+  return text.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/(?:\r?\n[ \t]*)+$/, "");
+}
+
 /** A row whose body is fetched on open (task sections, spec A §4.3). */
 export interface LazyToolDetail {
   /** The full event once loaded, else null. */
@@ -285,7 +298,7 @@ export const ToolRow = memo(function ToolRow({
       </button>
 
       {(expanded || live || images.length > 0) && (
-        <div className={`pb-2 ${wideIcon ? "ml-6" : "ml-5"} space-y-1.5 min-w-0`}>
+        <div className={`pb-2 ${wideIcon ? "ml-6" : "ml-5"} space-y-1.5 min-w-0 md:max-w-[76ch]`}>
           {/* P2: a tool's pictures show without opening the card — seeing
               the screenshot is the point of the call; its JSON stays behind
               the tap. Same left edge as the rest of the card body (K9). */}
@@ -316,11 +329,21 @@ export const ToolRow = memo(function ToolRow({
           )}
           {expanded && body && (
             <>
+              {/* A command row's input IS the command: shown once, wrapped, in
+                  place of a JSON dump that repeated it under two keys. */}
               {locations.length > 0 && <LocationChips paths={locations} />}
               {diffs.map((diff, i) => (
                 <ToolDiffView key={`${diff.path ?? ""}:${i}`} diff={diff} multi={diffs.length > 1} />
               ))}
-              {showDetail && body.detail != null && (
+              {showDetail && isCommand && commandText(body.detail) != null ? (
+                <pre
+                  data-testid="tool-command"
+                  className="max-h-[320px] overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm whitespace-pre-wrap break-words"
+                  style={{ background: "var(--color-bg-elevated)", color: C.textMuted, border: `1px solid ${C.border}` }}
+                >
+                  {commandText(body.detail)}
+                </pre>
+              ) : showDetail && body.detail != null && (
                 <pre
                   className="max-h-[320px] overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm"
                   style={{ background: "var(--color-bg-elevated)", color: C.textMuted, border: `1px solid ${C.border}` }}
@@ -338,7 +361,7 @@ export const ToolRow = memo(function ToolRow({
                     border: `1px solid ${isError ? failed.resultBorder : C.border}`,
                   }}
                 >
-                  {body.result}
+                  {trimBlankLines(body.result ?? "")}
                 </pre>
               )}
             </>
