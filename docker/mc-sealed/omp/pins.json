@@ -1,9 +1,13 @@
 {
- "comment": "omp settings a sealed omp place pins and reads back before the harness starts (ADR-114 §8 a 8, §9; S1r corrections). harness_check.py applies them with `omp config set` and reads each back with `omp config get`; a sealed omp image names it as its manifest's harness_check. Measured on omp 18.14.2.",
+ "comment": "omp settings a sealed omp place pins and reads back before the harness starts (ADR-114 §8 a 8, §9; S1r corrections). harness_check.py applies them with `omp config set` and reads each back with `omp config get`; a sealed omp image names it as its manifest's harness_check. Measured on omp 18.14.2. system_prompt: the sealed place's own system prompt (ADR-110 7a), passed to `omp acp` by acp_client's sealed branch; place_check.py refuses a file whose sha256 differs.",
  "omp_version": "18.14.2",
  "pins": {
   "tools.xdev": "false",
   "mcp.startupTimeoutMs": "15000",
   "retry.enabled": "false"
+ },
+ "system_prompt": {
+  "file": "system-prompt.md",
+  "sha256": "42cd5a3d6bcb701752c027eb7f2e42e79fcab04dcb218c183355046b82ecef02"
  }
 }

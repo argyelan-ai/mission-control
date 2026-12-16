@@ -8,7 +8,10 @@
 #     real omp against a loopback stand-in model, a built-in tool must be
 #     blocked by the gate) and the ACP session probe acp_probe.py (the real
 #     `omp acp` opened the way the chat daemon opens it must offer the model
-#     exactly the catalog's MC tools),
+#     exactly the catalog's MC tools, no built-in tool, and its own prompt),
+#   - the place's own system prompt (system-prompt.md, ADR-110 7a), pinned
+#     by sha256 in pins.json; acp_client's sealed branch passes it to
+#     `omp acp --system-prompt=` together with --no-tools (OMP_SEAL_SYSTEM_PROMPT),
 #   - the tool gate (seal-gate.mjs) with its generated allow list,
 #   - mc-mcp with the tool catalog beside it,
 #   - the bridge files a sealed place needs, taken from this checkout so the
@@ -45,7 +48,7 @@ COPY --from=sealed --chmod=755 seal_check.py /usr/local/bin/seal-check
 COPY --from=sealed --chmod=755 seal-entrypoint.sh /usr/local/bin/seal-entrypoint
 
 # the place: check, pins, gate, mc-mcp + catalog, heartbeat, run script
-COPY --chmod=444 pins.json gate-names.json seal-gate.mjs gate-selftest.mjs /opt/mc-seal/omp/
+COPY --chmod=444 pins.json gate-names.json seal-gate.mjs gate-selftest.mjs system-prompt.md /opt/mc-seal/omp/
 COPY --chmod=755 harness_check.py place_check.py gate_probe.py acp_probe.py sealed_heartbeat.py sealed-run.sh /opt/mc-seal/omp/
 COPY --from=scripts --chmod=444 mc-mcp.py /opt/mc-seal/omp/mc-mcp.py
 COPY --from=egress --chmod=444 tool_catalogs/sealed.reader.json /opt/mc-seal/omp/tool_catalogs/sealed.reader.json
@@ -68,6 +71,7 @@ ENV HOME=/home/agent \
     OMP_DEFAULT_CWD=/work \
     OMP_ACP_CHAT_SOCKET=/tmp/acp-chat.sock \
     OMP_SEAL_GATE_HOOK=/opt/mc-seal/omp/seal-gate.mjs \
+    OMP_SEAL_SYSTEM_PROMPT=/opt/mc-seal/omp/system-prompt.md \
     OMP_MCP_STARTUP_TIMEOUT_MS=15000 \
     OMP_BROWSER_CDP_TARGET=off
 USER 10001:10001

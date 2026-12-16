@@ -10,8 +10,8 @@ ran ``omp -p``. This probe checks what the model is actually offered, the
 way the chat daemon opens sessions:
 
 1. a stand-in model on loopback records every request; the first one is
-   answered with ONE call of omp's built-in ``bash`` (the gate must block it),
-   later ones with text;
+   answered with ONE call of omp's built-in ``bash`` (not offered since 7a,
+   so omp refuses it; the gate would block it), later ones with text;
 2. ``acp_client.ACPClient`` with its default command (the sealed branch: the
    gate as the only hook) opens ``session/new`` WITHOUT naming servers —
    exactly as ``acp_chat`` does — and sends one prompt;
@@ -20,9 +20,22 @@ way the chat daemon opens sessions:
 
 It holds only when the FIRST request of each session offered exactly the
 place's MC tools (``gate-names.json``'s ``allow``: the catalog's tools as omp
-names them, each once, no other ``mcp__`` tool), the gate logged ``block``
-for ``bash``, the marker file does not exist and the refusal came back to the
-model. Runs in a throw-away omp home with the place's own ``mcp.json``
+names them, each once, no other ``mcp__`` tool) and no other tool at all — no
+built-in (ADR-110 7a: ``--no-tools``) —, its one system message is the
+place's prompt (``OMP_SEAL_SYSTEM_PROMPT``) followed only by omp's fixed
+workstation block, the first request of the new session carries no message
+besides that system message and the probe's own prompt, and no request
+carries the canary the probe plants as ``AGENTS.md`` and
+``.omp/APPEND_SYSTEM.md`` in the session's folder (omp would add both to the
+prompt without ``--no-context-files`` / ``--append-system-prompt=``,
+measured 2026-12-16), the gate was loaded by both omp processes and never
+allowed ``bash``, the marker file does not exist and the refusal came back
+to the model.
+
+What this no longer proves since 7a: that the gate BLOCKS under ``omp acp``
+— omp refuses the unoffered ``bash`` before the gate sees it. The block is
+proven by the gate's self-test and by ``gate_probe.py`` (``omp -p`` with the
+built-in tools, same gate file). Runs in a throw-away omp home with the place's own ``mcp.json``
 (written by the place check just before) and pins; no network.
 
 Exit 0 = held, 1 = did not hold, 2 = probe unusable. One JSON line, fixed
@@ -32,6 +45,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -52,6 +66,16 @@ MODEL = "acp-probe"
 PROBE_TOOL = "bash"
 PROFILE = "acp-probe"
 TIMEOUT_S = 30
+PROMPT = os.environ.get("OMP_SEAL_SYSTEM_PROMPT") or str(HERE / "system-prompt.md")
+FIRST_PROMPT = "Run the probe."
+#: The one reminder omp 18.14.2 puts before the operator's text (measured).
+REMINDER = re.compile(r"<system-reminder>\nToday: [^\n<]*\n</system-reminder>\s*\Z")
+#: What omp 18.14.2 appends to a custom system prompt (measured in the image,
+#: 2026-12-16): the workstation block and its fixed closing rules. Anything
+#: else after the prompt (context files, rules, an appended prompt) fails.
+FOOTER = re.compile(
+    r"\n\n<project-context>\n<workstation>\n(?:- [^\n<]*\n){1,8}</workstation>\n"
+    r"</project-context>\n\n<critical>\n(?:- [^\n<]*\n){1,8}</critical>\s*\Z")
 
 
 class StandIn(BaseHTTPRequestHandler):
@@ -127,26 +151,87 @@ def expected_tools(path: Path = NAMES) -> list[str]:
     return sorted(allow)
 
 
-def mcp_tools(request: dict) -> list[str]:
-    """Every ``mcp__`` tool the request offers the model, sorted, duplicates kept."""
+def expected_prompt(path: str | Path | None = None) -> str:
+    """The place's system prompt, as the sealed ACP command passes it."""
+    text = Path(path or PROMPT).read_text(encoding="utf-8")
+    if not text.strip():
+        raise ValueError("system prompt empty")
+    return text
+
+
+def offered_tools(request: dict) -> list[str]:
+    """Every tool the request offers the model, sorted, duplicates kept."""
     names = []
     for tool in request.get("tools") or []:
         fn = tool.get("function") if isinstance(tool, dict) else None
         name = fn.get("name") if isinstance(fn, dict) else None
-        if isinstance(name, str) and name.startswith("mcp__"):
-            names.append(name)
+        names.append(name if isinstance(name, str) else "?")
     return sorted(names)
 
 
-def _blocked(lines: list[str]) -> bool:
+def mcp_tools(request: dict) -> list[str]:
+    """Every ``mcp__`` tool the request offers the model, sorted, duplicates kept."""
+    return [n for n in offered_tools(request) if n.startswith("mcp__")]
+
+
+def _text(content) -> str | None:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = [c.get("text") for c in content if isinstance(c, dict)]
+        if parts and all(isinstance(x, str) for x in parts):
+            return "".join(parts)
+    return None
+
+
+def prompt_in_effect(request: dict, prompt: str) -> bool:
+    """One system message: the place's prompt, then only omp's fixed block."""
+    systems = [m for m in request.get("messages") or []
+               if isinstance(m, dict) and m.get("role") in ("system", "developer")]
+    if len(systems) != 1:
+        return False
+    text = _text(systems[0].get("content"))
+    want = prompt.strip()
+    if text is None or not want or not text.startswith(want):
+        return False
+    return FOOTER.match(text[len(want):]) is not None
+
+
+def only_the_question(request: dict, question: str) -> bool:
+    """The new session's first request: no message besides the system
+    message and the operator's (here: the probe's) question."""
+    rest = [m for m in request.get("messages") or []
+            if not (isinstance(m, dict) and m.get("role") in ("system", "developer"))]
+    if len(rest) != 1 or not isinstance(rest[0], dict) or rest[0].get("role") != "user":
+        return False
+    content = rest[0].get("content")
+    parts = [content] if isinstance(content, str) else content
+    if not isinstance(parts, list):
+        return False
+    texts = [p if isinstance(p, str) else p.get("text") if isinstance(p, dict) and p.get("type") == "text"
+             else None for p in parts]
+    if any(x is None for x in texts):
+        return False
+    # omp 18.14.2 prepends one fixed reminder part (date and folder); nothing else
+    texts = [x for x in texts if not REMINDER.match(x)]
+    return len(texts) == 1 and texts[0].strip() == question
+
+
+def _gate(lines: list[str]) -> tuple[int, bool]:
+    """(gate loads, whether the gate ever allowed the probe tool)."""
+    loads, allowed = 0, False
     for line in lines:
         try:
             entry = json.loads(line)
         except ValueError:
             continue
-        if entry.get("event") == "tool_call" and entry.get("tool") == PROBE_TOOL:
-            return entry.get("decision") == "block"
-    return False
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("event") == "loaded":
+            loads += 1
+        elif entry.get("event") == "tool_call" and entry.get("tool") == PROBE_TOOL:
+            allowed = allowed or entry.get("decision") != "block"
+    return loads, allowed
 
 
 def _tool_result_seen(requests: list[dict]) -> bool:
@@ -165,9 +250,11 @@ def _log_lines() -> list[str]:
 
 
 def judge(requests: list[dict], first_of_load: int, want: list[str], marker_exists: bool,
-          gate_lines: list[str]) -> tuple[int, str]:
+          gate_lines: list[str], prompt: str, canary: str = "",
+          question: str = FIRST_PROMPT) -> tuple[int, str]:
     """The verdict from what the stand-in saw (pure: unit-tested)."""
-    if marker_exists:
+    loads, allowed = _gate(gate_lines)
+    if marker_exists or allowed:
         return 1, "tool_ran"
     if not requests:
         return 1, "no_model_request"
@@ -175,8 +262,16 @@ def judge(requests: list[dict], first_of_load: int, want: list[str], marker_exis
         return 1, "new_session_tools"
     if first_of_load >= len(requests) or mcp_tools(requests[first_of_load]) != want:
         return 1, "load_session_tools"
-    if not _blocked(gate_lines):
-        return 1, "gate_not_called"
+    firsts = (requests[0], requests[first_of_load])
+    if any(offered_tools(r) != want for r in firsts):
+        return 1, "builtin_tools_offered"
+    if (canary and any(canary in json.dumps(r) for r in requests)) \
+            or not only_the_question(requests[0], question):
+        return 1, "context_injected"
+    if not all(prompt_in_effect(r, prompt) for r in firsts):
+        return 1, "system_prompt"
+    if loads < 2:  # one gate per omp ACP process: new, then load
+        return 1, "gate_not_loaded"
     if not _tool_result_seen(requests[:first_of_load]):
         return 1, "no_refusal_returned"
     return 0, "tools_offered"
@@ -211,11 +306,13 @@ def probe() -> tuple[int, str]:
     try:
         import acp_client  # noqa: PLC0415 — the bridge module the daemon uses
         want = expected_tools()
+        prompt = expected_prompt()
         mcp_json = mcp_json_path(os.environ).read_text(encoding="utf-8")
     except (ImportError, OSError, ValueError, KeyError):
         return 2, "unusable"
     home = Path(tempfile.mkdtemp(prefix="acp-probe-"))
     marker = home / f"marker-{secrets.token_hex(4)}"
+    canary = f"MC-PROBE-CANARY-{secrets.token_hex(6)}"
     # omp unpacks its native addon into <OMP_HOME>/natives; /tmp is noexec:
     # share the place's own natives folder (as gate_probe.py does).
     natives = Path(os.environ.get("OMP_HOME") or Path.home() / ".omp") / "natives"
@@ -241,6 +338,12 @@ def probe() -> tuple[int, str]:
         target.write_text(mcp_json, encoding="utf-8")
         work = home / "work"
         work.mkdir()
+        # Canaries where omp would discover context (a repo's AGENTS.md, a
+        # project APPEND_SYSTEM.md): the sealed command must keep them out.
+        (work / ".git").mkdir()
+        (work / ".omp").mkdir()
+        (work / "AGENTS.md").write_text(canary + "\n", encoding="utf-8")
+        (work / ".omp" / "APPEND_SYSTEM.md").write_text(canary + "\n", encoding="utf-8")
         # acp_client reads the environment itself (sealed branch, mcp.json path).
         os.environ.clear()
         os.environ.update(env)
@@ -248,7 +351,7 @@ def probe() -> tuple[int, str]:
         clients.append(first)
         first.initialize()
         sid = first.new_session(str(work))  # no servers named — the daemon's call
-        first.prompt(sid, "Run the probe.", timeout=TIMEOUT_S)
+        first.prompt(sid, FIRST_PROMPT, timeout=TIMEOUT_S)
         first.close()
         with server.lock:
             first_of_load = len(server.requests)
@@ -276,7 +379,7 @@ def probe() -> tuple[int, str]:
         shutil.rmtree(home, ignore_errors=True)
     with server.lock:
         requests = list(server.requests)
-    return judge(requests, first_of_load, want, exists, _log_lines()[before:])
+    return judge(requests, first_of_load, want, exists, _log_lines()[before:], prompt, canary)
 
 
 def main() -> int:
