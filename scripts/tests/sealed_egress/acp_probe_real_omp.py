@@ -3,7 +3,7 @@
 
 Runs the sealed image's place check (it writes the profile's mcp.json and
 ends with docker/mc-sealed/omp/acp_probe.py), then the probe once more to
-read its verdict, in a container with no network — eight times (place check
+read its verdict, in a container with no network — ten times (place check
 verdict, probe verdict):
 
   as built                               → ok, 0 "tools_offered"
@@ -15,6 +15,9 @@ verdict, probe verdict):
   acp_client without --no-tools (7a)     → acp_probe, 1 "builtin_tools_offered"
   acp_client without --system-prompt (7a: omp's coder prompt)
                                          → acp_probe, 1 "system_prompt"
+  acp_client without --no-context-files  → acp_probe, 1 "context_injected" (the probe's AGENTS.md canary)
+  acp_client without --append-system-prompt=
+                                         → acp_probe, 1 "context_injected" (its APPEND_SYSTEM.md canary)
   system-prompt.md drifted from its pin  → system_prompt (the place does not start)
 
 The sabotage rows prove the probe notices a chat that does not offer the
@@ -22,7 +25,7 @@ model exactly the catalog's MC tools, or does not run the place's prompt.
 
     python3 scripts/tests/sealed_egress/acp_probe_real_omp.py [--image mc-sealed-omp:latest]
 
-Exit 0 when all eight rows came out as expected.
+Exit 0 when all ten rows came out as expected.
 """
 from __future__ import annotations
 
@@ -40,6 +43,8 @@ SEALED_CALL = '"mcpServers": self._session_mcp_servers(mcp_servers),'
 EMPTY_CALL = '"mcpServers": mcp_servers or [],'
 LOAD_MARK = 'result = self._request("session/load"'
 NO_TOOLS = '"--no-tools", '
+NO_CONTEXT = '"--no-context-files", '
+NO_APPEND = '"--append-system-prompt=", '
 PROMPT_ARG = ', f"--system-prompt={prompt}"]'
 ACP_ENV_END = '"env": [{"name": k, "value": env[k]} for k in sorted(env)],\n    }]'
 #: The place's environment, as sealed_places.workload_for + sealed_workloads render it.
@@ -54,7 +59,8 @@ PLACE_ENV = {
 def sabotaged_clients(folder: Path) -> dict[str, Path]:
     text = CLIENT.read_text()
     assert text.count(SEALED_CALL) == 2 and text.count(ACP_ENV_END) == 1, "acp_client changed: update the script"
-    assert text.count(NO_TOOLS) == 1 and text.count(PROMPT_ARG) == 1, "acp_client changed: update the script"
+    assert all(text.count(s) == 1 for s in (NO_TOOLS, NO_CONTEXT, NO_APPEND, PROMPT_ARG)), \
+        "acp_client changed: update the script"
     no_servers = text.replace(SEALED_CALL, EMPTY_CALL)
     i = text.index(LOAD_MARK)
     no_load = text[:i] + text[i:].replace(SEALED_CALL, EMPTY_CALL, 1)
@@ -64,8 +70,11 @@ def sabotaged_clients(folder: Path) -> dict[str, Path]:
     out = {}
     builtins = text.replace(NO_TOOLS, "")
     coder_prompt = text.replace(PROMPT_ARG, "]")
+    context = text.replace(NO_CONTEXT, "")
+    append = text.replace(NO_APPEND, "")
     for name, body in (("no-servers.py", no_servers), ("no-load.py", no_load), ("extra.py", extra),
-                       ("builtins.py", builtins), ("coder-prompt.py", coder_prompt)):
+                       ("builtins.py", builtins), ("coder-prompt.py", coder_prompt),
+                       ("context.py", context), ("append.py", append)):
         (folder / name).write_text(body)
         out[name] = folder / name
     return out
@@ -125,6 +134,8 @@ def main() -> int:
              ("acp_probe", 1, "new_session_tools")),
             ("built-in tools offered", mount("builtins.py"), ("acp_probe", 1, "builtin_tools_offered")),
             ("omp's coder prompt", mount("coder-prompt.py"), ("acp_probe", 1, "system_prompt")),
+            ("context files loaded", mount("context.py"), ("acp_probe", 1, "context_injected")),
+            ("APPEND_SYSTEM.md loaded", mount("append.py"), ("acp_probe", 1, "context_injected")),
             # the probe compares with the file omp was given, so it holds; the pin does not
             ("prompt drifted from its pin", ["-v", f"{drifted}:/opt/mc-seal/omp/system-prompt.md:ro"],
              ("system_prompt", 0, "tools_offered")),

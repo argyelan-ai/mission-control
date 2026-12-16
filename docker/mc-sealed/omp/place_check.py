@@ -64,8 +64,9 @@ GATE_SELFTEST = HERE / "gate-selftest.mjs"
 GATE_PROBE = HERE / "gate_probe.py"
 ACP_PROBE = HERE / "acp_probe.py"
 #: The place's own system prompt (ADR-110 7a): the same path acp_client's
-#: sealed branch passes to `omp acp --system-prompt=`.
-SYSTEM_PROMPT = Path(os.environ.get("OMP_SEAL_SYSTEM_PROMPT", HERE / "system-prompt.md"))
+#: sealed branch passes to `omp acp --system-prompt=` (OMP_SEAL_SYSTEM_PROMPT,
+#: set by the image), else pins.json's `system_prompt.file` next to this file.
+SYSTEM_PROMPT_ENV = "OMP_SEAL_SYSTEM_PROMPT"
 #: The probe runs omp once against a loopback stand-in (about 2 s).
 PROBE_TIMEOUT_S = 40
 #: Two omp ACP processes, two prompts, mc-mcp started twice (about 5 s).
@@ -184,8 +185,11 @@ def check_gate() -> None:
 
 def check_system_prompt() -> None:
     try:
-        want = json.loads(PINS_FILE.read_text(encoding="utf-8"))["system_prompt"]["sha256"]
-        data = SYSTEM_PROMPT.read_bytes()
+        pin = json.loads(PINS_FILE.read_text(encoding="utf-8"))["system_prompt"]
+        want, name = pin["sha256"], pin["file"]
+        if not isinstance(name, str) or not name or "/" in name:
+            raise ValueError("pinned prompt file is a plain name")
+        data = Path(os.environ.get(SYSTEM_PROMPT_ENV) or HERE / name).read_bytes()
     except (OSError, ValueError, KeyError, TypeError):
         raise CheckFailed(1, "system_prompt") from None
     if (not isinstance(want, str) or not data.strip()

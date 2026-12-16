@@ -328,7 +328,7 @@ def test_place_check_fails_when_the_acp_probe_fails(place, monkeypatch):
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
-@pytest.mark.parametrize("sabotage", ["drift", "missing", "empty", "no_pin"])
+@pytest.mark.parametrize("sabotage", ["drift", "missing", "empty", "no_pin", "pin_path"])
 def test_place_check_fails_closed_on_the_system_prompt(place, sabotage):
     """7a: the prompt is pinned by sha256; a drifted, missing or unpinned
     prompt keeps the place from starting."""
@@ -341,7 +341,10 @@ def test_place_check_fails_closed_on_the_system_prompt(place, sabotage):
         prompt.write_text("")
     else:
         pins = json.loads((place / "pins.json").read_text())
-        del pins["system_prompt"]
+        if sabotage == "no_pin":
+            del pins["system_prompt"]
+        else:  # the pin names a file elsewhere
+            pins["system_prompt"]["file"] = "../system-prompt.md"
         (place / "pins.json").write_text(json.dumps(pins))
     code, out = _check(place)
     assert code == 1 and out == {"omp_place_check": "fail", "detail": "system_prompt"}, out

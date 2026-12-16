@@ -255,7 +255,7 @@ def sealed_prompt_args() -> list[str]:
     The place check's ACP probe proves the effect on the real omp: exactly the
     MC tools offered, the prompt in the system message.
     """
-    prompt = os.environ.get("OMP_SEAL_SYSTEM_PROMPT", SEALED_SYSTEM_PROMPT)
+    prompt = os.environ.get("OMP_SEAL_SYSTEM_PROMPT") or SEALED_SYSTEM_PROMPT
     try:
         with open(prompt, encoding="utf-8") as fh:
             usable = bool(fh.read().strip())
