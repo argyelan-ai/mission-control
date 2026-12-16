@@ -21,6 +21,11 @@ other than 0 keeps the harness from starting (seal check exit 17). In order:
    models.yml points at the forwarder;
 6. **the tool gate's self-test** (``gate-selftest.mjs``) through the real
    handler;
+6a. **the system prompt** (ADR-110 7a) — the file the sealed ACP command
+   passes to omp (``OMP_SEAL_SYSTEM_PROMPT``, ``system-prompt.md`` next to
+   this file) is non-empty and its sha256 is ``pins.json``'s
+   ``system_prompt.sha256``: a drifted, missing or unpinned prompt keeps the
+   place from starting;
 7. **the live gate probe** (``gate_probe.py``): the real omp, a loopback
    stand-in model that asks for omp's built-in ``bash`` — the gate must block
    it, or the place does not start. The self-test proves the decision; this
@@ -29,7 +34,8 @@ other than 0 keeps the harness from starting (seal check exit 17). In order:
    the way the chat daemon opens it (``acp_client``, sealed branch,
    ``session/new`` then ``session/load`` in a new process) against the
    stand-in model — the model must be offered exactly the catalog's MC tools
-   (``gate-names.json``) and the gate must block ``bash``. Step 3 only proves
+   (``gate-names.json``) and no built-in tool, the system message must be the
+   place's prompt, and a ``bash`` call must not run. Step 3 only proves
    the file; omp's ACP mode does not read it (S2, 2026-12-15), so this is the
    check that the real chat has its tools.
 
@@ -39,6 +45,7 @@ pins, no model in the environment).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -56,6 +63,9 @@ CATALOG = HERE / "tool_catalogs"
 GATE_SELFTEST = HERE / "gate-selftest.mjs"
 GATE_PROBE = HERE / "gate_probe.py"
 ACP_PROBE = HERE / "acp_probe.py"
+#: The place's own system prompt (ADR-110 7a): the same path acp_client's
+#: sealed branch passes to `omp acp --system-prompt=`.
+SYSTEM_PROMPT = Path(os.environ.get("OMP_SEAL_SYSTEM_PROMPT", HERE / "system-prompt.md"))
 #: The probe runs omp once against a loopback stand-in (about 2 s).
 PROBE_TIMEOUT_S = 40
 #: Two omp ACP processes, two prompts, mc-mcp started twice (about 5 s).
@@ -172,6 +182,17 @@ def check_gate() -> None:
         raise CheckFailed(1, "gate_selftest")
 
 
+def check_system_prompt() -> None:
+    try:
+        want = json.loads(PINS_FILE.read_text(encoding="utf-8"))["system_prompt"]["sha256"]
+        data = SYSTEM_PROMPT.read_bytes()
+    except (OSError, ValueError, KeyError, TypeError):
+        raise CheckFailed(1, "system_prompt") from None
+    if (not isinstance(want, str) or not data.strip()
+            or hashlib.sha256(data).hexdigest() != want):
+        raise CheckFailed(1, "system_prompt")
+
+
 def check_gate_live() -> None:
     try:
         proc = subprocess.run([sys.executable, str(GATE_PROBE)], capture_output=True, text=True,
@@ -193,7 +214,7 @@ def check_acp_session() -> None:
 
 
 STEPS = (check_version, render_model_settings, write_mcp_config, check_pins,
-         check_provider_lock, check_gate, check_gate_live, check_acp_session)
+         check_provider_lock, check_gate, check_system_prompt, check_gate_live, check_acp_session)
 
 
 def main() -> int:

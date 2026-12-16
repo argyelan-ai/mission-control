@@ -564,6 +564,25 @@ or project id in `mc_tasks`, no progress in `mc_get_project`, no pause
 state in `mc_agents`, no dates in `mc_tasks`), the Jarvis role as system
 prompt (7a). S2 is repeated (S2r) with all of these in.
 
+**7a, system prompt and tool offering (2026-12-16).** S2r (by hand on the
+live place) found the place still on omp's coder prompt: in 9 of 20 probes
+the model tried omp's built-in read/bash/glob (46 attempts, all blocked by
+the gate, about 2.9 s of model round each) and wrote English lead-in lines
+into German chats; one answer was English throughout. Fix: the sealed ACP
+command (`acp_client`, sealed branch) passes `--no-tools` — omp then offers
+the model exactly the session's MCP tools, the eight catalog tools — and
+`--system-prompt=` with the place's own prompt
+(`docker/mc-sealed/omp/system-prompt.md`: read-only right hand over MC data,
+answer in the language of the question, MC tools first and never files or
+shell, brief, numbers with their source, missing data said plainly, nothing
+invented, no lead-in), plus `--no-context-files --no-skills --no-rules
+--append-system-prompt=` so nothing discovered on disk is added. The prompt
+is pinned by sha256 in `pins.json`; the place check refuses a drifted file,
+and its ACP probe now also fails when any tool besides the catalog's is
+offered (`builtin_tools_offered`) or the system message is not the prompt
+followed only by omp's fixed workstation block (`system_prompt`). The gate
+is unchanged and stays the lock.
+
 ### 11. Where this ADR departs from the concept
 
 | Concept | Reality this ADR follows |

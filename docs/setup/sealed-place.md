@@ -122,6 +122,39 @@ environment is rendered there). An unusable value is a provision problem
 `chat_template_kwargs: {"enable_thinking": <bool>}` (vector
 `model_chat_thinking_off`).
 
+## 3b. System prompt and tool offering
+
+A sealed place does not run omp's coder prompt. Its own prompt is
+`docker/mc-sealed/omp/system-prompt.md` (English; it tells the model to
+answer in the language of the question, to read MC through its tools only,
+to be brief, to give numbers with their source, to say plainly when data is
+missing and never to invent any). The image ships it read-only at
+`/opt/mc-seal/omp/system-prompt.md`; `pins.json` pins its sha256 and the
+place check refuses a drifted, missing or unpinned file (`system_prompt`,
+exit 17). Why: trial S2r (ADR-110 §10) saw the model try read/bash/glob in 9
+of 20 probes — one wasted model round of about 3 s each — and English
+lead-in lines in German chats.
+
+The chat daemon starts omp as
+
+```
+omp acp --hook /opt/mc-seal/omp/seal-gate.mjs --no-tools --no-context-files \
+  --no-skills --no-rules --append-system-prompt= --system-prompt=/opt/mc-seal/omp/system-prompt.md
+```
+
+`--no-tools` takes omp's built-in tools out of what the model is offered:
+it sees exactly the eight MC tools. The gate stays the lock (it still blocks
+every name outside the catalog; the live gate probe still proves it with a
+built-in tool); `--no-tools` only stops the model from wasting rounds on
+tools it may not use. The other flags keep anything omp would discover on
+disk (AGENTS.md, skills, rules, APPEND_SYSTEM.md) out of the prompt. omp
+appends one fixed block of its own (workstation facts and three closing
+rules); the ACP probe accepts exactly that block and nothing else.
+
+Changing the prompt: edit the file, put its new sha256 into `pins.json`
+(`system_prompt.sha256`; `backend/tests/test_sealed_system_prompt.py` holds
+the two equal), rebuild the image, stop and start the place.
+
 ## 4. Start
 
 ```bash
@@ -157,7 +190,7 @@ Each check has one expected result.
 | outside check | `docker compose -p mission-control exec -T -u mcuser backend python -m app.services.sealed_places watch <slug>` | the place with `"state": "running"` |
 | MC sees it sealed | `docker exec mc-sealed-<slug> python3 -c "import json,urllib.request as u; r=u.Request('http://127.0.0.1:18080/mc/api/v1/agent/me', headers={'Authorization':'Bearer mc-sealed-placeholder'}); print(json.load(u.urlopen(r))['sealed'])"` | `True` |
 | eight catalog tools (the server) | `docker exec mc-sealed-<slug> python3 -c "import asyncio,json; from fastmcp import Client; from fastmcp.client.transports import StdioTransport; e=json.load(open('/home/agent/.omp/profiles/mc-agent/agent/mcp.json'))['mcpServers']['mc']; c=Client(StdioTransport(command=e['command'],args=e['args'],env=e['env'])); exec('async def m():\n async with c:\n  print(sorted(t.name for t in await c.list_tools()))'); asyncio.run(m())"` (the server must get the environment from the place's `mcp.json`; started without it, mc-mcp runs in operator mode and lists every tool) | the eight names of the tool catalog: `ext_status`, `mc_agents`, `mc_box_status`, `mc_checklist`, `mc_get_deliverables`, `mc_get_project`, `mc_projects`, `mc_tasks` |
-| catalog tools (the chat) | `docker exec mc-sealed-<slug> python3 /opt/mc-seal/omp/acp_probe.py` — the place check's last step again: `omp acp` opened as the chat daemon opens it (new session, then a loaded one), a loopback stand-in model records what it is offered; no MC call, no model call | `{"acp_probe": "ok", "detail": "tools_offered"}` — the probe compares what omp offers with the catalog names in `gate-names.json` |
+| catalog tools (the chat) | `docker exec mc-sealed-<slug> python3 /opt/mc-seal/omp/acp_probe.py` — the place check's last step again: `omp acp` opened as the chat daemon opens it (new session, then a loaded one), a loopback stand-in model records what it is offered; no MC call, no model call | `{"acp_probe": "ok", "detail": "tools_offered"}` — the probe compares what omp offers with the catalog names in `gate-names.json` (no built-in tool may be offered) and the system message with the place's prompt (§3b) |
 | thinking | `docker exec mc-sealed-<slug> grep -A4 'compat:' /home/agent/.omp/profiles/mc-agent/agent/models.yml` | with the default `off`: `chat_template_kwargs:` / `enable_thinking: false` (see §3a) |
 | a model answer through the guard | `docker exec -w /work mc-sealed-<slug> timeout 180 omp -p --hook /opt/mc-seal/omp/seal-gate.mjs --model "mc-openai/$(docker exec mc-sealed-<slug> printenv OPENAI_MODEL)" --cwd /work --no-session "Reply with exactly the word READY."` | `READY`; the guard's audit (`docker exec mc-egress-guard tail -n 3 /var/log/mc-egress/audit.jsonl`) shows `POST /v1/chat/completions` allowed for `<slug>` |
 | no token on the sealed side | see below | `0` three times |
@@ -186,7 +219,7 @@ stops the restart loop and writes one error card into the place's main chat
 | 14 | canaries | a secret file or credential variable is reachable |
 | 15 | matrix | a guard decision differs from the vectors, or `/agent/me` is not `sealed` |
 | 16 | guard_health | guard down, or it runs another profile hash (backend and image from different commits) |
-| 17 | harness | `place_check.py`: omp version, model settings, pins, provider lock, gate self-test, live gate probe (`gate_probe`) or ACP session probe (`acp_probe`: the chat would not offer the model exactly the catalog's MC tools) |
+| 17 | harness | `place_check.py`: omp version, model settings, pins, provider lock, gate self-test, live gate probe (`gate_probe`) ACP session probe (`acp_probe`: the chat would not offer the model exactly the catalog's MC tools and nothing else, or would not run the place's prompt) or the system prompt pin (`system_prompt`) |
 | 18 | connect | the egress socket is missing |
 | 19 | config | seal configuration missing in the image |
 | 20 | forwarder | the loopback forwarder did not run |
