@@ -353,7 +353,7 @@ def test_agent_mc_checklist_add_and_done_short_ids(agent_mod, monkeypatch):
 
 def test_agent_mc_get_deliverables(agent_mod, monkeypatch):
     fake = FakeMC().install(agent_mod, monkeypatch)
-    out = _unwrap(agent_mod.mc_get_deliverables)(TASK, BOARD)
+    out = _unwrap(agent_mod.mc_get_deliverables)(TASK)
     fake.assert_agent_only()
     assert "Report" in out
 
@@ -361,7 +361,7 @@ def test_agent_mc_get_deliverables(agent_mod, monkeypatch):
 def test_agent_mc_register_deliverable_goes_agent_scoped(agent_mod, monkeypatch):
     fake = FakeMC().install(agent_mod, monkeypatch)
     out = _unwrap(agent_mod.mc_register_deliverable)(
-        task_id=TASK, board_id=BOARD, title="Report",
+        task_id=TASK, title="Report",
         deliverable_type="document", content="# Body", tags="a,b",
     )
     fake.assert_agent_only()
@@ -375,7 +375,7 @@ def test_agent_mc_register_deliverable_goes_agent_scoped(agent_mod, monkeypatch)
 def test_agent_mc_register_deliverable_resolves_board_and_short_id(agent_mod, monkeypatch):
     fake = FakeMC().install(agent_mod, monkeypatch)
     _unwrap(agent_mod.mc_register_deliverable)(
-        task_id=TASK[:8], board_id="", title="Report", content="x",
+        task_id=TASK[:8], title="Report", content="x",
     )
     fake.assert_agent_only()
     assert f"/api/v1/agent/boards/{BOARD}/tasks/{TASK}/deliverables" in fake.paths("POST")
@@ -403,7 +403,7 @@ def test_agent_mc_patch_task_reflection_comment_goes_before_status(agent_mod, mo
     moves to review — so the reflection must be posted first."""
     fake = FakeMC().install(agent_mod, monkeypatch)
     out = _unwrap(agent_mod.mc_patch_task)(
-        TASK, board_id=BOARD, status="review",
+        TASK, status="review",
         comment="Was gelernt: x", comment_type="reflection",
     )
     fake.assert_agent_only()
@@ -423,7 +423,7 @@ def test_agent_403_is_reported_not_retried_as_admin(agent_mod, monkeypatch):
             (403, {"detail": "Missing scopes: tasks:write"}),
     }).install(agent_mod, monkeypatch)
     out = _unwrap(agent_mod.mc_register_deliverable)(
-        task_id=TASK, board_id=BOARD, title="Report", content="x",
+        task_id=TASK, title="Report", content="x",
     )
     fake.assert_agent_only()
     assert "403" in out
@@ -437,7 +437,7 @@ def test_agent_mode_without_token_in_file_is_an_honest_error(monkeypatch, tmp_pa
     monkeypatch.setenv("MC_AGENT_ENV_FILE", str(env_file))
     mod = _load(tmp_path)
     fake = FakeMC().install(mod, monkeypatch)
-    out = _unwrap(mod.mc_patch_task)(TASK, board_id=BOARD, status="review")
+    out = _unwrap(mod.mc_patch_task)(TASK, status="review")
     assert fake.calls == [], "no token → must not call anything (and never as admin)"
     assert "Token" in out or "token" in out
     assert "Status → review" not in out

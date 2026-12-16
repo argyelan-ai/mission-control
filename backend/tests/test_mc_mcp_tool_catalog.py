@@ -355,4 +355,4 @@ def test_ext_status_states_n_of_m(agent_mod, monkeypatch):
 
 def test_mc_agents_says_the_list_is_complete(agent_mod, monkeypatch):
     FakeMC().install(agent_mod, monkeypatch)
-    assert agent_mod.mc_agents().splitlines()[0].startswith("1 agents on this board (complete list)")
+    assert agent_mod.mc_agents().splitlines()[0].startswith("1 agent on this board (complete list)")

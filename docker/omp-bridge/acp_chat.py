@@ -330,6 +330,11 @@ class ChatSession:
         # boot environment goes stale (incident 19.10.2026). None = only the
         # fixed `model` above (tests, Hermes).
         self._model_resolver = model_resolver
+        # The selector the resolver named at the last pin (or the last
+        # attempt to follow it). A turn compares the resolver against it:
+        # a different value = the runtime moved on while this session was
+        # open (`_follow_runtime_model`). None until the first pin.
+        self._followed: Optional[str] = None
         self._state_dir = Path(state_dir)
         self._sessions_dir = Path(sessions_dir)
         self._driver = driver
@@ -545,7 +550,8 @@ class ChatSession:
                         counts["task"], counts["media"], counts["skipped"])
         return None
 
-    def _connect(self, persisted: dict) -> None:
+    def _new_client(self) -> Any:
+        """A fresh child, handshaken — launched on the model it will run."""
         client = self._client_factory()
         client.on_event(self._on_event)
         client.on_permission(self._on_permission)
@@ -558,8 +564,29 @@ class ChatSession:
             # omp gives up on (its timeout) ends with the turn instead —
             # _run_turn closes the card then.
             client.on_elicitation(self._on_elicitation)
+        self._launch_on_model(client)
         client._ensure_process()
         client.initialize()
+        return client
+
+    def _launch_on_model(self, client: Any) -> None:
+        """omp only: start the child with `--model` = the model this session
+        runs (the explicit pin, else the selector as of now). Without it omp
+        refuses `session/load` of a session whose last model is gone after a
+        runtime switch (`Could not restore model`, acp_model.launch_command).
+        The child spawns lazily in `_ensure_process`, so the command is set
+        before that. A client without a launch command (in-memory fakes,
+        Hermes in-process) is left alone."""
+        if self._driver != "omp":
+            return
+        command = getattr(client, "_command", None)
+        if not isinstance(command, list):
+            return
+        wanted = self._model if self._model_resolver is None else (self._resolve_selector() or self._model)
+        client._command = acp_model.launch_command(command, wanted)
+
+    def _connect(self, persisted: dict) -> None:
+        client = self._new_client()
         self._client = client
 
         stored_id = persisted.get("sessionId")
@@ -861,12 +888,9 @@ class ChatSession:
         Returns the `config` answer (None when there was nothing to pin) —
         a chat switch has to know whether the model it asked for runs."""
         previous = self._model
-        fresh = None
-        if self._model_resolver is not None:
-            try:
-                fresh = (self._model_resolver() or "").strip() or None
-            except Exception:  # noqa: BLE001 — an unreadable env file keeps the last selector
-                logger.warning("model resolver failed; keeping %s", previous, exc_info=True)
+        fresh = self._resolve_selector()
+        if fresh:
+            self._followed = fresh
         wanted = fresh or previous
         if not wanted:
             return None
@@ -890,6 +914,82 @@ class ChatSession:
                  "current": acp_model.display_name(value)},
             )
         return answer
+
+    def pick_model(self, value: Any) -> dict:
+        """A model picked from outside (the socket `config` op: MC's
+        model-only chat switch, the composer's model chip). Once the session
+        runs it, it is an explicit pin: the selector no longer moves this
+        chat (`_follow_runtime_model`), and a fresh child is launched on it.
+        A refused pick changes nothing — the chat keeps following."""
+        answer = self.config("model", value)
+        if answer.get("ok") and isinstance(value, str) and value.strip():
+            with self._lock:
+                self._model, self._model_resolver = value.strip(), None
+        return answer
+
+    def _resolve_selector(self) -> Optional[str]:
+        """The selector omp.env names now; None without a resolver (an
+        explicit pin) or when it cannot be read (the last one stays)."""
+        if self._model_resolver is None:
+            return None
+        try:
+            return (self._model_resolver() or "").strip() or None
+        except Exception:  # noqa: BLE001 — an unreadable env file keeps the last selector
+            logger.warning("model resolver failed; keeping %s", self._model, exc_info=True)
+            return None
+
+    def _follow_runtime_model(self) -> None:
+        """Start of a turn: the runtime's model moved on while this session
+        was open (live 16.12.2026: a chat loaded on the 13th asked for the
+        old model by name until the 16th — the pin only ran on session/new
+        and session/load). An explicit pin (no resolver) never moves.
+
+        The child offers the new model -> re-pin in place. It does not (its
+        registry is the snapshot of its start; omp 18.14.2 answers `Unknown
+        ACP model`) -> a fresh child launched on the new model loads the same
+        session and takes over; the old child goes only after that worked.
+        One attempt per new selector: a refused move keeps the old child and
+        is not retried every turn."""
+        fresh = self._resolve_selector()
+        if not fresh or fresh == self._followed:
+            return
+        with self._lock:
+            options = json.loads(json.dumps(self._config_options))
+            sid = self._session_id
+        offered = acp_model.offered_models(options)
+        if not offered or fresh in offered:
+            logger.info("runtime model is now %s — re-pinning the open session", fresh)
+            self._pin_model()
+            return
+        self._followed = fresh
+        if sid is None:
+            return
+        logger.info("runtime model is now %s, the omp child does not offer it — "
+                    "moving session %s to a fresh child", fresh, sid)
+        try:
+            client = self._new_client()
+        except Exception as exc:  # noqa: BLE001 — the old child keeps serving
+            logger.warning("fresh child for %s failed to start: %s", fresh, exc)
+            return
+        try:
+            with self._muted_replay():
+                client.load_session(sid, self._cwd)
+        except Exception as exc:  # noqa: BLE001 — the old child keeps serving
+            logger.warning("fresh child could not load %s on %s: %s", sid, fresh, exc)
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        with self._lock:
+            old, self._client = self._client, client
+        if old is not None and old is not client:
+            try:
+                old.close()
+            except Exception:  # noqa: BLE001 — the old child goes either way
+                pass
+        self._absorb_session_result(getattr(client, "last_session_result", None))
+        self._pin_model()
 
     def close(self) -> None:
         with self._lock:
@@ -1464,6 +1564,8 @@ class ChatSession:
             if not self._client_alive():
                 logger.info("omp child gone before turn %d — reloading the session", turn)
                 restart_failed = not self._restart_child()
+            # The runtime may have moved on since the session was opened.
+            self._follow_runtime_model()
             # A prompt Mission Control wrote is its event in the chat, not
             # an operator bubble — the same line the task path writes.
             self._emit_transcript(self._mapper.map_user_prompt(
@@ -2522,6 +2624,8 @@ def dispatch(session: ChatSession, request: dict) -> dict:
     if op == "cancel":
         return session.cancel()
     if op == "config":
+        if request.get("id") == "model":
+            return session.pick_model(request.get("value"))
         return session.config(request.get("id"), request.get("value"))
     if op == "answer":
         return session.answer(request.get("id"), request.get("action"),

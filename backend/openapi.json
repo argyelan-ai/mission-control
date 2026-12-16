@@ -411,6 +411,15 @@
         ]
       }
     },
+    "/api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}/text": {
+      "get": {
+        "operationId": "agent_get_deliverable_text_api_v1_agent_boards__board_id__tasks__task_id__deliverables__deliverable_id__text_get",
+        "summary": "Agent Get Deliverable Text",
+        "tags": [
+          "agent-scoped"
+        ]
+      }
+    },
     "/api/v1/agent/boards/{board_id}/tasks/{task_id}/detail": {
       "get": {
         "operationId": "agent_get_task_detail_api_v1_agent_boards__board_id__tasks__task_id__detail_get",

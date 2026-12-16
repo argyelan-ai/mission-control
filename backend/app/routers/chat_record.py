@@ -106,7 +106,7 @@ async def create_record_chat(
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
-    return chat_record.chat_out(chat)
+    return await chat_record.chat_view(session, chat)
 
 
 @router.get("/search")
@@ -171,11 +171,14 @@ async def get_record_history(
     history = await chat_record.chat_history(
         session, chat.id, limit=limit, before=before, kinds=kinds, session_id=session_id
     )
+    view = await chat_record.chat_view(session, chat)
     history["chat"] = {
         "id": str(chat.id),
         "title": chat.title,
         "harness": chat.harness,
-        "model": chat.model,
+        # The pick, else the runtime's current model (follow_models).
+        "model": view["model"],
+        "modelPinned": view["modelPinned"],
     }
     states = await chat_turn_state.turn_states(session, [chat])
     chat_turn_state.with_state(history["chat"], states.get(chat.id))
@@ -278,7 +281,7 @@ async def update_record_chat(
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
-    return chat_record.chat_out(chat)
+    return await chat_record.chat_view(session, chat)
 
 
 @router.delete("/chats/{chat_id}")
@@ -309,7 +312,7 @@ async def delete_record_chat(
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
-    return chat_record.chat_out(chat)
+    return await chat_record.chat_view(session, chat)
 
 
 async def _close_claude_chat(agent, chat) -> None:
@@ -377,7 +380,7 @@ async def restore_record_chat(
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
-    return chat_record.chat_out(chat)
+    return await chat_record.chat_view(session, chat)
 
 
 class UnclearBody(BaseModel):
@@ -414,7 +417,7 @@ async def clear_record_chat(
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
-    return {**chat_record.chat_out(chat), "previousClearedAt": previous.isoformat() if previous else None}
+    return {**await chat_record.chat_view(session, chat), "previousClearedAt": previous.isoformat() if previous else None}
 
 
 @router.post("/chats/{chat_id}/unclear")
@@ -440,7 +443,7 @@ async def unclear_record_chat(
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
-    return chat_record.chat_out(chat)
+    return await chat_record.chat_view(session, chat)
 
 
 @router.put("/chats/{chat_id}/native-session")
@@ -460,7 +463,7 @@ async def pin_record_chat_session(
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
-    return {**chat_record.chat_out(chat), "movedEvents": moved}
+    return {**await chat_record.chat_view(session, chat), "movedEvents": moved}
 
 
 class SwitchBody(BaseModel):
@@ -602,7 +605,7 @@ async def agent_pin_chat_session(
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
-    return {**chat_record.chat_out(chat), "movedEvents": moved}
+    return {**await chat_record.chat_view(session, chat), "movedEvents": moved}
 
 
 @router.get("/agent/me/chats/{chat_id}/resume")

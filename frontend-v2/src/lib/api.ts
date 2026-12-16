@@ -320,7 +320,11 @@ export type RecordChat = {
   id: string;
   title: string;
   harness: string | null;
+  /** The model the chat runs: the one picked for it, else its runtime's
+   *  current model (null = unknown, never a name from before a switch). */
   model: string | null;
+  /** true = a model was picked for this chat; false = it follows its runtime. */
+  modelPinned?: boolean;
   legacyAgentId: string | null;
   /** The agent's own chat — the one the agent row already stands for. */
   agentDefault: boolean;
@@ -368,6 +372,8 @@ export type SwitchPair = {
   runtimeId: string | null;
   model: string | null;
   sessionId?: string | null;
+  /** `from` only: the chat had no model of its own (followed its runtime). */
+  followsRuntime?: boolean;
 };
 
 /** A `kind=switch` row of the record (`chat_switch.switch_out`). The

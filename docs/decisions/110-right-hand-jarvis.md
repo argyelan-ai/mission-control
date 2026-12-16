@@ -272,6 +272,28 @@ whole installation, and the ADR says so.
   the stored progress value; `mc_agents` shows `operational_mode` and
   `status`. The guard names an MC 403 `egress_upstream_forbidden`, a 401
   stays `egress_upstream_auth_failed`.
+- **Amendment 2026-12-16 (after S2r): no `board_id`, whole-board ids,
+  document text.** S2r (17/20, median 9.2 s, 90 % 49.9 s) traced most
+  rounds and every wrong answer to tool gaps that made the model loop.
+  (1) A short task id resolved only within the newest 200 cards; the model
+  then invented a full id (404). MC now resolves a prefix of 8–36 hex
+  characters over the whole own board (`GET /agent/boards/{board_id}/tasks`
+  gains `id_prefix`); an ambiguous prefix lists every match and never picks
+  one; an id that is no task of the board (a project id, an invented one)
+  answers with an error naming `mc_tasks` and `mc_get_project`.
+  (2) The tools offered `board_id`; the model filled it with project and
+  task ids (5 × 403, 2 × 422, a false "no file"). In agent mode — a sealed
+  place included — no tool has a `board_id` argument (an agent token reaches
+  only its own board); the operator keeps it. (3) A `document`
+  deliverable's text was unreadable (one answer: 19 rounds, 67.7 s). New
+  agent read route `GET /agent/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}/text`:
+  own board and task, `tasks:read`, masked (`heads.redact.mask_text`), then
+  `neutralise.seal_text`, at most 4000 characters with `truncated` and the
+  stored length, framed `{source, trust, text}`; `mc_get_deliverables`
+  shows the text of up to three deliverables. The list route's
+  `include_content` (raw text) answers 403 to a sealed token. Catalog,
+  profile, allowlist and vectors change in the same PR. (5) `mc_agents`
+  leaves archived agents out and counts them (they showed as "paused").
 - **New read tools (PR 4):** `mc_chats`, `mc_chat_read`, `mc_chat_search`,
   each with a catalog entry, a profile line and an allowlist line in the
   same PR. `mc_request` (PR 7b) and `mc_card` (ADR-113 K1s) follow the same
@@ -523,6 +545,76 @@ sealed token:
 S2 varies the wording per probe (or counts one sample per sentence), seeds
 one readable project on the place's board so `mc_get_project` is proven with
 data, and records d and e in this ADR as a dated note.
+
+**S2 (2026-12-15) — not passed; two causes fixed before it is repeated.**
+Rows a, f and g passed on the live place; b, d and e did not: on the real
+chat path the median answer took 29.4 s (90 %: 63.1 s) and 3 of 20 answers
+were right.
+
+1. **The chat had no MC tool.** omp 18.14.2 reads the profile's `mcp.json`
+   in print mode (`omp -p`) but not in ACP mode, where a session has exactly
+   the MCP servers `session/new` / `session/load` name — and the chat daemon
+   named none. Every check passed because each looked elsewhere: the place
+   check proved the file on disk, the live gate probe and the runbook used
+   `omp -p`. Fix: `acp_client` opens every session of a sealed place —
+   new, loaded, from the daemon, the pool or the bridge — with the one `mc`
+   server read from that same `mcp.json` (one source of truth; a missing
+   file, another server, or a caller naming another list opens no session);
+   the image sets `OMP_MCP_STARTUP_TIMEOUT_MS` to the pinned 15000 (in ACP
+   mode omp otherwise waits 250 ms for a session's servers and the first
+   turn of a new chat runs without them). The place check gains a last step,
+   the ACP session probe: `omp acp` opened the way the daemon opens it, a
+   new and then a loaded session against a loopback stand-in model; the
+   model must be offered exactly the catalog's tools as omp names them
+   (`gate-names.json`), each once, and the gate must block a built-in
+   tool — else exit 17 and the place does not start.
+2. **Unbounded thinking.** The runtime gave no thinking cap; each question
+   spent 1000–2800 output tokens, mostly reasoning, at about 45 tokens/s,
+   over 3–9 model rounds. Fix: **a sealed place's thinking is a per-place
+   setting with a default of off** (`dispatch_config.sealed_thinking`:
+   `off` | `runtime` | a token count; operator command
+   `sealed_places thinking <slug> <value>`, effective at the next
+   provision). `off` sends `chat_template_kwargs.enable_thinking=false` on
+   every request (`OMP_THINKING_OFF=1` → omp's `compat.extraBody`), which
+   the guard's body rule already allows exactly; omp's own thinking level
+   "off" only sends `reasoning_effort` and does not reach the template.
+   The latency target (median ≤ 6 s) is the reason for the default; a
+   place that needs reasoning opts in.
+
+Not fixed here (own changes): the tool data gaps S2 found (no project list
+or project id in `mc_tasks`, no progress in `mc_get_project`, no pause
+state in `mc_agents`, no dates in `mc_tasks`), the Jarvis role as system
+prompt (7a). S2 is repeated (S2r) with all of these in.
+
+**S2r (2026-12-16) — not passed (17/20, median 9.2 s, 90 % 49.9 s); a, b,
+f, g passed.** The tool gaps it found are fixed by the amendment in §6;
+the Jarvis role as system prompt (7a) is the next paragraph. `mc_box_status`
+took about 3.1 s: the switch-lock read probes every enabled engine's
+metrics with a 3 s timeout, and an unreachable engine costs the whole
+timeout — left as is, a cached lock state would be a stale safety read.
+S2r is repeated with these in.
+
+**7a, system prompt and tool offering (2026-12-16).** S2r (by hand on the
+live place) found the place still on omp's coder prompt: in 9 of 20 probes
+the model tried omp's built-in read/bash/glob (46 attempts, all blocked by
+the gate, about 2.9 s of model round each) and wrote English lead-in lines
+into German chats; one answer was English throughout. Fix: the sealed ACP
+command (`acp_client`, sealed branch) passes `--no-tools` — omp then offers
+the model exactly the session's MCP tools, the eight catalog tools — and
+`--system-prompt=` with the place's own prompt
+(`docker/mc-sealed/omp/system-prompt.md`: read-only right hand over MC data,
+answer in the language of the question, MC tools first and never files or
+shell, brief, numbers with their source, missing data said plainly, nothing
+invented, no lead-in), plus `--no-context-files --no-skills --no-rules
+--append-system-prompt=` so nothing discovered on disk is added. The prompt
+is pinned by sha256 in `pins.json`; the place check refuses a drifted file,
+and its ACP probe now also fails when any tool besides the catalog's is
+offered (`builtin_tools_offered`) or the system message is not the prompt
+followed only by omp's fixed workstation block (`system_prompt`), or a
+canary `AGENTS.md` / `APPEND_SYSTEM.md` it plants reaches the model
+(`context_injected`). The gate is unchanged and stays the lock; since omp
+now refuses an unoffered built-in itself, the gate's block is proven by its
+self-test and the `omp -p` gate probe, not on the ACP path.
 
 ### 11. Where this ADR departs from the concept
 
