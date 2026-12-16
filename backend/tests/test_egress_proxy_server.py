@@ -337,7 +337,7 @@ async def test_total_timeout_cuts_a_stream_that_never_idles():
 
 
 @pytest.mark.parametrize("status,reason", [
-    (401, codes.UPSTREAM_AUTH_FAILED), (403, codes.UPSTREAM_AUTH_FAILED),
+    (401, codes.UPSTREAM_AUTH_FAILED), (403, codes.UPSTREAM_FORBIDDEN),
     (404, codes.UPSTREAM_ERROR), (500, codes.UPSTREAM_ERROR),
 ])
 async def test_upstream_error_bodies_are_replaced(status, reason):

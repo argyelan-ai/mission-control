@@ -49,7 +49,11 @@ BODY_SCHEMA_REFUSED = "egress_body_schema_refused"
 
 # -- upstream side and guard state (used by the socket proxy, ADR-114 PR C) --
 REDIRECT_REFUSED = "egress_redirect_refused"
+# The upstream refused the guard's credential (401) …
 UPSTREAM_AUTH_FAILED = "egress_upstream_auth_failed"
+# … or accepted it and refused the request (403: missing scope, another
+# board). Two codes, so a 403 never reads as a broken credential (ADR-110 S2).
+UPSTREAM_FORBIDDEN = "egress_upstream_forbidden"
 UPSTREAM_ERROR = "egress_upstream_error"
 UPSTREAM_UNREACHABLE = "egress_upstream_unreachable"
 UPSTREAM_TIMEOUT = "egress_upstream_timeout"
@@ -76,8 +80,9 @@ GUARD_SHUTDOWN = "egress_guard_shutdown"
 INTERNAL_ERROR = "egress_internal_error"
 
 # Status code a refusal with this code is answered with. Codes that are not
-# refusals of a request (``ok``; ``egress_upstream_auth_failed`` and
-# ``egress_upstream_error`` keep the upstream's status;
+# refusals of a request (``ok``; ``egress_upstream_auth_failed``,
+# ``egress_upstream_forbidden`` and ``egress_upstream_error`` keep the
+# upstream's status;
 # ``egress_client_disconnected`` and ``egress_guard_shutdown`` have no
 # answer) are not in this map.
 REFUSAL_STATUS: dict[str, int] = {
@@ -125,7 +130,7 @@ REFUSAL_STATUS: dict[str, int] = {
 }
 
 ALL_CODES: frozenset[str] = frozenset(
-    {OK, UPSTREAM_AUTH_FAILED, UPSTREAM_ERROR, CLIENT_DISCONNECTED, GUARD_SHUTDOWN, *REFUSAL_STATUS}
+    {OK, UPSTREAM_AUTH_FAILED, UPSTREAM_FORBIDDEN, UPSTREAM_ERROR, CLIENT_DISCONNECTED, GUARD_SHUTDOWN, *REFUSAL_STATUS}
 )
 
 

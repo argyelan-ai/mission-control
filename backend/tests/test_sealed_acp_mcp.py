@@ -198,8 +198,13 @@ def test_probe_fails_closed(probe, requests, first_of_load, marker, gate, detail
 
 
 def test_probe_expects_the_generated_allow_list(probe):
+    # derived from the tool catalog, never a hand count: the place check must
+    # follow the catalog when a tool is added or removed
+    from app.egress_proxy.tool_catalog import gate_names_document
+
     names = json.loads((OMP_DIR / "gate-names.json").read_text())["allow"]
-    assert probe.expected_tools() == sorted(names) and len(names) == 7
+    assert names == gate_names_document()["allow"]
+    assert probe.expected_tools() == sorted(names) and names
 
 
 def test_place_check_runs_the_acp_probe_last_and_fails_closed(monkeypatch):

@@ -45,12 +45,21 @@ SEALED_ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
         "(the seal check requires it)"
     ),
     ("GET", "/api/v1/agent/boards/{board_id}/tasks"): (
-        "task list of the place's own board (tasks:read, own board only); "
+        "task list of the place's own board (tasks:read, own board only), with each "
+        "task's project and dates, filterable by status, project and changed-since; "
         "catalog tools mc_tasks, mc_checklist, mc_get_deliverables"
     ),
     ("GET", "/api/v1/agent/boards/{board_id}/task-counts"): (
         "task counts of the place's own board, total and per status, no text "
-        "(tasks:read, own board only); catalog tool mc_tasks states \"N of M\" from it"
+        "(tasks:read, own board only), narrowed by the same project and since filters "
+        "as the list; catalog tool mc_tasks states \"N of M\" from it"
+    ),
+    ("GET", "/api/v1/agent/boards/{board_id}/projects"): (
+        "project list of the place's own board (project:read or tasks:read, own board "
+        "only): a fixed "
+        "field list without project_config, plus task counts per project; catalog tool "
+        "mc_projects, and the name lookup of mc_get_project and mc_tasks (S2: models "
+        "guessed project ids)"
     ),
     ("GET", "/api/v1/agent/boards/{board_id}/agents"): (
         "agents of the place's own board (tasks:read, own board only); catalog tool mc_agents"

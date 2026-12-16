@@ -145,8 +145,10 @@ def filter_response(status: int, headers: Sequence[tuple[str, str]]) -> Response
         return _fixed(502, codes.UPSTREAM_PROTOCOL)
     if 300 <= status < 400:
         return _fixed(502, codes.REDIRECT_REFUSED)
-    if status in (401, 403):
+    if status == 401:
         return _fixed(status, codes.UPSTREAM_AUTH_FAILED, with_status=True)
+    if status == 403:
+        return _fixed(status, codes.UPSTREAM_FORBIDDEN, with_status=True)
     if status >= 400:
         return _fixed(status, codes.UPSTREAM_ERROR, with_status=True)
     if not isinstance(headers, (list, tuple)):

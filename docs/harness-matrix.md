@@ -50,7 +50,7 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 | Heartbeat carries context % (dev ring `heartbeat-context`) | **yes** — C: yes · H: yes [44][32] | **open** — C: open · H: open | **open** — C: yes · H: open [45] | **open** — C: open · H: open | **open** — H: open | **open** — H: open | **no** — voice worker, no task loop — not in the dev ring (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — it takes no tasks (since 2026-11-01) [11] |
 | `mc` CLI in reach (which image bakes it) | **yes** — C: mc-claude-agent; H: installer symlinks `~/.local/bin/mc` [46][47] | **partial** — C: mc-agent-base; H: relies on the shared host symlink — unproven for an openclaude host agent [48] | **partial** — C: mc-omp-agent (live in the container); H: relies on the shared host symlink — unproven [49][50] | **partial** — C: mc-kimi-agent; H: relies on the shared host symlink — unproven [51] | **no** — no `mc` CLI on its PATH — hermes reaches MC only through the mc-mcp tools (since 2026-07-23) [52] | **open** — the bridge says the agent drives a 'copied mc CLI', but no installer for the grok host was found [53] | **no** — uses its own MC client package, not the CLI (since 2026-09-16) [54] | **partial** — the operator puts `scripts/mc-cli/mc` on PATH by hand (setup step 3) [55] |
 | Finish with reflection (dev ring `cli-finish`) | **yes** — C: yes · H: yes [46][47] | **yes** — C: yes · H: yes [48][47] | **yes** — C: yes · H: yes [49][50][47] | **yes** — C: yes · H: yes [51][47] | **yes** — H: yes [52][56] | **yes** — H: yes [53][47] | **no** — voice worker, no task loop — not in the dev ring (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — it takes no tasks (since 2026-11-01) [11] |
-| MC tools over MCP (mc-mcp) | **no** — no mc-mcp entry is rendered for claude agents (MCP servers come from the per-agent registry) (since 2026-11-02) [57] | **no** — same as claude — no mc-mcp entry rendered (since 2026-11-02) [57] | **partial** — MC renders no mc-mcp entry for its omp agents (they use the `mc` CLI and the bridge); an omp process registered by hand works cards through the worker flow (ADR-101; measured live 2026-11-13, print mode) — needs tool discovery off, see docs/setup/mcp-worker.md. A sealed place (ADR-110) is offered only its tool catalog's tools within its scopes, and `mc_tasks` / `ext_status` state "N of M". omp 18.14.2 reads the profile's mcp.json only in print mode (`omp -p`), not in ACP mode — there a session has exactly the MCP servers session/new and session/load name, so the sealed chat daemon names its one `mc` server on every session (read from that mcp.json); ACP waits only OMP_MCP_STARTUP_TIMEOUT_MS (default 250 ms) for them, and tools.xdev=true hides MCP tools from the model; the place check's ACP probe proves the 7 tools are offered [58][59] | **open** — no kimi MCP config for mc-mcp found | **yes** — the config patcher registers `mcp_servers.mc` in agent mode [60][61] | **open** — no mc-mcp reference in the grok bridge | **no** — not a tool-using CLI (since 2026-09-16) [25] | **partial** — mc-mcp switches to agent mode on the session file; the operator registers it by hand [62] |
+| MC tools over MCP (mc-mcp) | **no** — no mc-mcp entry is rendered for claude agents (MCP servers come from the per-agent registry) (since 2026-11-02) [57] | **no** — same as claude — no mc-mcp entry rendered (since 2026-11-02) [57] | **partial** — MC renders no mc-mcp entry for its omp agents (they use the `mc` CLI and the bridge); an omp process registered by hand works cards through the worker flow (ADR-101; measured live 2026-11-13, print mode) — needs tool discovery off, see docs/setup/mcp-worker.md. A sealed place (ADR-110) is offered only its tool catalog's tools within its scopes, and `mc_tasks` / `ext_status` state "N of M"; since the S2 trial the read tools also carry what the seven read sentences need — `mc_projects` (eighth catalog tool) lists the board's projects, `mc_get_project` and `mc_tasks(project=…)` take a project name, `mc_tasks` rows show project and dates with a `since_days` filter, `mc_agents` shows active/paused; the sealed omp image that runs it comes with ADR-110 PR 5 (mc-mcp module text, cited in the hermes cell). omp 18.14.2 reads the profile's mcp.json only in print mode (`omp -p`), not in ACP mode — there a session has exactly the MCP servers session/new and session/load name, so the sealed chat daemon names its one `mc` server on every session (read from that mcp.json); ACP waits only OMP_MCP_STARTUP_TIMEOUT_MS (default 250 ms) for them, and tools.xdev=true hides MCP tools from the model; the place check's ACP probe proves exactly the catalog's tools are offered [58][59] | **open** — no kimi MCP config for mc-mcp found | **yes** — the config patcher registers `mcp_servers.mc` in agent mode [60][61] | **open** — no mc-mcp reference in the grok bridge | **no** — not a tool-using CLI (since 2026-09-16) [25] | **partial** — mc-mcp switches to agent mode on the session file; the operator registers it by hand [62] |
 | Offered as a head (one job, own worktree) | **yes** [63] | **partial** — offered, but a head run is unproven [63][64] | **yes** — the default head harness [63] | **no** — unattended only with `--yolo` (a permission bypass, forbidden) (since 2026-09-24) [63] | **no** — singleton host bridge, not a one-shot process (since 2026-09-24) [63] | **no** — xAI cloud only, `-p` banned (since 2026-09-24) [63] | **no** — voice worker, no task loop — not a coding harness (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — it is the operator's own session (since 2026-11-01) [11] |
 
 ## MC chat (ADR-090 remote control)
@@ -159,7 +159,7 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 40. [`scripts/hermes-bridge.py:444`](../scripts/hermes-bridge.py#L444)
 41. [`scripts/hermes-bridge.py:509`](../scripts/hermes-bridge.py#L509)
 42. [`scripts/grok-bridge.py:405`](../scripts/grok-bridge.py#L405)
-43. [`backend/app/routers/agent_scoped.py:333-337`](../backend/app/routers/agent_scoped.py#L333-L337)
+43. [`backend/app/routers/agent_scoped.py:335-339`](../backend/app/routers/agent_scoped.py#L335-L339)
 44. [`docker/shared/poll.sh:733-744`](../docker/shared/poll.sh#L733-L744)
 45. [`docker/omp-bridge/bridge.py:2161-2196`](../docker/omp-bridge/bridge.py#L2161-L2196)
 46. [`docker/mc-claude-agent/Dockerfile:164-167`](../docker/mc-claude-agent/Dockerfile#L164-L167)
@@ -172,10 +172,10 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 53. [`scripts/grok-bridge.py:5-14`](../scripts/grok-bridge.py#L5-L14)
 54. [`voice_worker/Dockerfile:46-49`](../voice_worker/Dockerfile#L46-L49)
 55. [`scripts/comms/claude-code/README.md:14-15`](../scripts/comms/claude-code/README.md#L14-L15)
-56. [`scripts/mc-mcp.py:670-686`](../scripts/mc-mcp.py#L670-L686)
+56. [`scripts/mc-mcp.py:730-746`](../scripts/mc-mcp.py#L730-L746)
 57. [`backend/app/services/mcp_sync.py:39-66`](../backend/app/services/mcp_sync.py#L39-L66)
 58. [`docker/omp-bridge/acp_client.py:255-290`](../docker/omp-bridge/acp_client.py#L255-L290)
-59. live measurement — 2026-12-15 omp 18.14.2 acp against a loopback stand-in model, sealed test image, no network: session/new with mcpServers [] or only the profile mcp.json → 0 mcp__ tools; with the mc server → 7 (from the first turn only with OMP_MCP_STARTUP_TIMEOUT_MS=15000); same after session/load in a new process
+59. live measurement — 2026-12-15 omp 18.14.2 acp against a loopback stand-in model, sealed test image, no network: session/new with mcpServers [] or only the profile mcp.json → 0 mcp__ tools; with the mc server → the 7 catalog tools of that day (from the first turn only with OMP_MCP_STARTUP_TIMEOUT_MS=15000); same after session/load in a new process
 60. [`scripts/hermes-config-patch.py:76-84`](../scripts/hermes-config-patch.py#L76-L84)
 61. [`scripts/mc-mcp.py:1-30`](../scripts/mc-mcp.py#L1-L30)
 62. [`scripts/mc-mcp.py:62-74`](../scripts/mc-mcp.py#L62-L74)
@@ -224,9 +224,9 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 105. [`backend/app/services/comms_directory.py:79-84`](../backend/app/services/comms_directory.py#L79-L84)
 106. [`backend/app/comms_auth.py:54-60`](../backend/app/comms_auth.py#L54-L60)
 107. [`backend/app/routers/agent_comms.py:97-111`](../backend/app/routers/agent_comms.py#L97-L111)
-108. [`backend/app/agent_doc_constants.py:214-218`](../backend/app/agent_doc_constants.py#L214-L218)
-109. [`scripts/mc-mcp.py:1265-1266`](../scripts/mc-mcp.py#L1265-L1266)
-110. [`scripts/mc-mcp.py:1291-1292`](../scripts/mc-mcp.py#L1291-L1292)
+108. [`backend/app/agent_doc_constants.py:216-220`](../backend/app/agent_doc_constants.py#L216-L220)
+109. [`scripts/mc-mcp.py:1424-1425`](../scripts/mc-mcp.py#L1424-L1425)
+110. [`scripts/mc-mcp.py:1450-1451`](../scripts/mc-mcp.py#L1450-L1451)
 111. [`scripts/comms/claude-code/README.md:1-30`](../scripts/comms/claude-code/README.md#L1-L30)
 112. [`docker/shared/poll.sh:146-148`](../docker/shared/poll.sh#L146-L148)
 113. [`docker/omp-bridge/bridge.py:2344-2353`](../docker/omp-bridge/bridge.py#L2344-L2353)
@@ -239,10 +239,10 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 120. [`scripts/comms/claude-code/mc-comms-hook.py:138`](../scripts/comms/claude-code/mc-comms-hook.py#L138)
 121. [`scripts/comms/claude-code/mc-comms-hook.py:152`](../scripts/comms/claude-code/mc-comms-hook.py#L152)
 122. [`scripts/mc-cli/mc_cli/commands.py:4268-4269`](../scripts/mc-cli/mc_cli/commands.py#L4268-L4269)
-123. [`scripts/mc-mcp.py:1202-1203`](../scripts/mc-mcp.py#L1202-L1203)
+123. [`scripts/mc-mcp.py:1361-1362`](../scripts/mc-mcp.py#L1361-L1362)
 124. [`scripts/mc-cli/mc_cli/commands.py:4327-4328`](../scripts/mc-cli/mc_cli/commands.py#L4327-L4328)
 125. [`backend/app/routers/search.py:92-93`](../backend/app/routers/search.py#L92-L93)
-126. [`scripts/mc-mcp.py:2283-2284`](../scripts/mc-mcp.py#L2283-L2284)
+126. [`scripts/mc-mcp.py:2442-2443`](../scripts/mc-mcp.py#L2442-L2443)
 127. [`backend/app/services/harness_compat.py:348-355`](../backend/app/services/harness_compat.py#L348-L355)
 128. [`backend/app/services/docker_agent_sync.py:759-779`](../backend/app/services/docker_agent_sync.py#L759-L779)
 129. [`backend/templates/start-agent.sh.j2:108`](../backend/templates/start-agent.sh.j2#L108)
@@ -255,7 +255,7 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 136. [`backend/app/services/harness_compat.py:382-393`](../backend/app/services/harness_compat.py#L382-L393)
 137. [`backend/app/services/harness_compat.py:395-408`](../backend/app/services/harness_compat.py#L395-L408)
 138. [`scripts/mc-cli/mc_cli/commands.py:4255-4267`](../scripts/mc-cli/mc_cli/commands.py#L4255-L4267)
-139. [`scripts/mc-mcp.py:1341-1342`](../scripts/mc-mcp.py#L1341-L1342)
+139. [`scripts/mc-mcp.py:1500-1501`](../scripts/mc-mcp.py#L1500-L1501)
 140. [`docker/omp-bridge/render-omp-config.sh:439-442`](../docker/omp-bridge/render-omp-config.sh#L439-L442)
 141. [`backend/templates/cli_agent_settings.json.j2:6-38`](../backend/templates/cli_agent_settings.json.j2#L6-L38)
 142. [`backend/app/services/harness_compat.py:399-405`](../backend/app/services/harness_compat.py#L399-L405)

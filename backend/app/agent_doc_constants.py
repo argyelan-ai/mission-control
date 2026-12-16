@@ -176,7 +176,9 @@ CANONICAL_VERB_SCOPES: dict[str, str | None] = {
     "box": "tasks:read",  # GET /agent/boxes/status — require_scope(TASKS_READ), ADR-100
     "who": "comms:talk",  # GET /agent/comms/who — require_comms_principal, ADR-100
     "send": "comms:talk",  # POST /agent/comms/send — require_comms_principal, ADR-100
-    "projects": "tasks:read",  # GET /agent/boards/{id}/projects — require_scope(TASKS_READ)
+    # GET /agent/boards/{id}/projects — require_any_scope(PROJECT_READ, TASKS_READ);
+    # tasks:read is kept as the verb's scope (it was the only one before ADR-110 S2).
+    "projects": "tasks:read",
     "project": "project:read",  # GET /agent/projects/{id} — require_scope(PROJECT_READ)
     # GET /agent/boards/{id}/agents — require_scope(TASKS_READ); the comms/who
     # presence merge is best effort and skipped without comms:talk.
