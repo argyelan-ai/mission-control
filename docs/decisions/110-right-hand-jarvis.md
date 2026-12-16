@@ -272,6 +272,28 @@ whole installation, and the ADR says so.
   the stored progress value; `mc_agents` shows `operational_mode` and
   `status`. The guard names an MC 403 `egress_upstream_forbidden`, a 401
   stays `egress_upstream_auth_failed`.
+- **Amendment 2026-12-16 (after S2r): no `board_id`, whole-board ids,
+  document text.** S2r (17/20, median 9.2 s, 90 % 49.9 s) traced most
+  rounds and every wrong answer to tool gaps that made the model loop.
+  (1) A short task id resolved only within the newest 200 cards; the model
+  then invented a full id (404). MC now resolves a prefix of 8–36 hex
+  characters over the whole own board (`GET /agent/boards/{board_id}/tasks`
+  gains `id_prefix`); an ambiguous prefix lists every match and never picks
+  one; an id that is no task of the board (a project id, an invented one)
+  answers with an error naming `mc_tasks` and `mc_get_project`.
+  (2) The tools offered `board_id`; the model filled it with project and
+  task ids (5 × 403, 2 × 422, a false "no file"). In agent mode — a sealed
+  place included — no tool has a `board_id` argument (an agent token reaches
+  only its own board); the operator keeps it. (3) A `document`
+  deliverable's text was unreadable (one answer: 19 rounds, 67.7 s). New
+  agent read route `GET /agent/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}/text`:
+  own board and task, `tasks:read`, masked (`heads.redact.mask_text`), then
+  `neutralise.seal_text`, at most 4000 characters with `truncated` and the
+  stored length, framed `{source, trust, text}`; `mc_get_deliverables`
+  shows the text of up to three deliverables. The list route's
+  `include_content` (raw text) answers 403 to a sealed token. Catalog,
+  profile, allowlist and vectors change in the same PR. (5) `mc_agents`
+  leaves archived agents out and counts them (they showed as "paused").
 - **New read tools (PR 4):** `mc_chats`, `mc_chat_read`, `mc_chat_search`,
   each with a catalog entry, a profile line and an allowlist line in the
   same PR. `mc_request` (PR 7b) and `mc_card` (ADR-113 K1s) follow the same
@@ -563,6 +585,14 @@ Not fixed here (own changes): the tool data gaps S2 found (no project list
 or project id in `mc_tasks`, no progress in `mc_get_project`, no pause
 state in `mc_agents`, no dates in `mc_tasks`), the Jarvis role as system
 prompt (7a). S2 is repeated (S2r) with all of these in.
+
+**S2r (2026-12-16) — not passed (17/20, median 9.2 s, 90 % 49.9 s); a, b,
+f, g passed.** The tool gaps it found are fixed by the amendment in §6;
+the Jarvis role as system prompt (7a) is its own change. `mc_box_status`
+took about 3.1 s: the switch-lock read probes every enabled engine's
+metrics with a 3 s timeout, and an unreachable engine costs the whole
+timeout — left as is, a cached lock state would be a stale safety read.
+S2r is repeated with these in.
 
 ### 11. Where this ADR departs from the concept
 

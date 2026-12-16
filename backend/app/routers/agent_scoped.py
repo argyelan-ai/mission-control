@@ -762,6 +762,9 @@ async def agent_list_board_agents(
             # only provisioning — idle/offline and active/paused.
             "status": a.status,
             "operational_mode": a.operational_mode,
+            # ADR-110 S2r: an archived agent showed as "paused"; it is gone
+            # (runtime stopped), not resting.
+            "archived": a.archived_at is not None,
         }
         for a in agents
     ]
@@ -3125,6 +3128,14 @@ async def agent_list_deliverables(
     from sqlmodel import col as _col
 
     require_agent_on_board(agent, board_id)
+    if include_content and agent.sealed is not False:
+        # ADR-110 §7: a sealed place never reads raw stored text. The text
+        # route masks it and neutralises it (S2r).
+        raise HTTPException(
+            status_code=403,
+            detail="A sealed place reads a deliverable's text through "
+                   ".../deliverables/{deliverable_id}/text (masked and neutralised).",
+        )
 
     # Depth clamp (server-side safety)
     effective_depth = max(1, min(int(depth or 2), 5))
@@ -3189,6 +3200,61 @@ async def agent_list_deliverables(
         return row
 
     return [_serialize(d) for d in deliverables]
+
+
+#: Characters of a deliverable's text one read returns (ADR-110 S2r), after
+#: masking and neutralising — the chat read routes' item size.
+DELIVERABLE_TEXT_MAX_CHARS = 4000
+
+
+@router.get("/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}/text")
+async def agent_get_deliverable_text(
+    board_id: uuid.UUID,
+    task_id: uuid.UUID,
+    deliverable_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
+):
+    """The text of one deliverable of a task on the own board, read only and
+    bounded (ADR-110 S2r: a document's text was unreadable for a sealed
+    place, one answer took 19 rounds).
+
+    The text passes the shared masker (``heads.redact.mask_text``, secrets
+    by shape) on the whole text, then ``neutralise.seal_text`` for the
+    agent's ``sealed`` flag (a sealed place gets links and images as plain
+    markers), and is cut to :data:`DELIVERABLE_TEXT_MAX_CHARS`. Framed like
+    the chat read routes: ``{source, trust, text, total_chars, truncated}``;
+    ``total_chars`` counts the stored text. A deliverable of another task or
+    board answers 404, another board in the path 403.
+    """
+    from app.models.deliverable import TaskDeliverable
+    from app.routers.agent_chats import TRUST
+    from app.services.heads.redact import mask_text
+    from app.services.neutralise import seal_text
+
+    require_agent_on_board(agent, board_id)
+    task = await session.get(Task, task_id)
+    if task is None or task.board_id != board_id:
+        raise HTTPException(status_code=404, detail="Task not found")
+    deliverable = await session.get(TaskDeliverable, deliverable_id)
+    if deliverable is None or deliverable.task_id != task_id:
+        raise HTTPException(status_code=404, detail="Deliverable not found")
+
+    raw = deliverable.content or ""
+    clean = seal_text(agent.sealed, mask_text(raw))
+    truncated = len(clean) > DELIVERABLE_TEXT_MAX_CHARS
+    return {
+        "source": {
+            "deliverable_id": str(deliverable.id),
+            "task_id": str(task_id),
+            "title": seal_text(agent.sealed, mask_text(deliverable.title or "")),
+            "deliverable_type": deliverable.deliverable_type,
+        },
+        "trust": TRUST,
+        "text": clean[:DELIVERABLE_TEXT_MAX_CHARS],
+        "total_chars": len(raw),
+        "truncated": truncated,
+    }
 
 
 @router.get("/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}", dependencies=[Depends(require_unsealed)])

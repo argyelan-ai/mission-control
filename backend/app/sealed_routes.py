@@ -46,7 +46,8 @@ SEALED_ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
     ),
     ("GET", "/api/v1/agent/boards/{board_id}/tasks"): (
         "task list of the place's own board (tasks:read, own board only), with each "
-        "task's project and dates, filterable by status, project and changed-since; "
+        "task's project and dates, filterable by status, project and changed-since, and "
+        "by an id prefix over the whole board (S2r); "
         "catalog tools mc_tasks, mc_checklist, mc_get_deliverables"
     ),
     ("GET", "/api/v1/agent/boards/{board_id}/task-counts"): (
@@ -68,7 +69,13 @@ SEALED_ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
         "checklist of a task on the own board (tasks:read); catalog tool mc_checklist"
     ),
     ("GET", "/api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables"): (
-        "deliverable list of a task on the own board (tasks:read); catalog tool mc_get_deliverables"
+        "deliverable list of a task on the own board (tasks:read); catalog tool mc_get_deliverables. "
+        "include_content (raw text) answers 403 for a sealed token: it reads the text route"
+    ),
+    ("GET", "/api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}/text"): (
+        "one deliverable's text, own board and own task only (tasks:read): masked "
+        "(heads.redact.mask_text), neutralised (neutralise.seal_text), <= 4000 chars, framed "
+        "{source, trust, text}; catalog tool mc_get_deliverables (S2r: a document was unreadable)"
     ),
     ("GET", "/api/v1/agent/projects/{project_id}"): (
         "one project (project:read); catalog tool mc_get_project"

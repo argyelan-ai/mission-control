@@ -34,7 +34,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlmodel.ext.asyncio.session import AsyncSession
-from sqlalchemy import func
+from sqlalchemy import String, cast, func
 from sqlmodel import select, or_, and_
 
 from app.auth import require_agent
@@ -62,6 +62,9 @@ from app.utils import utcnow
 logger = logging.getLogger("mc.agent_task_status")
 
 router = APIRouter(prefix="/api/v1/agent", tags=["agent-status"])
+
+#: A task id prefix as the tools show it: hex digits and dashes (ADR-110 S2r).
+_ID_PREFIX_PATTERN = r"^[0-9a-fA-F][0-9a-fA-F-]*$"
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -921,6 +924,7 @@ async def agent_list_tasks(
     parent_task_id: uuid.UUID | None = Query(None),
     project_id: uuid.UUID | None = Query(None),
     since: datetime | None = Query(None),
+    id_prefix: str | None = Query(None, min_length=8, max_length=36, pattern=_ID_PREFIX_PATTERN),
     limit: int = Query(50, le=200),
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
@@ -930,11 +934,23 @@ async def agent_list_tasks(
     ``project_id`` keeps one project's tasks; ``since`` (ISO date or time,
     UTC when no zone is given) keeps tasks changed on or after it
     (``updated_at``). Each row carries its project and its dates, so a
-    reader can answer "this week" from the data (ADR-110 S2)."""
+    reader can answer "this week" from the data (ADR-110 S2).
+
+    ``id_prefix`` (8–36 characters of a task id, as tools show it) keeps the
+    cards whose id starts with it, over the whole own board — not only the
+    newest ``limit`` cards (ADR-110 S2r: an older card's short id was "not
+    found" and the model invented a full id). More than one row means the
+    prefix is ambiguous; the caller lists them, it never picks one."""
     if agent.board_id != board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
 
     query = _task_filter(select(Task).where(Task.board_id == board_id), status_filter, project_id, since)
+    if id_prefix:
+        prefix = id_prefix.lower()
+        # The first 8 characters read the same in every store (PostgreSQL's
+        # uuid text and SQLite's hex both start with them); the rest is
+        # checked on the full id below.
+        query = query.where(cast(Task.id, String).ilike(prefix[:8] + "%"))
     if assigned_agent_id:
         query = query.where(Task.assigned_agent_id == assigned_agent_id)
     if parent_task_id:
@@ -943,6 +959,8 @@ async def agent_list_tasks(
 
     result = await session.exec(query)
     tasks = result.all()
+    if id_prefix:
+        tasks = [t for t in tasks if str(t.id).startswith(id_prefix.lower())]
 
     # Resolve agent names
     agent_ids = {t.assigned_agent_id for t in tasks if t.assigned_agent_id}
