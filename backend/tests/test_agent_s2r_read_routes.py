@@ -100,6 +100,24 @@ async def test_id_prefix_longer_or_upper_case_still_matches(client, make_board, 
         assert ids == {OLD_ID}
 
 
+@pytest.mark.postgres
+@pytest.mark.asyncio
+async def test_id_prefix_on_postgres_uuid_text(client, make_board, make_agent):
+    """The prefix filter casts the uuid column to text: PostgreSQL writes it
+    with dashes, SQLite as hex — the SQLite lane cannot show the first."""
+    board, _a, h = await _agent(make_board, make_agent)
+    twin = "311eccc4-9999-4222-8333-944455556666"
+    await _task(board.id, OLD_ID, "Benchmark - Builder")
+    await _task(board.id, twin, "Twin")
+    await _task(board.id, str(uuid.uuid4()), "Other")
+    url = f"/api/v1/agent/boards/{board.id}/tasks"
+    for prefix, want in (("311eccc4", {OLD_ID, twin}), ("311ECCC4-1111", {OLD_ID}), (OLD_ID, {OLD_ID}),
+                         ("311eccc5", set())):
+        resp = await client.get(url, params={"id_prefix": prefix}, headers=h)
+        assert resp.status_code == 200, resp.text
+        assert {r["id"] for r in resp.json()} == want, prefix
+
+
 @pytest.mark.asyncio
 async def test_id_prefix_stays_on_the_own_board(client, make_board, make_agent):
     board, _a, h = await _agent(make_board, make_agent)
