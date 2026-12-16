@@ -343,7 +343,8 @@ def test_place_check_fails_closed_on_the_system_prompt(place, sabotage):
         pins = json.loads((place / "pins.json").read_text())
         if sabotage == "no_pin":
             del pins["system_prompt"]
-        else:  # the pin names a file elsewhere
+        else:  # the pin names a file outside the image's folder (a true copy, even)
+            (place.parent / "system-prompt.md").write_bytes(prompt.read_bytes())
             pins["system_prompt"]["file"] = "../system-prompt.md"
         (place / "pins.json").write_text(json.dumps(pins))
     code, out = _check(place)
