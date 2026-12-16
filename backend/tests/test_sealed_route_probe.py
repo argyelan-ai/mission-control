@@ -227,6 +227,7 @@ async def _seed(make_board, make_agent, make_task):
     from app.models.approval import Approval
     from app.models.board import Project
     from app.models.chat_record import Chat
+    from app.models.deliverable import TaskDeliverable
 
     board = await make_board(slug=f"probe-{uuid.uuid4().hex[:8]}")
     raw, token_hash = generate_agent_token()
@@ -242,7 +243,9 @@ async def _seed(make_board, make_agent, make_task):
             board_id=board.id, agent_id=agent.id, action_type="install_skill",
             description="probe", payload={"requester_agent_id": str(agent.id)}, status="pending",
         )
-        s.add_all([project, chat, approval])
+        deliverable = TaskDeliverable(task_id=task.id, agent_id=agent.id, deliverable_type="document",
+                                      title="probe document", content="probe text")
+        s.add_all([project, chat, approval, deliverable])
         await s.commit()
     return SimpleNamespace(
         raw=raw, agent=agent,
@@ -250,6 +253,7 @@ async def _seed(make_board, make_agent, make_task):
             "board_id": str(board.id), "task_id": str(task.id), "agent_id": str(agent.id),
             "project_id": str(project.id), "chat_id": str(chat.id), "approval_id": str(approval.id),
             "target_agent_id": str(agent.id), "request_id": str(approval.id),
+            "deliverable_id": str(deliverable.id),
         },
     )
 
