@@ -206,6 +206,12 @@ class FakeMC:
             def request(self, method, url, headers=None, params=None, json=None, **kw):
                 path = url.split("://", 1)[-1]
                 path = path[path.index("/"):] if "/" in path else path
+                # a query written into the URL (mc-mcp's _agent_get, in the
+                # egress guard's form) is recorded like params, decoded
+                path, _, query = path.partition("?")
+                if query and params is None:
+                    from urllib.parse import parse_qsl
+                    params = dict(parse_qsl(query, keep_blank_values=True))
                 fake.calls.append({
                     "method": method, "path": path, "headers": dict(headers or {}),
                     "params": params, "json": json,

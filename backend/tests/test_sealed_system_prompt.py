@@ -56,7 +56,7 @@ def test_prompt_carries_the_7a_rules():
     assert "right hand" in low and "cannot change anything" in low
     # language: the language of the question, also no English lead-in
     assert "answer in the language of the operator's question" in low
-    assert "write nothing before your tool calls" in low
+    assert "write no text until your final answer" in low
     # tools: MC tools first, never files or shell
     assert "call the mc tools first" in low
     assert "never try to read files or run commands" in low
@@ -147,3 +147,37 @@ def test_fleet_command_gets_none_of_it(acp_client, monkeypatch, tmp_path):
     guard.write_text("")
     monkeypatch.setenv("OMP_GUARD_HOOK_FILE", str(guard))
     assert acp_client.default_command() == ["omp", "acp", "--hook", str(guard)]
+
+
+# ── S2r2 (2026-12-17): this chat, no text between tool calls, short answers ──
+
+
+def _prompt_low() -> str:
+    return " ".join(PROMPT.read_text(encoding="utf-8").lower().split())
+
+
+def test_prompt_keeps_what_was_said_earlier_in_this_chat():
+    """p11: "You have no memory of earlier chats" made the model deny a fact
+    the operator had given two lines earlier in the same chat."""
+    low = _prompt_low()
+    assert "you have no memory of earlier chats. if asked about one, say so." not in low
+    assert "you know everything said earlier in this chat" in low
+    assert "you have no memory of other chats" in low
+
+
+def test_prompt_forbids_text_between_tool_calls():
+    """p12 repeated its answer before and after a tool call; p14 wrote an
+    English line mid-turn. The rule covers the whole turn, not only the
+    start."""
+    low = _prompt_low()
+    assert "write no text until your final answer" in low
+    assert "not before, between or after tool calls" in low
+
+
+def test_prompt_asks_for_short_answers():
+    """Decode was 63 % of the S2r2 time: 200-800 answer tokens each."""
+    low = _prompt_low()
+    assert "as few sentences as the question needs" in low
+    assert "use a list or table only when asked or for more than 3 items" in low
+    assert "do not restate the question" in low
+    assert "no closing offer" in low

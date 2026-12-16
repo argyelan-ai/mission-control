@@ -47,13 +47,14 @@ SEALED_ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/agent/boards/{board_id}/tasks"): (
         "task list of the place's own board (tasks:read, own board only), with each "
         "task's project and dates, filterable by status, project and changed-since, and "
-        "by an id prefix over the whole board (S2r); "
+        "by an id prefix over the whole board (S2r) and by assignee (an agent id or "
+        "name of the own board, S2r2); "
         "catalog tools mc_tasks, mc_checklist, mc_get_deliverables"
     ),
     ("GET", "/api/v1/agent/boards/{board_id}/task-counts"): (
         "task counts of the place's own board, total and per status, no text "
-        "(tasks:read, own board only), narrowed by the same project and since filters "
-        "as the list; catalog tool mc_tasks states \"N of M\" from it"
+        "(tasks:read, own board only), narrowed by the same project, since and assignee "
+        "filters as the list; catalog tool mc_tasks states \"N of M\" from it"
     ),
     ("GET", "/api/v1/agent/boards/{board_id}/projects"): (
         "project list of the place's own board (project:read or tasks:read, own board "

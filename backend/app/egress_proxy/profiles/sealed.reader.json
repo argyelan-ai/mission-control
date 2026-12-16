@@ -6,8 +6,8 @@
       "rules": [
         {"method": "GET", "path": "/health"},
         {"method": "GET", "path": "/api/v1/agent/me"},
-        {"method": "GET", "path": "/api/v1/agent/boards/{board_id}/tasks", "query": ["limit", "status", "project_id", "since", "id_prefix"]},
-        {"method": "GET", "path": "/api/v1/agent/boards/{board_id}/task-counts", "query": ["project_id", "since"]},
+        {"method": "GET", "path": "/api/v1/agent/boards/{board_id}/tasks", "query": ["limit", "status", "project_id", "since", "id_prefix", "assignee"]},
+        {"method": "GET", "path": "/api/v1/agent/boards/{board_id}/task-counts", "query": ["project_id", "since", "assignee"]},
         {"method": "GET", "path": "/api/v1/agent/boards/{board_id}/projects"},
         {"method": "GET", "path": "/api/v1/agent/boards/{board_id}/agents"},
         {"method": "GET", "path": "/api/v1/agent/boards/{board_id}/tasks/{task_id}/checklist"},
