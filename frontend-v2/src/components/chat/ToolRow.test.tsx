@@ -356,6 +356,21 @@ describe("ToolRow — an opened command row (16.12.2026)", () => {
     expect(screen.queryByText(/"timeout"/)).toBeNull();
   });
 
+  it("a failed row's error wraps so it is read whole; normal output keeps terminal layout", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <ToolRow ev={mkEvent({ name: "Bash", title: "$ false", status: "error", result: "ERROR 2002 (HY000): Can't connect to local server" })} detailLevel="normal" />
+        <ToolRow ev={mkEvent({ uuid: "u2", toolUseId: "t2", name: "Bash", title: "$ pytest", result: "tests/a.py ....... [ 9%]" })} detailLevel="normal" />
+      </>,
+    );
+    for (const b of screen.getAllByRole("button", { expanded: false })) await user.click(b);
+    const [err, out] = screen.getAllByTestId("tool-result");
+    expect(err).toHaveClass("whitespace-pre-wrap", "break-words");
+    expect(out.className).toMatch(/\bwhitespace-pre\b/);
+    expect(out.className).not.toMatch(/pre-wrap/);
+  });
+
   it("a one-line command is not shown twice: the opened title wraps and carries it, no command box below (K3)", async () => {
     render(<ToolRow ev={mkEvent({ name: "Bash", title: "$ ls -la /tmp", detail: { command: "ls -la /tmp" }, result: "x" })} detailLevel="normal" />);
     const title = screen.getByTestId("tool-row-title");

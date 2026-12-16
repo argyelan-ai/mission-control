@@ -251,7 +251,7 @@ export const ToolRow = memo(function ToolRow({
             <>
               {" "}
               <span
-                className={isCommand ? `font-mono text-xs ${expanded ? "break-all" : ""}` : undefined}
+                className={isCommand ? "font-mono text-xs" : undefined}
                 style={{ color: verbHidden ? C.textSecondary : C.textMuted }}
               >
                 {object}
@@ -366,7 +366,12 @@ export const ToolRow = memo(function ToolRow({
               {showResult && (
                 <pre
                   data-testid="tool-result"
-                  className="max-h-[320px] max-w-full overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm whitespace-pre"
+                  className={`max-h-[320px] max-w-full overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm ${
+                    // Output keeps terminal layout (a pytest dot row wrapped
+                    // into fragments); an error is a sentence the operator
+                    // must read whole on the phone, so it wraps (K3).
+                    isError ? "whitespace-pre-wrap break-words" : "whitespace-pre"
+                  }`}
                   style={{
                     background: "var(--color-bg-elevated)",
                     color: isError ? failed.resultText : C.textSecondary,
