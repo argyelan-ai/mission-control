@@ -12,6 +12,8 @@ import Link from "next/link";
 import { ChatList, NewChatPlus } from "./ChatList";
 import { MainNavTiles } from "./MainNavRows";
 import { useMobileNav, useMobileNavOptional } from "./MobileNav";
+import { useChatDrawerStore } from "@/lib/chatDrawerStore";
+import { useSwipeToClose } from "@/hooks/useDrawerSwipe";
 
 /** The sidebar icon that opens the drawer — chat header and app bar alike.
  *  Visible circle 36 px, finger target 44 px (K11).
@@ -29,6 +31,9 @@ export function DrawerButton({ className = "" }: { className?: string }) {
 function DrawerButtonInner({ className, open, onOpen }: { className: string; open: boolean; onOpen: () => void }) {
   const t = useTranslations("cockpit");
   const count = useWaitingCount();
+  // While this icon is on screen, the edge swipe opens the same drawer
+  // (hooks/useDrawerSwipe.ts) — one way in, whether tapped or swiped.
+  useEffect(() => useChatDrawerStore.getState().registerMenuButton(), []);
   return (
     <button
       type="button"
@@ -63,7 +68,9 @@ function DrawerButtonInner({ className, open, onOpen }: { className: string; ope
  * 29.11.2026, like a desktop chat app; tiles instead of rows since
  * 08.12.2026, variant A, so six pinned pages no longer squeeze the list). Since 04.12.2026 it is the phone's
  * only menu: the bottom dock is gone (operator decision). Closes on a
- * pick, on the scrim, on Esc and on any route change (MobileNavProvider).
+ * pick, on the scrim, on Esc, on a swipe to the left and on any route change
+ * (MobileNavProvider). A swipe from the left edge opens it like the sidebar
+ * icon does (hooks/useDrawerSwipe.ts).
  * Desktop never shows it — the same list stands in the left column there.
  */
 export function ChatDrawer() {
@@ -71,10 +78,14 @@ export function ChatDrawer() {
   const tShell = useTranslations("shell");
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const voice = useVoiceContext();
-  const { drawerOpen, setDrawerOpen } = useMobileNav();
+  const { drawerOpen, setDrawerOpen, dismissDrawer } = useMobileNav();
   const reduce = useReducedMotion();
+  // A pick (a row, a tile, search, Jarvis) closes; the scrim, Esc and a swipe
+  // to the left dismiss — see MobileNavProvider.dismissDrawer.
   const close = () => setDrawerOpen(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
+  useSwipeToClose(layerRef, drawerOpen, dismissDrawer);
 
   // Focus (shell review D1): into the drawer on open, kept inside while it is
   // open (Tab cycles), back to whatever opened it on close — a modal dialog
@@ -115,11 +126,11 @@ export function ChatDrawer() {
   return (
     <AnimatePresence>
       {drawerOpen && (
-        <div className="md:hidden fixed inset-0 z-50" data-testid="chat-drawer-layer">
+        <div ref={layerRef} className="md:hidden fixed inset-0 z-50" data-testid="chat-drawer-layer">
           <motion.button
             type="button"
             aria-label={t("closeChats")}
-            onClick={close}
+            onClick={dismissDrawer}
             className="absolute inset-0 cursor-pointer"
             style={{ background: alpha(C.scrim, 0.75) }}
             initial={{ opacity: 0 }}

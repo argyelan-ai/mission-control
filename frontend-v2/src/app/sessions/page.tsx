@@ -41,6 +41,7 @@ import { PanelResizeHandle } from "@/components/chat/PanelResizeHandle";
 import { useComposerInset } from "@/components/chat/useComposerInset";
 import { clampPanelWidth, defaultPanelWidth, loadPanelWidth, panelOverlays, savePanelWidth } from "@/lib/panelWidth";
 import { loadRecentChats, rememberChat } from "@/lib/recentChats";
+import { useChatDrawerStore } from "@/lib/chatDrawerStore";
 import { CHAT_ENTRY_PARAM, chatUrl, isPhoneViewport, takeDirectLoad, usePhoneViewport, type ChatKind } from "@/lib/chatHistory";
 import { useHeadRuns } from "@/components/heads/useHeadRuns";
 import { useBoundTasks } from "./useBoundTasks";
@@ -567,6 +568,8 @@ function SessionsPageContent() {
   const pendingChatUrl = useRef<string | null>(null);
   // The chat the URL named last — when it leaves the URL, back went to the list.
   const lastChatKey = useRef<string | null>(null);
+  // Its URL — where dismissing the drawer that back opened returns to.
+  const lastChatUrl = useRef<string | null>(null);
   useEffect(() => {
     const agentParam = searchParams.get("agent");
     const groupParam = searchParams.get("group");
@@ -591,13 +594,26 @@ function SessionsPageContent() {
         return;
       }
       // Back (swipe, browser or the header chevron) left the chat's entry
-      // for the list's.
-      if (lastChatKey.current) setMobileView("list");
+      // for the list's. On the phone that list is the chat drawer — the same
+      // one the chat header's sidebar icon opens (operator report
+      // 15.12.2026: the edge swipe brought back the old full-screen list).
+      // The chat stays on screen under it; dismissing the drawer goes forward
+      // to the chat again (lib/chatDrawerStore.ts). Desktop shows both.
+      if (lastChatKey.current) {
+        if (isPhoneViewport() && lastChatUrl.current) {
+          useChatDrawerStore.getState().openForBack(lastChatUrl.current);
+        } else {
+          setMobileView("list");
+        }
+      }
       lastChatKey.current = null;
+      lastChatUrl.current = null;
       return;
     }
     if (key === handledParam.current) return;
     let url: string;
+    // The chat's own URL, without a search hit's jump (`&msg=…`).
+    let plainUrl: string | null = null;
     if (agentParam) {
       const agent = agents.find((a) => a.id === agentParam);
       if (!agent) return; // list not loaded yet — try again on the next render
@@ -609,7 +625,8 @@ function SessionsPageContent() {
       setMobileView("chat");
       rememberChat({ kind: "agent", id: agent.id });
       // A search hit's message (`&msg=…`) rides along: ChatView jumps to it.
-      url = carryJumpParams(chatParam ? furtherChatHref(agent.id, chatParam) : chatUrl("agent", agent.id), searchParams);
+      plainUrl = chatParam ? furtherChatHref(agent.id, chatParam) : chatUrl("agent", agent.id);
+      url = carryJumpParams(plainUrl, searchParams);
     } else if (groupParam) {
       if (!groups.some((g) => g.id === groupParam)) return;
       handledParam.current = key;
@@ -632,6 +649,10 @@ function SessionsPageContent() {
       url = chatUrl("head", headParam as string);
     }
     lastChatKey.current = key;
+    lastChatUrl.current = plainUrl ?? url;
+    // The URL names a chat again (a pick, forward, the drawer dismissed):
+    // the drawer no longer stands in for the list.
+    if (useChatDrawerStore.getState().returnTo) useChatDrawerStore.getState().setOpen(false);
     const insert = arrival.current === "insert";
     arrival.current = "none";
     if (insert && isPhoneViewport()) {
