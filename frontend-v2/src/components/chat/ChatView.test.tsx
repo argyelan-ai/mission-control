@@ -704,7 +704,7 @@ describe("ChatView", () => {
     expect(screen.queryByText("Thought")).not.toBeInTheDocument();
     // No group chip either — Kompakt hides the activity entirely, it doesn't
     // trade a wall of rows for a wall of chips.
-    expect(screen.queryByTestId("tool-group")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("tool-list")).not.toBeInTheDocument();
   });
 
   it("Answer only shows the agent's last reply of the turn, no machinery", () => {
@@ -714,7 +714,7 @@ describe("ChatView", () => {
 
     expect(screen.getByText("Hallo!")).toBeInTheDocument();
     expect(screen.queryByText("Let me look")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("tool-group")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("tool-list")).not.toBeInTheDocument();
     expect(screen.queryByTitle("Read foo.py")).not.toBeInTheDocument();
   });
 
@@ -752,34 +752,51 @@ describe("ChatView", () => {
     expect(screen.queryByTestId("changes-inline-stub")).toBeNull();
   });
 
-  it("Normal collapses a run of tool/thinking events into one group chip", async () => {
-    mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, TOOL, THINKING] }));
+  it("Normal lists every tool call of a run as its own row — nothing hidden behind a summary (operator wish 16.12.2026)", async () => {
+    const TOOL2: ToolEvent = { ...TOOL, uuid: "u4", toolUseId: "tu-2", name: "Bash", title: "$ ls -la", result: "a.txt\nb.txt", ts: "2026-08-15T10:00:03Z" };
+    mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, TOOL, THINKING, TOOL2] }));
     const user = userEvent.setup();
     renderChatView({ detailLevel: "normal" });
 
-    // The wall of rows is gone by default — one summary chip stands in for it.
-    // The chip's own label comes from `toolGroupLabel` (ToolGroup.test.tsx
-    // owns its exact EN/DE wording); the global test mock here does not
-    // emulate ICU plurals, so this only checks the key resolved, in English
-    // (review finding on PR #756 round 3: this used to be hardcoded German).
-    const chip = screen.getByRole("button", { name: /tool used/ });
-    expect(chip).toHaveTextContent(/thought/);
-    expect(screen.queryByTitle("Read foo.py")).not.toBeInTheDocument();
-    expect(screen.queryByText("Thought")).not.toBeInTheDocument();
+    // One plain list, one row per tool call (and the thought as its own row),
+    // with no summary button in front of them.
+    const list = screen.getByTestId("tool-list");
+    expect(within(list).getAllByTestId("tool-row")).toHaveLength(2);
+    expect(within(list).getByTitle("Read foo.py")).toBeInTheDocument();
+    expect(within(list).getByTitle("$ ls -la")).toBeInTheDocument();
+    expect(within(list).getByText("Thought")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /tools? used/ })).not.toBeInTheDocument();
 
-    await user.click(chip);
-    expect(screen.getByTitle("Read foo.py")).toBeInTheDocument();
-    expect(screen.getByText("Thought")).toBeInTheDocument();
-    // Rows themselves are still collapsed at Normal — that's Verbose's job.
-    expect(screen.queryByText(/file_path/)).not.toBeInTheDocument();
+    // Rows start closed; a tap opens exactly that row, a second tap closes it.
+    const lsRow = within(list).getByTitle("$ ls -la").closest("button")!;
+    expect(lsRow).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("tool-result")).not.toBeInTheDocument();
+    await user.click(lsRow);
+    expect(lsRow).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("tool-result")).toHaveTextContent("a.txt");
+    expect(within(list).getByTitle("Read foo.py").closest("button")).toHaveAttribute("aria-expanded", "false");
+    await user.click(lsRow);
+    expect(lsRow).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("tool-result")).not.toBeInTheDocument();
   });
 
-  it("Normal leaves a lone tool event as a plain row (no group chip)", () => {
+  it("a tool row opens from the keyboard too (Enter on the focused row)", async () => {
+    const TOOL2: ToolEvent = { ...TOOL, uuid: "u4", toolUseId: "tu-2", name: "Bash", title: "$ ls -la", result: "a.txt", ts: "2026-08-15T10:00:03Z" };
+    mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, TOOL, TOOL2] }));
+    const user = userEvent.setup();
+    renderChatView({ detailLevel: "normal" });
+    const lsRow = screen.getByTitle("$ ls -la").closest("button")!;
+    lsRow.focus();
+    await user.keyboard("{Enter}");
+    expect(lsRow).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("Normal leaves a lone tool event as a plain row", () => {
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, TOOL, { ...MSG, uuid: "u9", text: "Fertig." }] }));
     renderChatView({ detailLevel: "normal" });
 
     expect(screen.getByTitle("Read foo.py")).toBeInTheDocument();
-    expect(screen.queryByTestId("tool-group")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("tool-list")).not.toBeInTheDocument();
   });
 
   it("the tool the agent works on right now shimmers; once the turn is idle it does not (chat elements 01.12.2026)", () => {

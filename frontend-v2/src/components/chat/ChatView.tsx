@@ -51,7 +51,6 @@ import { StreamingAnswer } from "./StreamingAnswer";
 import { TodoPanel } from "./TodoPanel";
 import { LiveThinkingRow } from "./LiveThinkingRow";
 import { SubagentGroup } from "./SubagentGroup";
-import { ToolGroup } from "./ToolGroup";
 import { ToolOutputContext, createToolOutputStore, type ToolOutputStore } from "./toolOutputStore";
 import { ChatMediaContext } from "./chatMedia";
 import { ChatResendContext, useResendableErrorUuid, type ChatResend } from "./chatResend";
@@ -1479,6 +1478,22 @@ export function ChatView({
     rootRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
   }, [newChatEmpty, chatParam]);
 
+  // How a row is drawn is the `chat.event` registry's (ADR-107 §3).
+  function eventRow(ev: TimelineChatEvent) {
+    return renderChatEvent({
+      ev,
+      detailLevel,
+      showModel: modelBadges.has(ev.uuid),
+      live: ev.uuid === liveUuid,
+      flash: ev.uuid === flashUuid,
+      elicitationResults: stream.elicitationResults,
+      // Read-only for a head's transcript and for a non-admin
+      // (the answer endpoint is operator-only, like the composer).
+      answerAgentId: head || !isAdmin ? null : agent?.id ?? null,
+      chatId: controlChatId,
+    });
+  }
+
   // Moved here, AFTER every hook above (review finding on PR #756): every
   // value computed since `stream` is already null/empty-safe for
   // `agent: null, head: null` (`stream` itself comes from
@@ -1521,28 +1536,18 @@ export function ChatView({
                   return <SubagentGroup key={`sidechain-${item.events[0].uuid}`} events={item.events} />;
                 }
                 if (item.kind === "activity") {
+                  /* A working stretch is a plain list: every tool call and
+                     every thought is its own row, one below the other, and a
+                     tap opens that row (operator wish 16.12.2026 — the old
+                     "8 tools used, 9× thought ›" summary hid them). The rows
+                     come from the same `chat.event` registry as a lone row. */
                   return (
-                    <ToolGroup
-                      key={`activity-${item.events[0].uuid}`}
-                      events={item.events}
-                      detailLevel={detailLevel}
-                      endTs={item.endTs}
-                    />
+                    <div key={`activity-${item.events[0].uuid}`} data-testid="tool-list">
+                      {item.events.map((ev) => eventRow(ev))}
+                    </div>
                   );
                 }
-                // How the row is drawn is the `chat.event` registry's (ADR-107 §3).
-                const row = renderChatEvent({
-                  ev: item.event,
-                  detailLevel,
-                  showModel: modelBadges.has(item.event.uuid),
-                  live: item.event.uuid === liveUuid,
-                  flash: item.event.uuid === flashUuid,
-                  elicitationResults: stream.elicitationResults,
-                  // Read-only for a head's transcript and for a non-admin
-                  // (the answer endpoint is operator-only, like the composer).
-                  answerAgentId: head || !isAdmin ? null : agent?.id ?? null,
-                  chatId: controlChatId,
-                });
+                const row = eventRow(item.event);
                 if (item.event.uuid !== latestAnswerUuid || !agent || !onOpenPanel) return row;
                 return (
                   <Fragment key={item.event.uuid}>

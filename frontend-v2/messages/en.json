@@ -1522,14 +1522,6 @@
       "expand": "Show helpers",
       "collapse": "Hide helpers"
     },
-    "toolGroup": {
-      "commands": "{count, plural, one {# command executed} other {# commands executed}}",
-      "tools": "{count, plural, one {# tool used} other {# tools used}}",
-      "failed": "{count} failed",
-      "thoughts": "{count, plural, one {thought} other {#× thought}}",
-      "activity": "Activity",
-      "errorIncluded": "error included"
-    },
     "toolCard": {
       "running": "running",
       "liveOutput": "Live output",
@@ -4885,6 +4877,9 @@
     "showMore": "Show more",
     "showLess": "Show less",
     "quoteReply": "Quote in reply",
+    "copyMessage": "Copy answer",
+    "copied": "Copied",
+    "copyFailed": "Copy not available",
     "event": {
       "task": "Task",
       "correction": "Correction",

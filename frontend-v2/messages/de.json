@@ -1522,14 +1522,6 @@
       "expand": "Helfer anzeigen",
       "collapse": "Helfer ausblenden"
     },
-    "toolGroup": {
-      "commands": "{count, plural, one {# Befehl ausgeführt} other {# Befehle ausgeführt}}",
-      "tools": "{count, plural, one {# Werkzeug verwendet} other {# Werkzeuge verwendet}}",
-      "failed": "{count} fehlgeschlagen",
-      "thoughts": "{count, plural, one {nachgedacht} other {#× nachgedacht}}",
-      "activity": "Aktivität",
-      "errorIncluded": "Fehler enthalten"
-    },
     "toolCard": {
       "running": "läuft",
       "liveOutput": "Laufende Ausgabe",
@@ -4885,6 +4877,9 @@
     "showMore": "Mehr anzeigen",
     "showLess": "Weniger anzeigen",
     "quoteReply": "In der Antwort zitieren",
+    "copyMessage": "Antwort kopieren",
+    "copied": "Kopiert",
+    "copyFailed": "Kopieren nicht möglich",
     "event": {
       "task": "Aufgabe",
       "correction": "Korrektur",

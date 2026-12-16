@@ -28,7 +28,7 @@ export function CommandRow({
   detailLevel?: DetailLevel;
 }) {
   const [expanded, setExpanded] = useState(detailLevel === "verbose");
-  // Same re-sync as ToolRow/ThinkingRow/ToolGroup (review finding I-3).
+  // Same re-sync as ToolRow/ThinkingRow (review finding I-3).
   useEffect(() => {
     setExpanded(detailLevel === "verbose");
   }, [detailLevel]);

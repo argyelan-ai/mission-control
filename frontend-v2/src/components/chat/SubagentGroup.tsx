@@ -60,7 +60,7 @@ export function SubagentGroup({ events }: { events: ChatEvent[] }) {
   const Chevron = expanded ? ChevronDown : ChevronRight;
 
   return (
-    // Padded wrapper + full-width inner box, matching ToolGroup and the message
+    // Padded wrapper + full-width inner box, matching the tool list and the message
     // rows. The old `mx-4` + `calc(100% - 2rem)` hard-coded one breakpoint's
     // gutter, so at md (px-5) the subagent card sat 4px left of everything else.
     <div className="w-full px-4 md:px-5 py-1.5">
