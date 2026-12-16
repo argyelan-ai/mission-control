@@ -510,7 +510,8 @@ def mc_agents(board_id: str = "") -> str:
         ]
         gone = (f"; {archived} archived agent{'s' if archived != 1 else ''} not listed"
                 if archived else "")
-        head = (f"{len(agents)} agents on this board (complete list{gone}): {_count_line(modes)}. "
+        noun = "agent" if len(agents) == 1 else "agents"
+        head = (f"{len(agents)} {noun} on this board (complete list{gone}): {_count_line(modes)}. "
                 "Columns: name | role | mode · status | provisioning | id.")
         return "\n".join([head] + lines)
     params = {}
