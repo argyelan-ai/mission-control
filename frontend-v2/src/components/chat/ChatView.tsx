@@ -46,6 +46,7 @@ import { helperReports, isHelperSpawn } from "./helpers";
 import { WorkingOnRow, type WorkingOn } from "./WorkingOnRow";
 import { matchRuns } from "./agentRuns";
 import type { TimelineItem } from "./buildTimelineItems";
+import { ToolListSummary } from "./ToolListSummary";
 import { ChatMessage } from "./ChatMessage";
 import { StreamingAnswer } from "./StreamingAnswer";
 import { TodoPanel } from "./TodoPanel";
@@ -1543,6 +1544,9 @@ export function ChatView({
                      come from the same `chat.event` registry as a lone row. */
                   return (
                     <div key={`activity-${item.events[0].uuid}`} data-testid="tool-list">
+                      {/* A fixed count above the rows ("8 tools · 9× thought ·
+                          9 min"), never a fold (operator decision 17.12.2026). */}
+                      <ToolListSummary events={item.events} endTs={item.endTs} />
                       {item.events.map((ev) => eventRow(ev))}
                     </div>
                   );

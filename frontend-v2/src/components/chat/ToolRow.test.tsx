@@ -222,29 +222,102 @@ describe("ToolRow — chat elements redesign (01.12.2026)", () => {
     expect(other).not.toHaveClass("text-shimmer");
   });
 
-  it("a finished command gets a ✓ in the ok colour; other tools never do", () => {
+  it("success is quiet: no ✓ and no marker on a row that worked (operator decision 17.12.2026)", () => {
     render(
       <>
         <ToolRow ev={mkEvent({ name: "Bash", title: "$ npm run test", result: "ok" })} detailLevel="normal" />
         <ToolRow ev={mkEvent({ uuid: "u2", toolUseId: "t2" })} detailLevel="normal" />
       </>,
     );
-    const ok = screen.getAllByTestId("tool-row-ok");
-    expect(ok).toHaveLength(1);
-    expect(ok[0].getAttribute("style")).toContain(STATUS_TEXT.online);
+    expect(screen.queryByTestId("tool-row-ok")).toBeNull();
+    expect(screen.queryByTestId("tool-row-error-dot")).toBeNull();
+    expect(document.querySelector('[role="img"]')).toBeNull();
     // the command itself is a machine value: mono (K7)
     expect(screen.getByText("npm run test")).toHaveClass("font-mono");
-    expect(screen.getByText("Command")).toBeInTheDocument();
   });
 
-  it("a failed or still running command gets no ✓", () => {
+  it("only a failed row gets the failure marker", () => {
     render(
       <RunningToolContext.Provider value="t-run">
         <ToolRow ev={mkEvent({ name: "Bash", title: "$ false", status: "error", result: "exit 1" })} detailLevel="normal" />
+        <ToolRow ev={mkEvent({ uuid: "u2", name: "Bash", title: "$ true", toolUseId: "t2", result: "" })} detailLevel="normal" />
         <ToolRow ev={mkEvent({ uuid: "u3", name: "Bash", title: "$ sleep 9", toolUseId: "t-run", result: null })} detailLevel="normal" />
       </RunningToolContext.Provider>,
     );
-    expect(screen.queryByTestId("tool-row-ok")).toBeNull();
+    const marks = screen.getAllByTestId("tool-row-error-dot");
+    expect(marks).toHaveLength(1);
+    expect(marks[0].closest("button")!.querySelector('[data-testid="tool-row-title"]')).toHaveAttribute("title", "$ false");
+  });
+
+  it("a command row drops the visible word 'Command' — the icon says it — but keeps it for screen readers", () => {
+    render(<ToolRow ev={mkEvent({ name: "Bash", title: "$ ls -la", result: "a" })} detailLevel="normal" />);
+    const word = screen.getByText("Command");
+    expect(word).toHaveClass("sr-only");
+    expect(screen.getByRole("button", { name: /Command ls -la/ })).toBeInTheDocument();
+  });
+
+  it("a non-command row keeps its verb visible", () => {
+    render(<ToolRow ev={mkEvent()} detailLevel="normal" />);
+    expect(screen.getByText("Read")).not.toHaveClass("sr-only");
+  });
+});
+
+describe("ToolRow — secrets are masked (operator decision 17.12.2026)", () => {
+  const FAKE = "fakeBearerValue123";
+
+  it("in the collapsed title and its tooltip", () => {
+    render(
+      <ToolRow
+        ev={mkEvent({ name: "Bash", title: `$ curl -H "Authorization: Bearer ${FAKE}" https://x.test` })}
+        detailLevel="normal"
+      />,
+    );
+    const title = screen.getByTestId("tool-row-title");
+    expect(title.textContent).not.toContain(FAKE);
+    expect(title.getAttribute("title")).not.toContain(FAKE);
+    expect(title.textContent).toContain("••••");
+  });
+
+  it("in the opened command, the opened JSON input and the output — with no way to reveal", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <ToolRow
+          ev={mkEvent({
+            name: "Bash",
+            title: "$ mysql -u root -p'fakeDbPw' shop",
+            detail: { command: "mysql -u root -p'fakeDbPw' shop" },
+            result: "DATABASE_URL=postgres://mc:fakeUrlPw@db/mc\nok",
+          })}
+          detailLevel="normal"
+        />
+        <ToolRow
+          ev={mkEvent({
+            uuid: "u2",
+            toolUseId: "t2",
+            name: "mcp__x__login",
+            title: "mcp__x__login",
+            detail: { user: "a", password: "fakeJsonPw", headers: { Authorization: "opaqueFake" } },
+            result: '{"token":"fakeResultToken"}',
+          })}
+          detailLevel="normal"
+        />
+      </>,
+    );
+    for (const b of screen.getAllByRole("button", { expanded: false })) await user.click(b);
+    const text = document.body.textContent ?? "";
+    for (const secret of ["fakeDbPw", "fakeUrlPw", "fakeJsonPw", "opaqueFake", "fakeResultToken"]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(screen.getByTestId("tool-command").textContent).toBe("mysql -u root -p•••• shop");
+    expect(screen.queryByRole("button", { name: /show|reveal|zeigen/i })).toBeNull();
+  });
+
+  it("normal output stays as it is", async () => {
+    render(<ToolRow ev={mkEvent({ name: "Bash", title: "$ ssh -p 22 host uptime", detail: { command: "ssh -p 22 host uptime" }, result: "up 3 days" })} detailLevel="normal" />);
+    await userEvent.setup().click(screen.getByRole("button", { expanded: false }));
+    expect(screen.getByTestId("tool-command").textContent).toBe("ssh -p 22 host uptime");
+    expect(screen.getByTestId("tool-result").textContent).toBe("up 3 days");
   });
 });
 

@@ -2,8 +2,9 @@
 
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, FileText, Pencil, Terminal, Globe, Bot, Plug, Search, Wrench } from "lucide-react";
+import { FileText, Pencil, Terminal, Globe, Bot, Plug, Search, Wrench } from "lucide-react";
 import { C, STATUS_TEXT, stepFailedStyle } from "@/lib/colors";
+import { maskSecrets, maskTree } from "@/lib/maskSecrets";
 import { formatSpan } from "@/lib/taskDetail/stateLine";
 import { useNow } from "@/hooks/useNow";
 import type { ToolEvent } from "@/lib/chatTypes";
@@ -75,7 +76,7 @@ function LiveOutput({ text }: { text: string }) {
       className="max-h-48 max-w-full overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm whitespace-pre"
       style={{ background: C.term, color: C.termFg }}
     >
-      {text}
+      {maskSecrets(text)}
     </pre>
   );
 }
@@ -198,9 +199,17 @@ export const ToolRow = memo(function ToolRow({
   const parts = splitToolTitle(ev.name, ev.title);
   const verb = parts.verb ? t(`verbs.${parts.verb}`) : parts.lead;
   const isCommand = parts.verb === "command";
-  // Done ✓ only for commands: "it ran and exited fine" is the one result a
-  // command row cannot say otherwise; every other tool's result is its body.
-  const commandOk = isCommand && !isError && ev.result != null && !shimmer;
+  // Success is quiet (operator decision 17.12.2026): a row that worked shows
+  // nothing extra (the ✓ commands had is gone); only a failure gets its marker
+  // (the STEP_FAILED_TONE dot, K20) — the run's summary line says it in words.
+  // The object can hold a secret (`curl -H "Authorization: Bearer …"`): it is
+  // masked here, in the row's tooltip and in every opened body.
+  const object = maskSecrets(parts.object);
+  const fullTitle = maskSecrets(ev.title);
+  // A command row's icon already says "command": the word stays for screen
+  // readers only, the command itself leads.
+  const verbHidden = isCommand && object !== "";
+  const command = body ? commandText(body.detail) : null;
 
   return (
     <div className="w-full px-4" data-testid="tool-row" data-running={running ? "true" : undefined}>
@@ -225,31 +234,27 @@ export const ToolRow = memo(function ToolRow({
           data-testid="tool-row-title"
           data-shimmer={shimmer ? "true" : undefined}
           className={`min-w-0 truncate text-[13px] ${shimmer ? "text-shimmer" : ""}`}
-          title={ev.title}
+          title={fullTitle}
         >
-          <span className="font-medium" style={{ color: isError ? failed.title : C.textSecondary }}>
+          <span
+            className={verbHidden ? "sr-only" : "font-medium"}
+            style={verbHidden ? undefined : { color: isError ? failed.title : C.textSecondary }}
+          >
             {verb}
           </span>
-          {parts.object && (
+          {object && (
             <>
               {" "}
-              <span className={isCommand ? "font-mono text-xs" : undefined} style={{ color: C.textMuted }}>
-                {parts.object}
+              <span
+                className={isCommand ? "font-mono text-xs" : undefined}
+                style={{ color: verbHidden ? C.textSecondary : C.textMuted }}
+              >
+                {object}
               </span>
             </>
           )}
         </span>
 
-        {commandOk && (
-          <Check
-            size={13}
-            data-testid="tool-row-ok"
-            role="img"
-            aria-label={t("ok")}
-            className="shrink-0"
-            style={{ color: STATUS_TEXT.online }}
-          />
-        )}
 
         {/* A task section's step says how long it runs ("running · for
             3 min"); a chat row's running state is its shimmer alone. */}
@@ -335,20 +340,20 @@ export const ToolRow = memo(function ToolRow({
               {diffs.map((diff, i) => (
                 <ToolDiffView key={`${diff.path ?? ""}:${i}`} diff={diff} multi={diffs.length > 1} />
               ))}
-              {showDetail && isCommand && commandText(body.detail) != null ? (
+              {showDetail && isCommand && command != null ? (
                 <pre
                   data-testid="tool-command"
                   className="max-h-[320px] overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm whitespace-pre-wrap break-words"
                   style={{ background: "var(--color-bg-elevated)", color: C.textMuted, border: `1px solid ${C.border}` }}
                 >
-                  {commandText(body.detail)}
+                  {maskSecrets(command)}
                 </pre>
               ) : showDetail && body.detail != null && (
                 <pre
                   className="max-h-[320px] overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm"
                   style={{ background: "var(--color-bg-elevated)", color: C.textMuted, border: `1px solid ${C.border}` }}
                 >
-                  {JSON.stringify(body.detail, null, 2)}
+                  {JSON.stringify(maskTree(body.detail), null, 2)}
                 </pre>
               )}
               {showResult && (
@@ -361,7 +366,7 @@ export const ToolRow = memo(function ToolRow({
                     border: `1px solid ${isError ? failed.resultBorder : C.border}`,
                   }}
                 >
-                  {trimBlankLines(body.result ?? "")}
+                  {maskSecrets(trimBlankLines(body.result ?? ""))}
                 </pre>
               )}
             </>

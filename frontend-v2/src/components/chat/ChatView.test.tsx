@@ -780,6 +780,18 @@ describe("ChatView", () => {
     expect(screen.queryByTestId("tool-result")).not.toBeInTheDocument();
   });
 
+  it("a run of rows has a fixed summary line above it, and every row stays visible (operator decision 17.12.2026)", () => {
+    const TOOL2: ToolEvent = { ...TOOL, uuid: "u4", toolUseId: "tu-2", name: "Bash", title: "$ false", status: "error", result: "exit 1", ts: "2026-08-15T10:00:03Z" };
+    mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, TOOL, THINKING, TOOL2] }));
+    renderChatView({ detailLevel: "normal" });
+    const list = screen.getByTestId("tool-list");
+    const summary = within(list).getByTestId("tool-list-summary");
+    expect(list.firstElementChild).toContainElement(summary);
+    expect(summary).toHaveTextContent("1 failed · 2 tools · 1× thought");
+    expect(summary.closest("button")).toBeNull();
+    expect(within(list).getAllByTestId("tool-row")).toHaveLength(2);
+  });
+
   it("a tool row opens from the keyboard too (Enter on the focused row)", async () => {
     const TOOL2: ToolEvent = { ...TOOL, uuid: "u4", toolUseId: "tu-2", name: "Bash", title: "$ ls -la", result: "a.txt", ts: "2026-08-15T10:00:03Z" };
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, TOOL, TOOL2] }));

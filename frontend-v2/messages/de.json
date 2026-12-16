@@ -1522,6 +1522,11 @@
       "expand": "Helfer anzeigen",
       "collapse": "Helfer ausblenden"
     },
+    "toolList": {
+      "failed": "{count} fehlgeschlagen",
+      "tools": "{count, plural, one {# Werkzeug} other {# Werkzeuge}}",
+      "thoughts": "{count}× nachgedacht"
+    },
     "toolCard": {
       "running": "läuft",
       "liveOutput": "Laufende Ausgabe",
@@ -1561,8 +1566,7 @@
         "web": "Websuche",
         "fetch": "Abruf",
         "agent": "Agent"
-      },
-      "ok": "erfolgreich"
+      }
     },
     "diff": {
       "scopeLabel": "Änderungen",
