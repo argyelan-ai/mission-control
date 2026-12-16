@@ -149,7 +149,9 @@ built-in tool); `--no-tools` only stops the model from wasting rounds on
 tools it may not use. The other flags keep anything omp would discover on
 disk (AGENTS.md, skills, rules, APPEND_SYSTEM.md) out of the prompt. omp
 appends one fixed block of its own (workstation facts and three closing
-rules); the ACP probe accepts exactly that block and nothing else.
+rules); the ACP probe accepts exactly that block and nothing else, and it
+plants a canary `AGENTS.md` and `.omp/APPEND_SYSTEM.md` in its session
+folder that must never reach the model (`context_injected`).
 
 Changing the prompt: edit the file, put its new sha256 into `pins.json`
 (`system_prompt.sha256`; `backend/tests/test_sealed_system_prompt.py` holds

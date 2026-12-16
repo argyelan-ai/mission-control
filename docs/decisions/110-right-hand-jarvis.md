@@ -580,8 +580,11 @@ invented, no lead-in), plus `--no-context-files --no-skills --no-rules
 is pinned by sha256 in `pins.json`; the place check refuses a drifted file,
 and its ACP probe now also fails when any tool besides the catalog's is
 offered (`builtin_tools_offered`) or the system message is not the prompt
-followed only by omp's fixed workstation block (`system_prompt`). The gate
-is unchanged and stays the lock.
+followed only by omp's fixed workstation block (`system_prompt`), or a
+canary `AGENTS.md` / `APPEND_SYSTEM.md` it plants reaches the model
+(`context_injected`). The gate is unchanged and stays the lock; since omp
+now refuses an unoffered built-in itself, the gate's block is proven by its
+self-test and the `omp -p` gate probe, not on the ACP path.
 
 ### 11. Where this ADR departs from the concept
 
