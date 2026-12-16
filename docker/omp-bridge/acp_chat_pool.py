@@ -606,17 +606,6 @@ class PinnedChatSession(acp_chat.ChatSession):
                      "its previous model.",
             )
 
-    def _new_client(self) -> Any:
-        """A fresh child, handshaken — the first half of `_connect`."""
-        client = self._client_factory()
-        client.on_event(self._on_event)
-        client.on_permission(self._on_permission)
-        if self._elicitation_enabled and hasattr(client, "on_elicitation"):
-            client.on_elicitation(self._on_elicitation)
-        client._ensure_process()
-        client.initialize()
-        return client
-
     def _switch_failed(self, event_id: str, code: str, detail: Any, client: Any, *,
                        previous: Optional[str], transcript: Optional[Path],
                        model: Optional[str], resolver: Any) -> None:

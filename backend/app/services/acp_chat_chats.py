@@ -235,7 +235,7 @@ async def follow_viewed_chat(session: AsyncSession, chat: Any) -> None:
 
 async def new_chat_for_reset(session: AsyncSession, user: Any, agent: Any, text: str) -> tuple[dict, str] | None:
     """``/new`` or ``/clear`` with the record AND ``chat_record_new_as_chat``
-    on: a further chat of the agent (committed), as ``chat_record.chat_out``,
+    on: a further chat of the agent (committed), as ``chat_record.chat_view``,
     and the command (``"/new"``). None when the text is no reset MC handles
     here — any other text, the agent's OWN command of that name (it goes to
     the harness as text, as before), or an agent / flag state that keeps
@@ -253,7 +253,7 @@ async def new_chat_for_reset(session: AsyncSession, user: Any, agent: Any, text:
         return None
     chat = await chat_record.create_chat(session, user, agent)
     await session.commit()
-    return chat_record.chat_out(chat), f"/{reset[0]}"
+    return await chat_record.chat_view(session, chat), f"/{reset[0]}"
 
 
 # ── Switch driver (S3 item C, ADR-105) ──────────────────────────────────

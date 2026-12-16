@@ -226,7 +226,8 @@ async def ensure_agent_chat(session: AsyncSession, agent: Any) -> Chat:
             title=(getattr(agent, "name", None) or getattr(agent, "slug", None) or "Chat")[:200],
             harness=getattr(agent, "harness", None),
             runtime_id=getattr(agent, "runtime_id", None),
-            model=getattr(agent, "model", None),
+            # NULL = follows the runtime (see follow_models).
+            model=None,
             workspace_path=getattr(agent, "workspace_path", None),
             legacy_agent_id=agent.id,
             agent_default=True,
@@ -767,7 +768,9 @@ async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: st
         owner_user_id=owner,
         harness=harness,
         runtime_id=getattr(agent, "runtime_id", None),
-        model=getattr(agent, "model", None),
+        # NULL = follows the runtime: copying the agent's model of today
+        # froze it (live 16.12.2026, see follow_models).
+        model=None,
         workspace_path=getattr(agent, "workspace_path", None),
         legacy_agent_id=agent.id,
         agent_default=False,
@@ -1325,12 +1328,68 @@ async def resume_plan(session: AsyncSession, chat: Chat) -> dict[str, Any]:
     return plan
 
 
-def chat_out(chat: Chat) -> dict[str, Any]:
+def model_pinned(chat: Chat) -> bool:
+    """``chats.model`` set = someone picked this model for the chat (a chat
+    switch); NULL = the chat follows its runtime."""
+    return bool((chat.model or "").strip())
+
+
+async def follow_models(session: AsyncSession, chats: list[Chat]) -> dict[uuid.UUID, str | None]:
+    """The model each chat runs as MC knows it, by chat id.
+
+    A pick (:func:`model_pinned`) wins. Otherwise the chat follows its
+    runtime: the runtime's current model (a recipe switch updates the row),
+    else — only on the agent's own runtime — the agent's model (runtimes that
+    name no model, e.g. Claude), else None: unknown is shown as unknown,
+    never as a name from before a switch (live 16.12.2026: a chat created on
+    the 12th said GLM after the runtime moved to DeepSeek on the 15th)."""
+    from app.models.agent import Agent
+    from app.models.runtime import Runtime
+
+    follow = [c for c in chats if not model_pinned(c)]
+    runtime_ids = {c.runtime_id for c in follow if c.runtime_id is not None}
+    agent_ids = {c.legacy_agent_id for c in follow if c.legacy_agent_id is not None}
+    runtime_model: dict[uuid.UUID, str | None] = {}
+    if runtime_ids:
+        for rid, model in (await session.exec(
+            select(Runtime.id, Runtime.model_identifier).where(Runtime.id.in_(runtime_ids))
+        )).all():
+            runtime_model[rid] = model
+    agent_pair: dict[uuid.UUID, tuple[uuid.UUID | None, str | None]] = {}
+    if agent_ids:
+        for aid, rid, model in (await session.exec(
+            select(Agent.id, Agent.runtime_id, Agent.model).where(Agent.id.in_(agent_ids))
+        )).all():
+            agent_pair[aid] = (rid, model)
+    out: dict[uuid.UUID, str | None] = {}
+    for chat in chats:
+        if model_pinned(chat):
+            out[chat.id] = chat.model
+            continue
+        model = (runtime_model.get(chat.runtime_id) or "").strip() if chat.runtime_id else ""
+        if not model:
+            agent_rt, agent_model = agent_pair.get(chat.legacy_agent_id, (None, None))
+            if agent_rt == chat.runtime_id:
+                model = (agent_model or "").strip()
+        out[chat.id] = model or None
+    return out
+
+
+async def chat_view(session: AsyncSession, chat: Chat) -> dict[str, Any]:
+    """:func:`chat_out` with the model the chat runs now (:func:`follow_models`)."""
+    return chat_out(chat, model=(await follow_models(session, [chat])).get(chat.id))
+
+
+def chat_out(chat: Chat, *, model: str | None = None) -> dict[str, Any]:
+    """``model``: what :func:`follow_models` says — callers that have no
+    session at hand get the pick only (None for a following chat)."""
+    pinned = model_pinned(chat)
     return {
         "id": str(chat.id),
         "title": chat.title,
         "harness": chat.harness,
-        "model": chat.model,
+        "model": chat.model if pinned else model,
+        "modelPinned": pinned,
         "runtimeId": str(chat.runtime_id) if chat.runtime_id else None,
         "legacyAgentId": str(chat.legacy_agent_id) if chat.legacy_agent_id else None,
         "agentDefault": bool(chat.agent_default),
@@ -1403,11 +1462,12 @@ async def list_chats(
     # busy / idle / stale from each chat's current session file — read, not
     # stored, so a chat nobody has open shows its state too.
     states = await chat_turn_state.turn_states(session, [r[0] for r in rows])
+    models = await follow_models(session, [r[0] for r in rows])
     out = []
     for chat, events, n_sessions, failed in rows:
         out.append(
             {
-                **chat_turn_state.with_state(chat_out(chat), states.get(chat.id)),
+                **chat_turn_state.with_state(chat_out(chat, model=models.get(chat.id)), states.get(chat.id)),
                 "events": int(events or 0),
                 "sessions": int(n_sessions or 0),
                 # Sessions whose last import failed — "record incomplete".

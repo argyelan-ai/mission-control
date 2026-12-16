@@ -258,13 +258,21 @@ async def _set_payload(session: AsyncSession, row: ChatEvent, **changes: Any) ->
     return payload
 
 
-def _pair_of(chat: Chat, row: ChatSession | None) -> chat_handoff.Pair:
+def _pair_of(chat: Chat, row: ChatSession | None, model_now: str | None) -> chat_handoff.Pair:
+    """``model_now``: :func:`_model_now` — the session row's model is the one
+    it STARTED on and goes stale with a runtime switch."""
     return chat_handoff.Pair(
         harness=chat.harness,
         runtime_id=str(chat.runtime_id) if chat.runtime_id else None,
-        model=chat.model or (row.model if row else None),
+        model=model_now,
         session_id=row.native_session_id if row else chat.native_session_id,
     )
+
+
+def _from_side(chat: Chat, pair: chat_handoff.Pair) -> dict[str, Any]:
+    """The ``from`` of a switch row. ``followsRuntime``: the chat had no
+    model of its own — a switch back must not pin the model it showed."""
+    return {**pair.as_dict(), "followsRuntime": not chat_record.model_pinned(chat)}
 
 
 def switch_out(row: ChatEvent) -> dict[str, Any]:
@@ -289,6 +297,12 @@ async def _runtime(session: AsyncSession, runtime_id: uuid.UUID | None):
     from app.models.runtime import Runtime
 
     return await session.get(Runtime, runtime_id)
+
+
+async def _model_now(session: AsyncSession, chat: Chat) -> str | None:
+    """The model the chat runs as MC knows it: the pick, else what its
+    runtime serves (``chats.model`` NULL = follows the runtime)."""
+    return (await chat_record.follow_models(session, [chat])).get(chat.id)
 
 
 async def _agent(session: AsyncSession, chat: Chat):
@@ -566,7 +580,7 @@ async def _request_locked(session: AsyncSession, chat: Chat, *, harness: str, ru
     runtime = await _check_pair(session, harness, runtime_id)
     same_harness = harness == chat.harness
     same_runtime = runtime_id == chat.runtime_id
-    if same_harness and same_runtime and (model is None or model == chat.model):
+    if same_harness and same_runtime and (model is None or model == await _model_now(session, chat)):
         raise SwitchError(400, "no_change")
     model_only = same_harness and same_runtime
     if chat.agent_default and not model_only:
@@ -601,7 +615,7 @@ async def _request_locked(session: AsyncSession, chat: Chat, *, harness: str, ru
         await session.commit()
         return {"eventId": None, "status": "done", "path": "not_started", "to": to}
 
-    old = _pair_of(chat, current)
+    old = _pair_of(chat, current, await _model_now(session, chat))
     now = utcnow()
     base: dict[str, Any] = {
         "kind": SWITCH_KIND,
@@ -610,7 +624,7 @@ async def _request_locked(session: AsyncSession, chat: Chat, *, harness: str, ru
         "status": "pending",
         "mode": mode,
         "stoppedTurn": stopped,
-        "from": old.as_dict(),
+        "from": _from_side(chat, old),
         "to": to,
         "package": None,
         "estTokens": 0,
@@ -720,6 +734,7 @@ async def _back_locked(session: AsyncSession, chat: Chat, *, mode: str | None) -
     stopped = await _guard_turn(driver_for(chat.harness), agent, chat, mode)
 
     current = await _current_session(session, chat) or target
+    old_pair = _pair_of(chat, current, await _model_now(session, chat))
     last_seq = (
         await session.exec(select(ChatEvent.seq).where(ChatEvent.session_id == target.id).order_by(ChatEvent.seq.desc()))
     ).first() or 0
@@ -730,13 +745,15 @@ async def _back_locked(session: AsyncSession, chat: Chat, *, mode: str | None) -
         package = chat_handoff.build_handoff(
             between,
             chat=chat,
-            old_pair=_pair_of(chat, current),
+            old_pair=old_pair,
             new_pair=chat_handoff.Pair(harness=harness, runtime_id=back.get("runtimeId"), model=back.get("model")),
             budget_tokens=chat_handoff.budget_for_window(chat_handoff.window_for(runtime, back.get("model"))),
             cwd=target.cwd,
             today=utcnow().date().isoformat(),
         )
-    to = {"harness": harness, "runtimeId": back.get("runtimeId"), "model": back.get("model")}
+    # A chat that followed its runtime before goes back to following it.
+    to = {"harness": harness, "runtimeId": back.get("runtimeId"),
+          "model": None if back.get("followsRuntime") else back.get("model")}
     now = utcnow()
     row = await _open_row(session, chat, current, {
         "kind": SWITCH_KIND,
@@ -749,7 +766,7 @@ async def _back_locked(session: AsyncSession, chat: Chat, *, mode: str | None) -
         "action": "resume",
         "nativeSessionId": target_native,
         "tryNativeLoad": False,
-        "from": _pair_of(chat, current).as_dict(),
+        "from": _from_side(chat, old_pair),
         "to": to,
         **(package.as_dict() if package else
            {"package": None, "estTokens": 0, "truncated": False, "messagesIncluded": 0, "messagesTotal": 0}),
