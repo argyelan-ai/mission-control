@@ -356,19 +356,21 @@ describe("ToolRow — an opened command row (16.12.2026)", () => {
     expect(screen.queryByText(/"timeout"/)).toBeNull();
   });
 
-  it("a failed row's error wraps so it is read whole; normal output keeps terminal layout", async () => {
+  it("a finished output wraps (nothing cut off sideways, K3) and the opened body sits on the title's text edge (K9)", async () => {
     const user = userEvent.setup();
     render(
       <>
         <ToolRow ev={mkEvent({ name: "Bash", title: "$ false", status: "error", result: "ERROR 2002 (HY000): Can't connect to local server" })} detailLevel="normal" />
-        <ToolRow ev={mkEvent({ uuid: "u2", toolUseId: "t2", name: "Bash", title: "$ pytest", result: "tests/a.py ....... [ 9%]" })} detailLevel="normal" />
+        <ToolRow ev={mkEvent({ uuid: "u2", toolUseId: "t2", name: "Bash", title: "$ curl x", result: '{"files":[{"name":"a"}]}' })} detailLevel="normal" />
       </>,
     );
     for (const b of screen.getAllByRole("button", { expanded: false })) await user.click(b);
-    const [err, out] = screen.getAllByTestId("tool-result");
-    expect(err).toHaveClass("whitespace-pre-wrap", "break-words");
-    expect(out.className).toMatch(/\bwhitespace-pre\b/);
-    expect(out.className).not.toMatch(/pre-wrap/);
+    for (const box of screen.getAllByTestId("tool-result")) {
+      expect(box).toHaveClass("whitespace-pre-wrap", "break-words");
+      // icon slot w-4 + gap-2 = ml-6: one edge for title and body
+      expect(box.parentElement).toHaveClass("ml-6");
+    }
+    for (const b of screen.getAllByRole("button")) expect(b.querySelector("span[aria-hidden]")).toHaveClass("w-4");
   });
 
   it("a one-line command is not shown twice: the opened title wraps and carries it, no command box below (K3)", async () => {

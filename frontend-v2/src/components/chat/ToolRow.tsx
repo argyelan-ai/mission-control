@@ -135,7 +135,7 @@ export const ToolRow = memo(function ToolRow({
   statsTone = "status",
   runState = null,
   anchored = false,
-  wideIcon = false,
+  wideIcon: _wideIcon = false,
 }: {
   ev: ToolEvent;
   detailLevel: DetailLevelProp;
@@ -154,8 +154,9 @@ export const ToolRow = memo(function ToolRow({
   runState?: ToolRunState | null;
   /** Keep the tapped row in place when it opens (spec A M3). */
   anchored?: boolean;
-  /** Task sections: a 16 px icon slot, so the title sits on the section's
-   *  40 px text edge like the chapter lines (K9, spec A §2.6). */
+  /** Was: task sections got a 16 px icon slot (K9, spec A §2.6). Every row
+   *  has it now (17.12.2026), so tool, thought and opened body share one text
+   *  edge everywhere. Kept so callers compile. */
   wideIcon?: boolean;
 }) {
   const t = useTranslations("sessions.toolCard");
@@ -229,7 +230,7 @@ export const ToolRow = memo(function ToolRow({
       >
         {/* A 20 px slot (one title line): the icon stays on the first line
             when an opened title wraps. */}
-        <span className={`${wideIcon ? "w-4 justify-center" : ""} h-5 shrink-0 flex items-center`} aria-hidden="true">
+        <span className="w-4 h-5 shrink-0 flex items-center justify-center" aria-hidden="true">
           <Icon size={14} style={{ color: C.textMuted }} />
         </span>
         {/* Bold verb in the UI language + the object muted (no mono pill);
@@ -310,7 +311,9 @@ export const ToolRow = memo(function ToolRow({
       </button>
 
       {(expanded || live || images.length > 0) && (
-        <div className={`pb-2 ${wideIcon ? "ml-6" : "ml-5"} space-y-1.5 min-w-0 md:max-w-[76ch]`}>
+        <div className="pb-2 ml-6 space-y-1.5 min-w-0 md:max-w-[76ch]">
+          {/* ml-6 = 16 px icon slot + 8 px gap: the opened body starts on the
+              title's text edge, on every row kind (K9). */}
           {/* P2: a tool's pictures show without opening the card — seeing
               the screenshot is the point of the call; its JSON stays behind
               the tap. Same left edge as the rest of the card body (K9). */}
@@ -366,12 +369,9 @@ export const ToolRow = memo(function ToolRow({
               {showResult && (
                 <pre
                   data-testid="tool-result"
-                  className={`max-h-[320px] max-w-full overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm ${
-                    // Output keeps terminal layout (a pytest dot row wrapped
-                    // into fragments); an error is a sentence the operator
-                    // must read whole on the phone, so it wraps (K3).
-                    isError ? "whitespace-pre-wrap break-words" : "whitespace-pre"
-                  }`}
+                  // A finished output wraps: nothing is cut off sideways on the
+                  // phone (K3). The RUNNING output above keeps terminal layout.
+                  className="max-h-[320px] max-w-full overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm whitespace-pre-wrap break-words"
                   style={{
                     background: "var(--color-bg-elevated)",
                     color: isError ? failed.resultText : C.textSecondary,
