@@ -90,6 +90,8 @@ export function commandText(detail: Record<string, unknown> | null | undefined):
   return typeof cmd === "string" && cmd.trim() ? cmd : null;
 }
 
+const sameText = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+
 /** Tool output without the blank lines a shell prints before and after it:
  *  an opened row should start with its first real line (K3). */
 export function trimBlankLines(text: string): string {
@@ -197,7 +199,7 @@ export const ToolRow = memo(function ToolRow({
   const chatRunning = useIsToolRunning(ev) && ev.result == null;
   const shimmer = running || chatRunning;
   const parts = splitToolTitle(ev.name, ev.title);
-  const verb = parts.verb ? t(`verbs.${parts.verb}`) : parts.lead;
+  const verb = parts.verb ? t(`verbs.${parts.verb}`) : maskSecrets(parts.lead);
   const isCommand = parts.verb === "command";
   // Success is quiet (operator decision 17.12.2026): a row that worked shows
   // nothing extra (the ✓ commands had is gone); only a failure gets its marker
@@ -210,6 +212,9 @@ export const ToolRow = memo(function ToolRow({
   // readers only, the command itself leads.
   const verbHidden = isCommand && object !== "";
   const command = body ? commandText(body.detail) : null;
+  // An opened row shows its whole title (wrapped). When that title IS the
+  // command, the command is not shown a second time below it (K3).
+  const commandShownInTitle = command != null && sameText(command, parts.object);
 
   return (
     <div className="w-full px-4" data-testid="tool-row" data-running={running ? "true" : undefined}>
@@ -218,22 +223,22 @@ export const ToolRow = memo(function ToolRow({
         type="button"
         onClick={toggle}
         aria-expanded={expanded}
-        className="w-full min-h-11 flex items-center gap-2 text-left bg-transparent border-0 p-0 cursor-pointer"
+        className={`w-full min-h-11 flex gap-2 text-left bg-transparent border-0 px-0 cursor-pointer ${
+          expanded ? "items-start py-3" : "items-center py-0"
+        }`}
       >
-        {wideIcon ? (
-          <span className="w-4 shrink-0 flex justify-center" aria-hidden="true">
-            <Icon size={14} style={{ color: C.textMuted }} />
-          </span>
-        ) : (
-          <Icon size={14} className="shrink-0" style={{ color: C.textMuted }} />
-        )}
+        {/* A 20 px slot (one title line): the icon stays on the first line
+            when an opened title wraps. */}
+        <span className={`${wideIcon ? "w-4 justify-center" : ""} h-5 shrink-0 flex items-center`} aria-hidden="true">
+          <Icon size={14} style={{ color: C.textMuted }} />
+        </span>
         {/* Bold verb in the UI language + the object muted (no mono pill);
             mono only where the object is a command (K7). The whole line
             shimmers while the tool runs. */}
         <span
           data-testid="tool-row-title"
           data-shimmer={shimmer ? "true" : undefined}
-          className={`min-w-0 truncate text-[13px] ${shimmer ? "text-shimmer" : ""}`}
+          className={`min-w-0 leading-5 text-[13px] ${expanded ? "break-words" : "truncate"} ${shimmer ? "text-shimmer" : ""}`}
           title={fullTitle}
         >
           <span
@@ -246,7 +251,7 @@ export const ToolRow = memo(function ToolRow({
             <>
               {" "}
               <span
-                className={isCommand ? "font-mono text-xs" : undefined}
+                className={isCommand ? `font-mono text-xs ${expanded ? "break-all" : ""}` : undefined}
                 style={{ color: verbHidden ? C.textSecondary : C.textMuted }}
               >
                 {object}
@@ -292,13 +297,15 @@ export const ToolRow = memo(function ToolRow({
         )}
 
         {isError && (
-          <span
-            data-testid="tool-row-error-dot"
-            className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ background: failed.dot, marginLeft: ev.stats ? undefined : "auto" }}
-            role="img"
-            aria-label={t("failed")}
-          />
+          <span className="h-5 shrink-0 flex items-center">
+            <span
+              data-testid="tool-row-error-dot"
+              className="inline-block w-1.5 h-1.5 rounded-full"
+              style={{ background: failed.dot }}
+              role="img"
+              aria-label={t("failed")}
+            />
+          </span>
         )}
       </button>
 
@@ -340,7 +347,7 @@ export const ToolRow = memo(function ToolRow({
               {diffs.map((diff, i) => (
                 <ToolDiffView key={`${diff.path ?? ""}:${i}`} diff={diff} multi={diffs.length > 1} />
               ))}
-              {showDetail && isCommand && command != null ? (
+              {showDetail && isCommand && command != null && commandShownInTitle ? null : showDetail && isCommand && command != null ? (
                 <pre
                   data-testid="tool-command"
                   className="max-h-[320px] overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm whitespace-pre-wrap break-words"

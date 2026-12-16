@@ -278,6 +278,13 @@ describe("ToolRow — secrets are masked (operator decision 17.12.2026)", () => 
     expect(title.textContent).toContain("••••");
   });
 
+  it("in a title with no known verb (the whole title is the lead) — found live 17.12.2026", () => {
+    render(<ToolRow ev={mkEvent({ name: "Bash", title: `curl -H "Authorization: Bearer ${FAKE}" https://x.test` })} detailLevel="normal" />);
+    const title = screen.getByTestId("tool-row-title");
+    expect(title.textContent).not.toContain(FAKE);
+    expect(title.getAttribute("title")).not.toContain(FAKE);
+  });
+
   it("in the opened command, the opened JSON input and the output — with no way to reveal", async () => {
     const user = userEvent.setup();
     render(
@@ -309,14 +316,22 @@ describe("ToolRow — secrets are masked (operator decision 17.12.2026)", () => 
     for (const secret of ["fakeDbPw", "fakeUrlPw", "fakeJsonPw", "opaqueFake", "fakeResultToken"]) {
       expect(text).not.toContain(secret);
     }
-    expect(screen.getByTestId("tool-command").textContent).toBe("mysql -u root -p•••• shop");
+    // One-line command: the opened title carries it (no second box).
+    expect(screen.getAllByTestId("tool-row-title")[0].textContent).toBe("Command mysql -u root -p•••• shop");
     expect(screen.queryByRole("button", { name: /show|reveal|zeigen/i })).toBeNull();
+  });
+
+  it("in the opened command box of a multi-line command", async () => {
+    const cmd = "export API_TOKEN=fakeEnvToken99\ncurl -s https://x.test";
+    render(<ToolRow ev={mkEvent({ name: "Bash", title: "$ export API_TOKEN=… curl", detail: { command: cmd }, result: "ok" })} detailLevel="normal" />);
+    await userEvent.setup().click(screen.getByRole("button", { expanded: false }));
+    expect(screen.getByTestId("tool-command").textContent).toBe("export API_TOKEN=••••\ncurl -s https://x.test");
   });
 
   it("normal output stays as it is", async () => {
     render(<ToolRow ev={mkEvent({ name: "Bash", title: "$ ssh -p 22 host uptime", detail: { command: "ssh -p 22 host uptime" }, result: "up 3 days" })} detailLevel="normal" />);
     await userEvent.setup().click(screen.getByRole("button", { expanded: false }));
-    expect(screen.getByTestId("tool-command").textContent).toBe("ssh -p 22 host uptime");
+    expect(screen.getByTestId("tool-row-title").textContent).toBe("Command ssh -p 22 host uptime");
     expect(screen.getByTestId("tool-result").textContent).toBe("up 3 days");
   });
 });
@@ -339,6 +354,18 @@ describe("ToolRow — an opened command row (16.12.2026)", () => {
     expect(shown).toHaveClass("whitespace-pre-wrap");
     expect(screen.queryByText(/"command"/)).toBeNull();
     expect(screen.queryByText(/"timeout"/)).toBeNull();
+  });
+
+  it("a one-line command is not shown twice: the opened title wraps and carries it, no command box below (K3)", async () => {
+    render(<ToolRow ev={mkEvent({ name: "Bash", title: "$ ls -la /tmp", detail: { command: "ls -la /tmp" }, result: "x" })} detailLevel="normal" />);
+    const title = screen.getByTestId("tool-row-title");
+    expect(title).toHaveClass("truncate");
+    await userEvent.setup().click(screen.getByRole("button", { expanded: false }));
+    expect(title).not.toHaveClass("truncate");
+    expect(title).toHaveClass("break-words");
+    expect(screen.queryByTestId("tool-command")).toBeNull();
+    expect(screen.getAllByText("ls -la /tmp")).toHaveLength(1);
+    expect(screen.getByTestId("tool-result").textContent).toBe("x");
   });
 
   it("the output starts with its first real line (no blank lines around it)", async () => {
