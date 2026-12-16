@@ -18,7 +18,6 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -75,9 +74,9 @@ def test_prompt_is_short_english_and_names_no_one():
     text = PROMPT.read_text(encoding="utf-8")
     assert len(text.split()) <= 400
     assert text.isascii()  # English source; the answer language is a rule, not the text
-    # public repository: no persona or place name, no person, no address
-    assert not re.search(r"\b(jarvis|henry|mark|argyelan)\b", text, re.I)
-    assert not re.search(r"/Users/|192\.168\.|\b100\.\d", text)
+    # public repository: no persona or place name (scripts/privacy-scan.py
+    # guards people and addresses for the whole tree)
+    assert "jarvis" not in text.lower()
     # passed verbatim: no template syntax omp could expand
     assert "{{" not in text
 
