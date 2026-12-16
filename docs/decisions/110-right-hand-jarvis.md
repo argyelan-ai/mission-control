@@ -294,6 +294,19 @@ whole installation, and the ADR says so.
   `include_content` (raw text) answers 403 to a sealed token. Catalog,
   profile, allowlist and vectors change in the same PR. (5) `mc_agents`
   leaves archived agents out and counts them (they showed as "paused").
+- **Amendment 2026-12-17 (after S2r2): the agent filter runs on the
+  server.** `mc_tasks(agent_name=…)` filtered only the rows it had fetched
+  ("applies to the 15 rows shown only"); the model re-fetched with 15 → 20
+  → 200 rows (one answer: 6 rounds, 19.3 s, 9.2 s of it prefill) and hedged
+  its answers. `GET /agent/boards/{board_id}/tasks` and `…/task-counts` gain
+  `assignee`: an agent id or name of the own board (an exact name in any
+  case, else a unique part of a name); an unknown value is 404, a part of
+  several names 409 naming them. Both routes share the filter, so the total
+  and the list count the same cards; the counts name the agent they
+  resolved. In agent mode `mc_tasks` passes the name to both routes and no
+  longer filters locally; the operator path filters its full list. The
+  query goes out in the guard's own form (a space as `%20`; httpx's `+` is
+  refused by the guard). Profile and vectors change in the same PR.
 - **New read tools (PR 4):** `mc_chats`, `mc_chat_read`, `mc_chat_search`,
   each with a catalog entry, a profile line and an allowlist line in the
   same PR. `mc_request` (PR 7b) and `mc_card` (ADR-113 K1s) follow the same
@@ -615,6 +628,18 @@ canary `AGENTS.md` / `APPEND_SYSTEM.md` it plants reaches the model
 (`context_injected`). The gate is unchanged and stays the lock; since omp
 now refuses an unoffered built-in itself, the gate's block is proven by its
 self-test and the `omp -p` gate probe, not on the ACP path.
+
+**S2r2 (2026-12-17) — not passed by 0.2 s (19/20, median 6.2 s, 90 %
+9.1 s); a, b, e, f, g passed.** Decode was 63 % of the time (answers of
+200–800 tokens). Fixes: the agent filter on the server (amendment in §6),
+and three prompt rules — the model knows everything said earlier in this
+chat and has no memory of other chats only (the old "no memory of earlier
+chats" made it deny a fact said two lines earlier in the same chat); no
+text until the final answer, also not between tool calls (a line repeated
+before and after a tool call, an English line mid-turn); as few sentences
+as the question needs, a list or table only when asked or for more than 3
+items, no restated question, no closing offer. The prompt pin moves with
+it. S2r2 is repeated with these in.
 
 ### 11. Where this ADR departs from the concept
 

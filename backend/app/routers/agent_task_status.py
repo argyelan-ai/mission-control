@@ -65,6 +65,8 @@ router = APIRouter(prefix="/api/v1/agent", tags=["agent-status"])
 
 #: A task id prefix as the tools show it: hex digits and dashes (ADR-110 S2r).
 _ID_PREFIX_PATTERN = r"^[0-9a-fA-F][0-9a-fA-F-]*$"
+# an agent id or name for ``assignee`` (ADR-110 S2r2)
+_ASSIGNEE_MAX = 100
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -925,11 +927,16 @@ async def agent_list_tasks(
     project_id: uuid.UUID | None = Query(None),
     since: datetime | None = Query(None),
     id_prefix: str | None = Query(None, min_length=8, max_length=36, pattern=_ID_PREFIX_PATTERN),
+    assignee: str | None = Query(None, min_length=1, max_length=_ASSIGNEE_MAX),
     limit: int = Query(50, le=200),
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
 ):
     """List a board's tasks — with optional filters.
+
+    ``assignee`` (an agent id or name of the own board, see
+    ``_resolve_assignee``) keeps that agent's cards over the whole board,
+    exactly as ``task-counts`` counts them (ADR-110 S2r2).
 
     ``project_id`` keeps one project's tasks; ``since`` (ISO date or time,
     UTC when no zone is given) keeps tasks changed on or after it
@@ -944,7 +951,9 @@ async def agent_list_tasks(
     if agent.board_id != board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
 
-    query = _task_filter(select(Task).where(Task.board_id == board_id), status_filter, project_id, since)
+    owner = await _resolve_assignee(session, board_id, assignee)
+    query = _task_filter(select(Task).where(Task.board_id == board_id), status_filter, project_id, since,
+                         owner.id if owner else None)
     if id_prefix:
         prefix = id_prefix.lower()
         # The first 8 characters read the same in every store (PostgreSQL's
@@ -1000,9 +1009,45 @@ async def agent_list_tasks(
     ]
 
 
-def _task_filter(query, status_filter: str | None, project_id: uuid.UUID | None, since: datetime | None):
+async def _resolve_assignee(session: AsyncSession, board_id: uuid.UUID, value: str | None) -> Agent | None:
+    """``assignee`` → one agent of the own board, or None when not given.
+
+    An agent id, or a name: an exact name in any case wins, else a unique
+    part of a name. Only agents of this board count (archived ones too —
+    their cards stay theirs). An unknown value is 404, a part of several
+    names is 409 naming them, so a model asks with the full name instead of
+    reading an empty list as "no cards" (ADR-110 S2r2)."""
+    if value is None:
+        return None
+    wanted = value.strip()
+    if not wanted:
+        raise HTTPException(status_code=422, detail="assignee is empty")
+    agents = (await session.exec(select(Agent).where(Agent.board_id == board_id))).all()
+    try:
+        agent_id = uuid.UUID(wanted)
+    except ValueError:
+        agent_id = None
+    if agent_id is not None:
+        matches = [a for a in agents if a.id == agent_id]
+    else:
+        low = wanted.casefold()
+        matches = ([a for a in agents if (a.name or "").casefold() == low]
+                   or [a for a in agents if low in (a.name or "").casefold()])
+    if not matches:
+        raise HTTPException(status_code=404, detail=f"No agent '{wanted}' on this board")
+    if len(matches) > 1:
+        names = ", ".join(sorted(a.name for a in matches))
+        raise HTTPException(status_code=409,
+                            detail=f"'{wanted}' matches several agents: {names}. Use the full name.")
+    return matches[0]
+
+
+def _task_filter(query, status_filter: str | None, project_id: uuid.UUID | None, since: datetime | None,
+                 assignee_id: uuid.UUID | None = None):
     """The filters the task list and the task counts share, so "N of M"
     always counts the same set the list was cut from."""
+    if assignee_id:
+        query = query.where(Task.assigned_agent_id == assignee_id)
     if status_filter:
         query = query.where(Task.status == status_filter)
     if project_id:
@@ -1019,6 +1064,7 @@ async def agent_task_counts(
     board_id: uuid.UUID,
     project_id: uuid.UUID | None = Query(None),
     since: datetime | None = Query(None),
+    assignee: str | None = Query(None, min_length=1, max_length=_ASSIGNEE_MAX),
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
 ):
@@ -1027,16 +1073,21 @@ async def agent_task_counts(
     The list route returns a newest-first slice (``limit``); a tool that
     shows it states "N of M" from these numbers, so a model cannot report a
     20-row slice as the whole board (ADR-110 §6, measured in S1r2: "19 done"
-    against 199). Counts only — no title, no text. ``project_id`` and
-    ``since`` narrow the count exactly as they narrow the list.
+    against 199). Counts only — no title, no text. ``project_id``,
+    ``since`` and ``assignee`` narrow the count exactly as they narrow the
+    list; with ``assignee`` the answer names the agent it resolved.
     """
     if agent.board_id != board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
+    owner = await _resolve_assignee(session, board_id, assignee)
     query = _task_filter(select(Task.status, func.count()).where(Task.board_id == board_id),
-                         None, project_id, since)
+                         None, project_id, since, owner.id if owner else None)
     rows = (await session.exec(query.group_by(Task.status))).all()
     by_status = {str(st): int(n) for st, n in rows}
-    return {"total": sum(by_status.values()), "by_status": dict(sorted(by_status.items()))}
+    body: dict = {"total": sum(by_status.values()), "by_status": dict(sorted(by_status.items()))}
+    if owner is not None:
+        body["assignee"] = {"id": str(owner.id), "name": owner.name}
+    return body
 
 
 @router.get("/boards/{board_id}/tasks/{task_id}/detail", dependencies=[Depends(require_unsealed)])

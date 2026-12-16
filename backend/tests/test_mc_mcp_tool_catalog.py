@@ -315,10 +315,14 @@ def test_mc_tasks_all_shown_has_no_more_hint(agent_mod, monkeypatch):
     assert "raise limit" not in out
 
 
-def test_mc_tasks_agent_filter_says_it_filtered_the_slice(agent_mod, monkeypatch):
-    _tasks_fake(_rows(20, "done")).install(agent_mod, monkeypatch)
+def test_mc_tasks_agent_filter_runs_on_the_server(agent_mod, monkeypatch):
+    """ADR-110 S2r2: no "applies to the rows shown only" slice filter; the
+    name goes to MC as ``assignee`` (tests/test_mc_mcp_s2r2_assignee.py)."""
+    fake = _tasks_fake(_rows(20, "done")).install(agent_mod, monkeypatch)
     out = agent_mod.mc_tasks(status="done", agent_name="builder")
-    assert "Agent filter 'builder' applies to the 20 rows shown only: 10 of them match." in out
+    assert "rows shown only" not in out
+    assert all(c["params"].get("assignee") == "builder" for c in fake.calls
+               if c["path"].endswith(("/tasks", "/task-counts")))
 
 
 def test_mc_tasks_without_counts_says_the_total_is_unknown(agent_mod, monkeypatch):
