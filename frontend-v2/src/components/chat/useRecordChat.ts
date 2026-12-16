@@ -86,7 +86,9 @@ export type RecordHistoryPage = {
     id: string;
     title: string;
     harness: string | null;
+    /** Picked model, else the runtime's current one (backend follow_models). */
     model: string | null;
+    modelPinned?: boolean;
     /** The chat's turn, read from its own session file (`chat_turn_state`):
      *  busy = a turn runs, idle = it ended, stale = no sign of life. */
     turnState?: "busy" | "idle" | "stale" | null;

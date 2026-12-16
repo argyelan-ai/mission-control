@@ -173,7 +173,7 @@ async def test_refuses_while_turn_runs(flag_on, make_agent, driver):
                                   "options": ["stop_and_switch"], "state": "running"}
     assert await _switch_rows(chat.id) == []
     after = await _chat(chat.id)
-    assert (after.runtime_id, after.model) == (rts["local"].id, "qwen-a")
+    assert (after.runtime_id, after.model) == (rts["local"].id, None)  # still follows its runtime
     assert driver.calls == []
 
     # An unreadable state is not "idle" either.
@@ -205,14 +205,14 @@ async def test_failed_switch_keeps_old_pair(flag_on, make_agent, driver):
     assert out["status"] == "pending" and out["path"] == "restart"
     # Not written yet — only the harness' report decides.
     pending = await _chat(chat.id)
-    assert (pending.harness, pending.runtime_id, pending.model) == ("omp", rts["local"].id, "qwen-a")
+    assert (pending.harness, pending.runtime_id, pending.model) == ("omp", rts["local"].id, None)
 
     done = await _report(chat.id, out["eventId"], status="failed",
                          error={"code": "new_session_failed", "detail": "no login"})
     assert done["status"] == "failed" and done["error"]["code"] == "new_session_failed"
     after = await _chat(chat.id)
     assert (after.harness, after.runtime_id, after.model, after.native_session_id) == (
-        "omp", rts["local"].id, "qwen-a", "s-old")
+        "omp", rts["local"].id, None, "s-old")
     old = (await _sessions(chat.id))["s-old"]
     assert old.ended_at is None and old.end_reason is None
 
@@ -462,14 +462,14 @@ async def test_model_switch_waits_for_usage(flag_on, make_agent, driver):
     out = await _switch(chat.id, harness="omp", runtime_id=rts["local"].id, model="qwen-b")
     assert out["path"] == "model_only" and out["status"] == "pending" and out["package"] is None
     assert driver.calls == [("model", "qwen-b")]
-    assert (await _chat(chat.id)).model == "qwen-a"
+    assert (await _chat(chat.id)).model is None  # follows the runtime until a pick lands
 
     # The next answer still came from the old model: not applied.
     await _add_event(chat.id, "s-old", "u1:usage:0", {
         "kind": "usage", "uuid": "u1", "ts": "2099-01-01T00:00:00Z", "model": "qwen-a", "inputTokens": 10})
     got = await _get(chat.id, out["eventId"])
     assert got["status"] == "failed" and got["error"]["code"] == "model_not_applied"
-    assert (await _chat(chat.id)).model == "qwen-a"
+    assert (await _chat(chat.id)).model is None
 
     # Again; this time the answer comes from the new model.
     out2 = await _switch(chat.id, harness="omp", runtime_id=rts["local"].id, model="qwen-b")
@@ -485,7 +485,7 @@ async def test_model_switch_refused_by_the_harness_is_recorded(flag_on, make_age
     driver.set_exc = ValueError("model not offered by this agent: 'nope'")
     out = await _switch(chat.id, harness="omp", runtime_id=rts["local"].id, model="nope")
     assert out["status"] == "failed" and out["error"]["code"] == "model_not_offered"
-    assert (await _chat(chat.id)).model == "qwen-a"
+    assert (await _chat(chat.id)).model is None
 
 
 @pytest.mark.parametrize(("requested", "seen", "ok"), [
