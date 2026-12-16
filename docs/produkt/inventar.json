@@ -61,6 +61,7 @@
     "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/comments",
     "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables",
     "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}",
+    "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}/text",
     "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/detail",
     "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/events",
     "GET /api/v1/agent/boxes/status",

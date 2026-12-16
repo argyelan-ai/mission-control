@@ -28,7 +28,7 @@ PROJECT = "b780ecb3-c494-4b91-88ca-656082096195"
 DELIV = "4f906182-5555-4666-8777-d88899990000"
 
 ROWS = {
-    OLD: {"id": OLD, "title": "Benchmark - Sparky", "status": "done", "assigned_agent_name": "Sparky"},
+    OLD: {"id": OLD, "title": "Benchmark - Builder", "status": "done", "assigned_agent_name": "Builder"},
     TWIN: {"id": TWIN, "title": "Twin card", "status": "inbox", "assigned_agent_name": None},
 }
 
@@ -97,7 +97,7 @@ def test_ambiguous_prefix_lists_the_candidates_and_never_picks(mod, monkeypatch)
     fake = PrefixMC(rows=dict(ROWS), overrides=_deliverables()).install(mod, monkeypatch)
     out = mod.mc_get_deliverables("311eccc4")
     assert out.startswith("Error:"), out
-    assert OLD in out and TWIN in out and "Benchmark - Sparky" in out and "Twin card" in out
+    assert OLD in out and TWIN in out and "Benchmark - Builder" in out and "Twin card" in out
     assert not any(p.endswith("/deliverables") for p in fake.paths("GET"))
 
 
@@ -188,14 +188,14 @@ def test_archived_agents_are_left_out_and_counted(mod, monkeypatch):
     agents = [
         {"id": "a1aaaaaa-0000", "name": "Boss", "role": "lead", "operational_mode": "active",
          "status": "idle", "provision_status": "provisioned", "archived": False},
-        {"id": "a2aaaaaa-0000", "name": "Sparky", "role": "developer", "operational_mode": "paused",
+        {"id": "a2aaaaaa-0000", "name": "Builder", "role": "developer", "operational_mode": "paused",
          "status": "offline", "provision_status": "provisioned", "archived": False},
-        {"id": "a3aaaaaa-0000", "name": "Davinci", "role": "writer", "operational_mode": "paused",
+        {"id": "a3aaaaaa-0000", "name": "Writer", "role": "writer", "operational_mode": "paused",
          "status": "offline", "provision_status": "provisioned", "archived": True},
     ]
     FakeMC(overrides={("GET", f"{A}/boards/{BOARD}/agents"): (200, agents)}).install(mod, monkeypatch)
     out = mod.mc_agents()
-    assert "Davinci" not in out
+    assert "Writer" not in out
     head = out.splitlines()[0]
     assert head.startswith("2 agents on this board"), head
     assert "active 1" in head and "paused 1" in head

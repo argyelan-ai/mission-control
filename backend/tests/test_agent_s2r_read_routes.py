@@ -72,7 +72,7 @@ OLD_ID = "311eccc4-1111-4222-8333-944455556666"
 async def test_id_prefix_finds_a_card_older_than_the_newest_200(client, make_board, make_agent):
     board, _a, h = await _agent(make_board, make_agent)
     base = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    await _task(board.id, OLD_ID, "Benchmark - Sparky", created_at=base)
+    await _task(board.id, OLD_ID, "Benchmark - Builder", created_at=base)
     for i in range(205):
         await _task(board.id, str(uuid.uuid4()), f"newer {i}", created_at=base + timedelta(minutes=i + 1))
 
@@ -83,14 +83,14 @@ async def test_id_prefix_finds_a_card_older_than_the_newest_200(client, make_boa
                             params={"id_prefix": "311eccc4"}, headers=h)
     assert resp.status_code == 200, resp.text
     assert [r["id"] for r in resp.json()] == [OLD_ID]
-    assert resp.json()[0]["title"] == "Benchmark - Sparky"
+    assert resp.json()[0]["title"] == "Benchmark - Builder"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prefix", ["311ECCC4", "311eccc4-1111", OLD_ID])
 async def test_id_prefix_longer_or_upper_case_still_matches(client, make_board, make_agent, prefix):
     board, _a, h = await _agent(make_board, make_agent)
-    await _task(board.id, OLD_ID, "Benchmark - Sparky")
+    await _task(board.id, OLD_ID, "Benchmark - Builder")
     await _task(board.id, "311eccc4-9999-4222-8333-944455556666", "Twin")
     resp = await client.get(f"/api/v1/agent/boards/{board.id}/tasks", params={"id_prefix": prefix}, headers=h)
     ids = {r["id"] for r in resp.json()}
