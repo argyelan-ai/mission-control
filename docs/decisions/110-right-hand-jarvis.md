@@ -588,11 +588,33 @@ prompt (7a). S2 is repeated (S2r) with all of these in.
 
 **S2r (2026-12-16) — not passed (17/20, median 9.2 s, 90 % 49.9 s); a, b,
 f, g passed.** The tool gaps it found are fixed by the amendment in §6;
-the Jarvis role as system prompt (7a) is its own change. `mc_box_status`
+the Jarvis role as system prompt (7a) is the next paragraph. `mc_box_status`
 took about 3.1 s: the switch-lock read probes every enabled engine's
 metrics with a 3 s timeout, and an unreachable engine costs the whole
 timeout — left as is, a cached lock state would be a stale safety read.
 S2r is repeated with these in.
+
+**7a, system prompt and tool offering (2026-12-16).** S2r (by hand on the
+live place) found the place still on omp's coder prompt: in 9 of 20 probes
+the model tried omp's built-in read/bash/glob (46 attempts, all blocked by
+the gate, about 2.9 s of model round each) and wrote English lead-in lines
+into German chats; one answer was English throughout. Fix: the sealed ACP
+command (`acp_client`, sealed branch) passes `--no-tools` — omp then offers
+the model exactly the session's MCP tools, the eight catalog tools — and
+`--system-prompt=` with the place's own prompt
+(`docker/mc-sealed/omp/system-prompt.md`: read-only right hand over MC data,
+answer in the language of the question, MC tools first and never files or
+shell, brief, numbers with their source, missing data said plainly, nothing
+invented, no lead-in), plus `--no-context-files --no-skills --no-rules
+--append-system-prompt=` so nothing discovered on disk is added. The prompt
+is pinned by sha256 in `pins.json`; the place check refuses a drifted file,
+and its ACP probe now also fails when any tool besides the catalog's is
+offered (`builtin_tools_offered`) or the system message is not the prompt
+followed only by omp's fixed workstation block (`system_prompt`), or a
+canary `AGENTS.md` / `APPEND_SYSTEM.md` it plants reaches the model
+(`context_injected`). The gate is unchanged and stays the lock; since omp
+now refuses an unoffered built-in itself, the gate's block is proven by its
+self-test and the `omp -p` gate probe, not on the ACP path.
 
 ### 11. Where this ADR departs from the concept
 

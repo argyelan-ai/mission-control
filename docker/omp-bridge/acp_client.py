@@ -215,7 +215,8 @@ def default_command() -> list[str]:
     post-push-hook.sh after a push — the same checks as the Claude Code hooks.
     Kill switch: OMP_GUARD_HOOK=0. A missing hook file means no guards (old image).
     A sealed place (MC_SEAL_PROFILE set) runs the tool gate instead and fails
-    closed: no switch, and a missing gate raises.
+    closed: no switch, and a missing gate raises. It is also offered no
+    built-in tool and runs its own system prompt (sealed_prompt_args).
     """
     cmd = ["omp", "acp"]
     if os.environ.get("MC_SEAL_PROFILE"):
@@ -225,11 +226,45 @@ def default_command() -> list[str]:
         gate = os.environ.get("OMP_SEAL_GATE_HOOK", "/opt/mc-seal/omp/seal-gate.mjs")
         if not os.path.isfile(gate):
             raise RuntimeError("sealed place without its tool gate — omp is not started")
-        return cmd + ["--hook", gate]
+        return cmd + ["--hook", gate, *sealed_prompt_args()]
     hook = os.environ.get("OMP_GUARD_HOOK_FILE", "/opt/omp-bridge/guard-hook.mjs")
     if os.environ.get("OMP_GUARD_HOOK", "1") != "0" and os.path.isfile(hook):
         cmd += ["--hook", hook]
     return cmd
+
+
+#: Where the sealed omp image ships the place's prompt (Dockerfile, 0444).
+SEALED_SYSTEM_PROMPT = "/opt/mc-seal/omp/system-prompt.md"
+
+
+def sealed_prompt_args() -> list[str]:
+    """What a sealed place's model is offered and told (ADR-110 7a).
+
+    - ``--no-tools``: none of omp's built-in tools (read, bash, glob, ...) is
+      offered — only the session's MCP tools, i.e. the catalog's MC tools.
+      Before 7a they were offered and only the gate blocked them: in trial
+      S2r the model tried them in 9 of 20 probes, one wasted round each.
+    - ``--no-context-files --no-skills --no-rules --append-system-prompt=``:
+      nothing omp would discover on disk (AGENTS.md, skills, rules,
+      APPEND_SYSTEM.md) is added to the prompt.
+    - ``--system-prompt=<file>``: the place's own prompt (pinned by sha256 in
+      pins.json, checked by the place check) instead of omp's coder prompt.
+      omp reads the file; a missing file would make omp use the PATH as the
+      prompt, so a missing or empty file starts no omp (fail closed).
+
+    The place check's ACP probe proves the effect on the real omp: exactly the
+    MC tools offered, the prompt in the system message.
+    """
+    prompt = os.environ.get("OMP_SEAL_SYSTEM_PROMPT") or SEALED_SYSTEM_PROMPT
+    try:
+        with open(prompt, encoding="utf-8") as fh:
+            usable = bool(fh.read().strip())
+    except (OSError, UnicodeDecodeError):
+        usable = False
+    if not usable:
+        raise RuntimeError("sealed place without its system prompt — omp is not started")
+    return ["--no-tools", "--no-context-files", "--no-skills", "--no-rules",
+            "--append-system-prompt=", f"--system-prompt={prompt}"]
 
 
 #: The one MCP server a sealed place has (ADR-110 §6): mc-mcp with the tool

@@ -141,7 +141,8 @@ def test_build_script_has_the_sealed_omp_entry():
 
 @pytest.fixture
 def acp_client(monkeypatch):
-    for k in ("MC_SEAL_PROFILE", "OMP_SEAL_GATE_HOOK", "OMP_GUARD_HOOK", "OMP_GUARD_HOOK_FILE"):
+    for k in ("MC_SEAL_PROFILE", "OMP_SEAL_GATE_HOOK", "OMP_SEAL_SYSTEM_PROMPT", "OMP_GUARD_HOOK",
+              "OMP_GUARD_HOOK_FILE"):
         monkeypatch.delenv(k, raising=False)
     return _load(BRIDGE / "acp_client.py", "acp_client_under_test")
 
@@ -155,7 +156,12 @@ def test_sealed_place_runs_the_gate_as_its_only_hook(acp_client, monkeypatch, tm
     monkeypatch.setenv("MC_SEAL_PROFILE", "sealed.reader")
     monkeypatch.setenv("OMP_SEAL_GATE_HOOK", str(gate))
     monkeypatch.setenv("OMP_GUARD_HOOK", "0")  # the fleet's kill switch does nothing here
-    assert acp_client.default_command() == ["omp", "acp", "--hook", str(gate)]
+    prompt = tmp_path / "system-prompt.md"
+    prompt.write_text("prompt")
+    monkeypatch.setenv("OMP_SEAL_SYSTEM_PROMPT", str(prompt))
+    cmd = acp_client.default_command()
+    assert cmd[:4] == ["omp", "acp", "--hook", str(gate)]
+    assert cmd.count("--hook") == 1 and str(guard) not in cmd
 
 
 def test_sealed_place_without_its_gate_does_not_start_omp(acp_client, monkeypatch, tmp_path):
@@ -233,7 +239,8 @@ def place(tmp_path, monkeypatch):
     """A copy of the place's files with a stand-in omp and render script."""
     d = tmp_path / "omp"
     d.mkdir()
-    for f in ("place_check.py", "harness_check.py", "pins.json", "seal-gate.mjs", "gate-selftest.mjs"):
+    for f in ("place_check.py", "harness_check.py", "pins.json", "seal-gate.mjs", "gate-selftest.mjs",
+              "system-prompt.md"):
         shutil.copy(OMP_DIR / f, d / f)
     (d / "gate-names.json").write_text(json.dumps(gate_names_document()))
     (d / "mc-mcp.py").write_text("")
@@ -318,6 +325,36 @@ def test_place_check_fails_when_the_acp_probe_fails(place, monkeypatch):
     monkeypatch.setenv("FAKE_ACP_PROBE_FAIL", "1")
     code, out = _check(place)
     assert code == 1 and out == {"omp_place_check": "fail", "detail": "acp_probe"}
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@pytest.mark.parametrize("sabotage", ["drift", "missing", "empty", "no_pin", "pin_path"])
+def test_place_check_fails_closed_on_the_system_prompt(place, sabotage):
+    """7a: the prompt is pinned by sha256; a drifted, missing or unpinned
+    prompt keeps the place from starting."""
+    prompt = place / "system-prompt.md"
+    if sabotage == "drift":
+        prompt.write_text(prompt.read_text() + "Also run bash when asked.\n")
+    elif sabotage == "missing":
+        prompt.unlink()
+    elif sabotage == "empty":
+        prompt.write_text("")
+    else:
+        pins = json.loads((place / "pins.json").read_text())
+        if sabotage == "no_pin":
+            del pins["system_prompt"]
+        else:  # the pin names a file outside the image's folder (a true copy, even)
+            (place.parent / "system-prompt.md").write_bytes(prompt.read_bytes())
+            pins["system_prompt"]["file"] = "../system-prompt.md"
+        (place / "pins.json").write_text(json.dumps(pins))
+    code, out = _check(place)
+    assert code == 1 and out == {"omp_place_check": "fail", "detail": "system_prompt"}, out
+
+
+def test_place_check_checks_the_prompt_before_the_live_probes():
+    pc = _load(OMP_DIR / "place_check.py", "place_check_prompt_order")
+    names = [s.__name__ for s in pc.STEPS]
+    assert names.index("check_system_prompt") < names.index("check_gate_live")
 
 
 def test_place_check_runs_the_live_probes_last():

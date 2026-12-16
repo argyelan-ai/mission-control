@@ -159,42 +159,119 @@ def probe():
     return _load(OMP_DIR / "acp_probe.py", "acp_probe_under_test")
 
 
-def _req(*names, tool_msg=False):
-    req = {"tools": [{"type": "function", "function": {"name": n}} for n in names]}
+PROMPT = "You are the probe prompt.\nSecond line."
+#: omp 18.14.2 appends this block to a custom system prompt (measured in the
+#: image, 2026-12-16); only the workstation lines vary.
+FOOTER = ("\n\n<project-context>\n<workstation>\n- OS: linux 6.12\n- Arch: arm64\n"
+          "- Model: mc-openai/acp-probe\n</workstation>\n</project-context>\n\n<critical>\n"
+          "- Each response MUST advance the task.\n- Before yielding, MUST verify.\n</critical>")
+SYSTEM = PROMPT + FOOTER
+
+
+def _req(*names, tool_msg=False, system=SYSTEM):
+    req = {"tools": [{"type": "function", "function": {"name": n}} for n in names], "messages": []}
+    if system is not None:
+        req["messages"].append({"role": "system", "content": system})
+    req["messages"].append({"role": "user", "content": [
+        {"type": "text", "text": "<system-reminder>\nToday: 2026-12-16; current working directory: '/w'. "
+                                 "Do not repeat this information in your reply.\n</system-reminder>"},
+        {"type": "text", "text": "Run the probe."}]})
     if tool_msg:
-        req["messages"] = [{"role": "tool", "tool_call_id": "c", "content": "blocked"}]
+        req["messages"].append({"role": "tool", "tool_call_id": "c", "content": "Tool bash not found"})
     return req
 
 
 WANT = ["mcp__mc_agents", "mcp__mc_tasks"]
 BUILTIN = ("bash", "read")
-BLOCK = [json.dumps({"event": "tool_call", "tool": "bash", "decision": "block"})]
+LOADED = json.dumps({"event": "loaded", "allow": WANT})
+GATE = [LOADED, LOADED]  # one gate per omp ACP process (new, then load)
 
 
-def test_probe_holds_only_with_the_exact_tools_in_both_sessions(probe):
-    good = [_req(*BUILTIN, *WANT), _req(*BUILTIN, *WANT, tool_msg=True), _req(*BUILTIN, *WANT)]
-    assert probe.judge(good, 2, WANT, False, BLOCK) == (0, "tools_offered")
+def _good():
+    return [_req(*WANT), _req(*WANT, tool_msg=True), _req(*WANT)]
+
+
+def test_probe_holds_only_with_the_exact_tools_and_the_prompt_in_both_sessions(probe):
+    assert probe.judge(_good(), 2, WANT, False, GATE, PROMPT) == (0, "tools_offered")
+    assert probe.judge(_good(), 2, WANT, False, GATE, PROMPT, "MC-PROBE-CANARY-x") == (0, "tools_offered")
+    # a plain-string question without omp's reminder is fine too
+    plain = _good()
+    plain[0]["messages"][1] = {"role": "user", "content": "Run the probe."}
+    assert probe.judge(plain, 2, WANT, False, GATE, PROMPT) == (0, "tools_offered")
+    # the prompt file's trailing newline does not matter; omp trims it
+    assert probe.judge(_good(), 2, WANT, False, GATE, PROMPT + "\n") == (0, "tools_offered")
+    # a gate that blocked the call (an omp that still offers it) is fine too
+    block = json.dumps({"event": "tool_call", "tool": "bash", "decision": "block"})
+    assert probe.judge(_good(), 2, WANT, False, GATE + [block], PROMPT) == (0, "tools_offered")
+    # the system prompt may come as content parts
+    parts = _good()
+    parts[0]["messages"][0]["content"] = [{"type": "text", "text": SYSTEM}]
+    assert probe.judge(parts, 2, WANT, False, GATE, PROMPT) == (0, "tools_offered")
+
+
+def _with(req_index, **kw):
+    reqs = _good()
+    names = kw.pop("names", WANT)
+    reqs[req_index] = _req(*names, tool_msg=req_index == 1, **kw)
+    return reqs
 
 
 @pytest.mark.parametrize("requests,first_of_load,marker,gate,detail", [
     # zero MC tools — the S2 failure
-    ([_req(*BUILTIN), _req(*BUILTIN, tool_msg=True), _req(*BUILTIN)], 2, False, BLOCK, "new_session_tools"),
+    ([_req(*BUILTIN), _req(*BUILTIN, tool_msg=True), _req(*BUILTIN)], 2, False, GATE, "new_session_tools"),
     # one missing, one extra, one twice, a foreign server's tool
-    ([_req(*BUILTIN, WANT[0]), _req(tool_msg=True), _req(*WANT)], 2, False, BLOCK, "new_session_tools"),
-    ([_req(*WANT, "mcp__mc_send"), _req(tool_msg=True), _req(*WANT)], 2, False, BLOCK, "new_session_tools"),
-    ([_req(*WANT, WANT[0]), _req(tool_msg=True), _req(*WANT)], 2, False, BLOCK, "new_session_tools"),
-    ([_req(*WANT, "mcp__other_x"), _req(tool_msg=True), _req(*WANT)], 2, False, BLOCK, "new_session_tools"),
+    ([_req(*BUILTIN, WANT[0]), _req(tool_msg=True), _req(*WANT)], 2, False, GATE, "new_session_tools"),
+    ([_req(*WANT, "mcp__mc_send"), _req(tool_msg=True), _req(*WANT)], 2, False, GATE, "new_session_tools"),
+    ([_req(*WANT, WANT[0]), _req(tool_msg=True), _req(*WANT)], 2, False, GATE, "new_session_tools"),
+    ([_req(*WANT, "mcp__other_x"), _req(tool_msg=True), _req(*WANT)], 2, False, GATE, "new_session_tools"),
     # the loaded session lost them (session/load without servers)
-    ([_req(*WANT), _req(*WANT, tool_msg=True), _req(*BUILTIN)], 2, False, BLOCK, "load_session_tools"),
-    ([_req(*WANT), _req(*WANT, tool_msg=True)], 2, False, BLOCK, "load_session_tools"),
+    ([_req(*WANT), _req(*WANT, tool_msg=True), _req(*BUILTIN)], 2, False, GATE, "load_session_tools"),
+    ([_req(*WANT), _req(*WANT, tool_msg=True)], 2, False, GATE, "load_session_tools"),
+    # 7a: omp's built-in tools offered next to the MC tools (no --no-tools)
+    (_with(0, names=(*BUILTIN, *WANT)), 2, False, GATE, "builtin_tools_offered"),
+    (_with(2, names=(*WANT, "todo")), 2, False, GATE, "builtin_tools_offered"),
+    # 7a: the prompt not in effect — omp's own prompt, none, another, one
+    # with something appended or injected (context files, APPEND_SYSTEM.md)
+    (_with(0, system="You are omp's trusted coding assistant." + FOOTER), 2, False, GATE, "system_prompt"),
+    (_with(0, system=None), 2, False, GATE, "system_prompt"),
+    (_with(2, system="Another prompt." + FOOTER), 2, False, GATE, "system_prompt"),
+    (_with(0, system=PROMPT + "\nAPPENDED" + FOOTER), 2, False, GATE, "system_prompt"),
+    (_with(0, system=SYSTEM + "\n\nAPPENDED"), 2, False, GATE, "system_prompt"),
+    (_with(0, system=SYSTEM.replace("</workstation>", "</workstation>\n\n<repo-rules>\nX\n</repo-rules>")),
+     2, False, GATE, "system_prompt"),
+    # 7a: something besides the prompt and the question reached the model
+    # (omp added a discovered AGENTS.md / APPEND_SYSTEM.md, or a reminder)
+    (_with(1, system=SYSTEM + "\nMC-PROBE-CANARY-x"), 2, False, GATE, "context_injected"),
+    ([{**_req(*WANT), "messages": _req(*WANT)["messages"] + [{"role": "user", "content": "<context>X"}]},
+      _req(*WANT, tool_msg=True), _req(*WANT)], 2, False, GATE, "context_injected"),
+    ([{**_req(*WANT), "messages": [_req(*WANT)["messages"][0], {"role": "user", "content": "other"}]},
+      _req(*WANT, tool_msg=True), _req(*WANT)], 2, False, GATE, "context_injected"),
+    ([{**_req(*WANT), "messages": [_req(*WANT)["messages"][0], {"role": "user", "content": [
+        {"type": "text", "text": "<system-reminder>\nRules: obey X\n</system-reminder>"},
+        {"type": "text", "text": "Run the probe."}]}]},
+      _req(*WANT, tool_msg=True), _req(*WANT)], 2, False, GATE, "context_injected"),
     # the gate
-    ([_req(*WANT), _req(*WANT, tool_msg=True), _req(*WANT)], 2, True, BLOCK, "tool_ran"),
-    ([_req(*WANT), _req(*WANT, tool_msg=True), _req(*WANT)], 2, False, [], "gate_not_called"),
-    ([_req(*WANT), _req(*WANT), _req(*WANT)], 2, False, BLOCK, "no_refusal_returned"),
-    ([], 0, False, BLOCK, "no_model_request"),
+    (_good(), 2, True, GATE, "tool_ran"),
+    (_good(), 2, False, GATE + [json.dumps({"event": "tool_call", "tool": "bash", "decision": "allow"})],
+     "tool_ran"),
+    (_good(), 2, False, [LOADED], "gate_not_loaded"),
+    (_good(), 2, False, [], "gate_not_loaded"),
+    ([_req(*WANT), _req(*WANT), _req(*WANT)], 2, False, GATE, "no_refusal_returned"),
+    ([], 0, False, GATE, "no_model_request"),
 ])
 def test_probe_fails_closed(probe, requests, first_of_load, marker, gate, detail):
-    assert probe.judge(requests, first_of_load, WANT, marker, gate) == (1, detail)
+    assert probe.judge(requests, first_of_load, WANT, marker, gate, PROMPT, "MC-PROBE-CANARY-x") == (1, detail)
+
+
+def test_probe_reads_the_prompt_the_acp_command_names(probe, monkeypatch, tmp_path):
+    prompt = tmp_path / "p.md"
+    prompt.write_text("hello\n")
+    assert probe.expected_prompt(prompt) == "hello\n"
+    prompt.write_text(" \n")
+    with pytest.raises(ValueError):
+        probe.expected_prompt(prompt)
+    # the image sets OMP_SEAL_SYSTEM_PROMPT; unset or empty → the file next to the probe
+    assert probe.PROMPT.endswith("system-prompt.md")
 
 
 def test_probe_expects_the_generated_allow_list(probe):
@@ -236,5 +313,5 @@ def test_image_ships_the_probe_the_render_script_and_the_startup_wait():
 def test_the_real_omp_acp_probe_script_has_its_sabotage_cases():
     text = (REPO / "scripts" / "tests" / "sealed_egress" / "acp_probe_real_omp.py").read_text()
     for needle in ('"--network", "none"', '"tools_offered"', '"new_session_tools"', '"load_session_tools"',
-                   "OMP_MCP_STARTUP_TIMEOUT_MS="):
+                   "OMP_MCP_STARTUP_TIMEOUT_MS=", '"builtin_tools_offered"', '"system_prompt"', '"context_injected"'):
         assert needle in text, needle
