@@ -83,6 +83,26 @@ OUTSIDE_CASE = "outside"
 #: The model settings a sealed omp place takes from ``build_runtime_env`` —
 #: an allow-list: a credential never reaches the sealed side this way.
 _RUNTIME_ENV_KEYS = ("OPENAI_MODEL", "OMP_CONTEXT_WINDOW", "OMP_MAX_TOKENS", "OMP_THINKING_BUDGET")
+
+#: A sealed place's thinking (ADR-110 §10). Per place, in the row's
+#: ``dispatch_config`` under this key (a sealed place has no dispatch, so the
+#: per-agent override map carries no other meaning for it). Values:
+#:
+#: - ``"off"`` (the default) — ``OMP_THINKING_OFF=1``: every model request
+#:   carries ``chat_template_kwargs.enable_thinking=false`` (render-omp-
+#:   config.sh); the runtime's thinking cap is dropped;
+#: - ``"runtime"`` — the bound runtime decides, like the fleet
+#:   (``OMP_THINKING_BUDGET`` from build_runtime_env, often none);
+#: - a positive integer — that many thinking tokens (``thinking_budget``).
+#:
+#: Why off by default: S2 (2026-12-15) measured a median of 29 s with
+#: unbounded thinking — 1000–2800 output tokens per question at about
+#: 45 tokens/s, over 3–9 model rounds — against a target of a 6 s median.
+#: The seven read sentences need tool calls, not long reasoning.
+SEALED_THINKING_KEY = "sealed_thinking"
+SEALED_THINKING_OFF = "off"
+SEALED_THINKING_RUNTIME = "runtime"
+SEALED_THINKING_DEFAULT = SEALED_THINKING_OFF
 _ENV_LINE_RE = re.compile(r"^([A-Z][A-Z0-9_]*)=")
 
 Runner = Callable[[list[str]], Any]
@@ -140,6 +160,40 @@ def model_origin(endpoint: str | None) -> str:
     return origin
 
 
+def sealed_thinking(agent: Agent) -> str | int:
+    """The place's thinking setting (``SEALED_THINKING_KEY``), validated:
+    ``"off"``, ``"runtime"`` or a thinking budget. An unset key is the
+    default; anything else raises SealedPlaceError (never a silent default)."""
+    return parse_thinking((agent.dispatch_config or {}).get(SEALED_THINKING_KEY, SEALED_THINKING_DEFAULT))
+
+
+def parse_thinking(raw: Any) -> str | int:
+    """A thinking value — stored or typed by the operator — validated."""
+    from app.egress_proxy.body_filters import MAX_THINKING_BUDGET
+
+    if isinstance(raw, str):
+        raw = raw.strip()
+    if raw in (SEALED_THINKING_OFF, SEALED_THINKING_RUNTIME):
+        return raw
+    if isinstance(raw, str) and raw.isascii() and raw.isdigit():
+        raw = int(raw)
+    if isinstance(raw, int) and not isinstance(raw, bool) and 0 < raw <= MAX_THINKING_BUDGET:
+        return raw
+    raise SealedPlaceError([
+        f"thinking setting must be '{SEALED_THINKING_OFF}', '{SEALED_THINKING_RUNTIME}' "
+        f"or a token count from 1 to {MAX_THINKING_BUDGET}",
+    ])
+
+
+def thinking_environment(setting: str | int, runtime_budget: str | None) -> dict[str, str]:
+    """The thinking variables of a sealed place's environment."""
+    if setting == SEALED_THINKING_OFF:
+        return {"OMP_THINKING_OFF": "1"}
+    if setting == SEALED_THINKING_RUNTIME:
+        return {"OMP_THINKING_BUDGET": runtime_budget} if runtime_budget else {}
+    return {"OMP_THINKING_BUDGET": str(setting)}
+
+
 async def _runtime(session: AsyncSession, agent: Agent):
     from app.models.runtime import Runtime
 
@@ -160,6 +214,10 @@ async def place_problems(session: AsyncSession, agent: Agent) -> list[str]:
         problems.append("a sealed place runs as a container (agent_runtime cli-bridge)")
     if agent.archived_at is not None:
         problems.append("the sealed place is archived")
+    try:
+        sealed_thinking(agent)
+    except SealedPlaceError as exc:
+        problems.extend(exc.problems)
     if agent.slug:
         clash = await token_env_clash(session, agent)
         if clash:
@@ -197,7 +255,10 @@ async def workload_for(session: AsyncSession, agent: Agent) -> sw.SealedWorkload
     runtime = await _runtime(session, agent)
     origin = model_origin(runtime.endpoint)
     runtime_env = await build_runtime_env(runtime, session, agent)
-    env = {k: str(runtime_env[k]) for k in _RUNTIME_ENV_KEYS if runtime_env.get(k) is not None}
+    env = {k: str(runtime_env[k]) for k in _RUNTIME_ENV_KEYS
+           if runtime_env.get(k) is not None and k != "OMP_THINKING_BUDGET"}
+    budget = runtime_env.get("OMP_THINKING_BUDGET")
+    env.update(thinking_environment(sealed_thinking(agent), str(budget) if budget not in (None, "") else None))
     model_id = runtime.model_identifier.strip()
     env["OPENAI_MODEL"] = model_id  # the one the binding enforces, whatever the env says
     env.update({
@@ -802,10 +863,24 @@ async def watch_loop(interval: float = WATCH_INTERVAL_S) -> None:  # pragma: no 
 
 # ── command line (runbook) ───────────────────────────────────────────────────
 
-OPS = ("check", "provision", "start", "stop", "remove", "watch", "guard")
+OPS = ("check", "provision", "start", "stop", "remove", "watch", "guard", "thinking")
 
 
-async def run_op(session: AsyncSession, op: str, agent: Agent | None) -> dict[str, Any]:
+async def set_thinking(session: AsyncSession, agent: Agent, value: str) -> dict[str, Any]:
+    """Store a place's thinking setting. Takes effect with the next
+    ``provision`` (the environment is rendered there; a changed service is
+    recreated)."""
+    setting = parse_thinking(value)
+    config = dict(agent.dispatch_config or {})
+    config[SEALED_THINKING_KEY] = setting
+    agent.dispatch_config = config  # a new dict: the JSON column sees the change
+    session.add(agent)
+    await session.commit()
+    return {"ok": True, "thinking": setting, "next": "provision"}
+
+
+async def run_op(session: AsyncSession, op: str, agent: Agent | None,
+                 value: str | None = None) -> dict[str, Any]:
     """One operator command; ``ok`` is ``False`` whenever a step did not hold."""
     try:
         if op == "watch":
@@ -829,6 +904,10 @@ async def run_op(session: AsyncSession, op: str, agent: Agent | None) -> dict[st
             return await asyncio.to_thread(stop, agent)
         if op == "remove":
             return await remove(session, agent)
+        if op == "thinking":
+            if value is None:
+                return {"ok": True, "thinking": sealed_thinking(agent)}
+            return await set_thinking(session, agent, value)
     except SealedPlaceError as exc:
         return {"ok": False, "problems": exc.problems}
     return {"ok": False, "error": "unknown command"}
@@ -837,15 +916,18 @@ async def run_op(session: AsyncSession, op: str, agent: Agent | None) -> dict[st
 async def _cli(argv: Sequence[str]) -> int:  # pragma: no cover - operator tool
     from app.database import engine
 
-    if not argv or argv[0] not in OPS or (argv[0] not in ("watch", "guard") and len(argv) != 2):
+    usable = bool(argv) and argv[0] in OPS and (
+        argv[0] in ("watch", "guard") or len(argv) == 2 or (argv[0] == "thinking" and len(argv) == 3))
+    if not usable:
         print("usage: python -m app.services.sealed_places "
-              "{check|provision|start|stop|remove} <slug> | watch | guard")
+              "{check|provision|start|stop|remove} <slug> | thinking <slug> [off|runtime|<tokens>] "
+              "| watch | guard")
         return 2
     async with AsyncSession(engine, expire_on_commit=False) as session:
         agent = None
-        if len(argv) == 2:
+        if len(argv) >= 2:
             agent = (await session.exec(select(Agent).where(Agent.slug == argv[1]))).first()
-        out = await run_op(session, argv[0], agent)
+        out = await run_op(session, argv[0], agent, argv[2] if len(argv) == 3 else None)
     print(json.dumps(out))
     return 0 if out.get("ok") else 1
 

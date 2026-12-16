@@ -524,6 +524,46 @@ S2 varies the wording per probe (or counts one sample per sentence), seeds
 one readable project on the place's board so `mc_get_project` is proven with
 data, and records d and e in this ADR as a dated note.
 
+**S2 (2026-12-15) — not passed; two causes fixed before it is repeated.**
+Rows a, f and g passed on the live place; b, d and e did not: on the real
+chat path the median answer took 29.4 s (90 %: 63.1 s) and 3 of 20 answers
+were right.
+
+1. **The chat had no MC tool.** omp 18.14.2 reads the profile's `mcp.json`
+   in print mode (`omp -p`) but not in ACP mode, where a session has exactly
+   the MCP servers `session/new` / `session/load` name — and the chat daemon
+   named none. Every check passed because each looked elsewhere: the place
+   check proved the file on disk, the live gate probe and the runbook used
+   `omp -p`. Fix: `acp_client` opens every session of a sealed place —
+   new, loaded, from the daemon, the pool or the bridge — with the one `mc`
+   server read from that same `mcp.json` (one source of truth; a missing
+   file, another server, or a caller naming another list opens no session);
+   the image sets `OMP_MCP_STARTUP_TIMEOUT_MS` to the pinned 15000 (in ACP
+   mode omp otherwise waits 250 ms for a session's servers and the first
+   turn of a new chat runs without them). The place check gains a last step,
+   the ACP session probe: `omp acp` opened the way the daemon opens it, a
+   new and then a loaded session against a loopback stand-in model; the
+   model must be offered exactly the catalog's tools as omp names them
+   (`gate-names.json`), each once, and the gate must block a built-in
+   tool — else exit 17 and the place does not start.
+2. **Unbounded thinking.** The runtime gave no thinking cap; each question
+   spent 1000–2800 output tokens, mostly reasoning, at about 45 tokens/s,
+   over 3–9 model rounds. Fix: **a sealed place's thinking is a per-place
+   setting with a default of off** (`dispatch_config.sealed_thinking`:
+   `off` | `runtime` | a token count; operator command
+   `sealed_places thinking <slug> <value>`, effective at the next
+   provision). `off` sends `chat_template_kwargs.enable_thinking=false` on
+   every request (`OMP_THINKING_OFF=1` → omp's `compat.extraBody`), which
+   the guard's body rule already allows exactly; omp's own thinking level
+   "off" only sends `reasoning_effort` and does not reach the template.
+   The latency target (median ≤ 6 s) is the reason for the default; a
+   place that needs reasoning opts in.
+
+Not fixed here (own changes): the tool data gaps S2 found (no project list
+or project id in `mc_tasks`, no progress in `mc_get_project`, no pause
+state in `mc_agents`, no dates in `mc_tasks`), the Jarvis role as system
+prompt (7a). S2 is repeated (S2r) with all of these in.
+
 ### 11. Where this ADR departs from the concept
 
 | Concept | Reality this ADR follows |

@@ -232,6 +232,65 @@ def default_command() -> list[str]:
     return cmd
 
 
+#: The one MCP server a sealed place has (ADR-110 §6): mc-mcp with the tool
+#: catalog. Its name makes omp's tool names (`mcp__mc_tasks`, ...), the names
+#: the tool gate allows.
+SEALED_MCP_SERVER = "mc"
+
+
+class SealedMcpConfigError(RuntimeError):
+    """A sealed place's MCP config is missing or not exactly its one server:
+    no session is opened (fail closed)."""
+
+
+def sealed_mcp_config_path(environ: Optional[Mapping[str, str]] = None) -> str:
+    """The profile's `mcp.json` the place check writes (place_check.py,
+    `write_mcp_config`): `$OMP_HOME/profiles/$OMP_PROFILE/agent/mcp.json`."""
+    env = os.environ if environ is None else environ
+    home = env.get("OMP_HOME") or os.path.join(os.path.expanduser("~"), ".omp")
+    profile = env.get("OMP_PROFILE") or "mc-agent"
+    return os.path.join(home, "profiles", profile, "agent", "mcp.json")
+
+
+def sealed_mcp_servers(environ: Optional[Mapping[str, str]] = None) -> list:
+    """A sealed place's MCP servers in ACP form, read from the profile's
+    `mcp.json` — the one source of truth, written by the place check.
+
+    Why: omp 18.14.2 reads the profile's `mcp.json` in print mode (`omp -p`)
+    but NOT in ACP mode — there a session gets exactly the servers the client
+    names in `session/new` / `session/load` (an empty list disconnects them).
+    Before this, the chat daemon sent `mcpServers: []` and the sealed chat had
+    no MC tool at all (ADR-110 S2, 2026-12-15).
+
+    Exactly one server, named `mc`, stdio, string args and env; anything else
+    raises SealedMcpConfigError.
+    """
+    path = sealed_mcp_config_path(environ)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        raise SealedMcpConfigError("sealed place without its MCP config — no session") from None
+    servers = doc.get("mcpServers") if isinstance(doc, dict) else None
+    if not isinstance(servers, dict) or set(servers) != {SEALED_MCP_SERVER}:
+        raise SealedMcpConfigError("a sealed place has exactly one MCP server, 'mc'")
+    server = servers[SEALED_MCP_SERVER]
+    command = server.get("command") if isinstance(server, dict) else None
+    args = server.get("args", []) if isinstance(server, dict) else None
+    env = server.get("env", {}) if isinstance(server, dict) else None
+    if (not isinstance(command, str) or not command
+            or not isinstance(args, list) or not all(isinstance(a, str) for a in args)
+            or not isinstance(env, dict)
+            or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items())):
+        raise SealedMcpConfigError("the sealed MCP server is not a stdio command")
+    return [{
+        "name": SEALED_MCP_SERVER,
+        "command": command,
+        "args": list(args),
+        "env": [{"name": k, "value": env[k]} for k in sorted(env)],
+    }]
+
+
 class ACPClient:
     """Synchronous ACP client around one `omp acp` child process.
 
@@ -612,12 +671,30 @@ class ACPClient:
         }, timeout=timeout)
         return result
 
+    @staticmethod
+    def _session_mcp_servers(explicit: Optional[list]) -> list:
+        """The `mcpServers` of a `session/new` / `session/load`.
+
+        Fleet: what the caller names (none = `[]`, as before). A sealed place
+        (MC_SEAL_PROFILE set): always its one server from the profile's
+        `mcp.json` (sealed_mcp_servers) — on every new AND every loaded
+        session, since omp replaces a session's servers with the list each
+        call carries. A caller that names another list is refused, so no
+        code path can open a sealed session with fewer or more servers.
+        """
+        if not os.environ.get("MC_SEAL_PROFILE"):
+            return list(explicit or [])
+        sealed = sealed_mcp_servers()
+        if explicit is not None and explicit != sealed:
+            raise SealedMcpConfigError("a sealed place opens sessions with its one MCP server only")
+        return sealed
+
     def new_session(self, cwd: str, mcp_servers: Optional[list] = None,
                     timeout: float = 60.0) -> str:
         """Create a session; returns sessionId."""
         result = self._request("session/new", {
             "cwd": cwd,
-            "mcpServers": mcp_servers or [],
+            "mcpServers": self._session_mcp_servers(mcp_servers),
         }, timeout=timeout)
         sid = result.get("sessionId")
         if not sid:
@@ -649,7 +726,7 @@ class ACPClient:
         result = self._request("session/load", {
             "sessionId": session_id,
             "cwd": cwd,
-            "mcpServers": mcp_servers or [],
+            "mcpServers": self._session_mcp_servers(mcp_servers),
         }, timeout=timeout)
         self._session_id = session_id
         self.last_session_result = result
@@ -797,5 +874,6 @@ class ACPClient:
 
 __all__ = [
     "ACPClient", "ACPError", "ACPTimeout", "PromptResult",
+    "SealedMcpConfigError", "sealed_mcp_servers",
     "ALLOW_ONCE", "ALLOW_ALWAYS", "REJECT_ONCE", "REJECT_ALWAYS",
 ]

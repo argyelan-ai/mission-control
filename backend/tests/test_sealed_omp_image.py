@@ -111,6 +111,7 @@ def test_dockerfile_ships_what_the_place_needs():
         "vectors/sealed.reader.json /opt/mc-seal/vectors.json",
         "manifest.json /etc/mc-seal/manifest.json",
         "seal-gate.mjs", "gate-selftest.mjs", "gate-names.json", "place_check.py", "gate_probe.py",
+        "acp_probe.py",
         "acp_client.py acp_chat.py /opt/omp-bridge/",
         'LABEL mc.seal="1"', "USER 10001:10001", 'ENTRYPOINT ["/usr/local/bin/seal-entrypoint"]',
         "OMP_ACP_CHAT_SOCKET=/tmp/acp-chat.sock",
@@ -240,6 +241,10 @@ def place(tmp_path, monkeypatch):
     # here a stand-in that holds unless FAKE_PROBE_FAIL is set.
     (d / "gate_probe.py").write_text(
         "import os, sys\nsys.exit(1 if os.environ.get('FAKE_PROBE_FAIL') else 0)\n")
+    # The ACP session probe too (tests/test_sealed_acp_mcp.py; the real run:
+    # scripts/tests/sealed_egress/acp_probe_real_omp.py).
+    (d / "acp_probe.py").write_text(
+        "import os, sys\nsys.exit(1 if os.environ.get('FAKE_ACP_PROBE_FAIL') else 0)\n")
     env = {
         "MC_OMP_BINARY": str(_exe(tmp_path / "omp-bin", FAKE_OMP)),
         "MC_OMP_RENDER": str(_exe(tmp_path / "render", FAKE_RENDER)),
@@ -308,9 +313,16 @@ def test_place_check_fails_when_the_live_gate_probe_fails(place, monkeypatch):
     assert code == 1 and out == {"omp_place_check": "fail", "detail": "gate_probe"}
 
 
-def test_place_check_runs_the_live_probe_last():
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_place_check_fails_when_the_acp_probe_fails(place, monkeypatch):
+    monkeypatch.setenv("FAKE_ACP_PROBE_FAIL", "1")
+    code, out = _check(place)
+    assert code == 1 and out == {"omp_place_check": "fail", "detail": "acp_probe"}
+
+
+def test_place_check_runs_the_live_probes_last():
     pc = _load(OMP_DIR / "place_check.py", "place_check_order")
-    assert pc.STEPS[-1].__name__ == "check_gate_live"
+    assert [s.__name__ for s in pc.STEPS[-2:]] == ["check_gate_live", "check_acp_session"]
     assert pc.GATE_PROBE.name == "gate_probe.py"
 
 
