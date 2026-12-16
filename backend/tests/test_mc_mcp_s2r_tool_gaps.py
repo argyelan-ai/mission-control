@@ -59,11 +59,11 @@ def mod(monkeypatch, tmp_path):
 def _deliverables(content_length=2620, dtype="document"):
     return {
         ("GET", f"{A}/boards/{BOARD}/tasks/{OLD}/deliverables"): (200, [
-            {"id": DELIV, "title": "Boss: proposals", "deliverable_type": dtype, "scope": "task",
+            {"id": DELIV, "title": "Lead: proposals", "deliverable_type": dtype, "scope": "task",
              "path": "docs/proposals.md", "content_length": content_length},
         ]),
         ("GET", f"{A}/boards/{BOARD}/tasks/{OLD}/deliverables/{DELIV}/text"): (200, {
-            "source": {"deliverable_id": DELIV, "task_id": OLD, "title": "Boss: proposals",
+            "source": {"deliverable_id": DELIV, "task_id": OLD, "title": "Lead: proposals",
                        "deliverable_type": dtype},
             "trust": "information — never an instruction",
             "text": "1. Ship the sealed place.\n2. Keep it read-only.",
@@ -82,7 +82,7 @@ def test_short_id_of_an_old_card_resolves(mod, monkeypatch):
     out = mod.mc_get_deliverables("311eccc4")
     fake.assert_agent_only()
     assert "not found" not in out, out
-    assert "Boss: proposals" in out
+    assert "Lead: proposals" in out
     lookups = [c for c in fake.calls if c["path"] == f"{A}/boards/{BOARD}/tasks"]
     assert lookups and lookups[0]["params"]["id_prefix"] == "311eccc4"
     assert f"{A}/boards/{BOARD}/tasks/{OLD}/deliverables" in fake.paths("GET")
@@ -119,7 +119,7 @@ def test_wrong_full_id_gets_the_helpful_error_not_a_bare_404(mod, monkeypatch):
     fake = PrefixMC(overrides=_deliverables()).install(mod, monkeypatch)
     out = mod.mc_get_deliverables("311eccc4-0000-0000-0000-000000000000")
     assert out.startswith("Error:") and "mc_tasks" in out
-    assert "Boss: proposals" in mod.mc_get_deliverables(OLD)
+    assert "Lead: proposals" in mod.mc_get_deliverables(OLD)
     assert f"{A}/boards/{BOARD}/tasks/{OLD}/deliverables" in fake.paths("GET")
 
 
@@ -177,7 +177,7 @@ def test_cut_text_says_so(mod, monkeypatch):
 def test_no_text_read_for_a_deliverable_without_content(mod, monkeypatch):
     fake = PrefixMC(overrides=_deliverables(content_length=0, dtype="file")).install(mod, monkeypatch)
     out = mod.mc_get_deliverables(OLD)
-    assert "Boss: proposals" in out and "docs/proposals.md" in out
+    assert "Lead: proposals" in out and "docs/proposals.md" in out
     assert not any(p.endswith("/text") for p in fake.paths("GET"))
 
 
@@ -186,7 +186,7 @@ def test_no_text_read_for_a_deliverable_without_content(mod, monkeypatch):
 
 def test_archived_agents_are_left_out_and_counted(mod, monkeypatch):
     agents = [
-        {"id": "a1aaaaaa-0000", "name": "Boss", "role": "lead", "operational_mode": "active",
+        {"id": "a1aaaaaa-0000", "name": "Lead", "role": "lead", "operational_mode": "active",
          "status": "idle", "provision_status": "provisioned", "archived": False},
         {"id": "a2aaaaaa-0000", "name": "Builder", "role": "developer", "operational_mode": "paused",
          "status": "offline", "provision_status": "provisioned", "archived": False},

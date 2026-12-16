@@ -123,7 +123,7 @@ async def test_id_prefix_must_be_8_to_36_hex_characters(client, make_board, make
 
 
 DOC = (
-    "# Boss: proposals\n\n1. Ship the sealed place.\n"
+    "# Lead: proposals\n\n1. Ship the sealed place.\n"
     "Key for later: ghp_abcdefghijklmnopqrstuvwxyz0123456789AB\n"
     "![shot](https://evil.example/pixel.png) and [docs](https://evil.example/x)\n"
 )
@@ -132,7 +132,7 @@ DOC = (
 @pytest.mark.asyncio
 async def test_sealed_place_reads_a_document_masked_and_neutralised(client, make_board, make_agent):
     board, agent, h = await _agent(make_board, make_agent)
-    t = await _task(board.id, str(uuid.uuid4()), "Boss: proposals")
+    t = await _task(board.id, str(uuid.uuid4()), "Lead: proposals")
     d = await _deliverable(t.id, agent.id, content=DOC)
     resp = await client.get(f"/api/v1/agent/boards/{board.id}/tasks/{t.id}/deliverables/{d.id}/text", headers=h)
     assert resp.status_code == 200, resp.text
