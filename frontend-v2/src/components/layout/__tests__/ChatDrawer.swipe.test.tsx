@@ -320,3 +320,108 @@ describe("swipe to close, and the drawer that stands in for the list", () => {
     expect(screen.queryByTestId("chat-drawer")).toBeNull();
   });
 });
+
+// Operator report 17.12.2026 (phone): "the side panel gets stuck half-way when
+// you open it the second time; you can't create new chats". Every way in, a
+// second and third time, must land fully open, and a "+" must leave it shut.
+describe("open again, and again — always fully open, never half", () => {
+  /** The panel has settled at x = 0: framer-motion leaves no translate
+   *  behind (a half-open panel keeps e.g. translateX(-50%)). */
+  const fullyOpen = async () => {
+    const panel = await screen.findByTestId("chat-drawer");
+    await waitFor(() => expect(panel.style.transform === "" || panel.style.transform === "none").toBe(true));
+    expect(screen.getAllByTestId("chat-drawer-layer")).toHaveLength(1);
+    expect(screen.getByTestId("drawer-button")).toHaveAttribute("aria-expanded", "true");
+  };
+  const closed = () => waitFor(() => expect(screen.queryByTestId("chat-drawer-layer")).toBeNull());
+
+  it("icon → scrim → icon → scrim → icon: fully open each time", async () => {
+    shell();
+    for (let i = 0; i < 3; i++) {
+      await userEvent.click(screen.getByTestId("drawer-button"));
+      await fullyOpen();
+      await userEvent.click(screen.getByRole("button", { name: "Close chats" }));
+      await closed();
+    }
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("edge swipe → swipe left → edge swipe → icon: fully open each time", async () => {
+    shell();
+    swipe(screen.getByTestId("message"), 6, 400, 220);
+    await fullyOpen();
+    swipe(screen.getByTestId("chat-drawer"), 300, 500, 60);
+    await closed();
+    swipe(screen.getByTestId("message"), 6, 400, 220);
+    await fullyOpen();
+    await userEvent.keyboard("{Escape}");
+    await closed();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    await fullyOpen();
+  });
+
+  it("after back opened it and it was dismissed, the icon opens it fully again", async () => {
+    shell();
+    act(() => useChatDrawerStore.getState().openForBack("/sessions?agent=a2"));
+    await fullyOpen();
+    await userEvent.click(screen.getByRole("button", { name: "Close chats" }));
+    await closed();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    await fullyOpen();
+    expect(useChatDrawerStore.getState().returnTo).toBeNull();
+  });
+
+  it("'+ new chat' in the drawer closes it as a pick: it goes to the draft, never back to the old chat", async () => {
+    shell();
+    act(() => useChatDrawerStore.getState().openForBack("/sessions?agent=a2"));
+    const drawer = await screen.findByTestId("chat-drawer");
+    // The "+" moves onto the first section label once the chats are in.
+    await waitFor(() => expect(within(drawer).getAllByTestId("chat-list-row")).toHaveLength(3));
+    const plus = within(drawer).getByTestId("chat-list-plus");
+    expect(plus).toHaveAttribute("href", "/sessions?new=1");
+    await userEvent.click(plus);
+    await closed();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(useChatDrawerStore.getState()).toMatchObject({ open: false, returnTo: null });
+  });
+});
+
+describe("a gesture the browser takes over settles — nothing half-done", () => {
+  it("touchcancel mid-swipe (Safari took the edge for its own back) leaves the drawer shut; stray moves after it open nothing", () => {
+    shell();
+    const msg = screen.getByTestId("message");
+    const at = (x: number, y: number) => [{ clientX: x, clientY: y, identifier: 1, target: msg }];
+    fireEvent.touchStart(msg, { touches: at(6, 400), changedTouches: at(6, 400) });
+    fireEvent.touchMove(msg, { touches: at(30, 401), changedTouches: at(30, 401) });
+    fireEvent.touchCancel(msg, { touches: [], changedTouches: at(30, 401) });
+    // A late move of the same finger must not finish the cancelled swipe.
+    fireEvent.touchMove(msg, { touches: at(220, 402), changedTouches: at(220, 402) });
+    expect(screen.queryByTestId("chat-drawer")).toBeNull();
+    expect(useChatDrawerStore.getState().open).toBe(false);
+  });
+
+  it("the next full swipe after a cancelled one opens the drawer fully", async () => {
+    shell();
+    const msg = screen.getByTestId("message");
+    const at = (x: number, y: number) => [{ clientX: x, clientY: y, identifier: 1, target: msg }];
+    fireEvent.touchStart(msg, { touches: at(6, 400), changedTouches: at(6, 400) });
+    fireEvent.touchMove(msg, { touches: at(30, 401), changedTouches: at(30, 401) });
+    fireEvent.touchCancel(msg, { touches: [], changedTouches: at(30, 401) });
+    swipe(msg, 6, 400, 220);
+    const panel = await screen.findByTestId("chat-drawer");
+    await waitFor(() => expect(panel.style.transform === "" || panel.style.transform === "none").toBe(true));
+  });
+
+  it("a swipe-to-close the browser cancels leaves the drawer open (not half-closed)", async () => {
+    shell();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    const drawer = screen.getByTestId("chat-drawer");
+    const at = (x: number, y: number) => [{ clientX: x, clientY: y, identifier: 1, target: drawer }];
+    fireEvent.touchStart(drawer, { touches: at(300, 500), changedTouches: at(300, 500) });
+    fireEvent.touchMove(drawer, { touches: at(280, 500), changedTouches: at(280, 500) });
+    fireEvent.touchCancel(drawer, { touches: [], changedTouches: at(280, 500) });
+    fireEvent.touchMove(drawer, { touches: at(60, 500), changedTouches: at(60, 500) });
+    expect(screen.getByTestId("chat-drawer")).toBeInTheDocument();
+    expect(useChatDrawerStore.getState().open).toBe(true);
+  });
+});

@@ -254,3 +254,127 @@ def test_guard_health_refuses_a_matrix_from_another_profile():
     with pytest.raises(sc.SealFailure) as exc:
         sc.check_guard_health(c)
     assert exc.value.code == sc.E_GUARD_HEALTH
+
+
+# ── start race: the place waits for the guard's socket (ADR-110 S2r3) ───────
+#
+# S2r3: the guard and the place were (re)created together; the place's check
+# ran 1 s before the guard's socket existed and failed with code 18. The
+# check now waits for the socket file, bounded, and then checks as before.
+
+import os as _os
+import socket as _socket
+import tempfile as _tempfile
+import threading as _threading
+import time as _time
+
+
+@pytest.fixture
+def short_sock(monkeypatch):
+    # AF_UNIX paths are limited to ~104 bytes on macOS: keep it short
+    d = _tempfile.mkdtemp(prefix="sc")
+    path = _os.path.join(d, "egress.sock")
+    monkeypatch.setattr(sc, "EGRESS_SOCKET", path)
+    yield path
+    try:
+        _os.unlink(path)
+    except OSError:
+        pass
+    _os.rmdir(d)
+
+
+def _bind_later(path: str, delay: float) -> tuple[_threading.Thread, list]:
+    holder: list = []
+
+    def bind():
+        _time.sleep(delay)
+        s = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+        s.bind(path)
+        s.listen(1)
+        holder.append(s)
+
+    t = _threading.Thread(target=bind, daemon=True)
+    t.start()
+    return t, holder
+
+
+def _stub_checks(monkeypatch):
+    """Every check but the socket-file one is a no-op; that one keeps the
+    real rule for the egress socket (missing → 18 egress_socket_missing)."""
+    monkeypatch.setattr(sc, "load_config", lambda: {"workload": "reader"})
+    for name in ("check_interfaces", "check_sockets", "check_mounts", "check_canaries",
+                 "connect_proof", "check_guard_health", "check_harness"):
+        monkeypatch.setattr(sc, name, lambda cfg: None)
+    monkeypatch.setattr(sc, "check_matrix", lambda cfg: 0)
+
+    def socket_files(cfg):
+        try:
+            present = sc.stat.S_ISSOCK(_os.lstat(sc.EGRESS_SOCKET).st_mode)
+        except OSError:
+            present = False
+        if not present:
+            sc.fail(sc.E_CONNECT, "connect", "egress_socket_missing")
+
+    monkeypatch.setattr(sc, "check_socket_files", socket_files)
+
+
+def _bounded(fn, limit_s: float):
+    """Run ``fn`` in a thread; an unbounded wait fails the test, never hangs it."""
+    out: list = []
+    t0 = _time.monotonic()
+    t = _threading.Thread(target=lambda: out.append(fn()), daemon=True)
+    t.start()
+    t.join(limit_s)
+    assert not t.is_alive(), f"still waiting after {limit_s} s (unbounded wait)"
+    return out[0], _time.monotonic() - t0
+
+
+def _main_in_thread(limit_s: float) -> tuple[int | None, float]:
+    return _bounded(sc.main, limit_s)
+
+
+def test_the_wait_is_bounded_to_30_s():
+    assert 0 < sc.EGRESS_WAIT_S <= 30 and 0 < sc.EGRESS_POLL_S <= 1
+
+
+def test_guard_socket_late_by_a_second_still_seals(monkeypatch, short_sock, capsys):
+    _stub_checks(monkeypatch)
+    monkeypatch.setattr(sc, "EGRESS_POLL_S", 0.05)
+    t, holder = _bind_later(short_sock, 1.0)
+    code, _ = _main_in_thread(10.0)
+    t.join(2)
+    for s in holder:
+        s.close()
+    assert code == sc.OK, capsys.readouterr().out
+    assert '"seal_check": "ok"' in capsys.readouterr().out
+
+
+def test_socket_that_never_comes_is_still_code_18_after_the_bound(monkeypatch, short_sock, capsys):
+    _stub_checks(monkeypatch)
+    monkeypatch.setattr(sc, "EGRESS_WAIT_S", 1.0)
+    monkeypatch.setattr(sc, "EGRESS_POLL_S", 0.05)
+    code, took = _main_in_thread(6.0)
+    assert code == sc.E_CONNECT
+    assert '"detail": "egress_socket_missing"' in capsys.readouterr().out
+    assert 0.9 <= took < 4.0
+
+
+def test_the_wait_only_looks_never_connects(short_sock):
+    srv = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+    srv.bind(short_sock)
+    srv.listen(1)
+    srv.setblocking(False)
+    try:
+        found, _ = _bounded(lambda: sc.wait_for_egress_socket(timeout_s=1.0, poll_s=0.05), 3.0)
+        assert found is True
+        with pytest.raises(BlockingIOError):
+            srv.accept()
+    finally:
+        srv.close()
+
+
+def test_a_plain_file_is_not_the_socket(short_sock):
+    with open(short_sock, "w") as f:
+        f.write("x")
+    found, took = _bounded(lambda: sc.wait_for_egress_socket(timeout_s=0.3, poll_s=0.05), 3.0)
+    assert found is False and took >= 0.25

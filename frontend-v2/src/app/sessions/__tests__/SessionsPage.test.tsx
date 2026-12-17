@@ -1901,6 +1901,14 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
         <SessionsPage />
       </QueryClientProvider>,
     );
+  // A step through history (back/forward, Safari's edge swipe, the
+  // chevron's router.back): the browser fires popstate, then Next reports
+  // the URL it stepped to.
+  const historyStepTo = (view: ReturnType<typeof renderPage>, search: string) => {
+    nav.searchParamsString = search;
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    rerenderWith(view);
+  };
 
   it("a link from elsewhere (enter=1) turns its one entry into list + chat", async () => {
     nav.searchParamsString = "agent=agent-2&enter=1";
@@ -2026,8 +2034,7 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     await waitFor(() => expect(isHidden(chat())).toBe(false));
     expect(useChatDrawerStore.getState().open).toBe(false);
 
-    nav.searchParamsString = ""; // the browser went back to the list entry
-    rerenderWith(view);
+    historyStepTo(view, ""); // the browser went back to the list entry
     await waitFor(() => expect(useChatDrawerStore.getState().open).toBe(true));
     expect(useChatDrawerStore.getState().returnTo).toBe("/sessions?agent=agent-2");
     expect(isHidden(list())).toBe(true);
@@ -2038,8 +2045,7 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     nav.searchParamsString = "agent=agent-2&chat=c-2";
     const view = renderPage();
     await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
-    nav.searchParamsString = "";
-    rerenderWith(view);
+    historyStepTo(view, "");
     await waitFor(() => expect(useChatDrawerStore.getState().returnTo).toBe("/sessions?agent=agent-2&chat=c-2"));
   });
 
@@ -2047,8 +2053,7 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     nav.searchParamsString = "agent=agent-2";
     const view = renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
-    nav.searchParamsString = "";
-    rerenderWith(view);
+    historyStepTo(view, "");
     await waitFor(() => expect(useChatDrawerStore.getState().open).toBe(true));
 
     nav.searchParamsString = "agent=agent-1";
@@ -2058,13 +2063,124 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     expect(useChatDrawerStore.getState().returnTo).toBeNull();
   });
 
+  // Operator report 17.12.2026 ("the side panel gets stuck half-way, you
+  // can't create new chats"): "+ new chat" in the drawer, opened over a
+  // chat, pushes `?new=1` — the URL loses the chat without any step back.
+  // The drawer sprang open again over the draft (mid-exit), and dismissing
+  // it went forward to the OLD chat. Only a history step is "back".
+  it("'+ new chat' from a chat (a push, not back) opens the draft — the drawer stays shut", async () => {
+    nav.searchParamsString = "agent=agent-2";
+    const view = renderPage();
+    await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
+    useChatDrawerStore.getState().setOpen(true); // the sidebar icon
+    useChatDrawerStore.getState().setOpen(false); // the "+" closes it (a pick) …
+    nav.searchParamsString = "new=1"; // … and pushes ?new=1
+    rerenderWith(view);
+    await screen.findByTestId("chat-view-draft");
+    // Give a wrongly-reopening effect its chance before asserting.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(useChatDrawerStore.getState().open).toBe(false);
+    expect(useChatDrawerStore.getState().returnTo).toBeNull();
+    expect(isHidden(chat())).toBe(false);
+  });
+
+  it("'all chats' from a chat (a push) shows the full list, no drawer over it", async () => {
+    nav.searchParamsString = "agent=agent-2";
+    const view = renderPage();
+    await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
+    nav.searchParamsString = "all=1";
+    rerenderWith(view);
+    await screen.findByTestId("all-chats-title");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(useChatDrawerStore.getState().open).toBe(false);
+  });
+
+  it("a history step consumed once: a later push without a chat does not open the drawer", async () => {
+    nav.searchParamsString = "agent=agent-2";
+    const view = renderPage();
+    await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
+    historyStepTo(view, "");
+    await waitFor(() => expect(useChatDrawerStore.getState().open).toBe(true));
+    // Dismiss: forward to the chat (a push), then the icon, then "+".
+    const back = useChatDrawerStore.getState().dismiss();
+    nav.searchParamsString = (back ?? "").split("?")[1] ?? "";
+    rerenderWith(view);
+    await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
+    useChatDrawerStore.getState().setOpen(true);
+    useChatDrawerStore.getState().setOpen(false);
+    nav.searchParamsString = "new=1";
+    rerenderWith(view);
+    await screen.findByTestId("chat-view-draft");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(useChatDrawerStore.getState().open).toBe(false);
+  });
+
+  // Live order in Chrome (17.12.2026 run): Next's own popstate listener is
+  // registered before the page's, and React renders the traversal
+  // synchronously inside it — the page's effect sees the list URL while the
+  // popstate is still being dispatched, before the page's listener ran.
+  it("back rendered synchronously inside the router's popstate listener still opens the drawer — and counts once", async () => {
+    let view: ReturnType<typeof renderPage> | null = null;
+    let target = "";
+    const routerOnPop = () => {
+      nav.searchParamsString = target;
+      rerenderWith(view!);
+    };
+    window.addEventListener("popstate", routerOnPop); // before the page mounts, like Next
+    try {
+      nav.searchParamsString = "agent=agent-2";
+      view = renderPage();
+      await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
+      target = "";
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await waitFor(() => expect(useChatDrawerStore.getState().open).toBe(true));
+      expect(useChatDrawerStore.getState().returnTo).toBe("/sessions?agent=agent-2");
+    } finally {
+      window.removeEventListener("popstate", routerOnPop);
+    }
+    // Dismissed → forward to the chat (a push); then the icon and "+": the
+    // same popstate must not count again as a step.
+    const back = useChatDrawerStore.getState().dismiss();
+    nav.searchParamsString = (back ?? "").split("?")[1] ?? "";
+    rerenderWith(view!);
+    await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
+    useChatDrawerStore.getState().setOpen(true);
+    useChatDrawerStore.getState().setOpen(false);
+    nav.searchParamsString = "new=1";
+    rerenderWith(view!);
+    await screen.findByTestId("chat-view-draft");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(useChatDrawerStore.getState().open).toBe(false);
+  });
+
+  it("forward into a chat rendered inside the router's popstate leaves no stale step: '+' then opens the draft, no drawer", async () => {
+    let view: ReturnType<typeof renderPage> | null = null;
+    const routerOnPop = () => {
+      nav.searchParamsString = "agent=agent-2";
+      rerenderWith(view!);
+    };
+    window.addEventListener("popstate", routerOnPop);
+    try {
+      view = renderPage();
+      await screen.findAllByText("Agent One");
+      window.dispatchEvent(new PopStateEvent("popstate")); // forward to the chat
+      await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
+    } finally {
+      window.removeEventListener("popstate", routerOnPop);
+    }
+    nav.searchParamsString = "new=1"; // the drawer's "+": a push
+    rerenderWith(view!);
+    await screen.findByTestId("chat-view-draft");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(useChatDrawerStore.getState().open).toBe(false);
+  });
+
   it("on the desktop back still shows the list (no drawer there)", async () => {
     phone = false;
     nav.searchParamsString = "agent=agent-2";
     const view = renderPage();
     await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
-    nav.searchParamsString = "";
-    rerenderWith(view);
+    historyStepTo(view, "");
     await waitFor(() => expect(isHidden(list())).toBe(false));
     expect(useChatDrawerStore.getState().open).toBe(false);
   });
