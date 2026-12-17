@@ -328,33 +328,17 @@ describe("ChatView — head branch", () => {
     const needle = firstMessage!.text!.split("\n")[0].replace(/^#\s*/, "").trim();
     await waitFor(() => expect(container.textContent).toContain(needle));
 
-    // A tool event rendered — either as its own `ToolRow` with its real
-    // title text visible (Claude's real transcript stamps a `usage` event
-    // after EVERY tool call, which closes the activity run at length 1
-    // every time, so nothing ever groups there) or folded into a
-    // `ToolGroup` chip, collapsed by default, which shows "N Tool(s)
-    // verwendet" instead of the individual titles (omp's real transcript:
-    // long uninterrupted tool/thinking runs). A real, harness-specific
-    // rendering difference this test deliberately does not paper over.
+    // A tool event rendered as its own `ToolRow` — runs of tools are a plain
+    // list of rows now (16.12.2026), never a summary chip. The row splits
+    // the title into a verb and its object; the full title stays on the row
+    // as its tooltip.
     const firstTool = (history.events as { kind: string; title?: string }[]).find((ev) => ev.kind === "tool");
     expect(firstTool?.title).toBeTruthy();
-    const toolGroups = screen.queryAllByTestId("tool-group");
-    if (toolGroups.length > 0) {
-      // Case-insensitive: the chip's own EN label is lowercase ("tool
-      // used" — review finding on PR #756 round 3, ToolGroup's summary
-      // line used to be hardcoded German, now i18n'd and no longer
-      // capitalised the way the old "Tool" check assumed).
-      expect(toolGroups.some((g) => /tool/i.test(g.textContent ?? ""))).toBe(true);
-    } else {
-      // The row splits the title into a verb and its object; the full
-      // title stays on the row as its tooltip.
-      const titles = Array.from(container.querySelectorAll("[data-testid='tool-row-title']")).map((el) => el.getAttribute("title"));
-      expect(titles).toContain(firstTool!.title);
-    }
+    const titles = Array.from(container.querySelectorAll("[data-testid='tool-row-title']")).map((el) => el.getAttribute("title"));
+    expect(titles).toContain(firstTool!.title);
 
-    // A thinking event rendered — grouped ("N× thought"/"N× nachgedacht") or
-    // standalone ("Denkt nach…", `ThinkingRow`'s own collapsed label) — same
-    // either/or reasoning as the tool check above.
+    // A thinking event rendered as its own row (`ThinkingRow`'s collapsed
+    // label, or the live "Denkt nach…").
     expect(/nachgedacht|Denkt nach|thought/i.test(container.textContent ?? "")).toBe(true);
   });
 

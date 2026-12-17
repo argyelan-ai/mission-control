@@ -1522,13 +1522,10 @@
       "expand": "Show helpers",
       "collapse": "Hide helpers"
     },
-    "toolGroup": {
-      "commands": "{count, plural, one {# command executed} other {# commands executed}}",
-      "tools": "{count, plural, one {# tool used} other {# tools used}}",
+    "toolList": {
       "failed": "{count} failed",
-      "thoughts": "{count, plural, one {thought} other {#× thought}}",
-      "activity": "Activity",
-      "errorIncluded": "error included"
+      "tools": "{count, plural, one {# tool} other {# tools}}",
+      "thoughts": "{count}× thought"
     },
     "toolCard": {
       "running": "running",
@@ -1569,8 +1566,7 @@
         "web": "Web search",
         "fetch": "Fetch",
         "agent": "Agent"
-      },
-      "ok": "succeeded"
+      }
     },
     "diff": {
       "scopeLabel": "Changes",
@@ -4885,6 +4881,9 @@
     "showMore": "Show more",
     "showLess": "Show less",
     "quoteReply": "Quote in reply",
+    "copyMessage": "Copy answer",
+    "copied": "Copied",
+    "copyFailed": "Copy not available",
     "event": {
       "task": "Task",
       "correction": "Correction",

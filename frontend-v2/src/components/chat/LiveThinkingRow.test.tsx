@@ -120,9 +120,9 @@ describe("LiveThinkingRow", () => {
     expect(status.textContent).toBe(before);
   });
 
-  // Review UI-7 (K9): same icon and indent as ToolRow / ThinkingRow (13 px +
-  // gap-2), not 14 px + ml-6 — three edges 1–3 px apart.
-  it("lines up with the step rows: 13 px icon, text indented by icon + gap", () => {
+  // Review UI-7 (K9): same icon slot and indent as ToolRow / ThinkingRow
+  // (16 px slot + gap-2 since 17.12.2026), so all row texts share one edge.
+  it("lines up with the step rows: 13 px icon in a 16 px slot, text indented by slot + gap", () => {
     vi.useFakeTimers({ now: NOW });
     const { container } = render(<LiveThinkingRow preview={thought()} />);
     const icon = container.querySelector("button svg");
@@ -131,7 +131,8 @@ describe("LiveThinkingRow", () => {
     const open = screen.getByTestId("live-thinking-text");
     expect(open.className).not.toMatch(/\bml-6\b/);
     expect(open.className).toMatch(/\bgap-2\b/);
-    expect(open.querySelector("[data-indent]")).toHaveClass("w-[13px]");
+    expect(open.querySelector("[data-indent]")).toHaveClass("w-4");
+    expect(icon?.parentElement).toHaveClass("w-4");
   });
 
   // ── 31.10.2026: quiet is not always dead; the clock never runs backwards ──
