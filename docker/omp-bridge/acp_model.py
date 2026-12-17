@@ -205,12 +205,13 @@ def display_name(selector: Optional[str]) -> str:
 def launch_command(command: list[str], selector: Optional[str]) -> list[str]:
     """``omp acp …`` started on ``selector`` (``--model``), as a new list.
 
-    omp (checked on 18.14.2) refuses ``session/load`` of a session whose last
-    model is no longer in models.yml — ``Could not restore model`` — unless
-    the child was started with ``--model``: then it loads the session on that
-    model. Every runtime switch makes the open conversation's model "gone",
-    so every chat child is launched on the model it is about to run. An
-    existing ``--model`` pair is replaced; no selector = unchanged."""
+    Every chat child is launched on the model it is about to run, so a fresh
+    session opens on it. It does NOT rescue ``session/load`` of a session
+    whose last model is no longer in models.yml (``Could not restore
+    model``): omp 18.14.2 refuses that with or without ``--model`` (#1174
+    assumed otherwise; real binary, 17.12.2026). Former models are aliases
+    in models.yml for that (model_alias). An existing ``--model`` pair is
+    replaced; no selector = unchanged."""
     out = list(command)
     if not selector:
         return out

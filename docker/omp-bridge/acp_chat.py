@@ -571,17 +571,30 @@ class ChatSession:
             # _run_turn closes the card then.
             client.on_elicitation(self._on_elicitation)
         self._launch_on_model(client)
-        client._ensure_process()
-        client.initialize()
+        if self._driver == "omp" and self._models_dir is not None:
+            # The child's registry is models.yml as it reads it now: an id
+            # that is an alias here stays one in THIS child, whatever later
+            # renders say (`_is_alias`, `_follow_runtime_model`).
+            client._mc_start_aliases = frozenset(model_alias.read_aliases(self._models_dir))
+        try:
+            client._ensure_process()
+            client.initialize()
+        except Exception:
+            try:
+                client.close()  # a half-started child must not linger
+            except Exception:  # noqa: BLE001
+                pass
+            raise
         return client
 
     def _launch_on_model(self, client: Any) -> None:
         """omp only: start the child with `--model` = the model this session
-        runs (the explicit pin, else the selector as of now). Without it omp
-        refuses `session/load` of a session whose last model is gone after a
-        runtime switch (`Could not restore model`, acp_model.launch_command).
-        The child spawns lazily in `_ensure_process`, so the command is set
-        before that. A client without a launch command (in-memory fakes,
+        runs (the explicit pin, else the selector as of now), so a fresh
+        session opens on it. It does NOT make omp load a session whose last
+        model is gone (`Could not restore model` — omp 18.14.2 refuses that
+        with or without `--model`); that is the alias's job
+        (`_heal_gone_model`, model_alias). The child spawns lazily in
+        `_ensure_process`, so the command is set before that. A client without a launch command (in-memory fakes,
         Hermes in-process) is left alone."""
         if self._driver != "omp":
             return
@@ -965,6 +978,11 @@ class ChatSession:
             options = json.loads(json.dumps(self._config_options))
             sid = self._session_id
         offered = acp_model.offered_models(options)
+        if fresh in offered and self._child_alias(fresh):
+            # Offered now only because a later render made it the model —
+            # in THIS child it is still the alias entry (a copy of the old
+            # model's). A fresh child has it as the model (review #1179).
+            offered = [v for v in offered if v != fresh]
         if not offered or fresh in offered:
             logger.info("runtime model is now %s — re-pinning the open session", fresh)
             self._pin_model()
@@ -1060,6 +1078,25 @@ class ChatSession:
             except Exception:  # noqa: BLE001 — the old child goes either way
                 pass
         return fresh
+
+    def _child_alias(self, selector: Any) -> bool:
+        """`selector` was an alias in models.yml when the running child read
+        it (its start snapshot)."""
+        model_id = model_alias.restorable_id(selector if isinstance(selector, str) else None)
+        aliases = getattr(self._client, "_mc_start_aliases", None)
+        return bool(model_id and aliases and model_id in aliases)
+
+    def _is_alias(self, selector: Any) -> bool:
+        """An alias entry, never a model to run: in the running child's
+        start snapshot, or in today's list (unless it is the runtime's
+        selector)."""
+        if self._driver != "omp" or self._models_dir is None or not isinstance(selector, str):
+            return False
+        if self._child_alias(selector):
+            return True
+        model_id = model_alias.restorable_id(selector.strip())
+        return bool(model_id) and model_id in model_alias.read_aliases(self._models_dir) \
+            and selector.strip() != self._resolve_selector()
 
     def _shown_options(self, options: list) -> list:
         """The option set without the model aliases (model_alias): an alias
@@ -1275,6 +1312,11 @@ class ChatSession:
 
     def _config_locked(self, option_id: str, value: Any) -> dict:
         """config() body. Caller holds `_config_lock`, not `_lock`."""
+        if option_id == "model" and self._is_alias(value):
+            # An alias restores an old session; the engine does not serve
+            # its id (model_alias). Nothing goes to omp.
+            return {"ok": False, "error": "model_alias",
+                    "detail": f"{value} only restores old conversations"}
         with self._lock:
             client, sid = self._client, self._session_id
             pushes = self._config_pushes

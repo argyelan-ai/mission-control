@@ -286,17 +286,27 @@ fi
 # never offers an alias. Derived from the mounted sessions on every render,
 # so restarts and recreates keep them. Ids outside _ALIAS_ID_RE are skipped
 # (YAML-safe, the same set as model_alias.ID_PATTERN).
+# Only omp's own TOP-LEVEL model_change lines count (a line that starts
+# with it, and its own "model" key — not one inside a nested object: a tool
+# result can show such JSON, seen live). One writer at a time: the chat daemon
+# adds aliases too (model_alias.add_alias, same lock file) — without the lock
+# a heal racing this render wrote the old models.yml back. flock is in the
+# image (util-linux); without it (a dev Mac) the render runs unlocked.
 _ALIAS_ID_RE='[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}'
+_JSON_VALUE='("[^"]*"|[^,{}"]*|\{[^{}]*\})'
+exec 9>>"${MODELS_DIR}/.models.lock"
+if command -v flock >/dev/null 2>&1; then
+    flock 9 || true
+fi
 _ALIAS_IDS=$(
     {
         if [ -d "${MODELS_DIR}/sessions" ]; then
-            grep -rhE --include='*.jsonl' --exclude-dir=.mc '"type": ?"model_change"' \
+            grep -rahE --include='*.jsonl' --exclude-dir=.mc '^\{"type": ?"model_change"' \
                 "${MODELS_DIR}/sessions" 2>/dev/null \
-                | grep -oE "\"model\": ?\"mc-openai/${_ALIAS_ID_RE}\"" \
-                | sed -e 's|^"model": \{0,1\}"mc-openai/||' -e 's|"$||'
+                | sed -nE "s/^\\{\"type\": ?\"model_change\"(, ?\"[^\"]*\": ?${_JSON_VALUE})*, ?\"model\": ?\"mc-openai\\/(${_ALIAS_ID_RE})\"[,}].*/\\3/p"
         fi
         if [ -f "${MODELS_DIR}/model-aliases" ]; then
-            grep -xE "$_ALIAS_ID_RE" "${MODELS_DIR}/model-aliases" 2>/dev/null
+            tr -d '\r' < "${MODELS_DIR}/model-aliases" | grep -xE "$_ALIAS_ID_RE" 2>/dev/null
         fi
     } | LC_ALL=C sort -u | grep -vxF -e "$_MODEL" | head -n 100
 )
@@ -336,6 +346,8 @@ ${_AUTH_LINE}
         # OMP_MODEL_INPUT. [text] is the safe default.
         input: ${_MODEL_INPUT_YAML}${_IMAGE_BUDGET_YAML}${_COMPAT_YAML}${_ALIAS_YAML}
 YAML
+# Both files are written: the daemon may add aliases again.
+exec 9>&-
 
 # ── omp.env ──────────────────────────────────────────────────────────────────
 # Re-read by launch-omp.sh on EVERY respawn — this is the lever that makes

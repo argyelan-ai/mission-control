@@ -546,5 +546,180 @@ def test_a_pinned_chat_on_a_gone_model_sends_its_held_message_once(tmp_path):
         default.close()
 
 
+# ── review of #1179 ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("push", [False, True])
+def test_a_switch_back_never_re_pins_onto_the_old_childs_alias(tmp_path, push):
+    """Runtime B, child started with [B, alias A]; the runtime goes back to A.
+    The re-render makes A the model and B the alias, so A is no longer
+    hidden — but in the RUNNING child A is still the alias entry (a copy of
+    B's). The turn must move to a fresh child that has A as its model."""
+    agent_dir = render(tmp_path, OLD_ID)
+    omp_session(agent_dir, SID, OLD, NEW)  # ran on A, then on B
+    agent_dir = render(tmp_path, NEW_ID)  # registry [B, alias A]
+    sessions_dir = agent_dir / "sessions" / "--workspace--"
+    pointer(sessions_dir, SID)
+    selector = {"v": NEW}
+    children = Children(agent_dir, {SID: NEW}, turns_each=2)
+    sess = acp_chat.ChatSession(client_factory=children, cwd=str(tmp_path / "work"),
+                                state_dir=sessions_dir, sessions_dir=sessions_dir, driver="omp",
+                                model=NEW, model_resolver=lambda: selector["v"], models_dir=agent_dir)
+    sess.start()
+    try:
+        assert sess.prompt("one")["ok"] and sess.wait_idle(5)
+        first = children.made[0]
+        render(tmp_path, OLD_ID)  # back on A: models.yml [A, alias B]
+        selector["v"] = OLD
+        if push:  # a config push / full config reply from the OLD child
+            sess._set_config_options(first._result(SID, first.model)["configOptions"])
+        assert sess.prompt("two")["ok"] and sess.wait_idle(5)
+        assert len(children.made) == 2 and first.closed, "moved to a fresh child"
+        assert ("prompt_model", OLD) in children.made[1].calls
+        assert ("prompt_model", OLD) not in first.calls, "never on the old child's alias entry"
+    finally:
+        sess.close()
+
+
+def test_a_model_change_inside_a_tool_result_is_no_former_model(tmp_path):
+    """Only omp's own top-level `model_change` lines count — a tool result
+    that shows such JSON (seen live) must not make aliases."""
+    agent_dir = render(tmp_path, NEW_ID)
+    d = agent_dir / "sessions" / "--workspace--"
+    d.mkdir(parents=True, exist_ok=True)
+    nested = {"type": "message", "message": {"role": "toolResult", "view": {"kind": "json", "value": {
+        "type": "model_change", "model": "mc-openai/From-Tool-Result"}}}}
+    # Nested objects before AND after the line's own "model" key.
+    starts_nested = {"type": "model_change", "id": "x", "runtime": {"version": "18.14.2"},
+                     "pre": {"model": "mc-openai/Nested-Before"}, "model": "mc-openai/Top-Level-1",
+                     "data": {"model": "mc-openai/Nested-After"}}
+    spaced = '{"type": "model_change", "id": "y", "model": "mc-openai/Spaced-Form"}'
+    (d / "s.jsonl").write_text(json.dumps(nested, separators=(",", ":")) + "\n"
+                               + json.dumps(starts_nested, separators=(",", ":")) + "\n"
+                               + spaced + "\n", encoding="utf-8")
+    # A file grep would call binary (a NUL in a tool output) is still read.
+    (d / "b.jsonl").write_bytes(b'{"type":"message","x":"\x00\xff"}\n'
+                                b'{"type":"model_change","id":"z","model":"mc-openai/After-Binary"}\n')
+    agent_dir = render(tmp_path, NEW_ID)
+    assert sorted(registry(agent_dir)[1:]) == ["After-Binary", "Spaced-Form", "Top-Level-1"]
+
+
+def test_the_render_reads_a_crlf_alias_list(tmp_path):
+    agent_dir = render(tmp_path, NEW_ID)
+    (agent_dir / "model-aliases").write_bytes(b"Healed-1\r\nHealed-2\r\nbad id\r\n")
+    assert model_alias.read_aliases(agent_dir) == ["Healed-1", "Healed-2"]
+    agent_dir = render(tmp_path, NEW_ID)
+    assert registry(agent_dir)[1:] == ["Healed-1", "Healed-2"]
+
+
+def test_concurrent_heals_lose_no_alias(tmp_path):
+    import threading
+    agent_dir = render(tmp_path, NEW_ID)
+    threads = [threading.Thread(target=model_alias.add_alias, args=(agent_dir, f"C-{i}"))
+               for i in range(20)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    want = {f"C-{i}" for i in range(20)}
+    assert want <= set(registry(agent_dir)) and want <= set(model_alias.read_aliases(agent_dir))
+    assert registry(agent_dir)[0] == NEW_ID
+
+
+def test_a_heal_waits_for_a_render_and_keeps_what_it_wrote(tmp_path):
+    """The render holds the lock while it writes; a heal in that window
+    re-reads afterwards and never writes the old models.yml back."""
+    import fcntl
+    import threading
+    agent_dir = render(tmp_path, NEW_ID)
+    lock = open(agent_dir / model_alias.LOCK_FILE, "a")
+    fcntl.flock(lock, fcntl.LOCK_EX)  # the render is writing
+    done = threading.Event()
+    th = threading.Thread(target=lambda: (model_alias.add_alias(agent_dir, OLD_ID), done.set()))
+    th.start()
+    try:
+        assert not done.wait(0.5), "the heal must wait for the lock"
+        # The render moves the runtime on while the heal waits.
+        text = (agent_dir / "models.yml").read_text(encoding="utf-8")
+        (agent_dir / "models.yml").write_text(text.replace(NEW_ID, "Third-Model-3"), encoding="utf-8")
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+    th.join(5)
+    assert registry(agent_dir) == ["Third-Model-3", OLD_ID], "the render's file, plus the alias"
+
+
+@pytest.mark.skipif(__import__("shutil").which("flock") is None, reason="flock(1) missing (Linux has it)")
+def test_the_render_takes_the_same_lock(tmp_path):
+    import fcntl
+    import threading
+    agent_dir = render(tmp_path, NEW_ID)
+    lock = open(agent_dir / model_alias.LOCK_FILE, "a")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    done = threading.Event()
+    th = threading.Thread(target=lambda: (render(tmp_path, OLD_ID), done.set()))
+    th.start()
+    try:
+        assert not done.wait(1.0), "the render must wait for a heal in progress"
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+    th.join(30)
+    assert done.is_set() and registry(agent_dir)[0] == OLD_ID
+
+
+def test_an_alias_list_that_cannot_be_written_adds_no_alias(tmp_path):
+    """Unlisted, the alias would be offered: no list line, no entry."""
+    agent_dir = render(tmp_path, NEW_ID)
+    (agent_dir / "model-aliases").unlink()
+    (agent_dir / "model-aliases").mkdir()  # a write there fails
+    before = (agent_dir / "models.yml").read_text(encoding="utf-8")
+    assert model_alias.add_alias(agent_dir, OLD_ID) is False
+    assert (agent_dir / "models.yml").read_text(encoding="utf-8") == before
+
+
+def test_an_alias_cannot_be_picked(tmp_path):
+    agent_dir = render(tmp_path, NEW_ID)
+    sessions_dir = agent_dir / "sessions" / "--workspace--"
+    sessions_dir.mkdir(parents=True)
+    pointer(sessions_dir, SID)
+    children = Children(agent_dir, {SID: OLD})
+    sess = daemon(tmp_path, agent_dir, children)
+    sess.start()
+    try:
+        answer = acp_chat.dispatch(sess, {"op": "config", "id": "model", "value": OLD})
+        assert not answer["ok"] and answer["error"] == "model_alias"
+        assert model_pins(children.made[-1]) == [NEW], "nothing sent to omp"
+        assert sess._model_resolver is not None, "the chat keeps following"
+        assert acp_chat.dispatch(sess, {"op": "config", "id": "model", "value": NEW})["ok"]
+    finally:
+        sess.close()
+
+
+def test_a_fresh_child_whose_handshake_fails_is_closed(tmp_path):
+    agent_dir = render(tmp_path, NEW_ID)
+    sessions_dir = agent_dir / "sessions" / "--workspace--"
+    sessions_dir.mkdir(parents=True)
+    pointer(sessions_dir, SID)
+
+    class Flaky(Children):
+        def __call__(self):
+            child = super().__call__()
+            if len(self.made) == 2:
+                def boom(timeout=30.0):
+                    raise acp_client.ACPError("initialize failed")
+                child.initialize = boom
+            return child
+
+    children = Flaky(agent_dir, {SID: OLD})
+    sess = daemon(tmp_path, agent_dir, children)
+    sess.start()
+    try:
+        assert len(children.made) == 2 and children.made[1].closed
+        assert [e.get("detail") for e in chat_errors(sess)] == ["model_missing"]
+    finally:
+        sess.close()
+
+
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(pytest.main([__file__, "-v"]))

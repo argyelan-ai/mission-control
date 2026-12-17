@@ -32,17 +32,23 @@ render accepts (``ID_PATTERN``), so no id can break the YAML.
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import os
 import re
 import tempfile
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Iterator, Optional
 
 #: MC's provider in models.yml (render-omp-config.sh).
 PROVIDER = "mc-openai"
 #: The alias list beside models.yml.
 ALIASES_FILE = "model-aliases"
 MODELS_FILE = "models.yml"
+#: One writer at a time: the daemon (add_alias) and render-omp-config.sh
+#: (flock on the same file) both read, change and replace models.yml and the
+#: list — unlocked, a heal racing a render wrote the OLD models.yml back.
+LOCK_FILE = ".models.lock"
 #: The same set as render-omp-config.sh's grep: no quote, no space, no colon
 #: followed by a blank — a plain or double-quoted YAML scalar either way.
 ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}"
@@ -104,14 +110,38 @@ def _entry_id(line: str) -> str:
     return line[len(_ENTRY_PREFIX):].strip().strip('"')
 
 
+@contextlib.contextmanager
+def locked(models_dir: Path) -> Iterator[None]:
+    """The writers' lock (LOCK_FILE, flock — render-omp-config.sh takes the
+    same). Blocks until it is free."""
+    fd = os.open(str(Path(models_dir) / LOCK_FILE), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
 def add_alias(models_dir: Optional[Path], model_id: str) -> bool:
-    """Make ``model_id`` loadable: an alias entry in models.yml (a copy of the
-    current model's entry) and a line in the alias list. True when the id is
-    in models.yml afterwards; False when this is not a models.yml MC
-    rendered (left untouched) or it cannot be written."""
+    """Make ``model_id`` loadable: a line in the alias list and an alias
+    entry in models.yml (a copy of the current model's entry), under the
+    writers' lock and from the file as it is THEN. True when the id is in
+    models.yml afterwards; False when this is not a models.yml MC rendered
+    (left untouched) or a file cannot be written."""
     if models_dir is None or not _ID_RE.match(model_id or ""):
         return False
-    models = Path(models_dir) / MODELS_FILE
+    try:
+        with locked(Path(models_dir)):
+            return _add_alias_locked(Path(models_dir), model_id)
+    except OSError:
+        return False
+
+
+def _add_alias_locked(models_dir: Path, model_id: str) -> bool:
+    models = models_dir / MODELS_FILE
     try:
         text = models.read_text(encoding="utf-8")
         mode = models.stat().st_mode & 0o777
@@ -129,6 +159,13 @@ def add_alias(models_dir: Optional[Path], model_id: str) -> bool:
             or any(ln.strip() and not ln.startswith("      ") for ln in tail):
         return False
     ids = [_entry_id(ln) for ln in tail if ln.startswith(_ENTRY_PREFIX)]
+    if ids and ids[0] == model_id:
+        return True  # the runtime's own model (a render moved back to it)
+    # The list first: unlisted, an alias in models.yml would be offered.
+    known = read_aliases(models_dir)
+    if model_id not in known and not _atomic_write(
+            models_dir / ALIASES_FILE, "".join(f"{a}\n" for a in [*known, model_id]), 0o600):
+        return False
     if model_id not in ids:
         first = [i for i, ln in enumerate(tail) if ln.startswith(_ENTRY_PREFIX)]
         end = first[1] if len(first) > 1 else len(tail)
@@ -142,10 +179,6 @@ def add_alias(models_dir: Optional[Path], model_id: str) -> bool:
         new_text = "\n".join(lines + block) + "\n"
         if not _atomic_write(models, new_text, mode):
             return False
-    known = read_aliases(models_dir)
-    if model_id not in known:
-        _atomic_write(Path(models_dir) / ALIASES_FILE, "".join(f"{a}\n" for a in [*known, model_id]),
-                      0o600)
     return True
 
 

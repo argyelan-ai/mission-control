@@ -280,9 +280,15 @@ ids are **aliases** of the current endpoint (`docker/omp-bridge/model_alias.py`)
 * the chat daemon heals the rest: a load refused on `mc-openai/<id>` adds
   `<id>` (models.yml and the list), a fresh child loads the session, and the
   daemon pins the runtime's model right after — the held message goes out;
-* an alias is never offered (model chip, `_pin_model`, `_follow_runtime_model`):
-  the engine does not serve that id. An explicit pick of the gone model falls
-  back to the runtime's model with the `model_fallback` notice.
+* an alias is never offered (model chip, `_pin_model`, `_follow_runtime_model`)
+  and cannot be picked (`config` answers `model_alias`): the engine does not
+  serve that id. An explicit pick of the gone model falls back to the
+  runtime's model with the `model_fallback` notice. A running child keeps
+  the aliases of its start: a model that was an alias there is never
+  re-pinned in place — the session moves to a fresh child;
+* only omp's own top-level `model_change` lines count (not JSON shown inside
+  a tool result); the daemon and the render write under one lock
+  (`.models.lock`, flock), each from the file as it is then.
 
 Proof on the real omp: `scripts/tests/omp_model_restore/restore_real_omp.py`.
 
