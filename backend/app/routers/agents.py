@@ -1294,6 +1294,68 @@ async def restore_agent_endpoint(
 
 
 
+@router.get("/agents/{agent_id}/seal")
+async def get_agent_seal(
+    agent_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user = Depends(require_user),
+):
+    """The seal of a place, for its chat's options sheet (ADR-110 7a): what
+    it may read (keys the UI turns into words), its one model, its thinking
+    setting and whether it runs sealed now. ``{"sealed": false}`` for any
+    other place."""
+    agent = await session.get(Agent, agent_id)
+    if not agent:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    if not agent.sealed:
+        return {"sealed": False}
+    from app.services import sealed_places
+
+    return await sealed_places.seal_info(session, agent)
+
+
+class UnsealBody(BaseModel):
+    #: The confirmation the UI asks for; anything else is refused (422).
+    confirm: bool
+
+
+@router.post("/agents/{agent_id}/unseal")
+async def unseal_agent(
+    agent_id: uuid.UUID,
+    body: UnsealBody,
+    session: AsyncSession = Depends(get_session),
+    current_user = Depends(require_role(Role.ADMIN)),
+):
+    """Takes the seal off a place (ADR-110 §4: admin only, confirmed). The
+    sealed container, its guard binding, token, volumes and MC's copy of its
+    chat go first (``sealed_places.unseal``); then the row is an ordinary,
+    unprovisioned place. 409 when the container could not be removed
+    (nothing changed) or the place is not sealed."""
+    if body.confirm is not True:
+        raise HTTPException(status_code=422, detail={"reason": "confirm_required"})
+    agent = await session.get(Agent, agent_id)
+    if not agent:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    if not agent.sealed:
+        raise HTTPException(status_code=409, detail={"reason": "not_sealed"})
+    from app.services import sealed_places
+
+    try:
+        steps = await sealed_places.unseal(session, agent)
+    except sealed_places.SealedPlaceError as exc:
+        raise HTTPException(status_code=409, detail={"reason": "not_removed", "problems": exc.problems})
+    await emit_event(
+        session,
+        "agent.unsealed",
+        f"{agent.name}: seal removed by an admin; the place is an ordinary, unprovisioned place now",
+        severity="warning",
+        agent_id=agent.id,
+        board_id=agent.board_id,
+        detail={"steps": {k: v for k, v in steps.items() if isinstance(v, bool)}},
+    )
+    return {"id": str(agent.id), "sealed": False, "ok": bool(steps.get("ok")), "steps": steps}
+
+
 _SQL_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 

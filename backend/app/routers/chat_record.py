@@ -162,6 +162,13 @@ async def get_record_history(
         if row is None or row.chat_id != chat.id:
             raise HTTPException(status_code=404, detail={"reason": "session_not_found"})
     if before is None and not kinds and session_id is None:
+        if chat.legacy_agent_id is not None:
+            # A sealed place's sessions live in its own volume: copy them
+            # over before the follow reads them (ADR-110 7a).
+            from app.models.agent import Agent
+            from app.services import sealed_chat_mirror
+
+            await sealed_chat_mirror.refresh(await session.get(Agent, chat.legacy_agent_id))
         # The view of a further chat polls this page: keep the chat live in
         # the record while it is looked at (a restart or a quiet stretch
         # ends the follow a send started).
@@ -210,6 +217,10 @@ async def stream_record_chat(
     from app.services.chat_record_import import agent_snapshot
 
     snap = agent_snapshot(agent)
+    from app.services import sealed_chat_mirror
+
+    if sealed_chat_mirror.is_sealed_place(agent):
+        sealed_chat_mirror.touch(agent.slug)  # copied often while it is watched
     # Same rule as the agent's stream: no DB connection held for the
     # stream's lifetime (pool exhaustion incident 2026-09-14).
     await release_session(session, route=request.url.path)

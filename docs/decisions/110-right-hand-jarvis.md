@@ -715,6 +715,23 @@ the pre-trial with measured numbers; S1r2 met that on 2026-12-15 (§10).
   — S1 and S1r each showed one of them failing while the other held.
 - **Internal network plus relay:** rejected by ADR-114 after S1.
 
+**7a, chat in MC and the options sheet (2026-12-17).** The place's chat
+now works from MC like any agent chat (main chat, `/new`, "+ New chat",
+held jobs into `mc-sealed-<slug>`). Its answers reach MC's chat record by a
+copy, not by a new path: the backend copies the place's omp session tree
+over the existing `docker exec` channel into
+`~/.mc/sealed-chats/<slug>/omp-sessions` and checks every file again on the
+host (names, depth, type, size, no links); every chat reader then works
+unchanged. Seal impact: none — no mount, no network, no guard route, the
+place's process gains no new reachable endpoint. The ⋯ sheet shows a `seal`
+entry of the `chat.panel` registry (offered by the agent's `sealed`
+capability): "Sealed · may: read …" from the tool catalog, its own chats,
+its one model and thinking, the place's state. It shows the place's state
+(running = its seal check passed) rather than the guard's health. Chat
+switch, effort and model choices are refused for a sealed chat. Unseal is
+`POST /agents/<id>/unseal` (admin, confirmed): remove first, then clear the
+flag. Runbook: `docs/setup/sealed-place.md` §8.
+
 ## Changing it later (ADR-093)
 
 - **See:** the options sheet of a sealed chat shows "Sealed · may: read

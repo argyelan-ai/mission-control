@@ -47,7 +47,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
 from app.services import chat_record
-from app.services.acp_chat_transport import AcpChatUnreachableError, headless_chat_kind
+from app.services.acp_chat_transport import AcpChatUnreachableError, headless_chat_kind, sealed_kw
 
 logger = logging.getLogger(__name__)
 
@@ -277,8 +277,10 @@ class OmpChatDriver:
     Claude chat moving to omp) are refused."""
 
     def __init__(self) -> None:
-        #: chat id -> (agent slug, held jobs) from ``stop_for_switch``.
-        self._held: dict[str, tuple[str, list[dict]]] = {}
+        #: chat id -> (agent slug, held jobs, sealed place?) from
+        #: ``stop_for_switch``. The flag picks the container the jobs are sent
+        #: back to: ``mc-sealed-<slug>`` for a sealed place (ADR-110 7a).
+        self._held: dict[str, tuple[str, list[dict], bool]] = {}
         self._timers: dict[str, asyncio.TimerHandle] = {}
 
     @staticmethod
@@ -321,7 +323,7 @@ class OmpChatDriver:
             raise chat_switch.DriverUnavailable("chat_daemon_unreachable") from exc
         if not answer.get("ok"):
             raise chat_switch.DriverUnavailable(str(answer.get("error") or "stop_refused"))
-        self._hold(agent.slug, str(chat.id), answer.get("handedOver"))
+        self._hold(agent.slug, str(chat.id), answer.get("handedOver"), **sealed_kw(agent))
 
     async def set_model(self, agent: Any, chat: Any, model: str) -> None:
         from app.services import chat_switch
@@ -335,7 +337,7 @@ class OmpChatDriver:
         except AcpChatUnreachableError as exc:
             raise chat_switch.DriverUnavailable("chat_daemon_unreachable") from exc
         finally:
-            await self._replay(agent.slug, str(chat.id))
+            await self._replay(agent.slug, str(chat.id), **sealed_kw(agent))
         if not answer.get("ok"):
             # The session refused the model (not offered): chat_switch
             # records ``model_not_offered``.
@@ -356,7 +358,7 @@ class OmpChatDriver:
         if runtime and str(runtime) != str(own or ""):
             # One models.yml per agent: the daemon cannot reach another
             # runtime's endpoint for one chat (open point of item C).
-            await self._replay(agent.slug, str(chat.id))
+            await self._replay(agent.slug, str(chat.id), **sealed_kw(agent))
             raise chat_switch.DriverUnavailable("other_runtime")
         payload: dict[str, Any] = {
             "switchEventId": request["switchEventId"],
@@ -372,24 +374,24 @@ class OmpChatDriver:
         try:
             answer = await transport.switch(payload)
         except AcpChatUnreachableError as exc:
-            await self._replay(agent.slug, str(chat.id))
+            await self._replay(agent.slug, str(chat.id), **sealed_kw(agent))
             raise chat_switch.DriverUnavailable("chat_daemon_unreachable") from exc
         if not answer.get("ok"):
-            await self._replay(agent.slug, str(chat.id))
+            await self._replay(agent.slug, str(chat.id), **sealed_kw(agent))
             raise chat_switch.DriverUnavailable(str(answer.get("error") or "switch_refused"))
         # F8: what MC holds, then what the daemon still held — after the
         # handoff turn, in order.
-        self._hold(agent.slug, str(chat.id), answer.get("handedOver"))
-        await self._replay(agent.slug, str(chat.id))
+        self._hold(agent.slug, str(chat.id), answer.get("handedOver"), **sealed_kw(agent))
+        await self._replay(agent.slug, str(chat.id), **sealed_kw(agent))
 
     # -- the held queue ----------------------------------------------------
 
-    def _hold(self, slug: str, chat_id: str, jobs: Any) -> None:
+    def _hold(self, slug: str, chat_id: str, jobs: Any, *, sealed: bool = False) -> None:
         jobs = [j for j in (jobs or []) if isinstance(j, dict) and isinstance(j.get("text"), str)]
         if not jobs:
             return
-        _, held = self._held.get(chat_id, (slug, []))
-        self._held[chat_id] = (slug, [*held, *jobs])
+        _, held, _sealed = self._held.get(chat_id, (slug, [], sealed))
+        self._held[chat_id] = (slug, [*held, *jobs], sealed)
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -398,22 +400,23 @@ class OmpChatDriver:
         if old is not None:
             old.cancel()
         self._timers[chat_id] = loop.call_later(
-            HELD_REPLAY_AFTER_S, lambda: asyncio.ensure_future(self._replay(slug, chat_id))
+            HELD_REPLAY_AFTER_S, lambda: asyncio.ensure_future(self._replay(slug, chat_id, sealed=sealed))
         )
 
-    async def _replay(self, slug: str, chat_id: str) -> None:
+    async def _replay(self, slug: str, chat_id: str, *, sealed: bool = False) -> None:
         """Sends the held jobs again, oldest first, ``mode=queue``: they wait
         behind a running (handoff) turn. A refused or unreachable send is
-        logged with its text count — never silently gone."""
+        logged with its text count — never silently gone. They go to the
+        container they were held from (``sealed`` as stored with them)."""
         from app.services.acp_chat_transport import DockerCtlTransport
 
         timer = self._timers.pop(chat_id, None)
         if timer is not None:
             timer.cancel()
-        _, jobs = self._held.pop(chat_id, (slug, []))
+        _, jobs, held_sealed = self._held.pop(chat_id, (slug, [], sealed))
         if not jobs:
             return
-        transport = DockerCtlTransport(slug, chat_id=chat_id)
+        transport = DockerCtlTransport(slug, chat_id=chat_id, **({"sealed": True} if held_sealed or sealed else {}))
         for i, job in enumerate(jobs):
             try:
                 answer = await transport.prompt(

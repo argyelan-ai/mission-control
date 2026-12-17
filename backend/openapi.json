@@ -1633,6 +1633,15 @@
         ]
       }
     },
+    "/api/v1/agents/{agent_id}/seal": {
+      "get": {
+        "operationId": "get_agent_seal_api_v1_agents__agent_id__seal_get",
+        "summary": "Get Agent Seal",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/v1/agents/{agent_id}/skills": {
       "get": {
         "operationId": "get_agent_skills_api_v1_agents__agent_id__skills_get",
@@ -1716,6 +1725,15 @@
       "post": {
         "operationId": "trigger_agent_api_v1_agents__agent_id__trigger_post",
         "summary": "Trigger Agent",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/{agent_id}/unseal": {
+      "post": {
+        "operationId": "unseal_agent_api_v1_agents__agent_id__unseal_post",
+        "summary": "Unseal Agent",
         "tags": [
           "agents"
         ]

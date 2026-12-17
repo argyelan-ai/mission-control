@@ -859,6 +859,7 @@ export const SESSION_AGENT_KEYS = [
   "tasks_in_own_session",
   "can_start_chat",
   "chat_mode",
+  "sealed",
 ] as const;
 
 export type SessionAgent = Pick<

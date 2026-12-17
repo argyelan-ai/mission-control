@@ -268,15 +268,49 @@ place), `grep -c '^MC_TOKEN_<SLUG>=' docker/.env.agents` is `0`,
 A sealed place never switches its runtime: remove it, set the runtime on the
 row, provision and start it again.
 
-## Known limits (PR 5)
+## 8. Chat in MC (7a)
 
-- **Chat transcript in MC.** The chat daemon runs in the place and MC sends
-  through `docker exec … acp_chat_ctl.py` into `mc-sealed-<slug>`, but MC's
-  transcript import reads omp sessions from host folders, and a sealed place
-  has only its named volume. Replies are therefore not imported into MC's chat
-  record yet; the acceptance trial (S2) uses the commands above.
-- **Held chat jobs** re-sent after a chat switch address `mc-agent-<slug>`
-  (`acp_chat_chats` keeps only the slug there); further chats of a sealed
-  place are not offered before S2.
+The place's chat works like any agent chat: the place is in the chat list
+(row `sealed: true`, matched against `mc-sealed-<slug>`), with its main chat,
+"+ New chat" and `/new`. Messages go through the same transport as every
+ACP agent (`docker exec … acp_chat_ctl.py`, now into `mc-sealed-<slug>`;
+held jobs re-sent after a busy turn go there too). Nothing is added to the
+guard and the place keeps `network_mode: none`.
+
+**How the answers reach MC.** MC's chat readers read omp sessions from a
+host folder, and the place has only its named volume (no bind mount, ADR-114).
+So the backend copies the place's session tree
+(`/home/agent/.omp/profiles/mc-agent/agent/sessions`) into
+`~/.mc/sealed-chats/<slug>/omp-sessions`, through the same `docker exec`
+channel (`docker exec -i -u agent mc-sealed-<slug> python3 -I -S -c …`, a
+stdlib reader that only lists and reads; it opens no socket). Rounds are
+incremental: MC sends size, mtime and a tail hash per file it has, the place
+answers with appended bytes or a whole file. MC checks every answer again:
+names `[A-Za-z0-9_@+=,.-]`, no `..`, no absolute path, only `.jsonl` / `.json`,
+at most 6 folders deep, no links followed on either side, 64 MiB per file and
+16 MiB per round; a file the place no longer has is removed from the copy.
+The copy runs every second while a chat of the place is open or was written
+to in the last 3 minutes, else every 30 seconds, and once before the history
+of a sealed chat is read. Lock 5 (display neutralisation) applies on read as
+before. `MC_SEALED_WATCH=0` turns it off together with the seal watch.
+
+**Options sheet.** The ⋯ sheet of a sealed chat (and the lock button in the
+desktop header) opens the seal panel (`GET /agents/<id>/seal`): what the
+place may read, in words (its tool catalog, mapped in
+`sealed_places.CAPABILITY_OF_TOOL`), that it may keep its own chats, its one
+model and thinking setting, and whether it runs sealed now (a failed seal
+check shows its case). It offers no model, harness or thinking switch: the
+backend refuses them too (`409 sealed_place` for a chat switch, no effort or
+model offer, `set_effort` / `set_model` refused).
+
+**Unseal (admin only).** `POST /agents/<id>/unseal` with `{"confirm": true}`
+runs step 7 (remove) and, only once the container is gone, clears the
+`sealed` flag: the row becomes an ordinary, unprovisioned place; its chat
+copy is deleted, stored chats stay in MC's record. It can never be sealed
+again (the flag is set only at creation). Operators and viewers get 403; a
+container that stays gives 409 `not_removed` and changes nothing.
+
+## Known limits
+
 - **Restart / recreate** buttons of the fleet act on `mc-agent-<slug>`; use
   stop and start for a sealed place.
