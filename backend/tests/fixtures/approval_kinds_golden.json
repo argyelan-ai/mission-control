@@ -1,0 +1,7471 @@
+{
+ "adr_gate": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please adr_gate",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please adr_gate",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden adr_gate",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden adr_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden adr_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden adr_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden adr_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "bench_result": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please bench_result",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please bench_result",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden bench_result",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden bench_result",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden bench_result",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden bench_result",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden bench_result",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "blocker_decision": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please blocker_decision",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please blocker_decision",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "reason",
+     "renewal_count"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [
+    "channel_send"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id",
+      "renewal_count"
+     ],
+     "severity": "warning",
+     "title": "Approval seit 24h offen: golden blocker_decision",
+     "type": "approval.renewed"
+    }
+   ],
+   "task_status": "blocked",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": null,
+   "telegram": null
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "reason"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "tracked_task",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden blocker_decision",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "reason"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden blocker_decision",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "failed",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "reason"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "tracked_task",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden blocker_decision",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "reason"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden blocker_decision",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "failed",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "reason"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "blocked",
+   "tasks_on_board": 1
+  }
+ },
+ "browser_action": {
+  "create": {
+   "body_status": "auto_approved",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "info",
+     "title": "[L2] Golden Asker: please browser_action",
+     "type": "autonomy.l2.browser_action"
+    }
+   ],
+   "http": 201,
+   "rows": 0,
+   "stored": null
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden browser_action",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden browser_action",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden browser_action",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden browser_action",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden browser_action",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "clarification_question": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please clarification_question",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please clarification_question",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "question",
+     "renewal_count"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [
+    "channel_send"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id",
+      "renewal_count"
+     ],
+     "severity": "warning",
+     "title": "Approval seit 24h offen: golden clarification_question",
+     "type": "approval.renewed"
+    }
+   ],
+   "task_status": "blocked",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": null,
+   "telegram": null
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "question"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "info",
+     "title": "Frage von Golden Target beantwortet",
+     "type": "clarification.resolved"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden clarification_question",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "in_progress",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "question"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden clarification_question",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "blocked",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "question"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "info",
+     "title": "Frage von Golden Target beantwortet",
+     "type": "clarification.resolved"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden clarification_question",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "in_progress",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "question"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden clarification_question",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "blocked",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "question"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "blocked",
+   "tasks_on_board": 1
+  }
+ },
+ "code_change": {
+  "create": {
+   "body_status": "auto_approved",
+   "events": [],
+   "http": 201,
+   "rows": 0,
+   "stored": null
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden code_change",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden code_change",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden code_change",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden code_change",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden code_change",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "comms_continue": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please comms_continue",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please comms_continue",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden comms_continue",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden comms_continue",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden comms_continue",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden comms_continue",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden comms_continue",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "config_change": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please config_change",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please config_change",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden config_change",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden config_change",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden config_change",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden config_change",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden config_change",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "credential_read": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please credential_read",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please credential_read",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden credential_read",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden credential_read",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden credential_read",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden credential_read",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden credential_read",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "dependency_zombie": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please dependency_zombie",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please dependency_zombie",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden dependency_zombie",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden dependency_zombie",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden dependency_zombie",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden dependency_zombie",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden dependency_zombie",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "deploy": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please deploy",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please deploy",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden deploy",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden deploy",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden deploy",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden deploy",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden deploy",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "deployment": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please deployment",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please deployment",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden deployment",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden deployment",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden deployment",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden deployment",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden deployment",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "dispatch_escalation": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please dispatch_escalation",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please dispatch_escalation",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden dispatch_escalation",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": null,
+   "telegram": null
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden dispatch_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden dispatch_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden dispatch_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden dispatch_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "external_post": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please external_post",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please external_post",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden external_post",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden external_post",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden external_post",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden external_post",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden external_post",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "group_gate": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please group_gate",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please group_gate",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden group_gate",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": null,
+   "telegram": null
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "group_gate_decision",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden group_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "group_gate_decision",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden group_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "group_gate_decision",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden group_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "group_gate_decision",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden group_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "import_persona": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please import_persona",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please import_persona",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden import_persona",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden import_persona",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden import_persona",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden import_persona",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden import_persona",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "install_mcp": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please install_mcp",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please install_mcp",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden install_mcp",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "install mcp 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden install_mcp",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden install_mcp",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "install mcp 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden install_mcp",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden install_mcp",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "install_plugin": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please install_plugin",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please install_plugin",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden install_plugin",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "install plugin 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden install_plugin",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden install_plugin",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "install plugin 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden install_plugin",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden install_plugin",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "install_skill": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please install_skill",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please install_skill",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden install_skill",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "install skill 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden install_skill",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden install_skill",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "install skill 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden install_skill",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden install_skill",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "lead_escalation": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please lead_escalation",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please lead_escalation",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden lead_escalation",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": null,
+   "telegram": null
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden lead_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden lead_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden lead_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden lead_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "loop_gate": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please loop_gate",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please loop_gate",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden loop_gate",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": null,
+   "telegram": null
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "loop_gate_decision",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden loop_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "loop_gate_decision",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden loop_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "loop_gate_decision",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden loop_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "loop_gate_decision",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden loop_gate",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "mark_done": {
+  "create": {
+   "body_status": "auto_approved",
+   "events": [],
+   "http": 201,
+   "rows": 0,
+   "stored": null
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden mark_done",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden mark_done",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden mark_done",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden mark_done",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden mark_done",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "promote_approval": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please promote_approval",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please promote_approval",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden promote_approval",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "promote_task_to_ready",
+    "tracked_task",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden promote_approval",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "info",
+     "title": "Freigabe abgelehnt fuer 'golden task'",
+     "type": "task.promote_rejected"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden promote_approval",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "promote_task_to_ready",
+    "tracked_task",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden promote_approval",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "info",
+     "title": "Freigabe abgelehnt fuer 'golden task'",
+     "type": "task.promote_rejected"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden promote_approval",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "question": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please question",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please question",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden question",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden question",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden question",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden question",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden question",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "recovery_failed": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please recovery_failed",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please recovery_failed",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden recovery_failed",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden recovery_failed",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden recovery_failed",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden recovery_failed",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden recovery_failed",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "review_escalation": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please review_escalation",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please review_escalation",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden review_escalation",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden review_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden review_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden review_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden review_escalation",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "review_stuck": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please review_stuck",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please review_stuck",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden review_stuck",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "review",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden review_stuck",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "review",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden review_stuck",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "review",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden review_stuck",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "review",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden review_stuck",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "review",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "review",
+   "tasks_on_board": 1
+  }
+ },
+ "spawn_agent": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please spawn_agent",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please spawn_agent",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "role",
+     "scopes"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden spawn_agent",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target",
+    "Spawned One"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "role",
+     "scopes"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "token_secret",
+    "provision",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "ephemeral",
+      "new_agent_id",
+      "requested_by"
+     ],
+     "severity": "info",
+     "title": "Agent 'Spawned One' gespawnt (approved vom Operator)",
+     "type": "agent.spawned_by_boss"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden spawn_agent",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "role",
+     "scopes"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "reason",
+      "requested_by"
+     ],
+     "severity": "info",
+     "title": "Spawn abgelehnt: Spawned One",
+     "type": "agent.spawn_rejected"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden spawn_agent",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target",
+    "Spawned One"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "role",
+     "scopes"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "token_secret",
+    "provision",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "ephemeral",
+      "new_agent_id",
+      "requested_by"
+     ],
+     "severity": "info",
+     "title": "Agent 'Spawned One' gespawnt (approved vom Operator)",
+     "type": "agent.spawned_by_boss"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden spawn_agent",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "role",
+     "scopes"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "reason",
+      "requested_by"
+     ],
+     "severity": "info",
+     "title": "Spawn abgelehnt: Spawned One",
+     "type": "agent.spawn_rejected"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden spawn_agent",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "role",
+     "scopes"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "spawn_timeout": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please spawn_timeout",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please spawn_timeout",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [
+    "vertical_hook:expired"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden spawn_timeout",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden spawn_timeout",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden spawn_timeout",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "vertical_hook:approved",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden spawn_timeout",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "vertical_hook:rejected",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden spawn_timeout",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "uninstall_mcp": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please uninstall_mcp",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please uninstall_mcp",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden uninstall_mcp",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "uninstall mcp 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden uninstall_mcp",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden uninstall_mcp",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "uninstall mcp 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden uninstall_mcp",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden uninstall_mcp",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "uninstall_plugin": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please uninstall_plugin",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please uninstall_plugin",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden uninstall_plugin",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "uninstall plugin 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden uninstall_plugin",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden uninstall_plugin",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "uninstall plugin 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden uninstall_plugin",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden uninstall_plugin",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "uninstall_skill": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please uninstall_skill",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please uninstall_skill",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden uninstall_skill",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "uninstall skill 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden uninstall_skill",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden uninstall_skill",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "install_executor",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "error",
+      "install_type",
+      "name",
+      "operation",
+      "outcome",
+      "requester_agent_id",
+      "requester_task_id",
+      "target_agent_id"
+     ],
+     "severity": "info",
+     "title": "uninstall skill 'web-perf' auf Golden Target → success",
+     "type": "install.success"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden uninstall_skill",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden uninstall_skill",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "name",
+     "requester_agent_id",
+     "requester_agent_name",
+     "source",
+     "target_agent_id",
+     "target_agent_name"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ },
+ "visual_review": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please visual_review",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please visual_review",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden visual_review",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "review",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden visual_review",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "review",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden visual_review",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "in_progress",
+   "tasks_on_board": 2
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "approved"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden visual_review",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "review",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden visual_review",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "in_progress",
+   "tasks_on_board": 2
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "note"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "review",
+   "tasks_on_board": 1
+  }
+ },
+ "x_post": {
+  "create": {
+   "body_status": "pending",
+   "events": [
+    {
+     "detail_keys": [],
+     "severity": "warning",
+     "title": "Golden Asker requests approval: please x_post",
+     "type": "approval.created"
+    }
+   ],
+   "http": 201,
+   "rows": 1,
+   "stored": {
+    "agent": true,
+    "autonomy_level": "L3",
+    "confidence": 0.5,
+    "description": "please x_post",
+    "expires_in_h": 24,
+    "payload": {
+     "k": "v"
+    },
+    "status": "pending",
+    "task_id": null
+   }
+  },
+  "expiry": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "text"
+    ],
+    "resolved": true,
+    "resolver_note": null,
+    "status": "expired"
+   },
+   "calls": [],
+   "events": [
+    {
+     "detail_keys": [
+      "action_type",
+      "approval_id"
+     ],
+     "severity": "warning",
+     "title": "Approval abgelaufen: golden x_post",
+     "type": "approval.expired"
+    }
+   ],
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "gate": {
+   "link": "This request cannot be decided from a link or chat button. Open Mission Control to decide it.",
+   "telegram": "This request cannot be decided from a link or chat button. Open Mission Control to decide it."
+  },
+  "resolve:admin:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "text"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note\n[X-Post] https://x.test/1",
+    "status": "approved"
+   },
+   "calls": [
+    "x_post_text",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "ok",
+      "url"
+     ],
+     "severity": "info",
+     "title": "X-Post veroeffentlicht: https://x.test/1",
+     "type": "x_post.published"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden x_post",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:admin:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "text"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id"
+     ],
+     "severity": "info",
+     "title": "X-Post abgelehnt: hello",
+     "type": "x_post.rejected"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden x_post",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "text"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note\n[X-Post] https://x.test/1",
+    "status": "approved"
+   },
+   "calls": [
+    "x_post_text",
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id",
+      "ok",
+      "url"
+     ],
+     "severity": "info",
+     "title": "X-Post veroeffentlicht: https://x.test/1",
+     "type": "x_post.published"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval approved: golden x_post",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:operator:rejected": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "text"
+    ],
+    "resolved": true,
+    "resolver_note": "golden note",
+    "status": "rejected"
+   },
+   "calls": [
+    "channel_mirror"
+   ],
+   "events": [
+    {
+     "detail_keys": [
+      "approval_id"
+     ],
+     "severity": "info",
+     "title": "X-Post abgelehnt: hello",
+     "type": "x_post.rejected"
+    },
+    {
+     "detail_keys": [
+      "note",
+      "status"
+     ],
+     "severity": "info",
+     "title": "Approval rejected: golden x_post",
+     "type": "approval.resolved"
+    }
+   ],
+   "http": 200,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  },
+  "resolve:viewer:approved": {
+   "agents_on_board": [
+    "Golden Target"
+   ],
+   "approval": {
+    "failure_reason": null,
+    "payload_keys": [
+     "text"
+    ],
+    "resolved": false,
+    "resolver_note": null,
+    "status": "pending"
+   },
+   "calls": [],
+   "events": [],
+   "http": 403,
+   "task_status": "inbox",
+   "tasks_on_board": 1
+  }
+ }
+}

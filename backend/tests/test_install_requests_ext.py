@@ -146,7 +146,7 @@ def _result(result: str = "success", error: str | None = None):
 
 
 async def _resolve(auth_client, approval_id, status, result=None, crash=None):
-    with patch("app.routers.approvals.InstallExecutor") as cls:
+    with patch("app.services.request_kinds.install.InstallExecutor") as cls:
         ex = MagicMock()
         ex.execute = AsyncMock(return_value=result, side_effect=crash)
         cls.return_value = ex

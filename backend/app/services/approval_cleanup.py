@@ -21,6 +21,7 @@ import uuid
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.services import request_kinds
 from app.models.approval import Approval
 from app.services.activity import emit_event
 from app.utils import utcnow
@@ -112,6 +113,10 @@ async def cleanup_obsolete_approvals(
     now = utcnow()
 
     for approval in pending:
+        # A registered kind (ADR-110 §8) has its own lifecycle; task-state
+        # cleanup is for the task-bound legacy types only.
+        if request_kinds.get(approval.action_type) is not None:
+            continue
         close_note = _lead_escalation_close_note(
             approval.action_type, new_status
         )
@@ -182,7 +187,7 @@ async def reconcile_stale_approvals(session: AsyncSession) -> int:
     now = utcnow()
 
     for approval in pending:
-        if not approval.task_id:
+        if not approval.task_id or request_kinds.get(approval.action_type) is not None:
             continue
 
         task = await session.get(Task, approval.task_id)

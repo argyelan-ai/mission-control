@@ -356,7 +356,7 @@ async def test_no_chat_line_is_written_while_the_line_is_held(client, auth_clien
     chat_id = await _chat(me.id)
     rid = (await _post(client, tok, _skill(me.id, "notes", "~/.mc/skills/notes",
                                            chat_id=str(chat_id)))).json()["approval_id"]
-    with patch("app.routers.approvals.InstallExecutor") as cls:
+    with patch("app.services.request_kinds.install.InstallExecutor") as cls:
         ex = MagicMock()
         ex.execute = AsyncMock(return_value=None)
         cls.return_value = ex

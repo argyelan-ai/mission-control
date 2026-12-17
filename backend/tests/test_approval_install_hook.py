@@ -84,7 +84,7 @@ async def test_approval_resolve_triggers_install_executor(auth_client, fake_redi
 
     install_result = _make_mock_install_result("success")
 
-    with patch("app.routers.approvals.InstallExecutor") as mock_executor_cls:
+    with patch("app.services.request_kinds.install.InstallExecutor") as mock_executor_cls:
         mock_executor = MagicMock()
         mock_executor.execute = AsyncMock(return_value=install_result)
         mock_executor_cls.return_value = mock_executor
@@ -105,7 +105,7 @@ async def test_approval_rejected_does_not_trigger_install(auth_client, fake_redi
     """Resolving an install_skill approval with status=rejected must NOT trigger InstallExecutor."""
     approval, board, agent = await _make_install_approval(action_type="install_skill")
 
-    with patch("app.routers.approvals.InstallExecutor") as mock_executor_cls:
+    with patch("app.services.request_kinds.install.InstallExecutor") as mock_executor_cls:
         mock_executor = MagicMock()
         mock_executor.execute = AsyncMock()
         mock_executor_cls.return_value = mock_executor
@@ -140,7 +140,7 @@ async def test_install_plugin_approval_triggers_executor(auth_client, fake_redis
 
     install_result = _make_mock_install_result("success")
 
-    with patch("app.routers.approvals.InstallExecutor") as mock_executor_cls:
+    with patch("app.services.request_kinds.install.InstallExecutor") as mock_executor_cls:
         mock_executor = MagicMock()
         mock_executor.execute = AsyncMock(return_value=install_result)
         mock_executor_cls.return_value = mock_executor
@@ -163,7 +163,7 @@ async def test_executor_failure_sets_failure_reason(auth_client, fake_redis):
     failed_result = _make_mock_install_result("failed")
     failed_result.error = "git clone failed: repo not found"
 
-    with patch("app.routers.approvals.InstallExecutor") as mock_executor_cls:
+    with patch("app.services.request_kinds.install.InstallExecutor") as mock_executor_cls:
         mock_executor = MagicMock()
         mock_executor.execute = AsyncMock(return_value=failed_result)
         mock_executor_cls.return_value = mock_executor
@@ -258,7 +258,7 @@ async def test_install_callback_success_creates_comment(auth_client, fake_redis)
     success_result = _make_mock_install_result("success")
     success_result.installed_version = "0.2.0"
 
-    with patch("app.routers.approvals.InstallExecutor") as mock_executor_cls:
+    with patch("app.services.request_kinds.install.InstallExecutor") as mock_executor_cls:
         mock_executor = MagicMock()
         mock_executor.execute = AsyncMock(return_value=success_result)
         mock_executor_cls.return_value = mock_executor
@@ -294,7 +294,7 @@ async def test_install_callback_no_task_id_no_comment(auth_client, fake_redis):
     )
     success_result = _make_mock_install_result("success")
 
-    with patch("app.routers.approvals.InstallExecutor") as mock_executor_cls:
+    with patch("app.services.request_kinds.install.InstallExecutor") as mock_executor_cls:
         mock_executor = MagicMock()
         mock_executor.execute = AsyncMock(return_value=success_result)
         mock_executor_cls.return_value = mock_executor
@@ -330,7 +330,7 @@ async def test_install_callback_failure_creates_failed_comment(auth_client, fake
     failed_result = _make_mock_install_result("failed")
     failed_result.error = "pip install failed: no matching distribution"
 
-    with patch("app.routers.approvals.InstallExecutor") as mock_executor_cls:
+    with patch("app.services.request_kinds.install.InstallExecutor") as mock_executor_cls:
         mock_executor = MagicMock()
         mock_executor.execute = AsyncMock(return_value=failed_result)
         mock_executor_cls.return_value = mock_executor

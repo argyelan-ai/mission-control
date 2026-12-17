@@ -14,7 +14,7 @@ from app.database import get_session
 from app.models.approval import Approval
 from app.redis_client import RedisKeys
 from app.services.activity import emit_event
-from app.services.install_executor import InstallExecutor
+from app.services import request_kinds
 from app.services.sse import make_sse_response
 from app.services.task_state import lock_and_set
 from app.services.telegram_bot import consume_action_token, peek_action_token, telegram_bot
@@ -30,25 +30,25 @@ class ApprovalResolve(BaseModel):
     resolver_note: str | None = None
 
 
-# action_types with a dedicated core handler inside resolve_approval below —
-# kept in sync manually (no registry, these are all inline branches in this
-# function). Any action_type NOT in this set gets the generic
-# vertical_hooks.run_approval_resolved_hooks() call instead, so overlay
-# verticals can react to their own custom approval types without core
-# needing to know they exist.
-_CORE_HANDLED_ACTION_TYPES = {
+# Legacy action_types with a dedicated inline handler inside resolve_approval
+# below — kept in sync with those branches (a test parses them). Registered
+# kinds (services/request_kinds, ADR-110 §8) are dispatched through their
+# registry entry instead. Any action_type in neither gets the generic
+# vertical_hooks.run_approval_resolved_hooks() call, so overlay verticals can
+# react to their own custom approval types without core needing to know they
+# exist; a registered kind never reaches an overlay hook (ADR-110 §8, "no
+# overlay hooks" — approve, link resolve and expiry all read this set).
+_INLINE_HANDLED_ACTION_TYPES = frozenset({
     "blocker_decision", "promote_approval", "visual_review",
     "clarification_question", "loop_gate", "group_gate", "spawn_agent", "x_post",
-    "install_skill", "uninstall_skill",
-    "install_plugin", "uninstall_plugin",
-    "install_mcp", "uninstall_mcp",
-}
-
-_INSTALL_ACTION_TYPES = frozenset({
-    "install_skill", "uninstall_skill",
-    "install_plugin", "uninstall_plugin",
-    "install_mcp", "uninstall_mcp",
 })
+
+
+def is_core_handled(action_type: str | None) -> bool:
+    """True when the core handles this type itself, so no overlay hook may
+    see it: a legacy type with an inline handler, or any registered kind
+    (read live from the registry)."""
+    return action_type in _INLINE_HANDLED_ACTION_TYPES or request_kinds.get(action_type) is not None
 
 
 # ── One resolve gate for all three resolvers (Jarvis plan PR V) ─────────────
@@ -81,10 +81,19 @@ def resolve_refusal(approval, *, channel: str, user=None) -> str | None:
     ``link`` (quick-resolve link) or ``telegram`` (callback button)."""
     if channel not in RESOLVE_CHANNELS:
         raise ValueError(f"unknown resolve channel: {channel!r}")
+    kind = request_kinds.get(getattr(approval, "action_type", None))
     if channel == "mc":
         if user is None or not has_role(user, MIN_RESOLVE_ROLE):
             return f"Requires {MIN_RESOLVE_ROLE} role or higher"
+        # ADR-110 §8: a registered kind is decided with the role of its
+        # human twin route, checked before any write.
+        if kind is not None and not has_role(user, kind.required_role):
+            return f"Requires {kind.required_role} role or higher"
         return None
+    # ADR-110 §8: a registered kind is never decided from a link or a chat
+    # button, whatever the channel set says.
+    if kind is not None:
+        return CHANNEL_REFUSED_DETAIL
     if getattr(approval, "action_type", None) not in CHANNEL_RESOLVABLE_ACTION_TYPES:
         return CHANNEL_REFUSED_DETAIL
     return None
@@ -128,135 +137,6 @@ async def _blocker_card_is_stopped(session: AsyncSession, approval: Approval) ->
     from app.models.task import Task as TaskModel
     task = await session.get(TaskModel, approval.task_id)
     return task is not None and task.status == "blocked" and task.run_control is not None
-
-
-async def _post_install_callback(
-    session: AsyncSession,
-    approval: Approval,
-    install_result,
-    install_exception: Exception | None,
-) -> None:
-    """Callback to the requester after the Install-Executor — mirrors subtask_completed.
-
-    Creates a TaskComment (install_completed / install_failed) on the
-    requester's task if task_id was captured on request. Always emits an
-    activity_event so the UI + poll-listeners see it.
-
-    Flow parallels `_post_subtask_completion_comment` in agent_scoped.py:
-    comment → next poll-cycle of requester picks it up → context-aware.
-    """
-    from app.models.task import Task, TaskComment
-
-    payload = approval.payload or {}
-    requester_id_str = payload.get("requester_agent_id")
-    requester_task_id_str = payload.get("requester_task_id")
-    install_type = approval.action_type.split("_", 1)[-1]  # skill|plugin|mcp
-    operation = approval.action_type.split("_", 1)[0]       # install|uninstall
-    item_name = payload.get("name", "?")
-    target_name = payload.get("target_agent_name", "?")
-
-    # Classify the outcome
-    if install_exception is not None:
-        outcome = "failed"
-        error_text = f"Executor-Crash: {install_exception}"
-    elif install_result is None:
-        outcome = "failed"
-        error_text = "Executor lieferte kein Result-Objekt (internal)"
-    elif install_result.result == "success":
-        outcome = "success"
-        error_text = None
-    elif install_result.result == "rolled_back":
-        outcome = "rolled_back"
-        error_text = install_result.error or "unknown"
-    else:
-        outcome = "failed"
-        error_text = install_result.error or "unknown"
-
-    # activity_event for UI + observability — always, even without task_id
-    await emit_event(
-        session,
-        event_type=f"install.{outcome}",
-        title=(
-            f"{operation} {install_type} '{item_name}' auf {target_name} "
-            f"→ {outcome}"
-        ),
-        severity="info" if outcome == "success" else "warning",
-        board_id=approval.board_id,
-        agent_id=uuid.UUID(requester_id_str) if requester_id_str else None,
-        detail={
-            "approval_id": str(approval.id),
-            "requester_agent_id": requester_id_str,
-            "requester_task_id": requester_task_id_str,
-            "target_agent_id": payload.get("target_agent_id"),
-            "install_type": install_type,
-            "operation": operation,
-            "name": item_name,
-            "outcome": outcome,
-            "error": error_text,
-        },
-    )
-
-    # No auto-comment without task_id (requester had no task coupling)
-    if not requester_task_id_str or not requester_id_str:
-        return
-
-    try:
-        task_uuid = uuid.UUID(requester_task_id_str)
-        requester_uuid = uuid.UUID(requester_id_str)
-    except ValueError:
-        logger.warning("Invalid UUID in install-callback payload: %s", payload)
-        return
-
-    task = await session.get(Task, task_uuid)
-    if task is None:
-        logger.info(
-            "Install callback: requester_task %s no longer exists (possibly deleted)",
-            requester_task_id_str,
-        )
-        return
-
-    if outcome == "success":
-        content = (
-            f"**Install-Request abgeschlossen:** `{operation} {install_type}` "
-            f"{item_name!r}\n"
-            f"**Target:** {target_name}\n"
-            f"**Approval:** `{approval.id}` (vom Operator genehmigt)\n"
-        )
-        if install_result and install_result.installed_version:
-            content += f"**Version:** {install_result.installed_version}\n"
-        content += (
-            "\nDie Faehigkeit ist jetzt verfuegbar. "
-            "Wenn der Target-Worker laufend ist und die Plugins/Skills sofort "
-            "wirken sollen, trigger `mc worker-restart <agent>` (Kontext weg) "
-            "oder warte bis zum naechsten natuerlichen Worker-Restart."
-        )
-        comment_type = "install_completed"
-    else:
-        content = (
-            f"**Install-Request fehlgeschlagen:** `{operation} {install_type}` "
-            f"{item_name!r}\n"
-            f"**Target:** {target_name}\n"
-            f"**Approval:** `{approval.id}`\n"
-            f"**Outcome:** `{outcome}`\n"
-            f"**Fehler:** {error_text}\n"
-            "\nBitte pruefen ob Source korrekt ist, Alternative waehlen, "
-            "oder den Operator direkt fragen."
-        )
-        comment_type = "install_failed"
-
-    comment = TaskComment(
-        task_id=task.id,
-        author_type="system",
-        author_agent_id=None,
-        comment_type=comment_type,
-        content=content,
-    )
-    session.add(comment)
-    await session.commit()
-    logger.info(
-        "Install-Callback posted comment on task %s for requester %s (outcome=%s)",
-        task.id, requester_uuid, outcome,
-    )
 
 
 async def _handle_x_post_resolution(
@@ -843,56 +723,21 @@ async def resolve_approval(
     if approval.action_type == "x_post":
         await _handle_x_post_resolution(session, approval, payload.status)
 
-    # ── Install-Executor Hook + Requester-Callback ──
-    if (
-        approval.action_type in {
-            "install_skill", "uninstall_skill",
-            "install_plugin", "uninstall_plugin",
-            "install_mcp", "uninstall_mcp",
-        }
-        and approval.status == "approved"
-    ):
-        executor = InstallExecutor(session)
-        install_result = None
-        install_exception: Exception | None = None
-        try:
-            install_result = await executor.execute(approval)
-            if install_result.result in {"failed", "rolled_back"}:
-                approval.failure_reason = install_result.error
-                session.add(approval)
-                await session.commit()
-        except Exception as e:
-            install_exception = e
-            approval.failure_reason = f"Executor crashed: {e}"
-            session.add(approval)
-            await session.commit()
-
-        # Callback to the requester: comment on their task (mirrors subtask_completed)
-        # If no requester_task_id is set → emit_event only, no comment.
-        await _post_install_callback(
-            session,
-            approval=approval,
-            install_result=install_result,
-            install_exception=install_exception,
-        )
-        # Agent without a task: one line into its chat (chat_id on the
-        # request). Held until concept PR 2 localises it
-        # (install_requests.CHAT_LINE_ENABLED); today nothing is written.
-        from app.routers.install_requests import notify_requester_chat
-        await notify_requester_chat(
-            session, approval, "approved",
-            install_result=install_result, install_exception=install_exception,
-        )
-    elif approval.action_type in _INSTALL_ACTION_TYPES and approval.status == "rejected":
-        from app.routers.install_requests import notify_requester_chat
-        await notify_requester_chat(session, approval, "rejected")
+    # ── Registered kinds (services/request_kinds, ADR-110 §8): the entry
+    # carries out the decision. Install kinds run inline here, as before. ──
+    kind = request_kinds.get(approval.action_type)
+    if kind is not None:
+        if approval.status == "approved":
+            await kind.execute(session, approval, current_user)
+        elif approval.status == "rejected" and kind.on_rejected is not None:
+            await kind.on_rejected(session, approval, current_user)
 
     # ── Generic vertical hook (ADR-044): action_types without a dedicated
     # core handler above let overlay verticals react to the resolution
     # (e.g. a private catalog_publisher's custom approval type). x_post has
     # its own hook call inside _handle_x_post_resolution — skip it here to
     # avoid firing run_approval_resolved_hooks twice for the same approval. ──
-    if approval.action_type not in _CORE_HANDLED_ACTION_TYPES:
+    if not is_core_handled(approval.action_type):
         from app.verticals import hooks as vertical_hooks
         await vertical_hooks.run_approval_resolved_hooks(session, approval, payload.status)
 
@@ -1131,7 +976,7 @@ async def quick_resolve_confirm(
     # action_types without a dedicated core handler on THIS pathway let
     # overlay verticals react even when the approval is resolved via a
     # Telegram quick-resolve link rather than the operator UI. ──
-    if approval.action_type not in _CORE_HANDLED_ACTION_TYPES:
+    if not is_core_handled(approval.action_type):
         from app.verticals import hooks as vertical_hooks
         await vertical_hooks.run_approval_resolved_hooks(session, approval, status)
 

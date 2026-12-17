@@ -184,7 +184,7 @@ async def test_x_post_approval_does_not_fire_generic_hook(auth_client, session):
     assert seen == []
 
 
-# ── F7 (review finding): _CORE_HANDLED_ACTION_TYPES must stay in sync with
+# ── F7 (review finding): _INLINE_HANDLED_ACTION_TYPES must stay in sync with
 # the actual inline `approval.action_type == "..."` / `in {...}` branches in
 # approvals.py — a drift there means either a real handler silently ALSO
 # gets the generic hook (double-fire), or a newly-added handler is missing
@@ -199,21 +199,23 @@ def test_core_handled_action_types_matches_inline_handlers():
     from pathlib import Path
 
     from app.routers import approvals as approvals_module
-    from app.routers.approvals import _CORE_HANDLED_ACTION_TYPES
+    from app.routers.approvals import _INLINE_HANDLED_ACTION_TYPES, is_core_handled
+    from app.services import request_kinds
 
     source = Path(approvals_module.__file__).read_text()
 
-    # Every inline `approval.action_type == "x"` branch.
-    eq_types = set(re.findall(r'approval\.action_type == "([a-z_]+)"', source))
-
-    # The one inline `approval.action_type in {...}` set (install/uninstall).
-    in_block_match = re.search(r"approval\.action_type in \{([^}]+)\}", source, re.DOTALL)
-    assert in_block_match, "expected an `approval.action_type in {...}` set literal in approvals.py"
-    in_block_types = set(re.findall(r'"([a-z_]+)"', in_block_match.group(1)))
-
-    inline_handled = eq_types | in_block_types
-    assert inline_handled == _CORE_HANDLED_ACTION_TYPES, (
-        "approvals.py's inline action_type branches and _CORE_HANDLED_ACTION_TYPES "
-        f"have drifted apart — only in inline code: {inline_handled - _CORE_HANDLED_ACTION_TYPES}, "
-        f"only in the set: {_CORE_HANDLED_ACTION_TYPES - inline_handled}"
+    # Every inline `approval.action_type == "x"` branch. Registered kinds
+    # (ADR-110 §8) are dispatched through their registry entry, not inline.
+    inline_handled = set(re.findall(r'approval\.action_type == "([a-z_]+)"', source))
+    assert inline_handled == _INLINE_HANDLED_ACTION_TYPES, (
+        "approvals.py's inline action_type branches and _INLINE_HANDLED_ACTION_TYPES "
+        f"have drifted apart — only in inline code: {inline_handled - _INLINE_HANDLED_ACTION_TYPES}, "
+        f"only in the set: {_INLINE_HANDLED_ACTION_TYPES - inline_handled}"
     )
+    # Core-handled = inline or registered, read live (no import-time copy:
+    # a kind registered later is never seen by an overlay hook either).
+    for kind in _INLINE_HANDLED_ACTION_TYPES | set(request_kinds.registered()):
+        assert is_core_handled(kind), kind
+    for kind in request_kinds.LEGACY_ACTION_TYPES - _INLINE_HANDLED_ACTION_TYPES:
+        assert not is_core_handled(kind), kind
+    assert not _INLINE_HANDLED_ACTION_TYPES & set(request_kinds.registered())
