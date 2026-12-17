@@ -16,18 +16,21 @@ function selectionInside(scope: Element | null): string | null {
   return text.trim() ? text : null;
 }
 
-/** The button's box — the spacer below reserves exactly this. */
-const QUOTE_BOX_CLASS = "mt-1 -mb-2 inline-flex items-center min-h-11 min-w-11";
+/** The action row under a finished answer (quote, copy) — the spacer below
+ *  reserves exactly its height. */
+export const MESSAGE_ACTIONS_CLASS = "mt-1 -mb-2 flex items-center min-h-11";
+
+/** One button's box inside that row. */
+const QUOTE_BOX_CLASS = "inline-flex items-center min-h-11 min-w-11";
 
 /**
- * The quote button's place under an answer that is still being written: the
- * finished message brings the button, so the running answer keeps its room
+ * The action row's place under an answer that is still being written: the
+ * finished message brings the buttons, so the running answer keeps their room
  * free — otherwise the text jumps up by one button height at the hand-off.
+ * Always reserved: the copy button is there even where quoting is not.
  */
 export function QuoteReplySpacer() {
-  const quote = useChatQuote();
-  if (!quote) return null;
-  return <span aria-hidden="true" data-testid="quote-reply-spacer" className={QUOTE_BOX_CLASS} />;
+  return <span aria-hidden="true" data-testid="quote-reply-spacer" className={MESSAGE_ACTIONS_CLASS} />;
 }
 
 /**

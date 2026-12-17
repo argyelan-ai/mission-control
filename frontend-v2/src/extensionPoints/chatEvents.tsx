@@ -97,6 +97,11 @@ function ChatEventRow({ entry, ctx }: { entry: ChatEventEntry; ctx: ChatEventCon
   );
 }
 
+/** Tool and thought rows pad 16 px; an answer pads 20 px from `md` up. This
+ *  puts their icons on the answer's text edge on desktop too (K9: no two
+ *  edges 4 px apart). */
+const WORK_ROW_EDGE = "md:px-1";
+
 /** One timeline row, drawn by the entry of its kind; no entry → nothing. */
 export function renderChatEvent(ctx: ChatEventContext): React.ReactNode {
   const entry = chatEvents.get(ctx.ev.kind);
@@ -131,7 +136,12 @@ chatEvents.register({
   label: { key: "chat.events.tool", fallback: "Tool call" },
   icon: Wrench,
   order: 20,
-  render: (ctx) => <ToolRow ev={as<"tool">(ctx)} detailLevel={ctx.detailLevel} />,
+  // Anchored: opening a row keeps it where it was tapped (no jump).
+  render: (ctx) => (
+    <div className={WORK_ROW_EDGE}>
+      <ToolRow ev={as<"tool">(ctx)} detailLevel={ctx.detailLevel} anchored />
+    </div>
+  ),
 });
 
 chatEvents.register({
@@ -140,7 +150,11 @@ chatEvents.register({
   label: { key: "chat.events.thinking", fallback: "Thinking" },
   icon: Brain,
   order: 30,
-  render: (ctx) => <ThinkingRow ev={as<"thinking">(ctx)} detailLevel={ctx.detailLevel} />,
+  render: (ctx) => (
+    <div className={WORK_ROW_EDGE}>
+      <ThinkingRow ev={as<"thinking">(ctx)} detailLevel={ctx.detailLevel} />
+    </div>
+  ),
 });
 
 chatEvents.register({
