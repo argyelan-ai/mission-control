@@ -144,6 +144,9 @@ export function effortReasonText(
         : t("effortLockedModelNoEffortGeneric");
     case "foreign_harness":
       return t("effortLockedForeignHarness");
+    /* A sealed place (ADR-110 7a): its thinking is part of its seal. */
+    case "sealed_place":
+      return t("effortLockedSealed");
     /* Headless agents (ACP): the state file is still missing — or it is there,
        but the harness offers no thinking level (a host bridge before its
        upstream PR). Neither is a MISSING terminal; before, both codes ended up

@@ -1663,7 +1663,8 @@
       "resize": "Panelbreite ändern",
       "resizeHint": "Ziehen ändert die Breite · Doppelklick setzt zurück",
       "crashed": "Dieses Panel hat einen Fehler",
-      "reload": "Neu laden"
+      "reload": "Neu laden",
+      "seal": "Versiegelt"
     },
     "queueTakeBackFailed": "Eingereihte Nachrichten konnten nicht zurückgeholt werden",
     "todo": {
@@ -1730,7 +1731,43 @@
     "jumpBackToLatest": "Zurück zum Neuesten",
     "viewLabel": "Ansicht",
     "terminalOnlyTitle": "{name} — nur Terminal",
-    "subagentGroupTitle": "Subagent: {title}"
+    "subagentGroupTitle": "Subagent: {title}",
+    "seal": {
+      "read": {
+        "tasks": "Aufgaben",
+        "projects": "Projekte",
+        "deliverables": "Ergebnisse",
+        "agents": "Agenten",
+        "boxes": "Geräte",
+        "extensions": "Erweiterungen"
+      },
+      "list": "{head} und {last}",
+      "mayRead": "Darf {list} lesen.",
+      "mayOwnChats": "Darf eigene Chats führen.",
+      "cannot": "Kann nichts schreiben, ändern, starten oder löschen und hat kein Internet.",
+      "stateRunning": "Siegel-Prüfung bestanden",
+      "stateStopped": "Gestoppt",
+      "stateAbsent": "Nicht gestartet",
+      "model": "Modell",
+      "thinking": "Denken",
+      "thinkingOff": "Aus",
+      "thinkingRuntime": "Wie die Runtime es setzt",
+      "thinkingTokens": "{count} Token",
+      "oneModel": "Das Modell ist mit dem Siegel festgelegt und lässt sich nicht wechseln.",
+      "unseal": "Entsiegeln…",
+      "unsealKicker": "Nur Admin",
+      "unsealTitle": "{name} entsiegeln?",
+      "unsealRemoves": "Sein versiegelter Container und sein Zugang zu MC werden entfernt.",
+      "unsealOrdinary": "Er wird ein gewöhnlicher Platz ohne die Grenzen des Siegels.",
+      "unsealChats": "Seine Chats bleiben in MC, wie sie sind.",
+      "unsealFinal": "Er kann nicht wieder versiegelt werden — ein Siegel wird nur beim Erstellen gesetzt.",
+      "unsealConfirm": "Entsiegeln",
+      "unsealed": "{name} ist entsiegelt",
+      "unsealFailed": "Entsiegeln ging nicht: Der versiegelte Container ist noch da. Bitte gleich nochmal versuchen.",
+      "notSealed": "Dieser Platz ist nicht mehr versiegelt.",
+      "loadFailed": "Das Siegel konnte nicht gelesen werden."
+    },
+    "effortLockedSealed": "Versiegelter Platz: Sein Denken gehört zum Siegel und wird nicht im Chat geändert."
   },
   "shell": {
     "searchPlaceholder": "Suchen …",
@@ -6317,7 +6354,8 @@
       "changes": "Änderungen",
       "browser": "Browser",
       "groupResult": "Gruppen-Ergebnis",
-      "benchStudio": "Benchmark-Studio"
+      "benchStudio": "Benchmark-Studio",
+      "seal": "Siegel"
     },
     "points": {
       "chatPanel": "Seitenpanels neben dem Chat",

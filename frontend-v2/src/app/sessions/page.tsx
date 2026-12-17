@@ -394,7 +394,11 @@ function SessionsPageContent() {
   // kind of chat. Every reader below uses this one value (render, composer
   // inset, header state, sidebar memory) — a stored group panel next to an
   // agent chat draws nothing and reserves nothing.
-  const panel: PanelId | null = panelFits(activePanel, chatKind) ? activePanel : null;
+  // A panel offered only to some agents (the seal of a sealed place) follows
+  // the selected agent's capability; `selected` carries it from the list.
+  const panel: PanelId | null = panelFits(activePanel, chatKind, chatKind === "agent" ? selected : null)
+    ? activePanel
+    : null;
   // Overlay mode: panel and veil stop above the composer (send stays free).
   const composerInset = useComposerInset(panelOverlay && panel !== null, selected?.id);
 
@@ -1270,7 +1274,7 @@ function SessionsPageContent() {
                     entry={panelEntry}
                     ctx={{
                       chatKind,
-                      agent: selectedLive ? { id: selectedLive.id, name: selectedLive.name } : null,
+                      agent: selectedLive ? { id: selectedLive.id, name: selectedLive.name, sealed: selectedLive.sealed } : null,
                       group: selectedGroup
                         ? { id: selectedGroup.id, roundsCompleted: selectedGroup.rounds_completed, status: selectedGroup.status }
                         : null,

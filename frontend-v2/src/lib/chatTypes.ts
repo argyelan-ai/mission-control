@@ -815,7 +815,9 @@ export interface ChatCapabilities {
    *  - `acp_state_missing`: headless agent (ACP), its chat daemon has not yet
    *    reported any settings.
    *  - `harness_no_effort`: headless agent, settings reported, but
-   *    its harness offers no thinking level (name in `effortHarness`). */
+   *    its harness offers no thinking level (name in `effortHarness`).
+   *  - `sealed_place`: a sealed place (ADR-110 7a) — its thinking is
+   *    rendered with its seal, no chat changes it. */
   effortReason?: string | null;
   /** The harness key (e.g. `kimi`) for `effortReason:
    *  "harness_no_effort"` — the sentence then names it explicitly

@@ -1663,7 +1663,8 @@
       "resize": "Resize panel",
       "resizeHint": "Drag to resize · double-click resets",
       "crashed": "This panel hit an error",
-      "reload": "Reload"
+      "reload": "Reload",
+      "seal": "Sealed"
     },
     "queueTakeBackFailed": "Couldn't take the queued messages back",
     "todo": {
@@ -1730,7 +1731,43 @@
     "jumpBackToLatest": "Back to the latest",
     "viewLabel": "View",
     "terminalOnlyTitle": "{name} — terminal only",
-    "subagentGroupTitle": "Agent: {title}"
+    "subagentGroupTitle": "Agent: {title}",
+    "seal": {
+      "read": {
+        "tasks": "tasks",
+        "projects": "projects",
+        "deliverables": "deliverables",
+        "agents": "agents",
+        "boxes": "machines",
+        "extensions": "extensions"
+      },
+      "list": "{head} and {last}",
+      "mayRead": "May read {list}.",
+      "mayOwnChats": "May keep its own chats.",
+      "cannot": "Cannot write, change, start or delete anything, and has no internet.",
+      "stateRunning": "Seal check passed",
+      "stateStopped": "Stopped",
+      "stateAbsent": "Not started",
+      "model": "Model",
+      "thinking": "Thinking",
+      "thinkingOff": "Off",
+      "thinkingRuntime": "As the runtime sets it",
+      "thinkingTokens": "{count} tokens",
+      "oneModel": "The model is fixed with the seal and cannot be switched.",
+      "unseal": "Unseal…",
+      "unsealKicker": "Admin only",
+      "unsealTitle": "Unseal {name}?",
+      "unsealRemoves": "Its sealed container and its access to MC are removed.",
+      "unsealOrdinary": "It becomes an ordinary place without the seal's limits.",
+      "unsealChats": "Its chats stay in MC as they are.",
+      "unsealFinal": "It cannot be sealed again — a seal is set only when a place is created.",
+      "unsealConfirm": "Unseal",
+      "unsealed": "{name} is unsealed",
+      "unsealFailed": "Could not unseal: the sealed container is still there. Try again in a moment.",
+      "notSealed": "This place is no longer sealed.",
+      "loadFailed": "Could not read the seal."
+    },
+    "effortLockedSealed": "Sealed place: its thinking is part of its seal and is not changed from the chat."
   },
   "shell": {
     "searchPlaceholder": "Search …",
@@ -6317,7 +6354,8 @@
       "changes": "Changes",
       "browser": "Browser",
       "groupResult": "Group result",
-      "benchStudio": "Benchmark Studio"
+      "benchStudio": "Benchmark Studio",
+      "seal": "Seal"
     },
     "points": {
       "chatPanel": "Side panels next to the chat",
