@@ -570,7 +570,43 @@ function SessionsPageContent() {
   const lastChatKey = useRef<string | null>(null);
   // Its URL — where dismissing the drawer that back opened returns to.
   const lastChatUrl = useRef<string | null>(null);
+  // Did the browser step through history (back/forward, Safari's edge
+  // swipe, the header chevron's router.back) to the URL now on screen? Only
+  // such a step is "back went to the list". A push that drops the chat from
+  // the URL — "+ new chat" (`?new=1`), "all chats" (`?all=1`) — is a pick,
+  // not back: it must not open the drawer again (operator report
+  // 17.12.2026: the drawer sprang back over a new chat and dismissing it
+  // returned to the old chat, so no new chat could be made).
+  const historyStep = useRef(false);
+  const seenSearch = useRef<string | null>(null);
+  // The popstate the effect below already took as a step (see there) — the
+  // listener must not count it a second time.
+  const takenPop = useRef<Event | null>(null);
   useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      if (e !== takenPop.current) historyStep.current = true;
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  useEffect(() => {
+    // Consumed by the first run that sees the new URL; later runs for the
+    // same URL (agents/groups loading) are not a step any more.
+    const search = searchParams.toString();
+    let viaHistory = false;
+    if (search !== seenSearch.current) {
+      // Two orders, both live: React renders a popstate's update
+      // synchronously inside Next's own popstate listener (registered before
+      // ours), so this runs while that event is still being dispatched —
+      // `window.event`. When the render comes later, our listener has
+      // already set `historyStep`.
+      const current = typeof window === "undefined" ? undefined : window.event;
+      const inPopstate = current?.type === "popstate";
+      if (inPopstate) takenPop.current = current;
+      viaHistory = historyStep.current || inPopstate;
+      historyStep.current = false;
+      seenSearch.current = search;
+    }
     const agentParam = searchParams.get("agent");
     const groupParam = searchParams.get("group");
     const headParam = searchParams.get("head");
@@ -599,8 +635,10 @@ function SessionsPageContent() {
       // 15.12.2026: the edge swipe brought back the old full-screen list).
       // The chat stays on screen under it; dismissing the drawer goes forward
       // to the chat again (lib/chatDrawerStore.ts). Desktop shows both.
+      // Only for a history step: a push without a chat (new chat, all
+      // chats) shows what it pushed (see `historyStep`).
       if (lastChatKey.current) {
-        if (isPhoneViewport() && lastChatUrl.current) {
+        if (viaHistory && isPhoneViewport() && lastChatUrl.current) {
           useChatDrawerStore.getState().openForBack(lastChatUrl.current);
         } else {
           setMobileView("list");
