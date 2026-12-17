@@ -64,6 +64,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acp_chat_events  # noqa: E402
 import acp_client  # noqa: E402
 import acp_model  # noqa: E402
+import model_alias  # noqa: E402
 import model_errors  # noqa: E402
 import sink_migration  # noqa: E402
 
@@ -316,8 +317,13 @@ class ChatSession:
         model: Optional[str] = None,
         model_resolver: Optional[Callable[[], Optional[str]]] = None,
         elicitation: bool = False,
+        models_dir: Optional[Path | str] = None,
     ):
         self._client_factory = client_factory
+        # omp's profile folder (models.yml + model-aliases). Set: a load that
+        # fails on a gone MC model is healed (`_heal_gone_model`) and aliases
+        # are never offered. None (tests, Hermes): neither — today's way.
+        self._models_dir = Path(models_dir) if models_dir is not None else None
         self._cwd = str(cwd)
         # The fully-qualified `<provider>/<model>` every session is pinned
         # to right after session/new AND session/load (see _pin_model).
@@ -608,8 +614,10 @@ class ChatSession:
             transcript = _find_transcript(stored_transcript)
             if transcript is not None:
                 try:
-                    with self._muted_replay():
-                        client.load_session(stored_id, self._cwd)
+                    loaded = self._load_session(client, stored_id)
+                    if loaded is not client:
+                        with self._lock:
+                            self._client = client = loaded
                     sink = acp_chat_events.ChatEventSink.appending(transcript, stored_id)
                     session_id = stored_id
                 except Exception as exc:  # noqa: BLE001 — any load failure is a reset
@@ -972,8 +980,7 @@ class ChatSession:
             logger.warning("fresh child for %s failed to start: %s", fresh, exc)
             return
         try:
-            with self._muted_replay():
-                client.load_session(sid, self._cwd)
+            client = self._load_session(client, sid)
         except Exception as exc:  # noqa: BLE001 — the old child keeps serving
             logger.warning("fresh child could not load %s on %s: %s", sid, fresh, exc)
             try:
@@ -990,6 +997,80 @@ class ChatSession:
                 pass
         self._absorb_session_result(getattr(client, "last_session_result", None))
         self._pin_model()
+
+    def _load_session(self, client: Any, session_id: str) -> Any:
+        """`session/load` (replay muted) — healed once when omp refuses it on
+        a gone MC model. Returns the child that holds the session: `client`,
+        or the fresh one that replaced it (then `client` is closed). Raises
+        the load's error when it cannot be healed."""
+        try:
+            with self._muted_replay():
+                client.load_session(session_id, self._cwd)
+            return client
+        except Exception as exc:  # noqa: BLE001 — the caller decides what a failed load means
+            healed = self._heal_gone_model(client, session_id, exc)
+            if healed is None:
+                raise
+            return healed
+
+    def _heal_gone_model(self, client: Any, session_id: str, error: Exception) -> Any:
+        """omp refused the load: `Could not restore model mc-openai/<id>` —
+        the session last ran on a model the runtime no longer serves, and the
+        child's registry (models.yml at its start) does not name it. #1174's
+        `--model` does not help (omp 18.14.2, real binary). The cure omp
+        takes: `<id>` as an alias of the current endpoint in models.yml
+        (model_alias), a fresh child that reads it loads the session, and the
+        caller pins the runtime's model right after (`_pin_model`).
+
+        None when it is not ours to heal (another provider, no profile
+        folder, a models.yml MC did not render) or the fresh child still
+        refuses — the caller's card then says why, as before. One fresh
+        child per failed load, never a loop."""
+        if self._driver != "omp" or self._models_dir is None:
+            return None
+        selector = missing_model(f"{error}")
+        model_id = model_alias.restorable_id(selector)
+        if model_id is None:
+            return None
+        if not model_alias.add_alias(self._models_dir, model_id):
+            logger.warning("session %s ran on %s, which could not be added as an alias",
+                           session_id, selector)
+            return None
+        logger.info("session %s ran on %s, which is gone — added as an alias of the "
+                    "current endpoint, loading it on a fresh child", session_id, selector)
+        try:
+            fresh = self._new_client()
+        except Exception as exc:  # noqa: BLE001 — the caller's way goes on
+            logger.warning("fresh child for the alias of %s failed to start: %s", selector, exc)
+            return None
+        try:
+            with self._muted_replay():
+                fresh.load_session(session_id, self._cwd)
+        except Exception as exc:  # noqa: BLE001 — the caller's card says why
+            logger.warning("session %s still not loadable with the alias %s: %s",
+                           session_id, selector, exc)
+            try:
+                fresh.close()
+            except Exception:  # noqa: BLE001
+                pass
+            return None
+        if fresh is not client:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001 — the old child goes either way
+                pass
+        return fresh
+
+    def _shown_options(self, options: list) -> list:
+        """The option set without the model aliases (model_alias): an alias
+        restores an old session, it is never a model to run — the engine
+        does not serve its id. The runtime's selector is never hidden."""
+        if self._driver != "omp" or self._models_dir is None:
+            return options
+        aliases = model_alias.read_aliases(self._models_dir)
+        if not aliases:
+            return options
+        return model_alias.hide_aliases(options, aliases, keep=self._resolve_selector())
 
     def close(self) -> None:
         with self._lock:
@@ -1213,6 +1294,8 @@ class ChatSession:
                              text=f"Einstellung {option_id}={value!r} abgelehnt: {detail}")
             return {"ok": False, "error": code, "detail": detail}
         reply = self._full_option_set(answer, option_id)
+        if reply is not None:
+            reply = self._shown_options(reply)
         with self._lock:
             if reply is not None and self._config_pushes == pushes:
                 self._config_options = reply
@@ -2043,7 +2126,8 @@ class ChatSession:
             return
         # A copy: config() edits currentValue in place, and that must never
         # write through into the client's session result.
-        copied = json.loads(json.dumps([o for o in options if isinstance(o, dict)]))
+        copied = self._shown_options(
+            json.loads(json.dumps([o for o in options if isinstance(o, dict)])))
         with self._lock:
             self._config_options = copied
             self._config_pushes += 1
@@ -2787,6 +2871,8 @@ def build_session() -> ChatSession:
         model=model,
         model_resolver=acp_model.current_selector,
         elicitation=True,
+        # omp's profile folder: sessions_dir is <agent dir>/sessions/<cwd>.
+        models_dir=sessions_dir.parent.parent,
     )
 
 
