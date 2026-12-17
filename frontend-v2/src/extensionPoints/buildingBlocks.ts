@@ -19,6 +19,8 @@ export const BUILDING_BLOCKS: readonly BuildingBlockMeta[] = [
     source: "builtin",
     enabled: true,
   },
+  // The seal of a sealed place (ADR-110 7a): its chat panel.
+  { id: "seal", name: { key: "buildingBlocks.names.seal", fallback: "Seal" }, source: "builtin", enabled: true },
   {
     id: "bench-studio",
     name: { key: "buildingBlocks.names.benchStudio", fallback: "Benchmark Studio" },

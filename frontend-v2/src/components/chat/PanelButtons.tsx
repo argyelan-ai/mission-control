@@ -19,7 +19,7 @@
  */
 import { useTranslations } from "next-intl";
 import { C } from "@/lib/colors";
-import { panelsFor, type ChatPanelChatKind, type PanelId } from "@/extensionPoints/chatPanels";
+import { panelsFor, type ChatPanelAgent, type ChatPanelChatKind, type PanelId } from "@/extensionPoints/chatPanels";
 import { useLabel } from "@/extensionPoints/useLabel";
 
 interface HeaderPanelButtonsProps {
@@ -28,12 +28,14 @@ interface HeaderPanelButtonsProps {
   /** Which chat the header belongs to; the buttons are the `chat.panel`
    *  entries with `trigger: "header"` for this kind (ADR-107). */
   chatKind?: ChatPanelChatKind;
+  /** The agent of the chat; panels with `appliesTo` follow what it can do. */
+  agent?: ChatPanelAgent | null;
 }
 
-export function HeaderPanelButtons({ active, onToggle, chatKind = "agent" }: HeaderPanelButtonsProps) {
+export function HeaderPanelButtons({ active, onToggle, chatKind = "agent", agent = null }: HeaderPanelButtonsProps) {
   const t = useTranslations("sessions");
   const labelOf = useLabel();
-  const panels = panelsFor(chatKind, "header");
+  const panels = panelsFor(chatKind, "header", agent);
   if (panels.length === 0) return null;
   return (
     <div

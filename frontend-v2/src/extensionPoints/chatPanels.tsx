@@ -7,8 +7,9 @@
  * A new panel is one `chatPanels.register({...})` call plus its two i18n keys.
  */
 import type React from "react";
-import { FileText, GitCompare, Globe } from "lucide-react";
+import { FileText, GitCompare, Globe, Lock } from "lucide-react";
 import { DiffPanel } from "@/components/chat/DiffPanel";
+import { SealPanel, SealSummary } from "@/components/chat/SealPanel";
 import { BrowserLiveView } from "@/components/shared/BrowserLiveView";
 import { ResultDocPanel } from "@/components/groupchat/ResultDocPanel";
 import { createRegistry } from "./registry";
@@ -17,10 +18,13 @@ import type { EntryBase } from "./types";
 /** The kinds of chat a panel can belong to (same words as `lib/chatHistory`). */
 export type ChatPanelChatKind = "agent" | "group" | "head";
 
+/** The agent a panel is asked about. `sealed`: a sealed place (ADR-110). */
+export type ChatPanelAgent = { id: string; name: string; sealed?: boolean | null };
+
 export interface ChatPanelContext {
   chatKind: ChatPanelChatKind;
   /** Agent chats; null while the agent list loads. */
-  agent: { id: string; name: string } | null;
+  agent: ChatPanelAgent | null;
   /** Group chats; null while the group loads. */
   group: { id: string; roundsCompleted: number; status: string } | null;
   /** The chat is in a turn. */
@@ -34,6 +38,12 @@ export interface ChatPanelEntry extends EntryBase {
   /** "header": MC draws the trigger (desktop header button + phone ⋯ sheet row).
    *  "host":   the chat view owns its trigger (the group header's result button, ADR-099 §1). */
   trigger: "header" | "host";
+  /** Offered only for the agents this says yes to — a capability of the
+   *  agent (`sealed`), never its name. Absent = every agent of `chatKinds`. */
+  appliesTo?(agent: ChatPanelAgent | null): boolean;
+  /** A line under the panel's row in the phone ⋯ sheet (what the panel is
+   *  about, read at a glance). Absent = the label alone. */
+  sheetDetail?(agent: ChatPanelAgent): React.ReactNode;
   render(ctx: ChatPanelContext): React.ReactNode;
 }
 
@@ -54,6 +64,8 @@ chatPanels.register({
   order: 10,
   chatKinds: ["agent"],
   trigger: "header",
+  // A sealed place has no workspace to show changes of (ADR-110).
+  appliesTo: (agent) => agent?.sealed !== true,
   render: ({ agent, working, compact }) =>
     agent ? <DiffPanel agentId={agent.id} refreshHot={working} compact={compact} /> : null,
 });
@@ -66,6 +78,8 @@ chatPanels.register({
   order: 20,
   chatKinds: ["agent"],
   trigger: "header",
+  // A sealed place has no browser and no network (ADR-110).
+  appliesTo: (agent) => agent?.sealed !== true,
   render: ({ agent }) => <BrowserLiveView agentId={agent?.id} agentName={agent?.name} />,
 });
 
@@ -87,14 +101,47 @@ chatPanels.register({
     ) : null,
 });
 
-/** The panels a chat of this kind offers, optionally only those with one trigger. */
-export function panelsFor(kind: ChatPanelChatKind, trigger?: ChatPanelEntry["trigger"]): ChatPanelEntry[] {
-  return chatPanels.all().filter((p) => p.chatKinds.includes(kind) && (!trigger || p.trigger === trigger));
+/** The seal of a sealed place: what it may read, its model, the admin's way
+ *  out (ADR-110 7a). Only for a sealed place. */
+export const SEAL_PANEL: PanelId = "seal";
+
+chatPanels.register({
+  id: SEAL_PANEL,
+  buildingBlock: "seal",
+  label: { key: "sessions.panels.seal", fallback: "Sealed" },
+  icon: Lock,
+  order: 5,
+  chatKinds: ["agent"],
+  trigger: "header",
+  appliesTo: (agent) => agent?.sealed === true,
+  sheetDetail: (agent) => <SealSummary agentId={agent.id} />,
+  render: ({ agent }) => (agent ? <SealPanel agentId={agent.id} agentName={agent.name} /> : null),
+});
+
+function applies(entry: ChatPanelEntry, agent: ChatPanelAgent | null | undefined): boolean {
+  return !entry.appliesTo || entry.appliesTo(agent ?? null);
 }
 
-/** True when `id` is a registered panel that belongs to a chat of this kind. */
-export function panelFits(id: PanelId | null | undefined, kind: ChatPanelChatKind): id is PanelId {
+/** The panels a chat of this kind offers, optionally only those with one
+ *  trigger; `agent` drops the entries that do not apply to it. */
+export function panelsFor(
+  kind: ChatPanelChatKind,
+  trigger?: ChatPanelEntry["trigger"],
+  agent?: ChatPanelAgent | null,
+): ChatPanelEntry[] {
+  return chatPanels
+    .all()
+    .filter((p) => p.chatKinds.includes(kind) && (!trigger || p.trigger === trigger) && applies(p, agent));
+}
+
+/** True when `id` is a registered panel that belongs to a chat of this kind
+ *  (and, given `agent`, applies to it). */
+export function panelFits(
+  id: PanelId | null | undefined,
+  kind: ChatPanelChatKind,
+  agent?: ChatPanelAgent | null,
+): id is PanelId {
   if (!id) return false;
   const entry = chatPanels.get(id);
-  return !!entry && entry.chatKinds.includes(kind);
+  return !!entry && entry.chatKinds.includes(kind) && applies(entry, agent);
 }

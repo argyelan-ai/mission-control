@@ -3357,3 +3357,19 @@ export interface AgentLanguageDefaultsResponse {
   defaults: AgentLanguageDefaults;
   supported: string[];
 }
+
+/** What a sealed place may do, as keys the UI turns into words
+ *  (`GET /agents/{id}/seal`, ADR-110 7a). */
+export type SealCapability = "tasks" | "projects" | "deliverables" | "agents" | "boxes" | "extensions";
+export type AgentSeal =
+  | { sealed: false }
+  | {
+      sealed: true;
+      read: SealCapability[];
+      may: "own_chats"[];
+      model: string | null;
+      thinking: "off" | "runtime" | number;
+      state: "running" | "stopped" | "absent";
+      case: string | null;
+      provisioned: boolean;
+    };

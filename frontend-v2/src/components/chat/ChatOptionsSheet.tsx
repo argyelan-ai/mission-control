@@ -28,7 +28,7 @@ import { useTranslations } from "next-intl";
 import { Check, MonitorPlay, MessagesSquare, Users, X } from "lucide-react";
 import { C, alpha } from "@/lib/colors";
 import { CENTER_VIEWS, DETAIL_LEVELS, type CenterView, type DetailLevel } from "./chatOptions";
-import { panelsFor, type ChatPanelChatKind, type PanelId } from "@/extensionPoints/chatPanels";
+import { panelsFor, type ChatPanelAgent, type ChatPanelChatKind, type PanelId } from "@/extensionPoints/chatPanels";
 import { useLabel } from "@/extensionPoints/useLabel";
 
 const VIEW_ICON: Record<CenterView, typeof MonitorPlay> = {
@@ -56,6 +56,9 @@ interface ChatOptionsSheetProps {
    *  entries with `trigger: "header"` for this kind — the same list the
    *  desktop header buttons read (ADR-107). */
   chatKind?: ChatPanelChatKind;
+  /** The agent of the chat: panels that apply only to some agents (the seal
+   *  of a sealed place) are offered by what it can do, never by its name. */
+  agent?: ChatPanelAgent | null;
   /** Who can be talked to across harnesses (ADR-100 §4) — moved here from the
    *  header line (variant C, 2026-11-18). Omitted = no directory loaded. */
   reachable?: number | null;
@@ -81,13 +84,14 @@ export function ChatOptionsSheet({
   onDetailLevelChange,
   onOpenPanel,
   chatKind = "agent",
+  agent = null,
   reachable = null,
   onOpenDirectory,
 }: ChatOptionsSheetProps) {
   const t = useTranslations("sessions");
   const tComms = useTranslations("comms");
   const labelOf = useLabel();
-  const panels = onOpenPanel ? panelsFor(chatKind, "header") : [];
+  const panels = onOpenPanel ? panelsFor(chatKind, "header", agent) : [];
   return (
     <AnimatePresence>
       {open && (
@@ -180,10 +184,11 @@ export function ChatOptionsSheet({
               <>
                 <SectionLabel>{t("sectionPanels")}</SectionLabel>
                 <div className="flex flex-col">
-                  {panels.map(({ id: key, label, icon: Icon }) => (
+                  {panels.map(({ id: key, label, icon: Icon, sheetDetail }) => (
                     <button
                       key={key}
                       type="button"
+                      data-testid={`sheet-panel-${key}`}
                       onClick={() => {
                         onOpenPanel(key);
                         onClose();
@@ -192,7 +197,10 @@ export function ChatOptionsSheet({
                       style={{ color: C.textSecondary }}
                     >
                       <Icon size={16} style={{ color: C.textMuted }} aria-hidden="true" />
-                      <span className="flex-1 text-[14px]">{labelOf(label)}</span>
+                      <span className="flex-1 min-w-0 py-2">
+                        <span className="block text-[14px]">{labelOf(label)}</span>
+                        {sheetDetail && agent ? sheetDetail(agent) : null}
+                      </span>
                     </button>
                   ))}
                 </div>

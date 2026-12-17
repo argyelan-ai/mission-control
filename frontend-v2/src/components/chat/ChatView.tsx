@@ -1674,7 +1674,7 @@ export function ChatView({
         <div className="hidden md:flex items-center gap-1 shrink-0">
           {/* Changes + browser (ADR-099). Only where the page has a
               panel column. */}
-          {onTogglePanel && <HeaderPanelButtons active={activePanel} onToggle={onTogglePanel} chatKind={head ? "head" : "agent"} />}
+          {onTogglePanel && <HeaderPanelButtons active={activePanel} onToggle={onTogglePanel} chatKind={head ? "head" : "agent"} agent={agent} />}
 
           {/* ⋯ on desktop: view (chat/terminal), level of detail (ADR-099 E1)
               and "N reachable" (ADR-100 §4). A small dot on the ⋯ says
@@ -2180,6 +2180,7 @@ export function ChatView({
           onDetailLevelChange={onDetailLevelChange}
           onOpenPanel={onOpenPanel}
           chatKind="agent"
+          agent={agent}
           reachable={directory.data ? reachableCount(directory.data) : null}
           onOpenDirectory={() => setDirectoryOpen(true)}
         />

@@ -1473,6 +1473,14 @@ export const api = {
       request<{ id: string; archived_at: string | null }>(`/api/v1/agents/${id}/archive`, { method: "POST" }),
     restore: (id: string) =>
       request<{ id: string; archived_at: string | null }>(`/api/v1/agents/${id}/restore`, { method: "POST" }),
+    /** The seal of a sealed place, for its chat (ADR-110 7a). */
+    seal: (id: string) => request<import("@/lib/types").AgentSeal>(`/api/v1/agents/${id}/seal`),
+    /** Admin only, confirmed: the sealed place is removed, the row stays as an ordinary place. */
+    unseal: (id: string) =>
+      request<{ id: string; sealed: false; ok: boolean }>(`/api/v1/agents/${id}/unseal`, {
+        method: "POST",
+        body: JSON.stringify({ confirm: true }),
+      }),
     config: {
       all: (id: string) => request<Record<string, string | null>>(`/api/v1/agents/${id}/config`),
       get: (id: string, fileType: string) =>
