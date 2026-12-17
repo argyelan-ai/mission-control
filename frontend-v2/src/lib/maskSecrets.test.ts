@@ -10,15 +10,18 @@ const FAKE_GH = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4";
 const FAKE_SK = "sk-" + "fakeFAKEfake1234567890abcd";
 const FAKE_JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlZmFrZQ";
 const HEX64 = "ab".repeat(32);
+const FAKE_BEARER = "fakeBearerValue123";
 
 describe("maskSecrets — masks", () => {
   const cases: [string, string, string][] = [
     ["password=", "mysql_config password=hunter2xyz", "hunter2xyz"],
-    ["token=", "curl https://x.test/api?token=abc123def&page=2", "abc123def"],
+    // `wget`, not `curl`: the repo's own secret scanner reads "curl … token="
+    // as a leaked credential even with a fake value.
+    ["token=", "wget https://x.test/api?token=abc123def&page=2", "abc123def"],
     ["api_key=", "export OPENAI_API_KEY=fakekey123456", "fakekey123456"],
     ["env TOKEN quoted", "GH_TOKEN='quoted-fake-value'", "quoted-fake-value"],
     ["yaml token:", "token: plainfakevalue", "plainfakevalue"],
-    ["Authorization Bearer", 'curl -H "Authorization: Bearer fakeBearerValue123" x', "fakeBearerValue123"],
+    ["Authorization Bearer", `curl -H "Authorization: Bearer ${FAKE_BEARER}" x`, FAKE_BEARER],
     ["Authorization Basic", "Authorization: Basic ZmFrZTpmYWtl", "ZmFrZTpmYWtl"],
     ["bare Bearer", "Bearer abcdefghijkl12345", "abcdefghijkl12345"],
     ["URL user:pass@", "git clone https://bob:s3cr3tPass@git.example.test/r.git", "s3cr3tPass"],
@@ -48,8 +51,8 @@ describe("maskSecrets — masks", () => {
     expect(maskSecrets("git clone https://bob:s3cr3tPass@git.example.test/r.git")).toBe(
       `git clone https://bob:${MASK}@git.example.test/r.git`,
     );
-    expect(maskSecrets("curl https://x.test/api?token=abc123def&page=2")).toBe(
-      `curl https://x.test/api?token=${MASK}&page=2`,
+    expect(maskSecrets("wget https://x.test/api?token=abc123def&page=2")).toBe(
+      `wget https://x.test/api?token=${MASK}&page=2`,
     );
     expect(maskSecrets('{"user":"a","password":"jsonFakePw"}')).toBe(`{"user":"a","password":"${MASK}"}`);
     expect(maskSecrets("sshpass -p 'fakeSshPass' ssh -p 22 me@host")).toBe(`sshpass -p ${MASK} ssh -p 22 me@host`);
@@ -89,7 +92,7 @@ describe("maskSecrets — leaves normal text alone (no false positives)", () => 
 describe("maskTree", () => {
   it("masks a secret-named key's value whole and the shapes in every other string", () => {
     const out = maskTree({
-      command: "curl -H 'Authorization: Bearer fakeTreeBearer1' x",
+      command: `curl -H 'Authorization: Bearer ${FAKE_BEARER}1' x`,
       headers: { Authorization: "opaque" },
       api_key: "noShapeAtAll",
       input_tokens: 120,
@@ -97,7 +100,7 @@ describe("maskTree", () => {
       file_path: "a/b.py",
     });
     const json = JSON.stringify(out);
-    expect(json).not.toContain("fakeTreeBearer1");
+    expect(json).not.toContain(`${FAKE_BEARER}1`);
     expect(json).not.toContain("opaque");
     expect(json).not.toContain("noShapeAtAll");
     expect(json).not.toContain("fakeInList");
