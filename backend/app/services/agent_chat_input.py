@@ -1278,6 +1278,11 @@ async def set_effort(agent, level: str, *, chat_id: str | None = None) -> None:
     session's ``config``); every typing path refuses it
     (``InputNotSupportedError``) instead of switching the agent's own
     chat."""
+    if getattr(agent, "sealed", False) is True:
+        # A sealed place thinks as its row says (``sealed_thinking``, set by
+        # the admin, rendered at provision); a level from the chat would send
+        # omp's ``reasoning_effort`` the guard's body rule does not allow.
+        raise InputNotSupportedError()
     if headless_chat_kind(agent) is not None:
         # Headless: the level ladder comes from the state of THIS agent
         # (thinking-level row of ``configOptions``), not from a harness table —
@@ -1401,7 +1406,7 @@ async def set_model(agent, name: str) -> None:
     here: the daemon writes a ``chat_error`` line for it, which appears in the
     chat as a red card with a code (specification, probe 5). A
     second error message without a code would only be noise."""
-    if headless_chat_kind(agent) is None:
+    if headless_chat_kind(agent) is None or getattr(agent, "sealed", False) is True:
         raise InputNotSupportedError()
 
     state = await asyncio.to_thread(read_acp_chat_state, agent)
@@ -1922,6 +1927,9 @@ async def effort_capabilities(agent, chat_id: str | None = None) -> dict[str, ob
     Never raises: an unsupported runtime is a normal, expected answer here
     (unlike ``set_effort``, where it's a request the caller made in error),
     so it's handled as data, not an exception."""
+    if getattr(agent, "sealed", False) is True:
+        # Read-only chip with its reason (ADR-110 7a): see ``set_effort``.
+        return _no_effort("sealed_place")
     try:
         kind = _target_kind(agent)
     except InputNotSupportedError:
@@ -2120,6 +2128,8 @@ def _no_effort(reason: str | None) -> dict[str, object]:
     - ``model_no_effort``: the harness can do it, the agent's MODEL cannot.
     - ``acp_state_missing``: headless agent, its chat daemon has not written
       a state file (yet) — the settings are unknown.
+    - ``sealed_place``: a sealed place (ADR-110 7a) — its thinking is a
+      setting of the place, not of the chat.
     - ``harness_no_effort``: headless agent, the state file is there, but its
       harness offers no thinking level. Additionally carries
       ``effortHarness`` (the harness key, e.g. ``hermes``).
@@ -2503,6 +2513,11 @@ async def model_options_capabilities(agent) -> dict[str, object]:
     ``model_aliases`` fallback every agent gets when its catalog is
     unavailable. Never raises — catalog discovery is fully fail-silent on
     its own (see ``harness_catalog``)."""
+    if getattr(agent, "sealed", False) is True:
+        # One model, rendered with the seal (ADR-110 §12): named, never offered.
+        state = await asyncio.to_thread(read_acp_chat_state, agent)
+        _options, current = _acp_model_offer(state)
+        return {"modelOptions": [], "model": current}
     if headless_chat_kind(agent) is not None:
         # The daemon's ``configOptions[id=model]``. ``command`` is the BARE
         # value: the composer sends the choice as ``/model <command>`` —

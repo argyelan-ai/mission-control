@@ -269,19 +269,24 @@ async def lifespan(app: FastAPI):
     if os.environ.get("MC_SEALED_WATCH", "1") != "0":
         from app.services import sealed_places as _sealed_places
         app.state.sealed_watch_task = asyncio.create_task(_sealed_places.watch_loop())
+        # The place's chat into MC's chat record (ADR-110 7a): a checked
+        # copy of its session files, through docker exec like its chat.
+        from app.services import sealed_chat_mirror as _sealed_chat_mirror
+        app.state.sealed_chat_mirror_task = asyncio.create_task(_sealed_chat_mirror.mirror_loop())
     else:
         logger.warning(
             "MC_SEALED_WATCH=0: the sealed-place health cycle is OFF — no outside check, "
             "no seal-failure card, no stop of an unexpected sealed container"
         )
     yield
-    _sealed_watch = getattr(app.state, "sealed_watch_task", None)
-    if _sealed_watch is not None and not _sealed_watch.done():
-        _sealed_watch.cancel()
-        try:
-            await _sealed_watch
-        except (asyncio.CancelledError, Exception):
-            pass
+    for _sealed_task in (getattr(app.state, "sealed_watch_task", None),
+                         getattr(app.state, "sealed_chat_mirror_task", None)):
+        if _sealed_task is not None and not _sealed_task.done():
+            _sealed_task.cancel()
+            try:
+                await _sealed_task
+            except (asyncio.CancelledError, Exception):
+                pass
     # Further-chat live follows (chat_record_follow): API process only, fed
     # by the send route and the chat's history poll. End them before the
     # loop closes instead of leaving pending tasks behind.

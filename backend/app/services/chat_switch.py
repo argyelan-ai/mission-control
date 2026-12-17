@@ -547,6 +547,16 @@ async def _fail(session: AsyncSession, row: ChatEvent, code: str, detail: str | 
     return {"eventId": str(row.id), "seq": row.seq, **payload}
 
 
+async def _refuse_sealed(session: AsyncSession, chat: Chat) -> None:
+    """A chat of a sealed place never moves (ADR-110 §12, 7a): the place has
+    one model, rendered with its seal; another harness, runtime or model is
+    a new render by the admin (remove, set the runtime, provision), never a
+    chat switch. 409 ``sealed_place`` before anything is written or stopped."""
+    agent = await _agent(session, chat)
+    if agent is not None and getattr(agent, "sealed", False) is True:
+        raise SwitchError(409, "sealed_place")
+
+
 async def request_switch(
     session: AsyncSession,
     user: Any,
@@ -565,6 +575,7 @@ async def request_switch(
     model = (model or "").strip() or None
     if model is not None and not re.match(MODEL_PATTERN, model):
         raise SwitchError(422, "bad_model")
+    await _refuse_sealed(session, chat)
     async with _chat_lock(chat.id):
         step = await _request_locked(session, chat, harness=harness, runtime_id=runtime_id, model=model, mode=mode)
     if "handover" not in step:
@@ -694,6 +705,7 @@ async def switch_back(session: AsyncSession, user: Any, chat: Chat, *, mode: str
     after a failed switch there is none. Commits."""
     if mode is not None and mode not in SUPPORTED_BUSY_MODES:
         raise SwitchError(422, "mode_unsupported", options=list(SUPPORTED_BUSY_MODES))
+    await _refuse_sealed(session, chat)
     async with _chat_lock(chat.id):
         step = await _back_locked(session, chat, mode=mode)
     return await _hand_over(session, **step["handover"])
