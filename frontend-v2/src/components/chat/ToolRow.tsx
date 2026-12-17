@@ -2,8 +2,9 @@
 
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, FileText, Pencil, Terminal, Globe, Bot, Plug, Search, Wrench } from "lucide-react";
+import { FileText, Pencil, Terminal, Globe, Bot, Plug, Search, Wrench } from "lucide-react";
 import { C, STATUS_TEXT, stepFailedStyle } from "@/lib/colors";
+import { maskSecrets, maskTree } from "@/lib/maskSecrets";
 import { formatSpan } from "@/lib/taskDetail/stateLine";
 import { useNow } from "@/hooks/useNow";
 import type { ToolEvent } from "@/lib/chatTypes";
@@ -75,12 +76,27 @@ function LiveOutput({ text }: { text: string }) {
       className="max-h-48 max-w-full overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm whitespace-pre"
       style={{ background: C.term, color: C.termFg }}
     >
-      {text}
+      {maskSecrets(text)}
     </pre>
   );
 }
 
 type DetailLevelProp = DetailLevel;
+
+/** The command a command row ran, as text — or null when the call's input
+ *  holds no plain command string (then the input shows as JSON). */
+export function commandText(detail: Record<string, unknown> | null | undefined): string | null {
+  const cmd = detail?.command;
+  return typeof cmd === "string" && cmd.trim() ? cmd : null;
+}
+
+const sameText = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+
+/** Tool output without the blank lines a shell prints before and after it:
+ *  an opened row should start with its first real line (K3). */
+export function trimBlankLines(text: string): string {
+  return text.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/(?:\r?\n[ \t]*)+$/, "");
+}
 
 /** A row whose body is fetched on open (task sections, spec A §4.3). */
 export interface LazyToolDetail {
@@ -119,7 +135,7 @@ export const ToolRow = memo(function ToolRow({
   statsTone = "status",
   runState = null,
   anchored = false,
-  wideIcon = false,
+  wideIcon: _wideIcon = false,
 }: {
   ev: ToolEvent;
   detailLevel: DetailLevelProp;
@@ -138,8 +154,9 @@ export const ToolRow = memo(function ToolRow({
   runState?: ToolRunState | null;
   /** Keep the tapped row in place when it opens (spec A M3). */
   anchored?: boolean;
-  /** Task sections: a 16 px icon slot, so the title sits on the section's
-   *  40 px text edge like the chapter lines (K9, spec A §2.6). */
+  /** Was: task sections got a 16 px icon slot (K9, spec A §2.6). Every row
+   *  has it now (17.12.2026), so tool, thought and opened body share one text
+   *  edge everywhere. Kept so callers compile. */
   wideIcon?: boolean;
 }) {
   const t = useTranslations("sessions.toolCard");
@@ -183,11 +200,22 @@ export const ToolRow = memo(function ToolRow({
   const chatRunning = useIsToolRunning(ev) && ev.result == null;
   const shimmer = running || chatRunning;
   const parts = splitToolTitle(ev.name, ev.title);
-  const verb = parts.verb ? t(`verbs.${parts.verb}`) : parts.lead;
+  const verb = parts.verb ? t(`verbs.${parts.verb}`) : maskSecrets(parts.lead);
   const isCommand = parts.verb === "command";
-  // Done ✓ only for commands: "it ran and exited fine" is the one result a
-  // command row cannot say otherwise; every other tool's result is its body.
-  const commandOk = isCommand && !isError && ev.result != null && !shimmer;
+  // Success is quiet (operator decision 17.12.2026): a row that worked shows
+  // nothing extra (the ✓ commands had is gone); only a failure gets its marker
+  // (the STEP_FAILED_TONE dot, K20) — the run's summary line says it in words.
+  // The object can hold a secret (`curl -H "Authorization: Bearer …"`): it is
+  // masked here, in the row's tooltip and in every opened body.
+  const object = maskSecrets(parts.object);
+  const fullTitle = maskSecrets(ev.title);
+  // A command row's icon already says "command": the word stays for screen
+  // readers only, the command itself leads.
+  const verbHidden = isCommand && object !== "";
+  const command = body ? commandText(body.detail) : null;
+  // An opened row shows its whole title (wrapped). When that title IS the
+  // command, the command is not shown a second time below it (K3).
+  const commandShownInTitle = command != null && sameText(command, parts.object);
 
   return (
     <div className="w-full px-4" data-testid="tool-row" data-running={running ? "true" : undefined}>
@@ -196,47 +224,43 @@ export const ToolRow = memo(function ToolRow({
         type="button"
         onClick={toggle}
         aria-expanded={expanded}
-        className="w-full min-h-11 flex items-center gap-2 text-left bg-transparent border-0 p-0 cursor-pointer"
+        className={`w-full min-h-11 flex gap-2 text-left bg-transparent border-0 px-0 cursor-pointer ${
+          expanded ? "items-start py-3" : "items-center py-0"
+        }`}
       >
-        {wideIcon ? (
-          <span className="w-4 shrink-0 flex justify-center" aria-hidden="true">
-            <Icon size={14} style={{ color: C.textMuted }} />
-          </span>
-        ) : (
-          <Icon size={14} className="shrink-0" style={{ color: C.textMuted }} />
-        )}
+        {/* A 20 px slot (one title line): the icon stays on the first line
+            when an opened title wraps. */}
+        <span className="w-4 h-5 shrink-0 flex items-center justify-center" aria-hidden="true">
+          <Icon size={14} style={{ color: C.textMuted }} />
+        </span>
         {/* Bold verb in the UI language + the object muted (no mono pill);
             mono only where the object is a command (K7). The whole line
             shimmers while the tool runs. */}
         <span
           data-testid="tool-row-title"
           data-shimmer={shimmer ? "true" : undefined}
-          className={`min-w-0 truncate text-[13px] ${shimmer ? "text-shimmer" : ""}`}
-          title={ev.title}
+          className={`min-w-0 leading-5 text-[13px] ${expanded ? "break-words" : "truncate"} ${shimmer ? "text-shimmer" : ""}`}
+          title={fullTitle}
         >
-          <span className="font-medium" style={{ color: isError ? failed.title : C.textSecondary }}>
+          <span
+            className={verbHidden ? "sr-only" : "font-medium"}
+            style={verbHidden ? undefined : { color: isError ? failed.title : C.textSecondary }}
+          >
             {verb}
           </span>
-          {parts.object && (
+          {object && (
             <>
               {" "}
-              <span className={isCommand ? "font-mono text-xs" : undefined} style={{ color: C.textMuted }}>
-                {parts.object}
+              <span
+                className={isCommand ? "font-mono text-xs" : undefined}
+                style={{ color: verbHidden ? C.textSecondary : C.textMuted }}
+              >
+                {object}
               </span>
             </>
           )}
         </span>
 
-        {commandOk && (
-          <Check
-            size={13}
-            data-testid="tool-row-ok"
-            role="img"
-            aria-label={t("ok")}
-            className="shrink-0"
-            style={{ color: STATUS_TEXT.online }}
-          />
-        )}
 
         {/* A task section's step says how long it runs ("running · for
             3 min"); a chat row's running state is its shimmer alone. */}
@@ -274,18 +298,22 @@ export const ToolRow = memo(function ToolRow({
         )}
 
         {isError && (
-          <span
-            data-testid="tool-row-error-dot"
-            className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ background: failed.dot, marginLeft: ev.stats ? undefined : "auto" }}
-            role="img"
-            aria-label={t("failed")}
-          />
+          <span className="h-5 shrink-0 flex items-center">
+            <span
+              data-testid="tool-row-error-dot"
+              className="inline-block w-1.5 h-1.5 rounded-full"
+              style={{ background: failed.dot }}
+              role="img"
+              aria-label={t("failed")}
+            />
+          </span>
         )}
       </button>
 
       {(expanded || live || images.length > 0) && (
-        <div className={`pb-2 ${wideIcon ? "ml-6" : "ml-5"} space-y-1.5 min-w-0`}>
+        <div className="pb-2 ml-6 space-y-1.5 min-w-0 md:max-w-[76ch]">
+          {/* ml-6 = 16 px icon slot + 8 px gap: the opened body starts on the
+              title's text edge, on every row kind (K9). */}
           {/* P2: a tool's pictures show without opening the card — seeing
               the screenshot is the point of the call; its JSON stays behind
               the tap. Same left edge as the rest of the card body (K9). */}
@@ -316,29 +344,41 @@ export const ToolRow = memo(function ToolRow({
           )}
           {expanded && body && (
             <>
+              {/* A command row's input IS the command: shown once, wrapped, in
+                  place of a JSON dump that repeated it under two keys. */}
               {locations.length > 0 && <LocationChips paths={locations} />}
               {diffs.map((diff, i) => (
                 <ToolDiffView key={`${diff.path ?? ""}:${i}`} diff={diff} multi={diffs.length > 1} />
               ))}
-              {showDetail && body.detail != null && (
+              {showDetail && isCommand && command != null && commandShownInTitle ? null : showDetail && isCommand && command != null ? (
+                <pre
+                  data-testid="tool-command"
+                  className="max-h-[320px] overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm whitespace-pre-wrap break-words"
+                  style={{ background: "var(--color-bg-elevated)", color: C.textMuted, border: `1px solid ${C.border}` }}
+                >
+                  {maskSecrets(command)}
+                </pre>
+              ) : showDetail && body.detail != null && (
                 <pre
                   className="max-h-[320px] overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm"
                   style={{ background: "var(--color-bg-elevated)", color: C.textMuted, border: `1px solid ${C.border}` }}
                 >
-                  {JSON.stringify(body.detail, null, 2)}
+                  {JSON.stringify(maskTree(body.detail), null, 2)}
                 </pre>
               )}
               {showResult && (
                 <pre
                   data-testid="tool-result"
-                  className="max-h-[320px] max-w-full overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm whitespace-pre"
+                  // A finished output wraps: nothing is cut off sideways on the
+                  // phone (K3). The RUNNING output above keeps terminal layout.
+                  className="max-h-[320px] max-w-full overflow-auto scroll-quiet text-xs font-mono p-2 rounded-sm whitespace-pre-wrap break-words"
                   style={{
                     background: "var(--color-bg-elevated)",
                     color: isError ? failed.resultText : C.textSecondary,
                     border: `1px solid ${isError ? failed.resultBorder : C.border}`,
                   }}
                 >
-                  {body.result}
+                  {maskSecrets(trimBlankLines(body.result ?? ""))}
                 </pre>
               )}
             </>

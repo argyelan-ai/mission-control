@@ -14,13 +14,17 @@ throwaway container, see the PR):
   (``Unknown ACP model``) — the offered list of the open session is the
   snapshot of the child's start;
 * a FRESH child refuses ``session/load`` of a session whose last model is
-  gone (``Could not restore model``) — unless it is started with
-  ``--model <selector>``; then it loads the session on that model.
+  not in its registry (``Could not restore model``) — with or without
+  ``--model <selector>``. #1174 claimed ``--model`` rescues the load; the
+  real binary says no (17.12.2026, test_acp_chat_restores_gone_model.py).
+  What makes the load work is the old id in models.yml: render-omp-config.sh
+  writes former models as aliases, the daemon heals the rest.
 
 So: at the start of a turn the daemon re-reads the selector. Offered ->
-re-pin in place. Not offered -> a fresh child launched with ``--model``
-loads the same session and is swapped in; the old one goes only after the
-new one loaded. An explicit model pin (resolver None) is never touched.
+re-pin in place. Not offered -> a fresh child (launched with ``--model``,
+models.yml re-rendered with the old id as an alias) loads the same session
+and is swapped in; the old one goes only after the new one loaded. An
+explicit model pin (resolver None) is never touched.
 Model names here are neutral.
 
   pytest docker/omp-bridge/tests/test_acp_chat_follows_runtime_model.py -v
@@ -48,7 +52,8 @@ NEW = "mc-openai/New-Model-2"
 
 class Child(StrictClient):
     """One omp child: a launch command like ACPClient's, and omp's load rule
-    (a session whose model is gone loads only with ``--model``)."""
+    (a session whose model is not in the child's registry does not load —
+    ``--model`` does not change that, omp 18.14.2)."""
 
     def __init__(self, *, offered, session_model=OLD, refuse_load=False, **kw):
         super().__init__(session_result=session_result(*offered, current=session_model), **kw)
@@ -59,10 +64,7 @@ class Child(StrictClient):
 
     def load_session(self, session_id, cwd, mcp_servers=None, timeout=60.0):
         self.calls.append(("load_session", session_id, cwd))
-        launched = None
-        if "--model" in self._command:
-            launched = self._command[self._command.index("--model") + 1]
-        if self._refuse_load or (self._session_model not in self._offered and launched is None):
+        if self._refuse_load or self._session_model not in self._offered:
             raise acp_client.ACPError(
                 f"session/load failed: Internal error (Could not restore model {self._session_model})")
         self.last_session_result = dict(self._session_result)
@@ -117,6 +119,20 @@ def prompts(child) -> list[str]:
     return [c[2] for c in child.calls if c[0] == "prompt"]
 
 
+def test_the_model_flag_does_not_rescue_a_load_omp_18_14_2():
+    """The fact #1174 had wrong, pinned in the fake every test here uses:
+    a child launched with ``--model`` still refuses a session whose model is
+    not in its registry (real binary: scripts/tests/omp_model_restore/)."""
+    child = Child(offered=[NEW], session_model=OLD)
+    child._command = acp_model.launch_command(child._command, NEW)
+    try:
+        child.load_session("sid-1", "/w")
+    except acp_client.ACPError as exc:
+        assert f"Could not restore model {OLD}" in str(exc)
+    else:
+        raise AssertionError("the fake loaded a session whose model is gone")
+
+
 def test_launch_command_adds_or_replaces_the_model_flag():
     base = ["omp", "acp", "--hook", "h.mjs"]
     assert acp_model.launch_command(base, NEW) == base + ["--model", NEW]
@@ -126,10 +142,11 @@ def test_launch_command_adds_or_replaces_the_model_flag():
 
 
 def test_every_child_is_launched_on_the_model_it_will_run(tmp_path):
-    """Start of the daemon: the child gets ``--model`` = the selector, so a
-    session whose old model is gone still loads (omp 18.14.2)."""
+    """Start of the daemon: the child gets ``--model`` = the selector (a
+    fresh session opens on it; it does NOT rescue a load, see the module
+    docstring)."""
     selector = Selector(NEW)
-    first = Child(offered=[NEW], session_model=OLD, turns=[{"chunks": ["hi"]}])
+    first = Child(offered=[NEW], session_model=NEW, turns=[{"chunks": ["hi"]}])
     sess = make(tmp_path, Factory(first), selector)
     sess.start()
     try:
@@ -158,16 +175,22 @@ def test_open_session_follows_a_runtime_switch_when_the_child_offers_the_model(t
 
 
 def test_open_session_moves_to_a_fresh_child_when_the_old_one_does_not_know_the_model(tmp_path):
-    """The live case: the child of the 13th offers only the old model."""
+    """The live case: the child of the 13th offers only the old model. The
+    re-render made the old id an alias (registry of the fresh child: both;
+    the alias list beside models.yml names the old one, so it is not
+    offered)."""
     selector = Selector(OLD)
     old_child = Child(offered=[OLD], session_model=OLD, turns=[{"chunks": ["a"]}])
-    new_child = Child(offered=[NEW], session_model=OLD, turns=[{"chunks": ["b"]}])
+    new_child = Child(offered=[NEW, OLD], session_model=OLD, turns=[{"chunks": ["b"]}])
     factory = Factory(old_child, new_child)
-    sess = make(tmp_path, factory, selector)
+    models_dir = tmp_path / "agent"
+    models_dir.mkdir()
+    sess = make(tmp_path, factory, selector, models_dir=models_dir)
     sess.start()
     try:
         turn(sess)
         selector.value = NEW
+        (models_dir / "model-aliases").write_text("Old-Model-1\n")  # the render
         turn(sess, "after the switch")
         assert len(factory.made) == 2
         assert new_child._command[-2:] == ["--model", NEW]

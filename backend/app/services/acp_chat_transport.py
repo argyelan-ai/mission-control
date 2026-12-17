@@ -231,6 +231,7 @@ class DockerCtlTransport:
         daemon runs in ``mc-sealed-<slug>``, not ``mc-agent-<slug>``."""
         self._slug = slug
         self._chat_id = chat_id
+        self._sealed = sealed
         self._container = f"{'mc-sealed-' if sealed else 'mc-agent-'}{slug}"
 
     @classmethod
@@ -270,6 +271,12 @@ class DockerCtlTransport:
 
     async def _call(self, op: str, payload: dict[str, Any] | None = None) -> dict:
         argv, stdin = self._request(op, payload)
+        if self._sealed:
+            # The place's answer lands in its own volume: MC copies its
+            # chat often while it is being talked to (ADR-110 7a).
+            from app.services import sealed_chat_mirror
+
+            sealed_chat_mirror.touch(self._slug)
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv,

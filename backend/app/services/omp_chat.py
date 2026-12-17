@@ -199,6 +199,17 @@ def resolve_transcript_dir(agent) -> Path | None:
         return None
     if harness != HARNESS:
         return None
+    if getattr(agent, "sealed", False) is True:
+        # A sealed place (ADR-110 7a) has no host folder of its own: MC
+        # keeps a checked copy of its session tree (``sealed_chat_mirror``).
+        # Never the fleet folder — a fleet agent of the same slug would
+        # otherwise be read as the place's chat.
+        from app.services.sealed_chat_mirror import mirror_root
+
+        try:
+            return mirror_root(slug)
+        except ValueError:
+            return None
     return _host_home() / ".mc" / "agents" / slug / _SESSIONS_DIRNAME
 
 

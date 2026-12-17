@@ -11,9 +11,11 @@
  * ChatView.test.tsx). Pure relocation: same inputs and outputs.
  */
 import { isHelperSpawn } from "./helpers";
-import type { ActivityEvent } from "./ToolGroup";
 import type { ThinkingEvent, TimelineChatEvent, ToolEvent } from "@/lib/chatTypes";
 import { parseSendCall, type SendCall } from "@/lib/comms";
+
+/** A tool call or a thought — the rows of one working stretch. */
+export type ActivityEvent = ToolEvent | ThinkingEvent;
 
 function isSidechain(ev: TimelineChatEvent): boolean {
   // CommandEvent carries no `sidechain` field (chatTypes.ts) — narrow safely
@@ -26,9 +28,10 @@ function isActivity(ev: TimelineChatEvent): ev is ActivityEvent {
 }
 
 export type TimelineItem =
-  /** A message or command, or a run too short to be worth collapsing. */
+  /** A message or command, or a lone tool call / thought. */
   | { kind: "single"; event: TimelineChatEvent }
-  /** A run of consecutive tool/thinking events → one ToolGroup chip.
+  /** A run of consecutive tool/thinking events → one plain list of rows
+   *  (ChatView), each row its own tap-to-open line.
    *  `endTs` = when the agent's own next step (its reply, a delegated job, a
    *  message to another session) began — the end of this work. `null` while
    *  the run is still the newest thing, or when the operator / another
@@ -50,9 +53,8 @@ function closesWork(ev: TimelineChatEvent | null): ev is TimelineChatEvent {
   return ev.kind === "tool";
 }
 
-/** Runs shorter than this render as plain rows: collapsing a single tool call
- *  behind "1 command executed" would hide its title (the useful part) and
- *  cost a tap to get it back. Two or more is where the wall starts. */
+/** Runs of at least this many events form one working stretch (a list item
+ *  with its end time); a lone row stays a single item. */
 export const ACTIVITY_GROUP_MIN_SIZE = 2;
 
 function thoughtStartMs(ev: ThinkingEvent): number | null {

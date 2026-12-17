@@ -713,6 +713,7 @@ class SessionAgentRow(BaseModel):
     tasks_in_own_session: bool = False
     can_start_chat: bool = False  # "New chat" gates on it (Agent.can_start_chat)
     chat_mode: Literal["many", "fresh", "one"] = "one"  # many / fresh / one (Agent.chat_mode, ADR-106)
+    sealed: bool = False  # a sealed place (ADR-110): the chat shows its seal, offers no switch
 
     # Same text as the old dict response (`isoformat()`, "+00:00"), not
     # pydantic's "Z" — the wire format stays exactly as it was.
@@ -745,6 +746,7 @@ class SessionAgentRow(BaseModel):
             tasks_in_own_session=agent.tasks_in_own_session,
             can_start_chat=agent.can_start_chat,
             chat_mode=agent.chat_mode,
+            sealed=bool(getattr(agent, "sealed", False)),
         )
 
 
@@ -759,6 +761,16 @@ class HostSessionAgentRow(SessionAgentRow):
 
 # ── Docker Session Agents ─────────────────────────────────────────────────────
 
+def _session_container(agent: Agent) -> str:
+    """The container a chat-list row is matched against: a sealed place runs
+    as ``mc-sealed-<slug>`` (ADR-110 PR 5), every other container agent as
+    ``mc-agent-<name>``. Without this a sealed place never reached the chat
+    list — no main chat, no "+ New chat" (S2r2 row c)."""
+    if getattr(agent, "sealed", False) is True and agent.slug:
+        return f"mc-sealed-{agent.slug}"
+    return f"mc-agent-{agent.name.lower().replace(' ', '-')}"
+
+
 @router.get("/docker-sessions/agents", response_model=list[DockerSessionAgentRow])
 async def list_docker_session_agents(
     session: AsyncSession = Depends(get_session),
@@ -768,7 +780,8 @@ async def list_docker_session_agents(
 
     Filters:
     - cli-bridge runtime (no openclaw/host agents)
-    - Only agents for which an mc-agent-{slug} container exists
+    - Only agents for which their container exists (``mc-agent-{slug}``,
+      ``mc-sealed-{slug}`` for a sealed place)
 
     Each returned agent gets container_state (running|exited|...).
     """
@@ -799,11 +812,11 @@ async def list_docker_session_agents(
     from app.services.transcript_chat import last_chat_activities
 
     chat_at = await last_chat_activities(
-        a for a in agents if f"mc-agent-{a.name.lower().replace(' ', '-')}" in container_state
+        a for a in agents if _session_container(a) in container_state
     )
     filtered = []
     for agent in agents:
-        container_name = f"mc-agent-{agent.name.lower().replace(' ', '-')}"
+        container_name = _session_container(agent)
         if container_name in container_state:
             filtered.append(
                 DockerSessionAgentRow(

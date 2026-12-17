@@ -63,6 +63,8 @@ DELIVERABLE = "5a0b1c2d-6666-4777-8888-e99900001111"
 SCENARIOS: dict[str, list[dict]] = {
     "mc_agents": [{}],
     "mc_tasks": [{}, {"status": "inbox"}, {"limit": 5}, {"agent_name": "builder"},
+                 # ADR-110 S2r2: a name with a space reaches MC (no '+' in the query)
+                 {"agent_name": "Lead Agent", "status": "done"},
                  {"project": PROJECT, "since_days": 7, "status": "done"}, {"project": "P"}],
     "mc_checklist": [{"task_id": TASK[:8]}, {"task_id": TASK}, {"task_id": TASK[:6]}],
     "mc_get_project": [{"project_id": PROJECT}, {"project_id": "P"}, {"project_id": PROJECT[:8]}],

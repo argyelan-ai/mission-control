@@ -52,7 +52,7 @@ COPY --chmod=444 pins.json gate-names.json seal-gate.mjs gate-selftest.mjs syste
 COPY --chmod=755 harness_check.py place_check.py gate_probe.py acp_probe.py sealed_heartbeat.py sealed-run.sh /opt/mc-seal/omp/
 COPY --from=scripts --chmod=444 mc-mcp.py /opt/mc-seal/omp/mc-mcp.py
 COPY --from=egress --chmod=444 tool_catalogs/sealed.reader.json /opt/mc-seal/omp/tool_catalogs/sealed.reader.json
-COPY --from=bridge --chmod=644 acp_client.py acp_chat.py /opt/omp-bridge/
+COPY --from=bridge --chmod=644 acp_client.py acp_chat.py model_alias.py /opt/omp-bridge/
 # render-omp-config.sh carries OMP_THINKING_OFF (the place's thinking switch).
 COPY --from=bridge --chmod=755 render-omp-config.sh /opt/omp-bridge/render-omp-config.sh
 

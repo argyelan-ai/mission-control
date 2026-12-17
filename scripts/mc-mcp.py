@@ -265,12 +265,33 @@ def _is_error(r) -> bool:
     return isinstance(r, dict) and "error" in r
 
 
+# `GET /agent/me` once per process (ADR-110 S2r3: 68 of 158 GETs of a sealed
+# session were this one call, 0.6–6 s each under load). Who the token is, its
+# board, id, scopes and seal do not change while the process lives. Only a
+# good answer is kept: an error (401/403, no token) is returned as is and the
+# next call asks again — as the agent, never as the operator. The agent's
+# current card does change: `_active_card` reads it fresh.
+_me_cache: dict | None = None
+_me_lock = threading.Lock()
+
+
+def _agent_me():
+    global _me_cache
+    with _me_lock:
+        if _me_cache is not None:
+            return _me_cache
+        me = _agent_call("GET", "/agent/me")
+        if isinstance(me, dict) and not _is_error(me):
+            _me_cache = me
+        return me
+
+
 def _agent_board(board_id: str = "") -> tuple[str, str]:
     """The agent's board: the given one, else its own (GET /agent/me).
     Returns (board_id, error)."""
     if board_id:
         return board_id, ""
-    me = _agent_call("GET", "/agent/me")
+    me = _agent_me()
     if _is_error(me):
         return "", f"Error: {me['error']}"
     bid = (me or {}).get("board_id") if isinstance(me, dict) else None
@@ -279,10 +300,21 @@ def _agent_board(board_id: str = "") -> tuple[str, str]:
     return bid, ""
 
 
+def _agent_get(path: str, params: dict | None = None):
+    """Agent GET whose query goes out in the egress guard's own form: each
+    value percent-encoded once, a space as %20. httpx writes a space as '+',
+    which the guard refuses (request_hygiene) — an agent name such as
+    "Lead Agent" would never reach MC from a sealed place (ADR-110 S2r2)."""
+    query = "&".join(f"{k}={quote(str(v), safe='')}" for k, v in (params or {}).items()
+                     if v is not None and v != "")
+    return _agent_call("GET", path + (f"?{query}" if query else ""))
+
+
 def _agent_tasks(board_id: str = "", status: str = "", limit: int = 200,
                  filters: dict | None = None) -> tuple[list[dict], str]:
     """Tasks of the agent's own board (newest first, max 200); ``filters``
-    adds ``project_id`` / ``since``. Returns (tasks, error)."""
+    adds ``project_id`` / ``since`` / ``assignee`` / ``id_prefix``.
+    Returns (tasks, error)."""
     bid, err = _agent_board(board_id)
     if err:
         return [], err
@@ -290,7 +322,7 @@ def _agent_tasks(board_id: str = "", status: str = "", limit: int = 200,
     if status:
         params["status"] = status
     params.update(filters or {})
-    r = _agent_call("GET", f"/agent/boards/{bid}/tasks", params=params)
+    r = _agent_get(f"/agent/boards/{bid}/tasks", params)
     if _is_error(r):
         return [], f"Error: {r['error']}"
     tasks = r if isinstance(r, list) else (r or {}).get("tasks", [])
@@ -468,7 +500,7 @@ def _settle_tools() -> str:
     global SEALED_TOOLS
     if not AGENT_MODE or GUEST_MODE:
         return "operator" if not AGENT_MODE else "guest"
-    me = _agent_call("GET", "/agent/me")
+    me = _agent_me()
     known = isinstance(me, dict) and not _is_error(me)
     if SEALED_TOOLS is None and not (known and me.get("sealed") is True):
         return "agent"
@@ -595,6 +627,15 @@ def _task_totals(counts, status: str, fetched: int, limit: int, scope: str = "")
     return [head, shown]
 
 
+def _task_scope(agent: str, project: str, since: str) -> str:
+    """The words for what a task total was narrowed by."""
+    return " ".join(x for x in (
+        f"assigned to {agent}" if agent else "",
+        f"in project {project}" if project else "",
+        f"changed since {since}" if since else "",
+    ) if x)
+
+
 def _day(value) -> str:
     """An ISO timestamp → its date (YYYY-MM-DD), '?' when missing."""
     return value[:10] if isinstance(value, str) and len(value) >= 10 else "?"
@@ -625,33 +666,37 @@ def _task_line(t: dict) -> str:
 def mc_tasks(board_id: str = "", status: str = "", agent_name: str = "", limit: int = 20,
              project: str = "", since_days: int = 0) -> str:
     """List tasks — filterable by status (inbox/in_progress/review/done/blocked/failed),
-    agent_name, project (id, id prefix or name — see mc_projects) and since_days (only tasks
-    changed in the last N days, e.g. 7 for "this week").
+    agent_name (the agent's name or id — its tasks over the whole board), project (id, id
+    prefix or name — see mc_projects) and since_days (only tasks changed in the last N days,
+    e.g. 7 for "this week").
     board_id: only this board (operator).
     As an agent: only the own board. The first lines give today's date and the totals
-    (all tasks and per status, narrowed by project / since_days) and how many of them are
-    shown — use those numbers for counts, never the number of listed rows. Each row shows
-    status, title, agent, project, its dates (created · updated · done) and a short id."""
+    (all tasks and per status, narrowed by agent_name / project / since_days) and how many
+    of them are shown — use those numbers for counts, never the number of listed rows. Each
+    row shows status, title, agent, project, its dates (created · updated · done) and a
+    short id."""
     since = _since_date(since_days) if since_days and int(since_days) > 0 else ""
     project_id = ""
     if project:
         project_id, err = _resolve_project(project, board_id)
         if err:
             return err
-    scope = " ".join(x for x in (
-        f"in project {project}" if project else "",
-        f"changed since {since}" if since else "",
-    ) if x)
+    agent_name = (agent_name or "").strip()
     if _is_agent():
         bid, err = _agent_board(board_id)
         if err:
             return err
-        filters = {k: v for k, v in (("project_id", project_id), ("since", since)) if v}
+        # ADR-110 S2r2: the agent filter runs on the server over the whole
+        # board, on the list and the counts alike — never on a fetched slice.
+        filters = {k: v for k, v in (("project_id", project_id), ("since", since),
+                                     ("assignee", agent_name)) if v}
         tasks, err = _agent_tasks(board_id=bid, status=status, limit=limit, filters=filters)
         if err:
             return err
-        counts = (_agent_call("GET", f"/agent/boards/{bid}/task-counts", params=filters) if filters
-                  else _agent_call("GET", f"/agent/boards/{bid}/task-counts"))
+        counts = _agent_get(f"/agent/boards/{bid}/task-counts", filters)
+        resolved = counts.get("assignee") if isinstance(counts, dict) else None
+        who = (resolved or {}).get("name") if isinstance(resolved, dict) else None
+        scope = _task_scope(who or agent_name, project, since)
         header = _task_totals(counts, status, len(tasks), max(1, min(int(limit or 200), 200)), scope)
     else:
         # the operator routes return every matching task, no slice
@@ -659,6 +704,11 @@ def mc_tasks(board_id: str = "", status: str = "", agent_name: str = "", limit: 
                                        project_id=project_id)
         if since:
             tasks = [t for t in tasks if _day(t.get("updated_at")) >= since]
+        if agent_name:
+            tasks = [t for t in tasks
+                     if agent_name.lower() in (t.get("assigned_agent_name") or "").lower()
+                     or agent_name == str(t.get("assigned_agent_id") or "")]
+        scope = _task_scope(agent_name, project, since)
         by_status: dict[str, int] = {}
         for t in tasks:
             by_status[t.get("status", "?")] = by_status.get(t.get("status", "?"), 0) + 1
@@ -666,11 +716,6 @@ def mc_tasks(board_id: str = "", status: str = "", agent_name: str = "", limit: 
                   + (f" with status {status}" if status else "")
                   + (f" — {_count_line(by_status)}" if by_status else "") + "; all listed."]
     header.append(f"Today (UTC): {_today()}. Dates below are UTC days.")
-    fetched = len(tasks)
-    if agent_name:
-        tasks = [t for t in tasks if agent_name.lower() in (t.get("assigned_agent_name") or "").lower()]
-        header.append(f"Agent filter '{agent_name}' applies to the {fetched} rows shown only: "
-                      f"{len(tasks)} of them match.")
     lines = list(header)
     for t in tasks:
         lines.append(_task_line(t))
@@ -1638,7 +1683,7 @@ def ext_request(name: str, source: str, reason: str, ref: str = "",
     """
     target = target_agent_id
     if not target:
-        me = _agent_call("GET", "/agent/me")
+        me = _agent_me()
         if _is_error(me):
             return f"Error: {me['error']}"
         target = (me or {}).get("id") or ""

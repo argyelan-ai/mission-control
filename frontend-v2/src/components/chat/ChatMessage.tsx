@@ -10,7 +10,8 @@ import { ChatAttachmentTile } from "./ChatAttachmentTile";
 import { ClampedContent, USER_CLAMP_MAX_PX } from "./ClampedContent";
 import { BuildingBlockBoundary } from "@/components/shared/BuildingBlockBoundary";
 import { chatCardFor, teammateCardKind, type ChatCardContext, type ChatCardEntry } from "@/extensionPoints/chatCards";
-import { QuoteReplyButton } from "./QuoteReplyButton";
+import { MESSAGE_ACTIONS_CLASS, QuoteReplyButton } from "./QuoteReplyButton";
+import { CopyMessageButton } from "./CopyMessageButton";
 import type { MessageEvent } from "@/lib/chatTypes";
 
 // Still importable from here (tests, ChatView) - the implementation has
@@ -323,7 +324,12 @@ export function ChatMessage({
       <div className={ASSISTANT_TEXT_CLASS}>
         <MarkdownContent content={ev.text} />
       </div>
-      <QuoteReplyButton text={ev.text} />
+      {/* Quote and copy, always visible (a phone has no hover). Copy last:
+          its "Copied" grows to the right without moving the quote button. */}
+      <div className={MESSAGE_ACTIONS_CLASS} data-testid="message-actions">
+        <QuoteReplyButton text={ev.text} />
+        <CopyMessageButton text={ev.text} />
+      </div>
     </div>
   );
 }

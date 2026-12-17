@@ -120,7 +120,8 @@ def test_mc_tasks_since_days_and_project_name_narrow_list_and_counts(mod, monkey
     out = mod.mc_tasks(project="teaser", since_days=7, status="done")
     since = mod._since_date(7)
     by_path = {c["path"]: c["params"] for c in fake.calls}
-    assert by_path[f"{A}/boards/{BOARD}/tasks"] == {"limit": 20, "status": "done", "project_id": PROJECT,
+    # the query is written into the URL in the egress guard's form (ADR-110 S2r2)
+    assert by_path[f"{A}/boards/{BOARD}/tasks"] == {"limit": "20", "status": "done", "project_id": PROJECT,
                                                      "since": since}
     # the totals count the same set the list was cut from
     assert by_path[f"{A}/boards/{BOARD}/task-counts"] == {"project_id": PROJECT, "since": since}

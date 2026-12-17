@@ -63,7 +63,7 @@ from app.services.reference_ingest import (
     store_reference,
 )
 from app.models.activity import ActivityEvent
-from app.services import acp_chat_chats, chat_actions, chat_record, chat_media, chat_run_context, chat_task_steps, commit_llm
+from app.services import acp_chat_chats, chat_actions, chat_record, chat_media, chat_run_context, chat_task_steps, commit_llm, sealed_chat_mirror
 from app.services.activity import emit_event
 from app.services.chat_changes import aggregate_changes
 from app.services.chat_diff import capture_texts
@@ -226,6 +226,9 @@ async def _resolve_transcript_path(
         adapter_for(agent), await agent_runtime_window(agent, session)
     )
 
+    # A sealed place's sessions live in its own volume: copy them over
+    # first (ADR-110 7a, ``sealed_chat_mirror``; no-op for every other agent).
+    await sealed_chat_mirror.refresh(agent)
     tdir = adapter.resolve_transcript_dir(agent)
     if tdir is None:
         return JSONResponse(status_code=404, content=_NO_TRANSCRIPT)

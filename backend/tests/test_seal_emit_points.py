@@ -272,7 +272,8 @@ async def test_further_chat_live_stream_from_a_snapshot(make_agent, host_home, f
         await s.commit()
     head = {"type": "session", "version": 3, "timestamp": "2026-12-04T08:00:00.000Z",
             "cwd": "/workspace", "bridge": "acp", "id": "s-further"}
-    ws = host_home / ".mc" / "agents" / "omp-sealed" / "omp-sessions" / "--workspace--"
+    # A sealed place is read from MC's copy of its sessions (ADR-110 7a).
+    ws = host_home / ".mc" / "sealed-chats" / "omp-sealed" / "omp-sessions" / "--workspace--"
     _write(ws / ".mc" / "2026-12-04T08-01-00_s-further.jsonl", [head])
     preview = ws / ".mc" / "previews" / "2026-12-04T08-01-00_s-further_bbbbbb.jsonl"
     _write(preview, [])

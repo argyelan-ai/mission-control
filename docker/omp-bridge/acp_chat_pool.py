@@ -510,8 +510,7 @@ class PinnedChatSession(acp_chat.ChatSession):
         loaded = False
         if req["action"] == "resume" and native:
             try:
-                with self._muted_replay():
-                    client.load_session(native, self._cwd)
+                client = self._load_session(client, native)
                 loaded = True
             except Exception as exc:  # noqa: BLE001
                 if not req["tryNativeLoad"]:
@@ -1117,6 +1116,7 @@ def build_pool(default: acp_chat.ChatSession, *, mc: Optional[McChats] = None,
             model=default._model,
             model_resolver=default._model_resolver,
             elicitation=default._elicitation_enabled,
+            models_dir=default._models_dir,
         )
 
     return ChatPool(default, factory, max_open=max_open)

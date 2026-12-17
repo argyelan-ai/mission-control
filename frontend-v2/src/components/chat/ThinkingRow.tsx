@@ -43,7 +43,10 @@ export const ThinkingRow = memo(function ThinkingRow({
         {/* textDim (#666) is a decoration tone — 3.5:1 on this background. The
             quiet register here comes from italics and the collapsed row, not
             from dropping the label under AA. */}
-        <Brain size={13} className="shrink-0" style={{ color: C.textDim }} />
+        {/* 16 px icon slot like ToolRow: one text edge for every row (K9). */}
+        <span className="w-4 shrink-0 flex justify-center" aria-hidden="true">
+          <Brain size={13} style={{ color: C.textDim }} />
+        </span>
         <span className="text-[13px] italic" style={{ color: C.textMuted }}>
           {t("thinkingDone")}
           {/* Under one second a clock reads "0:00" — no duration at all
@@ -56,7 +59,7 @@ export const ThinkingRow = memo(function ThinkingRow({
 
       {expanded && (
         <pre
-          className="mb-2 ml-5 max-h-[320px] overflow-auto whitespace-pre-wrap break-words text-[13px] italic leading-relaxed font-sans p-2 rounded-sm scroll-quiet"
+          className="mb-2 ml-6 max-h-[320px] overflow-auto whitespace-pre-wrap break-words text-[13px] italic leading-relaxed font-sans p-2 rounded-sm scroll-quiet"
           style={{ background: "var(--color-bg-elevated)", color: C.textMuted, border: `1px solid ${C.border}` }}
         >
           {ev.text}

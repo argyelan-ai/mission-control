@@ -674,6 +674,11 @@ async def remove(session: AsyncSession, agent: Agent, *, compose_path: Path | No
     if drop_volumes:
         vols = [sw.egress_volume(agent.slug)] + [sw.session_volume(agent.slug, n) for n, _ in SEALED_OMP_VOLUMES]
         steps["volumes_removed"] = run(["volume", "rm", "-f", *vols]).returncode == 0
+    # MC's copy of the place's chat sessions (ADR-110 7a): the chat record
+    # keeps what it imported, the copy goes with the place.
+    from app.services import sealed_chat_mirror
+
+    steps["chat_copy_removed"] = await asyncio.to_thread(sealed_chat_mirror.drop, agent.slug)
     agent.agent_token_hash = None  # the place's token is dead with it
     agent.provision_status = "local"
     agent.provisioned_at = None
@@ -840,6 +845,86 @@ async def watch_once(session: AsyncSession, *, run: Runner | None = None) -> lis
     if guard not in ("current", "absent"):
         results.append({"slug": sw.GUARD_SERVICE, "state": guard})
     return results
+
+
+# ── what the chat shows: the seal, and the way out (ADR-110 7a) ───────────────
+
+#: Each catalog tool as one thing the place may read, in the operator's words
+#: (the UI has EN/DE for each key). A new catalog tool without a line here
+#: turns ``test_sealed_chat_ui_backend`` red: the sheet never shows a raw name.
+CAPABILITY_OF_TOOL: dict[str, str] = {
+    "mc_tasks": "tasks",
+    "mc_checklist": "tasks",
+    "mc_projects": "projects",
+    "mc_get_project": "projects",
+    "mc_get_deliverables": "deliverables",
+    "mc_agents": "agents",
+    "mc_box_status": "boxes",
+    "ext_status": "extensions",
+}
+CAPABILITY_ORDER = ("tasks", "projects", "deliverables", "agents", "boxes", "extensions")
+
+
+def capabilities(agent: Agent, catalog_tools: Sequence[str] | None = None) -> dict[str, list[str]]:
+    """``{"read": [...], "may": [...]}``: what the place may read (from its
+    tool catalog — the list its gate and ``mc-mcp`` enforce) and what else it
+    may do (``own_chats`` with ``chat:session``). Keys, never words."""
+    from app.egress_proxy.tool_catalog import load_tool_catalog
+    from app.scopes import get_agent_effective_scopes
+
+    tools = catalog_tools if catalog_tools is not None else load_tool_catalog(sw.PROFILE_ID).tool_names()
+    read = {CAPABILITY_OF_TOOL[t] for t in tools if t in CAPABILITY_OF_TOOL}
+    scopes = set(get_agent_effective_scopes(agent))
+    may = ["own_chats"] if "chat:session" in scopes else []
+    return {"read": [k for k in CAPABILITY_ORDER if k in read], "may": may}
+
+
+async def seal_info(session: AsyncSession, agent: Agent, *, run: Runner | None = None) -> dict[str, Any]:
+    """What the chat's options sheet shows for a sealed place: the seal, what
+    it may read, its one model, its thinking setting and whether it runs
+    sealed right now (``running`` / ``stopped`` / ``absent``, with the seal
+    case of a failed start)."""
+    from app.models.runtime import Runtime
+
+    runtime = await session.get(Runtime, agent.runtime_id) if agent.runtime_id else None
+    state = await asyncio.to_thread(container_state, agent.slug, run=run) if agent.slug else None
+    if state is None:
+        place, case = "absent", None
+    elif state.get("Running") and not state.get("Restarting"):
+        place, case = "running", None
+    else:
+        place, case = "stopped", seal_case(state.get("ExitCode"))
+    return {
+        "sealed": True,
+        **capabilities(agent),
+        "model": getattr(runtime, "model_identifier", None) or agent.model,
+        "thinking": sealed_thinking(agent),
+        "state": place,
+        "case": case,
+        "provisioned": agent.provision_status == "provisioned",
+    }
+
+
+async def unseal(session: AsyncSession, agent: Agent, *, run: Runner | None = None,
+                 compose_path: Path | None = None, env_agents_path: Path | None = None) -> dict[str, Any]:
+    """Takes the seal off a place (admin, confirmed — ADR-110 §4, §12).
+
+    First the sealed place goes exactly as ``remove`` takes it: container,
+    service, guard binding, token line and secret, volumes, MC's chat copy;
+    the row is back to ``local`` without a token. Only then the flag goes:
+    from here the row is an ordinary place that the admin can provision
+    like any agent (network, tools, a fleet token). The chat record keeps
+    every row as it was stored — neutralised while the place was sealed.
+    A place is never sealed again (``agents.sealed`` is set at creation
+    only). Raises ``SealedPlaceError`` when the container could not be
+    removed: then nothing changed."""
+    if not agent.sealed:
+        raise SealedPlaceError(["this place is not sealed"])
+    steps = await remove(session, agent, run=run, compose_path=compose_path, env_agents_path=env_agents_path)
+    agent.sealed = False
+    session.add(agent)
+    await session.commit()
+    return {**steps, "sealed": False}
 
 
 WATCH_INTERVAL_S = 60

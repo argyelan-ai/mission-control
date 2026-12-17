@@ -34,12 +34,12 @@ export const QUIET_AFTER_MS = 60_000;
 
 export const LiveThinkingRow = memo(function LiveThinkingRow({
   preview,
-  wide = false,
+  wide: _wide = false,
   onOpenChange,
 }: {
   preview: PreviewEvent;
-  /** Task sections (spec A §2.6): a 16 px icon slot, so the label starts on
-   *  the section's text edge (40 px) like every other row there (K9). */
+  /** Was: task sections got a 16 px icon slot (spec A §2.6, K9). Every row
+   *  has it now (17.12.2026). Kept so callers compile. */
   wide?: boolean;
   /** A task section fetches the thought's end only while it is open. */
   onOpenChange?: (open: boolean) => void;
@@ -109,8 +109,8 @@ export const LiveThinkingRow = memo(function LiveThinkingRow({
         data-engine-busy={engineBusy ? "" : undefined}
         className="w-full min-h-11 flex items-center gap-2 text-left bg-transparent border-0 p-0 cursor-pointer text-xs"
       >
-        {/* 13 px + gap-2 like ToolRow / ThinkingRow: one text edge (review UI-7). */}
-        <span className={`shrink-0 flex justify-center ${wide ? "w-4" : ""}`} aria-hidden="true">
+        {/* 16 px slot + gap-2 like ToolRow / ThinkingRow: one text edge (review UI-7, K9). */}
+        <span className="w-4 shrink-0 flex justify-center" aria-hidden="true">
           <Brain size={13} className={!counting ? "" : "animate-pulse motion-reduce:animate-none"} style={{ color: C.textMuted }} />
         </span>
         <span className="min-w-0 truncate">
@@ -133,7 +133,7 @@ export const LiveThinkingRow = memo(function LiveThinkingRow({
       {open && (
         <div data-testid="live-thinking-text" className="flex gap-2 pb-2">
           {/* Spacer in icon width: the text starts on the label's edge. */}
-          <span data-indent="" className={`${wide ? "w-4" : "w-[13px]"} shrink-0`} aria-hidden="true" />
+          <span data-indent="" className="w-4 shrink-0" aria-hidden="true" />
           <div className="min-w-0 flex flex-col justify-end overflow-hidden max-h-[calc(8*1.6*12px)]">
             <p className="m-0 text-xs italic leading-relaxed whitespace-pre-wrap break-words max-w-[76ch]" style={{ color: C.textMuted }}>
               {preview.text}
