@@ -258,22 +258,39 @@ does not know (P4 adds `homeSessionId`) stay when it is rewritten.
 | recreate (new image, `compose up --force-recreate`) | goes on: the pointer is on the mount (the first start after the S1-R4 deploy takes the state mirror) |
 | the omp child dies (`process_exit`) | goes on: the daemon respawns it and loads the session it had in memory; the replay stays out of the chat (`_muted_replay`) |
 | rollback to the image before S1-R4, then forward again | goes on with the conversation that was open last: the newer state mirror wins over the pointer from before the rollback |
-| any of the three after a **model switch** since the last turn | a new conversation and the card `session_reset` / `model_missing`, naming the old model (in the text and as `data.model`) |
+| any of the three after a **model switch** since the last turn | the conversation goes on, on the runtime's current model (17.12.2026: the old MC model id is an alias in `models.yml`, see below) — no card. Only a model of **another provider** still gives a new conversation and the card `session_reset` / `model_missing`, naming the old model (in the text and as `data.model`); a further chat pinned in MC gets `chat_load_failed` instead |
 | the pointer's transcript is gone (also not in `.mc/`), or the file system refuses its path | a new conversation and the card `session_reset` / `transcript_missing` |
 | no pointer and no state mirror, but an earlier chat copy (`bridge: "acp"`, no `taskId`) in the tree | a new conversation and the notice `chat_started_fresh` |
 | a brand-new agent, or only task copies / omp's own files in the tree | a new conversation, no card |
 | any restart or recreate **while a reply runs** | the conversation goes on, the running reply is lost: card `turn_interrupted` with the operator's text to send again (a crash of the omp child: `process_exit` with the text) — never resent on its own (see "Interrupted turns") |
 
-In one sentence: **the conversation goes on as long as the model is the same
-as at its last turn; otherwise there is a visible card.** omp (since 18.6.3)
-refuses `session/load` under ACP with "Could not restore model
-`<provider>/<id>`" when the session's last model is not in `models.yml` —
-without a UI there is no fallback to another model. A runtime switch renders
-only the new model into `models.yml`, so every model switch makes the open
-conversation unloadable after a restart, recreate or crash (ADR-086, harness
-and runtime switchable at any time). How a conversation continues on another
-model is decided in P4; until then the card says what happened and the old
-files stay on disk.
+In one sentence: **the conversation goes on across a runtime switch, on the
+runtime's current model; a model of another provider gives a visible card.**
+omp (since 18.6.3, checked on 18.14.2) refuses `session/load` under ACP with
+"Could not restore model `<provider>/<id>`" when the session's last model is
+not in `models.yml` — starting the child with `--model` does not change that
+(#1174 assumed it did; the real binary said no on 17.12.2026). What omp does
+take is an entry with the old id under the same provider. So former MC model
+ids are **aliases** of the current endpoint (`docker/omp-bridge/model_alias.py`):
+
+* `render-omp-config.sh` writes, on every render, every `mc-openai/<id>` the
+  agent's omp sessions ran on (their `model_change` lines; MC's `.mc/` copies
+  are not read) plus the list `model-aliases` beside `models.yml` — each a
+  copy of the current model's entry with only id and name changed;
+* the chat daemon heals the rest: a load refused on `mc-openai/<id>` adds
+  `<id>` (models.yml and the list), a fresh child loads the session, and the
+  daemon pins the runtime's model right after — the held message goes out;
+* an alias is never offered (model chip, `_pin_model`, `_follow_runtime_model`)
+  and cannot be picked (`config` answers `model_alias`): the engine does not
+  serve that id. An explicit pick of the gone model falls back to the
+  runtime's model with the `model_fallback` notice. A running child keeps
+  the aliases of its start: a model that was an alias there is never
+  re-pinned in place — the session moves to a fresh child;
+* only omp's own top-level `model_change` lines count (not JSON shown inside
+  a tool result); the daemon and the render write under one lock
+  (`.models.lock`, flock), each from the file as it is then.
+
+Proof on the real omp: `scripts/tests/omp_model_restore/restore_real_omp.py`.
 
 The pictures of a conversation (omp's `blobs/` folder) survive a recreate
 only with the mount from S1-R8 (`docker/omp-bridge/README.md`, "What lives

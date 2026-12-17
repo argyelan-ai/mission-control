@@ -274,6 +274,57 @@ esac
 if [ "${OMP_THINKING_OFF:-}" = "1" ]; then
     _COMPAT_YAML=$(printf '\n        compat:\n          extraBody:\n            chat_template_kwargs:\n              enable_thinking: false')
 fi
+# Former models as aliases (17.12.2026, docker/omp-bridge/model_alias.py):
+# omp restores a loaded session on the model it last ran and refuses the
+# load when models.yml no longer names it ("Could not restore model
+# mc-openai/<id>", omp 18.14.2; --model does not help). After a runtime
+# switch every chat and task session of the old model was unloadable. So
+# every MC model id the agent's omp sessions ran on (their model_change
+# lines; MC's own copies in .mc/ are not omp's) plus the ids the chat daemon
+# healed (model-aliases) become entries of THIS endpoint with the current
+# limits. The chat daemon pins the runtime's model right after the load and
+# never offers an alias. Derived from the mounted sessions on every render,
+# so restarts and recreates keep them. Ids outside _ALIAS_ID_RE are skipped
+# (YAML-safe, the same set as model_alias.ID_PATTERN).
+# Only omp's own TOP-LEVEL model_change lines count (a line that starts
+# with it, and its own "model" key — not one inside a nested object: a tool
+# result can show such JSON, seen live). One writer at a time: the chat daemon
+# adds aliases too (model_alias.add_alias, same lock file) — without the lock
+# a heal racing this render wrote the old models.yml back. flock is in the
+# image (util-linux); without it (a dev Mac) the render runs unlocked.
+_ALIAS_ID_RE='[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}'
+_JSON_VALUE='("[^"]*"|[^,{}"]*|\{[^{}]*\})'
+exec 9>>"${MODELS_DIR}/.models.lock"
+if command -v flock >/dev/null 2>&1; then
+    flock 9 || true
+fi
+_ALIAS_IDS=$(
+    {
+        if [ -d "${MODELS_DIR}/sessions" ]; then
+            grep -rahE --include='*.jsonl' --exclude-dir=.mc '^\{"type": ?"model_change"' \
+                "${MODELS_DIR}/sessions" 2>/dev/null \
+                | sed -nE "s/^\\{\"type\": ?\"model_change\"(, ?\"[^\"]*\": ?${_JSON_VALUE})*, ?\"model\": ?\"mc-openai\\/(${_ALIAS_ID_RE})\"[,}].*/\\3/p"
+        fi
+        if [ -f "${MODELS_DIR}/model-aliases" ]; then
+            tr -d '\r' < "${MODELS_DIR}/model-aliases" | grep -xE "$_ALIAS_ID_RE" 2>/dev/null
+        fi
+    } | LC_ALL=C sort -u | grep -vxF -e "$_MODEL" | head -n 100
+)
+_ALIAS_YAML=""
+for _alias in $_ALIAS_IDS; do
+    _ALIAS_YAML="${_ALIAS_YAML}
+      - id: \"${_alias}\"
+        name: \"${_alias}\"
+        reasoning: true
+        contextWindow: ${OMP_CONTEXT_WINDOW:-262144}
+        maxTokens: ${OMP_MAX_TOKENS:-32768}
+        input: ${_MODEL_INPUT_YAML}${_IMAGE_BUDGET_YAML}${_COMPAT_YAML}"
+done
+# The list first: the chat daemon hides what it names, so an alias in
+# models.yml is never offered before the list names it.
+{ [ -z "$_ALIAS_IDS" ] || printf '%s\n' "$_ALIAS_IDS"; } \
+    | _atomic_write "${MODELS_DIR}/model-aliases" 600
+
 # 600: the file carries the API key (apiKey).
 _atomic_write "${MODELS_DIR}/models.yml" 600 <<YAML
 providers:
@@ -293,8 +344,10 @@ ${_AUTH_LINE}
         maxTokens: ${OMP_MAX_TOKENS:-32768}
         # Vision capability (W3, 2026-09-06): see the comment above at
         # OMP_MODEL_INPUT. [text] is the safe default.
-        input: ${_MODEL_INPUT_YAML}${_IMAGE_BUDGET_YAML}${_COMPAT_YAML}
+        input: ${_MODEL_INPUT_YAML}${_IMAGE_BUDGET_YAML}${_COMPAT_YAML}${_ALIAS_YAML}
 YAML
+# Both files are written: the daemon may add aliases again.
+exec 9>&-
 
 # ── omp.env ──────────────────────────────────────────────────────────────────
 # Re-read by launch-omp.sh on EVERY respawn — this is the lever that makes
@@ -570,4 +623,5 @@ print(json.dumps(order))' "$_compaction_order" "$_COMPACTION_DEFAULT" 2>/dev/nul
     fi
 fi
 
-echo "[render-omp-config] models.yml + omp.env written (${_BASE_URL}, model ${_MODEL})"
+_ALIAS_COUNT=$(printf '%s' "$_ALIAS_IDS" | grep -c . || true)
+echo "[render-omp-config] models.yml + omp.env written (${_BASE_URL}, model ${_MODEL}, ${_ALIAS_COUNT} former model id(s) as aliases)"
