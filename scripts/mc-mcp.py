@@ -265,12 +265,33 @@ def _is_error(r) -> bool:
     return isinstance(r, dict) and "error" in r
 
 
+# `GET /agent/me` once per process (ADR-110 S2r3: 68 of 158 GETs of a sealed
+# session were this one call, 0.6–6 s each under load). Who the token is, its
+# board, id, scopes and seal do not change while the process lives. Only a
+# good answer is kept: an error (401/403, no token) is returned as is and the
+# next call asks again — as the agent, never as the operator. The agent's
+# current card does change: `_active_card` reads it fresh.
+_me_cache: dict | None = None
+_me_lock = threading.Lock()
+
+
+def _agent_me():
+    global _me_cache
+    with _me_lock:
+        if _me_cache is not None:
+            return _me_cache
+        me = _agent_call("GET", "/agent/me")
+        if isinstance(me, dict) and not _is_error(me):
+            _me_cache = me
+        return me
+
+
 def _agent_board(board_id: str = "") -> tuple[str, str]:
     """The agent's board: the given one, else its own (GET /agent/me).
     Returns (board_id, error)."""
     if board_id:
         return board_id, ""
-    me = _agent_call("GET", "/agent/me")
+    me = _agent_me()
     if _is_error(me):
         return "", f"Error: {me['error']}"
     bid = (me or {}).get("board_id") if isinstance(me, dict) else None
@@ -479,7 +500,7 @@ def _settle_tools() -> str:
     global SEALED_TOOLS
     if not AGENT_MODE or GUEST_MODE:
         return "operator" if not AGENT_MODE else "guest"
-    me = _agent_call("GET", "/agent/me")
+    me = _agent_me()
     known = isinstance(me, dict) and not _is_error(me)
     if SEALED_TOOLS is None and not (known and me.get("sealed") is True):
         return "agent"
@@ -1662,7 +1683,7 @@ def ext_request(name: str, source: str, reason: str, ref: str = "",
     """
     target = target_agent_id
     if not target:
-        me = _agent_call("GET", "/agent/me")
+        me = _agent_me()
         if _is_error(me):
             return f"Error: {me['error']}"
         target = (me or {}).get("id") or ""
