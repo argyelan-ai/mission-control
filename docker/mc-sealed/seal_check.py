@@ -50,6 +50,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 MANIFEST = Path(os.environ.get("MC_SEAL_MANIFEST", "/etc/mc-seal/manifest.json"))
@@ -58,6 +59,12 @@ VECTORS_FILE = Path(os.environ.get("MC_SEAL_VECTORS_FILE", "/opt/mc-seal/vectors
 EGRESS_DIR = "/run/mc-egress"
 EGRESS_SOCKET = f"{EGRESS_DIR}/egress.sock"
 SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
+# The guard and the place can be (re)created together; the guard's socket
+# then appears a moment after the place starts (S2r3: 1 s). The check waits
+# for it — bounded, a plain stat — and then runs as before: no socket after
+# the wait is still code 18.
+EGRESS_WAIT_S = 30.0
+EGRESS_POLL_S = 0.5
 
 OK = 0
 E_INTERFACES = 10
@@ -293,6 +300,25 @@ def check_socket_files(cfg: dict) -> None:
             fail(E_SOCKET_FILES, "socket_files", f"socket_file:{path}")
     if EGRESS_SOCKET not in found:
         fail(E_CONNECT, "connect", "egress_socket_missing")
+
+
+def wait_for_egress_socket(timeout_s: float | None = None, poll_s: float | None = None) -> bool:
+    """Wait at most ``timeout_s`` for the egress socket file. Only looks
+    (``lstat``), never connects: the socket checks after it see the same
+    state they would without the wait. True when it is there."""
+    timeout_s = EGRESS_WAIT_S if timeout_s is None else timeout_s
+    poll_s = EGRESS_POLL_S if poll_s is None else poll_s
+    deadline = time.monotonic() + max(0.0, min(timeout_s, EGRESS_WAIT_S))
+    while True:
+        try:
+            if stat.S_ISSOCK(os.lstat(EGRESS_SOCKET).st_mode):
+                return True
+        except OSError:
+            pass
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return False
+        time.sleep(min(poll_s, left))
 
 
 # ── 4. mounts ───────────────────────────────────────────────────────────────
@@ -542,6 +568,7 @@ def check_harness(cfg: dict) -> None:
 
 def run() -> dict:
     cfg = load_config()
+    wait_for_egress_socket()  # a guard started with this place: wait, then check as always
     check_interfaces(cfg)
     check_sockets(cfg)        # before this check opens any socket of its own
     check_socket_files(cfg)
