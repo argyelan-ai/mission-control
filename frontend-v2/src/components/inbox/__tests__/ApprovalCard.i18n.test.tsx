@@ -55,6 +55,10 @@ const CASES: [string, string, Record<string, string | number>][] = [
   ["import_persona", "approval_import_persona_no_skills", { user: "admin", name: "Writer" }],
   ["comms_continue", "comms_brake", { a: "lead", b: "worker", n: 6 }],
   ["dispatch_escalation", "dispatch_escalation_body", { task: "Fix login", agent: "worker", minutes: 20, reason: "no_ack" }],
+  // ADR-110 §8 request kinds: words from the server (place name, target name).
+  ["chat_send", "approval_request_chat_send", { place: "Right Hand", target: "worker" }],
+  ["chat_new", "approval_request_chat_new", { place: "Right Hand", target: "worker" }],
+  ["host_wake", "approval_request_host_wake", { place: "Right Hand", target: "box-one" }],
 ];
 
 function mk(actionType: string, payload: Record<string, unknown> | null, taskId: string | null = null): Approval {
