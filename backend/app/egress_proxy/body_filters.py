@@ -27,6 +27,7 @@ here (ADR-114, Consequences).
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -450,6 +451,60 @@ def _mc_switch_result(body: bytes, *, model: str = "") -> FilteredBody:
     return FilteredBody(body=dumps_canonical(out), stream=False)
 
 
+# ── write route 4 (ADR-110 §5/§8, PR 3b) ─────────────────────────────────────
+#
+# ``POST /api/v1/agent/boards/{board_id}/approvals`` from a sealed place:
+# ``{"action_type": <registered kind>, "payload": {...}}`` and nothing else —
+# the server sets every other field (agent, board, task, confidence, expiry,
+# description), so the rule never forwards one. Each kind's payload is a
+# closed schema, a copy of ``services/request_kinds/right_hand.py`` (the guard
+# imports nothing from the backend; ``tests/test_request_kinds_route4.py``
+# holds the two equal). The profile line that lets a sealed container reach
+# the route lands with its caller, ``mc_request`` (ADR-110 §5, PR 7b).
+
+#: right_hand.MAX_TEXT / COMMAND_PREFIXES / _CONTROL / _HIDDEN_CATEGORIES
+REQUEST_MAX_TEXT = 800
+REQUEST_COMMAND_PREFIXES = ("/", "!")
+_REQUEST_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_REQUEST_HIDDEN_CATEGORIES = frozenset({"Cf", "Zl", "Zp", "Cs", "Co"})
+_UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+#: kind → (id field, carries text)
+REQUEST_KINDS: dict[str, tuple[str, bool]] = {
+    "chat_send": ("chat_id", True),
+    "chat_new": ("agent_id", True),
+    "host_wake": ("host_id", False),
+}
+
+
+def _request_text(v: Any) -> str:
+    if (not isinstance(v, str) or not v.strip() or len(v) > REQUEST_MAX_TEXT
+            or _REQUEST_CONTROL.search(v)
+            or any(unicodedata.category(ch) in _REQUEST_HIDDEN_CATEGORIES for ch in v)
+            or unicodedata.normalize("NFKC", v.lstrip())[:1] in REQUEST_COMMAND_PREFIXES):
+        raise _invalid()
+    return v
+
+
+def _mc_request(body: bytes, *, model: str = "") -> FilteredBody:
+    """``POST /api/v1/agent/boards/{board_id}/approvals``: a registered
+    request kind and its closed payload; every other key is refused."""
+    doc = _mc_doc(body)
+    _only_keys(doc, {"action_type", "payload"})
+    kind = doc.get("action_type")
+    if not isinstance(kind, str) or kind not in REQUEST_KINDS:
+        raise _invalid()
+    id_field, with_text = REQUEST_KINDS[kind]
+    payload = _object(doc.get("payload"))
+    _only_keys(payload, {id_field, "text"} if with_text else {id_field})
+    target = payload.get(id_field)
+    if not isinstance(target, str) or not _UUID_RE.fullmatch(target):
+        raise _invalid()
+    out_payload: dict[str, Any] = {id_field: target.lower()}
+    if with_text:
+        out_payload["text"] = _request_text(payload.get("text"))
+    return FilteredBody(body=dumps_canonical({"action_type": kind, "payload": out_payload}), stream=False)
+
+
 BodyFilter = Callable[..., FilteredBody]
 
 BODY_FILTERS: dict[str, BodyFilter] = {
@@ -457,4 +512,5 @@ BODY_FILTERS: dict[str, BodyFilter] = {
     "mc.heartbeat": _mc_heartbeat,
     "mc.native_session": _mc_native_session,
     "mc.switch_result": _mc_switch_result,
+    "mc.request": _mc_request,
 }

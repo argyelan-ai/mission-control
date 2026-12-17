@@ -887,8 +887,8 @@
       ],
       "example": "\"Install a building block\" (stage 2)",
       "registry": "backend/app/services/request_kinds/__init__.py",
-      "note": "Built in ADR-110 PR 3a: one entry per kind (`RequestKind`: action_type, create route and scopes, payload model, required role, ttl, server-set fields, restart rule, execute, card). The six install kinds are its first entries, unchanged in behaviour. A registered kind is never decided from a quick link or a chat-channel button, the MC route checks its `required_role`, and no overlay hook sees it (approve, link, expiry). Types that are not registered are a frozen legacy list (`LEGACY_ACTION_TYPES`) that may only shrink; ratchet tests find every type the code creates and every write of an approval's status. Interim: which legacy kinds a quick-resolve link or Telegram button may decide is still the hand-kept set `CHANNEL_RESOLVABLE_ACTION_TYPES` in backend/app/routers/approvals.py.",
-      "built_in": "ADR-110 PR 3a"
+      "note": "Built in ADR-110 PR 3a: one entry per kind (`RequestKind`: action_type, create route and scopes, payload model, required role, ttl, server-set fields, restart rule, execute, card). The six install kinds are its first entries, unchanged in behaviour. A registered kind is never decided from a quick link or a chat-channel button, the MC route checks its `required_role`, and no overlay hook sees it (approve, link, expiry). Types that are not registered are a frozen legacy list (`LEGACY_ACTION_TYPES`) that may only shrink; ratchet tests find every type the code creates and every write of an approval's status. ADR-110 PR 3b adds the agent-route kinds `chat_send`, `chat_new`, `host_wake` (write route 4, requests:create or approvals:create; the server sets every field but the closed payload; one background run, result in `approvals.result`; restart rule \"interrupted\"). Interim: which legacy kinds a quick-resolve link or Telegram button may decide is still the hand-kept set `CHANNEL_RESOLVABLE_ACTION_TYPES` in backend/app/routers/approvals.py.",
+      "built_in": "ADR-110 PR 3a / 3b"
     },
     {
       "id": "install.action",

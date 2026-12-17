@@ -3308,29 +3308,11 @@
  },
  "install_mcp": {
   "create": {
-   "body_status": "pending",
-   "events": [
-    {
-     "detail_keys": [],
-     "severity": "warning",
-     "title": "Golden Asker requests approval: please install_mcp",
-     "type": "approval.created"
-    }
-   ],
-   "http": 201,
-   "rows": 1,
-   "stored": {
-    "agent": true,
-    "autonomy_level": "L3",
-    "confidence": 0.5,
-    "description": "please install_mcp",
-    "expires_in_h": 24,
-    "payload": {
-     "k": "v"
-    },
-    "status": "pending",
-    "task_id": null
-   }
+   "body_status": null,
+   "events": [],
+   "http": 403,
+   "rows": 0,
+   "stored": null
   },
   "expiry": {
    "agents_on_board": [
@@ -3574,29 +3556,11 @@
  },
  "install_plugin": {
   "create": {
-   "body_status": "pending",
-   "events": [
-    {
-     "detail_keys": [],
-     "severity": "warning",
-     "title": "Golden Asker requests approval: please install_plugin",
-     "type": "approval.created"
-    }
-   ],
-   "http": 201,
-   "rows": 1,
-   "stored": {
-    "agent": true,
-    "autonomy_level": "L3",
-    "confidence": 0.5,
-    "description": "please install_plugin",
-    "expires_in_h": 24,
-    "payload": {
-     "k": "v"
-    },
-    "status": "pending",
-    "task_id": null
-   }
+   "body_status": null,
+   "events": [],
+   "http": 403,
+   "rows": 0,
+   "stored": null
   },
   "expiry": {
    "agents_on_board": [
@@ -3840,29 +3804,11 @@
  },
  "install_skill": {
   "create": {
-   "body_status": "pending",
-   "events": [
-    {
-     "detail_keys": [],
-     "severity": "warning",
-     "title": "Golden Asker requests approval: please install_skill",
-     "type": "approval.created"
-    }
-   ],
-   "http": 201,
-   "rows": 1,
-   "stored": {
-    "agent": true,
-    "autonomy_level": "L3",
-    "confidence": 0.5,
-    "description": "please install_skill",
-    "expires_in_h": 24,
-    "payload": {
-     "k": "v"
-    },
-    "status": "pending",
-    "task_id": null
-   }
+   "body_status": null,
+   "events": [],
+   "http": 403,
+   "rows": 0,
+   "stored": null
   },
   "expiry": {
    "agents_on_board": [
@@ -6230,29 +6176,11 @@
  },
  "uninstall_mcp": {
   "create": {
-   "body_status": "pending",
-   "events": [
-    {
-     "detail_keys": [],
-     "severity": "warning",
-     "title": "Golden Asker requests approval: please uninstall_mcp",
-     "type": "approval.created"
-    }
-   ],
-   "http": 201,
-   "rows": 1,
-   "stored": {
-    "agent": true,
-    "autonomy_level": "L3",
-    "confidence": 0.5,
-    "description": "please uninstall_mcp",
-    "expires_in_h": 24,
-    "payload": {
-     "k": "v"
-    },
-    "status": "pending",
-    "task_id": null
-   }
+   "body_status": null,
+   "events": [],
+   "http": 403,
+   "rows": 0,
+   "stored": null
   },
   "expiry": {
    "agents_on_board": [
@@ -6496,29 +6424,11 @@
  },
  "uninstall_plugin": {
   "create": {
-   "body_status": "pending",
-   "events": [
-    {
-     "detail_keys": [],
-     "severity": "warning",
-     "title": "Golden Asker requests approval: please uninstall_plugin",
-     "type": "approval.created"
-    }
-   ],
-   "http": 201,
-   "rows": 1,
-   "stored": {
-    "agent": true,
-    "autonomy_level": "L3",
-    "confidence": 0.5,
-    "description": "please uninstall_plugin",
-    "expires_in_h": 24,
-    "payload": {
-     "k": "v"
-    },
-    "status": "pending",
-    "task_id": null
-   }
+   "body_status": null,
+   "events": [],
+   "http": 403,
+   "rows": 0,
+   "stored": null
   },
   "expiry": {
    "agents_on_board": [
@@ -6762,29 +6672,11 @@
  },
  "uninstall_skill": {
   "create": {
-   "body_status": "pending",
-   "events": [
-    {
-     "detail_keys": [],
-     "severity": "warning",
-     "title": "Golden Asker requests approval: please uninstall_skill",
-     "type": "approval.created"
-    }
-   ],
-   "http": 201,
-   "rows": 1,
-   "stored": {
-    "agent": true,
-    "autonomy_level": "L3",
-    "confidence": 0.5,
-    "description": "please uninstall_skill",
-    "expires_in_h": 24,
-    "payload": {
-     "k": "v"
-    },
-    "status": "pending",
-    "task_id": null
-   }
+   "body_status": null,
+   "events": [],
+   "http": 403,
+   "rows": 0,
+   "stored": null
   },
   "expiry": {
    "agents_on_board": [

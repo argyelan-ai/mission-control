@@ -12,6 +12,8 @@ import {
   KeyRound,
   Settings,
   UserPlus,
+  MessageSquarePlus,
+  Power,
 } from "lucide-react";
 import Link from "next/link";
 import { cn, timeAgo } from "@/lib/utils";
@@ -131,6 +133,22 @@ const APPROVAL_TYPE_CONFIG: Record<string, { labelKey: string; color: string; ic
     labelKey: "typeSpawnAgent",
     color: C.warning,
     icon: UserPlus,
+  },
+  // ADR-110 §8 request kinds filed by an agent (the full card is PR 6).
+  chat_send: {
+    labelKey: "typeChatSend",
+    color: C.warning,
+    icon: MessageSquare,
+  },
+  chat_new: {
+    labelKey: "typeChatNew",
+    color: C.warning,
+    icon: MessageSquarePlus,
+  },
+  host_wake: {
+    labelKey: "typeHostWake",
+    color: C.warning,
+    icon: Power,
   },
 };
 

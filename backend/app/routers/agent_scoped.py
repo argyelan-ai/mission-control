@@ -325,7 +325,9 @@ class MemoryCreate(BaseModel):
 
 class ApprovalCreate(BaseModel):
     action_type: str
-    description: str
+    # Required for a legacy type; ignored for a registered kind, whose
+    # description the server writes (ADR-110 §8).
+    description: str | None = None
     task_id: uuid.UUID | None = None
     payload: dict | None = None
     confidence: float | None = None
@@ -3813,12 +3815,50 @@ async def agent_request_approval(
     board_id: uuid.UUID,
     payload: ApprovalCreate,
     session: AsyncSession = Depends(get_session),
-    agent: Agent = Depends(require_scope(Scope.APPROVALS_CREATE)),
+    # ADR-110 §5 write route 4 / §8: approvals:create (any agent, legacy and
+    # registered kinds) or requests:create (registered kinds only — the
+    # narrow scope a sealed place holds).
+    agent: Agent = Depends(require_any_scope(Scope.APPROVALS_CREATE, Scope.REQUESTS_CREATE)),
 ):
     from datetime import timedelta
+    from app.services import request_kinds
     from app.services.autonomy import resolve_autonomy
 
     require_agent_on_board(agent, board_id)
+    effective = set(get_agent_effective_scopes(agent))
+
+    # ── A registered kind (ADR-110 §8): the server sets every field but the
+    # payload; autonomy is skipped; at most three open per place. ──
+    kind = request_kinds.get(payload.action_type)
+    if kind is not None:
+        if kind.create_route != request_kinds.CREATE_ROUTE_AGENT_APPROVALS:
+            raise HTTPException(
+                status_code=403,
+                detail=f"'{payload.action_type}' is filed through its own route, not here",
+            )
+        if not kind.create_scopes & effective:
+            raise HTTPException(status_code=403, detail="Missing scopes: one of "
+                                + ", ".join(sorted(kind.create_scopes)))
+        try:
+            return await request_kinds.file_request(session, agent, kind, payload.payload)
+        except request_kinds.RequestRefused as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+
+    # ── A legacy type: frozen, approvals:create only, unchanged below. ──
+    if Scope.APPROVALS_CREATE.value not in effective:
+        raise HTTPException(
+            status_code=403,
+            detail="requests:create files registered request kinds only: "
+            + ", ".join(sorted(request_kinds.kinds_created_on(request_kinds.CREATE_ROUTE_AGENT_APPROVALS))),
+        )
+    if payload.action_type not in request_kinds.LEGACY_ACTION_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown approval kind '{payload.action_type}'. Registered request kinds: "
+            + ", ".join(sorted(request_kinds.kinds_created_on(request_kinds.CREATE_ROUTE_AGENT_APPROVALS))),
+        )
+    if not payload.description:
+        raise HTTPException(status_code=422, detail="description is required")
 
     # Theme 3: autonomy check — L1/L2 need no approval
     autonomy_level = await resolve_autonomy(payload.action_type)

@@ -42,6 +42,9 @@ PR1_WRITE_ROUTES = {
     ("PUT", "/api/v1/chat-record/agent/me/chats/{chat_id}/native-session"),
     ("PUT", "/api/v1/chat-record/agent/me/chats/{chat_id}/switch/{event_id}/result"),
 }
+# ADR-110 §8 (PR 3b): write route 4, registered request kinds only.
+ROUTE_4 = ("POST", "/api/v1/agent/boards/{board_id}/approvals")
+WRITE_ROUTES = PR1_WRITE_ROUTES | {ROUTE_4}
 
 
 def _app():
@@ -90,15 +93,17 @@ def test_the_walker_sees_every_route():
     assert len(walked_paths) > 400
 
 
-def test_write_routes_after_pr1_are_exactly_the_three():
-    assert set(sr.write_routes()) == PR1_WRITE_ROUTES
-    for key in PR1_WRITE_ROUTES:
+def test_write_routes_are_exactly_the_four():
+    assert set(sr.write_routes()) == WRITE_ROUTES
+    for key in WRITE_ROUTES:
         assert sr.SEALED_ROUTE_ALLOWLIST[key].startswith("write ")
 
 
-def test_cards_resolve_and_approvals_are_not_reachable():
+def test_cards_resolve_is_not_reachable_and_route_4_is_the_only_approval_route():
     reached = sr.reachable(_app())
-    assert ("POST", "/api/v1/agent/boards/{board_id}/approvals") not in reached
+    # Route 4 opens for requests:create (PR 3b); no other approval route does.
+    assert ROUTE_4 in reached
+    assert {k for k in reached if k[1].endswith("/approvals")} == {ROUTE_4}
     assert not any(path.startswith("/api/v1/cards") for _m, path in reached)
 
 
