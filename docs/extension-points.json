@@ -450,8 +450,8 @@
       ],
       "registry": "frontend-v2/src/extensionPoints/chatPanels.tsx",
       "built_in": "PR B",
-      "example": "Changes, Browser, Group result (built in); an agent's notebook later",
-      "note": "Built in PR B: one registry feeds the desktop header buttons, the phone ⋯ sheet, the panel title and body (inside an error boundary) and the group header's result button (trigger `host`). The phone ⋯ sheet is a surface of this extension point, not an own one (was `chat.sheet`). The PR that adds a fourth `header` panel for one chat kind adds the header overflow."
+      "example": "Changes, Browser, Group result, Seal (built in); an agent's notebook later",
+      "note": "Built in PR B: one registry feeds the desktop header buttons, the phone ⋯ sheet, the panel title and body (inside an error boundary) and the group header's result button (trigger `host`). The phone ⋯ sheet is a surface of this extension point, not an own one (was `chat.sheet`). The PR that adds a fourth `header` panel for one chat kind adds the header overflow. An entry may set `appliesTo(agent)` (offered only to agents with a capability, e.g. `sealed` for the Seal panel, ADR-110 7a) and `sheetDetail(agent)` (a line under its ⋯ sheet row)."
     },
     {
       "id": "chat.header",
