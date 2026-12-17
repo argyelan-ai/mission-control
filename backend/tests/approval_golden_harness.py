@@ -200,7 +200,7 @@ class Recorders:
             self.calls.append("tracked_task")
             coro.close()
 
-        stack.enter_context(patch("app.routers.approvals.InstallExecutor", _Exec))
+        stack.enter_context(patch("app.services.request_kinds.install.InstallExecutor", _Exec))
         stack.enter_context(patch("app.services.x_publisher.post_text",
                                   self._rec("x_post_text", {"ok": True, "url": "https://x.test/1"})))
         stack.enter_context(patch("app.services.x_publisher.post_media",

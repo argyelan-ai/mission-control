@@ -63,7 +63,7 @@ class HealthChecksMixin:
         """
         from datetime import timedelta
         from app.models.approval import Approval
-        from app.routers.approvals import _CORE_HANDLED_ACTION_TYPES
+        from app.routers.approvals import is_core_handled
         from app.verticals import hooks as vertical_hooks
 
         # Types whose task would hang permanently without a decision.
@@ -143,7 +143,7 @@ class HealthChecksMixin:
         if expired_approvals:
             await session.commit()
             for approval in newly_expired_for_hooks:
-                if approval.action_type not in _CORE_HANDLED_ACTION_TYPES:
+                if not is_core_handled(approval.action_type):
                     await vertical_hooks.run_approval_resolved_hooks(session, approval, "expired")
             if expired_count:
                 logger.info("Auto-expired %d approval(s)", expired_count)

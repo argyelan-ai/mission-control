@@ -227,7 +227,7 @@ async def test_other_approval_types_still_expire():
 # custom approval type (e.g. catalog_publish) expiring silently would leave
 # it unaware. _check_expired_approvals now fires run_approval_resolved_hooks
 # with resolution_status="expired" for anything outside
-# _CORE_HANDLED_ACTION_TYPES, same as the operator-PATCH and Telegram
+# is_core_handled(), same as the operator-PATCH and Telegram
 # quick-resolve pathways. ────────────────────────────────────────────────
 
 
@@ -252,7 +252,7 @@ async def test_expired_non_core_approval_fires_generic_hook():
 
 @pytest.mark.asyncio
 async def test_expired_core_handled_approval_does_not_fire_generic_hook():
-    """spawn_agent is in _CORE_HANDLED_ACTION_TYPES (has its own dedicated
+    """spawn_agent is core-handled (has its own dedicated
     approve/reject business logic in resolve_approval) but is NOT in the
     watchdog's renewable_types, so it still lands in status=expired here —
     the generic hook must nonetheless skip it, same as the resolve/

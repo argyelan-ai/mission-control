@@ -213,7 +213,8 @@ async def collect_challenge_actions(session: Any, challenge: Any, entries: Any) 
 # Async hooks, called after an Approval is resolved — approved, rejected,
 # OR expired — whose action_type has NO dedicated core handler (x_post has
 # its own hook call inside _handle_x_post_resolution — see approvals.py's
-# _CORE_HANDLED_ACTION_TYPES set for the full list of core-handled types).
+# is_core_handled() for the core-handled types; a registered kind of
+# services/request_kinds never reaches these hooks, ADR-110 §8).
 # Signature: async (session, approval, resolution_status: str) -> None,
 # where resolution_status is one of "approved" | "rejected" | "expired".
 # Fired from all three approval-resolution pathways that exist in core:
