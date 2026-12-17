@@ -3,8 +3,10 @@
 - ``GET  /api/v1/voice/live/config``  — is the feature on? 404 when off or
   no OpenAI key, so the UI shows no mic at all (DESIGN K3: nothing empty).
 - ``GET  /api/v1/voice/live/default-target`` — which agent the navigation
-  mic talks to: the lead agent of the active board (voice PR 5). 404
-  ``no_lead`` when the fleet has none — the UI then keeps Jarvis on that mic.
+  mic talks to: the sealed place first (ADR-110, "the right hand in front,
+  the lead is the workshop"), else the lead agent of the active board
+  (voice PR 5). 404 ``no_lead`` when the fleet has neither — the UI then
+  keeps the classic Jarvis voice on that mic.
 - ``POST /api/v1/voice/live/session`` — mint a short-lived client secret for
   one call with the given chat agent. The browser uses it once to open WebRTC
   to OpenAI; the long-lived key stays here. Also returns ``call_ref``: the
@@ -189,24 +191,34 @@ async def get_default_target(
     _user=Depends(require_role(Role.ADMIN)),
     session: AsyncSession = Depends(get_session),
 ) -> VoiceLiveTarget:
-    """The lead agent the navigation mic calls (operator rule 12.10.2026).
+    """The agent the navigation mic calls.
 
-    The active board's lead first; with no board picked yet or a board
-    without a lead, the fleet's lead (oldest first, so the answer is stable).
+    ADR-110 ("the right hand in front, the lead is the workshop"): a sealed
+    place answers first — the active board's, else the oldest one in the
+    fleet. Without a sealed place, the lead rule of voice PR 5 (operator
+    rule 12.10.2026) is unchanged: the active board's lead, else the
+    fleet's oldest lead. Archived rows never answer; oldest first, so the
+    answer is stable. The lead stays reachable by the mic in its own chat.
     The name comes from the data — the public repo never hardcodes it.
     """
     await _require_enabled()
-    base = (
-        select(Agent)
-        .where(Agent.is_board_lead == True)  # noqa: E712
-        .where(col(Agent.archived_at).is_(None))
-        .order_by(col(Agent.created_at), col(Agent.name))
-    )
-    lead: Agent | None = None
-    if board_id is not None:
-        lead = (await session.exec(base.where(Agent.board_id == board_id).limit(1))).first()
+
+    async def _pick(*conditions: Any) -> Agent | None:
+        base = (
+            select(Agent)
+            .where(*conditions)
+            .where(col(Agent.archived_at).is_(None))
+            .order_by(col(Agent.created_at), col(Agent.name))
+        )
+        if board_id is not None:
+            hit = (await session.exec(base.where(Agent.board_id == board_id).limit(1))).first()
+            if hit is not None:
+                return hit
+        return (await session.exec(base.limit(1))).first()
+
+    lead = await _pick(Agent.sealed == True)  # noqa: E712
     if lead is None:
-        lead = (await session.exec(base.limit(1))).first()
+        lead = await _pick(Agent.is_board_lead == True)  # noqa: E712
     if lead is None:
         raise HTTPException(status_code=404, detail="no_lead")
     return VoiceLiveTarget(agent_id=lead.id, agent_name=lead.name)

@@ -492,3 +492,87 @@ def test_compose_message_strips_forwarding_phrases(said, expected):
 def test_compose_message_keeps_normal_requests(said):
     msg = voice_live_tools.compose_message(said, said)
     assert msg.split("\n")[0] == f"{voice_live_tools.VOICE_PREFIX} {said}"
+
+
+# ── a sealed place (ADR-110): the voice stays inside its own chat ─────────
+
+
+@pytest.fixture
+def sealed_place_transport(monkeypatch):
+    """The REAL ``transport_for`` (no double for the routing), with the
+    container ops recorded instead of a docker exec."""
+    from app.services import acp_chat_transport, agent_chat_input
+    from app.services.acp_chat_transport import DockerCtlTransport
+
+    seen: list[tuple] = []
+
+    async def _prompt(self, text, mode=None, origin=None):
+        seen.append(("prompt", self._container, self._chat_id))
+        return {"ok": True}
+
+    async def _cancel(self):
+        seen.append(("cancel", self._container, self._chat_id))
+        return {"ok": True}
+
+    async def _queue_clear(self):
+        seen.append(("queue_clear", self._container, self._chat_id))
+        return {"ok": True, "dropped": []}
+
+    monkeypatch.setattr(DockerCtlTransport, "prompt", _prompt)
+    monkeypatch.setattr(DockerCtlTransport, "cancel", _cancel)
+    monkeypatch.setattr(DockerCtlTransport, "queue_clear", _queue_clear)
+    monkeypatch.setattr(agent_chat_input, "headless_chat_kind", lambda _a: "acp-docker")
+    monkeypatch.setattr(acp_chat_transport, "headless_chat_kind", lambda _a: "acp-docker")
+    monkeypatch.setattr(acp_chat_transport, "read_acp_turn_status", lambda _a: "working")
+    monkeypatch.setattr(voice_live_tools, "STOP_CONFIRM_S", 0.0)
+    return seen
+
+
+async def _sealed_call(make_agent):
+    from app.models.board import Board
+    from sqlmodel.ext.asyncio.session import AsyncSession
+
+    from tests.conftest import test_engine
+
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        board = Board(name="B", slug=f"b-{uuid.uuid4().hex[:8]}")
+        s.add(board)
+        await s.commit()
+    place = await make_agent(
+        name="Front", slug="front-place", harness="omp", board_id=board.id,
+        sealed=True, scopes=["tasks:read", "chats:read", "heartbeat"],
+    )
+    return place, voice_live_tools.open_call(place.id)
+
+
+async def test_sealed_place_voice_send_and_stop_stay_in_its_own_chat(
+    auth_client, voice_on, make_agent, sealed_place_transport
+):
+    """The navigation mic calls the sealed place. What the voice does there
+    is what the operator can do by typing in that chat: the message and the
+    stop go to the place's own sealed container and its own chat — never
+    a fleet container, never a further chat."""
+    place, ref = await _sealed_call(make_agent)
+    r = await auth_client.post(URL, json=_send(place, ref))
+    assert r.status_code == 200, r.text
+    assert r.json()["output"]["delivered"] is True
+    r = await auth_client.post(
+        URL,
+        json={"call_ref": ref, "agent_id": str(place.id), "name": "stop_agent",
+              "arguments": {}, "transcript": "Stopp"},
+    )
+    assert r.status_code == 200, r.text
+    assert sealed_place_transport, "nothing reached the place"
+    assert {(c, chat) for _op, c, chat in sealed_place_transport} == {("mc-sealed-front-place", None)}
+
+
+async def test_sealed_place_call_cannot_drive_another_agent(
+    auth_client, voice_on, make_agent, sealed_place_transport
+):
+    """A call opened for the sealed place is bound to it: the same call_ref
+    with another agent's id is refused and nothing goes out."""
+    place, ref = await _sealed_call(make_agent)
+    other = await make_agent(name="Worker", slug="worker-one", harness="omp")
+    r = await auth_client.post(URL, json=_send(other, ref))
+    assert r.status_code in (403, 404, 409), r.text
+    assert sealed_place_transport == []

@@ -149,7 +149,8 @@ export interface VoiceLiveCallContextValue {
   active: boolean;
   /** Who the open (or last) call talks to. */
   target: VoiceTarget | null;
-  /** The navigation mic's agent: the lead agent, null while unknown/none. */
+  /** The navigation mic's agent (MC's default target: the sealed place,
+   *  else the lead agent), null while unknown/none. */
   lead: VoiceTarget | null;
   startCall: (target: VoiceTarget) => void;
   /** A chat for `agentId` is on screen; returns the unregister. */
@@ -167,7 +168,7 @@ export function useVoiceLiveCall(): VoiceLiveCallContextValue | null {
   return useContext(VoiceLiveCallContext);
 }
 
-// One lookup per board per page load; a failure means "no lead" (Jarvis).
+// One lookup per board per page load; a failure means "no target" (Jarvis).
 const leadCache = new Map<string, Promise<VoiceTarget | null>>();
 
 export function loadLeadTarget(boardId: string | null): Promise<VoiceTarget | null> {

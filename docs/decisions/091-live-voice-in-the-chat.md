@@ -31,7 +31,10 @@
 
 1. **Live voice lives in the chat, per chat agent.** A mic in the composer of
    an agent's chat starts a call with *that* agent's voice. (Top-bar mic →
-   lead agent comes in PR 5.)
+   lead agent comes in PR 5. Since ADR-110 the navigation mic calls the
+   sealed place first — the active board's, else the oldest — and falls
+   back to the lead only when there is none; the lead stays reachable by
+   the mic in its own chat.)
 2. **Transport: WebRTC from the browser straight to OpenAI Realtime.** The
    backend mints a 60-second client secret from its own OpenAI key
    (`POST /api/v1/voice/live/session`, admin only); the long-lived key never

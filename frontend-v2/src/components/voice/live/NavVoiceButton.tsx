@@ -2,13 +2,17 @@
 
 /**
  * The navigation mic (voice PR 5): desktop sidebar beside the search, phone
- * top bar. With the live voice on and a lead agent known it calls the LEAD
- * agent — the same live voice as in the chat. Its label carries the lead's
- * name from the data ("Voice (<name>)"); the public repo never names it.
+ * top bar. With the live voice on it calls the agent MC names as the
+ * default target (`GET /voice/live/default-target`): the sealed place first
+ * (ADR-110, the right hand in front), else the lead agent — the same live
+ * voice as in the chat. Its label carries that agent's name from the data
+ * ("Voice (<name>)"); the public repo never names it. The lead stays
+ * reachable by the mic in its own chat.
  *
- * Fallback, unchanged from before PR 5: feature off, no lead agent, or the
- * answer still out → today's Jarvis button (`VoiceButton`, LiveKit). Jarvis
- * itself stays reachable from the menus (QuickSheet, command palette).
+ * Fallback, unchanged from before PR 5: feature off, neither a sealed place
+ * nor a lead agent, or the answer still out → today's Jarvis button
+ * (`VoiceButton`, LiveKit). The classic Jarvis stays reachable from the
+ * menus (QuickSheet, command palette).
  *
  * While a call runs (with any agent) the mic shows it; a tap opens that
  * call's chat, where the call docks — it never starts a second call.

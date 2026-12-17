@@ -486,6 +486,66 @@ async def test_default_target_404_without_any_lead(auth_client, voice_on, make_a
     assert r.json()["detail"] == "no_lead"
 
 
+# ── default target: the sealed place first (ADR-110, "Jarvis in front") ──
+
+_SEALED_SCOPES = ["tasks:read", "chats:read", "heartbeat"]
+
+
+async def _place(make_agent, board, name, **kw):
+    """A sealed place (ADR-110 §4): a board, a scope list within
+    ``SEALED_ALLOWED``, no Discord channel. The name is made up."""
+    return await make_agent(name=name, board_id=board.id, sealed=True, scopes=_SEALED_SCOPES, **kw)
+
+
+async def test_default_target_is_the_sealed_place_not_the_lead(auth_client, voice_on, make_agent, async_session):
+    board = await _board(async_session)
+    await make_agent(name="Chief", board_id=board.id, is_board_lead=True)
+    place = await _place(make_agent, board, "Front")
+    r = await auth_client.get("/api/v1/voice/live/default-target", params={"board_id": str(board.id)})
+    assert r.status_code == 200
+    assert r.json() == {"agent_id": str(place.id), "agent_name": "Front"}
+
+
+async def test_default_target_prefers_the_active_boards_sealed_place(auth_client, voice_on, make_agent, async_session):
+    from datetime import datetime, timedelta, timezone
+
+    a = await _board(async_session, "A")
+    b = await _board(async_session, "B")
+    now = datetime.now(timezone.utc)
+    await _place(make_agent, a, "Older", created_at=now - timedelta(days=2))
+    on_b = await _place(make_agent, b, "On B", created_at=now)
+    r = await auth_client.get("/api/v1/voice/live/default-target", params={"board_id": str(b.id)})
+    assert r.json()["agent_id"] == str(on_b.id)
+
+
+async def test_default_target_falls_back_to_the_oldest_sealed_place(auth_client, voice_on, make_agent, async_session):
+    """No board picked, or a board without a sealed place: the oldest
+    sealed place anywhere still beats the lead — even the active board's."""
+    from datetime import datetime, timedelta, timezone
+
+    a = await _board(async_session, "A")
+    b = await _board(async_session, "B")
+    now = datetime.now(timezone.utc)
+    await make_agent(name="Chief", board_id=b.id, is_board_lead=True)
+    oldest = await _place(make_agent, a, "First", created_at=now - timedelta(days=3))
+    await _place(make_agent, a, "Second", created_at=now - timedelta(days=1))
+    for params in ({}, {"board_id": str(b.id)}):
+        r = await auth_client.get("/api/v1/voice/live/default-target", params=params)
+        assert r.status_code == 200
+        assert r.json()["agent_id"] == str(oldest.id)
+
+
+async def test_default_target_skips_archived_sealed_places(auth_client, voice_on, make_agent, async_session):
+    from datetime import datetime, timezone
+
+    board = await _board(async_session)
+    lead = await make_agent(name="Chief", board_id=board.id, is_board_lead=True)
+    await _place(make_agent, board, "Gone", archived_at=datetime.now(timezone.utc))
+    r = await auth_client.get("/api/v1/voice/live/default-target", params={"board_id": str(board.id)})
+    assert r.status_code == 200
+    assert r.json()["agent_id"] == str(lead.id)
+
+
 def test_pinned_voice_language_never_switches():
     """Operator 13.10.2026: with "Deutsch" chosen in Settings the voice must
     speak German even when spoken to in English (live: an English greeting
