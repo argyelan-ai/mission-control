@@ -10,7 +10,7 @@ Scope:  Any agent can request for themselves; agents:manage required for other t
 
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -289,7 +289,7 @@ async def create_install_request(
         description=description,
         payload=payload_data,
         autonomy_level="L2",
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        expires_at=datetime.now(timezone.utc) + INSTALL_TTL,  # the registry entry's ttl
         status="pending",
     )
     session.add(approval)
@@ -506,11 +506,8 @@ def _request_out(a: Approval) -> dict:
     }
 
 
-_INSTALL_ACTIONS = (
-    "install_skill", "uninstall_skill",
-    "install_plugin", "uninstall_plugin",
-    "install_mcp", "uninstall_mcp",
-)
+# The kinds filed on this route — from the approval registry (ADR-110 §8).
+from app.services.request_kinds.install import INSTALL_ACTION_TYPES as _INSTALL_ACTIONS, INSTALL_TTL  # noqa: E402
 
 
 def _concerns(a: Approval, agent: Agent) -> bool:
