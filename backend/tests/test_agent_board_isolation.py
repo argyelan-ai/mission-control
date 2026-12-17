@@ -134,7 +134,7 @@ async def test_checkpoint_refuses_task_of_another_board_under_own_board(client, 
 def _write_cases(ids):
     a, b = ids["a"], ids["b"]
     return {
-        "approvals": {"action_type": "isolation_probe", "description": "probe"},
+        "approvals": {"action_type": "question", "description": "probe"},
         "chat": {"content": "hello"},
         "help-request": {"needed_role": "developer", "title": "t", "context": "c"},
         "clarification": {"question": "q?"},

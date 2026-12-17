@@ -122,6 +122,17 @@ SEALED_ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
         "write 3: own chat only, chat:write or chat:session; reports how a "
         "restart ended; no outward side effect"
     ),
+    # Write route 4 (ADR-110 §8, PR 3b). The guard profile gains its line
+    # with the caller in the container, mc_request (PR 7b); the body rule
+    # mc.request is ready (egress_proxy/body_filters.py).
+    ("POST", "/api/v1/agent/boards/{board_id}/approvals"): (
+        "write 4: requests:create files a registered request kind only "
+        "(services/request_kinds: chat_send, chat_new, host_wake), never a legacy "
+        "type; the server sets every field except the closed payload (agent, own "
+        "board, no task, no confidence, expiry, description = label + server-read "
+        "target name); at most three open per place; nothing happens before the "
+        "operator's tap in MC"
+    ),
 }
 
 

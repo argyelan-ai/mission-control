@@ -63,7 +63,10 @@ class HealthChecksMixin:
         """
         from datetime import timedelta
         from app.models.approval import Approval
+        from sqlalchemy import update
+
         from app.routers.approvals import is_core_handled
+        from app.services import request_kinds
         from app.verticals import hooks as vertical_hooks
 
         # Types whose task would hang permanently without a decision.
@@ -125,9 +128,21 @@ class HealthChecksMixin:
                 )
                 continue
 
-            approval.status = "expired"
-            approval.resolved_at = now
-            session.add(approval)
+            if request_kinds.is_agent_request(approval.action_type):
+                # ADR-110 §8: a tap between this read and the commit wins —
+                # the row only moves while it is still pending.
+                moved = await session.execute(
+                    update(Approval)
+                    .where(Approval.id == approval.id, Approval.status == "pending")
+                    .values(status="expired", resolved_at=now)
+                    .execution_options(synchronize_session=False)
+                )
+                if moved.rowcount != 1:
+                    continue
+            else:
+                approval.status = "expired"
+                approval.resolved_at = now
+                session.add(approval)
             expired_count += 1
             newly_expired_for_hooks.append(approval)
             await emit_event(
@@ -151,6 +166,8 @@ class HealthChecksMixin:
         # Reconciliation: stale pending approvals whose task has left the approval reason
         from app.services.approval_cleanup import reconcile_stale_approvals
         await reconcile_stale_approvals(session)
+        # ADR-110 §8: an open request whose place is gone is superseded.
+        await request_kinds.supersede_orphaned(session)
 
         # Phase 29: _sweep_orphan_sessions removed (Gateway sunset — no
         # gateway sessions to clean up).

@@ -37,8 +37,10 @@ EXEMPT: dict[str, str] = {
 }
 
 # Functions that create a card for a caller-supplied type (the caller carries
-# the code), or only install/uninstall types (own InstallRequestCard).
-PASS_THROUGH = {"enforce_autonomy", "agent_request_approval", "create_install_request"}
+# the code), or only install/uninstall types (own InstallRequestCard), or a
+# registered request kind (``request_kinds.file_request`` stamps the kind's
+# ``i18n_code``; tests/test_request_kinds_route4.py checks every kind).
+PASS_THROUGH = {"enforce_autonomy", "agent_request_approval", "create_install_request", "file_request"}
 
 
 def _module_constants(tree: ast.Module) -> dict[str, str]:

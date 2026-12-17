@@ -307,6 +307,17 @@ async def resolve_approval(
     if approval.status != "pending":
         raise HTTPException(status_code=400, detail="Approval already resolved")
 
+    # ── A registered agent-route request (ADR-110 §8): atomic pending →
+    # decided, one tracked background run, result into the row. The role of
+    # the kind was checked above, before this write. ──
+    if request_kinds.is_agent_request(approval.action_type):
+        try:
+            return await request_kinds.decide(
+                session, approval, payload.status, current_user, note=payload.resolver_note,
+            )
+        except request_kinds.RequestRefused as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+
     if payload.status == "approved" and await _blocker_card_is_stopped(session, approval):
         raise HTTPException(status_code=409, detail=STOPPED_BLOCKER_DETAIL)
 

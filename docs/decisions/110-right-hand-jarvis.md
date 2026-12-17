@@ -487,6 +487,36 @@ the real omp against a loopback stand-in model asking for a built-in tool,
 which the gate must block (`scripts/tests/sealed_egress/gate_probe_real_omp.py`
 runs it with two sabotage hooks).
 
+**PR 3 as built** (3a: the registry; 3b: the kinds). `backend/app/services/request_kinds/`
+holds one `RequestKind` per registered `approval.type`: action type, create
+route, create scopes, closed payload model, required role, TTL, restart rule,
+execute, card, label and server-read target name. 3a moved the six install
+kinds into it with no behaviour change (a golden snapshot of all 34 approval
+kinds — create, resolve per role, the link/Telegram gate, expiry, events,
+outward calls — recorded on `main` first, `tests/fixtures/approval_kinds_golden.json`);
+every other type is frozen in `LEGACY_ACTION_TYPES`, which may only shrink.
+3b adds `chat_send` (admin), `chat_new` (admin) and `host_wake` (operator) on
+write route 4: requests:create files registered kinds only (a legacy type →
+403, an unknown type → 422); the server sets agent, own board, no task, no
+confidence, expiry, L3 and the description (kind label + the place's name or
+the machine's slug, never a chat title; an unknown or archived id → 422); at
+most three open per place (409). The install kinds are refused on route 4
+(403) — they keep their own route with its guards and pin; until 3b route 4
+stored a forged install payload the executor would have run (the one golden
+change, six `create` cases 201 → 403). The MC route checks the kind's role
+before any write; the decision is an atomic pending → decided update; one
+tracked background run writes `approvals.result` (migration 0234, tested
+downgrade that expires open requests first) or a failure code — never free
+text. At API start an approved row without a result becomes
+"interrupted — please check" and is never run; the watchdog supersedes an
+open request whose place is gone. Events carry only the server's text (one
+test drives eight events with a canary in payload and error). Ratchets: every
+approval creation site and every status write is listed
+(`tests/test_request_kinds_registry.py`). Route 4 is write 4 of the route
+allowlist; its body rule `mc.request` is ready and held equal to the registry,
+but **the profile line lands with its caller `mc_request` in PR 7b** (§5) — a
+vector keeps the route refused until then.
+
 Stage 1 answers "what are the agents doing", "what is this agent doing",
 "what did it write", "do you remember", "show the picture from the project"
 (an MC file), "progress", "write a mail" (a draft as text). Stage 2 adds

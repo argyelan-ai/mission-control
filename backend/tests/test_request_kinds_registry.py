@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import Role
@@ -72,15 +72,20 @@ def test_every_entry_declares_the_full_contract():
 
 def _probe_kind(action_type: str, **over) -> rk.RequestKind:
     class P(BaseModel):
+        model_config = ConfigDict(extra="forbid")
         text: str = ""
 
     async def _run(session, approval, actor):
         return None
 
+    async def _target(session, payload):
+        return "probe target"
+
     fields = dict(
         action_type=action_type, create_route=rk.CREATE_ROUTE_AGENT_APPROVALS,
         create_scopes=frozenset({"requests:create"}), payload_model=P, required_role=Role.ADMIN,
         ttl=timedelta(hours=1), restart=rk.RESTART_INTERRUPT, execute=_run, card=lambda p: {},
+        label="Probe", target_name=_target, i18n_code="approval_request_probe",
     )
     fields.update(over)
     return rk.RequestKind(**fields)
@@ -108,6 +113,12 @@ def test_register_refuses_duplicates_and_legacy_names():
     {"required_role": Role.VIEWER},
     {"ttl": timedelta(0)},
     {"server_fields": frozenset({"agent_id"})},
+    # agent-route kinds (ADR-110 §8)
+    {"create_scopes": frozenset()},
+    {"restart": "none"},
+    {"label": ""},
+    {"target_name": None},
+    {"i18n_code": ""},
 ])
 def test_an_entry_with_a_broken_contract_is_refused(bad):
     with pytest.raises(ValueError):
@@ -145,9 +156,11 @@ DYNAMIC_CREATE_SITES = {
     # enforce_autonomy(action_type, ...): callers pass literals or
     # ADR_GATE_ACTION_TYPE (found below as calls).
     ("services/autonomy.py", "enforce_autonomy"),
-    # route 4: the request body; the route refuses unknown types (PR 3b) —
-    # until then a legacy free type, as before.
+    # route 4, legacy branch: the body's type, refused unless it is in
+    # LEGACY_ACTION_TYPES (PR 3b).
     ("routers/agent_scoped.py", "agent_request_approval"),
+    # route 4, registered branch: kind.action_type of a registry entry.
+    ("services/request_kinds/__init__.py", "file_request"),
 }
 
 
@@ -343,6 +356,12 @@ STATUS_WRITES = {
     ("services/watchdog/task_monitor.py", "_check_silent_card_retractions", "pending_escalation"):
         "lead_escalation only",
     ("verticals/bench_studio/w1_tests.py", "mark_seen", "a"): "bench_result only",
+    ("services/request_kinds/__init__.py", "decide", "update(Approval)"):
+        "registered agent-route kinds: atomic pending → decided, after the MC route's role gate",
+    ("services/request_kinds/__init__.py", "supersede_orphaned", "update(Approval)"):
+        "registered agent-route kinds whose place is archived or gone; only while pending",
+    ("services/watchdog/health_checks.py", "_check_expired_approvals", "update(Approval)"):
+        "expiry of registered agent-route kinds; only while pending (a tap wins)",
     # Not approvals — the same function also touches an Approval.
     ("routers/agent_task_status.py", "_handle_callback_resume", "parent"): "a task",
     ("routers/approvals.py", "_handle_x_post_resolution", "pipeline"): "a content pipeline row",

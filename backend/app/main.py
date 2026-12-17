@@ -170,6 +170,20 @@ async def lifespan(app: FastAPI):
     # Qdrant-Index-Setup: siehe prepare_process() — geteilter Boot-Vorbe-
     # reitungspfad mit backend/app/worker.py (Rex-Review PR #479, Blocker B2).
     await prepare_process()
+    # ADR-110 §8 restart rule: a registered request that was approved but has
+    # no result was running in THIS process (its one run is a task of the
+    # API process, never of the worker) — set it to "interrupted, please
+    # check"; it is never repeated. Here, not in prepare_process(): a worker
+    # restart must not touch a run the API process still holds. Holds only
+    # with ONE API process (backend/Dockerfile: `--workers 1`; a test pins it).
+    try:
+        from app.database import async_session_maker
+        from app.services import request_kinds
+
+        async with async_session_maker() as _s:
+            await request_kinds.interrupt_unfinished(_s)
+    except Exception as e:  # noqa: BLE001 — never block the boot
+        logger.warning("request restart rule failed: %s", e)
     # Portability fail-loud for the MC home mount (absent, not writable, wrong
     # owner): prepare_process() above runs app.services.mc_home_preflight —
     # one clear log line + a /health detail, never a crash.

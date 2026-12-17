@@ -38,6 +38,13 @@ class Approval(SQLModel, table=True):
     )
     resolver_note: str | None = None
     failure_reason: str | None = None  # set by InstallExecutor on install failure
+    # ADR-110 §8: the outcome of a registered agent-route request's one run —
+    # {"state": "done", "proof": {...}} | {"state": "failed", "code": ...} |
+    # {"state": "interrupted"}. NULL while open or running (approved, no
+    # result). Only the server writes it (services/request_kinds).
+    result: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON, nullable=True)
+    )
     expires_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
