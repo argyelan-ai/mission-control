@@ -217,6 +217,8 @@ def default_command() -> list[str]:
     A sealed place (MC_SEAL_PROFILE set) runs the tool gate instead and fails
     closed: no switch, and a missing gate raises. It is also offered no
     built-in tool and runs its own system prompt (sealed_prompt_args).
+    A fleet agent with its Operating Card switched on gets the card appended
+    to omp's system prompt (card_prompt_args) — the sealed place never does.
     """
     cmd = ["omp", "acp"]
     if os.environ.get("MC_SEAL_PROFILE"):
@@ -230,7 +232,39 @@ def default_command() -> list[str]:
     hook = os.environ.get("OMP_GUARD_HOOK_FILE", "/opt/omp-bridge/guard-hook.mjs")
     if os.environ.get("OMP_GUARD_HOOK", "1") != "0" and os.path.isfile(hook):
         cmd += ["--hook", hook]
-    return cmd
+    return cmd + card_prompt_args()
+
+
+def operating_card_path() -> str:
+    """Where docker_agent_sync writes the agent's Operating Card:
+    `$HOME/.claude/CARD.md` (the claude-config bind mount). The file exists
+    only while `agent.use_operating_card` is on (ADR-084: an agent-side
+    opt-in), so "file present" IS the opt-in."""
+    home = os.environ.get("HOME") or os.path.expanduser("~")
+    return os.path.join(home, ".claude", "CARD.md")
+
+
+def card_prompt_args() -> list[str]:
+    """The Operating Card as part of omp's system prompt, for every session
+    this process opens — tasks, chats and wake-ups alike.
+
+    ``--append-system-prompt=<file>`` keeps omp's own coder prompt and adds
+    the card after it. omp reads a value without a newline as a file path
+    (omp ``MB()``: ``Bun.file(path).text()``); a file it cannot read makes it
+    use the PATH STRING as the appended text. So the flag is only passed when
+    the card is readable and non-empty here — otherwise nothing is passed and
+    omp starts exactly as before (no card = no change).
+
+    Note: an explicit ``--append-system-prompt`` replaces omp's own
+    ``APPEND_SYSTEM.md`` discovery; MC ships no such file for fleet agents.
+    """
+    path = operating_card_path()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            usable = bool(fh.read().strip())
+    except (OSError, UnicodeDecodeError):
+        usable = False
+    return [f"--append-system-prompt={path}"] if usable else []
 
 
 #: Where the sealed omp image ships the place's prompt (Dockerfile, 0444).
