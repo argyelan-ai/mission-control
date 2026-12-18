@@ -1185,12 +1185,13 @@ def _identity_block(home_dir: Optional[str] = None) -> str:
     OFF on the pilot (Sparky) a regression instead of a clean rollback to the
     prior (empty) behaviour.
 
-    Unlike the claude/openclaude harnesses (SOUL/CARD injected once via
-    --append-system-prompt at process start, see
-    docker/mc-agent-base/start-claude.sh — those DO keep a SOUL fallback,
-    they always had one), the omp native TUI has no such flag — bridge.py
-    relaunches Window 0 per task and drives it purely through injected
-    prompts, so the card is prepended to the dispatch prompt instead.
+    Only the NATIVE driver (`omp -p` / the TUI in Window 0) still needs this
+    prepend: that path is not started through acp_client.default_command.
+    Under OMP_DRIVER=acp every `omp acp` process (task bridge AND chat
+    daemon) gets the card as part of its system prompt at process start —
+    `--append-system-prompt=$HOME/.claude/CARD.md`, see
+    acp_client.card_prompt_args — so chats get it too, and the ACP call
+    sites below do NOT prepend it again (it would be there twice).
     """
     home = home_dir or os.environ.get("HOME", "/home/agent")
     card_path = os.path.join(home, ".claude", "CARD.md")
@@ -2673,6 +2674,7 @@ class _MsgDelivery:
         # CARD.md identity block (task dispatches prepend it themselves, see
         # wrap_prompt). The FIRST nudge carries it once so the model knows
         # what `mc` is; later nudges resume a session that already has it.
+        # Native TUI only: under ACP the card is in the system prompt.
         self._card_pending: bool = True
         self.home_dir: Optional[str] = None
 
@@ -3004,7 +3006,9 @@ class _MsgDelivery:
         text = build_nudge_text(global_max, epoch)
         if self._withdrawn_notice:
             text = self._withdrawn_notice + "\n" + text
-        if self._card_pending:
+        # ACP: the chat daemon's omp already has the card in its system
+        # prompt (acp_client.card_prompt_args) — only the native TUI needs it.
+        if self._card_pending and self._acp_prompt is None:
             identity = _identity_block(self.home_dir)
             if identity:
                 text = f"{identity}\n\n---\n\n{text}"
@@ -3486,7 +3490,11 @@ def serve_loop(
             write_task_context_env(task, _context_env_path)
 
             cwd = container_workspace_path(task.get("workspace_path")) or "/workspace"
-            prompt = wrap_prompt(task.get("prompt") or task.get("title") or "")
+            # Under ACP the card is already in omp's system prompt
+            # (acp_client.card_prompt_args) — prepending it again would
+            # double it. The native driver still needs the prepend.
+            prompt = wrap_prompt(task.get("prompt") or task.get("title") or "",
+                                 include_identity=_acp_env_driver() != "acp")
 
             if _lifecycle_factory is not None:
                 lifecycle: MCLifecycle = _lifecycle_factory(task)
@@ -4647,7 +4655,10 @@ except ImportError:  # pragma: no cover — native path must run without it
 
 # Default stays `native`: without OMP_DRIVER set, serve_loop runs the exact
 # pre-existing `omp -p --mode json` subprocess path (sabotage-probe guarantee).
-ACP_CONTEXT_PREFIX_FILES = ("TASK.md", "CARD.md")
+# CARD.md is not here: under ACP the card is part of omp's system prompt
+# (acp_client.card_prompt_args, $HOME/.claude/CARD.md) — prefixing a cwd
+# copy as well would put it into the conversation a second time.
+ACP_CONTEXT_PREFIX_FILES = ("TASK.md",)
 
 # Review #464 Major 6: `yolo` must auto-allow EVERY tool kind. The old list
 # ("execute", "edit", "write", "delete") dropped read/fetch/search into the
@@ -4675,11 +4686,10 @@ class ACPCancelState:
 
 
 def acp_context_prefix(cwd: str) -> str:
-    """Prepend the task context files exactly like the native path does.
+    """Prepend the local task file (cwd/TASK.md) if present.
 
-    The native path receives the already-wrapped MC dispatch prompt (task text
-    + CARD.md baked in by the backend); here we additionally inline the local
-    task/card files if present so the ACP turn sees the same context.
+    The Operating Card is NOT inlined here: an ACP omp process carries it in
+    its system prompt from the start (acp_client.card_prompt_args).
     """
     parts: list[str] = []
     for name in ACP_CONTEXT_PREFIX_FILES:

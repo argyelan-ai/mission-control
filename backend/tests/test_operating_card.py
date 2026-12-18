@@ -139,6 +139,10 @@ HARD_GATE_NAMES = [
     # (Downloader, Shakespeare) still chat with the operator via Slack —
     # gating the rule left exactly those agents writing walls of text.
     "**Chat style — scannable, not prose.**",
+    # An omp agent installed a skill by hand (git clone, npm, pip
+    # --break-system-packages): the `mc ext` rule lived only in TOOLS.md,
+    # which an omp agent never reads. The card is what it reads.
+    "**Never install a skill or plugin yourself.**",
 ]
 
 # The inbox->msg gate (PR #187, incident 2026-07-28: FreeCode answered Mark
@@ -357,3 +361,18 @@ async def test_sync_host_removes_card_when_flag_off(tmp_path: Path):
 
     assert not (config_dir / "CARD.md").exists()
     assert results.get("CARD.md") == "removed (use_operating_card=false)"
+
+
+# ── (g) Skills are requested, never installed by the agent ─────────────
+
+@pytest.mark.parametrize("role", ROLES)
+@pytest.mark.parametrize("is_lead", [True, False])
+@pytest.mark.parametrize("harness", ["omp", "claude"])
+@pytest.mark.parametrize("comm_v2", [True, False])
+def test_card_says_skills_are_requested_not_installed(role, is_lead, harness, comm_v2):
+    agent = _make_agent(role, is_lead=is_lead, harness=harness, comm_v2=comm_v2)
+    card = _render_card(agent)
+    start = card.index("8. **Never install a skill or plugin yourself.**")
+    gate = re.split(r"\n(?:\d+\. |\n)", card[start:], maxsplit=1)[0]  # gate 8's own lines
+    for needle in ("`git clone`", "`npm`", "`pip`", "`mc ext request`", "never worked around"):
+        assert needle in gate, f"skill gate lost {needle!r}: {gate!r}"

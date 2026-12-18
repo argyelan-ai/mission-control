@@ -234,7 +234,9 @@ def test_acp_total_silence_produces_no_heartbeat():
 
 
 def test_acp_run_once_prefixes_context_files(tmp_path="unused"):
-    # Context prefix: acp_context_prefix inlines TASK.md/CARD.md when present.
+    # Context prefix: acp_context_prefix inlines TASK.md when present. The
+    # card is NOT inlined: it is in omp's system prompt
+    # (acp_client.card_prompt_args, tests/test_omp_card_system_prompt.py).
     import tempfile
 
     d = tempfile.mkdtemp()
@@ -242,7 +244,7 @@ def test_acp_run_once_prefixes_context_files(tmp_path="unused"):
     Path(d, "CARD.md").write_text("# Card\nBe brief.")
     prefix = bridge.acp_context_prefix(d)
     assert "--- TASK.md ---" in prefix and "Do the thing." in prefix
-    assert "--- CARD.md ---" in prefix and "Be brief." in prefix
+    assert "CARD.md" not in prefix and "Be brief." not in prefix
     assert bridge.acp_context_prefix(tempfile.mkdtemp()) == ""
     print("PASS test_acp_run_once_prefixes_context_files")
 
