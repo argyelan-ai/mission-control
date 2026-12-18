@@ -116,6 +116,9 @@ or gate the bare-`❯` idle check on absence of `esc to interrupt`). Tracked as 
    copies (keep them byte-identical) or, if the fix is out of scope, encode the
    gap as an `xfail` with a reason and escalate.
 6. **Pin the CLI version** in `docker/cli-versions.json` and commit the fixtures.
+7. **Walk the integration checklist** in
+   [harness-dev-ring.md](harness-dev-ring.md#integration-checklist--new-harness-or-new-mode)
+   — instruction files per mode, MC tools, safety rules, skills, chat, logo.
 
 ## Key files
 

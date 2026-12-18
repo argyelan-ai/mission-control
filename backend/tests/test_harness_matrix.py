@@ -233,3 +233,44 @@ def test_last_verified_dates():
             f"column '{col['id']}': maturity {col['maturity']['level']!r} not in maturity_levels"
         )
         assert col["maturity"].get("reason"), f"column '{col['id']}': maturity needs a one-line reason"
+
+
+# ── (d) integration checklist stays paired with the matrix ───────────────────
+
+CHECKLIST_DOC = REPO_ROOT / "docs" / "harness-dev-ring.md"
+CHECKLIST_HEAD = "## Integration checklist"
+#: The modes in which instruction files must reach the model (incident
+#: 2026-12-18: the card reached tasks but no chat).
+INSTRUCTION_MODES = ("task", "chat", "nudge", "resume", "compaction")
+
+
+def _checklist_section() -> str:
+    text = CHECKLIST_DOC.read_text(encoding="utf-8")
+    assert CHECKLIST_HEAD in text, (
+        f"docs/harness-dev-ring.md lost its '{CHECKLIST_HEAD}' section — the "
+        "list of what to prove when a harness or a new mode is integrated"
+    )
+    return text.split(CHECKLIST_HEAD, 1)[1].split("\n## ", 1)[0]
+
+
+def test_integration_checklist_names_instruction_rows_and_modes():
+    section = _checklist_section()
+    rows = [row["id"] for _g, row in R.matrix_rows(DATA) if row["id"].startswith("instructions-")]
+    assert len(rows) >= 2, "the matrix needs its instructions-* rows (task and chat at least)"
+    for rid in rows:
+        assert f"`{rid}`" in section, f"the integration checklist does not point at matrix row '{rid}'"
+    lowered = section.lower()
+    missing = [m for m in INSTRUCTION_MODES if m not in lowered]
+    assert not missing, f"the integration checklist does not cover instruction mode(s) {missing}"
+
+
+def test_integration_checklist_matrix_refs_exist():
+    """Every `matrix `row-id`` pointer in the checklist names a real matrix row."""
+    section = _checklist_section()
+    ids = {row["id"] for _g, row in R.matrix_rows(DATA)}
+    cited = set()
+    for group in re.findall(r"matrix ((?:`[a-z0-9-]+`(?:, )?)+)", section):
+        cited.update(re.findall(r"`([a-z0-9-]+)`", group))
+    assert cited, "the integration checklist cites no matrix row — the pairing is gone"
+    dangling = sorted(cited - ids)
+    assert not dangling, f"the integration checklist cites unknown matrix row(s) {dangling}"

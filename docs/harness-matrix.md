@@ -29,7 +29,7 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 | **Maturity** | **stable** — the lead agent runs on it (host) and heads are offered; dev ring complete except ssh-push | **experimental** — no live agent; head run unproven; host binary far behind the pinned version | **stable** — the local-model agent (container, ACP chat with thinking, tools, resume); pinned 18.14.2 | **frozen** — task loop wired, but no live agent, no MC chat, cloud only, not offered as head (needs --yolo) | **frozen** — agent paused since quiet mode (ADR-085); MC chat kept until its own app is stable (ADR-100 §5) | **frozen** — agent paused since quiet mode (ADR-085); xAI cloud only; no MC chat; not offered as head | **frozen** — voice concierge, no task loop; to be replaced by the lead agent's voice (ROADMAP Stop 3) | **beta** — ADR-100 stage 2c, shipped 2026-11-01 (#1014, #1015); Claude Code hook only, not yet measured in daily use |
 | Last verified | 2026-11-02 | 2026-11-02 | 2026-12-16 | 2026-11-02 | 2026-11-02 | 2026-11-02 | 2026-11-02 | 2026-11-02 |
 | Dev-ring score | C: 23 yes / 1 no / 0 open; H: 23 yes / 1 no / 0 open | C: 20 yes / 1 no / 3 open; H: 21 yes / 1 no / 2 open | C: 23 yes / 1 no / 0 open; H: 21 yes / 1 no / 2 open | C: 22 yes / 1 no / 1 open; H: 22 yes / 1 no / 1 open | H: 14 yes / 1 no / 9 open | H: 22 yes / 1 no / 1 open | not in the ring | not in the ring |
-| Open cells (this table) | 3 | 10 | 2 | 4 | 10 | 10 | 4 | 4 |
+| Open cells (this table) | 3 | 10 | 2 | 4 | 12 | 11 | 4 | 4 |
 
 ## Runtime and model
 
@@ -101,6 +101,13 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 | Pane fixtures in the adapter TCK | **yes** [175] | **yes** [176] | **no** — container omp runs headless over ACP — no pane to scrape (since 2026-11-02) [177] | **yes** [178] | **open** — no fixtures; the hermes TUI path greps its own paste | **open** — no fixtures; the grok bridge scrapes its pane without a TCK | **no** — voice worker, no task loop — no pane (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — not MC-driven (since 2026-11-01) [11] |
 | Known limits | **partial** — fleet matrix refuses local runtimes (heads only, experimental); host chat bound to the lead agent's slug [179][71] | **partial** — turn-signal hooks and statusLine only on anthropic-protocol runtimes [143] | **partial** — stream idle timeout raised to 1 h (engines that hold tool arguments send nothing for minutes); cannot boot without a runtime binding [180][15] | **partial** — OAuth refresh rotation kills copied credential files; unattended only with `--yolo` [4][181] | **partial** — the only harness reading the thinking switch; ACP chat only behind `HERMES_DRIVER=acp` [182][183] | **partial** — `-p` banned fleet-wide; one persistent TUI per host [53] | **partial** — realtime voice only; one provider per call [21] | **partial** — one card enrols at most 5 live sessions sharing one rate limit; a second terminal in the same folder stays out [184][185] |
 | Live agents on this harness | **yes** — 1 active host agent (the lead) [186] | **no** — no agent (since 2026-11-02) [186] | **yes** — 1 active container agent [186] | **no** — no agent (since 2026-11-02) [186] | **no** — 1 agent, paused (since 2026-09-22) [186] | **no** — 1 agent, paused (since 2026-09-22) [186] | **yes** — 1 active voice agent [186] | **open** — guest sessions are not agent rows; not counted |
+
+## Instructions at start
+
+| Capability | Claude Code | OpenClaude | omp | Kimi Code | Hermes | Grok Build | Voice (realtime) | Terminal session (guest card) |
+|---|---|---|---|---|---|---|---|---|
+| Instruction files at start — task (CARD.md, else SOUL.md, reaches the model) | **yes** system-prompt flag — C+H: the launcher passes CARD.md (else SOUL.md) as `--append-system-prompt`; TOOLS/USER/MEMORY only by tool read. The flag itself is canary-proven; a canary on a running agent is not recorded yet [187][188][189][190] | **partial** system-prompt flag — C: same flag in the launcher; no live agent and no canary probe; H: launcher of the generic staged adapter not checked [191] | **partial** prepended text — not a system prompt: CARD.md (opt-in only, no SOUL fallback) is put before the first task prompt and once before the first comms nudge; continue-nudges skip it; rules that live only in TOOLS.md never reach the model; a long session can compact the card away (assumed). fix PR pending (branch `fix/omp-card-at-start`) [192][193][194] | **partial** harness discovery (AGENTS.md) — the launcher copies CARD.md (else SOUL.md) to AGENTS.md in the start folder, which kimi loads on its own (spike 2026-07-24 noted in the launcher); no live agent, no recent probe [195][196][197] | **open** — the bridge pastes the MC task prompt with a header; MC writes no CARD/SOUL into hermes' own config, and the dispatch prompt expects the SOUL rules from the system prompt — needs a canary probe [198][199] | **open** — the bridge comment says task.prompt carries SOUL/TOOLS, but the dispatch builder moved those rules into SOUL.md expecting a system-prompt load — the comment looks stale; needs a canary probe [200][199] | **no** — the voice worker builds its own persona in code; no MC instruction files (since 2026-09-16) [201] | **no** — MC injects nothing; the operator's CLI loads its own instruction files (since 2026-11-01) [11] |
+| Instruction files at start — chat (own chat and further chats) | **yes** system-prompt flag / file — C: the agent's own chat is the window-0 process (task row); a further chat gets CARD + handoff via `--append-system-prompt-file`, a resume with a handoff turns the prompt snapshot off (measured 19.11.2026, runner docstring); H: the lead's chat is its own session [202][203] | **partial** — C: the chat types into the same process as tasks, so the launcher flag applies; unproven (no live agent); H: no chat [191][71] | **no** — the chat daemon starts `omp acp` with no system-prompt option, so neither the card nor any MC rule reaches a chat (omp does have `--append-system-prompt`). Sealed places differ: own pinned system prompt. fix PR pending (branch `fix/omp-card-at-start`) (since 2026-12-18) [204][205][206] | **no** — no MC chat (since 2026-11-02) [77] | **open** — the ACP chat starts `hermes acp --accept-hooks` with no MC instruction file; whether hermes loads a persona or AGENTS.md of its own is not measured [207][208] | **no** — no MC chat (since 2026-11-02) [71] | **no** — not in the sessions chat (voice has its own channel) (since 2026-09-16) [71] | **no** — MC chat for guest sessions is parked (since 2026-11-01) [11] |
 
 ## Maturity levels
 
@@ -303,3 +310,25 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 184. [`scripts/comms/claude-code/README.md:11-13`](../scripts/comms/claude-code/README.md#L11-L13)
 185. [`scripts/comms/claude-code/README.md:28-30`](../scripts/comms/claude-code/README.md#L28-L30)
 186. live measurement — 2026-11-02 agents table (read-only query): active = 1 claude host agent, 1 omp container agent, 1 jarvis; paused = 1 grok, 1 hermes; no kimi or openclaude agent
+187. [`docker/mc-claude-agent/start-claude.sh:39-46`](../docker/mc-claude-agent/start-claude.sh#L39-L46)
+188. [`docker/mc-claude-agent/start-claude.sh:168-173`](../docker/mc-claude-agent/start-claude.sh#L168-L173)
+189. [`backend/templates/start-agent.sh.j2:103-109`](../backend/templates/start-agent.sh.j2#L103-L109)
+190. live measurement — 2026-12-18 claude -p with --append-system-prompt carrying a canary rule answered the canary; control run without the flag answered NONE
+191. [`docker/mc-agent-base/start-claude.sh:46-51`](../docker/mc-agent-base/start-claude.sh#L46-L51)
+192. [`docker/omp-bridge/bridge.py:1173-1222`](../docker/omp-bridge/bridge.py#L1173-L1222)
+193. [`docker/omp-bridge/bridge.py:3489`](../docker/omp-bridge/bridge.py#L3489)
+194. [`docker/omp-bridge/bridge.py:3006-3009`](../docker/omp-bridge/bridge.py#L3006-L3009)
+195. [`docker/mc-kimi-agent/start-kimi.sh:10-15`](../docker/mc-kimi-agent/start-kimi.sh#L10-L15)
+196. [`docker/mc-kimi-agent/start-kimi.sh:34-39`](../docker/mc-kimi-agent/start-kimi.sh#L34-L39)
+197. [`docker/kimi-host/start-kimi-host.sh:13-20`](../docker/kimi-host/start-kimi-host.sh#L13-L20)
+198. [`scripts/hermes-bridge.py:1126-1129`](../scripts/hermes-bridge.py#L1126-L1129)
+199. [`backend/app/services/dispatch_message_builder.py:1155-1159`](../backend/app/services/dispatch_message_builder.py#L1155-L1159)
+200. [`scripts/grok-bridge.py:1105-1113`](../scripts/grok-bridge.py#L1105-L1113)
+201. [`voice_worker/main.py:155-163`](../voice_worker/main.py#L155-L163)
+202. [`backend/app/services/claude_chat_runner.py:22-37`](../backend/app/services/claude_chat_runner.py#L22-L37)
+203. [`backend/app/services/claude_chat_runner.py:228-254`](../backend/app/services/claude_chat_runner.py#L228-L254)
+204. [`docker/omp-bridge/acp_client.py:211-233`](../docker/omp-bridge/acp_client.py#L211-L233)
+205. live measurement — 2026-12-18 omp agent with the operating card on: a chat got no MC instructions and installed a third-party skill by hand instead of filing `mc ext request`
+206. [`docker/omp-bridge/acp_client.py:236-287`](../docker/omp-bridge/acp_client.py#L236-L287)
+207. [`scripts/hermes_acp_chat.py:60`](../scripts/hermes_acp_chat.py#L60)
+208. [`scripts/hermes_acp_chat.py:153`](../scripts/hermes_acp_chat.py#L153)
