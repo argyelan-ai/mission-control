@@ -35,6 +35,7 @@ existing mechanism, needs the operator before it is built.
 | Product and design | [PRODUCT.md](PRODUCT.md) · [DESIGN.md](DESIGN.md) + [docs/design/ui-craft.md](docs/design/ui-craft.md) |
 | Product map, rule register, known gaps (`kz check`) | [docs/produkt/README.md](docs/produkt/README.md) |
 | What each harness can do in MC | [docs/harness-matrix.md](docs/harness-matrix.md) (generated from `docs/harness-matrix.json`) |
+| Integrating a harness, or a new mode of one (what to prove) | [docs/harness-dev-ring.md](docs/harness-dev-ring.md#integration-checklist--new-harness-or-new-mode) |
 | Extension points (where a new panel, page, command, section or card docks) | [docs/extension-points.md](docs/extension-points.md) (generated from `docs/extension-points.json`) |
 | What really blocks (CI jobs, hooks, guards) | [tools/guards/GATES.md](tools/guards/GATES.md) |
 
