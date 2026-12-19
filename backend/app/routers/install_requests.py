@@ -15,7 +15,6 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -26,7 +25,7 @@ from app.models.approval import Approval
 from app.models.chat_record import Chat, ChatSession
 from app.redis_client import RedisKeys, get_redis
 from app.scopes import get_agent_effective_scopes, require_unsealed
-from app.services import chat_record, install_executor
+from app.services import board_reads, chat_record, install_executor
 from app.services.install_allowlist import (
     AllowlistError,
     list_allowed_sources,
@@ -485,36 +484,8 @@ async def _write_line(session: AsyncSession, chat: Chat, row: ChatSession,
 # ── Status + search (read-only, for `mc ext status` / `mc ext search`) ────
 
 
-def _request_out(a: Approval) -> dict:
-    p = a.payload or {}
-    return {
-        "approval_id": str(a.id),
-        "status": a.status,
-        "action_type": a.action_type,
-        "name": p.get("name"),
-        "source": p.get("source"),
-        "commit": p.get("commit"),
-        "files": p.get("files"),
-        "target_agent_name": p.get("target_agent_name"),
-        "chat_id": p.get("requester_chat_id"),
-        "task_id": p.get("requester_task_id"),
-        "failure_reason": a.failure_reason,
-        "resolver_note": a.resolver_note,
-        "created_at": a.created_at.isoformat() if getattr(a, "created_at", None) else None,
-        "resolved_at": a.resolved_at.isoformat() if a.resolved_at else None,
-        "expires_at": a.expires_at.isoformat() if getattr(a, "expires_at", None) else None,
-    }
-
-
 # The kinds filed on this route — from the approval registry (ADR-110 §8).
-from app.services.request_kinds.install import INSTALL_ACTION_TYPES as _INSTALL_ACTIONS, INSTALL_TTL  # noqa: E402
-
-
-def _concerns(a: Approval, agent: Agent) -> bool:
-    """An agent sees a request it filed or one that targets it."""
-    p = a.payload or {}
-    me = str(agent.id)
-    return p.get("requester_agent_id") == me or p.get("target_agent_id") == me
+from app.services.request_kinds.install import INSTALL_TTL  # noqa: E402
 
 
 @router.get("")
@@ -528,21 +499,7 @@ async def list_install_requests(
     ``total`` counts all of them, not only the ``limit`` newest in
     ``requests`` — a tool says "N of M" instead of passing a slice off as
     the whole (ADR-110 §6)."""
-    me = str(agent.id)
-    mine = (
-        Approval.action_type.in_(_INSTALL_ACTIONS),
-        or_(
-            Approval.payload["requester_agent_id"].as_string() == me,  # type: ignore[index]
-            Approval.payload["target_agent_id"].as_string() == me,  # type: ignore[index]
-        ),
-    )
-    rows = (
-        await session.exec(
-            select(Approval).where(*mine).order_by(Approval.created_at.desc()).limit(limit)
-        )
-    ).all()
-    total = (await session.exec(select(func.count()).select_from(Approval).where(*mine))).one()
-    return {"requests": [_request_out(r) for r in rows if _concerns(r, agent)], "total": int(total)}
+    return await board_reads.list_install_requests(session, agent.id, limit=limit)
 
 
 def _frontmatter(text: str) -> dict[str, str]:
@@ -613,7 +570,4 @@ async def get_install_request(
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     """One install request — only for the agent that filed it or that it targets."""
-    a = await session.get(Approval, approval_id)
-    if a is None or a.action_type not in _INSTALL_ACTIONS or not _concerns(a, agent):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Install request not found")
-    return _request_out(a)
+    return await board_reads.get_install_request(session, agent.id, approval_id)

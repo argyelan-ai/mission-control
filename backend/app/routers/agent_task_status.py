@@ -28,13 +28,12 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlmodel.ext.asyncio.session import AsyncSession
-from sqlalchemy import String, cast, func
 from sqlmodel import select, or_, and_
 
 from app.auth import require_agent
@@ -45,6 +44,7 @@ from app.models.agent import Agent
 from app.models.approval import Approval
 from app.models.board import Board, Project
 from app.models.task import Task, TaskComment, TaskDependency
+from app.services import board_reads
 from app.services.task_views import agent_task_view
 from app.services.activity import emit_event
 from app.services.task_state import lock_and_set
@@ -935,7 +935,7 @@ async def agent_list_tasks(
     """List a board's tasks — with optional filters.
 
     ``assignee`` (an agent id or name of the own board, see
-    ``_resolve_assignee``) keeps that agent's cards over the whole board,
+    ``board_reads.resolve_assignee``) keeps that agent's cards over the whole board,
     exactly as ``task-counts`` counts them (ADR-110 S2r2).
 
     ``project_id`` keeps one project's tasks; ``since`` (ISO date or time,
@@ -950,113 +950,11 @@ async def agent_list_tasks(
     prefix is ambiguous; the caller lists them, it never picks one."""
     if agent.board_id != board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
-
-    owner = await _resolve_assignee(session, board_id, assignee)
-    query = _task_filter(select(Task).where(Task.board_id == board_id), status_filter, project_id, since,
-                         owner.id if owner else None)
-    if id_prefix:
-        prefix = id_prefix.lower()
-        # The first 8 characters read the same in every store (PostgreSQL's
-        # uuid text and SQLite's hex both start with them); the rest is
-        # checked on the full id below.
-        query = query.where(cast(Task.id, String).ilike(prefix[:8] + "%"))
-    if assigned_agent_id:
-        query = query.where(Task.assigned_agent_id == assigned_agent_id)
-    if parent_task_id:
-        query = query.where(Task.parent_task_id == parent_task_id)
-    query = query.order_by(Task.created_at.desc()).limit(limit)
-
-    result = await session.exec(query)
-    tasks = result.all()
-    if id_prefix:
-        tasks = [t for t in tasks if str(t.id).startswith(id_prefix.lower())]
-
-    # Resolve agent names
-    agent_ids = {t.assigned_agent_id for t in tasks if t.assigned_agent_id}
-    agent_map: dict[str, str] = {}
-    if agent_ids:
-        agents_result = await session.exec(
-            select(Agent).where(Agent.id.in_(agent_ids))  # type: ignore[attr-defined]
-        )
-        agent_map = {str(a.id): a.name for a in agents_result.all()}
-
-    project_ids = {t.project_id for t in tasks if t.project_id}
-    project_map: dict[str, str] = {}
-    if project_ids:
-        projects_result = await session.exec(
-            select(Project).where(Project.id.in_(project_ids))  # type: ignore[attr-defined]
-        )
-        project_map = {str(p.id): p.name for p in projects_result.all()}
-
-    return [
-        {
-            "id": str(t.id),
-            "title": t.title,
-            "status": t.status,
-            "priority": t.priority,
-            "task_type": t.task_type,
-            "assigned_agent_id": str(t.assigned_agent_id) if t.assigned_agent_id else None,
-            "assigned_agent_name": agent_map.get(str(t.assigned_agent_id)) if t.assigned_agent_id else None,
-            "parent_task_id": str(t.parent_task_id) if t.parent_task_id else None,
-            "project_id": str(t.project_id) if t.project_id else None,
-            "project_name": project_map.get(str(t.project_id)) if t.project_id else None,
-            "created_at": t.created_at.isoformat() if t.created_at else None,
-            "updated_at": t.updated_at.isoformat() if t.updated_at else None,
-            "dispatched_at": t.dispatched_at.isoformat() if t.dispatched_at else None,
-            "completed_at": t.completed_at.isoformat() if t.completed_at else None,
-        }
-        for t in tasks
-    ]
-
-
-async def _resolve_assignee(session: AsyncSession, board_id: uuid.UUID, value: str | None) -> Agent | None:
-    """``assignee`` → one agent of the own board, or None when not given.
-
-    An agent id, or a name: an exact name in any case wins, else a unique
-    part of a name. Only agents of this board count (archived ones too —
-    their cards stay theirs). An unknown value is 404, a part of several
-    names is 409 naming them, so a model asks with the full name instead of
-    reading an empty list as "no cards" (ADR-110 S2r2)."""
-    if value is None:
-        return None
-    wanted = value.strip()
-    if not wanted:
-        raise HTTPException(status_code=422, detail="assignee is empty")
-    agents = (await session.exec(select(Agent).where(Agent.board_id == board_id))).all()
-    try:
-        agent_id = uuid.UUID(wanted)
-    except ValueError:
-        agent_id = None
-    if agent_id is not None:
-        matches = [a for a in agents if a.id == agent_id]
-    else:
-        low = wanted.casefold()
-        matches = ([a for a in agents if (a.name or "").casefold() == low]
-                   or [a for a in agents if low in (a.name or "").casefold()])
-    if not matches:
-        raise HTTPException(status_code=404, detail=f"No agent '{wanted}' on this board")
-    if len(matches) > 1:
-        names = ", ".join(sorted(a.name for a in matches))
-        raise HTTPException(status_code=409,
-                            detail=f"'{wanted}' matches several agents: {names}. Use the full name.")
-    return matches[0]
-
-
-def _task_filter(query, status_filter: str | None, project_id: uuid.UUID | None, since: datetime | None,
-                 assignee_id: uuid.UUID | None = None):
-    """The filters the task list and the task counts share, so "N of M"
-    always counts the same set the list was cut from."""
-    if assignee_id:
-        query = query.where(Task.assigned_agent_id == assignee_id)
-    if status_filter:
-        query = query.where(Task.status == status_filter)
-    if project_id:
-        query = query.where(Task.project_id == project_id)
-    if since is not None:
-        if since.tzinfo is None:
-            since = since.replace(tzinfo=timezone.utc)
-        query = query.where(Task.updated_at >= since)  # type: ignore[operator]
-    return query
+    return await board_reads.list_tasks(
+        session, board_id, status_filter=status_filter, assigned_agent_id=assigned_agent_id,
+        parent_task_id=parent_task_id, project_id=project_id, since=since, id_prefix=id_prefix,
+        assignee=assignee, limit=limit,
+    )
 
 
 @router.get("/boards/{board_id}/task-counts")
@@ -1079,15 +977,7 @@ async def agent_task_counts(
     """
     if agent.board_id != board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
-    owner = await _resolve_assignee(session, board_id, assignee)
-    query = _task_filter(select(Task.status, func.count()).where(Task.board_id == board_id),
-                         None, project_id, since, owner.id if owner else None)
-    rows = (await session.exec(query.group_by(Task.status))).all()
-    by_status = {str(st): int(n) for st, n in rows}
-    body: dict = {"total": sum(by_status.values()), "by_status": dict(sorted(by_status.items()))}
-    if owner is not None:
-        body["assignee"] = {"id": str(owner.id), "name": owner.name}
-    return body
+    return await board_reads.task_counts(session, board_id, project_id=project_id, since=since, assignee=assignee)
 
 
 @router.get("/boards/{board_id}/tasks/{task_id}/detail", dependencies=[Depends(require_unsealed)])
