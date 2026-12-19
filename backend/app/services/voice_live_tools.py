@@ -109,13 +109,26 @@ class VoiceToolError(Exception):
 
 @dataclass
 class _Call:
-    agent_id: uuid.UUID
+    #: The agent an agent-mode call talks to; ``None`` for a Jarvis call.
+    agent_id: uuid.UUID | None
     expires_at: float
     #: The chat the call belongs to (ADR-113 PR C): the agent's own chat or
     #: a further chat of it; ``None`` while the chat record is off.
     chat_id: uuid.UUID | None = None
     hits: dict[str, deque] = field(default_factory=dict)
     last_send: tuple[str, float] | None = None
+    # ── Jarvis call (ADR-115 PR 2) ──
+    #: ``agent``: the per-agent chat mic. ``jarvis``: no agent, reads MC.
+    kind: str = "agent"
+    #: The logged-in user who minted the call; only they may use it.
+    user_id: uuid.UUID | None = None
+    #: The active board, fixed when the call was minted.
+    board_id: uuid.UUID | None = None
+    #: The read switches that were on at mint. The executor intersects them
+    #: with the switches as they are NOW on every tool call.
+    grants: frozenset[str] = frozenset()
+    #: Characters of read results handed to the voice so far.
+    result_chars: int = 0
 
 
 # In-process: the backend runs one worker (see agent_chat_input._LAST_SENT).
@@ -128,7 +141,7 @@ def _now() -> float:
     return time.monotonic()
 
 
-def open_call(agent_id: uuid.UUID, chat_id: uuid.UUID | None = None) -> str:
+def open_call(agent_id: uuid.UUID | None, chat_id: uuid.UUID | None = None) -> str:
     """Registers a new call for ``agent_id`` (in chat ``chat_id``) and
     returns its reference."""
     now = _now()
@@ -137,6 +150,28 @@ def open_call(agent_id: uuid.UUID, chat_id: uuid.UUID | None = None) -> str:
     ref = secrets.token_urlsafe(24)
     _CALLS[ref] = _Call(agent_id=agent_id, expires_at=now + call_ttl_s(), chat_id=chat_id)
     return ref
+
+
+def open_jarvis_call(user_id: uuid.UUID, board_id: uuid.UUID, grants: frozenset[str]) -> str:
+    """Registers a Jarvis call (ADR-115 §1): no agent; bound to the user who
+    minted it, to the board active at mint, and to the switches on then."""
+    ref = open_call(None)
+    call = _CALLS[ref]
+    call.kind, call.user_id, call.board_id, call.grants = "jarvis", user_id, board_id, frozenset(grants)
+    return ref
+
+
+def check_jarvis_call(ref: str, user_id: uuid.UUID) -> _Call:
+    call = _CALLS.get(ref or "")
+    if call is None:
+        raise VoiceToolError("call_unknown", 403)
+    if call.expires_at <= _now():
+        raise VoiceToolError("call_expired", 403)
+    if call.kind != "jarvis":
+        raise VoiceToolError("wrong_call", 403)
+    if call.user_id != user_id:
+        raise VoiceToolError("wrong_user", 403)
+    return call
 
 
 def call_chat(ref: str) -> uuid.UUID | None:
@@ -151,18 +186,18 @@ def check_call(ref: str, agent_id: uuid.UUID) -> _Call:
         raise VoiceToolError("call_unknown", 403)
     if call.expires_at <= _now():
         raise VoiceToolError("call_expired", 403)
-    if call.agent_id != agent_id:
+    if call.kind != "agent" or call.agent_id != agent_id:
         # A call opened for agent A must never reach agent B.
         raise VoiceToolError("wrong_agent", 403)
     return call
 
 
-def take_rate(call: _Call, tool: str) -> None:
+def take_rate(call: _Call, tool: str, limit: int | None = None) -> None:
     now = _now()
     hits = call.hits.setdefault(tool, deque())
     while hits and now - hits[0] > RATE_WINDOW_S:
         hits.popleft()
-    if len(hits) >= RATE_LIMITS[tool]:
+    if len(hits) >= (RATE_LIMITS[tool] if limit is None else limit):
         raise VoiceToolError("rate_limited", 429)
     hits.append(now)
 

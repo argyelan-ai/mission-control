@@ -35,6 +35,7 @@ voice talks on the operator's behalf. Separate from ``routers/voice.py``
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import uuid
 from typing import Any, Literal
@@ -59,6 +60,7 @@ from app.services import (
     voice_live_usage,
     voice_progress,
 )
+from app.services import jarvis_switches, voice_jarvis_tools
 from app.services.voice_live_tools import VoiceToolError
 
 logger = logging.getLogger("mc.voice_live")
@@ -98,11 +100,16 @@ async def _budget(session: AsyncSession) -> VoiceLiveBudget:
 
 
 class VoiceLiveSessionBody(BaseModel):
-    agent_id: uuid.UUID
+    #: ``agent`` (default): the chat mic of one agent. ``jarvis`` (ADR-115
+    #: PR 2): no agent; the voice reads MC on ``board_id``.
+    mode: Literal["agent", "jarvis"] = "agent"
+    agent_id: uuid.UUID | None = None
     lang: Literal["de", "en"] = "en"
     #: A further chat of this agent the call belongs to; omitted = the
     #: agent's own chat (ADR-113 PR C).
     chat_id: uuid.UUID | None = None
+    #: Jarvis only: the active board, fixed for the call's whole life.
+    board_id: uuid.UUID | None = None
 
 
 class VoiceLiveSession(BaseModel):
@@ -117,6 +124,13 @@ class VoiceLiveSession(BaseModel):
     #: The chat the call belongs to; ``None`` while the chat record is off
     #: or the agent has no chat in it yet.
     chat_id: uuid.UUID | None = None
+
+
+class JarvisSession(VoiceLiveSession):
+    """A Jarvis call's answer: ``agent_name`` is its display name. Sent as
+    its own JSON so the agent mic's answer stays byte-for-byte as before."""
+
+    mode: Literal["jarvis"] = "jarvis"
 
 
 async def _require_enabled() -> None:
@@ -219,6 +233,10 @@ async def create_session(
     session: AsyncSession = Depends(get_session),
 ):
     await _require_enabled()
+    if body.mode == "jarvis":
+        return await _create_jarvis_session(body, _user, session)
+    if body.agent_id is None:
+        raise HTTPException(status_code=422, detail={"reason": "agent_required"})
     agent = await session.get(Agent, body.agent_id)
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
@@ -253,6 +271,164 @@ async def create_session(
         limits=VoiceLiveLimits(**voice_live_usage.limits()),
         chat_id=chat_id,
     )
+
+
+# ── Jarvis: the voice of MC itself, read only (ADR-115 PR 2) ────────────
+
+
+async def _require_jarvis() -> None:
+    """Voice on AND the Jarvis switch on; else the call type does not exist."""
+    await _require_enabled()
+    if not voice_live.is_jarvis_enabled():
+        raise HTTPException(status_code=404, detail="voice_jarvis_disabled")
+
+
+async def _create_jarvis_session(body: VoiceLiveSessionBody, user: Any, session: AsyncSession):
+    """A Jarvis call: no agent; bound to this user, the board active now and
+    the read switches on now. Only tools of switched-on areas are offered."""
+    from app.models.board import Board
+
+    if not voice_live.is_jarvis_enabled():
+        raise HTTPException(status_code=404, detail="voice_jarvis_disabled")
+    if body.agent_id is not None or body.chat_id is not None:
+        raise HTTPException(status_code=422, detail={"reason": "jarvis_has_no_agent"})
+    if body.board_id is None:
+        raise HTTPException(status_code=422, detail={"reason": "board_required"})
+    if await session.get(Board, body.board_id) is None:
+        raise HTTPException(status_code=404, detail={"reason": "board_not_found"})
+    if (await voice_live_usage.budget_state(session)).reached:
+        logger.info("voice_live jarvis session refused: daily budget reached")
+        return JSONResponse(status_code=402, content={"detail": {"reason": "budget_reached"}})
+    grants = jarvis_switches.granted(await jarvis_switches.load_read(session, user.id))
+    name = voice_live.jarvis_display_name()
+    preference = await voice_live.load_voice_language_preference(session, user.id)
+    lang, transcription_lang = voice_live.resolve_voice_language(preference, body.lang)
+    config = voice_live.build_jarvis_session_config(
+        name, lang, voice_jarvis_tools.openai_tools(grants), transcription_lang
+    )
+    try:
+        minted = await voice_live.mint_client_secret(name, lang, transcription_lang, session_config=config)
+    except voice_live.VoiceLiveError as exc:
+        return JSONResponse(status_code=exc.status, content={"detail": {"reason": exc.reason}})
+    call_ref = voice_live_tools.open_jarvis_call(user.id, body.board_id, grants)
+    await voice_live_usage.open_row(session, call_ref, None, name, minted.model)
+    logger.info("voice_live jarvis session: board=%s areas=%s", body.board_id, ",".join(sorted(grants)))
+    answer = JarvisSession(
+        client_secret=minted.client_secret,
+        expires_at=minted.expires_at,
+        model=minted.model,
+        voice=minted.voice,
+        calls_url=minted.calls_url,
+        agent_name=name,
+        call_ref=call_ref,
+        limits=VoiceLiveLimits(**voice_live_usage.limits()),
+    )
+    return JSONResponse(content=answer.model_dump(mode="json"))
+
+
+class JarvisArea(BaseModel):
+    id: str
+    read: bool
+    #: The area has read tools in this version (the others follow with the
+    #: action registry); its switch is stored either way.
+    available: bool
+
+
+class JarvisView(BaseModel):
+    name: str
+    persona_version: str
+    areas: list[JarvisArea]
+    #: The chat-text read switch inside "Agents and chats".
+    chat_text: bool
+
+
+def _jarvis_view(read: dict[str, bool]) -> JarvisView:
+    have = voice_jarvis_tools.areas_with_tools()
+    return JarvisView(
+        name=voice_live.jarvis_display_name(),
+        persona_version=voice_live.JARVIS_PERSONA_VERSION,
+        areas=[JarvisArea(id=a, read=read[a], available=a in have) for a in jarvis_switches.AREAS],
+        chat_text=read[jarvis_switches.CHAT_TEXT],
+    )
+
+
+@router.get("/jarvis", response_model=JarvisView)
+async def get_jarvis(
+    _user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+) -> JarvisView:
+    """Is the Jarvis call type on, what is it called, and the user's read
+    switches (Settings → Jarvis). 404 while the switch is off: then the nav
+    mic and Settings stay exactly as before."""
+    await _require_jarvis()
+    return _jarvis_view(await jarvis_switches.load_read(session, _user.id))
+
+
+class JarvisSwitchesBody(BaseModel):
+    model_config = {"extra": "forbid"}
+    read: dict[Literal[jarvis_switches.READ_SWITCHES], bool]  # type: ignore[valid-type]
+
+
+@router.put("/jarvis/switches", response_model=JarvisView)
+async def put_jarvis_switches(
+    body: JarvisSwitchesBody,
+    _user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+) -> JarvisView:
+    """The ONLY writer of Jarvis's switches: a tap in Settings by the
+    logged-in user. No voice tool reaches this route (the Jarvis catalog is
+    reads only, ``voice_jarvis_tools.load_catalog``), and the generic
+    settings store refuses the key (``routers/settings.py``)."""
+    await _require_jarvis()
+    read = await jarvis_switches.save_read(session, _user.id, dict(body.read))
+    return _jarvis_view(read)
+
+
+class JarvisToolBody(BaseModel):
+    model_config = {"extra": "forbid"}
+    call_ref: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=64)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+_BUDGET_SAY = "NOT read: this call has read as much as one call may. Say so and suggest a new call."
+
+
+@router.post("/jarvis/tool")
+async def run_jarvis_tool(
+    body: JarvisToolBody,
+    _user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+):
+    """One read of a Jarvis call. Guards, in order: voice and Jarvis on,
+    admin, the call is known, unexpired, a Jarvis call and THIS user's; the
+    tool is in the catalog; its area was on at mint AND is on now (checked
+    against the stored switches on every call, fail closed); per-call rate
+    limit and read budget."""
+    await _require_jarvis()
+    try:
+        call = voice_live_tools.check_jarvis_call(body.call_ref, _user.id)
+        tool = voice_jarvis_tools.get_tool(body.name)
+        if tool is None:
+            raise VoiceToolError("unknown_tool", 422)
+        now = jarvis_switches.granted(await jarvis_switches.load_read(session, _user.id))
+        if not (voice_jarvis_tools.allowed(tool, call.grants) and voice_jarvis_tools.allowed(tool, now)):
+            logger.info("voice_live jarvis tool %s refused: area off", tool.name)
+            raise VoiceToolError("area_off", 403)
+        voice_live_tools.take_rate(call, f"jarvis:{tool.name}", voice_jarvis_tools.RATE_PER_TOOL)
+    except VoiceToolError as exc:
+        return _tool_error(exc)
+    if call.result_chars >= voice_jarvis_tools.CALL_RESULT_MAX_CHARS:
+        return {"output": {"error": "read_budget_spent", "say": _BUDGET_SAY}}
+    assert call.board_id is not None
+    output = await voice_jarvis_tools.run(session, call.board_id, tool.name, body.arguments)
+    size = len(json.dumps(output, ensure_ascii=False))
+    if call.result_chars + size > voice_jarvis_tools.CALL_RESULT_MAX_CHARS:
+        call.result_chars = voice_jarvis_tools.CALL_RESULT_MAX_CHARS
+        return {"output": {"error": "read_budget_spent", "say": _BUDGET_SAY}}
+    call.result_chars += size
+    logger.info("voice_live jarvis tool %s ok chars=%d", tool.name, size)
+    return {"output": output}
 
 
 # ── the call's chat: "N cards" and the card signal (ADR-113 PR C) ────────
@@ -730,7 +906,8 @@ class VoiceUsageTotals(_Strict):
 
 class VoiceUsageBody(_Strict):
     call_ref: str = Field(min_length=1, max_length=128)
-    agent_id: uuid.UUID
+    #: ``None`` for a Jarvis call (it has no agent; its row has none either).
+    agent_id: uuid.UUID | None = None
     usage: VoiceUsageTotals
     #: The browser is ending the call (last report).
     ended: bool = False

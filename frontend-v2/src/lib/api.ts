@@ -315,6 +315,25 @@ export interface VoiceUsageSummary {
   per_minute_usd: number | null;
 }
 
+/** The areas of Jarvis's read switches (ADR-115 §3), in settings order. */
+export type JarvisArea =
+  | "tasks"
+  | "agents_chats"
+  | "models_devices"
+  | "approvals"
+  | "notes_knowledge"
+  | "schedules_loops";
+export type JarvisReadSwitch = JarvisArea | "chat_text";
+
+/** `GET /api/v1/voice/live/jarvis` (ADR-115 PR 2). */
+export interface JarvisView {
+  name: string;
+  persona_version: string;
+  /** `available` = the area has read tools in this version. */
+  areas: { id: JarvisArea; read: boolean; available: boolean }[];
+  chat_text: boolean;
+}
+
 /** A chat of MC's chat record (ADR-103; S2: several per agent). */
 export type RecordChat = {
   id: string;
@@ -2686,6 +2705,39 @@ export const api = {
         method: "POST",
         body: JSON.stringify(chatId ? { agent_id: agentId, lang, chat_id: chatId } : { agent_id: agentId, lang }),
       }),
+    /** A Jarvis call (ADR-115 PR 2): no agent; the voice reads MC on
+     *  `boardId`, the active board, fixed for the call. 404 = switch off. */
+    jarvisSession: (
+      boardId: string,
+      lang: "de" | "en",
+    ): Promise<{
+      client_secret: string;
+      expires_at: number;
+      model: string;
+      voice: string;
+      calls_url: string;
+      agent_name: string;
+      call_ref: string;
+      limits?: VoiceLiveLimitsResponse;
+      chat_id?: string | null;
+      mode: "jarvis";
+    }> =>
+      request("/api/v1/voice/live/session", {
+        method: "POST",
+        body: JSON.stringify({ mode: "jarvis", board_id: boardId, lang }),
+      }),
+    /** Jarvis on? Its name and the user's read switches. 404 = switch off. */
+    jarvis: (): Promise<JarvisView> => request("/api/v1/voice/live/jarvis"),
+    /** Changes read switches (Settings → Jarvis). Only this route writes them. */
+    jarvisSwitches: (read: Partial<Record<JarvisReadSwitch, boolean>>): Promise<JarvisView> =>
+      request("/api/v1/voice/live/jarvis/switches", { method: "PUT", body: JSON.stringify({ read }) }),
+    /** One read of a Jarvis call; MC runs it in-process, the browser relays. */
+    jarvisTool: (body: {
+      call_ref: string;
+      name: string;
+      arguments: Record<string, unknown>;
+    }): Promise<{ output: Record<string, unknown> }> =>
+      request("/api/v1/voice/live/jarvis/tool", { method: "POST", body: JSON.stringify(body) }),
     /** How many cards the call's chat shows (ADR-113 PR C): a number, never
      *  a card. 404 = record or voice off, or not this operator's chat. */
     chatCards: (chatId: string): Promise<{ chat_id: string; count: number }> =>
@@ -2718,7 +2770,8 @@ export const api = {
      *  with its own prices; `hang_up` = end the call now (budget, max length). */
     usage: (body: {
       call_ref: string;
-      agent_id: string;
+      /** Omitted for a Jarvis call (it has no agent). */
+      agent_id?: string;
       usage: {
         input_text_tokens: number;
         input_audio_tokens: number;
