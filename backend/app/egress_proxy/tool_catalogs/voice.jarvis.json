@@ -1,0 +1,25 @@
+{
+ "comment": "The read tools of a Jarvis voice call (ADR-115 PR 2). Each tool runs in MC, in-process, through the read services of ADR-115 PR 1 (services/board_reads.py, services/chat_reads.py, services/box_status.py) — never over HTTP, never with an agent token. 'routes' names the agent read routes whose service bodies a tool calls; tests/test_voice_jarvis_catalog.py holds them to a subset of the sealed reader's MC rules (profiles/sealed.reader.json) plus the three chat read routes (routers/agent_chats.py), and holds the tool names equal to services/voice_jarvis_tools.py and frontend-v2 tools.ts. 'area' is the settings area whose read switch offers the tool; 'switch' (optional) is a further read switch inside that area. Reads only: no tool here writes.",
+ "tools": [
+  {"name": "find_tasks", "area": "tasks", "service": "board_reads.list_tasks + board_reads.task_counts",
+   "routes": ["GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/task-counts"]},
+  {"name": "task_checklist", "area": "tasks", "service": "board_reads.list_tasks + board_reads.task_checklist",
+   "routes": ["GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/checklist"]},
+  {"name": "task_results", "area": "tasks", "service": "board_reads.list_tasks + board_reads.list_deliverables + board_reads.deliverable_text",
+   "routes": ["GET /api/v1/agent/boards/{board_id}/tasks", "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables", "GET /api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}/text"]},
+  {"name": "list_projects", "area": "tasks", "service": "board_reads.list_projects",
+   "routes": ["GET /api/v1/agent/boards/{board_id}/projects"]},
+  {"name": "get_project", "area": "tasks", "service": "board_reads.list_projects + board_reads.project_detail",
+   "routes": ["GET /api/v1/agent/boards/{board_id}/projects", "GET /api/v1/agent/projects/{project_id}"]},
+  {"name": "list_agents", "area": "agents_chats", "service": "board_reads.list_board_agents",
+   "routes": ["GET /api/v1/agent/boards/{board_id}/agents"]},
+  {"name": "list_chats", "area": "agents_chats", "switch": "chat_text", "service": "board_reads.list_board_agents + chat_reads.list_chats",
+   "routes": ["GET /api/v1/agent/boards/{board_id}/agents", "GET /api/v1/agent/chats"]},
+  {"name": "search_chats", "area": "agents_chats", "switch": "chat_text", "service": "board_reads.list_board_agents + chat_reads.search_chats",
+   "routes": ["GET /api/v1/agent/boards/{board_id}/agents", "GET /api/v1/agent/chats/search"]},
+  {"name": "chat_messages", "area": "agents_chats", "switch": "chat_text", "service": "board_reads.list_board_agents + chat_reads.list_chats + chat_reads.chat_messages",
+   "routes": ["GET /api/v1/agent/boards/{board_id}/agents", "GET /api/v1/agent/chats", "GET /api/v1/agent/chats/{chat_id}/messages"]},
+  {"name": "box_status", "area": "models_devices", "service": "box_status.read_box_status",
+   "routes": ["GET /api/v1/agent/boxes/status"]}
+ ]
+}

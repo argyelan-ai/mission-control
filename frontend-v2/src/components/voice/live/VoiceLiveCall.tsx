@@ -42,6 +42,12 @@
  * count is a number from MC, read again on the chat's content-free signal
  * (`chat_card`, ids only). Nothing writes cards before PR W, so the bar
  * reads "Open chat" as before.
+ *
+ * Jarvis (ADR-115 PR 2, behind MC's `VOICE_JARVIS_ENABLED`, default off):
+ * when MC answers `GET /voice/live/jarvis`, the navigation mic starts a
+ * Jarvis call instead — no agent, the voice reads MC on the active board.
+ * Its target carries `jarvisBoardId`; it has no chat, so it never docks and
+ * its bar has no "Open chat". With the switch off nothing here changes.
  */
 
 import {
@@ -83,6 +89,9 @@ export interface VoiceTarget {
   /** A further chat of the agent the call belongs to; omitted = the
    *  agent's own chat (ADR-113 PR C). */
   chatId?: string;
+  /** A Jarvis call (ADR-115 PR 2): the board it reads, fixed at start.
+   *  `agentId` is then empty and `agentName` is Jarvis's display name. */
+  jarvisBoardId?: string;
 }
 
 /** Where the compact bar's link goes: the target's further chat, or the
@@ -94,6 +103,7 @@ function targetHref(target: VoiceTarget): string {
 
 /** Start (or retry) a call for `target`, with its chat when it names one. */
 function startFor(start: VoiceLiveCall["start"], target: VoiceTarget): Promise<void> {
+  if (target.jarvisBoardId) return start(undefined, undefined, target.jarvisBoardId);
   return target.chatId ? start(target.agentId, target.chatId) : start(target.agentId);
 }
 
@@ -151,6 +161,9 @@ export interface VoiceLiveCallContextValue {
   target: VoiceTarget | null;
   /** The navigation mic's agent: the lead agent, null while unknown/none. */
   lead: VoiceTarget | null;
+  /** The navigation mic's Jarvis call (ADR-115 PR 2): set only while MC has
+   *  Jarvis on and a board is active; it then wins over `lead`. */
+  jarvis: VoiceTarget | null;
   startCall: (target: VoiceTarget) => void;
   /** A chat for `agentId` is on screen; returns the unregister. */
   registerDock: (agentId: string, handlers: DockHandlers) => () => void;
@@ -186,6 +199,43 @@ export function loadLeadTarget(boardId: string | null): Promise<VoiceTarget | nu
 /** Test seam. */
 export function resetLeadTargetCache(): void {
   leadCache.clear();
+}
+
+// Jarvis's name, once per page load; 404 (switch off) or any failure = none.
+let jarvisCache: Promise<string | null> | null = null;
+
+export function loadJarvisName(): Promise<string | null> {
+  if (!jarvisCache) {
+    jarvisCache = Promise.resolve()
+      .then(() => api.voiceLive.jarvis())
+      .then((v) => (v?.name ? v.name : null))
+      .catch(() => null);
+  }
+  return jarvisCache;
+}
+
+/** Test seam. */
+export function resetJarvisCache(): void {
+  jarvisCache = null;
+}
+
+function useJarvisTarget(active: boolean): VoiceTarget | null {
+  const boardId = useAppStore().activeBoardId ?? null;
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let alive = true;
+    void loadJarvisName().then((n) => {
+      if (alive) setName(n);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [active]);
+  return useMemo(
+    () => (active && name && boardId ? { agentId: "", agentName: name, jarvisBoardId: boardId } : null),
+    [active, name, boardId],
+  );
 }
 
 function useLeadTarget(active: boolean): VoiceTarget | null {
@@ -281,6 +331,7 @@ export function VoiceLiveCallProvider({
   budgetRef.current = budget;
   const isBudgetReached = useCallback(() => budgetBlocks(budgetRef.current, Date.now()), []);
   const lead = useLeadTarget(enabled && resolveLead);
+  const jarvis = useJarvisTarget(enabled && resolveLead);
   const [target, setTarget] = useState<VoiceTarget | null>(null);
   const [progress, setProgress] = useState<ProgressSnapshot | undefined>(undefined);
   const [docks, setDocks] = useState<string[]>([]);
@@ -372,12 +423,13 @@ export function VoiceLiveCallProvider({
       active,
       target,
       lead,
+      jarvis,
       startCall,
       registerDock,
       feedProgress,
       docks,
     }),
-    [enabled, budgetReached, budgetResetsAt, call, active, target, lead, startCall, registerDock, feedProgress, docks],
+    [enabled, budgetReached, budgetResetsAt, call, active, target, lead, jarvis, startCall, registerDock, feedProgress, docks],
   );
 
   return (
@@ -461,6 +513,8 @@ export function VoiceCallCompact({
   const resetTime = useBudgetResetTime();
   const isError = call.status === "error" && call.error !== null;
   // "N cards" lives on the open link: no link, no count, no stream.
+  // A Jarvis call has no chat: nothing to open, no cards to count.
+  showOpen = showOpen && !target.jarvisBoardId;
   const countChat = showOpen && !isError && call.status !== "idle" ? call.chatId : null;
   const cards = useChatCardCount(countChat);
   if (call.status === "idle") return null;

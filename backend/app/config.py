@@ -180,6 +180,11 @@ class Settings(BaseSettings):
     # AND openai_api_key is set. Needs the compose mapping for backend AND
     # mc-worker (same Settings class in both).
     voice_live_enabled: bool = False
+    # ADR-115 PR 2: the Jarvis call type (the navigation mic talks to MC
+    # itself and reads it). Off by default; needs voice_live_enabled too.
+    voice_jarvis_enabled: bool = False
+    # What the Jarvis voice calls itself — a setting, never a name in code.
+    voice_jarvis_name: str = "Jarvis"
     voice_live_model: str = "gpt-realtime-2.1"
     voice_live_voice: str = "marin"
     # Cost and brakes (voice PR 6). Prices in USD per 1M tokens of

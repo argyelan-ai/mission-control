@@ -11,6 +11,7 @@ from app.auth import Role, require_role, require_user
 from app.database import get_session
 from app.models.user import UserSettings
 from app.services import agent_language_defaults
+from app.services.jarvis_switches import LOCKED_SETTING_KEYS
 from app.utils import utcnow
 
 router = APIRouter(prefix="/api/v1", tags=["settings"])
@@ -99,6 +100,12 @@ async def upsert_setting(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
+    if key in LOCKED_SETTING_KEYS:
+        # ADR-115 §3: Jarvis's own switches are written only by their own
+        # route (PUT /api/v1/voice/live/jarvis/switches), never through this
+        # generic store — so no other path (a voice tool among them) can
+        # widen what Jarvis may read or do.
+        raise HTTPException(status_code=403, detail={"reason": "locked_key"})
     result = await session.exec(
         select(UserSettings).where(
             UserSettings.user_id == current_user.id, UserSettings.key == key

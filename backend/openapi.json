@@ -5796,6 +5796,33 @@
         ]
       }
     },
+    "/api/v1/voice/live/jarvis": {
+      "get": {
+        "operationId": "get_jarvis_api_v1_voice_live_jarvis_get",
+        "summary": "Get Jarvis",
+        "tags": [
+          "voice-live"
+        ]
+      }
+    },
+    "/api/v1/voice/live/jarvis/switches": {
+      "put": {
+        "operationId": "put_jarvis_switches_api_v1_voice_live_jarvis_switches_put",
+        "summary": "Put Jarvis Switches",
+        "tags": [
+          "voice-live"
+        ]
+      }
+    },
+    "/api/v1/voice/live/jarvis/tool": {
+      "post": {
+        "operationId": "run_jarvis_tool_api_v1_voice_live_jarvis_tool_post",
+        "summary": "Run Jarvis Tool",
+        "tags": [
+          "voice-live"
+        ]
+      }
+    },
     "/api/v1/voice/live/progress": {
       "post": {
         "operationId": "progress_item_api_v1_voice_live_progress_post",

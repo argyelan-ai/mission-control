@@ -10,9 +10,26 @@
 export const VOICE_TOOL_NAMES = ["send_to_agent", "get_agent_status", "stop_agent"] as const;
 export type VoiceToolName = (typeof VOICE_TOOL_NAMES)[number];
 
-export interface FunctionCall {
+/** A Jarvis call's read tools (ADR-115 PR 2). Held equal to MC's catalog
+ *  (`voice.jarvis.json`) by `backend/tests/test_voice_jarvis_catalog.py`.
+ *  They run in MC (`POST /api/v1/voice/live/jarvis/tool`); all are reads. */
+export const JARVIS_TOOL_NAMES = [
+  "find_tasks",
+  "task_checklist",
+  "task_results",
+  "list_projects",
+  "get_project",
+  "list_agents",
+  "list_chats",
+  "search_chats",
+  "chat_messages",
+  "box_status",
+] as const;
+export type JarvisToolName = (typeof JARVIS_TOOL_NAMES)[number];
+
+export interface FunctionCall<N extends string = VoiceToolName> {
   callId: string;
-  name: VoiceToolName;
+  name: N;
   args: Record<string, unknown>;
 }
 
@@ -33,22 +50,27 @@ function parseArgs(raw: string | undefined): Record<string, unknown> {
   }
 }
 
-function isToolName(name: string | undefined): name is VoiceToolName {
-  return (VOICE_TOOL_NAMES as readonly string[]).includes(name ?? "");
-}
-
 /** A finished function call, from either event OpenAI sends for it
  *  (`response.output_item.done` carries the whole item; the arguments event
- *  carries the name too). The caller dedupes on `callId`. Unknown tool
- *  names are `null`: the model only has these three — none presses keys or
- *  answers an approval. */
-export function functionCallFromEvent(ev: FunctionCallEvent): FunctionCall | null {
+ *  carries the name too). The caller dedupes on `callId`. Names outside
+ *  `names` are `null`: an agent call has only these three — none presses
+ *  keys or answers an approval; a Jarvis call only its reads. */
+export function functionCallFromEvent(ev: FunctionCallEvent): FunctionCall | null;
+export function functionCallFromEvent<N extends string>(
+  ev: FunctionCallEvent,
+  names: readonly N[],
+): FunctionCall<N> | null;
+export function functionCallFromEvent(
+  ev: FunctionCallEvent,
+  names: readonly string[] = VOICE_TOOL_NAMES,
+): FunctionCall<string> | null {
+  const known = (name: string | undefined): name is string => names.includes(name ?? "");
   if (ev.type === "response.output_item.done" && ev.item?.type === "function_call") {
     const { call_id, name, arguments: args } = ev.item;
-    if (!call_id || !isToolName(name)) return null;
+    if (!call_id || !known(name)) return null;
     return { callId: call_id, name, args: parseArgs(args) };
   }
-  if (ev.type === "response.function_call_arguments.done" && ev.call_id && isToolName(ev.name)) {
+  if (ev.type === "response.function_call_arguments.done" && ev.call_id && known(ev.name)) {
     return { callId: ev.call_id, name: ev.name, args: parseArgs(ev.arguments) };
   }
   return null;
@@ -168,5 +190,30 @@ export function toolFailureOutput(name: VoiceToolName, err: unknown): Record<str
     delivered: false,
     reason,
     say: say[reason] ?? "NOT delivered: Mission Control did not answer. Tell the operator to type it in the chat.",
+  };
+}
+
+/** What the model hears when a Jarvis read failed in MC (HTTP error or no
+ *  network): the reason and what to say — never a guessed answer. */
+export function jarvisToolFailureOutput(err: unknown): Record<string, unknown> {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  const m = /^API (\d+): ([\s\S]*)$/.exec(msg);
+  let reason = m ? "error" : "network";
+  if (m) {
+    try {
+      reason = JSON.parse(m[2])?.detail?.reason ?? (m[1] === "404" ? "voice_off" : "error");
+    } catch {
+      /* non-JSON body */
+    }
+  }
+  const say: Record<string, string> = {
+    area_off: "NOT read: the operator switched this area off for you in the settings. Say so in one sentence; do not guess.",
+    rate_limited: "NOT read: too many reads in a short time. Wait a moment, then try once more.",
+    call_unknown: "NOT read: this call lost its link to Mission Control. Ask the operator to hang up and call again.",
+    call_expired: "NOT read: this call ran out. Ask the operator to call again.",
+  };
+  return {
+    error: reason,
+    say: say[reason] ?? "NOT read: Mission Control did not answer. Say so; do not guess the answer.",
   };
 }

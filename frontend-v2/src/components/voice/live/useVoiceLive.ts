@@ -77,6 +77,8 @@ import {
   TRANSCRIPT_WAIT_MS,
   UtteranceLog,
   functionCallFromEvent,
+  jarvisToolFailureOutput,
+  JARVIS_TOOL_NAMES,
   functionOutputEvent,
   toolFailureOutput,
   type FunctionCall,
@@ -100,7 +102,8 @@ export interface VoiceLiveSessionResponse {
 
 export interface VoiceUsageRequest {
   call_ref: string;
-  agent_id: string;
+  /** Omitted for a Jarvis call (ADR-115 PR 2): it has no agent. */
+  agent_id?: string;
   usage: UsageTotals;
   ended?: boolean;
   end_reason?: string;
@@ -155,6 +158,14 @@ export interface VoiceLiveEnv {
   mintSession: (agentId: string, lang: "de" | "en", chatId?: string) => Promise<VoiceLiveSessionResponse>;
   postOffer: (url: string, secret: string, sdp: string) => Promise<Response>;
   runTool: (body: VoiceToolRequest) => Promise<VoiceToolResponse>;
+  /** A Jarvis call (ADR-115 PR 2): mint for the active board, run its reads.
+   *  Optional: without them a Jarvis start fails as "unavailable". */
+  mintJarvisSession?: (boardId: string, lang: "de" | "en") => Promise<VoiceLiveSessionResponse>;
+  runJarvisTool?: (body: {
+    call_ref: string;
+    name: string;
+    arguments: Record<string, unknown>;
+  }) => Promise<{ output: Record<string, unknown> }>;
   progress: (body: { call_ref: string; agent_id: string } & ProgressRequest) => Promise<VoiceProgressResponse>;
   /** Books the call's token totals in MC (voice PR 6). Optional: without
    *  it nothing is booked (tests of other parts). */
@@ -188,6 +199,8 @@ export const browserVoiceLiveEnv: VoiceLiveEnv = {
       headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/sdp" },
     }),
   runTool: (body) => api.voiceLive.tool(body),
+  mintJarvisSession: (boardId, lang) => api.voiceLive.jarvisSession(boardId, lang),
+  runJarvisTool: (body) => api.voiceLive.jarvisTool(body),
   progress: (body) => api.voiceLive.progress(body),
   reportUsage: (body) => api.voiceLive.usage(body),
   createWarnTone: () => {
@@ -232,7 +245,7 @@ export interface VoiceLiveCall extends VoiceLiveState {
   /** Opens a call. `agentId` overrides the hook's agent for this one call
    *  (voice PR 5: the app-wide call picks its agent per tap — the chat's
    *  agent, or the lead agent from the navigation mic). */
-  start: (agentId?: string, chatId?: string) => Promise<void>;
+  start: (agentId?: string, chatId?: string, jarvisBoardId?: string) => Promise<void>;
   /** The agent the open (or last) call talks to. */
   agentId: string;
   /** The chat the open call belongs to, as MC bound it (ADR-113 PR C):
@@ -277,6 +290,9 @@ export const USAGE_POST_MS = 10_000;
 interface Live {
   /** The agent this call talks to — fixed for the call's whole life. */
   agentId: string;
+  /** A Jarvis call (ADR-115 PR 2): no agent, only MC's read tools, no
+   *  listening along to a chat. */
+  jarvis: boolean;
   pc: RTCPeerConnection;
   stream: MediaStream;
   dc: RTCDataChannel;
@@ -358,7 +374,7 @@ export function useVoiceLive(
       live.lastUsagePostAt = env.now();
       const body: VoiceUsageRequest = {
         call_ref: live.callRef,
-        agent_id: live.agentId,
+        ...(live.jarvis ? {} : { agent_id: live.agentId }),
         usage: { ...live.usage },
         ...(live.openaiCallId ? { openai_call_id: live.openaiCallId } : {}),
         ...(final ? { ended: true, end_reason: final.reason } : {}),
@@ -500,6 +516,7 @@ export function useVoiceLive(
    *  maybe a spoken line. A failure only means the voice knows less. */
   const deliver = useCallback(
     (live: Live, m: Milestone) => {
+      if (live.jarvis) return; // no agent to listen along to
       live.progressChain = live.progressChain
         .then(async () => {
           if (liveRef.current !== live) return;
@@ -621,6 +638,28 @@ export function useVoiceLive(
     [env, sendEvent, requestResponse, waitForTranscript],
   );
 
+  /** One Jarvis read: MC runs it in-process; the browser only relays. No
+   *  transcript travels: a read needs no operator words (ADR-115 PR 2). */
+  const runJarvisCall = useCallback(
+    async (live: Live, fc: FunctionCall<string>) => {
+      if (liveRef.current !== live) return;
+      dispatch({ type: "tool_busy", busy: true });
+      let output: Record<string, unknown>;
+      try {
+        if (!env.runJarvisTool) throw new Error("no jarvis tool runner");
+        output = (await env.runJarvisTool({ call_ref: live.callRef, name: fc.name, arguments: fc.args })).output;
+      } catch (err) {
+        output = jarvisToolFailureOutput(err);
+      } finally {
+        if (liveRef.current === live) dispatch({ type: "tool_busy", busy: false });
+      }
+      if (liveRef.current !== live) return;
+      sendEvent(live, functionOutputEvent(fc.callId, output));
+      requestResponse(live);
+    },
+    [env, sendEvent, requestResponse],
+  );
+
   /** Bookkeeping for the tools, next to the reducer (which owns the UI). */
   const onToolEvent = useCallback(
     (live: Live, ev: RealtimeServerEvent) => {
@@ -696,18 +735,27 @@ export function useVoiceLive(
           break;
       }
       if (ACTIVITY_EVENTS.has(ev.type)) armIdle(live);
+      if (live.jarvis) {
+        const jc = functionCallFromEvent(ev, JARVIS_TOOL_NAMES);
+        if (jc && !live.seenCalls.has(jc.callId)) {
+          live.seenCalls.add(jc.callId);
+          live.toolChain = live.toolChain.then(() => runJarvisCall(live, jc)).catch(() => undefined);
+        }
+        return;
+      }
       const fc = functionCallFromEvent(ev);
       if (fc && !live.seenCalls.has(fc.callId)) {
         live.seenCalls.add(fc.callId);
         live.toolChain = live.toolChain.then(() => runCall(live, fc)).catch(() => undefined);
       }
     },
-    [env, requestResponse, runCall, flushSpeak, deliver, armIdle],
+    [env, requestResponse, runCall, runJarvisCall, flushSpeak, deliver, armIdle],
   );
 
 
-  const start = useCallback(async (override?: string, chatId?: string) => {
-    const target = override || agentId;
+  const start = useCallback(async (override?: string, chatId?: string, jarvisBoardId?: string) => {
+    const jarvis = !!jarvisBoardId;
+    const target = jarvis ? "" : override || agentId;
     const attempt = ++attemptRef.current;
     setCallAgent(target);
     setCallChat(null);
@@ -752,7 +800,12 @@ export function useVoiceLive(
 
     let session: VoiceLiveSessionResponse;
     try {
-      session = chatId ? await env.mintSession(target, lang, chatId) : await env.mintSession(target, lang);
+      if (jarvis) {
+        if (!env.mintJarvisSession) throw new Error("no jarvis session");
+        session = await env.mintJarvisSession(jarvisBoardId!, lang);
+      } else {
+        session = chatId ? await env.mintSession(target, lang, chatId) : await env.mintSession(target, lang);
+      }
     } catch (err) {
       stream.getTracks().forEach((t) => t.stop());
       tone?.close();
@@ -776,6 +829,7 @@ export function useVoiceLive(
     }
     const live: Live = {
       agentId: target,
+      jarvis,
       pc,
       stream,
       dc,

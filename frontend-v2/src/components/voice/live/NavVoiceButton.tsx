@@ -15,6 +15,11 @@
  * With today's voice budget used up (voice PR 6) it is greyed (crossed-out
  * icon, aria-disabled); a tap starts no call and asks for no microphone, the
  * call bar only says "Tagesbudget erreicht — wieder ab <Uhrzeit>".
+ *
+ * Jarvis (ADR-115 PR 2): while MC has the Jarvis call type on and a board is
+ * active, the mic starts a Jarvis call (no agent; the voice reads MC). A tap
+ * during that call navigates nowhere — the call bar is on screen. With the
+ * switch off everything above holds unchanged.
  */
 
 import { useRouter } from "next/navigation";
@@ -40,7 +45,7 @@ export function NavVoiceButton({
   const t = useTranslations("voiceLive");
   const router = useRouter();
   const ctx = useVoiceLiveCall();
-  const lead = ctx?.enabled ? ctx.lead : null;
+  const lead = ctx?.enabled ? ctx.jarvis ?? ctx.lead : null;
 
   if (!ctx || !lead) {
     return (
@@ -56,7 +61,9 @@ export function NavVoiceButton({
       ? t("micBudgetReached")
       : t("navMic", { name: lead.agentName });
   const onClick = () => {
-    if (callTarget) router.push(chatEntryHref("agent", callTarget.agentId));
+    if (callTarget) {
+      if (!callTarget.jarvisBoardId) router.push(chatEntryHref("agent", callTarget.agentId));
+    }
     else ctx.startCall(lead);
   };
 
@@ -68,7 +75,7 @@ export function NavVoiceButton({
       aria-disabled={budgetReached || undefined}
       title={label}
       data-testid="nav-voice-button"
-      data-target={lead.agentId}
+      data-target={lead.jarvisBoardId ? "jarvis" : lead.agentId}
       data-active={callTarget !== null}
       data-budget-reached={budgetReached}
       className={`flex items-center justify-center rounded-full transition-colors ${
