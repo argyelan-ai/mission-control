@@ -1771,35 +1771,9 @@ async def reset_agent(
 
         if Scope.AGENTS_MANAGE.value not in get_agent_effective_scopes(current_user["agent"]):
             raise HTTPException(status_code=403, detail="Missing scope: agents:manage")
-    agent = await session.get(Agent, agent_id)
-    if not agent:
-        raise HTTPException(status_code=404, detail="Agent not found")
-    if getattr(agent, "agent_runtime", "openclaw") == "cli-bridge":
-        # CLI-Bridge agents: restart the worker instead of resetting the session
-        from app.routers.cli_terminal import _bridge_post
-        agent_slug = agent.name.lower().replace(" ", "-")
-        result = _bridge_post(f"/worker/{agent_slug}/restart", {})
-        if result is None or not result.get("ok"):
-            raise HTTPException(status_code=503, detail=f"Worker restart fehlgeschlagen: {result}")
-        return {"ok": True, "message": f"Worker für {agent.name} neu gestartet.", "bridge_result": result}
-    if getattr(agent, "agent_runtime", "openclaw") == "host":
-        # Phase 26 / HERM-13 follow-up: Host-runtime agents (Hermes) delegate to
-        # the host-agent lifecycle endpoint (which routes via bridge HTTP for
-        # Hermes specifically and via SSH+launchctl for Boss). Same code path
-        # as POST /host-agents/{id}/restart.
-        from app.routers.cli_terminal import _host_agent_lifecycle
-        return await _host_agent_lifecycle(agent, "restart")
-    # Gateway-based reset removed in Phase 29 (Gateway sunset).
-    # Only cli-bridge and host runtimes are supported above; falling through here
-    # means the agent has an obsolete agent_runtime value.
-    raise HTTPException(
-        status_code=status.HTTP_410_GONE,
-        detail=(
-            "Gateway-based session reset removed in Phase 29 (Gateway sunset). "
-            "Only cli-bridge (worker restart) and host (lifecycle restart) "
-            "runtimes are supported."
-        ),
-    )
+    from app.services.agent_actions import restart_agent
+
+    return await restart_agent(session, agent_id)
 
 
 async def _redispatch_after_reset(session: AsyncSession, agent: Agent) -> None:

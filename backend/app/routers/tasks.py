@@ -2693,46 +2693,12 @@ async def post_thread_message(
     waiting→in_progress and a "▶ Antwort erhalten" system line is posted. The
     answer itself reaches the agent via the existing poll delivery (Task 4/5).
     """
-    from app.services.messaging import (
-        answer_clears_awaiting,
-        ensure_task_thread,
-        post_message,
+    from app.services.task_actions import post_task_thread_message
+
+    return await post_task_thread_message(
+        session, current_user, task_id,
+        body=payload.body, message_type=payload.message_type, reply_to=payload.reply_to,
     )
-
-    task = await session.get(Task, task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-
-    thread = await ensure_task_thread(session, task)
-
-    message = await post_message(
-        session,
-        thread_id=thread.id,
-        sender_type="user",
-        message_type=payload.message_type,
-        body=payload.body,
-        reply_to=payload.reply_to,
-    )
-
-    if payload.reply_to is not None:
-        await answer_clears_awaiting(session, message)
-
-        # Resume (session-alive case): only a BLOCKING question parks the task
-        # as `waiting`, so only open blocking questions hold the resume. Once
-        # no open blocking question remains, transition back to in_progress
-        # explicitly (VALID_TRANSITIONS + event) — open non-blocking questions
-        # never gate the resume. Parking via dispatch-death is Task 9's concern.
-        from app.services.messaging import resume_task_after_answer
-        await resume_task_after_answer(
-            session, task, thread, changed_by="user",
-            actor_user_id=current_user.id,
-            actor_label=current_user.preferred_name or current_user.name,
-        )
-    return {
-        "message_id": str(message.id),
-        "thread_id": str(thread.id),
-        "task_status": task.status,
-    }
 
 
 # ── Thread read API (Interaction 2.0 — user/operator side, UI THREAD panel) ──
@@ -3087,39 +3053,9 @@ async def add_comment(
     session: AsyncSession = Depends(get_session),
     current_user = Depends(require_user),
 ):
-    task = await session.get(Task, task_id)
-    if not task or task.board_id != board_id:
-        raise HTTPException(status_code=404, detail="Task not found")
+    from app.services.task_actions import add_task_comment
 
-    comment = TaskComment(task_id=task_id, **payload.model_dump())
-    session.add(comment)
-    await session.commit()
-    await session.refresh(comment)
-
-    await emit_event(
-        session,
-        "task.commented",
-        f"Comment on {task.title}",
-        board_id=board_id,
-        task_id=task_id,
-    )
-
-    # Phase 29: TaskComment is the canonical delivery channel for cli-bridge / host
-    # / claude-code runtimes. poll.sh pulls new_comments[] on next iteration. No
-    # additional gateway notify needed — the TaskComment write above is sufficient.
-
-    # A task parked `waiting` on a blocking question gets no comments delivered
-    # — an operator comment there is the answer (backstop for the Reply button).
-    if comment.author_type == "user":
-        from app.services.messaging import answer_by_operator_comment
-        await answer_by_operator_comment(
-            session, task,
-            actor_user_id=current_user.id,
-            actor_label=current_user.preferred_name or current_user.name,
-        )
-        await session.refresh(comment)
-
-    return comment
+    return await add_task_comment(session, current_user, board_id, task_id, **payload.model_dump())
 
 
 @router.get("/boards/{board_id}/tasks/{task_id}/comments")

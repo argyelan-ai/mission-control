@@ -104,7 +104,7 @@ async def test_agent_reset_golden(auth_client, client, make_board, make_agent):
     with patch("app.routers.cli_terminal._bridge_post", side_effect=fake_bridge_post):
         r = await auth_client.post(f"/api/v1/agents/{bridge.id}/reset")
     assert r.status_code == 200
-    assert r.json() == {"ok": True, "message": "Worker für Bridge Worker neu gestartet.",
+    assert r.json() == {"ok": True, "message": "Worker für Bridge Worker neu gestartet.",  # lang-de-ok
                         "bridge_result": {"ok": True, "pid": 7}}
     assert calls == [("/worker/bridge-worker/restart", {})]
 
@@ -317,7 +317,7 @@ async def test_loop_pause_and_stop_golden(auth_client, make_task):
     assert await _approval_status(gate2) != "pending"
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         stored = await s.get(LoopRound, rnd.id)
-    assert (stored.outcome, stored.report) == ("aborted", "Loop wurde vom Operator beendet — Runde abgebrochen.")
+    assert (stored.outcome, stored.report) == ("aborted", "Loop wurde vom Operator beendet — Runde abgebrochen.")  # lang-de-ok
     assert stored.finished_at is not None
     assert [(e.title, e.detail) for e in await _events("loop.finished")] == [
         ("Loop 'Polish' vom Operator beendet (2 Runden)", {"loop_id": str(loop.id), "reason": "operator_stop"})]
