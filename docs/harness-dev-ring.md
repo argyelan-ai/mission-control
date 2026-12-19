@@ -140,6 +140,7 @@ you could not prove stays `open`. Evidence pointers below are `file:line`
 | 1.6 | No doubling | count the card in the real system message + first user turn: exactly once (flag AND prepend = twice) | nudges skip the card on purpose: `docker/omp-bridge/bridge.py:3678-3689` |
 | 1.7 | Own discovery of the harness is known and wanted | list what it loads by itself (AGENTS.md, CLAUDE.md, skills dirs, rules) in the container cwd and home; switch off what is unwanted | omp switches: `docker/omp-bridge/acp_client.py:247-249`; claude host: `--strict-mcp-config` `backend/templates/start-agent.sh.j2:103-109` |
 | 1.8 | Fresh content after sync-config | edit the card, sync, start a new session: the canary changed | kimi copies at start only: `docker/mc-kimi-agent/start-kimi.sh:34-36` |
+| 1.9 | The rendered card lands where the CLI reads it | name the exact path the CLI loads (prompt flag value, discovery file in the real cwd, folder trust) and compare it with where sync-config writes; a file in `claude-config/` is read by nobody but claude-type launchers. Offline canary: the rule only at the MC render path must answer NONE | sync-config writes `<workspace>/claude-config/`: `backend/app/services/docker_agent_sync.py:759`; grok needs folder trust for AGENTS.md, hermes reads cwd AGENTS.md + `$HERMES_HOME/SOUL.md` (offline canary 2026-12-19) |
 
 ### 2. MC tools reach the model in every mode
 
