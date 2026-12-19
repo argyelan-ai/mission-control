@@ -54,6 +54,9 @@ HTTP_ENDPOINTS = [
     ("POST", f"/api/v1/agents/{AGENT}/chat/input", {"text": "hello"}),
     ("POST", f"/api/v1/agents/{AGENT}/chat/keys", {"keys": ["Escape"]}),
     ("POST", f"/api/v1/agents/{AGENT}/chat/effort", {"level": "high"}),
+    # A chat attachment is the file half of a chat message: same role as the
+    # text (chat/input). Without a file the admin gets 422, past the gate.
+    ("POST", f"/api/v1/agents/{AGENT}/chat/attachment", None),
 ]
 
 

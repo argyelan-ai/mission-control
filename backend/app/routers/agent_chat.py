@@ -1496,11 +1496,15 @@ async def post_chat_queue_clear(
 async def post_chat_attachment(
     agent_id: uuid.UUID,
     file: UploadFile = File(...),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.ADMIN)),
     session: AsyncSession = Depends(get_session),
 ):
     """Accepts a file and returns the absolute path under which
     the agent can read it.
+
+    Admin only, like the chat text itself (``POST .../chat/input``): an
+    attachment is the file half of a chat message, so whoever may not send
+    the message may not place files for the agent either.
 
     It is stored as an agent reference — the same store the
     Slack file ingest already uses (``reference_files.agent_id``, migration
