@@ -346,7 +346,7 @@ async def list_lmstudio_models(current_user=Depends(require_user)):
 
 
 @router.post("/lmstudio/load")
-async def load_lmstudio_model(body: LMStudioModelAction, current_user=Depends(require_user)):
+async def load_lmstudio_model(body: LMStudioModelAction, current_user=Depends(require_role(Role.OPERATOR))):
     """Loads a model in LM Studio (lms load)."""
     rt = {
         "id": body.model_id,
@@ -363,7 +363,7 @@ async def load_lmstudio_model(body: LMStudioModelAction, current_user=Depends(re
 
 
 @router.post("/lmstudio/unload")
-async def unload_lmstudio_model(body: LMStudioModelAction, current_user=Depends(require_user)):
+async def unload_lmstudio_model(body: LMStudioModelAction, current_user=Depends(require_role(Role.OPERATOR))):
     """Unloads a model from LM Studio (lms unload)."""
     rt = {
         "id": body.model_id,
@@ -379,7 +379,7 @@ async def unload_lmstudio_model(body: LMStudioModelAction, current_user=Depends(
 
 
 @router.post("/lmstudio/kv-reset")
-async def trigger_kv_reset(current_user=Depends(require_user)):
+async def trigger_kv_reset(current_user=Depends(require_role(Role.OPERATOR))):
     """Performs a manual KV reset: remember active models → unload all → reload."""
     import asyncio
     loaded = await runtime_manager.lms_get_loaded_models()
@@ -400,7 +400,7 @@ async def trigger_kv_reset(current_user=Depends(require_user)):
 
 
 @router.post("/lmstudio/download")
-async def download_lmstudio_model(body: LMStudioModelAction, current_user=Depends(require_user)):
+async def download_lmstudio_model(body: LMStudioModelAction, current_user=Depends(require_role(Role.OPERATOR))):
     """Starts a model download via lms get (background)."""
     result = await runtime_manager.lms_download_model(body.model_id, body.quantization)
     if not result["ok"]:
@@ -409,7 +409,7 @@ async def download_lmstudio_model(body: LMStudioModelAction, current_user=Depend
 
 
 @router.post("/lmstudio/delete")
-async def delete_lmstudio_model(body: LMStudioModelAction, current_user=Depends(require_user)):
+async def delete_lmstudio_model(body: LMStudioModelAction, current_user=Depends(require_role(Role.OPERATOR))):
     """Deletes a model from LM Studio (lms rm)."""
     result = await runtime_manager.lms_delete_model(body.model_id)
     if not result["ok"]:
@@ -443,7 +443,7 @@ class CancelDownloadBody(BaseModel):
 
 
 @router.post("/lmstudio/downloads/cancel")
-async def cancel_download(body: CancelDownloadBody, current_user=Depends(require_user)):
+async def cancel_download(body: CancelDownloadBody, current_user=Depends(require_role(Role.OPERATOR))):
     """Cancels a running download."""
     result = await runtime_manager.cancel_download(body.model_name)
     if not result["ok"]:
@@ -467,7 +467,7 @@ async def get_hf_repo_files(repo: str, current_user=Depends(require_user)):
 
 
 @router.post("/lmstudio/download-hf")
-async def download_hf_file(body: HFDownloadAction, current_user=Depends(require_user)):
+async def download_hf_file(body: HFDownloadAction, current_user=Depends(require_role(Role.OPERATOR))):
     """Starts a download of a GGUF file from HuggingFace onto the DGX Spark."""
     result = await runtime_manager.download_hf_file(body.repo_id, body.filename)
     if not result["ok"]:
@@ -524,7 +524,7 @@ class AddVllmRuntimeBody(BaseModel):
 
 
 @router.post("/vllm")
-async def create_vllm_runtime(body: AddVllmRuntimeBody, current_user=Depends(require_user)):
+async def create_vllm_runtime(body: AddVllmRuntimeBody, current_user=Depends(require_role(Role.OPERATOR))):
     """Adds a new vLLM Docker runtime to runtimes.json."""
     new_rt = runtime_manager.add_vllm_runtime(
         container_name=body.container_name,
@@ -543,7 +543,7 @@ class AddLMStudioRuntimeBody(BaseModel):
 
 
 @router.post("")
-async def create_lmstudio_runtime(body: AddLMStudioRuntimeBody, current_user=Depends(require_user)):
+async def create_lmstudio_runtime(body: AddLMStudioRuntimeBody, current_user=Depends(require_role(Role.OPERATOR))):
     """Adds a new LM Studio runtime to runtimes.json."""
     new_rt = add_lmstudio_runtime(
         lms_identifier=body.lms_identifier,
@@ -858,7 +858,7 @@ class ProbeEndpointBody(BaseModel):
 
 @router.post("/probe-endpoint")
 async def probe_endpoint(
-    body: ProbeEndpointBody, current_user=Depends(require_user)
+    body: ProbeEndpointBody, current_user=Depends(require_role(Role.OPERATOR))
 ):
     """Probe an arbitrary base URL (no runtime row required) — the
     add-runtime wizard's engine/model auto-detection."""
@@ -920,7 +920,7 @@ async def start_runtime(
     runtime_id: str,
     body: StartRuntimeBody = StartRuntimeBody(),
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Starts a runtime."""
     rt, host = await _resolve_runtime_and_host(session, runtime_id)
@@ -943,7 +943,7 @@ async def stop_runtime(
     runtime_id: str,
     force: bool = False,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Stops a runtime (docker engines: vllm_docker / llamacpp_docker).
 
@@ -1006,7 +1006,7 @@ async def stop_runtime(
 async def restart_runtime(
     runtime_id: str,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Restarts a runtime (docker engines: vllm_docker / llamacpp_docker)."""
     rt, host = await _resolve_runtime_and_host(session, runtime_id)
@@ -1089,7 +1089,7 @@ async def wake_runtime(
 async def probe_model_endpoint(
     runtime_id: str,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Probes the `/v1/models` endpoint of an OpenAI-compatible runtime and
     persists the result in `runtimes.model_identifier`.
@@ -1641,7 +1641,7 @@ async def runtime_db_agents(
 async def force_sync_runtime_agents(
     slug: str,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Force the pending-model sync for this runtime's flagged agents NOW —
     including busy ones (their in-flight task will be interrupted).
@@ -1711,7 +1711,7 @@ async def post_runtime_autostart(
     slug: str,
     body: SetAutostartBody,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Touches/removes the autostart flag file over SSH, then reads it back
     to confirm — never trusts the write blindly, never leaks a stack trace
