@@ -41,6 +41,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import context_detect  # noqa: E402
 import hermes_acp_chat  # noqa: E402
+import harness_rules  # noqa: E402
 
 # Ports: 18792 = free-code-bridge, 18793 = bridge-WS, 18794 = hermes-bridge
 PORT = 18794
@@ -51,6 +52,14 @@ WORKSPACE = HOME_DIR / ".mc/agents/hermes"
 ENV_FILE = WORKSPACE / "agent.env"
 SESSION = "hermes-worker"
 ENTRYPOINT = WORKSPACE / "entrypoint.sh"
+# Where sync-config renders this agent's CARD.md / SOUL.md
+# (``<workspace_path>/claude-config``, workspace_path = ~/.mc/workspaces/hermes,
+# agent_bootstrap.bootstrap_hermes_agent). hermes never reads that folder:
+# refresh_rules_file() copies the card into the cwd hermes runs in.
+RULES_DIR = Path(
+    os.environ.get("HERMES_RULES_DIR")
+    or str(HOME_DIR / ".mc/workspaces/hermes/claude-config")
+)
 # W5 (2026-09-13): per-agent context file instead of the shared /tmp/mc-context.env.
 # Hermes writes the context via its own `mc` CLI (ack/recover write
 # TASK_ID/BOARD_ID/X_DISPATCH_ATTEMPT_ID, mc_cli/commands.py) — without its own
@@ -365,9 +374,51 @@ def _build_chat_session():
         workspace=WORKSPACE,
         hermes_bin=HERMES_BIN,
         env=env,
-        cwd=hermes_acp_chat.default_cwd(HOME_DIR),
+        cwd=str(hermes_cwd()),
         root=hermes_acp_chat.repo_root(__file__),
+        prepare=refresh_rules_file,
     )
+
+
+def hermes_cwd() -> Path:
+    """The working directory of every hermes process (native TUI and ACP):
+    the browsable task workspace. hermes discovers its context file here."""
+    return Path(hermes_acp_chat.default_cwd(HOME_DIR))
+
+
+_rules_scanner_cache: list = []
+
+
+def _rules_scanner():
+    if not _rules_scanner_cache:
+        _rules_scanner_cache.append(harness_rules.hermes_context_scanner(HERMES_BIN))
+    return _rules_scanner_cache[0]
+
+
+def refresh_rules_file() -> str:
+    """Put MC's rules (CARD.md, else SOUL.md) where hermes loads them.
+
+    hermes has no system-prompt flag; it loads the first of `.hermes.md` /
+    `AGENTS.md` / `CLAUDE.md` / `.cursorrules` from its cwd into the system
+    prompt (`.hermes.md` first). The file is MC-managed (marker line) and
+    never written over a file MC did not write; `$HERMES_HOME/SOUL.md` (the
+    operator's hermes persona) is never touched. A text hermes' own context
+    scan would block is not written (see harness_rules.hermes_context_scanner).
+
+    Called before every process start (native entrypoint, ACP client spawn)
+    and before every task dispatch — the native `/new now` rebuilds the
+    system prompt on the next turn, so a task switch picks up a fresh card.
+    Never raises: a missing card must not stop hermes.
+    """
+    try:
+        status = harness_rules.write_managed_rules(
+            hermes_cwd(), RULES_DIR, scan=_rules_scanner(),
+        )
+    except Exception as e:  # noqa: BLE001
+        log.warning("refresh_rules_file failed: %s", e)
+        return f"error: {e}"
+    log.info("hermes rules file (%s): %s", harness_rules.HERMES_RULES_NAME, status)
+    return status
 
 
 def is_session_running() -> bool:
@@ -464,6 +515,13 @@ def start_hermes_session() -> dict:
         return chat_daemon().start()
     if is_session_running():
         return {"status": "already_running", "session": SESSION}
+    # hermes reads its context file from its cwd: write the rules there and
+    # start the TUI in that folder (entrypoint.sh: `tmux new-session -c`; the
+    # Popen cwd covers an older installed entrypoint without -c, since tmux
+    # starts a new session in the client's cwd).
+    cwd = hermes_cwd()
+    cwd.mkdir(parents=True, exist_ok=True)
+    refresh_rules_file()
     # entrypoint.sh manages the watchdog loop + Hermes invocation. Invoke it
     # DIRECTLY as a detached background process — NOT wrapped in `tmux new-session`.
     # entrypoint.sh internally runs `tmux kill-session` then `tmux new-session -d`;
@@ -481,6 +539,7 @@ def start_hermes_session() -> dict:
             stdout=entrypoint_log_fh,
             stderr=entrypoint_log_fh,
             start_new_session=True,
+            cwd=str(cwd),
         )
         # The child inherits its own dup'd fd at spawn time, so closing our
         # copy here does not affect its writes.
@@ -495,7 +554,8 @@ def start_hermes_session() -> dict:
     else:
         # Fallback: spawn empty tmux + send hermes binary path
         _sp.run(
-            [TMUX_BIN, "new-session", "-d", "-s", SESSION, "-x", "220", "-y", "50"],
+            [TMUX_BIN, "new-session", "-d", "-s", SESSION, "-x", "220", "-y", "50",
+             "-c", str(cwd)],
             check=True, env=env,
         )
         _sp.run(
@@ -1254,6 +1314,9 @@ def dispatch_poll_loop() -> None:
                             )
                             time.sleep(DISPATCH_POLL_INTERVAL)
                             continue
+                    # MC rules file fresh before the task (native: `/new now`
+                    # below rebuilds the system prompt from it next turn).
+                    refresh_rules_file()
                     # Fresh context per NEW task (dispatch.py:8-18); same-task
                     # redeliveries (revision / restart) keep the context.
                     # NOT under the ACP driver: there the one loaded session IS
