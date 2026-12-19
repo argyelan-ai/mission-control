@@ -86,7 +86,7 @@ vi.setConfig({ testTimeout: 20_000 });
 const ALL = [
   "more", "navigation",
   "profile", "security", "appearance", "language", "shortcuts",
-  "autonomy", "intelligence", "costs", "night-shift",
+  "autonomy", "intelligence", "costs", "night-shift", "jarvis",
   "claude", "github", "slack", "telegram", "ai-providers",
   "apikeys", "credentials",
   "users", "about",
@@ -94,7 +94,10 @@ const ALL = [
 // Etappe 2 (ADR-102 §3): taken out of Settings — the registry and the
 // section code stay, the page no longer shows or opens them.
 const PARKED = ["slack", "telegram", "night-shift"];
-const SHOWN = ALL.filter((id) => !PARKED.includes(id));
+// ADR-115 PR 2: Settings › Jarvis shows only while MC has Jarvis on; here
+// MC answers nothing, so it stays out (its own test: JarvisSection.test.tsx).
+const FEATURE_OFF = ["jarvis"];
+const SHOWN = ALL.filter((id) => !PARKED.includes(id) && !FEATURE_OFF.includes(id));
 const MEMBER = ["more", "navigation", "profile", "security", "appearance", "language", "shortcuts", "about"];
 
 const ADMIN = { id: "u1", email: "a@b.com", name: "Admin", role: "admin" };

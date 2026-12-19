@@ -2551,7 +2551,8 @@
       "claude": "Claude",
       "language": "Language",
       "more": "More",
-      "navigation": "Navigation"
+      "navigation": "Navigation",
+      "jarvis": "Jarvis"
     },
     "security": {
       "title": "Security",
@@ -3359,6 +3360,23 @@
       "cancel": "Cancel",
       "saveFailed": "The navigation could not be saved.",
       "command": "Customise navigation"
+    },
+    "jarvis": {
+      "intro": "What {name} may read when you call it from the mic in the navigation. {name} cannot change anything yet.",
+      "readGroup": "Read",
+      "areas": {
+        "tasks": "Tasks",
+        "agents_chats": "Agents & chats",
+        "models_devices": "Models & devices",
+        "approvals": "Approvals",
+        "notes_knowledge": "Notes & knowledge",
+        "schedules_loops": "Schedules & loops"
+      },
+      "chatText": "Chat text",
+      "chatTextHint": "The words of your chats. Off unless you switch it on.",
+      "laterAreas": "{areas}: comes in a later update.",
+      "onlyYou": "Only you change these switches, here. {name} itself never can.",
+      "saveFailed": "Could not save the switch. Try again."
     }
   },
   "skills": {
