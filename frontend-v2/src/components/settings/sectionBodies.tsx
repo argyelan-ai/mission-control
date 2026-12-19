@@ -9,6 +9,7 @@
  */
 import type { ComponentType } from "react";
 import { NavigationSection } from "./NavigationSection";
+import { JarvisSection } from "./JarvisSection";
 
 export interface SectionBodyProps {
   isAdmin: boolean;
@@ -16,4 +17,5 @@ export interface SectionBodyProps {
 
 export const SECTION_BODIES: Readonly<Record<string, ComponentType<SectionBodyProps>>> = {
   navigation: NavigationSection,
+  jarvis: JarvisSection,
 };

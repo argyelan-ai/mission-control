@@ -241,6 +241,7 @@
     "settings.phoneAccount.board",
     "settings.sections.claude",
     "settings.sections.github",
+    "settings.sections.jarvis",
     "settings.sections.navigation",
     "settings.sections.slack",
     "settings.sections.telegram",
