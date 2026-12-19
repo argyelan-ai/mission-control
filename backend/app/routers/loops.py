@@ -15,12 +15,10 @@ from app.auth import require_user
 from app.database import get_session
 from app.models.board import Board
 from app.models.loop import ACTIVE_LOOP_STATUSES, BACKLOG_SOURCES, Loop, LoopRound, TERMINAL_LOOP_STATUSES
-from app.services import loop_runner as _loop_runner
-from app.services.activity import emit_event
+from app.services import loop_actions
+from app.services.loop_actions import refuse_if_frozen as _refuse_if_frozen
 from app.services.loop_runner import (
-    LoopAlreadyActiveError,
     active_loop_on_board as _active_loop_on_board,
-    start_loop as _start_loop_service,
     supersede_pending_gates as _supersede_pending_gates,
 )
 from app.utils import utcnow
@@ -33,11 +31,6 @@ ACTIVE_STATUSES = ACTIVE_LOOP_STATUSES
 # `FROZEN` in app/services/loop_runner.py (one switch for router, scheduler
 # and loop_gate approvals). Here, create/start/edit/delete answer 410
 # "frozen"; list, detail, pause and stop keep working.
-
-
-def _refuse_if_frozen() -> None:
-    if _loop_runner.FROZEN:
-        raise HTTPException(status_code=status.HTTP_410_GONE, detail=_loop_runner.FROZEN_DETAIL)
 
 
 class LoopCreate(BaseModel):
@@ -181,16 +174,7 @@ async def start_loop(
     session: AsyncSession = Depends(get_session),
     current_user = Depends(require_user),
 ):
-    _refuse_if_frozen()
-    loop = await session.get(Loop, loop_id)
-    if not loop:
-        raise HTTPException(status_code=404, detail="Loop not found")
-    try:
-        return await _start_loop_service(session, loop)
-    except LoopAlreadyActiveError as e:
-        raise HTTPException(status_code=409, detail=str(e)) from e
-    except ValueError as e:
-        raise HTTPException(status_code=409, detail=str(e)) from e
+    return await loop_actions.start_loop(session, loop_id)
 
 
 @router.post("/loops/{loop_id}/pause")
@@ -199,22 +183,7 @@ async def pause_loop(
     session: AsyncSession = Depends(get_session),
     current_user = Depends(require_user),
 ):
-    loop = await session.get(Loop, loop_id)
-    if not loop:
-        raise HTTPException(status_code=404, detail="Loop not found")
-    if loop.status not in ("running", "waiting_gate"):
-        raise HTTPException(status_code=409, detail=f"Loop is not active (status '{loop.status}')")
-    loop.status = "paused"
-    loop.updated_at = utcnow()
-    await _supersede_pending_gates(session, loop.id)
-    session.add(loop)
-    await session.commit()
-    await session.refresh(loop)
-    await emit_event(
-        session, "loop.paused", f"Loop '{loop.name}' pausiert (Operator)",
-        board_id=loop.board_id, detail={"loop_id": str(loop.id), "reason": "operator"},
-    )
-    return loop
+    return await loop_actions.pause_loop(session, loop_id)
 
 
 @router.post("/loops/{loop_id}/stop")
@@ -226,40 +195,7 @@ async def stop_loop(
     """End the loop for good. A running round (a normal task) keeps running
     as an ordinary task or is stopped via the task tools — the loop starts
     no new round anymore."""
-    loop = await session.get(Loop, loop_id)
-    if not loop:
-        raise HTTPException(status_code=404, detail="Loop not found")
-    if loop.status in TERMINAL_LOOP_STATUSES:
-        raise HTTPException(status_code=409, detail="Loop is already finished")
-    # Close the running round cleanly in the history (review Mi5) —
-    # the round task itself keeps running as a normal task.
-    if loop.current_task_id is not None:
-        running_round = (await session.exec(
-            select(LoopRound).where(
-                LoopRound.loop_id == loop.id,
-                LoopRound.round_no == loop.current_round_no,
-            )
-        )).first()
-        if running_round and running_round.outcome is None:
-            running_round.outcome = "aborted"
-            running_round.report = "Loop wurde vom Operator beendet — Runde abgebrochen."
-            running_round.finished_at = utcnow()
-            session.add(running_round)
-        loop.current_task_id = None
-    loop.status = "done"
-    loop.finished_at = utcnow()
-    loop.updated_at = utcnow()
-    await _supersede_pending_gates(session, loop.id)
-    session.add(loop)
-    await session.commit()
-    await session.refresh(loop)
-    await emit_event(
-        session, "loop.finished",
-        f"Loop '{loop.name}' vom Operator beendet ({loop.rounds_completed} Runden)",
-        board_id=loop.board_id,
-        detail={"loop_id": str(loop.id), "reason": "operator_stop"},
-    )
-    return loop
+    return await loop_actions.stop_loop(session, loop_id)
 
 
 @router.delete("/loops/{loop_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -91,7 +91,8 @@ from app.services.board_memory_gate import board_memory_write_skipped, require_b
 from app.models.task import Task, TaskComment
 from app.services.task_views import agent_task_view
 from app.services.harness_compat import is_voice_harness
-from app.services import approval_text
+from app.services import approval_text, board_reads
+from app.services.board_reads import DELIVERABLE_TEXT_MAX_CHARS, project_task_counts  # noqa: F401
 from app.services.activity import emit_event
 from app.services.chat_session_guard import is_chat_session, refuse_chat_task_write
 from app.services.task_state import lock_and_set
@@ -743,33 +744,7 @@ async def agent_list_board_agents(
     """List all agents of a board — for delegation (assigned_agent_id)."""
     if agent.board_id != board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
-
-    agents = (
-        await session.exec(
-            select(Agent)
-            .where(Agent.board_id == board_id)
-            .order_by(Agent.name)
-        )
-    ).all()
-
-    return [
-        {
-            "id": str(a.id),
-            "name": a.name,
-            "role": a.role,
-            "emoji": a.emoji,
-            "is_board_lead": a.is_board_lead,
-            "provision_status": a.provision_status,
-            # ADR-110 S2: "which agents are working" needs live state, not
-            # only provisioning — idle/offline and active/paused.
-            "status": a.status,
-            "operational_mode": a.operational_mode,
-            # ADR-110 S2r: an archived agent showed as "paused"; it is gone
-            # (runtime stopped), not resting.
-            "archived": a.archived_at is not None,
-        }
-        for a in agents
-    ]
+    return await board_reads.list_board_agents(session, board_id)
 
 
 # ── Agent-auth task CRUD (board lead / coordinator endpoints) ─────────────────
@@ -840,42 +815,6 @@ async def agent_get_agent_detail(
     }
 
 
-async def project_task_counts(
-    session: AsyncSession, board_id: uuid.UUID, project_ids: list[uuid.UUID],
-) -> dict[uuid.UUID, dict]:
-    """Tasks per project of one board: ``{project_id: {total, done, by_status}}``.
-
-    Counts only (no titles). ``done / total`` is a project's progress from
-    its tasks; the stored ``progress_pct`` is a separate, hand-kept number
-    (ADR-110 S2: a model answered "progress" without either)."""
-    out: dict[uuid.UUID, dict] = {
-        pid: {"total": 0, "done": 0, "by_status": {}} for pid in project_ids
-    }
-    if not project_ids:
-        return out
-    from sqlalchemy import func
-
-    rows = (
-        await session.exec(
-            select(Task.project_id, Task.status, func.count())
-            .where(Task.board_id == board_id, Task.project_id.in_(project_ids))  # type: ignore[union-attr]
-            .group_by(Task.project_id, Task.status)
-        )
-    ).all()
-    for pid, st, n in rows:
-        entry = out[pid]
-        entry["by_status"][str(st)] = int(n)
-        entry["total"] += int(n)
-    for entry in out.values():
-        entry["done"] = entry["by_status"].get("done", 0)
-        entry["by_status"] = dict(sorted(entry["by_status"].items()))
-    return out
-
-
-def _iso(v: datetime | None) -> str | None:
-    return v.isoformat() if v else None
-
-
 @router.get("/boards/{board_id}/projects")
 async def agent_list_projects(
     board_id: uuid.UUID,
@@ -891,36 +830,7 @@ async def agent_list_projects(
     guessing them (S2: seven 422s from guessed project ids)."""
     if agent.board_id != board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
-
-    projects = (
-        await session.exec(
-            select(Project)
-            .where(Project.board_id == board_id)
-            .order_by(Project.created_at.desc())
-        )
-    ).all()
-    counts = await project_task_counts(session, board_id, [p.id for p in projects])
-
-    return [
-        {
-            "id": str(p.id),
-            "board_id": str(p.board_id),
-            "name": p.name,
-            "description": p.description,
-            "project_type": p.project_type,
-            "status": p.status,
-            "priority": p.priority,
-            "progress_pct": p.progress_pct,
-            "github_repo_url": p.github_repo_url,
-            "workspace_path": p.workspace_path,
-            "parent_project_id": str(p.parent_project_id) if p.parent_project_id else None,
-            "created_at": _iso(p.created_at),
-            "updated_at": _iso(p.updated_at),
-            "completed_at": _iso(p.completed_at),
-            "task_counts": counts[p.id],
-        }
-        for p in projects
-    ]
+    return await board_reads.list_projects(session, board_id)
 
 
 @router.get("/projects/{project_id}")
@@ -934,55 +844,10 @@ async def agent_get_project(
     The agent counterpart of `GET /projects/{id}` — documented in TOOLS.md for
     agents with project:read. Returns a fixed field list (no project_config).
     """
-    from app.models.project_phase import ProjectPhase
-
-    project = await session.get(Project, project_id)
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
+    project = await board_reads.get_project_row(session, project_id)
     if agent.board_id != project.board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
-
-    phases = (
-        await session.exec(
-            select(ProjectPhase)
-            .where(ProjectPhase.project_id == project_id)
-            .order_by(ProjectPhase.order)
-        )
-    ).all()
-
-    def _id(v):
-        return str(v) if v else None
-
-    return {
-        "id": str(project.id),
-        "board_id": str(project.board_id),
-        "name": project.name,
-        "description": project.description,
-        "project_type": project.project_type,
-        "status": project.status,
-        "priority": project.priority,
-        "plan_summary": project.plan_summary,
-        "progress_pct": project.progress_pct,
-        "github_repo_url": project.github_repo_url,
-        "workspace_path": project.workspace_path,
-        "briefing_doc": project.briefing_doc,
-        "resume_briefing": project.resume_briefing,
-        "parent_project_id": _id(project.parent_project_id),
-        "last_active_phase_id": _id(project.last_active_phase_id),
-        "task_counts": (await project_task_counts(session, project.board_id, [project.id]))[project.id],
-        "phases": [
-            {
-                "id": str(p.id),
-                "title": p.title,
-                "order": p.order,
-                "status": p.status,
-                "depends_on_phases": p.depends_on_phases,
-                "gate_required": p.gate_required,
-                "git_branch": p.git_branch,
-            }
-            for p in phases
-        ],
-    }
+    return await board_reads.project_detail(session, project)
 
 
 @router.post("/boards/{board_id}/projects", status_code=status.HTTP_201_CREATED)
@@ -3126,9 +2991,6 @@ async def agent_list_deliverables(
       depth: Max subtask depth (1=direct children, 2=grandchildren, ...).
           Default 2, maximum 5 as a response-size guard.
     """
-    from app.models.deliverable import TaskDeliverable
-    from sqlmodel import col as _col
-
     require_agent_on_board(agent, board_id)
     if include_content and agent.sealed is not False:
         # ADR-110 §7: a sealed place never reads raw stored text. The text
@@ -3138,75 +3000,10 @@ async def agent_list_deliverables(
             detail="A sealed place reads a deliverable's text through "
                    ".../deliverables/{deliverable_id}/text (masked and neutralised).",
         )
-
-    # Depth clamp (server-side safety)
-    effective_depth = max(1, min(int(depth or 2), 5))
-
-    # Collect task IDs + titles via BFS (if include_subtasks).
-    # Map: task_id -> (task_title, depth)
-    task_meta: dict[uuid.UUID, tuple[str, int]] = {task_id: ("", 0)}
-
-    # Fetch the root task's title (for consistent source_task_title output)
-    root_task = await session.get(Task, task_id)
-    if root_task is None:
-        raise HTTPException(status_code=404, detail="Task not found")
-    if root_task.board_id != board_id:
-        raise HTTPException(status_code=404, detail="Task not in this board")
-    task_meta[task_id] = (root_task.title or "", 0)
-
-    if include_subtasks:
-        current_level = [task_id]
-        for d in range(1, effective_depth + 1):
-            if not current_level:
-                break
-            children_result = await session.exec(
-                select(Task).where(_col(Task.parent_task_id).in_(current_level))
-            )
-            children = list(children_result.all())
-            next_level: list[uuid.UUID] = []
-            for child in children:
-                if child.id not in task_meta:
-                    task_meta[child.id] = (child.title or "", d)
-                    next_level.append(child.id)
-            current_level = next_level
-
-    # Deliverables for all collected task_ids
-    deliverables_result = await session.exec(
-        select(TaskDeliverable)
-        .where(_col(TaskDeliverable.task_id).in_(list(task_meta.keys())))
-        .order_by(TaskDeliverable.created_at.desc())  # type: ignore[union-attr]
+    return await board_reads.list_deliverables(
+        session, board_id, task_id,
+        include_content=include_content, include_subtasks=include_subtasks, depth=depth,
     )
-    deliverables = deliverables_result.all()
-
-    def _serialize(d: TaskDeliverable) -> dict:
-        source_title, source_depth = task_meta.get(d.task_id, ("", 0))
-        row = {
-            "id": str(d.id),
-            "task_id": str(d.task_id),
-            "agent_id": str(d.agent_id),
-            "deliverable_type": d.deliverable_type,
-            "title": d.title,
-            "path": d.path,
-            "description": d.description,
-            "created_at": str(d.created_at),
-            "content_length": len(d.content) if d.content else 0,
-        }
-        if include_content:
-            row["content"] = d.content
-        if include_subtasks:
-            # Only when include_subtasks is set, otherwise the LIST-response
-            # shape would needlessly change for callers expecting the old field names.
-            row["source_task_id"] = str(d.task_id)
-            row["source_task_title"] = source_title
-            row["source_depth"] = source_depth  # 0=self, 1=direct child, ...
-        return row
-
-    return [_serialize(d) for d in deliverables]
-
-
-#: Characters of a deliverable's text one read returns (ADR-110 S2r), after
-#: masking and neutralising — the chat read routes' item size.
-DELIVERABLE_TEXT_MAX_CHARS = 4000
 
 
 @router.get("/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}/text")
@@ -3229,34 +3026,8 @@ async def agent_get_deliverable_text(
     ``total_chars`` counts the stored text. A deliverable of another task or
     board answers 404, another board in the path 403.
     """
-    from app.models.deliverable import TaskDeliverable
-    from app.routers.agent_chats import TRUST
-    from app.services.heads.redact import mask_text
-    from app.services.neutralise import seal_text
-
     require_agent_on_board(agent, board_id)
-    task = await session.get(Task, task_id)
-    if task is None or task.board_id != board_id:
-        raise HTTPException(status_code=404, detail="Task not found")
-    deliverable = await session.get(TaskDeliverable, deliverable_id)
-    if deliverable is None or deliverable.task_id != task_id:
-        raise HTTPException(status_code=404, detail="Deliverable not found")
-
-    raw = deliverable.content or ""
-    clean = seal_text(agent.sealed, mask_text(raw))
-    truncated = len(clean) > DELIVERABLE_TEXT_MAX_CHARS
-    return {
-        "source": {
-            "deliverable_id": str(deliverable.id),
-            "task_id": str(task_id),
-            "title": seal_text(agent.sealed, mask_text(deliverable.title or "")),
-            "deliverable_type": deliverable.deliverable_type,
-        },
-        "trust": TRUST,
-        "text": clean[:DELIVERABLE_TEXT_MAX_CHARS],
-        "total_chars": len(raw),
-        "truncated": truncated,
-    }
+    return await board_reads.deliverable_text(session, board_id, task_id, deliverable_id, sealed=agent.sealed)
 
 
 @router.get("/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}", dependencies=[Depends(require_unsealed)])
@@ -4417,21 +4188,9 @@ async def agent_get_checklist(
     session: AsyncSession = Depends(get_session),
 ):
     """Agent reads a task's checklist (for recovery)."""
-    from app.models.checklist import TaskChecklistItem
-
     if agent.board_id != board_id:
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
-
-    task = await session.get(Task, task_id)
-    if not task or task.board_id != board_id:
-        raise HTTPException(status_code=404, detail="Task not found")
-
-    result = await session.exec(
-        select(TaskChecklistItem)
-        .where(TaskChecklistItem.task_id == task_id)
-        .order_by(TaskChecklistItem.sort_order)
-    )
-    return result.all()
+    return await board_reads.task_checklist(session, board_id, task_id)
 
 
 # ── Discord Delivery ──────────────────────────────────────────────────────────

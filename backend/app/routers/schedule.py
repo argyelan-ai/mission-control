@@ -15,21 +15,12 @@ from app.auth import require_role, require_user
 from app.database import get_session
 from app.models.scheduled_job import ScheduledJob
 from app.redis_client import RedisKeys
+from app.services import schedule_actions
+from app.services.schedule_actions import refuse_start_loop_if_frozen as _refuse_start_loop_if_frozen
 from app.services.scheduler import scheduler
 from app.services.sse import make_sse_response
 
 router = APIRouter(prefix="/api/v1/schedule", tags=["schedule"])
-
-
-def _refuse_start_loop_if_frozen(action_type: str | None) -> None:
-    """Etappe 2: loops are frozen — no new `start_loop` jobs (410 "frozen").
-
-    Existing start_loop jobs are refused when they run (loop_runner.start_loop).
-    """
-    from app.services import loop_runner
-
-    if action_type == "start_loop" and loop_runner.FROZEN:
-        raise HTTPException(status_code=410, detail=loop_runner.FROZEN_DETAIL)
 
 
 # ── Pydantic Schemas ──────────────────────────────────────────────────────────
@@ -211,13 +202,7 @@ async def create_job(
     payload: JobCreate,
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    _refuse_start_loop_if_frozen(payload.action_type)
-    job = ScheduledJob(**payload.model_dump())
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
-    await scheduler.add_job(job)
-    return job.model_dump()
+    return await schedule_actions.create_job(session, payload.model_dump(), scheduler=scheduler)
 
 
 @router.get("/jobs/{job_id}/stats", dependencies=[Depends(require_role("viewer"))])
@@ -356,18 +341,7 @@ async def snooze_job(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     """Set snoozed_until to now + hours (default 24)."""
-    from datetime import datetime, timezone, timedelta
-
-    job = await session.get(ScheduledJob, job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    hours = int(body.get("hours", 24))
-    job.snoozed_until = datetime.now(timezone.utc) + timedelta(hours=hours)
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
-    return job.model_dump()
+    return await schedule_actions.snooze_job(session, job_id, body.get("hours", 24))
 
 
 @router.post("/jobs/{job_id}/duplicate", status_code=201, dependencies=[Depends(require_role("operator"))])
@@ -457,11 +431,7 @@ async def delete_job(job_id: uuid.UUID, session: AsyncSession = Depends(get_sess
     dependencies=[Depends(require_role("operator"))],
 )
 async def trigger_job(job_id: uuid.UUID, session: AsyncSession = Depends(get_session)):
-    job = await session.get(ScheduledJob, job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-    await scheduler.trigger_now(str(job_id))
-    return {"status": "triggered", "job_id": str(job_id)}
+    return await schedule_actions.trigger_job(session, job_id, scheduler=scheduler)
 
 
 # ── Run History ───────────────────────────────────────────────────────────────
