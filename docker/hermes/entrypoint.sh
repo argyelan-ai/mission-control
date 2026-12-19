@@ -4,6 +4,9 @@
 set -eu
 
 AGENT_DIR="${HOME}/.mc/agents/hermes"
+# hermes' cwd: the browsable task workspace. hermes loads its context file
+# (.hermes.md, which the bridge writes from MC's CARD.md/SOUL.md) from here.
+WORKSPACE_DIR="${HERMES_ACP_CWD:-${HOME}/.mc/workspaces/hermes}"
 ENV_FILE="$AGENT_DIR/agent.env"
 SESSION="hermes-worker"
 LOG_DIR="$AGENT_DIR/logs"
@@ -66,7 +69,8 @@ fi
 # but only by accident. Export it explicitly (agent.env wins if it ever
 # carries the key) so agent-side `mc inbox` calls in nudge mode are
 # deterministic. Twin of grok-bridge's _grok_launch_shell_cmd export.
-"$TMUX_BIN" new-session -d -s "$SESSION" -x 220 -y 50 \
+mkdir -p "$WORKSPACE_DIR"
+"$TMUX_BIN" new-session -d -s "$SESSION" -x 220 -y 50 -c "$WORKSPACE_DIR" \
   "while true; do set -a; . $ENV_FILE; set +a; : \"\${MC_API_URL:=http://localhost:8000}\"; export MC_API_URL; : \"\${MC_CONTEXT_ENV_PATH:=$AGENT_DIR/mc-context.env}\"; export MC_CONTEXT_ENV_PATH; $HERMES_BIN --yolo; echo '[hermes] exited rc='\$'?, restarting in 5s'; sleep 5; done"
 
 # Web-terminal scroll: forward wheel events to the native Hermes TUI so mouse

@@ -64,6 +64,7 @@ from typing import Optional
 # makes the import robust in BOTH cases.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import context_detect  # noqa: E402
+import harness_rules  # noqa: E402
 
 # Ports: 18792/18793 = free-code-bridge, 18794 = hermes-bridge, 18795 = grok-bridge.
 PORT = 18795
@@ -76,6 +77,10 @@ WORKSPACE = HOME_DIR / ".mc/workspaces/grok"
 ENV_FILE = CONFIG_DIR / "agent.env"
 LOG_DIR = CONFIG_DIR / "logs"
 HARNESS = "grok"
+# Where sync-config renders this agent's CARD.md / SOUL.md
+# (``<workspace_path>/claude-config``, docker_agent_sync.sync_host_agent_files).
+# grok never reads that folder itself; the launch passes the card via --rules.
+RULES_DIR = Path(os.environ.get("GROK_RULES_DIR") or str(WORKSPACE / "claude-config"))
 
 # The tmux session name the grok TUI runs in. Slug convention (agent "Grok" →
 # "grok"); the Sessions page mounts it via _HOST_AGENT_TMUX_TARGETS["grok"].
@@ -310,16 +315,32 @@ def capture_pane() -> str:
     return r.stdout if r.returncode == 0 else ""
 
 
-def _grok_launch_cmd() -> list[str]:
+def grok_rules_file() -> Optional[Path]:
+    """CARD.md (else SOUL.md) from RULES_DIR when readable and non-empty."""
+    return harness_rules.rules_source(RULES_DIR)
+
+
+def _grok_launch_cmd(*, with_rules: bool = True) -> list[str]:
     """Argv for the interactive grok TUI (NOT headless — no -p / --prompt-file).
 
     `--no-alt-screen` runs inline (scrollback-native, mountable in xterm.js);
     `--permission-mode acceptEdits` lets an unattended run apply edits without
     stalling on an approval prompt. Matches the live host session.
+
+    `--rules <text>`: MC's rules (CARD.md, else SOUL.md, see
+    :func:`grok_rules_file`) appended to grok's system prompt — only when the
+    file is non-empty, otherwise grok starts exactly as before. A process
+    flag, so it also holds for every fresh conversation after `/new`.
+    ``with_rules=False`` is for the tmux shell line, which reads the file
+    itself (a 50 KB SOUL is over tmux's command size limit).
     """
     cmd = [GROK_BIN, "--no-alt-screen", "--permission-mode", GROK_PERMISSION_MODE]
     if GROK_EXTRA_FLAGS.strip():
         cmd += shlex.split(GROK_EXTRA_FLAGS)
+    if with_rules:
+        text = harness_rules.rules_text(RULES_DIR)
+        if text is not None:
+            cmd += ["--rules", text]
     return cmd
 
 
@@ -344,7 +365,13 @@ def _grok_launch_shell_cmd() -> str:
     # inherits the SERVER env, not the old session's), so the window shell must
     # default-export the per-agent path itself (hermes entrypoint pattern).
     # agent.env wins if it ever carries the key.
-    grok = " ".join(shlex.quote(c) for c in _grok_launch_cmd())
+    # --rules: the window shell reads the rules file at exec time
+    # ("$(cat …)"); the text itself never passes through tmux, whose command
+    # size limit a full SOUL.md would exceed.
+    grok = " ".join(shlex.quote(c) for c in _grok_launch_cmd(with_rules=False))
+    rules = grok_rules_file()
+    if rules is not None:
+        grok += f' --rules "$(cat {shlex.quote(str(rules))})"'
     return (
         f"set -a; . {shlex.quote(str(ENV_FILE))}; set +a; "
         f': "${{MC_API_URL:=http://localhost:8000}}"; export MC_API_URL; '
@@ -1111,8 +1138,10 @@ def build_dispatch_prompt(task: dict) -> str:
     finishes/blocks the task itself via the copied `mc` CLI — the bridge does NOT
     close tasks. The task/board/attempt ids are surfaced in the header AND written
     to mc-context.env, so `mc` resolves them without grok threading env through
-    subshells. `task.prompt` (built by the backend) already carries SOUL/TOOLS
-    context; we render it verbatim and append the MC protocol footer.
+    subshells. `task.prompt` (built by the backend) carries the task context,
+    not the worker rules: those come from CARD.md/SOUL.md, which the TUI gets
+    once per process start via `--rules` (_grok_launch_cmd). We render the
+    prompt verbatim and append the MC protocol footer.
 
     SECURITY: never materialize the literal MC_AGENT_TOKEN — only $MC_AGENT_TOKEN
     references (resolved from the tmux session env) are allowed.

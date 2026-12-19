@@ -139,6 +139,7 @@ def build_session(
     cwd: str,
     root: str | Path | None = None,
     client_cls: Optional[Callable[..., Any]] = None,
+    prepare: Optional[Callable[[], Any]] = None,
 ):
     """The production wiring: one `hermes acp` child, transcript where the
     backend reads it, persisted session id next to the agent's own config.
@@ -147,14 +148,24 @@ def build_session(
     MC_AGENT_TOKEN/MC_BASE_URL for its own MC tools, and PATH/HOME from the
     launchd process it was started by — an env without PATH cannot even find
     the tools Hermes shells out to.
+
+    ``prepare`` runs right before every `hermes acp` spawn (start, restart):
+    the bridge writes MC's rules file into ``cwd`` there, because hermes
+    reads its context file from its cwd when it builds the session prompt.
     """
     acp_chat, _, acp_client = import_acp_chat(root or repo_root(__file__))
     cls = client_cls or acp_client.ACPClient
     command = [hermes_bin, *ACP_ARGS]
     child_env = {**os.environ, **dict(env)}
     target = sessions_dir(workspace=workspace, cwd=cwd, root=root)
+
+    def _client():
+        if prepare is not None:
+            prepare()
+        return cls(command=command, cwd=cwd, env=child_env)
+
     return acp_chat.ChatSession(
-        client_factory=lambda: cls(command=command, cwd=cwd, env=child_env),
+        client_factory=_client,
         cwd=cwd,
         state_dir=Path(workspace),
         sessions_dir=target,
