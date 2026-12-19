@@ -37,7 +37,7 @@ Rules (extensions concept, section 6):
   shell is refused in every text file. Checked on export, import and again
   when the executor loads the staged files.
 * **Nothing private leaves.** Export refuses token-shaped secrets and home
-  paths, and never writes agent ids, template ids, scopes, env or plugin /
+  paths (import refuses them too, on the same fields), and never writes agent ids, template ids, scopes, env or plugin /
   MCP server lists (only their count).
 """
 from __future__ import annotations
@@ -216,7 +216,8 @@ def check_skill_frontmatter(rel: str, text: str) -> None:
 
 
 def check_shareable_text(where: str, text: str) -> None:
-    """Export guard: no secrets, no home paths."""
+    """No secrets, no home paths. Run on export and again on import (every
+    field export scans), so a hand-made bundle cannot stage them either."""
     for rx in _SECRET_RES:
         if rx.search(text):
             raise BundleError("contains_secret",
@@ -450,6 +451,7 @@ def parse_bundle(data: bytes) -> ParsedBundle:
                 raise BundleError("bad_manifest", f"{key} is listed but missing")
             blob, mode = entries[key]
             check_text_file(key, blob, mode)
+            check_shareable_text(key, blob.decode("utf-8"))
             if f.get("sha256") != file_sha256(blob):
                 raise BundleError("sha_mismatch", f"{key}: sha256 does not match")
             files[rel] = blob
@@ -477,9 +479,11 @@ def parse_bundle(data: bytes) -> ParsedBundle:
     else:
         persona = _parse_persona(manifest.get("persona"), skills)
         name = persona["name"]
+    description = _str(manifest.get("description"), 2000, "description")
+    check_shareable_text("description", description)
     return ParsedBundle(
         kind=kind, name=name,
-        description=_str(manifest.get("description"), 2000, "description"),
+        description=description,
         bundle_sha256=file_sha256(data), skills=skills, persona=persona,
     )
 
@@ -507,7 +511,7 @@ def _parse_persona(p: Any, skills: list[SkillItem]) -> dict[str, Any]:
                               "cli_skills must name exactly the skills in the bundle")
     elif embedded:
         raise BundleError("bad_manifest", "skills in the bundle but cli_skills is empty")
-    return {
+    persona = {
         "name": name,
         "description": _str(p.get("description"), 500, "description"),
         "emoji": _str(p.get("emoji"), 16, "emoji") or "🤖",
@@ -515,6 +519,10 @@ def _parse_persona(p: Any, skills: list[SkillItem]) -> dict[str, Any]:
         "cli_skills": list(cli_skills) if cli_skills is not None else None,
         "model_hint": _str(p.get("model_hint"), 200, "model_hint") or None,
     }
+    # The fields export scans (build_persona_bundle), scanned on import too.
+    for label in ("name", "description", "soul_md", "model_hint"):
+        check_shareable_text(f"persona {label}", persona[label] or "")
+    return persona
 
 
 # ── staging ────────────────────────────────────────────────────────────────
