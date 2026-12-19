@@ -1,6 +1,6 @@
 # ADR-091 — Live voice in the chat: the chat agent's ears and mouth over OpenAI Realtime (WebRTC from the browser)
 
-**Status:** Accepted (operator decisions E1–E5 given 2026-12-12; E1's condition — pre-trial with measured numbers — met 2026-12-15 by S1r2; E3 of [ADR-110](110-right-hand-jarvis.md) accepts this ADR with the voice addendum at the end) · amends ADR-083 decision 2 and ADR-089 §6 (order "voice note first, live later")
+**Status:** Accepted (operator decisions E1–E5 given 2026-12-12; E1's condition — pre-trial with measured numbers — met 2026-12-15 by S1r2; E3 of [ADR-110](110-right-hand-jarvis.md) accepts this ADR with the voice addendum at the end) · decision 4 and the first addendum amended for the Jarvis call type by [ADR-115](115-jarvis-is-the-live-voice.md) (second addendum) · amends ADR-083 decision 2 and ADR-089 §6 (order "voice note first, live later")
 **Datum:** 2026-10-12
 **Scope:** Frontend/Chat · Backend/Services · Voice
 
@@ -138,6 +138,31 @@ heading "Decision (proposed)" is kept as written. Three points are added:
 Not decided here: a voice tool `show(kind, query)`
 ([ADR-113](113-chat-cards.md) §8). If it comes, it comes after the cards
 measurement, through a further addendum to this ADR.
+
+## Second addendum (2026-12-19) — the Jarvis call type ([ADR-115](115-jarvis-is-the-live-voice.md))
+
+ADR-115 adds a second call type to this voice: **Jarvis**, a call with no
+agent binding, started from the navigation mic, fixed to the active board
+when it is minted. For that call type only:
+
+1. **Decision 4 ("the voice has no hands") does not apply.** A Jarvis call
+   reads and acts in-process through MC's server-side action registry. Every
+   action carries a fresh operator utterance; the server classifies it as
+   direct, needs confirmation, or never by voice.
+2. **A spoken "yes" may confirm an action of the confirm class** — a fresh
+   operator utterance that is only a yes phrase, within 30 s, single-use,
+   bound to one pending action id; or a tap. Text read from chats or results
+   can never confirm. **A registered request kind (ADR-110 §8) is still
+   never approved by voice** — point 3 of the first addendum holds for it.
+3. **Read results reach OpenAI.** Point 1 of the first addendum ("never
+   sent: tool output") does not hold for a Jarvis call: what Jarvis reads in
+   the areas the operator switched on is model input to the cloud voice,
+   framed, masked and capped (ADR-115 §5). Areas that are off are not read.
+
+**Unchanged:** the per-agent chat mic and its persona ("ears and mouth, not
+hands"), `send_to_agent` and `stop_agent` with their transcript gating,
+transport, model, budget and caps, and point 2 of the first addendum (a
+notice at the mic; typed text stays local).
 
 ## References
 

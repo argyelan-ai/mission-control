@@ -10,6 +10,16 @@
 > §5), `write_card()` and `/cards/resolve` as emit points 4 and 5 (ADR-110
 > §7), the one neutraliser module, and `chat:session`. The voice tool `show`
 > stays undecided (ADR-091 addendum). Nothing in this ADR changes.
+>
+> **Note (2026-12-19) — [ADR-115](115-jarvis-is-the-live-voice.md): Jarvis is the live voice.**
+> A Jarvis call is not a chat, so its results are **lines in the call view**
+> (server-written text, a tap target, undo where possible), **not chat
+> cards**. §6: K1s (cards from the sealed place) is shelved together with
+> ADR-110 build step 7b; K1 for non-sealed agents is unaffected. §8: a voice
+> tool `show` is not needed for Jarvis; the decision stays where it was for
+> the per-agent chat voice. §9: the old popup is deleted with the PR that
+> retires the old Jarvis (ADR-115 PR 9). §10 still holds for agent tools;
+> for a Jarvis action, its result line and tap target are its card.
 
 ## Context
 
