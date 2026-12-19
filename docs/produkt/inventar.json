@@ -365,6 +365,7 @@
     "GET /api/v1/voice/live/chats/{chat_id}/cards/stream",
     "GET /api/v1/voice/live/config",
     "GET /api/v1/voice/live/default-target",
+    "GET /api/v1/voice/live/jarvis",
     "GET /api/v1/voice/live/usage/summary",
     "GET /health",
     "PATCH /api/v1/agent-templates/{template_id}",
@@ -660,6 +661,7 @@
     "POST /api/v1/vault/track-view",
     "POST /api/v1/voice/display",
     "POST /api/v1/voice/graph-highlight",
+    "POST /api/v1/voice/live/jarvis/tool",
     "POST /api/v1/voice/live/progress",
     "POST /api/v1/voice/live/session",
     "POST /api/v1/voice/live/tool",
@@ -682,7 +684,8 @@
     "PUT /api/v1/settings/agent-language",
     "PUT /api/v1/settings/{key}",
     "PUT /api/v1/skills/{skill_name}/content",
-    "PUT /api/v1/system/mode"
+    "PUT /api/v1/system/mode",
+    "PUT /api/v1/voice/live/jarvis/switches"
   ],
   "routes": [
     "/",
