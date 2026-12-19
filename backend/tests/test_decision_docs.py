@@ -82,7 +82,10 @@ from app.services.decision_docs import (
 #   changes only through cards) — Accepted, operator decisions E1–E5 of 2026-12-12
 #   (the number reserved above); E1's condition, the pre-trial with numbers,
 #   met by S1r2 on 2026-12-15.
-EXPECTED_DECISION_DOCS = 112
+# +1 on 2026-12-19: ADR-115 (Jarvis is the live voice: it reads and acts
+#   itself through one server-side action registry) — Accepted, operator
+#   decision of 2026-12-19; supersedes ADR-110 in part.
+EXPECTED_DECISION_DOCS = 113
 
 
 def _repo_root() -> Path:

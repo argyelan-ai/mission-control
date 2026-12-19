@@ -1,8 +1,26 @@
 # ADR-110 — The right hand: Jarvis in front, a sealed place that reads, changes only through cards the operator taps
 
-**Status:** Accepted (operator decisions E1–E5 given 2026-12-12; E1's condition — pre-trial with measured numbers — met 2026-12-15 by S1r2; the decisions are in §13) · the network lock is owned by [ADR-114](114-sealed-egress.md) and replaces the concept's internal network and relay (§3) · sets [ADR-091](091-live-voice-in-the-chat.md) to Accepted with a voice addendum (E3) · amends ADR-089 R3 and ADR-100 §3 / §6 (§8) · declares the approvals of ADR-109 §6, the install kinds of ADR-111 §7 and the extension actions of ADR-112 §8 as kinds of one registry (§8) · carries the fifth write route and emit points 4 and 5 that [ADR-113](113-chat-cards.md) §6 expects (§6, §7) · follows ADR-107 (registries before entries), ADR-106 / ADR-109 §2 (rights come from the place) and ADR-093 (visible and changeable in MC)
+**Status:** Accepted (operator decisions E1–E5 given 2026-12-12; E1's condition — pre-trial with measured numbers — met 2026-12-15 by S1r2; the decisions are in §13) · **superseded in part by [ADR-115](115-jarvis-is-the-live-voice.md)** (2026-12-19: §1, E2, E3, build step 7b and the name "Jarvis" for the sealed place; §2–§8 stay valid, §8 gains the resolve channel `voice`) · the network lock is owned by [ADR-114](114-sealed-egress.md) and replaces the concept's internal network and relay (§3) · sets [ADR-091](091-live-voice-in-the-chat.md) to Accepted with a voice addendum (E3) · amends ADR-089 R3 and ADR-100 §3 / §6 (§8) · declares the approvals of ADR-109 §6, the install kinds of ADR-111 §7 and the extension actions of ADR-112 §8 as kinds of one registry (§8) · carries the fifth write route and emit points 4 and 5 that [ADR-113](113-chat-cards.md) §6 expects (§6, §7) · follows ADR-107 (registries before entries), ADR-106 / ADR-109 §2 (rights come from the place) and ADR-093 (visible and changeable in MC)
 **Date:** 2026-12-15
 **Scope:** Architecture/Direction · Security · Backend/Auth · Backend/API · Agent Protocol · mc-mcp · Frontend/Chat · Voice · Docs
+
+> **Note (2026-12-19) — superseded in part by [ADR-115](115-jarvis-is-the-live-voice.md).**
+> After a live try of the voice bound to the sealed place (it only relayed
+> text), the operator decided that Jarvis is the live voice itself: a call
+> type of ADR-091 with no agent binding that reads and acts in-process
+> through a server-side action registry, with two switches per area and a
+> server-side class per action (direct, confirm, never). Superseded here:
+> **§1** (Jarvis as a sealed chat place), **E2** (Jarvis thinks on a local
+> model), **E3** (what the cloud voice hears — replaced for the Jarvis call
+> type by ADR-091's second addendum; ADR-091 stays Accepted), **build step
+> 7b** (`mc_request` and stage 2 by voice; not built) and the name "Jarvis"
+> for the sealed place. **Still valid:** §2–§8 for agents and sealed places
+> (scopes, route allowlist and probe, tool catalog and gate, emit points,
+> the request-kind registry and its one resolve gate). §8 gains a resolve
+> channel `voice`, limited to the channel-resolvable gate types; a
+> registered request kind is still decided only by a tap in MC. The sealed
+> place is frozen and removed after ADR-115's acceptance run; E5 (retire the
+> old Jarvis) stands and runs after that acceptance.
 
 ## Context
 
