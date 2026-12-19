@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 
-from app.auth import require_user
+from app.auth import Role, require_role, require_user
 from app.services.runtime_schedule_service import (
     create_schedule,
     delete_schedule,
@@ -76,7 +76,7 @@ async def list_schedules(runtime_id: str, current_user=Depends(require_user)):
 async def create_schedule_endpoint(
     runtime_id: str,
     body: RuntimeScheduleCreate,
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Create a new schedule."""
     _require_runtime(runtime_id)
@@ -88,7 +88,7 @@ async def patch_schedule(
     runtime_id: str,
     schedule_id: uuid.UUID,
     body: RuntimeSchedulePatch,
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Edit a schedule."""
     _require_runtime(runtime_id)
@@ -102,7 +102,7 @@ async def patch_schedule(
 async def delete_schedule_endpoint(
     runtime_id: str,
     schedule_id: uuid.UUID,
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Delete a schedule."""
     _require_runtime(runtime_id)

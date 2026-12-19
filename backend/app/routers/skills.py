@@ -25,6 +25,7 @@ from app.auth import Role, require_role, require_user
 from app.database import get_session
 from app.models.agent import Agent
 from app.services.activity import emit_event
+from app.services.extension_bundle import BundleError, check_text_file
 
 # Find skills directory (host path via HOME_HOST env, container fallback)
 def _skill_dirs() -> list[Path]:
@@ -154,9 +155,22 @@ async def update_skill_content(
     request: "SkillContentUpdateRequest",
     current_user=Depends(require_role(Role.OPERATOR)),
 ):
-    """Writes the content of a SKILL.md file (creates it if necessary)."""
+    """Writes the content of a SKILL.md file (creates it if necessary).
+
+    The text passes the same check as every other way into the skills
+    library (``extension_bundle.check_text_file``): no frontmatter keys that
+    run code or grant tools, no inline shell, no ``#!`` line. A refusal is
+    422 ``{"reason": "contains_code", "message": ...}`` and writes nothing."""
     if ".." in skill_name or "/" in skill_name or "\\" in skill_name:
         raise HTTPException(400, "Ungültiger Skill-Name")
+
+    try:
+        check_text_file(f"{skill_name}/SKILL.md", request.content.encode("utf-8"))
+    except BundleError as e:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"reason": e.reason, "message": e.message},
+        )
 
     # Find directory — prefers HOME_HOST
     skill_dirs = _skill_dirs()

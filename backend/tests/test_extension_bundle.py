@@ -774,3 +774,65 @@ async def test_staged_preview_shows_content_before_approval(auth_client, home, t
     (staging_root() / sha / "files" / "SKILL.md").write_bytes(b"# changed\n")
     t = await auth_client.get(f"/api/v1/extensions/staged/{sha}")
     assert t.status_code == 422 and t.json()["detail"]["reason"] == "sha_mismatch"
+
+
+# ── secret / home-path scan on import (same rule as export) ────────────────
+#
+# Export always refused token-shaped secrets and home paths; import did not,
+# so a hand-made bundle could stage a skill or persona carrying them. Every
+# field export scans is scanned on import too; an MC export passes both by
+# construction (the patterns are the same object).
+
+
+def _secret() -> str:
+    # Built at runtime so the repo's own secret scan does not flag the fixture.
+    return "sk-ant-api03-" + "A" * 40
+
+
+def _home_path() -> str:
+    return "/" + "Users" + "/someone/notes"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload,reason", [
+    ("secret", "contains_secret"), ("path", "contains_path"),
+])
+async def test_skill_file_with_secret_or_home_path_is_refused_on_import(
+    auth_client, home, tmp_path, monkeypatch, payload, reason,
+):
+    _make_skill(home)
+    bundle = await _export_skill(auth_client)
+    _switch_home(tmp_path, monkeypatch, "home-b")
+    agent = await _agent()
+    text = _secret() if payload == "secret" else _home_path()
+    evil = _with_files(bundle, {"references/where.md": f"see {text}\n".encode()})
+    r = await _import(auth_client, evil, target_agent_id=agent.id)
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"]["reason"] == reason
+    assert await _pending() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["soul_md", "name", "description", "model_hint"])
+async def test_persona_field_with_secret_is_refused_on_import(
+    auth_client, home, tmp_path, monkeypatch, field,
+):
+    _make_skill(home)
+    t = await _template()
+    bundle = (await auth_client.get("/api/v1/extensions/export",
+                                    params={"template": str(t.id)})).content
+    _switch_home(tmp_path, monkeypatch, "home-b")
+    from app.models.agent_template import AgentTemplate
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        await s.delete(await s.get(AgentTemplate, t.id))
+        await s.commit()
+
+    def plant(e):
+        m = json.loads(e["manifest.json"])
+        m["persona"][field] = f"x {_secret()}"
+        e["manifest.json"] = json.dumps(m).encode()
+
+    r = await _import(auth_client, _rezip(bundle, plant))
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"]["reason"] == "contains_secret"
+    assert await _pending() == []
