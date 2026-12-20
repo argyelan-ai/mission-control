@@ -33,6 +33,7 @@ import {
   Languages,
   LayoutGrid,
   Compass,
+  Mic,
   type LucideIcon,
 } from "lucide-react";
 
@@ -69,6 +70,8 @@ export const SECTIONS: SettingsSection[] = [
   { id: "intelligence", labelKey: "sections.intelligence", icon: Zap, group: "fleet", adminOnly: true },
   { id: "costs", labelKey: "sections.costs", icon: DollarSign, group: "fleet", adminOnly: true },
   { id: "night-shift", labelKey: "sections.nightShift", icon: Moon, group: "fleet", adminOnly: true },
+  // ADR-115 PR 2: shown only while MC has Jarvis on (the page hides it otherwise).
+  { id: "jarvis", labelKey: "sections.jarvis", icon: Mic, group: "fleet", adminOnly: true },
   { id: "claude", labelKey: "sections.claude", icon: Bot, group: "connections", adminOnly: true },
   { id: "github", labelKey: "sections.github", icon: Github, group: "connections", adminOnly: true },
   { id: "slack", labelKey: "sections.slack", icon: MessageSquare, group: "connections", adminOnly: true },

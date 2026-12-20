@@ -55,6 +55,7 @@ import { PhoneSectionList } from "@/components/settings/PhoneSectionList";
 import { MCUpdateCard, useUpdateCardGate } from "@/components/settings/MCUpdateCard";
 import { GROUP_ORDER, SECTIONS, sectionHref } from "@/components/settings/sections";
 import { SECTION_BODIES } from "@/components/settings/sectionBodies";
+import { useJarvisView } from "@/components/settings/JarvisSection";
 import { useNavLayout } from "@/hooks/useNavLayout";
 import { moreIsEmpty } from "@/lib/navLayout";
 import { StatusDot } from "@/components/shared/StatusDot";
@@ -2304,9 +2305,14 @@ function SettingsContent() {
   // hidden) leaves the list too — no entry that leads to a blank page (K3).
   const { layout: navLayout } = useNavLayout();
   const moreEmpty = moreIsEmpty(navLayout);
+  // Settings › Jarvis exists only while MC has Jarvis on (ADR-115 PR 2):
+  // with the switch off, Settings looks exactly as before.
+  const jarvisView = useJarvisView(isAdmin);
+  const jarvisOn = jarvisView.data != null;
+  const hidden = (id: string) => PARKED_SECTIONS.has(id) || (id === "jarvis" && !jarvisOn);
   const visibleSections = SECTIONS.filter(
     (s) =>
-      !PARKED_SECTIONS.has(s.id) && (!s.adminOnly || isAdmin) && !(s.id === MORE_SECTION && moreEmpty),
+      !hidden(s.id) && (!s.adminOnly || isAdmin) && !(s.id === MORE_SECTION && moreEmpty),
   );
 
   // The section lives in the URL — /settings?section=github — so a reload, a
@@ -2316,7 +2322,10 @@ function SettingsContent() {
   // must show the list again.
   const searchParams = useSearchParams();
   const sectionParam = searchParams.get("section");
-  const named = SECTIONS.find((s) => s.id === sectionParam && !PARKED_SECTIONS.has(s.id));
+  // A link to ?section=jarvis keeps its section while MC is still asked.
+  const named = SECTIONS.find(
+    (s) => s.id === sectionParam && (!hidden(s.id) || (s.id === "jarvis" && jarvisView.isLoading)),
+  );
   // A member who follows a link to an admin section gets the list, not an
   // empty screen. While the user is still loading, keep the section (no flash).
   const openSection =
