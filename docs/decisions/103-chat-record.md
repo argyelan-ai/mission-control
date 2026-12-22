@@ -4,6 +4,14 @@
 **Datum:** 2026-11-18
 **Scope:** Backend/DB · Backend/Services · Backend/API
 
+> **Note (2026-12-22) — [ADR-117](117-chat-core.md).** The record and its
+> tables stay. §2–§3 are amended: the several writers become one (a journal
+> per adapter, one ingester, one write function); every insert and update
+> takes the chat's `rev`; the order of a chat is `(ts, seq)`, because `seq`
+> is the order of arrival; turns and requests become entries; the state of a
+> chat is one server-side document. The old writers are removed by the
+> deletion list of ADR-117 §10, each after two weeks of measured non-use.
+
 ## Kontext
 
 ADR-102 makes the chat the unit of work instead of a fixed agent. Today MC
