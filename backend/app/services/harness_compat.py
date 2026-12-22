@@ -318,6 +318,9 @@ class ChatCapabilities:
     queue: str
     #: Kinds of files a message can carry.
     attachments: tuple[str, ...]
+    #: Its program confirms a message by its id and delivers one id once.
+    #: Only such a chat is for the new view (docs/specs/chat-commands.md).
+    message_ids: bool = False
 
 
 @dataclass(frozen=True)
@@ -394,7 +397,7 @@ HARNESS_CAPABILITIES: dict[str, HarnessCapabilities] = {
         tool_allowlist=True,  # seal-gate.mjs (docker/mc-sealed/omp), ADR-110 PR 5
         # Stop ends the background jobs too and confirms it; the chat daemon
         # holds follow-ups (docker/omp-bridge/acp_chat.py). omp reads any file.
-        chat=ChatCapabilities(cancel="yes", queue="adapter", attachments=("file", "image")),
+        chat=ChatCapabilities(cancel="yes", queue="adapter", attachments=("file", "image"), message_ids=True),
     ),
     "kimi": HarnessCapabilities(
         settings_extras=False,

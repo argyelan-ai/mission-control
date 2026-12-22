@@ -3,9 +3,11 @@ they go, and that a "no" is only said when nothing was done."""
 from __future__ import annotations
 
 import ast
+import re
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 from sqlmodel import select
@@ -18,6 +20,8 @@ from app.routers import chat_commands
 from app.services import agent_chat_input, chat_record
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.services.chat_core import state
+from app.services.chat_place import REFUSALS
+from app.services.reference_ingest import MAX_BYTES
 from app.utils import utcnow
 from tests.test_chat_core_read import BASE, _act, _user
 from tests.test_chat_core_write import _db
@@ -118,7 +122,7 @@ async def test_nobody_else_and_nothing_that_is_put_away(ask, client, wire, place
         _u, auth = await _user(role=role)
         assert (await of(place.own, auth=auth))[0] == 403
     assert (await client.post(f"{BASE}/{place.own}{path}", json=body)).status_code == 401
-    assert await of(uuid.uuid4()) == _no(404, "chat_not_found")
+    assert await of(uuid.uuid4()) == _no(404, "chat_gone")
     async with _db() as s:
         (await s.get(Chat, place.more)).archived_at = utcnow()
         await s.commit()
@@ -127,7 +131,7 @@ async def test_nobody_else_and_nothing_that_is_put_away(ask, client, wire, place
         (await s.get(Chat, place.more)).archived_at = None
         await s.commit()
     await _act(place.more, chat_record.delete_chat)
-    assert await of(place.more) == _no(404, "chat_not_found")
+    assert await of(place.more) == _no(404, "chat_gone")
     assert wire.calls == [], "a refusal means that nothing was done"
 
 
@@ -136,7 +140,7 @@ async def test_somebody_elses_chat_is_not_there_for_an_admin_who_may_not_see_it(
         return None
 
     monkeypatch.setattr(chat_record, "get_chat", unseen)
-    assert await ask(place.own, "/cancel", {}) == _no(404, "chat_not_found") and wire.calls == []
+    assert await ask(place.own, "/cancel", {}) == _no(404, "chat_gone") and wire.calls == []
 
 
 async def test_without_the_record_there_is_nothing(ask, wire, place, monkeypatch):
@@ -179,18 +183,25 @@ async def test_stop_says_nothing_running_only_when_both_are_sure(ask, wire, plac
     for busy in ({"busy": True}, {"busy": False, "queue": [{}]}, {"busy": False, "opening": True}):
         wire.calls.clear()
         wire.says["state"] = {"ok": True, **busy}
-        assert await ask(place.own, "/cancel", {}) == (202, {})
+        assert await ask(place.own, "/cancel", {}) == (202, {"withdrawn": []})
         assert [c[0] for c in wire.calls] == ["state", "cancel"]
+
+
+async def test_stop_comes_first_whatever_else_was_asked(ask, wire, place):
+    """Until MC holds the texts nothing is taken back, and that is said."""
+    assert await ask(place.own, "/cancel", {"takeBack": True}) == (202, {"withdrawn": []})
+    assert await ask(place.own, "/cancel") == (202, {"withdrawn": []}), "no body is fine too"
+    assert [c[0] for c in wire.calls] == ["cancel", "cancel"]
 
 
 async def test_stop_ends_a_helper_after_the_reply(ask, wire, place):
     await _knows(place.own, helpers={"H": {"step": None}})
-    assert await ask(place.own, "/cancel", {}) == (202, {})
+    assert await ask(place.own, "/cancel", {}) == (202, {"withdrawn": []})
     assert [c[0] for c in wire.calls] == ["cancel"], "the daemon would call this chat idle"
 
 
 async def test_stop_where_nothing_is_known_just_stops(ask, wire, place):
-    assert await ask(place.own, "/cancel", {}) == (202, {})
+    assert await ask(place.own, "/cancel", {}) == (202, {"withdrawn": []})
     assert [c[0] for c in wire.calls] == ["cancel"]
 
 
@@ -207,7 +218,7 @@ async def test_stop_in_a_terminal_chat_is_the_key_it_always_was(ask, wire, make_
         keys.append((pressed, kw))
 
     monkeypatch.setattr(agent_chat_input, "send_keys", send_keys)
-    assert await ask(chat_id, "/cancel", {}) == (202, {}) and keys == [(["Escape"], {})]
+    assert await ask(chat_id, "/cancel", {}) == (202, {"withdrawn": []}) and keys == [(["Escape"], {})]
 
 
 # ── Answers ──────────────────────────────────────────────────────────────
@@ -231,12 +242,20 @@ async def test_what_cannot_be_answered(ask, wire, place):
         assert await said(odd, decline) == _no(409, "conflict")
     assert await said(QUESTION, {"action": "accept"}) == _no(422, "bad_answer")
     assert await said(QUESTION, {"action": "accept", "content": {"q": "x" * 40_000}}) == _no(422, "bad_answer")
-    assert (await said(QUESTION, {"action": "perhaps"}))[0] == 422
+    assert await said(QUESTION, {"action": "perhaps"}) == _no(422, "bad_request")
     assert wire.calls == []
     wire.says["answer"] = {"ok": False, "error": "not_pending"}
     assert await said(QUESTION, decline) == _no(409, "conflict")
     wire.says["answer"] = {"ok": False, "error": "bad_content", "detail": "no"}
     assert await said(QUESTION, {"action": "accept", "content": {}}) == _no(422, "bad_answer")
+
+
+@pytest.mark.parametrize("key", ["req:perm:t-1:call/1", "req:perm:a b?c#d%2F", "req:perm:schl\u00fcssel \U0001f511", "req:perm:../../x"])
+async def test_a_key_can_hold_anything(ask, wire, place, key):
+    status, said = await ask(place.own, f"/requests/{quote(key, safe='')}/answer", {"action": "decline"})
+    assert (status, said) == _no(409, "unsupported"), "the whole key arrived: it is known for a permission's"
+    odd = await ask(place.own, f"/requests/{quote(key[4:], safe='')}/answer", {"action": "decline"})
+    assert odd == _no(409, "conflict") and wire.calls == []
 
 
 # ── Mode ─────────────────────────────────────────────────────────────────
@@ -279,7 +298,7 @@ async def test_files_that_are_refused(ask, wire, place, tmp_path, monkeypatch):
 
     monkeypatch.setattr(settings, "home_host", str(tmp_path))
     assert await ask(place.own, "/attachments", files={"file": ("a", b"")}) == _no(422, "empty_file")
-    for exc, wanted in ((ReferenceTooLargeError("x"), (413, "too_large")), (ReferenceIngestError("x"), (415, "unsupported"))):
+    for exc, wanted in ((ReferenceTooLargeError("x"), (413, "too_large")), (ReferenceIngestError("x"), (415, "unsupported_file"))):
         async def refuse(*_a, _exc=exc, **_k):
             raise _exc
 
@@ -299,11 +318,60 @@ async def test_the_state_says_what_the_chat_can_do(client, place):
     async def can():
         return (await client.get(f"{BASE}/{place.own}/entries", headers=auth)).json()["state"]["capabilities"]
 
-    assert await can() == {"cancel": "yes", "queue": "adapter", "attachments": ["file", "image"]}
+    assert await can() == {"cancel": "yes", "queue": "adapter", "messageIds": True, "attachments": ["file", "image"],
+                           "attachmentLimits": {"bytes": MAX_BYTES, "count": 20}}
     async with _db() as s:
         (await s.get(Chat, place.own)).harness = "unknown"
         await s.commit()
     assert await can() is None, "not declared is not known"
+
+
+@pytest.mark.parametrize("path, body", [
+    ("/cancel", {"takeBack": "perhaps"}), ("/cancel", [1]), ("/mode", {}), ("/mode", {"mode": 1}),
+    ("/mode", {"mode": "x" * 65}), (f"/requests/{QUESTION}/answer", {}), ("/attachments", {"file": 1})])
+async def test_a_request_of_the_wrong_shape_has_a_code_too(ask, wire, place, path, body):
+    assert await ask(place.own, path, body) == _no(422, "bad_request") and wire.calls == []
+
+
+async def test_that_is_no_chat_id_at_all(ask):
+    assert await ask("nonsense", "/cancel", {}) == _no(422, "bad_request")
+
+
+async def test_a_reader_is_told_the_same_word_when_the_chat_is_gone(client):
+    _u, auth = await _user()
+    for path in ("entries", "events"):
+        got = await client.get(f"{BASE}/{uuid.uuid4()}/{path}", headers=auth)
+        assert (got.status_code, got.json()) == _no(404, "chat_gone")
+
+
+# ── The table of the spec ────────────────────────────────────────────────
+
+APP = Path(chat_commands.__file__).parents[1]
+SPEC = (APP.parents[1] / "docs" / "specs" / "chat-commands.md").read_text()
+#: Said in front of the routes, by status.
+IN_FRONT = {"signed_out", "not_allowed", "too_many"}
+#: Their routes come with sending by chat. That job empties this set.
+NOT_YET = {"message_unknown", "already_running", "message_id_conflict", "message_withdrawn", "queue_full", "empty",
+           "bad_text", "too_long", "attachment_unknown", "install_blocked", "session_command_blocked", "not_stored"}
+
+
+async def test_the_codes_are_the_ones_of_the_spec_in_both_directions():
+    table = SPEC[SPEC.index("## Every code"):]
+    said = {code: int(status) for status, code in re.findall(r"^\| (\d{3}) \| `([a-z_]+)` \|", table, re.M)}
+    assert {k: v for k, v in said.items() if k not in IN_FRONT} == REFUSALS and IN_FRONT <= said.keys()
+    # Every code the text above the table names is in it.
+    named = {c for line in SPEC.splitlines() if re.match(r"\s*- \*\*4|.*\*\*4\d\d\*\* `", line)
+             for c in re.findall(r"`([a-z]+(?:_[a-z]+)+)`", line)} - {"empty_turn"}
+    assert named <= said.keys(), named - said.keys()
+
+
+async def test_every_code_is_used_and_none_is_made_up():
+    used = set()
+    for name in ("routers/chat_commands.py", "services/chat_place.py"):
+        text = (APP / name).read_text()
+        used |= set(re.findall(r'(?:Refused|_no)\("([a-z_]+)"\)', text))
+        assert not re.search(r'HTTPException\(\d', text), "a status without a code of the table"
+    assert used <= REFUSALS.keys() and REFUSALS.keys() - used == NOT_YET
 
 
 async def test_no_route_here_takes_an_agent():
@@ -311,6 +379,6 @@ async def test_no_route_here_takes_an_agent():
     app = Path(chat_commands.__file__).parents[1]
     names = {a.arg for n in ast.walk(ast.parse(Path(chat_commands.__file__).read_text()))
              if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) for a in n.args.args}
-    assert not {n for n in names if "agent" in n}
+    assert names and not {n for n in names if "agent" in n}
     assert "legacy_agent_id" not in Path(chat_commands.__file__).read_text()
     assert (app / "services" / "chat_place.py").read_text().count("legacy_agent_id") == 2

@@ -15,11 +15,13 @@ import json
 import logging
 import re
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -34,11 +36,35 @@ from app.services.claude_chat_runner import ClaudeChatRunnerError
 from app.services.reference_ingest import ReferenceIngestError, ReferenceTooLargeError, store_reference
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/api/v1/chat-record/chats/{chat_id}", tags=["chat-record"])
 
 _QUESTION = re.compile(r"req:(el-[0-9a-f]{12})")
 _PERMISSION = "req:perm:"
 _MAX_ANSWER_BYTES = 32 * 1024
+
+
+def _no(reason: str) -> HTTPException:
+    refused = Refused(reason)
+    return HTTPException(refused.status, detail={"reason": refused.reason})
+
+
+class _CodedRoute(APIRoute):
+    """A request of the wrong shape gets a code too, not the framework's own
+    422, which no client can read."""
+
+    def get_route_handler(self) -> Callable:
+        handle = super().get_route_handler()
+
+        async def coded(request: Request) -> Response:
+            try:
+                return await handle(request)
+            except RequestValidationError as exc:
+                logger.info("chat command of the wrong shape: %s", [e.get("loc") for e in exc.errors()])
+                raise _no("bad_request") from exc
+
+        return coded
+
+
+router = APIRouter(prefix="/api/v1/chat-record/chats/{chat_id}", tags=["chat-record"], route_class=_CodedRoute)
 
 
 @asynccontextmanager
@@ -47,20 +73,20 @@ async def _said_as_a_code() -> AsyncIterator[None]:
     try:
         yield
     except Refused as exc:
-        raise HTTPException(exc.status, detail={"reason": exc.reason}) from exc
+        raise _no(exc.reason) from exc
     except (chat_input.AgentBusyError, chat_input.QuestionOpenError) as exc:
-        raise HTTPException(409, detail={"reason": "agent_busy"}) from exc
+        raise _no("agent_busy") from exc
     except chat_input.InputNotSupportedError as exc:
-        raise HTTPException(409, detail={"reason": "unsupported"}) from exc
+        raise _no("unsupported") from exc
     except chat_input.ElicitationNotPendingError as exc:
-        raise HTTPException(409, detail={"reason": "conflict"}) from exc
+        raise _no("conflict") from exc
     except chat_input.AcpChatRefusedError as exc:
         logger.info("chat command refused by the agent: %s", exc.code)
-        raise HTTPException(409, detail={"reason": "agent_refused"}) from exc
+        raise _no("agent_refused") from exc
     except (AcpChatUnreachableError, chat_input.BossDeliveryError, ClaudeChatRunnerError) as exc:
         # It may have arrived: nobody can say "nothing was done".
         logger.warning("chat command: no answer from the agent: %s", str(exc)[:300])
-        raise HTTPException(503, detail={"reason": "agent_unreachable"}) from exc
+        raise _no("agent_unreachable") from exc
 
 
 async def acting_on(
@@ -70,20 +96,28 @@ async def acting_on(
 ) -> Place:
     """Who may: admins, and only on a chat they may see."""
     if not chat_record.enabled():
-        raise HTTPException(404, detail={"reason": "chat_record_disabled"})
+        raise _no("chat_record_disabled")
     async with _said_as_a_code():
         return await place_of(session, current_user, chat_id)
 
 
+class CancelBody(BaseModel):
+    takeBack: bool = False
+
+
 @router.post("/cancel", status_code=202)
-async def cancel(place: Place = Depends(acting_on), session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def cancel(
+    body: CancelBody | None = None, place: Place = Depends(acting_on), session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
     """Ends everything of the chat that works, helpers after the reply
     included. 202: the stop is under way; that it is over says the state's
-    ``lastStop``. 409 ``nothing_running``. Waiting messages stay."""
+    ``lastStop``. 409 ``nothing_running``. ``takeBack``: the waiting messages
+    come back in ``withdrawn``. MC holds no texts yet, so they stay in the
+    queue for now and the list is empty; the stop never waits for that."""
     async with _said_as_a_code():
         if headless_chat_kind(place.agent) is None:
             await chat_input.send_keys(place.agent, ["Escape"], **place.chat_kw)
-            return {}
+            return {"withdrawn": []}
         transport = transport_for(place.agent, **place.chat_kw)
         state = await read.state_of(session, place.chat)
         if state is not None and state["canStop"] == "no":
@@ -91,9 +125,9 @@ async def cancel(place: Place = Depends(acting_on), session: AsyncSession = Depe
             # have begun a turn it does not know yet. The daemon knows.
             now = await transport.state()
             if not (now.get("busy") or now.get("queue") or now.get("opening")):
-                raise Refused(409, "nothing_running")
+                raise Refused("nothing_running")
         await transport.cancel()
-    return {}
+    return {"withdrawn": []}
 
 
 class AnswerBody(BaseModel):
@@ -101,24 +135,24 @@ class AnswerBody(BaseModel):
     content: dict[str, Any] | None = None
 
 
-@router.post("/requests/{key}/answer")
+@router.post("/requests/{key:path}/answer")
 async def answer(key: str, body: AnswerBody, place: Place = Depends(acting_on)) -> dict[str, Any]:
     """Answers a request by the key of its entry. 409 ``conflict``: it is not
     open any more. 422 ``bad_answer``: it does not fit the question.
     Permissions cannot be answered yet (409 ``unsupported``)."""
     if key.startswith(_PERMISSION):
-        raise HTTPException(409, detail={"reason": "unsupported"})
+        raise _no("unsupported")
     question = _QUESTION.fullmatch(key)
     if question is None:
-        raise HTTPException(409, detail={"reason": "conflict"})  # no such request is open
+        raise _no("conflict")  # no such request is open
     if body.content is not None and len(json.dumps(body.content, ensure_ascii=False).encode()) > _MAX_ANSWER_BYTES:
-        raise HTTPException(422, detail={"reason": "bad_answer"})
+        raise _no("bad_answer")
     async with _said_as_a_code():
         try:
             await chat_input.answer_elicitation(
                 place.agent, question.group(1), body.action, body.content, **place.chat_kw)
         except ValueError as exc:
-            raise Refused(422, "bad_answer") from exc
+            raise Refused("bad_answer") from exc
     return {}
 
 
@@ -135,7 +169,7 @@ async def set_mode(body: ModeBody, place: Place = Depends(acting_on)) -> dict[st
         try:
             await chat_input.set_mode(place.agent, body.mode, **place.chat_kw)
         except ValueError as exc:
-            raise Refused(409, "unsupported") from exc
+            raise Refused("unsupported") from exc
     return {}
 
 
@@ -147,19 +181,19 @@ async def attach(
 ) -> dict[str, Any]:
     """Puts a file where the chat's agent can read it. The message names the
     ``id``; no path leaves the server. 413 ``too_large``, 415
-    ``unsupported``, 422 ``empty_file``."""
+    ``unsupported_file``, 422 ``empty_file``."""
     if not chat_input.can_receive_input(place.agent):
-        raise HTTPException(409, detail={"reason": "unsupported"})
+        raise _no("unsupported")
     contents = await file.read()
     if not contents:
-        raise HTTPException(422, detail={"reason": "empty_file"})
+        raise _no("empty_file")
     try:
         ref = await store_reference(
             session, contents=contents, filename=file.filename or "", mime=file.content_type,
             agent_id=place.agent.id, uploaded_by="chat", allowed_mimes=None, max_files=None,
         )
     except ReferenceTooLargeError as exc:
-        raise HTTPException(413, detail={"reason": "too_large"}) from exc
+        raise _no("too_large") from exc
     except ReferenceIngestError as exc:
-        raise HTTPException(415, detail={"reason": "unsupported"}) from exc
+        raise _no("unsupported_file") from exc
     return {"id": str(ref.id), "name": ref.original_name, "size": ref.size, "mime": ref.mime}
