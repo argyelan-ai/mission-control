@@ -184,6 +184,9 @@ export interface ChatStateDoc {
    *  itself, or a helper after the reply? */
   working: Known;
   canStop?: Known;
+  /** `unknown`: Argyelan holds a message of this chat and has read no journal
+   *  of it yet. Never idle. */
+  turn?: { status: string | null } | null;
   /** Helpers at work, and the keys of the steps that started them. */
   background?: { running: number; steps: string[] } | null;
   /** Messages that are no entry yet. */
@@ -195,16 +198,21 @@ export interface ChatStateDoc {
   context?: { usedPct?: number | null } | null;
   /** `false`: something of this chat is missing (its `gap` entries). */
   record?: { complete: boolean } | null;
-  /** What the harness can do (ADR-117 §9); not delivered yet. */
-  capabilities?: { cancel?: "yes" | "turn-boundary" | "no"; queue?: "native" | "adapter" | "no"; attachments?: string[] } | null;
+  /** What the harness can do (ADR-117 §9). `messageIds`: does it confirm the
+   *  ids of messages? Without that this view is not for the chat. */
+  capabilities?: { cancel?: "yes" | "turn-boundary" | "no"; queue?: "native" | "adapter" | "no"; messageIds?: boolean; attachments?: string[]; attachmentLimits?: { bytes: number | null; count: number | null } | null } | null;
 }
 
 export interface QueuedMessage {
   messageId: string;
-  state: "starting" | "queued" | "lost";
+  /** `accepted`: Argyelan has it, more is not known. */
+  state: "accepted" | "queued" | "starting" | "handed_over" | "lost";
   origin?: MessageEvent["origin"];
   at?: string | null;
+  /** A preview: never sent again, never put into the field. */
   text: string;
+  /** The length of the whole text, when the preview is shorter. */
+  chars?: number | null;
   attachments?: SentAttachment[] | null;
 }
 
@@ -217,7 +225,7 @@ export interface SentAttachment {
 
 /** What became of a sent message; `null` = it is accepted, more is not known. */
 export interface Delivery {
-  state: "queued" | "handed_over" | "ended" | "lost";
+  state: "accepted" | "queued" | "starting" | "handed_over" | "ended" | "lost" | "withdrawn";
   attempt?: number;
   reason?: string | null;
 }

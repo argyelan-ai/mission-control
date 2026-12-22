@@ -11,11 +11,10 @@ import { IconCheck } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { Input } from "@/components/foundation/Input";
 import { Spinner } from "@/components/foundation/Indicators";
-import { fieldsOf } from "@/components/chat/ElicitationCard";
-import type { ElicitationEvent } from "@/lib/chatTypes";
 import type { RequestEvent } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
 import { Prose } from "./Prose";
+import { isRequired, questionFields } from "./question";
 
 export type AnswerFn = (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>) => Promise<boolean>;
 type Value = string | boolean | string[];
@@ -25,13 +24,18 @@ const filled = (v: Value | undefined) => typeof v === "boolean" || (Array.isArra
 /** `id`: the key of the request's entry; it is answered by it. */
 export function QuestionCard({ id, request, onAnswer }: { id: string; request: RequestEvent; onAnswer: AnswerFn }) {
   const t = useTranslations("chat.question");
-  const fields = useMemo(() => fieldsOf({ schema: request.schema } as ElicitationEvent), [request.schema]);
+  const more = useTranslations("conversation.question");
+  const fields = useMemo(() => questionFields(request), [request]);
   const [values, setValues] = useState<Record<string, Value>>({});
   const [busy, setBusy] = useState(false);
   const base = useId();
   const [only] = fields;
   const oneTap = fields.length === 1 && !only.otherKey && (only.prop.type === "boolean" || (only.prop.type === "string" && only.choices.length > 0));
-  const complete = fields.every((f) => filled(values[f.key]) || (f.otherKey !== null && filled(values[f.otherKey])));
+  const missing = fields.filter((f) => isRequired(request, f, fields.length) && !filled(values[f.key]) && !(f.otherKey !== null && filled(values[f.otherKey]))).length;
+  // Nothing has to be answered, but an empty form is no answer.
+  const nothing = !Object.values(values).some(filled);
+  const numbers = new Set(fields.filter((f) => f.prop.type === ("number" as string) || f.prop.type === ("integer" as string)).map((f) => f.key));
+  const said = () => Object.fromEntries(Object.entries(values).filter(([, v]) => filled(v)).map(([k, v]) => [k, numbers.has(k) ? Number(v) : typeof v === "string" ? v.trim() : v]));
 
   const submit = async (action: "accept" | "cancel", content?: Record<string, unknown>) => {
     if (busy) return;
@@ -49,7 +53,7 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
   };
 
   return (
-    <section aria-label={t("aria")} className="flex flex-col gap-3 rounded-xl hairline bg-ui-card p-4">
+    <section aria-label={t("aria")} className="flex flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4">
       <Prose text={request.message ?? ""} />
       {fields.map((f) => {
         const many = f.prop.type === "array";
@@ -57,7 +61,7 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
         const value = values[f.key];
         return (
           <fieldset key={f.key} disabled={busy} className="flex min-w-0 flex-col gap-2">
-            {f.prop.title || f.prop.description ? <legend className="pb-2 text-sm text-ui-muted-foreground">{f.prop.title ?? f.prop.description}</legend> : null}
+            {f.prop.title || f.prop.description ? <legend className="pb-2 text-sm text-ui-muted-foreground">{f.prop.title ?? f.prop.description}{many ? ` · ${more("several")}` : isRequired(request, f, fields.length) ? "" : ` · ${more("optional")}`}</legend> : null}
             {options.length ? (
               <div className="flex flex-col gap-2 md:flex-row md:flex-wrap">
                 {options.map((o) => {
@@ -74,17 +78,17 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
                 })}
               </div>
             ) : (
-              <Input id={`${base}-${f.key}`} aria-label={f.prop.title ?? t("placeholder")} placeholder={t("placeholder")} value={(value as string) ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} />
+              <Input id={`${base}-${f.key}`} aria-label={f.prop.title ?? t("placeholder")} type={numbers.has(f.key) ? "number" : undefined} step={f.prop.type === ("integer" as string) ? 1 : "any"} placeholder={t("placeholder")} value={(value as string) ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} />
             )}
             {f.otherKey ? <Input aria-label={t("other")} placeholder={t("otherPlaceholder")} value={(values[f.otherKey] as string) ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.otherKey!]: e.target.value }))} /> : null}
           </fieldset>
         );
       })}
-      <div className="flex items-center justify-end gap-2">
-        {busy ? <Spinner className="mr-auto" /> : null}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {busy ? <Spinner className="mr-auto" /> : !oneTap && (missing || nothing) ? <span className="mr-auto text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
         <Button variant="ghost" disabled={busy} onClick={() => void submit("cancel")}>{request.plan_approval ? t("cancelStops") : t("skip")}</Button>
         {oneTap ? null : (
-          <Button variant="primary" disabled={busy || !complete} onClick={() => void submit("accept", Object.fromEntries(Object.entries(values).filter(([, v]) => filled(v))))}>
+          <Button variant="primary" disabled={busy || missing > 0 || nothing} onClick={() => void submit("accept", said())}>
             {t("send")}
           </Button>
         )}

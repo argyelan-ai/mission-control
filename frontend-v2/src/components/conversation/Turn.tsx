@@ -5,7 +5,7 @@
  * operator, the answer. The chain is open while the turn runs and folds when
  * its end arrives — read from the turn entry, nothing else (ADR-117 §2.2).
  */
-import { useId, useMemo, useState, type MouseEvent } from "react";
+import { memo, useId, useMemo, useState, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { IconChevronDown, IconChevronRight, IconCircleCheck, IconFileDiff, IconHandStop, IconPlayerStop, IconAlertCircle } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
@@ -16,10 +16,12 @@ import { wholeChange, type FileChange } from "@/lib/chatCore/steps";
 import type { TurnItem } from "@/lib/chatCore/timeline";
 import { cn } from "@/lib/utils";
 import { Counts, Diff } from "./Diff";
+import { Guard } from "./Guard";
 import { Prose } from "./Prose";
 import { QuestionCard, type AnswerFn } from "./QuestionCard";
 import { STEP_ICON, StepRow } from "./StepRow";
 import { between, duration } from "./format";
+import { useHold } from "./useHold";
 
 const STROKE = 1.75;
 
@@ -72,9 +74,11 @@ function FilesCard({ files }: { files: FileChange[] }) {
   const changes = useMemo(() => files.map((f) => ({ ...f, whole: wholeChange(f) })), [files]);
   const [first] = changes;
   return (
-    <div className="flex items-center gap-3 rounded-lg hairline bg-ui-card py-1.5 pr-1.5 pl-3">
+    <div className="@container rounded-lg hairline bg-ui-card py-1.5 pr-1.5 pl-3">
+      {/* Too little room beside the name (a very large font): the button goes below it. */}
+      <div className="flex items-center gap-3 @max-[15rem]:flex-wrap">
       <IconFileDiff aria-hidden className="size-4 shrink-0 text-ui-muted-foreground" stroke={STROKE} />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 @max-[15rem]:basis-3/4">
         <div className="text-sm">{t("files.changed", { count: files.length })}</div>
         <div className="flex gap-1.5 text-xs text-ui-muted-foreground">
           <span className="truncate font-mono">{files.map((f) => fileName(f.path)).join(", ")}</span>
@@ -94,6 +98,7 @@ function FilesCard({ files }: { files: FileChange[] }) {
           ))}
         </div>
       </Dialog>
+      </div>
     </div>
   );
 }
@@ -112,7 +117,7 @@ interface TurnProps {
   onAnswer: AnswerFn;
 }
 
-export function Turn({ item, frozen, stopping, silent, away, isReading, onAnswer }: TurnProps) {
+export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, isReading, onAnswer }: TurnProps) {
   const t = useTranslations("conversation");
   const { turn, steps } = item;
   const running = turn?.status === "running";
@@ -124,6 +129,7 @@ export function Turn({ item, frozen, stopping, silent, away, isReading, onAnswer
   }
   const open = !turn || (choice ?? running);
   const id = useId();
+  const hold = useHold();
   const label = useLabel(item, stopping, silent);
 
   const kinds = [...new Set(steps.map((s) => s.kind))].slice(0, 3);
@@ -145,8 +151,8 @@ export function Turn({ item, frozen, stopping, silent, away, isReading, onAnswer
               aria-expanded={steps.length ? open : undefined}
               aria-controls={steps.length ? id : undefined}
               disabled={!steps.length}
-              onClick={() => setChoice(!open)}
-              className={cn("-ml-1.5 flex h-8 w-fit max-w-full items-center gap-2 rounded-md px-1.5 text-sm touch:h-11", steps.length > 0 && "hover:bg-ui-muted", running ? "text-ui-foreground" : "text-ui-muted-foreground")}
+              onClick={(e) => hold(e.currentTarget, () => setChoice(!open))}
+              className={cn("-ml-1.5 flex h-8 w-fit max-w-full items-center gap-2 rounded-md px-1.5 text-sm touch:h-11", steps.length > 0 && "hover:bg-ui-muted", item.waiting.length ? "text-ui-warn" : running ? "text-ui-foreground" : "text-ui-muted-foreground")}
             >
               <HeaderIcon item={item} frozen={frozen} />
               <span className="truncate">{label}</span>
@@ -174,7 +180,7 @@ export function Turn({ item, frozen, stopping, silent, away, isReading, onAnswer
                   <li aria-hidden className="absolute top-3.5 bottom-3.5 left-2.5 w-px -translate-x-1/2 bg-ui-border" />
                   {steps.map((s, i) => [
                     away && i === newStep && !above ? <li key="away" className="relative z-10 bg-ui-background"><Divider>{away.label}</Divider></li> : null,
-                    <StepRow key={s.key} step={s} frozen={frozen} />,
+                    <Guard key={s.key} of={s} instead={<li className="py-1 pl-7.5 text-sm text-ui-muted-foreground">{t("broken.part")}</li>}><StepRow step={s} frozen={frozen} /></Guard>,
                   ])}
                 </ol>
               ) : null}
@@ -182,11 +188,11 @@ export function Turn({ item, frozen, stopping, silent, away, isReading, onAnswer
           ) : null}
         </div>
       ) : null}
-      {item.waiting.map((w) => (w.request.type === "question" && w.request.schema ? <QuestionCard key={w.key} id={w.key} request={w.request} onAnswer={onAnswer} /> : <p key={w.key} className="rounded-xl hairline bg-ui-card px-4 py-3 text-sm text-ui-muted-foreground">{t("request.later")}</p>))}
+      {item.waiting.map((w) => (w.request.type === "question" && w.request.schema ? <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><QuestionCard id={w.key} request={w.request} onAnswer={onAnswer} /></Guard> : <p key={w.key} className="rounded-xl hairline bg-ui-card px-4 py-3 text-sm text-ui-muted-foreground">{t("request.later")}</p>))}
       {away && newAnswer >= 0 ? <Divider>{away.label}</Divider> : null}
       {/* The growing text has the key of its entry, so the stored one takes over in place. */}
       {item.answers.map((a) => <Prose key={a.key} text={a.text} growing={a.growing} />)}
       {!running && item.files.length ? <FilesCard files={item.files} /> : null}
     </section>
   );
-}
+});

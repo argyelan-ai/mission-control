@@ -48,6 +48,11 @@ export interface Step {
 
 const STEP_KIND: Record<ToolKind, StepKind> = { read: "read", edit: "edit", delete: "edit", move: "edit", search: "search", execute: "command", think: "tool", fetch: "web", other: "tool" };
 
+/** Characters that turn the direction of the text around them. In a name or a
+ *  command they make it look like another one, so they are shown, not obeyed. */
+const TURNING = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+export const plain = (s: string): string => s.replace(TURNING, (c) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
+
 const fileName = (path: string) => path.split("/").pop() || path;
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -89,14 +94,14 @@ export function toolStep(key: string, ev: ToolEvent, turnRuns: boolean, works: b
     began: ev.began ?? ev.ts ?? null,
     ended: ev.ended_at,
     verb: sort,
-    name: ev.name ?? "",
-    object: objectOf(ev, sort),
-    path: STEP_KIND[sort] === "edit" ? (ev.locations?.[0] ?? undefined) : undefined,
+    name: plain(ev.name ?? ""),
+    object: plain(objectOf(ev, sort)),
+    path: STEP_KIND[sort] === "edit" ? (ev.locations?.[0] ? plain(ev.locations[0]) : undefined) : undefined,
     lost: !!ev.replaced,
     exitCode: ev.exit_code,
     found: ev.found,
-    diffs: ev.diffs ?? undefined,
-    output: ev.result,
+    diffs: ev.diffs?.map((d) => ({ ...d, path: d.path && plain(d.path), oldText: d.oldText && plain(d.oldText), newText: d.newText && plain(d.newText) })),
+    output: ev.result && plain(ev.result),
     images: ev.images?.length,
     helpers,
   };

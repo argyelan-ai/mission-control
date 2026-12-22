@@ -6644,7 +6644,9 @@
       "lost": "No connection · as of {time}",
       "back": "Reconnected · nothing missed",
       "backReloaded": "Reconnected · history loaded again",
-      "close": "Close"
+      "close": "Close",
+      "backNew": "Reconnected · everything loaded",
+      "signedOut": "Signed out · as shown before"
     },
     "away": "While you were away · {count, plural, one {# new entry} other {# new entries}}",
     "turn": {
@@ -6676,7 +6678,8 @@
       "execute": "Command",
       "fetch": "Web",
       "agent": "Helper",
-      "ask": "Question"
+      "ask": "Question",
+      "other": "Tool"
     },
     "step": {
       "running": "running · {clock}",
@@ -6698,7 +6701,8 @@
       "unfinished": "no result",
       "replaced": "part of this step was lost",
       "summarised": "The conversation so far was summarised for the model",
-      "sentBy": "Sent by Argyelan"
+      "sentBy": "Sent by Argyelan",
+      "fromAgent": "From the agent:"
     },
     "helper": {
       "running": "working",
@@ -6738,13 +6742,14 @@
       "more": "Show more",
       "less": "Show less",
       "empty": "No answer came",
-      "accepted": "Accepted · no word from the agent yet"
+      "accepted": "Accepted · no word from the agent yet",
+      "unconfirmedHint": "Trying again never sends it twice.",
+      "returning": "Taking back …"
     },
     "reason": {
       "no_connection": "no connection",
       "signed_out": "signed out",
       "not_allowed": "not allowed",
-      "chat_not_found": "the chat is no longer here",
       "message_unknown": "the message is not there",
       "conflict": "the chat has moved on",
       "nothing_running": "nothing is running",
@@ -6758,12 +6763,27 @@
       "install_blocked": "install commands are not sent from the chat",
       "session_command_blocked": "this command does not go through the chat",
       "too_many": "too many requests, wait a moment",
-      "failed": "the server refused it"
+      "failed": "the server refused it",
+      "too_large_max": "too large, {max} MB at most",
+      "chat_gone": "the chat is no longer here",
+      "unknown_command": "the server does not know this command yet",
+      "already_running": "the agent already has it",
+      "message_withdrawn": "this message was taken back",
+      "attachment_unknown": "the file is no longer on the server",
+      "chat_archived": "the chat is archived",
+      "chat_record_disabled": "chats are not recorded here",
+      "agent_refused": "the agent refused it",
+      "bad_answer": "the answer does not fit the question",
+      "empty_file": "the file is empty",
+      "refused_code": "the server refused it ({code})",
+      "chat_not_found": "the chat is no longer here",
+      "too_many_files": "{max} files per message at most"
     },
     "notice": {
       "already_arrived": "Already with the agent.",
       "already_answered": "Already answered.",
-      "other": "That did not work: {reason}."
+      "other": "That did not work: {reason}.",
+      "stop_unanswered": "Nobody has answered the stop yet. You can stop again."
     },
     "composer": {
       "placeholder": "Message the agent …",
@@ -6782,7 +6802,14 @@
       "drop": "Drop files to attach them",
       "background": "Answer finished · {count, plural, one {# helper still working} other {# helpers still working}}",
       "silent": "Nobody has heard from the agent for a while. It is not known whether it still works.",
-      "stopAgain": "Stop again"
+      "stopAgain": "Stop again",
+      "answer": "Answer the question …",
+      "waitsAbove": "The agent waits for your answer above",
+      "skipAndSend": "Skip the question and send this",
+      "stopAndSend": "Stop the agent and send this",
+      "fixFiles": "Remove the red file to send",
+      "retryUpload": "Upload {name} again",
+      "unheard": "Handed in. Nothing heard from the agent yet."
     },
     "todo": {
       "progress": "{done} of {total} done",
@@ -6846,6 +6873,30 @@
       "beginning_missing": "the beginning is missing",
       "incomplete": "Part of this chat could not be recorded"
     },
-    "newChat": "New chat"
+    "newChat": "New chat",
+    "question": {
+      "missing": "{count, plural, one {# answer still missing} other {# answers still missing}}",
+      "several": "Several possible",
+      "optional": "optional",
+      "none": "No answer given yet"
+    },
+    "say": {
+      "finished": "Answer finished",
+      "stopped": "Stopped",
+      "waits": "The agent asks you something"
+    },
+    "broken": {
+      "part": "This part cannot be shown.",
+      "view": "This chat cannot be shown right now.",
+      "again": "Load again"
+    },
+    "notHere": "This chat still opens in the other view.",
+    "unsent": "Not sent, still here:"
+  },
+  "errorPage": {
+    "title": "This page broke",
+    "hint": "Nothing is lost on the server. Load it again or go home.",
+    "again": "Load again",
+    "home": "Go to home"
   }
 }

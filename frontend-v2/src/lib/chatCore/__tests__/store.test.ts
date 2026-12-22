@@ -293,7 +293,7 @@ describe("turns", () => {
     server.write("g", { kind: "gap", reason: "not_written", lost: 3 });
     const items = buildTimeline(load(server)).items;
     expect(turns(load(server))[0].steps[0]).toMatchObject({ kind: "tool", name: "frobnicate", object: "the thing" });
-    expect(items.slice(2).map((i) => i.type === "note" && i.note.kind)).toEqual(["message", "hologram", "gap"]);
+    expect(items.slice(2).map((i) => i.type === "note" && i.note.kind)).toEqual(["message", "other", "gap"]);
   });
 
   it("an open question of a running turn waits, and can open again", () => {

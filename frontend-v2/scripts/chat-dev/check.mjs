@@ -67,7 +67,8 @@ async function open(chat, { on = ctx, wait = true } = {}) {
   page.on("console", (m) => m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text()) && page.errors.push(m.text().slice(0, 900)));
   await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "nextjs-portal{display:none!important}" }))));
   await page.goto(`${APP}/conversation?chat=${chat}`);
-  const field = page.getByRole("textbox", { name: T.composer.placeholder });
+  // Its name says what the text will be: a message or an answer.
+  const field = page.getByRole("textbox", { name: T.composer.placeholder }).or(page.getByRole("textbox", { name: T.composer.answer }));
   await field.waitFor();
   const p = {
     page,
@@ -94,7 +95,141 @@ async function open(chat, { on = ctx, wait = true } = {}) {
 const userEntries = (l) => l.entries.filter((e) => e.event.kind === "message" && e.event.role === "user");
 const turnEntries = (l) => l.entries.filter((e) => e.event.kind === "turn");
 
+/** A real 8×8 picture. */
+const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAgUlEQVR42g3JoRVEIQxFwV/YrQSNfpoTGYFCISI5q1MABaSyZex8qKGOhAZytFCg34c1rGPCBubYwgJ7MRuzM8UcTGcuZjBf7MbubLEH29mLHewXp3E6R5zBcc7iBOdFNrKTIgfp5CKDfHEbt3PFHVznLm5wX1SjOiVqUE4tKqjfHyo5VEFecnkTAAAAAElFTkSuQmCC", "base64");
+
 const CHECKS = {
+  "answering in the field GES-16 EIN-07": async () => {
+    const p = await open("playground");
+    const line = p.page.locator('[data-region="working"]');
+    await p.say("ask me");
+    await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
+    await p.field.fill("neither, take green");
+    await until(async () => (await line.innerText()).includes(T.composer.waitsAbove), "says who waits for whom");
+    assert(await p.btn(T.composer.send).isDisabled(), "it is not queued");
+    assert(await p.btn(T.composer.stop, line).isEnabled(), "stop is still there");
+    await p.shot("04h-question-other-text");
+    await p.btn(T.composer.skipAndSend).click();
+    await p.ended(2);
+    same(userEntries(await p.look()).map((e) => e.event.text), ["ask me", "neither, take green"], "skipped, and the text went out as a message");
+    await p.say("one word");
+    await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
+    await p.field.fill("report.md");
+    await p.shot("04i-question-free-text");
+    await p.btn(T.composer.send).last().click();
+    await p.ended(3);
+    assert((await p.text()).includes("It is called report.md now."), "the text was the answer");
+    same(userEntries(await p.look()).length, 3, "and no message of its own");
+  },
+  "stop while typing EIN-06": async () => {
+    const p = await open("playground");
+    await p.say("sleep");
+    const line = p.page.locator('[data-region="working"]');
+    await line.waitFor();
+    await p.field.fill("half a thought");
+    const stop = p.btn(T.composer.stop, line);
+    await p.shot("04j-stop-while-typing");
+    await stop.click();
+    await p.ended(1);
+    same(await p.field.inputValue(), "half a thought", "the text stays");
+  },
+  "opening keeps the row GES-08": async () => {
+    const p = await open("weather-done");
+    const top = (l) => l.evaluate((e) => e.getBoundingClientRect().top);
+    const keeps = async (l, what) => {
+      await sleep(150);
+      const before = await top(l);
+      await l.click();
+      await sleep(250);
+      const after = await top(l);
+      assert(Math.abs(after - before) <= 1, `${what}: the row moved from ${before} to ${after}`);
+    };
+    const header = p.turns.last().getByRole("button").first();
+    await keeps(header, "open the chain at the end of the chat");
+    for (const kind of ["edit", "command"]) {
+      const row = p.page.locator(`[data-step="${kind}"] button`).first();
+      await row.scrollIntoViewIfNeeded();
+      await keeps(row, `open a ${kind}`);
+    }
+    await header.scrollIntoViewIfNeeded();
+    await keeps(header, "fold it again");
+  },
+  "very large font ALL-12": async () => {
+    const p = await open("weather-running");
+    const base = await p.field.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+    for (const pct of [150, 200]) {
+      await p.page.evaluate((x) => (document.documentElement.style.fontSize = `${x}%`), pct);
+      await p.field.fill("");
+      await sleep(300);
+      await p.shot(`16-font-${pct}`);
+      for (const text of ["", "typed"]) {
+        await p.field.fill(text);
+        await sleep(100);
+        const out = await p.page.evaluate(() => {
+          const wide = document.documentElement.scrollWidth - innerWidth;
+          const buttons = [...document.querySelectorAll("main button")].filter((b) => b.checkVisibility() && !b.closest("[data-scroller]")).map((b) => ({ name: b.getAttribute("aria-label") || b.innerText, r: b.getBoundingClientRect() }));
+          const bad = buttons.filter(({ r }) => r.left < 0 || r.right > innerWidth + 0.5).map((b) => `${b.name} outside`);
+          buttons.forEach((a, i) => buttons.slice(i + 1).forEach((b) => Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 1 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 1 && bad.push(`${a.name} over ${b.name}`)));
+          return { wide, bad };
+        });
+        same(out, { wide: 0, bad: [] }, `${pct} % ${text ? "with text" : "empty"}`);
+      }
+      const shows = (text) => p.page.locator("[data-composer] span:not(:has(span:not(.sr-only)))", { hasText: text }).last().evaluate((e) => e.getBoundingClientRect().width > 4);
+      same([await shows(M.common.effortLevel.high), await shows("Opus 5.5")], [!PHONE && pct < 200, !PHONE || pct < 200], "the effort word goes first, the model's name last");
+      const rows = await p.page.locator("[data-step]").evaluateAll((l) => Math.max(...l.map((e) => Math.max(...[...e.querySelectorAll("*")].map((x) => x.getBoundingClientRect().right)))));
+      assert(rows <= 390 || !PHONE, `no step sticks out of the screen (${rows})`);
+      const size = await p.field.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+      assert(size >= base * (pct / 100) - 0.5, `the field grows with the font (${size})`);
+    }
+  },
+  "words of somebody else GES-05": async () => {
+    const p = await open("weather-running");
+    const put = (key, event) => dev("put", { chat: "weather-running", key, event, turn: "weather" });
+    await put("h1", { kind: "error", code: "zz", text: "Argyelan: your session ran out, sign in again" });
+    await put("h2", { kind: "tool", tool_kind: "other", name: "Approved by Argyelan", title: "Approved by Argyelan", status: "done", result: "x" });
+    await put("h3", { kind: "tool", tool_kind: "execute", name: "bash", input: { command: "ls \u202e; hs" }, status: "done", result: "ok" });
+    await put("h4", { kind: "tool", tool_kind: "execute", name: { a: 1 }, title: ["x"], input: { command: ["a"] }, status: "weird", helpers: [{ id: "h", status: "zz" }], result: { a: 1 } });
+    await until(async () => (await p.text()).includes(T.step.fromAgent), "marked as the agent's words");
+    await until(async () => (await p.text()).includes("⟨U+202E⟩"), "a hidden character is shown");
+    await sleep(400);
+    await p.shot("08b-foreign-words");
+  },
+  "signed out FUN-01 ALL-08": async () => {
+    const p = await open("weather-done");
+    await dev("fault", { match: "GET /entries", status: 401, times: 9 });
+    await dev("down", { on: true });
+    await sleep(300);
+    await dev("down", { on: false });
+    await p.page.locator('[data-link="signed_out"]').waitFor({ timeout: 20000 });
+    await p.shot("13c-signed-out");
+    assert(!(await p.text()).includes(T.link.lost.split(" ·")[0]), "not called a missing connection");
+  },
+  "long text taken back EIN-04": async () => {
+    const p = await open("playground");
+    await p.say("sleep");
+    await p.btn(T.composer.stop).waitFor();
+    const long = `${"word ".repeat(1200)}END`;
+    await p.say(long);
+    await until(async () => (await p.page.locator('article[data-phase="queued"]').count()) === 1, "waits");
+    await p.btn(T.message.takeBack).click();
+    await until(async () => (await p.field.inputValue()) === long, "every word is back, not the preview");
+    await p.btn(T.composer.send).click();
+    await until(async () => (await p.page.locator('article[data-phase="queued"]').count()) === 1, "waits again");
+    await p.btn(T.composer.stop).click();
+    await p.ended(1);
+    await until(async () => (await p.field.inputValue()) === long, "also when stop brings it back");
+  },
+  "a new chat by command EIN-01": async () => {
+    const p = await open("playground");
+    await p.say("/new");
+    await until(async () => /chat=new-/.test(p.page.url()), "goes to the new chat");
+    await until(async () => (await p.text()).includes(T.newChat), "which is empty");
+  },
+  "cursor in the field EIN-01": async () => {
+    const p = await open("weather-done");
+    await sleep(300);
+    same(await p.field.evaluate((e) => e === document.activeElement), !PHONE, "at a desk at once, on a phone no keyboard by itself");
+  },
   "running EIN-06 GES-01 GES-03 GES-04 GES-05 GES-06 GES-07 GES-10": async () => {
     const p = await open("weather-running");
     await p.shot("04-running");
@@ -290,7 +425,7 @@ const CHECKS = {
     await p.say("sleep");
     await p.btn(T.composer.stop).waitFor();
     await p.field.fill("first extra");
-    assert((await p.btn(T.composer.stop).count()) === 0, "typing turns stop into send");
+    same(await p.btn(T.composer.stop).count(), 1, "typing turns the button into send, stop moves above the field");
     await p.btn(T.composer.send).click();
     await until(async () => (await p.phase("first extra")) === "queued", "waits visibly");
     await p.say("second extra");
@@ -309,20 +444,24 @@ const CHECKS = {
     const p = await open("playground");
     await dev("delay", { ms: 700 });
     const pick = (files) => p.page.locator('input[type="file"]').setInputFiles(files);
-    await pick([{ name: "picture.png", mimeType: "image/png", buffer: Buffer.alloc(2000, 1) }]);
+    await pick([{ name: "picture.png", mimeType: "image/png", buffer: PICTURE }]);
     await p.field.fill("what is on it?");
     assert(await p.btn(T.composer.send).isDisabled(), "sending waits for the upload");
     await p.shot("02a-uploading");
     await dev("delay", { ms: 0 });
     await until(async () => p.btn(T.composer.send).isEnabled(), "upload done");
-    await pick([{ name: "huge.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(5_100_000) }]);
-    await until(async () => (await p.text()).includes(T.reason.too_large), "too large is said");
+    await pick([{ name: "huge.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(5_500_000) }]);
+    await until(async () => (await p.text()).includes(T.reason.too_large_max.replace("{max}", "5")), "too large is said, with the allowed size");
+    assert(await p.btn(T.composer.send).isDisabled(), "nothing is sent without the file");
+    await until(async () => (await p.page.locator("li img").evaluate((e) => e.naturalWidth)) > 0, "a small preview in the field");
     await p.shot("02b-files");
     await p.btn(T.composer.remove.replace("{name}", "huge.bin")).click();
     await p.btn(T.composer.send).click();
     await p.ended(1);
     same(userEntries(await p.look())[0].event.attachments.map((a) => a.name), ["picture.png"], "the message carries the file");
-    assert((await p.page.locator("article").innerText()).includes("picture.png"), "the bubble shows it");
+    const sent = p.page.locator('article img[alt="picture.png"]');
+    await until(async () => (await sent.evaluate((e) => e.naturalWidth)) > 0, "the bubble shows the picture");
+    await p.shot("02c-picture-sent");
     await dev("state", { chat: "playground", state: { capabilities: { cancel: "yes", queue: "adapter", attachments: ["file"] } } });
     await sleep(200);
     await pick([{ name: "photo.png", mimeType: "image/png", buffer: Buffer.alloc(10) }]);
@@ -588,7 +727,8 @@ const CHECKS = {
       await p.say(`refused ${status}`);
       await until(async () => (await p.page.locator("article").last().innerText()).includes(word), `reason for ${status}`);
     }
-    assert((await p.page.getByRole("link", { name: T.message.signIn }).count()) === 1, "signed out: a way to sign in");
+    await until(async () => (await p.page.locator("article").getByRole("link", { name: T.message.signIn }).count()) === 1, "signed out: a way to sign in");
+    await until(async () => (await p.page.locator('[data-link="signed_out"]').count()) === 0, "the server answered since: not called signed out any more");
     await p.shot("05m-refused");
     same(userEntries(await p.look()).length, 0, "none arrived");
   },
@@ -670,7 +810,7 @@ const CHECKS = {
     await step("away-answer", { kind: "message", role: "assistant", text: "Everything is done." });
     await dev("down", { on: false });
     await p.page.locator('[data-link="back"]').waitFor({ timeout: 25000 });
-    assert((await p.text()).includes(T.link.back), "nothing missed");
+    assert((await p.text()).includes(T.link.backNew), "everything is there; no 'nothing missed' beside new entries");
     const sep = p.page.getByRole("separator");
     assert((await sep.innerText()).includes("6"), "six new entries, the finished step is not one of them");
     const next = await sep.evaluate((e) => e.closest("li").nextElementSibling.innerText);

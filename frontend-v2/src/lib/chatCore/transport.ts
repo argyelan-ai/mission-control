@@ -40,6 +40,20 @@ export interface OutgoingMessage {
   attachments: SentAttachment[];
 }
 
+export interface Taken {
+  delivery: Delivery | null;
+  duplicate: boolean;
+  /** `/new` and `/clear`: the chat they opened; this one stays as it is. */
+  newChat?: { id: string } | null;
+}
+
+/** A message that will never reach the agent any more, as it was typed. */
+export interface Withdrawn {
+  messageId: string;
+  text?: string | null;
+  attachments?: SentAttachment[] | null;
+}
+
 export interface Transport {
   newest(): Promise<EntriesPage>;
   older(before: string): Promise<EntriesPage>;
@@ -50,14 +64,19 @@ export interface Transport {
   /** Sending the same id again never makes a second message (§5.2).
    *  `delivery: null` = accepted, and nobody knows more yet (a chat that is
    *  just opening): neither an error nor delivered. */
-  send(message: OutgoingMessage): Promise<{ delivery: Delivery | null; duplicate: boolean }>;
+  send(message: OutgoingMessage): Promise<Taken>;
   /** `null` = the server does not know this message. */
   message(messageId: string): Promise<{ delivery: Delivery | null } | null>;
   /** Answers a request by the key of its entry (`req:…`). */
   answer(key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<void>;
-  /** Takes back a message the agent does not have yet; refused otherwise. */
-  retract(messageId: string): Promise<void>;
-  cancel(): Promise<void>;
+  /** Delivers a message of the server once more, with the server's own text. */
+  again(messageId: string): Promise<Taken>;
+  /** Takes back a message the agent does not have yet; refused otherwise. Can
+   *  be asked again: the same answer, with the full text. An id the server does
+   *  not know is withdrawn from then on (no text). */
+  retract(messageId: string): Promise<Withdrawn | undefined>;
+  /** Stops first, then takes back what waits. */
+  cancel(): Promise<{ withdrawn?: Withdrawn[] } | undefined>;
   setMode(mode: string): Promise<void>;
   upload(file: File, signal: AbortSignal): Promise<SentAttachment>;
 }
@@ -70,10 +89,11 @@ const UPLOAD_TIMEOUT_MS = 120_000;
 const REASON_BY_STATUS: Record<number, string> = {
   401: "signed_out",
   403: "not_allowed",
-  404: "chat_not_found",
+  // The server does not know the command. A chat that is gone says so itself.
+  404: "unknown_command",
   409: "conflict",
   413: "too_large",
-  415: "unsupported",
+  415: "unsupported_file",
   429: "too_many",
 };
 
@@ -111,16 +131,19 @@ async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_M
 
 function reasonOf(body: string): string | null {
   try {
-    const parsed = JSON.parse(body) as { reason?: unknown; detail?: { reason?: unknown } };
-    const reason = parsed.reason ?? parsed.detail?.reason;
-    return typeof reason === "string" ? reason : null;
+    const { detail } = JSON.parse(body) as { detail?: { reason?: unknown } };
+    return typeof detail?.reason === "string" ? detail.reason : null;
   } catch {
     return null;
   }
 }
 
+const chatPath = (chatId: string) => `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`;
+/** Where a sent file can be read again (with the token in the header). */
+export const attachmentUrl = (chatId: string, id: string) => `${BASE_URL}${chatPath(chatId)}/attachments/${encodeURIComponent(id)}`;
+
 export function httpTransport(chatId: string): Transport {
-  const base = `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`;
+  const base = chatPath(chatId);
   const post = <T>(path: string, body: unknown) => call<T>(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
   const messagePath = (id: string) => `${base}/messages/${encodeURIComponent(id)}`;
   return {
@@ -137,8 +160,9 @@ export function httpTransport(chatId: string): Transport {
         throw e;
       }
     },
+    again: (id) => call(`${messagePath(id)}/again`, { method: "POST" }),
     retract: (id) => call(messagePath(id), { method: "DELETE" }),
-    cancel: () => post("/cancel", {}),
+    cancel: () => post("/cancel", { takeBack: true }),
     answer: (key, action, content) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content }),
     setMode: (mode) => post("/mode", { mode }),
     upload: (file, signal) => {

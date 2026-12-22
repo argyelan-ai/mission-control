@@ -4,15 +4,18 @@
  * anything works or can be stopped is the state document's word, and only
  * without a document the turn entries'.
  */
+import { cleanEntry, cleanEvent } from "./clean";
 import { fromOldRecord } from "./oldRecord";
 import { comparePosition, visibleEntries, type ChatStore, type Position } from "./store";
 import { requestStep, toolStep, type FileChange, type Note, type Step } from "./steps";
-import type { ChatEntry, Known, MessageEvent, PlanEvent, RequestEvent, SentAttachment, ToolEvent, TurnEvent } from "./types";
+import type { ChatEntry, ChatStateDoc, Known, MessageEvent, PlanEvent, RequestEvent, SentAttachment, ToolEvent, TurnEvent } from "./types";
 
 export type SentStatus =
   | { kind: "sent" }
   /** Held back while another turn runs. */
   | { kind: "queued" }
+  /** Argyelan has it; the agent has not been heard of since. */
+  | { kind: "accepted" }
   /** Taken, its turn has not begun. */
   | { kind: "starting" }
   | { kind: "lost" }
@@ -60,6 +63,8 @@ export interface Timeline {
   /** Does anything of this chat work? `unknown`: something should, and nobody
    *  has heard of it. */
   working: Known;
+  /** Nothing of this chat was read yet: `working` is unknown because of that. */
+  unheard: boolean;
   /** When the oldest running turn began; `null` = no turn runs. */
   since: string | null;
   /** The running turn waits for the operator. */
@@ -88,6 +93,10 @@ export const isReadable = (e: ChatEntry): boolean => !SILENT.has(e.event.kind);
 /** Not said to come from somebody else than the operator. */
 const isOperator = (ev: MessageEvent) => ev.role === "user" && (ev.origin ?? "operator") === "operator";
 
+/** May this view open the chat? Only where the program confirms the ids of
+ *  messages; every other chat keeps today's view. */
+export const isForThisView = (state: ChatStateDoc | null): boolean => state?.capabilities?.messageIds === true;
+
 /** Like the times of the entries, so both sort together. */
 const placeOf = (ts: string): string => {
   const ms = Date.parse(ts);
@@ -101,12 +110,13 @@ type Shown = ChatEntry & { growing?: boolean };
 function withLive(s: ChatStore, entries: ChatEntry[], runs: (turn: string | null) => boolean): Shown[] {
   if (!s.live.length) return entries;
   const held = new Set([...s.entries.values()].map((e) => e.key));
-  const steps = new Map(s.live.flatMap((p) => (p.event.kind === "tool" ? [[p.key, p.event] as const] : [])));
+  const live = s.live.map((p) => ({ ...p, event: cleanEvent(p.event) }));
+  const steps = new Map(live.flatMap((p) => (p.event.kind === "tool" ? [[p.key, p.event] as const] : [])));
   const shown: Shown[] = entries.map((e) => {
     const newer = e.event.kind === "tool" && e.event.status === "running" ? steps.get(e.key) : undefined;
     return newer ? { ...e, event: { ...(e.event as ToolEvent), result: newer.result ?? null } } : e;
   });
-  for (const p of s.live) {
+  for (const p of live) {
     // A late frame of a turn that is over: it is stored, or gone.
     if (p.event.kind === "tool" || held.has(p.key) || !runs(p.turn)) continue;
     shown.push({ id: p.key, key: p.key, rev: 0, seq: Number.MAX_SAFE_INTEGER, ts: placeOf(p.ts), turn: p.turn, event: p.event, growing: true });
@@ -118,14 +128,45 @@ function withLive(s: ChatStore, entries: ChatEntry[], runs: (turn: string | null
  *  waits for its page like everything older. `cut`: nothing else is there, the
  *  page before is needed at once. */
 function wholeTurns(s: ChatStore): { stored: ChatEntry[]; cut: boolean } {
-  const all = fromOldRecord(visibleEntries(s));
+  const all = fromOldRecord(visibleEntries(s)).map(cleanEntry);
   const first = s.from ? all[0]?.turn : null;
   if (!first || all.some((e) => e.event.kind === "turn" && e.turn === first)) return { stored: all, cut: false };
   const rest = all.filter((e) => e.turn !== first);
   return rest.some((e) => e.event.kind === "turn") ? { stored: rest, cut: false } : { stored: all, cut: true };
 }
 
-export function buildTimeline(s: ChatStore): Timeline {
+/** One step per entry as long as nothing about it changed. */
+const made = new WeakMap<object, { of: string; step: Step }>();
+function once(ev: object, of: string, make: () => Step): Step {
+  const held = made.get(ev);
+  if (held?.of === of) return held.step;
+  const step = make();
+  made.set(ev, { of, step });
+  return step;
+}
+
+const same = (a: object, b: object): boolean => {
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  const keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((k) => x[k] === y[k]);
+};
+const sameList = (a: readonly object[], b: readonly object[]): boolean => a.length === b.length && a.every((x, i) => x === b[i] || same(x, b[i]));
+
+function sameItem(a: TimelineItem, b: TimelineItem): boolean {
+  if (a.type !== b.type || a.at.ts !== b.at.ts || a.at.seq !== b.at.seq) return false;
+  if (a.type === "note") return a.note === (b as NoteItem).note;
+  if (a.type === "message") {
+    const o = b as MessageItem;
+    return a.text === o.text && a.messageId === o.messageId && same(a.status, o.status) && sameList(a.attachments, o.attachments);
+  }
+  const o = b as TurnItem;
+  // The files come from the steps: equal steps, equal files.
+  return a.turn === o.turn && sameList(a.steps, o.steps) && sameList(a.waiting, o.waiting) && sameList(a.answers, o.answers);
+}
+
+/** `before`: the timeline shown until now. An item that did not change stays
+ *  the same object, so a long chat draws only what moves. */
+export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   const { stored, cut } = wholeTurns(s);
 
   const turns = new Map<string, TurnEvent>();
@@ -215,14 +256,16 @@ export function buildTimeline(s: ChatStore): Timeline {
     }
     if (ev.kind === "tool") {
       const item = itemOf(e);
-      const step = toolStep(e.key, ev, runs(e.turn), alive.has(e.key));
+      const [on, works] = [runs(e.turn), alive.has(e.key)];
+      const step = once(ev, `${on}${works}`, () => toolStep(e.key, ev, on, works));
       addStep(item, step);
-      if (ev.status === "done") for (const d of ev.diffs ?? []) addFile(item, d);
+      if (ev.status === "done") for (const d of step.diffs ?? []) addFile(item, d);
       continue;
     }
     if (ev.kind === "request") {
       const item = itemOf(e);
-      const step = requestStep(e.key, ev, runs(e.turn));
+      const on = runs(e.turn);
+      const step = once(ev, `${on}`, () => requestStep(e.key, ev, on));
       addStep(item, step);
       if (step.status === "waiting") item.waiting.push({ key: e.key, request: ev });
       continue;
@@ -237,16 +280,22 @@ export function buildTimeline(s: ChatStore): Timeline {
     if (messageIds.has(q.messageId) || (q.origin ?? "operator") !== "operator") continue;
     messageIds.add(q.messageId);
     // It has no place yet: behind everything that has one.
-    items.push({ type: "message", key: `msg:${q.messageId}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, attachments: q.attachments ?? [], status: { kind: q.state } });
+    items.push({ type: "message", key: `msg:${q.messageId}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: (q.chars ?? 0) > q.text.length ? `${q.text} …` : q.text, attachments: q.attachments ?? [], status: { kind: q.state === "handed_over" ? "starting" : q.state } });
   }
 
-  const working: Known = s.state ? s.state.working : running.length ? "yes" : "no";
+  const unheard = s.state?.turn?.status === "unknown";
+  const working: Known = s.state ? (unheard && s.state.working === "no" ? "unknown" : s.state.working) : running.length ? "yes" : "no";
   const canStop = s.state ? (s.state.canStop ?? s.state.working) !== "no" : running.length > 0;
   const planTurn = plan?.turn ?? null;
   const planOpen = plan && plan.event.items.length > 0 && (plan.event.items.some((i) => i.status !== "completed") || runs(planTurn));
+  const old = new Map(before?.items.map((i) => [i.key, i]));
   return {
-    items: items.filter((i) => i.type !== "turn" || i.turn !== null || i.steps.length > 0 || i.answers.length > 0),
+    items: items.filter((i) => i.type !== "turn" || i.turn !== null || i.steps.length > 0 || i.answers.length > 0).map((i) => {
+      const was = old.get(i.key);
+      return was && sameItem(was, i) ? was : i;
+    }),
     working,
+    unheard,
     since: running.length ? (running[0].began ?? running[0].ts ?? null) : null,
     waiting: [...turnItems.values()].some((t) => t.waiting.length > 0),
     helpers: running.length ? 0 : (s.state?.background?.running ?? 0),

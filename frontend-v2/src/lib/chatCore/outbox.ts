@@ -11,6 +11,7 @@
  * session that merely ran out keeps it: the text is still there after signing
  * in again, and nobody else ever sees it.
  */
+import { attachments } from "./clean";
 import type { Position } from "./store";
 import type { SentAttachment } from "./types";
 
@@ -20,8 +21,12 @@ export type OutboxPhase =
   | "accepted"
   /** Certain: the server does not have it. `reason` is a code. */
   | "failed"
-  /** No answer: it may have arrived. */
-  | "unconfirmed";
+  /** No answer, or the question about it was refused: it may have arrived. */
+  | "unconfirmed"
+  /** Being taken back from the server. Its text here may be a preview. */
+  | "returning"
+  /** Back, with its full text: `to` says where it goes. */
+  | "returned";
 
 export interface OutboxItem {
   messageId: string;
@@ -32,7 +37,16 @@ export interface OutboxItem {
   createdAt: number;
   phase: OutboxPhase;
   reason?: string;
+  /** An attempt went out without an answer: the server may have the message,
+   *  whatever it says to a later attempt. */
+  unsure?: boolean;
+  /** When the last attempt went out. */
+  triedAt?: number;
+  /** Of a message being taken back; the bin can still be undone. */
+  to?: "field" | "bin";
 }
+
+export type Told = "incomplete" | "plan";
 
 export interface Outbox {
   load(): OutboxItem[];
@@ -40,18 +54,35 @@ export interface Outbox {
   remove(messageId: string): void;
   draft(): string;
   saveDraft(text: string): void;
-  /** The word that something is missing was read here. */
-  toldIncomplete(): boolean;
-  setToldIncomplete(): void;
+  /** Something said once was read on this device: that a part of this chat is
+   *  missing, or what plan mode is (once for all chats). */
+  told(what: Told): boolean;
+  setTold(what: Told): void;
 }
 
 const OUTBOX = "chat.outbox.";
 const DRAFT = "chat.draft.";
 const TOLD = "chat.told.";
 
+/** Changed by every signing out. A chat that is still open somewhere (another
+ *  tab, a request under way) holds an older one and writes nothing any more. */
+const FORGOTTEN = "chat.forgotten";
+
 /** Signing out: no unsent word of anybody stays on this device. */
 export function forgetUnsent(storage: Storage): void {
+  storage.setItem(FORGOTTEN, `${Date.now()}.${Math.random()}`);
   for (const key of Object.keys(storage)) if ([OUTBOX, DRAFT, TOLD].some((p) => key.startsWith(p))) storage.removeItem(key);
+}
+
+/** A damaged one is left out, it must not hide the others. */
+function stored(json: string | null): OutboxItem | null {
+  try {
+    const item = JSON.parse(json ?? "null") as Partial<OutboxItem> | null;
+    if (typeof item?.messageId !== "string" || typeof item.text !== "string" || typeof item.phase !== "string") return null;
+    return { ...(item as OutboxItem), attachments: attachments(item.attachments), after: item.after ?? null, createdAt: Number(item.createdAt) || 0 };
+  } catch {
+    return null;
+  }
 }
 
 /** `storage` may be full or forbidden (private window): then the chat works
@@ -59,7 +90,7 @@ export function forgetUnsent(storage: Storage): void {
 export function createOutbox(chatId: string, storage: Storage | null, userId: string): Outbox {
   const prefix = `${OUTBOX}${userId}.${chatId}.`;
   const draftKey = `${DRAFT}${userId}.${chatId}`;
-  const toldKey = `${TOLD}${userId}.${chatId}`;
+  const toldKey = (what: Told) => `${TOLD}${userId}.${what}${what === "plan" ? "" : `.${chatId}`}`;
   const attempt = <T>(fn: (s: Storage) => T, fallback: T): T => {
     try {
       return storage ? fn(storage) : fallback;
@@ -67,21 +98,24 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
       return fallback;
     }
   };
+  const born = attempt((s) => s.getItem(FORGOTTEN), null);
+  const write = (fn: (s: Storage) => void) => attempt((s) => (s.getItem(FORGOTTEN) === born ? fn(s) : undefined), undefined);
   return {
     load: () =>
       attempt((s) => {
         const items: OutboxItem[] = [];
         for (let i = 0; i < s.length; i++) {
           const key = s.key(i);
-          if (key?.startsWith(prefix)) items.push(JSON.parse(s.getItem(key)!) as OutboxItem);
+          const item = key?.startsWith(prefix) ? stored(s.getItem(key)) : null;
+          if (item) items.push(item);
         }
         return items.sort((a, b) => a.createdAt - b.createdAt);
       }, []),
-    save: (item) => attempt((s) => s.setItem(prefix + item.messageId, JSON.stringify(item)), undefined),
+    save: (item) => write((s) => s.setItem(prefix + item.messageId, JSON.stringify(item))),
     remove: (id) => attempt((s) => s.removeItem(prefix + id), undefined),
-    toldIncomplete: () => attempt((s) => s.getItem(toldKey) !== null, false),
-    setToldIncomplete: () => attempt((s) => s.setItem(toldKey, "1"), undefined),
+    told: (what) => attempt((s) => s.getItem(toldKey(what)) !== null, false),
+    setTold: (what) => write((s) => s.setItem(toldKey(what), "1")),
     draft: () => attempt((s) => s.getItem(draftKey) ?? "", ""),
-    saveDraft: (text) => attempt((s) => (text ? s.setItem(draftKey, text) : s.removeItem(draftKey)), undefined),
+    saveDraft: (text) => write((s) => (text ? s.setItem(draftKey, text) : s.removeItem(draftKey))),
   };
 }

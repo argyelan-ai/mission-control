@@ -10,10 +10,15 @@ import { useLocale, useTranslations } from "next-intl";
 import { IconChevronLeft, IconWifi, IconWifiOff, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
+import { plain } from "@/lib/chatCore/steps";
 import { useChat } from "@/lib/chatCore/useChat";
 import { formatClockTime } from "@/lib/clockTime";
 import { Composer } from "./Composer";
+import { Announcer } from "./Announcer";
+import { Guard } from "./Guard";
+import { SignIn } from "./OperatorMessage";
 import { Thread } from "./Thread";
+import { ChatId } from "./Picture";
 import { TodoStrip } from "./TodoStrip";
 import { useDraft } from "./useDraft";
 import { reasonText } from "./format";
@@ -26,13 +31,21 @@ function LinkStrip({ chat, onClose }: { chat: ChatSnapshot; onClose: () => void 
   const t = useTranslations("conversation.link");
   const locale = useLocale();
   const { link } = chat;
-  if (link.kind === "ok") return null;
+  // Before the chat is loaded its place says why it is not there.
+  if (link.kind === "ok" || !chat.store.loaded) return null;
+  if (link.kind === "signed_out")
+    return (
+      <div role="status" data-link="signed_out" className="flex h-9 shrink-0 items-center justify-center gap-1 hairline-b bg-ui-sidebar text-sm touch:h-11">
+        <span className="truncate text-ui-warn">{t("signedOut")}</span>
+        <SignIn />
+      </div>
+    );
   const back = link.kind === "back";
   const Sign = back ? IconWifi : IconWifiOff;
   return (
     <div role="status" data-link={link.kind} className="flex h-9 shrink-0 items-center justify-center gap-2 hairline-b bg-ui-sidebar text-sm touch:h-11">
       <Sign aria-hidden className={back ? "size-4 text-ui-ok" : "size-4 text-ui-muted-foreground"} stroke={STROKE} />
-      <span className="truncate">{back ? t(link.reloaded ? "backReloaded" : "back") : t("lost", { time: formatClockTime(new Date(link.since).toISOString(), locale) ?? "" })}</span>
+      <span className="truncate">{back ? t(link.reloaded ? "backReloaded" : chat.away ? "backNew" : "back") : t("lost", { time: formatClockTime(new Date(link.since).toISOString(), locale) ?? "" })}</span>
       {back ? <Button variant="ghost" size="icon-sm" aria-label={t("close")} onClick={onClose}><IconX aria-hidden stroke={STROKE} /></Button> : null}
     </div>
   );
@@ -42,11 +55,11 @@ function LinkStrip({ chat, onClose }: { chat: ChatSnapshot; onClose: () => void 
  *  loaded it says so itself, in its place. */
 function Incomplete({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
   const t = useTranslations("conversation");
-  if (!chat.timeline.incomplete || chat.toldIncomplete) return null;
+  if (!chat.timeline.incomplete || chat.told.incomplete) return null;
   return (
     <div role="status" data-region="incomplete" className="flex min-h-9 shrink-0 items-center justify-center gap-2 hairline-b bg-ui-sidebar pl-4 text-sm text-ui-muted-foreground touch:min-h-11">
       <span className="min-w-0">{t("gap.incomplete")}</span>
-      <Button variant="ghost" size="icon-sm" aria-label={t("link.close")} onClick={session.dismissIncomplete}><IconX aria-hidden stroke={STROKE} /></Button>
+      <Button variant="ghost" size="icon-sm" aria-label={t("link.close")} onClick={() => session.setTold("incomplete")}><IconX aria-hidden stroke={STROKE} /></Button>
     </div>
   );
 }
@@ -78,17 +91,23 @@ export interface ConversationViewProps {
   chatId: string;
   /** Leaves the chat on a phone; without it there is no back button. */
   onBack?: () => void;
+  /** Opens another chat (`/new` and `/clear` make one). */
+  onOpenChat?: (chatId: string) => void;
   /** Header buttons of later stages (computer, settings, more). */
   actions?: ReactNode;
 }
 
-function Conversation({ chatId, onBack, actions }: ConversationViewProps) {
+function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewProps) {
   const t = useTranslations("conversation");
   const { session, chat } = useChat(chatId);
-  const draft = useDraft(session);
+  const draft = useDraft(session, chat);
   const [over, setOver] = useState(false);
+  const { newChat } = chat;
+  useEffect(() => {
+    if (newChat) onOpenChat?.(newChat);
+  }, [newChat, onOpenChat]);
   // Nothing is claimed before the chat is here; an empty one is a new one.
-  const title = chat.store.state?.title || (!chat.store.loaded ? "" : chat.timeline.items.length || chat.outbox.length ? t("untitled") : t("newChat"));
+  const title = plain(chat.store.state?.title ?? "") || (!chat.store.loaded ? "" : chat.timeline.items.length || chat.outbox.length ? t("untitled") : t("newChat"));
   const files = (e: React.DragEvent) => [...e.dataTransfer.types].includes("Files");
 
   return (
@@ -115,7 +134,8 @@ function Conversation({ chatId, onBack, actions }: ConversationViewProps) {
       </header>
       <LinkStrip chat={chat} onClose={session.dismissLink} />
       <Incomplete session={session} chat={chat} />
-      <Thread session={session} chat={chat} onEdit={draft.putBack} />
+      <ChatId.Provider value={chatId}><Thread session={session} chat={chat} /></ChatId.Provider>
+      <Announcer chat={chat} />
       <Messages session={session} chat={chat} />
       {chat.timeline.plan ? <TodoStrip todo={chat.timeline.plan} /> : null}
       <Composer session={session} chat={chat} draft={draft} />
@@ -124,6 +144,23 @@ function Conversation({ chatId, onBack, actions }: ConversationViewProps) {
   );
 }
 
+/** Nothing of the chat could be drawn: what is typed is stored, a new try is
+ *  one tap away. */
+function Broken({ onAgain }: { onAgain: () => void }) {
+  const t = useTranslations("conversation.broken");
+  return (
+    <main className="ui-scope flex h-dvh flex-col items-center justify-center gap-3 bg-ui-background p-4 text-center text-sm text-ui-muted-foreground">
+      <p role="alert">{t("view")}</p>
+      <Button onClick={onAgain}>{t("again")}</Button>
+    </main>
+  );
+}
+
 export function ConversationView(props: ConversationViewProps) {
-  return <Conversation key={props.chatId} {...props} />;
+  const [tries, setTries] = useState(0);
+  return (
+    <Guard of={`${props.chatId} ${tries}`} instead={<Broken onAgain={() => setTries(tries + 1)} />}>
+      <Conversation key={`${props.chatId} ${tries}`} {...props} />
+    </Guard>
+  );
 }

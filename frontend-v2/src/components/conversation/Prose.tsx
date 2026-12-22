@@ -48,6 +48,9 @@ const COMPONENTS: Components = {
     </a>
   ),
 };
+// An address in the agent's text is not fetched by itself: opening the chat
+// would tell its owner so, and could carry out whatever stands in the address.
+COMPONENTS.img = ({ src, alt }) => (typeof src === "string" ? <a href={src} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 wrap-anywhere">{alt || src}</a> : null);
 const PLUGINS = [remarkGfm];
 
 const Markdown = memo(function Markdown({ text }: { text: string }) {
