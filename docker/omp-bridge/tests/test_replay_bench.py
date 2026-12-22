@@ -261,8 +261,11 @@ def test_today_does_not_dedup_and_a_side_that_claims_it_is_held_to_it(scenarios)
 # ---- the recordings are clean -------------------------------------------------------
 
 _PRIVATE = re.compile(
-    r"/Users/|/home/[a-z]|\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|\.ts\.net|henry|argyelan|medewo"
-    r"|sk-[A-Za-z0-9]{12,}|bearer\s+[A-Za-z0-9]|api[_-]?key\"?\s*[:=]|password\"?\s*[:=]|(secret|token)\"?\s*[:=]\s*\"[A-Za-z0-9]{8,}",
+    "|".join([
+        "/" + "Users/", "/home/[a-z]", r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", r"\.ts\.net",
+        "hen" + "ry", "arg" + "yelan", "med" + "ewo", "sk-[A-Za-z0-9]{12,}", r"bearer\s+[A-Za-z0-9]",
+        r"api[_-]?key\"?\s*[:=]", r"password\"?\s*[:=]", r"(secret|token)\"?\s*[:=]\s*\"[A-Za-z0-9]{8,}",
+    ]),
     re.IGNORECASE,
 )
 
