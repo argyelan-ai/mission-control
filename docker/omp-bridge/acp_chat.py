@@ -499,6 +499,7 @@ class ChatSession:
         # An error inside the journal's own code (`_journal_do`); a disk that
         # takes no lines is in the journal's status.
         self._journal_problem: Optional[dict] = None
+        self._lock_problem: Optional[dict] = None  # the session has no lock (`_claim`)
         if journal:
             self._session_lock = chat_session_lock.SessionLock(self._sessions_dir)
             self._journal = acp_chat_journal.SessionJournal(
@@ -649,10 +650,19 @@ class ChatSession:
 
     def _claim(self, client: Any, session_id: str) -> None:
         """Before `client` opens the session: every other process that had it
-        open is gone. Raises `chat_session_lock.SessionHeld` otherwise."""
+        open is gone. Raises `chat_session_lock.SessionHeld` otherwise. A lock
+        that cannot be written is no reason to stop the chat, and none to
+        take the session for lost: the state says it."""
         pid = getattr(getattr(client, "_proc", None), "pid", None)
-        if self._session_lock is not None and pid is not None:
+        if self._session_lock is None or pid is None:
+            return
+        self._lock_problem = None
+        try:
             self._session_lock.take(session_id, pid)
+        except (OSError, ValueError) as exc:
+            logger.error("session %s has no lock: %s", session_id, exc)
+            self._lock_problem = {"code": "lock_not_written", "since": _now_iso(),
+                                  "detail": f"{type(exc).__name__}: {exc}"[:300]}
 
     def _new_native_session(self, client: Any) -> str:
         session_id = client.new_session(self._cwd)
@@ -1852,8 +1862,9 @@ class ChatSession:
 
     def _journal_status(self) -> dict:
         status = self._journal.status()
-        if self._journal_problem is not None:
-            status.update(ok=False, problem=dict(self._journal_problem))
+        problem = self._journal_problem or self._lock_problem
+        if problem is not None:
+            status.update(ok=False, problem=dict(problem))
         return status
 
     def wait_idle(self, timeout: float = 30.0) -> bool:

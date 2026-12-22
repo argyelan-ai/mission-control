@@ -378,6 +378,26 @@ def test_two_daemons_one_session_the_second_is_refused_and_changes_nothing(tmp_p
     third.close()
 
 
+def test_a_lock_that_cannot_be_written_costs_neither_the_chat_nor_the_conversation(tmp_path, monkeypatch):
+    first = real(tmp_path)
+    first.start()
+    run(first, "one", message_id="m-1")
+    sid = first.state()["sessionId"]
+    first.close()
+
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(acp_chat.chat_session_lock.os, "link", full)
+    second = real(tmp_path)
+    second.start()
+    run(second, "two", message_id="m-2")
+    assert second.state()["sessionId"] == sid, "no new conversation in its place"
+    said = second.state()["journal"]
+    assert said["ok"] is False and said["problem"]["code"] == "lock_not_written"
+    second.close()
+
+
 def test_a_child_that_died_makes_way_for_the_next_one(tmp_path):
     sess = real(tmp_path)
     sess.start()
