@@ -40,6 +40,7 @@ from app.services.agent_chat_input import (
     EffortSwitchRejectedError,
     InputNotSupportedError,
     InstallCommandBlockedError,
+    MessageDelivery,
     QuestionOpenError,
     SessionCommandBlockedError,
     answer_elicitation,
@@ -154,6 +155,9 @@ class ChatInputBody(BaseModel):
     #: A further chat of this agent (chats slice S2, record flag on); None =
     #: the agent's own chat, as before.
     chatId: uuid.UUID | None = None
+    #: The sender's id of this message (ADR-117 §5.2): the same id again is
+    #: the same message. None = every call is a message of its own.
+    messageId: uuid.UUID | None = None
 
 
 class ChatKeysBody(BaseModel):
@@ -1378,7 +1382,14 @@ async def post_chat_input(
     "chat_harness_unsupported","harness":h}`` for a chat on a harness this
     agent cannot run, 404 ``chat_record_disabled`` with the flag off; ``/new`` / ``/clear``
     answers 201 ``{"newChat": <chat>}`` — a further chat in the record,
-    opened by the daemon on its first message — instead of a reset."""
+    opened by the daemon on its first message — instead of a reset.
+
+    ``messageId`` (headless agents, ADR-117 §5.2): the same id is delivered
+    once. The answer is then 200 ``{"messageId", "duplicate", "delivery":
+    {"state", "attempt", "reason"?} | null}`` instead of 204; a message that
+    never reached the agent, or whose turn broke off, is delivered again
+    under its id. ``delivery: null`` = the agent's image does not know ids.
+    Agents without the ACP chat ignore the id (204)."""
     agent = await _load_agent_or_404(agent_id, session)
 
     if not body.text or not body.text.strip():
@@ -1422,6 +1433,7 @@ async def post_chat_input(
         reset = await send_text(
             agent, body.text, origin=ORIGIN_OPERATOR,
             context=await _run_context_for(agent, session), **_chat_kw(chat_id),
+            **({"message_id": str(body.messageId)} if body.messageId else {}),
         )
     except InstallCommandBlockedError as e:
         return JSONResponse(
@@ -1457,6 +1469,11 @@ async def post_chat_input(
         return _boss_delivery_failed(e)
     except ClaudeChatRunnerError as e:
         return _claude_chat_failed(agent, e)
+    if isinstance(reset, MessageDelivery):
+        return JSONResponse(status_code=200, content={
+            "messageId": reset.message_id, "duplicate": reset.duplicate,
+            "delivery": reset.delivery,
+        })
     if reset is not None:
         title, detail = chat_input_event(reset, _actor(current_user, request))
         await _audit(session, agent, CHAT_SESSION_RESET_EVENT, title, detail)

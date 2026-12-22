@@ -61,6 +61,7 @@ class FakeSession:
         self.prompts: list[str] = []
         self.modes: list[str] = []
         self.origins: list = []
+        self.message_ids: list = []
         self.new_sessions: list[str] = []
         self.request_ids: list = []
         self.queue_clears = 0
@@ -80,8 +81,9 @@ class FakeSession:
     def close(self):
         self.closed += 1
 
-    def prompt(self, text, mode="now", origin=None):
+    def prompt(self, text, mode="now", origin=None, message_id=None):
         self.prompts.append(text)
+        self.message_ids.append(message_id)
         self.modes.append(mode)
         self.origins.append(origin)
         if self._busy and mode != "queue":
@@ -277,6 +279,17 @@ def test_new_session_hands_the_request_id_to_the_session(bridge, monkeypatch):
     assert _post(bridge, "/chat/new_session", {})[0] == 200
     assert session.new_sessions == ["queue", "now"]
     assert session.request_ids == ["req-h", None]
+
+
+def test_chat_prompt_hands_the_message_id_to_the_session(bridge, monkeypatch):
+    """Dropped here, a repeated message would run twice on this agent only."""
+    monkeypatch.setenv("HERMES_DRIVER", "acp")
+    session = FakeSession()
+    daemon = _daemon(bridge, session)
+    monkeypatch.setattr(bridge, "chat_daemon", lambda: daemon)
+    assert _post(bridge, "/chat/prompt", {"text": "a", "messageId": "m-1"})[0] == 200
+    assert _post(bridge, "/chat/prompt", {"text": "b"})[0] == 200
+    assert session.message_ids == ["m-1", None]
 
 
 def test_chat_prompt_hands_the_origin_to_the_session(bridge, monkeypatch):

@@ -144,6 +144,7 @@ import re
 import subprocess
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
 import websockets as ws_client
@@ -915,9 +916,28 @@ def _require_further_claude_chat(agent) -> None:
         raise InputNotSupportedError()
 
 
+@dataclass(frozen=True)
+class MessageDelivery:
+    """What the chat daemon says about a message sent with an id
+    (ADR-117 §5.2)."""
+
+    message_id: str
+    #: The id was known: this call delivered nothing.
+    duplicate: bool
+    #: ``{"state", "attempt", "reason"?}`` — or None from a daemon that does
+    #: not know ids (older image): then a repeat WOULD be delivered again.
+    delivery: dict | None
+
+
 async def send_text(agent, text: str, *, origin: str | None = None,
-                    context: str | None = None, chat_id: str | None = None) -> ChatReset | None:
+                    context: str | None = None, chat_id: str | None = None,
+                    message_id: str | None = None) -> ChatReset | MessageDelivery | None:
     """Types ``text`` into the agent's live session.
+
+    ``message_id`` (headless/ACP agents only): the sender's id of this
+    message. The chat daemon delivers one id once; the call then returns a
+    ``MessageDelivery``. Every other path has nothing that could keep the
+    promise and returns what it always did. Not used for ``/new``/``/clear``.
 
     ``chat_id`` (headless omp agents, record flag on — chats slice S2,
     ``acp_chat_chats.resolve_chat``): a further chat of the agent; the
@@ -1039,18 +1059,26 @@ async def send_text(agent, text: str, *, origin: str | None = None,
         # ``context`` only when set: a transport (or test double) without the
         # parameter keeps working, and the wire stays byte-identical.
         extra = {"context": context} if context else {}
+        if message_id:
+            extra["message_id"] = message_id
         answer = await transport.prompt(text, mode="queue", origin=origin, **extra)
         if not answer.get("ok"):
             # The only thing that comes back here is a refusal the daemon already shows
             # as a card (``queue_full``); every other one becomes an exception.
             _raise_for_acp_refusal(answer.get("error"), slug)
             return None
-        note_sent(str(getattr(agent, "id", "") or slug), text)
-        if reset_command:
+        duplicate = answer.get("duplicate") is True
+        if not duplicate:
+            note_sent(str(getattr(agent, "id", "") or slug), text)
+        if reset_command and not duplicate:
             # The agent's OWN ``/new``/``/clear``: it runs it, MC records who
             # sent it (the daemon's ``resets`` names no session change then).
             return ChatReset(command=f"/{reset_command[0]}", previous_session_id=None,
                              queued=False, handled_by=HANDLED_BY_HARNESS)
+        if message_id:
+            delivery = answer.get("delivery")
+            return MessageDelivery(message_id, duplicate,
+                                   delivery if isinstance(delivery, dict) else None)
         return None
 
     if kind == "docker":

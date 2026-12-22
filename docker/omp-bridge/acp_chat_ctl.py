@@ -14,6 +14,7 @@ Examples:
     acp_chat_ctl.py state
     acp_chat_ctl.py prompt --json '{"text": "hello"}'
     acp_chat_ctl.py prompt --json '{"text": "and then this", "mode": "queue"}'
+    acp_chat_ctl.py prompt --json '{"text": "hello", "messageId": "<uuid>"}'   # same id twice = one delivery
     acp_chat_ctl.py queue_clear
     acp_chat_ctl.py new_session
     acp_chat_ctl.py new_session --json '{"mode": "queue", "requestId": "…"}'

@@ -290,6 +290,9 @@ class ChatDaemon:
                 # session offers "Send again" only for the operator's text.
                 # Passed on only when sent; the session checks the value.
                 extra = {"origin": payload["origin"]} if payload.get("origin") is not None else {}
+                # `messageId`: the same id twice is one delivery (ADR-117 §5.2).
+                if payload.get("messageId") is not None:
+                    extra["message_id"] = payload["messageId"]
                 answer = session.prompt(text, mode, **extra) if mode \
                     else session.prompt(text, **extra)
             elif op == "new_session":

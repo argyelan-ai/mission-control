@@ -641,9 +641,41 @@ role (the guard then never fires); an old backend sends no `context`.
 
 | op | request | response |
 |----|---------|----------|
-| `prompt` | `{"op":"prompt","text":"...","mode"?:"now"\|"queue","origin"?:"operator"\|"task"\|"nudge","context"?:"..."}` — `origin`: who wrote the text (see "Interrupted turns"); only `"operator"` makes it offerable again. `context`: MC's run-context block, read by the model in front of `text`, never written to the chat (see "The chat never works its agent's own task") | `{"ok":true,"turn":n}` immediately (turn runs async) · busy + `mode:"queue"`: `{"ok":true,"queued":true,"queueId":"…","position":n,"at":"…"}` · busy otherwise: `{"ok":false,"error":"busy"}` (plus one `busy` card, except for `origin: "nudge"`: quiet, the caller must retry) · `{"ok":false,"error":"queue_full"}` |
+| `prompt` | `{"op":"prompt","text":"...","mode"?:"now"\|"queue","origin"?:"operator"\|"task"\|"nudge","context"?:"...","messageId"?:"…"}` — `messageId`: see "One id, one delivery". `origin`: who wrote the text (see "Interrupted turns"); only `"operator"` makes it offerable again. `context`: MC's run-context block, read by the model in front of `text`, never written to the chat (see "The chat never works its agent's own task") | `{"ok":true,"turn":n}` immediately (turn runs async) · busy + `mode:"queue"`: `{"ok":true,"queued":true,"queueId":"…","position":n,"at":"…"}` · busy otherwise: `{"ok":false,"error":"busy"}` (plus one `busy` card, except for `origin: "nudge"`: quiet, the caller must retry) · `{"ok":false,"error":"queue_full"}` |
 | `new_session` | `{"op":"new_session","mode"?:"now"\|"queue","requestId"?:"…"}` — `requestId`: which request of MC's backend asked (see "A new conversation says so") | `{"ok":true,"previousSessionId":"…"}` — `session/new` runs in the worker; a new transcript file starts (the chat view follows it as a rollover), the old file stays, model + thinking carry over, the old ACP session gets `session/close`, the new transcript starts with a `new_conversation` card, `resets` gets a row. Busy: `{"ok":false,"error":"busy"}`, or held in the queue with `mode:"queue"` |
 | `queue_clear` | `{"op":"queue_clear"}` | `{"ok":true,"dropped":[{"id","kind":"prompt"\|"new_session","text","origin"?,"at"}, …]}` oldest first |
+
+**One id, one delivery (ADR-117 §5.2).** A `prompt` may carry the sender's
+`messageId` (`[A-Za-z0-9_-]{1,64}`). The daemon keeps a delivery state per id
+in `acp-chat-deliveries.json` next to the chat's pointer
+(`docker/omp-bridge/acp_chat_delivery.py`; the last 500 messages, no text,
+open ones are never forgotten):
+
+`queued → handed_over → ended(reason)`, or `lost(reason)`
+
+An accepted message is answered with `messageId` and `delivery: {"state",
+"attempt", "reason"?}`. The same id again:
+
+| state of the id | the daemon |
+|---|---|
+| `queued`, `handed_over` | delivers nothing: `{"ok":true,"duplicate":true,"messageId","delivery"}` |
+| `ended` with `answered`, `cancelled` (Stop), `withdrawn` (`queue_clear`) or `empty_turn` (ran to its end without a text, for example tools only) | the same: it is done |
+| `lost` — it never reached the agent: a restart dropped the queue (`restarted`), or the turn failed before the hand-over | delivers it, `attempt` + 1 |
+| `ended` with any other reason — the turn broke off: `interrupted` (daemon stopped mid-turn) or a card code (`process_exit`, `model_unreachable`, `rpc_error`, …) | delivers it, `attempt` + 1; a bubble this conversation already shows is not written again |
+
+- `handed_over` is written **before** the text goes to the agent: omp confirms
+  no message over ACP, so after a crash in between the message counts as "not
+  confirmed" — never as "not sent". Nothing is ever delivered again on its own.
+- What cannot be written is not sent: `not_recorded`. The same id with another
+  text: `message_id_conflict`. A malformed id: `bad_message_id`. A refused
+  message (`busy`, `queue_full`, …) is not known afterwards.
+- The user line in the transcript carries `messageId`.
+- After an interrupted turn the model may see the text twice: omp keeps the
+  first one in its own history, and taking it out needs its rewind.
+- Without an id nothing is recorded and nothing changes. `/new` is not covered.
+- `POST /agents/{id}/chat/input` takes an optional `messageId` (UUID) and then
+  answers 200 `{"messageId","duplicate","delivery"}` instead of 204;
+  `delivery: null` = an agent image that does not know ids.
 
 The queue lives in the daemon's memory only. A daemon restart (container recreate, bridge reload) drops held jobs; the restarted daemon reads the old `queue` from the state mirror and posts one `queue_lost` card listing them. The composer shows held messages from its own optimistic echo, so after a page reload or on another device they are not shown until they run (follow-up: render them from the state file's `queue`).
 | `cancel` | `{"op":"cancel"}` | `{"ok":true}` (no-op when idle). Stop ends the run, not only the turn: messages held behind the cancelled turn do NOT start when it ends — they stay in the queue (state mirror `queue`, never dropped) and run, oldest first, ahead of the next prompt sent. The cancelled turn ends in the transcript with an assistant line `stopReason: "aborted"` (`content: []` when nothing else was written — no bubble) |
