@@ -26,6 +26,16 @@ describe("sign in", () => {
     expect(button).toBeEnabled();
   });
 
+  // The agents' browser tool signs in by these attributes
+  // (docker/mc-playwright LoginSpec): do not rename them on one side only.
+  it("keeps the field ids and types the agents' browser login relies on", async () => {
+    const { container } = render(<LoginPage />);
+    await screen.findByRole("button", { name: /^sign in$/i });
+    const inputs = [...container.querySelectorAll("form input")].map((i) => [i.id, i.getAttribute("type")]);
+    expect(inputs).toEqual([["email", "email"], ["password", "password"]]);
+    expect(container.querySelectorAll('button[type="submit"]')).toHaveLength(1);
+  });
+
   it("a refused sign-in says so and keeps what was typed", async () => {
     vi.spyOn(api.auth, "login").mockRejectedValue(new Error('API 401: {"detail":"server text"}'));
     render(<LoginPage />);
