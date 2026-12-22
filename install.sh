@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Mission Control — one-line installer
 #
-#   curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash
 #
 # Checks prerequisites, clones the LATEST RELEASE, generates secrets
 # (setup.sh), pins the prebuilt images to that same release, boots the stack,
@@ -67,9 +67,9 @@
 #                      MC_BRIDGE_LINGER=yes.
 set -euo pipefail
 
-REPO_URL="${MC_REPO_URL:-https://github.com/argyelan-ai/mission-control.git}"
-RELEASE_API="${MC_RELEASE_API:-https://api.github.com/repos/argyelan-ai/mission-control/releases/latest}"
-INSTALLER_URL="https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh"
+REPO_URL="${MC_REPO_URL:-https://github.com/argyelan-ai/argyelan.git}"
+RELEASE_API="${MC_RELEASE_API:-https://api.github.com/repos/argyelan-ai/argyelan/releases/latest}"
+INSTALLER_URL="https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh"
 FLEET_FILE="docker/docker-compose.agents.yml"
 
 say()  { printf '\033[1;36m%s\033[0m\n' "$*"; }

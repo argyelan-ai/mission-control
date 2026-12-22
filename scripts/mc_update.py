@@ -706,12 +706,12 @@ class Engine:
 
     @property
     def repo_url(self) -> str:
-        return self.setting("MC_REPO_URL", "https://github.com/argyelan-ai/mission-control.git")
+        return self.setting("MC_REPO_URL", "https://github.com/argyelan-ai/argyelan.git")
 
     @property
     def release_api(self) -> str:
         return self.setting("MC_RELEASE_API",
-                            "https://api.github.com/repos/argyelan-ai/mission-control/releases/latest")
+                            "https://api.github.com/repos/argyelan-ai/argyelan/releases/latest")
 
     @property
     def registry(self) -> str:

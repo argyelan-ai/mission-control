@@ -36,7 +36,7 @@ on:
 
 jobs:
   images:
-    if: github.repository == 'argyelan-ai/mission-control'
+    if: github.repository == 'argyelan-ai/argyelan'
     name: Build & push (${{ matrix.image }})
     runs-on: ubuntu-latest
     permissions:
@@ -166,7 +166,7 @@ jobs:
     # Between verify and promote: nothing is signed or promoted before a
     # maintainer approved this run, and only images that passed stage 1.
     needs: images
-    if: github.repository == 'argyelan-ai/mission-control' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'argyelan-ai/argyelan' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     name: Approve and sign verified images
     runs-on: ubuntu-latest
     # Required reviewer = the approval click. GitHub would create a missing
@@ -219,7 +219,7 @@ jobs:
     # (stage 2) — otherwise a verified frontend could be promoted next to an
     # unverified backend and `latest` would mix versions.
     needs: sign
-    if: github.repository == 'argyelan-ai/mission-control' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'argyelan-ai/argyelan' && startsWith(github.ref, 'refs/tags/v')
     name: Promote signed images to release tags
     runs-on: ubuntu-latest
     permissions:

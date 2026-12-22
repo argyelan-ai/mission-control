@@ -97,7 +97,7 @@ async def test_resolve_adhoc_repo_falls_back_to_board_default():
     board = _board()
     project = Project(
         id=uuid.uuid4(), board_id=board.id, name="MC Development",
-        github_repo_url="https://github.com/argyelan-ai/mission-control.git",
+        github_repo_url="https://github.com/argyelan-ai/argyelan.git",
     )
     board.default_project_id = project.id
     task = Task(
@@ -110,7 +110,7 @@ async def test_resolve_adhoc_repo_falls_back_to_board_default():
         loaded_task = await s.get(Task, task.id)
         url, slug = await resolve_adhoc_repo_target(s, loaded_task)
 
-    assert url == "https://github.com/argyelan-ai/mission-control.git"
+    assert url == "https://github.com/argyelan-ai/argyelan.git"
     # slug comes from the *project's* name (slugify_project), same
     # convention the project-with-repo branch already uses — not the repo's
     # short name.
@@ -214,7 +214,7 @@ async def test_cli_bridge_adhoc_git_agent_gets_real_clone_not_plain_dir():
     from app.services.cli_bridge_runner import _resolve_workspace
 
     board = _board()
-    repo = _repo(full_name="argyelan-ai/mission-control")
+    repo = _repo(full_name="argyelan-ai/argyelan")
     agent = _cli_bridge_agent()
     task = Task(
         id=uuid.uuid4(), board_id=board.id, title="Ad-hoc Backend-Fix",
@@ -245,7 +245,7 @@ async def test_cli_bridge_adhoc_git_agent_gets_real_clone_not_plain_dir():
     assert worktree_path is not None
     mock_ensure.assert_awaited_once()
     called_url = mock_ensure.await_args.args[1]
-    assert called_url == "https://github.com/argyelan-ai/mission-control.git", (
+    assert called_url == "https://github.com/argyelan-ai/argyelan.git", (
         "must clone the full registry URL, never a short name"
     )
 
@@ -344,7 +344,7 @@ async def test_task_context_builder_repo_id_branch_writes_expected_remote_marker
     from app.services.task_context_builder import setup_git_workspace_for_dispatch
 
     board = _board()
-    repo = _repo(full_name="argyelan-ai/mission-control")
+    repo = _repo(full_name="argyelan-ai/argyelan")
     agent = _cli_bridge_agent(agent_runtime="host")
     task = Task(
         id=uuid.uuid4(), board_id=board.id, title="Ad-hoc mit explizitem Repo",
@@ -372,7 +372,7 @@ async def test_task_context_builder_repo_id_branch_writes_expected_remote_marker
     assert result is True
     mock_marker.assert_called_once_with(
         "/tmp/mc-test-ws/mission-control/.worktrees/x",
-        "https://github.com/argyelan-ai/mission-control.git",
+        "https://github.com/argyelan-ai/argyelan.git",
     )
 
 
@@ -473,12 +473,12 @@ def test_read_origin_remote_sync_reads_git_config(tmp_path):
     (git_dir / "config").write_text(
         '[core]\n\trepositoryformatversion = 0\n'
         '[remote "origin"]\n'
-        "\turl = https://github.com/argyelan-ai/mission-control.git\n"
+        "\turl = https://github.com/argyelan-ai/argyelan.git\n"
         "\tfetch = +refs/heads/*:refs/remotes/origin/*\n"
     )
 
     assert _read_origin_remote_sync(str(repo_dir)) == (
-        "https://github.com/argyelan-ai/mission-control.git"
+        "https://github.com/argyelan-ai/argyelan.git"
     )
 
 
@@ -504,7 +504,7 @@ def test_dispatch_prompt_names_repo_for_adhoc_git_workspace(tmp_path):
     git_dir.mkdir(parents=True)
     (git_dir / "config").write_text(
         '[remote "origin"]\n'
-        "\turl = https://github.com/argyelan-ai/mission-control.git\n"
+        "\turl = https://github.com/argyelan-ai/argyelan.git\n"
     )
 
     task = MagicMock()
@@ -543,7 +543,7 @@ def test_dispatch_prompt_names_repo_for_adhoc_git_workspace(tmp_path):
     )
 
     msg = _format_dispatch_message(task, agent, ctx)
-    assert "argyelan-ai/mission-control.git" in msg, (
+    assert "argyelan-ai/argyelan.git" in msg, (
         f"dispatch prompt must name the resolved repo — got:\n{msg}"
     )
     # N7 (PR #584 review): the worktree already sits on `task/<slug>`

@@ -20,8 +20,8 @@ installer inside WSL and opens the browser. Verified end-to-end on a real
 Windows 11 box.
 
 ```powershell
-git clone https://github.com/argyelan-ai/mission-control.git
-cd mission-control
+git clone https://github.com/argyelan-ai/argyelan.git
+cd argyelan
 .\setup.ps1              # or:  .\setup.ps1 -CheckOnly   (report only, changes nothing)
 ```
 
@@ -36,7 +36,7 @@ Everything from the README works 1:1 inside a WSL2 distro (Ubuntu), including
 the one-liner:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash
 ```
 
 Docker Desktop exposes Docker inside WSL2 automatically (Settings →

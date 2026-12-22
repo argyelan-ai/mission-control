@@ -62,6 +62,29 @@ async def test_get_latest_release_error_is_silent(_patched_redis):
 
 
 @pytest.mark.asyncio
+async def test_get_latest_release_follows_a_repository_rename(_patched_redis, monkeypatch):
+    """GitHub answers a renamed repository with 301. Without following it the
+    update banner goes silent for good (v0.3.1 did, ADR-116)."""
+    import httpx
+
+    import app.services.update_check as uc
+
+    def _github(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/repos/"):
+            return httpx.Response(
+                301, headers={"Location": "https://api.github.com/repositories/1/releases/latest"}
+            )
+        return httpx.Response(200, json={"tag_name": "v9.9.9", "html_url": "https://example.test/r"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        uc.httpx, "AsyncClient",
+        lambda **kw: real(transport=httpx.MockTransport(_github), **kw),
+    )
+    assert await get_latest_release() == {"tag": "v9.9.9", "url": "https://example.test/r"}
+
+
+@pytest.mark.asyncio
 async def test_version_endpoint(auth_client: AsyncClient, fake_redis, monkeypatch):
     import app.routers.system  # noqa: F401 — endpoint module
     from app import config

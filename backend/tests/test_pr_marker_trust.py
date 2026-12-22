@@ -34,7 +34,7 @@ from app.utils import utcnow
 
 from tests.conftest import test_engine
 
-REPO = "argyelan-ai/mission-control"
+REPO = "argyelan-ai/argyelan"
 URL = f"https://github.com/{REPO}/pull"
 
 

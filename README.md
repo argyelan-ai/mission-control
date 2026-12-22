@@ -10,8 +10,8 @@ answer its questions with a tap — and keep the risky steps behind your
 approval. Runs on your hardware, prefers your local models, AGPL —
 with a **one-click model recipe for NVIDIA DGX Spark**.
 
-[![CI](https://github.com/argyelan-ai/mission-control/actions/workflows/ci.yml/badge.svg)](https://github.com/argyelan-ai/mission-control/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/argyelan-ai/mission-control?labelColor=1c1c1c)](https://github.com/argyelan-ai/mission-control/releases)
+[![CI](https://github.com/argyelan-ai/argyelan/actions/workflows/ci.yml/badge.svg)](https://github.com/argyelan-ai/argyelan/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/argyelan-ai/argyelan?labelColor=1c1c1c)](https://github.com/argyelan-ai/argyelan/releases)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-informational?labelColor=1c1c1c)](LICENSE)
 
 [Spark recipe](#one-click-local-ai-on-dgx-spark) · [Install](#install) · [What it does](#what-it-does) · [Maturity](#what-is-stable-and-what-is-not) ·
@@ -231,7 +231,7 @@ curl -fsSL https://get.docker.com | sh && sudo usermod -aG docker "$USER"   # th
 Then:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash
 ```
 
 ![Installing Mission Control](docs/assets/install-demo.svg)
@@ -241,7 +241,7 @@ the same version (amd64 and arm64), so nothing has to be built. It writes
 `.env` with fresh secrets, starts the stack and prints the address to open.
 Developers who want `main` can pass `--channel edge` (built locally, not for
 everyday use). Update an install later from its folder with
-`curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash -s -- --update`
+`curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash -s -- --update`
 (never downgrades). Release rules: [ADR-092](docs/decisions/092-release-channels.md).
 
 **On a server or a Pi without a screen** the installer notices and asks
@@ -361,8 +361,8 @@ New contributions are English only.
 
 ## Community
 
-- **Questions & ideas** — [GitHub Discussions](https://github.com/argyelan-ai/mission-control/discussions)
-- **Bugs** — [GitHub Issues](https://github.com/argyelan-ai/mission-control/issues)
+- **Questions & ideas** — [GitHub Discussions](https://github.com/argyelan-ai/argyelan/discussions)
+- **Bugs** — [GitHub Issues](https://github.com/argyelan-ai/argyelan/issues)
 - **Contributing** — [CONTRIBUTING.md](CONTRIBUTING.md)
 - **Code of Conduct** — [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - **Security** — [SECURITY.md](SECURITY.md)

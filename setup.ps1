@@ -134,7 +134,7 @@ if ($CheckOnly) {
 }
 
 Write-Host "Running the standard installer inside Ubuntu (interactive - it asks 2-3 questions)..." -ForegroundColor Cyan
-wsl.exe -d Ubuntu -- bash -lc "curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash"
+wsl.exe -d Ubuntu -- bash -lc "curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash"
 if ($LASTEXITCODE -ne 0) {
     Fail "The installer inside WSL reported an error - scroll up for its message."
     exit 1

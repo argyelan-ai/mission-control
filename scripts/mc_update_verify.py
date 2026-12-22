@@ -108,7 +108,7 @@ class Trust:
     engine never reads these from ``.env``.
     """
 
-    repo: str = "argyelan-ai/mission-control"
+    repo: str = "argyelan-ai/argyelan"
     registry: str = "ghcr.io/argyelan-ai"
     workflow: str = ".github/workflows/release.yml"
     images: Tuple[str, ...] = ("mc-backend", "mc-frontend")

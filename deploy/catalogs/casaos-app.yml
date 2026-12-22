@@ -90,7 +90,7 @@ x-casaos:
   tagline:
     en_us: Coding agents on your own models, with approval gates.
   developer: argyelan-ai
-  icon: https://raw.githubusercontent.com/argyelan-ai/mission-control/main/frontend-v2/src/app/icon.png
+  icon: https://raw.githubusercontent.com/argyelan-ai/argyelan/main/frontend-v2/src/app/icon.png
   screenshot_link:
-    - https://raw.githubusercontent.com/argyelan-ai/mission-control/main/docs/assets/mc-home.png
-    - https://raw.githubusercontent.com/argyelan-ai/mission-control/main/docs/assets/mc-setup-wizard.png
+    - https://raw.githubusercontent.com/argyelan-ai/argyelan/main/docs/assets/mc-home.png
+    - https://raw.githubusercontent.com/argyelan-ai/argyelan/main/docs/assets/mc-setup-wizard.png

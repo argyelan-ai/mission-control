@@ -60,7 +60,7 @@ first one.
 Check it (exit 0 = gated):
 
 ```bash
-GH_TOKEN=$(gh auth token) GITHUB_REPOSITORY=argyelan-ai/mission-control \
+GH_TOKEN=$(gh auth token) GITHUB_REPOSITORY=argyelan-ai/argyelan \
   python3 scripts/release_gate_check.py
 ```
 
@@ -88,7 +88,7 @@ The images are signed in CI with [cosign keyless
 signing](https://docs.sigstore.dev/cosign/signing/overview/): no key to
 store, the job's GitHub identity is the signer and the signature is logged
 publicly (Rekor). A valid signature says: *this exact image digest was built
-and signed by `argyelan-ai/mission-control`'s `.github/workflows/release.yml`,
+and signed by `argyelan-ai/argyelan`'s `.github/workflows/release.yml`,
 on a push of tag `vX.Y.Z`, at the tag's commit.* The update engine checks
 exactly that, plus the `org.opencontainers.image.revision` label = tag commit
 and an image for the machine's architecture.

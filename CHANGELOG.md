@@ -6,6 +6,11 @@ follow [SemVer](https://semver.org/) with a `0.x` "expect movement" caveat.
 
 ## [Unreleased]
 
+- The repository is now `argyelan-ai/argyelan` (was `argyelan-ai/mission-control`),
+  see ADR-116. GitHub redirects old links, clones and the install command.
+  Installs on v0.3.1 no longer show the "new version" banner; update them with
+  the install command and `--update`. Folder names, the `mc` CLI and the
+  compose project do not change.
 - Fix: "Wake" no longer says "Waking…" when the wake helper on the Mac is not
   running. The helper (`scripts/porsche-wake-watcher.py`) now leaves a
   heartbeat on every run; without a fresh one both wake routes answer 503 and

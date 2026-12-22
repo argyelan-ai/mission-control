@@ -47,7 +47,7 @@ the terminal command instead of the button.
 
 ```bash
 cd <your-mission-control-directory>
-curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash -s -- --update
+curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash -s -- --update
 ```
 
 Running the installer from `main` means you always get the newest updater,
