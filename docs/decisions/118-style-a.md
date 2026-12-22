@@ -71,9 +71,9 @@ an error. The exception names one control, not a colour that is now free.
    then: the colour tokens in the global stylesheet, the colour module, the
    old shared components, and the Radix, Lucide and font files nobody uses
    any more. The class then moves to the page body, and the Style A section
-   of `DESIGN.md` replaces the sections it overrides. That much is the
-   operator's decision. How the condition is checked is a technical rule
-   of this document, not the operator's words: the ratchet's count of
+   of `DESIGN.md` replaces the sections it overrides. The operator's rule
+   behind this is that the code stays one unit; the deletion, its moment
+   and its check are technical rules of this document: the ratchet's count of
    files on the old set is 0, and a pixel comparison of the moved screens
    before and after the deletion shows no difference.
 5. What stays in force on moved screens: the composition rules of
@@ -90,7 +90,7 @@ an error. The exception names one control, not a colour that is now free.
 
 A light theme is derived from the same roles (bone and ink swap places) and
 passes the contrast check. **The operator has not seen and not accepted it.**
-No moved screen ships light before he has. Until then a moved screen shows
+No moved screen ships light before they have. Until then a moved screen shows
 dark, whatever the switch says, or the switch is not offered on it; which of
 the two is decided with the first moved screen.
 

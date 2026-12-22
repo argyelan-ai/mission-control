@@ -8,7 +8,7 @@
 > system; dark is the default). On screens that have moved to the look
 > "Style A" the colour values live in the foundation stylesheet, scoped to a
 > class, instead of the global one. The light theme of Style A is **not
-> accepted by the operator yet**; no moved screen ships it before he has
+> accepted by the operator yet**; no moved screen ships it before they have
 > seen it. Screens that have not moved keep the values of this document.
 
 ## Context
