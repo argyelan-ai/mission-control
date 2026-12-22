@@ -106,6 +106,8 @@ def parse_transcript_line(line: str, session_id: str | None = None) -> dict[str,
       top-level uuid).
     - ``"message"`` → omp schema (ADR-045 headless harness — model/provider/
       usage nested under message, camelCase usage keys, no top-level uuid).
+    - ``"model_usage"`` → omp's own model calls that no message shows (a line
+      about a job, the choice of the thinking level), the same fields flat.
     Anything else (user lines, unknown types, invalid JSON) → None.
 
     Args:
@@ -128,6 +130,9 @@ def parse_transcript_line(line: str, session_id: str | None = None) -> dict[str,
         return _parse_claude_line(d)
     if msg_type == "message":
         return _parse_omp_line(d, session_id)
+    if msg_type == "model_usage":
+        # A call of omp's own beside the conversation: the line is the message.
+        return _parse_omp_line({**d, "message": {**d, "role": "assistant"}}, session_id)
     return None
 
 

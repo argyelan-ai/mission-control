@@ -276,6 +276,24 @@ class TestParseOmpLine:
             "2026-07-15T16-29-31-091Z_019f669c-aa50:chatcmpl-915e3d69480ffb2c"
         )
 
+    def test_omp_a_call_without_a_message_counts(self):
+        """omp's own calls beside the conversation (18.14.2: the line of a
+        job, the choice of the thinking level): model and usage stand in the
+        line itself, and no message has them too."""
+        line = {
+            "type": "model_usage", "id": "9ab30cde", "parentId": "74f7a91e", "timestamp": "2026-12-22T10:00:00.000Z",
+            "runtime": {"version": "18.14.2"}, "purpose": "job-widget", "api": "openai-completions",
+            "provider": "mc-openai", "model": "some/model", "stopReason": "stop",
+            "usage": {"input": 209, "output": 25, "cacheRead": 7, "cacheWrite": 0, "totalTokens": 241, "cost": {"total": 1}},
+        }
+        rec = parse_transcript_line(json.dumps(line), session_id="s-1")
+        assert {k: rec[k] for k in ("uuid", "session_id", "timestamp", "model", "provider", "harness")} == {
+            "uuid": "s-1:9ab30cde", "session_id": "s-1", "timestamp": "2026-12-22T10:00:00.000Z",
+            "model": "some/model", "provider": "mc-openai", "harness": "omp"}
+        assert [rec[k] for k in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")] == [209, 25, 7, 0]
+        for missing in ("usage", "model", "id"):
+            assert parse_transcript_line(json.dumps({k: v for k, v in line.items() if k != missing}), "s-1") is None
+
     def test_omp_dedup_prefers_responseId_over_short_id(self):
         """message.responseId (a full chatcmpl-* id) is far less
         collision-prone than the top-level `id` (8 hex) and must win when
