@@ -334,7 +334,7 @@ section with the code) and is shown until then by its English `text`.
 | Where | Values |
 |---|---|
 | `error.code` | `busy` · `chat_load_failed` · `chat_open_failed` · `chat_pin_failed` · `empty_turn` · `harness_error` · `mode_not_set` · `model_unreachable` · `new_session_failed` · `process_exit` · `provider_error` · `queue_full` · `queue_lost` · `rpc_error` · `session_held` (only in the old copy: the journal is the other process's) · `session_reset` · `stop_incomplete` · `switch_refused` · `turn_interrupted` |
-| `notice.code` | `agent_ended_by_stop` · `background_result` · `chat_started_fresh` · `harness_message` · `memory_cut` · `model_change_failed` · `model_change_timeout` · `model_busy` · `model_fallback` · `model_retry` · `new_conversation` · `sink_migration_skipped` · `tool_result` |
+| `notice.code` | `agent_ended_by_stop` · `background_result` · `chat_started_fresh` · `file_mention` · `harness_message` · `memory_cut` · `model_change_failed` · `model_change_timeout` · `model_busy` · `model_fallback` · `model_retry` · `new_conversation` · `sink_migration_skipped` · `tool_result` |
 | `turn_ended.reason` | `completed` · `cancelled` · `error` · `interrupted` |
 | `turn_ended.code` | `empty_turn` (only tools, no text; reason `completed`) · `job_failed` · `mode_not_set` · `model_unreachable` · `no_end_seen` · `not_ended` · `process_exit` · `provider_error` · `restarted` · `rpc_error` · `session_replaced` · `stop_incomplete` |
 | `turn_ended.by` | `harness` · `adapter` · `next_start` |
@@ -348,6 +348,10 @@ section with the code) and is shown until then by its English `text`.
 `harness_message`: the harness said something outside every turn; one message is one entry. `background_result`: a helper finished
 while the reply was still being written. `tool_result`: the result of a call nobody saw begin. All three
 hold words meant for the model; a surface may fold them away.
+
+`file_mention`: the files the harness read along with a message (`@name`), a line for each with its name and, in
+brackets, the number of its lines; `data.files` is their number. **Never what is in them.** The name is the path inside the
+chat's folder; of a file outside of it only the file's name stands there.
 
 ## What a reader has to do
 

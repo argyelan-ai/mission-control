@@ -286,6 +286,30 @@ async def test_the_lines_that_were_decided_on(tmp_path):
     assert [(d.kind, d.example) for d in found] == [("report", "what happened there"), ("report", "notes.txt (12)")]
 
 
+async def test_files_read_along_are_found_as_a_notice(tmp_path):
+    sides = load("queue")
+    before = next(x for x in sides["own"] if (x.get("message") or {}).get("role") == "user")
+    sides["own"].insert(sides["own"].index(before) + 1, {
+        "type": "message", "id": "f1", "timestamp": before["timestamp"],
+        "message": {"role": "fileMention", "files": [{"path": "notes.txt", "content": "secret", "lineCount": 2}]}})
+    assert [d.kind for d in judge(tmp_path / "a", sides).unexplained] == ["report"]
+    line = next(x for x in sides["journal"] if x["type"] == "entry" and x["key"].startswith("msg:"))
+    sides["journal"].append({**line, "key": "e:x:1", "kind": "notice", "native_ref": "f1",
+                             "data": {"code": "file_mention", "text": "invoice\u202efdp.sh (2)", "data": {"files": 1}}})
+    result = judge(tmp_path / "b", sides)
+    assert open_ones(result) == [("report", "names other files than the agent's file")]
+    fold = Fold({}, last_ts=None, now=datetime.now(timezone.utc))
+    for one in sides["journal"]:
+        fold.apply(one)
+    assert fold.entries["e:x:1"].payload["text"] == "invoice⟨U+202E⟩fdp.sh (2)", "a name cannot pose as another"
+    own = next(x for x in sides["own"] if x["id"] == "f1")
+    own["message"]["files"].append({"path": "/far/away/pic.png"})
+    sides["journal"][-1]["data"]["text"] = "sub/notes.txt (2)\npic.png"
+    result = judge(tmp_path / "c", sides)
+    assert open_ones(result) == []
+    assert [d.reason for d in result.differences if d.kind == "card"] == [cc.OWN_CONFIRMS]
+
+
 async def test_whose_words_they_are_is_compared_too():
     at = datetime(2026, 12, 22, tzinfo=timezone.utc)
 

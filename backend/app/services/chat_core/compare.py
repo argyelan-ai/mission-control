@@ -347,7 +347,12 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
         elif item.kind == "other":
             loss(item, "a sort of line in the agent's file that this comparison does not know")
         elif item.kind == "report":
-            if item.ref not in causes and item.ref not in refs:
+            mine = next((i for i in core if i.kind == "card" and i.ref is not None and i.ref == item.ref), None)
+            if mine is not None:
+                found[id(mine)] = item
+                if item.data["what"] == "fileMention" and not _same_files(mine.text, item.text):
+                    add(Difference("report", "names other files than the agent's file", None, _short(mine.text)))
+            elif item.ref not in causes and item.ref not in refs:
                 loss(item, "is in the agent's file, not in the new record")
         elif item.kind == "step":
             mine = _pick(pairs, item, lambda i: i.data.get("call") == item.data["call"])
@@ -398,6 +403,13 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
         add(Difference(item.kind, "is in the new record, not in the agent's file", reason,
                        _short(item.text or item.data.get("title"))))
     return found
+
+
+def _same_files(mine: str, own: str) -> bool:
+    """The core has the path inside the chat's folder, the reader the name."""
+    here, there = mine.splitlines(), own.splitlines()
+    return len(here) == len(there) and all(
+        a == values.shown(b) or a.endswith("/" + values.shown(b)) for a, b in zip(here, there))
 
 
 def _step_against_own(add, mine: Item, own: Item, turns: dict, silences: Sequence) -> None:

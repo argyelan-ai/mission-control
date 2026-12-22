@@ -6923,6 +6923,7 @@
       "agent_ended_by_stop": "The agent did not answer to Stop, so its process was ended",
       "memory_cut": "The agent's own record of this chat is damaged. It may not know everything that stands here.",
       "background_result": "A helper reported back",
+      "file_mention": "Files read along with the message (number of lines)",
       "chat_started_fresh": "New conversation started after a restart",
       "harness_message": "Message from the program",
       "model_change_failed": "The model was not changed",

@@ -277,6 +277,43 @@ def test_a_report_before_its_words_waits_for_them(m):
     assert (ref["native_ref"], ref["keys"]) == ("a1", [text["key"], step["key"]])
 
 
+def test_files_read_along_stand_between_the_message_and_the_answer(m):
+    m.turn_started("look at @a.txt", message_id="m1")
+    report(m, "user", "u1")
+    report(m, "fileMention", "f1", text="", files=[{"name": "a.txt", "lines": 2}, {"name": "pic.png"}])
+    chunk(m, "I see")
+    report(m, "assistant", "a1", text="I see")
+    m.turn_ended("completed")
+    said = written(m, "entry")
+    assert [x["kind"] for x in said] == ["message", "notice", "message"]
+    assert (said[1]["data"], said[1]["native_ref"]) == (
+        {"code": "file_mention", "text": "a.txt (2)\npic.png", "data": {"files": 2}}, "f1")
+    assert [x["keys"] for x in written(m, "ref") if x["native_ref"] == "f1"] == [[said[1]["key"]]]
+    assert [x["ts"] for x in said] == sorted(x["ts"] for x in said)
+
+
+@pytest.mark.parametrize("files, text", [
+    (None, None), ([], None), ("x", None), ([None, {"name": 5}], None),
+    ([{"name": "/home/x/far.txt", "lines": True}, {"name": "a\nb.txt", "lines": -1}], "far.txt\na b.txt"),
+    ([{"name": "n" * 900, "lines": 1}], "n" * 200 + " (1)")])
+def test_a_report_about_files_that_is_not_well_formed(m, files, text):
+    """The mapper keeps the rule by itself: a name, never a path from outside."""
+    m.turn_started("go")
+    report(m, "fileMention", "f1", text="CONTENT", files=files)
+    m.turn_ended("completed")
+    found = [x["data"]["text"] for x in written(m, "entry") if x["kind"] == "notice"]
+    assert found == ([text] if text else []) and "CONTENT" not in str(written(m))
+
+
+def test_files_reported_after_the_turn_are_shown_too(m):
+    m.turn_started("go")
+    report(m, "user", "u1")
+    m.prompt_answered()
+    m.turn_ended("completed")
+    report(m, "fileMention", "f1", files=[{"name": "a.txt", "lines": 2}])
+    assert [x["data"]["text"] for x in written(m, "entry") if x["kind"] == "notice"] == ["a.txt (2)"]
+
+
 def test_a_report_after_the_end_of_the_turn_still_finds_its_words(m):
     m.turn_started("go")
     report(m, "user", "u1")
@@ -853,7 +890,7 @@ def test_the_format_lists_every_code_the_daemon_can_write():
         "empty_turn", "model_unreachable", "provider_error", "rpc_error", "harness_error"}
     assert errors == listed("error.code")
     notices = used_in_code({"_emit_notice": (0,), "notice": (0,)}, names) | {
-        "background_result", "tool_result", "harness_message"}
+        "background_result", "tool_result", "harness_message", "file_mention"}
     assert notices == listed("notice.code")
     assert used_in_code({"turn_ended": (0,), "interrupt_own": ()}, names) <= listed("turn_ended.reason")
     codes = used_in_code({"turn_ended": ("code",), "_finish_own": ("code",), "interrupt_own": (0,),

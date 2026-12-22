@@ -302,6 +302,10 @@ UNKNOWN_ROLE = "unknown_role"
 UNKNOWN_REQUEST = "unknown_request"
 
 
+#: The files a harness read along with a message: names and numbers of lines.
+FILE_MENTION = "file_mention"
+
+
 def _notice(code: str, was: Any, data: Any) -> dict[str, Any]:
     """Not refused, because nothing the harness says is dropped; not taken at
     its word either. Its text stays readable."""
@@ -331,6 +335,8 @@ def _said(kind: Any, data: Any) -> dict[str, Any]:
         # Values for the sentence of a card, nothing that acts: a client sends
         # the turn's message again by its id, not a text that stands here.
         out["data"].pop("retryText", None)
+        if out.get("code") == FILE_MENTION:
+            out["text"] = values.shown(out["text"] or "")  # names, not what somebody says
     out["kind"] = kind
     return out
 

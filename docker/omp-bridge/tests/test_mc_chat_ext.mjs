@@ -64,6 +64,20 @@ check("a compaction, without its pictures and the whole summary", k.type === "co
   && k.first_kept === "a1" && k.tokens_before === 900 && k.tokens_after === 100 && k.summary === "short"
   && !JSON.stringify(k).includes("AAAA") && !JSON.stringify(k).includes("THE WHOLE"));
 
+// Files omp reads along with a message: their names, never what is in them.
+const mention = { role: "fileMention", timestamp: 5, files: [
+  { path: "sub/notes.txt", content: "SECRET", lineCount: 2 }, { path: "/work/chat/in.md", content: "SECRET", lineCount: 1 },
+  { path: "/home/somebody/far.txt", content: "SECRET", lineCount: 9 }, { path: "../up/near.txt", content: "SECRET" },
+  { path: "~/private/key.pem", content: "SECRET", lineCount: 3 }, { path: "/work/chat-other/x.txt", lineCount: "7" }, { path: 5 }, null] };
+store("f1", mention, "u1");
+handlers.message_end({ message: mention }, { ...ctx, cwd: "/work/chat" });
+await sleep(60);
+const f = reports().at(-1);
+check("files are named, with their lines", JSON.stringify(f.files) === JSON.stringify([
+  { name: "sub/notes.txt", lines: 2 }, { name: "in.md", lines: 1 }, { name: "far.txt", lines: 9 }, { name: "near.txt" },
+  { name: "key.pem", lines: 3 }, { name: "x.txt" }]) && f.role === "fileMention" && f.text === "");
+check("no content and no path from outside the chat's folder", !/SECRET|somebody|private|chat-other|\.\./.test(JSON.stringify(f)));
+
 handlers.message_end({ message: { role: "assistant", timestamp: 9, stopReason: "error", errorStatus: 429, content: [] } }, ctx);
 check("it may ask again without a word", handlers.auto_retry_start({ attempt: 2, maxAttempts: 10, delayMs: 5 }, ctx) === undefined);
 check("and then says which try it is, and what the last one got",

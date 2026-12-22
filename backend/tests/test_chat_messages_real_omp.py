@@ -228,6 +228,17 @@ async def test_one_tap_that_arrives_three_times_stops_once(chat, daemon, box):  
     await until(chat, third, "handed_over")
     assert await chat.call("POST", "/cancel", json=tap) == said[0]
     assert (await until(chat, third, "ended"))["reason"] == "answered", "the late repeat did not touch it"
+async def test_files_read_along_are_named_and_never_shown(chat, daemon, box):  # noqa: F811
+    box._exec("mkdir -p /workspace/chat/sub /tmp/somewhere; echo THE-CONTENT > /workspace/chat/sub/in.txt;"
+              " printf 'THE-CONTENT\\n2\\n' > /tmp/somewhere/far.txt")
+    await chat.send("Look at @sub/in.txt and @/tmp/somewhere/far.txt. This is the second message.")
+    await until(chat, ID, "ended")
+    lines = [json.loads(x) for x in box._exec(
+        "cat /tmp/box/.omp/profiles/mc-agent/agent/sessions/*/.mc/journal/*.jsonl").splitlines()]
+    said = [x for x in lines if x["type"] == "entry"]
+    assert [x["kind"] for x in said] == ["message", "notice", "message"], "between the message and the answer"
+    assert said[1]["data"] == {"code": "file_mention", "text": "sub/in.txt (1)\nfar.txt (2)", "data": {"files": 2}}
+    assert "THE-CONTENT" not in str(lines) and "somewhere" not in str(said[1:])
 
 
 async def test_thrown_away_before_it_arrives(chat, daemon, box):  # noqa: F811
