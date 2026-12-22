@@ -89,15 +89,15 @@ class Reader:
             ).one()
             q = select(ChatEvent).where(ChatEvent.chat_id == self.chat_id)
             if cleared is not None:
-                q = q.where(chat_record._after_point(cleared))
+                q = q.where(chat_record.after_point(cleared))
             if self.rev < reset_rev or self.rev >= next_rev:
                 self.seen = {}
                 self.reloads += 1
             else:
-                q = q.where(ChatEvent.rev > self.rev)
+                q = q.where(ChatEvent.rev > self.rev, ChatEvent.rev < next_rev)
             rows = (await s.exec(q)).all()
         self.seen.update({r.id: r.payload for r in rows})
-        self.rev = max([next_rev - 1, *(r.rev for r in rows)])
+        self.rev = next_rev - 1
 
 
 async def _shown(chat_id) -> dict[uuid.UUID, dict]:

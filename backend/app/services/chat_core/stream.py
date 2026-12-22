@@ -1,0 +1,192 @@
+"""The one live stream of a chat (``GET /chat-record/chats/{id}/events``).
+
+Frames, by event name:
+
+* ``entry`` — an entry that is new or changed; the frame's id is its rev;
+* ``caught_up`` — everything up to this rev has been sent (once, after the
+  catch-up; only now may a client say "nothing missed"); id = that rev;
+* ``reload`` — the client's rev is no use any more: load the history again
+  and open a new stream from there. The stream ends. No id on purpose: a
+  client that reconnects before it has reloaded is told again;
+* ``gone`` — the chat may not be read any more (deleted, other owner). Ends;
+* ``chat_event`` — text that is still growing, or a running tool's output;
+  not stored, no id, the same events today's chat streams carry;
+* ``ping``.
+
+Entries always come from the database. A bus message only says "look now", and
+the stream looks by itself at every ping interval, so a lost one costs time,
+never an entry. Every look checks access again. No database connection is
+held between two looks or while a frame waits for a slow client.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+import uuid
+from collections.abc import AsyncGenerator
+from typing import Any
+
+from app import database
+from app.config import settings
+from app.redis_client import RedisKeys
+from app.services import chat_card_signal, chat_record, sse
+from app.services.chat_core import read
+
+logger = logging.getLogger(__name__)
+
+#: Entries per database read while catching up.
+BATCH = 200
+#: What passes from today's live channels; everything else on them is either
+#: an entry already or belongs to the old view.
+_VOLATILE = frozenset({"preview", "tool_output"})
+
+
+def _frame(event: str, data: dict[str, Any], rev: int | None = None) -> dict[str, str]:
+    frame = {"event": event, "data": json.dumps(data)}
+    if rev is not None:
+        frame["id"] = str(rev)
+    return frame
+
+
+class _LiveSource:
+    """Keeps what feeds the chat running while the stream is open: the reader
+    of its growing text (today's per-chat and per-agent readers, shared with
+    today's streams) and the follower that brings its lines into the record."""
+
+    def __init__(self, chat_id: uuid.UUID) -> None:
+        self._chat_id = chat_id
+        self._release = None
+        self._closed = False
+        #: ``keep`` may still run when the client is gone: ``close`` waits for
+        #: it, so nothing is acquired after the release.
+        self._lock = asyncio.Lock()
+
+    async def keep(self, user: Any) -> None:
+        """At open and at every ping interval. Never raises: without a source
+        the stream still delivers the entries."""
+        try:
+            async with self._lock:
+                if not self._closed:
+                    await self._keep(user)
+        except Exception:  # noqa: BLE001
+            logger.warning("chat stream: no live source for chat %s", self._chat_id, exc_info=True)
+
+    async def _keep(self, user: Any) -> None:
+        from app.models.agent import Agent
+        from app.services import sealed_chat_mirror
+        from app.services.acp_chat_chats import follow_viewed_chat
+        from app.services.chat_live import LIVE
+        from app.services.chat_record_import import agent_snapshot
+
+        async with database.async_session_maker() as db:
+            chat = await chat_record.get_chat(db, user, self._chat_id)
+            if chat is None or chat.archived_at is not None or chat.legacy_agent_id is None:
+                return
+            agent = await db.get(Agent, chat.legacy_agent_id)
+        if agent is None:
+            return
+        # A sealed place is copied before anything reads its files (a docker
+        # call: not while a connection is out).
+        await sealed_chat_mirror.refresh(agent)
+        if not chat.agent_default:
+            async with database.async_session_maker() as db:
+                await follow_viewed_chat(db, chat)
+            if self._release is None:
+                key = str(chat.id)
+                await LIVE.acquire(key, agent_snapshot(agent), chat.owner_user_id)
+                self._release = lambda: LIVE.release(key)
+        elif self._release is None:
+            await self._acquire_agent_tailer(agent)
+
+    async def _acquire_agent_tailer(self, agent: Any) -> None:
+        from app.routers.agent_chat import _resolve_transcript_path
+        from app.services.transcript_chat import tailer_manager
+
+        async with database.async_session_maker() as db:
+            resolved = await _resolve_transcript_path(agent.id, db)
+        if not isinstance(resolved, tuple):
+            return  # no session file yet: tried again at the next interval
+        agent, path, _adapter = resolved
+        key = str(agent.id)
+        await tailer_manager.acquire(key, path, agent)
+        self._release = lambda: tailer_manager.release(key)
+
+    async def close(self) -> None:
+        self._closed = True
+        async with self._lock:
+            if self._release is not None:
+                release, self._release = self._release, None
+                await release()
+
+
+async def _look(user: Any, chat_id: uuid.UUID, rev: int | None) -> read.Changes | None:
+    """One look into the database; ``None`` = the chat may not be read."""
+    async with database.async_session_maker() as db:
+        chat = await chat_record.get_chat(db, user, chat_id)
+        return await read.changes_after(db, chat, rev, limit=BATCH) if chat is not None else None
+
+
+async def frames(user: Any, chat: Any, rev: int | None) -> AsyncGenerator[dict[str, str], None]:
+    """The stream of ``chat`` for a client that holds ``rev``. ``chat`` is
+    only asked for its id and its channel."""
+    chat_id = chat.id
+    changed = RedisKeys.chat_changed_channel(str(chat_id))
+    volatile = chat_card_signal.signal_channel(chat)
+    caught_up = False
+    live = _LiveSource(chat_id)
+    # Subscribed before the first look: what is committed after that look
+    # has a wake-up waiting.
+    async with sse.subscription(changed, volatile) as pubsub:
+        try:
+            while True:
+                more = True
+                while more:
+                    found = await sse.undisturbed(_look(user, chat_id, rev))
+                    if found is None:
+                        yield _frame("gone", {})
+                        return
+                    if found.reload:
+                        yield _frame("reload", {})
+                        return
+                    for entry in found.entries:
+                        yield _frame("entry", read.entry_out(entry), entry.rev)
+                    rev, more = found.rev, found.has_more
+                if not caught_up:
+                    caught_up = True
+                    yield _frame("caught_up", {"rev": rev}, rev)
+                    await sse.undisturbed(live.keep(user))
+                    look_at = time.monotonic() + settings.sse_ping_interval
+                while True:
+                    left = look_at - time.monotonic()
+                    if left <= 0:
+                        yield _frame("ping", {})
+                        await sse.undisturbed(live.keep(user))
+                        look_at = time.monotonic() + settings.sse_ping_interval
+                        break
+                    message = await pubsub.get_message(timeout=left)
+                    if message is None:
+                        continue
+                    if message.get("channel") == changed:
+                        # The wake-up, or the confirmation of the (re-)
+                        # subscription: before it a wake-up could get lost.
+                        break
+                    event = _volatile_event(message)
+                    if event is not None:
+                        yield _frame("chat_event", event)
+        finally:
+            await sse.undisturbed(live.close())
+
+
+def _volatile_event(message: dict[str, Any]) -> dict[str, Any] | None:
+    if message.get("type") != "message":
+        return None
+    try:
+        payload = json.loads(message["data"])
+    except (TypeError, ValueError):
+        return None
+    data = payload.get("data")
+    if payload.get("event") != "chat_event" or not isinstance(data, dict) or data.get("kind") not in _VOLATILE:
+        return None
+    return data

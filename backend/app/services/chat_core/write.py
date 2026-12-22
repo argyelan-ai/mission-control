@@ -20,12 +20,15 @@ ones that give them.
 
 **Contract for a reader that holds rev N** (``rev > N`` alone is not enough):
 
+* read ``next_rev`` / ``reset_rev`` BEFORE the entries (or in one statement);
 * ``N < reset_rev`` or ``N >= next_rev``: load the history again (entries
   went or came back without a new rev; or the counter is not the one N came
   from, e.g. after a restored backup);
-* otherwise the entries with ``rev > N`` are everything that changed;
-* read ``next_rev`` / ``reset_rev`` BEFORE the entries (or in one statement):
-  read after them, the counter can name a rev whose entry was not returned.
+* otherwise the entries with ``N < rev < next_rev`` are everything that
+  changed, and the reader now holds ``next_rev - 1``. Never more, even if it
+  saw a newer entry: a reset between the two reads would be skipped.
+
+``read.changes_after`` implements it.
 
 Nothing here commits.
 """
@@ -41,6 +44,7 @@ from sqlalchemy import delete, insert, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.chat_record import Chat, ChatEvent
+from app.services.chat_core.signal import mark_changed
 from app.utils import utcnow
 
 _CHUNK = 500
@@ -73,7 +77,9 @@ async def lock_chat(session: AsyncSession, chat_id: uuid.UUID) -> LockedChat:
 
 async def _take(session: AsyncSession, chat_id: uuid.UUID, *, revs: int, seqs: int = 0) -> tuple[int, int]:
     """Hands out ``revs`` change numbers and ``seqs`` sequence numbers of the
-    chat; returns the first of each. The one place either counter moves."""
+    chat; returns the first of each. The one place either counter moves, and
+    so the one that wakes the chat's live readers."""
+    mark_changed(session, chat_id)
     row = (
         await session.execute(
             update(_chats)
