@@ -176,11 +176,11 @@ export function toolFailureOutput(name: VoiceToolName, err: unknown): Record<str
     return {
       stopped: false,
       reason,
-      say: "NOT stopped: Mission Control did not answer. Tell the operator to tap the Stop button in the chat.",
+      say: "NOT stopped: Argyelan did not answer. Tell the operator to tap the Stop button in the chat.",
     };
   }
   const say: Record<string, string> = {
-    call_unknown: "NOT delivered: this call lost its link to Mission Control. Ask the operator to hang up and call again.",
+    call_unknown: "NOT delivered: this call lost its link to Argyelan. Ask the operator to hang up and call again.",
     wrong_agent: "NOT delivered: this call belongs to another chat.",
     rate_limited: "NOT delivered: too many messages in a short time. Wait a moment, then try once more.",
     text_too_long: "NOT delivered: too long for voice. Ask the operator to type it in the chat.",
@@ -189,7 +189,7 @@ export function toolFailureOutput(name: VoiceToolName, err: unknown): Record<str
   return {
     delivered: false,
     reason,
-    say: say[reason] ?? "NOT delivered: Mission Control did not answer. Tell the operator to type it in the chat.",
+    say: say[reason] ?? "NOT delivered: Argyelan did not answer. Tell the operator to type it in the chat.",
   };
 }
 
@@ -209,11 +209,11 @@ export function jarvisToolFailureOutput(err: unknown): Record<string, unknown> {
   const say: Record<string, string> = {
     area_off: "NOT read: the operator switched this area off for you in the settings. Say so in one sentence; do not guess.",
     rate_limited: "NOT read: too many reads in a short time. Wait a moment, then try once more.",
-    call_unknown: "NOT read: this call lost its link to Mission Control. Ask the operator to hang up and call again.",
+    call_unknown: "NOT read: this call lost its link to Argyelan. Ask the operator to hang up and call again.",
     call_expired: "NOT read: this call ran out. Ask the operator to call again.",
   };
   return {
     error: reason,
-    say: say[reason] ?? "NOT read: Mission Control did not answer. Say so; do not guess the answer.",
+    say: say[reason] ?? "NOT read: Argyelan did not answer. Say so; do not guess the answer.",
   };
 }

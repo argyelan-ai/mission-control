@@ -80,7 +80,7 @@ x-casaos:
   port_map: "3217"
   scheme: http
   title:
-    en_us: Mission Control
+    en_us: Argyelan
   description:
     en_us: >-
       Self-hosted home base for coding agents on your own models — boards,

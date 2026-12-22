@@ -1,12 +1,12 @@
 # Choosing AI providers
 
-Mission Control does two kinds of thinking, and they are easy to confuse.
+Argyelan does two kinds of thinking, and they are easy to confuse.
 
 **Your agents** think with whatever their runtime gives them — Claude Code,
 an OpenAI-compatible endpoint, a local vLLM box. That is configured per agent
 under *Runtimes* and is not what this page is about.
 
-**Mission Control itself** also thinks, quietly, in three places:
+**Argyelan itself** also thinks, quietly, in three places:
 
 | Function | What it does for you | Why you'd change it |
 |---|---|---|

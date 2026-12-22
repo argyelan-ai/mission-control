@@ -1,6 +1,6 @@
 # Backup & restore
 
-Mission Control ships one backup script, `backup.sh`. It saves the things
+Argyelan ships one backup script, `backup.sh`. It saves the things
 that hold your state: the PostgreSQL database, the `~/.mc` data directory and
 — encrypted, if you give it a passphrase — the `.env` file with the master
 keys. It is a plain Bash script on purpose: it works when the app does not.
@@ -216,7 +216,7 @@ Notes:
    plus the repo files the backup does not hold: `docker/docker-compose.agents.yml`
    and, if you have them, `docker-compose.override.yml`, `caddy/Caddyfile.local`,
    `caddy/certs/`.
-4. **New machine:** install Mission Control with the one-liner from the
+4. **New machine:** install Argyelan with the one-liner from the
    [README](../../../README.md#install) — at the **same version** as the old
    machine or newer (`… | bash -s -- --version vX.Y.Z` pins it; the old
    version is `MC_IMAGE_TAG` in its `.env`). Wait until it is up.

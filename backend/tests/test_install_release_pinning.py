@@ -198,7 +198,7 @@ def test_lib_only_mode_does_not_run_the_installer():
     r = _run("echo loaded")
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "loaded"
-    assert "Mission Control installer" not in r.stdout + r.stderr
+    assert "Argyelan installer" not in r.stdout + r.stderr
 
 
 # ── .env is written in place (bind mounts follow the inode) ─────────────────
@@ -303,7 +303,7 @@ def test_guard_refuses_same_project_from_another_directory(tmp_path):
 def test_guard_refuses_a_second_stack_with_another_name(tmp_path):
     _d, r = _guard(tmp_path, "prod|/srv/prod|ghcr.io/argyelan-ai/mc-backend:0.2.0\\n")
     assert r.returncode != 0
-    assert "Another Mission Control stack ('prod'" in r.stderr
+    assert "Another Argyelan stack ('prod'" in r.stderr
 
 
 def test_guard_uses_the_project_name_from_env_and_ignores_other_apps(tmp_path):

@@ -1,9 +1,9 @@
-# Mission Control
+# Argyelan
 
 Self-hosted home base for coding agents on your own models — boards,
 approval gates, runtimes for your GPU boxes and token insights.
 
-![Mission Control](https://raw.githubusercontent.com/argyelan-ai/argyelan/main/docs/assets/mc-home.png)
+![Argyelan](https://raw.githubusercontent.com/argyelan-ai/argyelan/main/docs/assets/mc-home.png)
 
 ## Highlights
 

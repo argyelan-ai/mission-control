@@ -3,7 +3,7 @@
   "templates": [
     {
       "type": 3,
-      "title": "Mission Control",
+      "title": "Argyelan",
       "description": "Self-hosted home base for coding agents on your own models — boards, approval gates, runtimes for your GPU boxes and token insights. FastAPI + Next.js + Postgres.",
       "categories": ["AI", "Productivity", "Self-hosted"],
       "platform": "linux",

@@ -620,7 +620,7 @@ class TelegramBotService:
             # Nothing was written; the card stays open in MC.
             await self.answer_callback_query(
                 callback_id,
-                "This request cannot be decided here. Open Mission Control to decide it.",
+                "This request cannot be decided here. Open Argyelan to decide it.",
             )
         else:
             await self.answer_callback_query(callback_id, "Already handled.")

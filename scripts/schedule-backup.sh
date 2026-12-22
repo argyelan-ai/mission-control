@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ============================================================
-# Mission Control — install a daily automatic backup schedule
+# Argyelan — install a daily automatic backup schedule
 #
 # Runs ./backup.sh every day at 03:00 (DB dump + ~/.mc archive into
 # MC_BACKUP_DIR, keeps MC_BACKUP_KEEP — default 7). Idempotent — safe to run

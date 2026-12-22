@@ -1,7 +1,7 @@
 /**
  * The org chart is the most product-visible place the author's own fleet ever
  * reached: a complete roster with names, roles and taglines, served live at
- * `/office` to everyone who installs Mission Control.
+ * `/office` to everyone who installs Argyelan.
  *
  * It is example data — a crew of ROLES, so a new operator sees what the shape
  * is meant to look like. These tests keep it that way, and keep the two ids

@@ -2,7 +2,7 @@
 
 `scripts/cli-bridge.py` runs on the host, outside Docker. It starts agents,
 installs plugins, rebuilds images and attaches terminals (WebSocket PTY).
-Only Mission Control may talk to it. Two layers protect it:
+Only Argyelan may talk to it. Two layers protect it:
 
 | Layer | What | Default |
 |---|---|---|

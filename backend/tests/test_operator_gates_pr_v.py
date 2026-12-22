@@ -164,7 +164,7 @@ async def test_telegram_button_answers_refused_and_leaves_card(_tg_engine, monke
         "id": "cb", "data": f"approve:{approval_id}",
         "message": {"chat": {"id": 42}},
     })
-    assert "Mission Control" in answered.await_args.args[1]
+    assert "Argyelan" in answered.await_args.args[1]
     edited.assert_not_awaited()
     assert await _status(approval_id) == "pending"
 

@@ -1,6 +1,6 @@
 # Knowledge
 
-An agent forgets everything between sessions. Anything it should still know next week has to be written down somewhere durable, and that somewhere is a folder of Markdown files on your disk. Mission Control's knowledge layer is a **vault** — plain `.md` notes under `~/.mc/vault/`, owned by the agents that write them, indexed for keyword search and embedded for semantic search, versioned in git. The database and the vector store are both derived: lose either one and you rebuild it from the files. On top of that sits the loop that makes the whole thing worth having — every agent reflects before closing a task, the lesson is extracted and indexed, and the next similar dispatch carries it back in the briefing.
+An agent forgets everything between sessions. Anything it should still know next week has to be written down somewhere durable, and that somewhere is a folder of Markdown files on your disk. Argyelan's knowledge layer is a **vault** — plain `.md` notes under `~/.mc/vault/`, owned by the agents that write them, indexed for keyword search and embedded for semantic search, versioned in git. The database and the vector store are both derived: lose either one and you rebuild it from the files. On top of that sits the loop that makes the whole thing worth having — every agent reflects before closing a task, the lesson is extracted and indexed, and the next similar dispatch carries it back in the briefing.
 
 ## The vault is the source of truth
 

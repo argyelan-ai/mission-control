@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Open Mission Control to the network (laptop, phone) — AFTER the first admin
+# Open Argyelan to the network (laptop, phone) — AFTER the first admin
 # exists. Before that, anyone on the network could register as admin.
 #
 #   bash scripts/open-network.sh [address]
@@ -11,7 +11,7 @@
 # Details and the safer Tailscale way: scripts/lib/remote-access.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ -f .env ] && [ -f docker-compose.yml ] || { echo "✗ run inside an installed Mission Control directory." >&2; exit 1; }
+[ -f .env ] && [ -f docker-compose.yml ] || { echo "✗ run inside an installed Argyelan directory." >&2; exit 1; }
 # shellcheck source=scripts/lib/remote-access.sh
 . ./scripts/lib/remote-access.sh
 

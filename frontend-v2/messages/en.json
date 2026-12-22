@@ -2850,7 +2850,7 @@
         "toggleShow": "Show the seven steps",
         "intro": "MC runs on your own machine and has no public URL, so Slack cannot call it. MC opens the connection instead, over <hl>Socket Mode</hl>. That is why there is no Request URL to fill in anywhere, and why the second token exists.",
         "step1Title": "Create the app",
-        "step1Body": "Go to <link>api.slack.com/apps</link>, choose <em>Create New App</em>, then <em>From scratch</em>. Name it (for example Mission Control) and pick your workspace.",
+        "step1Body": "Go to <link>api.slack.com/apps</link>, choose <em>Create New App</em>, then <em>From scratch</em>. Name it (for example Argyelan) and pick your workspace.",
         "step2Title": "Turn on Socket Mode",
         "step2Body": "Open <em>Socket Mode</em> in the sidebar and enable it.",
         "step3Title": "Create the app-level token",
@@ -2997,7 +2997,7 @@
     },
     "aiProviders": {
       "title": "AI providers",
-      "intro": "Who does the thinking for Mission Control? This page decides, per function, which provider serves the embeddings for memory search and which one writes the daily insights report — plus the keys that go with them. Changes apply immediately, no restart. The default everywhere is your own server; cloud is a deliberate decision.",
+      "intro": "Who does the thinking for Argyelan? This page decides, per function, which provider serves the embeddings for memory search and which one writes the daily insights report — plus the keys that go with them. Changes apply immediately, no restart. The default everywhere is your own server; cloud is a deliberate decision.",
       "embeddings": "Embeddings",
       "huggingface": "HuggingFace",
       "notTested": "not tested yet",
@@ -3231,7 +3231,7 @@
         },
         "install": {
           "ok": "Install folder found",
-          "fail": "This is not a complete Mission Control install folder"
+          "fail": "This is not a complete Argyelan install folder"
         },
         "channel": {
           "ok": "Channel stable",
@@ -3246,9 +3246,9 @@
           "fail": "Docker does not answer"
         },
         "project": {
-          "ok": "One Mission Control stack on this machine",
+          "ok": "One Argyelan stack on this machine",
           "warn": "The stack is not named mission-control — MC's agent control assumes that name",
-          "fail": "A second Mission Control stack runs on this machine"
+          "fail": "A second Argyelan stack runs on this machine"
         },
         "checkout": {
           "ok": "No local changes to the code",
@@ -3900,13 +3900,13 @@
       "pairingClose": "Close",
       "addDeviceButton": "Add device",
       "addDeviceTitle": "Add device",
-      "addDeviceQuestion": "Which applies to you? Mission Control picks the right path.",
+      "addDeviceQuestion": "Which applies to you? Argyelan picks the right path.",
       "routeRecommended": "Recommended",
       "routeOnboardTitle": "I have the box's username and password",
-      "routeOnboardDesc": "Mission Control connects once, leaves its own key behind and sets the box up – you don't have to touch the box.",
+      "routeOnboardDesc": "Argyelan connects once, leaves its own key behind and sets the box up – you don't have to touch the box.",
       "routePairingTitle": "I can work on the box myself",
-      "routePairingDesc": "You get a code and a command to copy. Run it on the box and it reports in by itself – Mission Control needs no access.",
-      "routeWizardTitle": "Mission Control already reaches the box with a key",
+      "routePairingDesc": "You get a code and a command to copy. Run it on the box and it reports in by itself – Argyelan needs no access.",
+      "routeWizardTitle": "Argyelan already reaches the box with a key",
       "routeWizardDesc": "The connection is tested, missing basics are installed, you pick a model and it starts. If the test fails, the key is usually missing – then the first path is the right one.",
       "routeManualLead": "Special case without SSH (Windows machine with Wake-on-LAN, or this machine itself)?",
       "routeManualButton": "Create entry manually",
@@ -4949,7 +4949,7 @@
       "inbox": "Message",
       "teammate": "Reply",
       "system": "System",
-      "fromMc": "Mission Control",
+      "fromMc": "Argyelan",
       "expand": "Show content",
       "collapse": "Hide content"
     },
@@ -4960,11 +4960,11 @@
       "empty_turn": "No answer",
       "process_exit": "Process ended",
       "chat_load_failed": "Chat could not be loaded",
-      "chat_load_failedBody": "This chat's conversation could not be loaded, so nothing was sent. Mission Control keeps the chat bound to its own conversation — start a new chat to go on.",
+      "chat_load_failedBody": "This chat's conversation could not be loaded, so nothing was sent. Argyelan keeps the chat bound to its own conversation — start a new chat to go on.",
       "chat_open_failed": "Chat could not be opened",
       "chat_open_failedBody": "A chat of this agent could not be opened — the message was not sent.",
       "chat_pin_failed": "Chat not bound",
-      "chat_pin_failedBody": "This chat could not be bound to its own conversation in Mission Control — its history may show up in the agent's main chat.",
+      "chat_pin_failedBody": "This chat could not be bound to its own conversation in Argyelan — its history may show up in the agent's main chat.",
       "busy": "Still working",
       "session_reset": "Conversation not resumed",
       "queue_full": "Queue full",
@@ -5770,7 +5770,7 @@
     "system": "System",
     "cycleLabel": "Theme: {current} — switch to {next}",
     "sectionTitle": "Appearance",
-    "sectionDescription": "How Mission Control looks in this browser.",
+    "sectionDescription": "How Argyelan looks in this browser.",
     "hint": "Dark is the default. Your choice is saved in this browser only — other browsers and devices keep their own."
   },
   "browserLive": {
@@ -5912,7 +5912,7 @@
   },
   "notFound": {
     "title": "Page not found",
-    "hint": "Mission Control has no page at this address. The link may be out of date or mistyped.",
+    "hint": "Argyelan has no page at this address. The link may be out of date or mistyped.",
     "home": "Go to home"
   },
   "comms": {
@@ -6089,7 +6089,7 @@
       },
       "refused": {
         "generic": "The switch was refused.",
-        "network": "Mission Control cannot be reached right now.",
+        "network": "Argyelan cannot be reached right now.",
         "pair_incompatible": "This harness cannot use this runtime.",
         "no_change": "The chat already runs on this pair.",
         "turn_running": "The answer is still running — wait and try again.",

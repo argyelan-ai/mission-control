@@ -2,7 +2,7 @@
 
 You have the core stack up (`./install.sh` or `./setup.sh` + `docker compose up
 -d`) and you have registered the first admin user at `http://localhost`. That
-is a complete Mission Control — boards, vault, API — but no agents yet.
+is a complete Argyelan — boards, vault, API — but no agents yet.
 
 The Docker agent fleet is a **separate, host-coupled layer** on top of the core
 stack. Getting one agent to pick up a task takes five things: an agent image,

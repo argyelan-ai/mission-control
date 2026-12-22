@@ -1,6 +1,6 @@
 # How to: connect Slack, Discord, Telegram and voice
 
-All four integrations are optional and off by default. Mission Control runs
+All four integrations are optional and off by default. Argyelan runs
 fine with none of them, with one of them, or with several at once — messages
 **fan out** to every configured channel, they do not fail over.
 

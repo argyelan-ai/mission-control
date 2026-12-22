@@ -2,7 +2,7 @@
 
 /**
  * LM Studio models that are loaded in the LM Studio app but have no matching
- * `Runtime` row configured in Mission Control yet (`unattachedModels`).
+ * `Runtime` row configured in Argyelan yet (`unattachedModels`).
  *
  * This is the pre-Task-5 page.tsx's `LMStudioModelCard` + its Active/Inactive
  * filtering logic, ported verbatim (source: `git show 6774d479` — the last

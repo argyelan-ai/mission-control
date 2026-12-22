@@ -8,7 +8,7 @@ Security tab) so the maintainers can triage and fix before disclosure.
 
 ## Scope & threat model
 
-Mission Control is designed to run **on hardware you own, on a network you
+Argyelan is designed to run **on hardware you own, on a network you
 trust** (localhost or a private VPN such as Tailscale). It is not hardened
 for direct internet exposure. In particular:
 

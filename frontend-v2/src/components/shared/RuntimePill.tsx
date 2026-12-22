@@ -170,7 +170,7 @@ export function RuntimePill({ agent, variant = "default" }: Props) {
           color: "var(--color-text-muted)",
           border: `1px solid ${alpha(C.textDim, 0.28)}`,
         }}
-        title={`No runtime bound — managed outside Mission Control (${scope})`}
+        title={`No runtime bound — managed outside Argyelan (${scope})`}
       >
         {agent.model?.split("/").pop() ?? "—"}
         <span className="text-[9px] uppercase tracking-wide">{scope}</span>

@@ -14,7 +14,7 @@ function VllmContainerCard({ container, onAdd }: { container: VllmContainer; onA
   const t = useTranslations("runtimes.vllmCatalog");
   // A discovered container is a list row like every other list row on this
   // page — it just happens to be rare, because it only appears while something
-  // is running that Mission Control does not know about yet.
+  // is running that Argyelan does not know about yet.
   const running = container.state === "running";
   return (
     <ListRow

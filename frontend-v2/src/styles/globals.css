@@ -104,7 +104,7 @@
 @custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
 
 /* ============================================================
-   Mission Control — v5 warm neutral palette (operator decision 28.11.2026)
+   Argyelan — v5 warm neutral palette (operator decision 28.11.2026)
    Dark is the default. A light mode exists as a per-browser option
    (ADR-087): :root[data-theme="light"] overrides the same tokens.
    Warm, slightly yellowish neutrals instead of pure greys — calm on the

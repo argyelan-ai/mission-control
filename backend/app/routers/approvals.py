@@ -70,7 +70,7 @@ CHANNEL_RESOLVABLE_ACTION_TYPES = frozenset({
 RESOLVE_CHANNELS = frozenset({"mc", "link", "telegram"})
 CHANNEL_REFUSED_DETAIL = (
     "This request cannot be decided from a link or chat button. "
-    "Open Mission Control to decide it."
+    "Open Argyelan to decide it."
 )
 
 
@@ -781,7 +781,7 @@ def _quick_html(title: str, body: str, status_code: int = 200) -> HTMLResponse:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} — Mission Control</title>
+<title>{title} — Argyelan</title>
 <style>
   body {{ font-family: -apple-system, system-ui, sans-serif; background: #0A0A0A; color: #E5E5E5;
          display: flex; justify-content: center; align-items: center; min-height: 100dvh; margin: 0; padding: 1rem; }}
@@ -805,7 +805,7 @@ def _quick_html(title: str, body: str, status_code: int = 200) -> HTMLResponse:
 <body>
 <div class="card">
 {body}
-<div class="footer"><a href="{base_url}">Mission Control Dashboard</a></div>
+<div class="footer"><a href="{base_url}">Argyelan Dashboard</a></div>
 </div>
 </body>
 </html>"""
@@ -833,8 +833,8 @@ async def quick_resolve_page(
         return _quick_html("Nicht gefunden", "<h1>Approval nicht gefunden</h1>", 404)
     refusal = resolve_refusal(approval, channel="link")
     if refusal:
-        return _quick_html("Open Mission Control",
-            f"<h1>Open Mission Control</h1><p>{_html_escape(refusal)}</p>", 403)
+        return _quick_html("Open Argyelan",
+            f"<h1>Open Argyelan</h1><p>{_html_escape(refusal)}</p>", 403)
     if approval.status != "pending":
         return _quick_html("Bereits erledigt",
             f"<h1>Bereits erledigt</h1><p>Dieser Approval wurde bereits als <b>{approval.status}</b> markiert.</p>")
@@ -889,8 +889,8 @@ async def quick_resolve_confirm(
         return _quick_html("Nicht gefunden", "<h1>Approval nicht gefunden</h1>", 404)
     refusal = resolve_refusal(approval, channel="link")
     if refusal:
-        return _quick_html("Open Mission Control",
-            f"<h1>Open Mission Control</h1><p>{_html_escape(refusal)}</p>", 403)
+        return _quick_html("Open Argyelan",
+            f"<h1>Open Argyelan</h1><p>{_html_escape(refusal)}</p>", 403)
     if approval.status != "pending":
         return _quick_html("Bereits erledigt",
             f"<h1>Bereits erledigt</h1><p>Status: <b>{approval.status}</b></p>")

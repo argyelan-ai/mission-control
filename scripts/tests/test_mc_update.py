@@ -849,7 +849,7 @@ def test_resume_from_another_install_is_refused(world: World):
     n = len(world.calls())
     r = world.run("resume", "--repo", str(other))
     assert r.returncode == 9, r.stdout + r.stderr
-    assert "another Mission Control install" in r.stderr
+    assert "another Argyelan install" in r.stderr
     assert world.journal()["phase"] == "up"
     assert len(world.calls()) == n
     r = world.run("rollback", "--repo", str(other))

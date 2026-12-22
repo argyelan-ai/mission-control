@@ -112,7 +112,7 @@ The server tells the model the loop when it connects, and `mc_handbook` holds
 the full rules. The harness prompt therefore stays short:
 
 ```text
-You are connected to Mission Control (MC) through the MCP server "mc".
+You are connected to Argyelan (MC) through the MCP server "mc".
 Follow that server's instructions: fetch your next card and work it to the
 end. Stop when the card is finished.
 ```

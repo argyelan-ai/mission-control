@@ -1,7 +1,7 @@
 /**
  * theme — dark (default) / light / system, per browser (ADR-087).
  *
- * Dark is Mission Control's default and character ("Serious. Dark."); light
+ * Dark is Argyelan's default and character ("Serious. Dark."); light
  * is an option. The palette lives in CSS variables (globals.css: `:root` =
  * dark, `:root[data-theme="light"]` = light); switching is one attribute on
  * <html> and every token in lib/colors.ts follows.

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * ChatNoticeCard — something Mission Control decided for the operator,
+ * ChatNoticeCard — something Argyelan decided for the operator,
  * shown where it happened in the timeline.
  *
  * Not an error: the turn goes on. But the operator must see it, because it

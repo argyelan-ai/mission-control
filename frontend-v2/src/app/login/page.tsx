@@ -11,7 +11,7 @@ import { adoptSavedLocaleAfterLogin } from "@/lib/locale";
 import { AmbientBackground } from "@/components/layout/AmbientBackground";
 import { C, alpha } from "@/lib/colors";
 
-const _BRAND = process.env.NEXT_PUBLIC_BRAND || "Mission.Control";
+const _BRAND = process.env.NEXT_PUBLIC_BRAND || "Argyelan";
 const _dot = _BRAND.lastIndexOf(".");
 const BRAND_MAIN = _dot > 0 ? _BRAND.slice(0, _dot) : _BRAND;
 const BRAND_ACCENT = _dot > 0 ? _BRAND.slice(_dot) : "";

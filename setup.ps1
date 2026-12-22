@@ -1,4 +1,4 @@
-# Mission Control - Windows bootstrapper (WSL2 path).
+# Argyelan - Windows bootstrapper (WSL2 path).
 #
 # Running MC natively on Windows is not supported (the stack needs POSIX
 # bind mounts). The supported path is WSL2 - and this script gets you there
@@ -121,8 +121,8 @@ if ($dockerCli) {
     }
 }
 
-# -- 5. Install Mission Control inside WSL -----------------------------------
-Step "Mission Control (inside WSL/Ubuntu)"
+# -- 5. Install Argyelan inside WSL -----------------------------------
+Step "Argyelan (inside WSL/Ubuntu)"
 if ($CheckOnly) {
     if ($script:actions.Count -eq 0) {
         Ok "Everything present - a plain .\setup.ps1 would now run the installer inside WSL and open http://localhost"
@@ -141,4 +141,4 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Start-Process "http://localhost"
-Write-Host "`nMission Control is up - the browser should show it at http://localhost (WSL2 forwards the port)." -ForegroundColor Green
+Write-Host "`nArgyelan is up - the browser should show it at http://localhost (WSL2 forwards the port)." -ForegroundColor Green

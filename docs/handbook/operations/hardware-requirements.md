@@ -1,6 +1,6 @@
 # Hardware requirements
 
-Mission Control is light for what it does: the core stack is seven
+Argyelan is light for what it does: the core stack is seven
 containers, and the agents themselves spend most of their lives waiting on
 an LLM. The numbers below are **measured on a fresh install** (idle core
 stack, Docker on Apple Silicon, 2026-08), not guesses — your workload adds

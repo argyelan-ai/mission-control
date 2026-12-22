@@ -1,6 +1,6 @@
-# Mission Control Handbook
+# Argyelan Handbook
 
-Mission Control is a self-hosted command center for coding agents: you
+Argyelan is a self-hosted command center for coding agents: you
 describe work on boards, agents work it on their own branches and open PRs,
 and watchdogs plus review gates keep the whole thing honest. Today's working
 set is a **lead agent** plus **one local omp agent**, steered from the MC

@@ -1,4 +1,4 @@
-# Umbrel package for Mission Control.
+# Umbrel package for Argyelan.
 #
 # Topology: the browser must enter through the `proxy` service (Caddy on
 # :80), which routes /api/* and /health to the backend and everything else
@@ -14,7 +14,7 @@ services:
     environment:
       APP_HOST: mission-control_proxy_1
       APP_PORT: 80
-      # Mission Control has its own login (first-run wizard creates the
+      # Argyelan has its own login (first-run wizard creates the
       # admin account), so Umbrel's proxy auth would double-gate the app.
       PROXY_AUTH_ADD: "false"
 

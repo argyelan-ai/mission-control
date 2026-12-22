@@ -1,6 +1,6 @@
 # How to: run agents on a local LLM
 
-Mission Control agents do not have to run on Claude. Any endpoint that speaks
+Argyelan agents do not have to run on Claude. Any endpoint that speaks
 the OpenAI `/v1` protocol — LM Studio, vLLM, Ollama Cloud, a hand-rolled proxy
 — can drive an agent, and you can move an agent between Claude and a local
 model in one click.
