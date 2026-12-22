@@ -28,6 +28,7 @@ from datetime import datetime, timedelta
 from functools import cached_property
 from typing import Any
 
+from app.services.chat_core import values
 from app.services.chat_core.journal import Entry, parse_ts
 
 #: Two clocks reads of the same moment, one in the harness, one in the adapter.
@@ -355,7 +356,7 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
 
 def _step_against_own(add, mine: Item, own: Item, turns: dict, silences: Sequence) -> None:
     example = _short(mine.data.get("title") or own.data.get("name"))
-    if mine.data.get("name") != own.data.get("name"):
+    if mine.data.get("name") != values.name(own.data.get("name")):
         add(Difference("step", "has another name than in the agent's file", None, example))
     _time(add, mine, own, "the agent's file")
     if own.data["result"] is None:
@@ -491,7 +492,7 @@ _ENDS = {"done": "done", "error": "failed", "failed": "failed"}
 def _step_against_today(add, mine: Item, item: Item, turns: dict, own: Item | None) -> None:
     title = _short(mine.data.get("title") or mine.data.get("name"))
     if mine.data.get("name") != item.data.get("name"):
-        agreed = own is not None and own.data.get("name") == mine.data.get("name")
+        agreed = own is not None and values.name(own.data.get("name")) == mine.data.get("name")
         add(Difference("step", "has another name than today", OWN_NAME if agreed else None,
                        f"{mine.data.get('name')} / {item.data.get('name')}"))
     status = mine.data.get("status")
@@ -518,7 +519,7 @@ def _step_against_today(add, mine: Item, item: Item, turns: dict, own: Item | No
 
 
 def _paths(diffs: Any) -> set[str]:
-    return {str(d.get("path")) for d in diffs if isinstance(d, dict)} if isinstance(diffs, list) else set()
+    return {values.shown(str(d.get("path"))) for d in diffs if isinstance(d, dict)} if isinstance(diffs, list) else set()
 
 
 def _request_against_today(add, mine: Item, item: Item) -> None:
