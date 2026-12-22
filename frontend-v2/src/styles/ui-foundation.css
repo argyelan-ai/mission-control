@@ -151,7 +151,7 @@
 /* One focus ring for everything. Not in a layer, because the app-wide clay
    ring in globals.css is not either; the corner goes back to the element's
    own class. `ui-focus-within` moves the ring to the frame of a bare field,
-   the effort slider wears it on its thumb;
+   the effort slider wears it on its thumb (on the bar while no level is known);
    a dialog that takes the focus on opening shows none. */
 .ui-scope:focus-visible,
 .ui-scope :focus-visible {
@@ -164,7 +164,8 @@
 .ui-scope .ui-focus-within :focus-visible,
 .ui-scope .ui-effort :focus-visible { outline: none; }
 .ui-scope .ui-focus-within:has(:focus-visible),
-.ui-scope .ui-effort:has(:focus-visible) .ui-effort-thumb {
+.ui-scope .ui-effort:has(:focus-visible) .ui-effort-thumb,
+.ui-scope .ui-effort:not([data-level]):has(:focus-visible) .ui-effort-track {
   outline: 2px solid var(--ui-ring);
   outline-offset: 2px;
 }

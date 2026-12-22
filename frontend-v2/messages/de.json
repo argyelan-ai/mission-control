@@ -1485,6 +1485,7 @@
       "new": "Neuen, leeren Chat beginnen"
     },
     "effortLevel": "Denktiefe",
+    "effortNotReported": "Nicht gemeldet",
     "effortLevelCurrent": "Denktiefe: {level}",
     "effortLevelLocked": "Denktiefe: {level} (nicht umschaltbar)",
     "effortLockedHint": "Die Denktiefe lässt sich für diesen Agenten nicht über den Chat umstellen — seine Runtime hat kein steuerbares Terminal.",
@@ -6608,6 +6609,7 @@
     "showThinking": "Denken zeigen",
     "flowing": "Farben fliessen",
     "effort": "Aufwand",
+    "effortUnknown": "Aufwand, nicht gemeldet",
     "overlays": "Fenster",
     "openPopover": "Kleines Fenster öffnen",
     "openDialog": "Dialog öffnen",

@@ -104,6 +104,28 @@ describe("EffortSlider", () => {
     expect(slider).toHaveAttribute("aria-valuetext", "High");
   });
 
+  // Unknown is not a level: nothing may look chosen (ADR-117 §4.3).
+  it.each([["not reported", undefined], ["a level the model does not list", "xhigh"]])("%s: stops, but no bar, no thumb, no chosen word", (_name, value) => {
+    const { container } = render(<EffortSlider levels={["low", "high", "max"]} value={value} onValueChange={() => {}} />);
+    expect(screen.getByRole("slider")).toHaveAttribute("aria-valuetext", "Not reported");
+    for (const word of ["Low", "High", "Max"]) expect(screen.getByText(word)).toBeInTheDocument();
+    expect(container.querySelector(".ui-effort-fill, .ui-effort-thumb, .ui-effort-word")).toBeNull();
+    expect(container.querySelector("[data-level]")).toBeNull();
+  });
+
+  it.each([["the lowest", 0, "low"], ["the highest", 2, "max"]])("not reported: %s level can be chosen", async (_name, index, level) => {
+    const onChange = vi.fn();
+    render(<EffortSlider levels={["low", "high", "max"]} onValueChange={onChange} />);
+    const slider = screen.getByRole("slider") as HTMLInputElement;
+    // Like a browser: no event when the field already holds the picked value.
+    const before = slider.value;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(slider, String(index));
+      if (slider.value !== before) slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(onChange.mock.calls).toEqual([[level]]);
+  });
+
   it("is not there when the model has no levels", () => {
     const { container } = render(<EffortSlider levels={[]} value="" onValueChange={() => {}} />);
     expect(container).toBeEmptyDOMElement();

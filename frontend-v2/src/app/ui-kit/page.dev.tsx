@@ -56,6 +56,7 @@ export default function UiKitPage() {
   const [thinking, setThinking] = useState(true);
   const [flowing, setFlowing] = useState(false);
   const [level, setLevel] = useState("high");
+  const [unreported, setUnreported] = useState<string>();
   const [harness, setHarness] = useState(HARNESSES[0]);
   const [tab, setTab] = useState("files");
   const [dialog, setDialog] = useState(false);
@@ -121,6 +122,9 @@ export default function UiKitPage() {
             </div>
           </Block>
           <Block title={t("effort")}>{effort}</Block>
+          <Block title={t("effortUnknown")}>
+            <EffortSlider levels={LEVELS} value={unreported} onValueChange={setUnreported} defaultLevel="medium" />
+          </Block>
           <Block title={t("overlays")}>
             <div className="flex flex-wrap gap-2">
               <Popover title={t("effort")} side="bottom" trigger={<Button variant="outline">{t("openPopover")}</Button>}>{effort}</Popover>
