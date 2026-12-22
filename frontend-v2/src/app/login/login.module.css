@@ -8,9 +8,11 @@
   --line: #35332f;
 
   display: grid;
+  grid-template-rows: 1fr auto;
   min-height: 100dvh;
   place-items: center;
-  padding: 32px 24px max(32px, env(safe-area-inset-bottom));
+  row-gap: 32px;
+  padding: 32px 24px max(16px, env(safe-area-inset-bottom));
   background: var(--ground);
   color: var(--ink);
   font-family: "Geist", var(--font-sans);
@@ -128,6 +130,27 @@
 
 .submit:focus-visible,
 .eye:focus-visible {
+  outline-color: var(--ink);
+}
+
+.languages {
+  display: flex;
+  gap: 8px;
+}
+
+.languages button {
+  height: 44px;
+  padding: 0 12px;
+  color: var(--soft);
+  font-size: var(--text-sm);
+}
+
+.languages button[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.languages button:focus-visible {
   outline-color: var(--ink);
 }
 

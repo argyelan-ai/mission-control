@@ -12,6 +12,7 @@ import {
   UI_LANGUAGE_SETTING_KEY,
   adoptSavedLocaleAfterLogin,
   chooseUiLocale,
+  chooseUiLocaleBeforeLogin,
   planStartupLocale,
   readLocaleCookie,
   syncLocaleOnLoad,
@@ -256,6 +257,20 @@ describe("runtime", () => {
     settingsGet.mockResolvedValue(savedRow("de"));
     expect(await adoptSavedLocaleAfterLogin()).toBe(true);
     expect(readLocaleCookie()).toBe("de");
+  });
+
+  it("a language picked on the sign-in page beats the saved one, once, and is saved", async () => {
+    document.documentElement.lang = "de"; // the page re-rendered after the pick
+    chooseUiLocaleBeforeLogin("de");
+    expect(readLocaleCookie()).toBe("de");
+    expect(settingsSet).not.toHaveBeenCalled(); // nobody is signed in yet
+    settingsGet.mockResolvedValue(savedRow("en"));
+    expect(await adoptSavedLocaleAfterLogin()).toBe(false);
+    expect(readLocaleCookie()).toBe("de");
+    expect(settingsSet).toHaveBeenCalledWith(UI_LANGUAGE_SETTING_KEY, { language: "de" });
+    // the next sign-in follows the saved language again
+    expect(await adoptSavedLocaleAfterLogin()).toBe(true);
+    expect(readLocaleCookie()).toBe("en");
   });
 
   it("after login with the same language: no full reload needed", async () => {

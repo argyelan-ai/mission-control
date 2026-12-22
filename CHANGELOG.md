@@ -6,6 +6,8 @@ follow [SemVer](https://semver.org/) with a `0.x` "expect movement" caveat.
 
 ## [Unreleased]
 
+- The interface starts in English for everyone; before, a first visit followed
+  the browser language. The sign-in page now has a switch for English and German.
 - New sign-in page: the name, two fields, one button. A refused sign-in now
   shows a clear sentence in the language of the page instead of the raw server
   answer.

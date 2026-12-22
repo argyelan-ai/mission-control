@@ -1808,6 +1808,7 @@
     "resizeSidebarHint": "Ziehen ändert die Breite · Doppelklick setzt zurück"
   },
   "login": {
+    "language": "Sprache",
     "createFirstAdmin": "Ersten Admin-Account erstellen",
     "signIn": "Anmelden",
     "signingIn": "Anmeldung…",

@@ -2,12 +2,13 @@
 
 import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { AUTH_TOKEN_KEY, api, setStoredUser } from "@/lib/api";
 import { apiErrorStatus } from "@/lib/apiStatus";
 import { postLoginPath } from "@/lib/firstRun";
-import { adoptSavedLocaleAfterLogin } from "@/lib/locale";
+import { LOCALES } from "@/i18n/locales";
+import { adoptSavedLocaleAfterLogin, chooseUiLocaleBeforeLogin } from "@/lib/locale";
 import { BRAND } from "@/lib/brand";
 import css from "./login.module.css";
 
@@ -28,6 +29,8 @@ type Mode = "loading" | "login" | "register";
 
 export default function LoginPage() {
   const t = useTranslations("login");
+  const tLanguage = useTranslations("settingsLanguage");
+  const locale = useLocale();
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("loading");
   const [email, setEmail] = useState("");
@@ -197,6 +200,25 @@ export default function LoginPage() {
         )}
         {isRegister && <p className={css.note}>{t("firstUserAdmin")}</p>}
       </form>
+
+      <div role="group" aria-label={t("language")} className={css.languages}>
+        {LOCALES.map((code) => (
+          <button
+            key={code}
+            type="button"
+            lang={code}
+            aria-pressed={code === locale}
+            onClick={() => {
+              if (code === locale) return;
+              chooseUiLocaleBeforeLogin(code);
+              setError(""); // it was worded in the other language
+              router.refresh();
+            }}
+          >
+            {tLanguage(`endonym.${code}`)}
+          </button>
+        ))}
+      </div>
     </main>
   );
 }
