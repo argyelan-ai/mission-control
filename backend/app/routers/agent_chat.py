@@ -69,6 +69,7 @@ from app.services.activity import emit_event
 from app.services.chat_changes import aggregate_changes
 from app.services.chat_diff import capture_texts
 from app.services.chat_reset_audit import CHAT_SESSION_RESET_EVENT, ChatReset, actor_label, chat_input_event
+from app.services.chat_reset_audit import actor_of as _actor
 from app.services.chat_engine_activity import agent_engine_activity
 from app.services.chat_task_activity import task_activity
 from app.services.sse import _sse_generator, sse_response
@@ -902,34 +903,6 @@ class ChatPrBody(BaseModel):
 
 def _refused(e: chat_actions.Refused) -> JSONResponse:
     return JSONResponse(status_code=e.status, content=e.body())
-
-
-def _actor(user: Any, request: Request | None = None) -> dict[str, Any]:
-    """Who sent a chat request — the ONE actor shape of every ``chat.*``
-    activity event (committed, PR opened, reverted, refused, session reset).
-
-    ``actor``: ``"operator"`` for a logged-in user; ``"token"`` for
-    ``LOCAL_AUTH_TOKEN`` and ``"service"`` for the host MCP service's JWT —
-    both act as the first admin, and a script must never read as the
-    operator typing (incident 21.10.2026). ``userId`` the account it acts
-    as, ``actorName`` the user's name or the credential's, ``actingAs`` the
-    account's name for a token, ``auth`` the credential kind
-    (``app.auth.AUTH_*``; with ``request``). Senders that are no request —
-    the chat daemon itself, a reset from outside MC — are written by
-    ``services/chat_reset_audit`` with the same ``actor`` key."""
-    from app.auth import AUTH_LOCAL_TOKEN, AUTH_SERVICE_JWT, auth_method
-
-    method = auth_method(request) if request is not None else None
-    user_id = str(getattr(user, "id", "") or "") or None
-    name = getattr(user, "name", None) or None
-    if method == AUTH_LOCAL_TOKEN:
-        who = {"actor": "token", "actorName": "LOCAL_AUTH_TOKEN", "actingAs": name}
-    elif method == AUTH_SERVICE_JWT:
-        who = {"actor": "service", "actorName": "service token", "actingAs": name}
-    else:
-        who = {"actor": "operator", "actorName": name}
-    return {**who, "userId": user_id,
-            **({"auth": method} if method else {})}
 
 
 async def _audit(session: AsyncSession, agent: Agent, event_type: str, title: str,

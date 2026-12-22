@@ -1,0 +1,57 @@
+"""A model that says the same thing every time (OpenAI-compatible, no
+network): a phrase in the newest user message picks the answer."""
+import json
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+#: phrase -> (words, seconds per word)
+ANSWERS = {
+    "first message": ("First answer, written slowly on purpose.", 0.4),
+    "second message": ("Second answer.", 0.01),
+    "long text": (" ".join(f"word{i}" for i in range(1200)), 0.004),
+}
+
+
+def text_of(message):
+    content = message.get("content")
+    return content if isinstance(content, str) else "\n".join(p.get("text", "") for p in content or [])
+
+
+class Model(BaseHTTPRequestHandler):
+    def log_message(self, *_a):
+        pass
+
+    def _head(self, kind):
+        self.send_response(200)
+        self.send_header("content-type", kind)
+        self.send_header("connection", "close")
+        self.end_headers()
+
+    def do_GET(self):
+        self._head("application/json")
+        self.wfile.write(json.dumps({"object": "list", "data": [{"id": "fake", "object": "model"}]}).encode())
+
+    def do_POST(self):
+        asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        newest = next((text_of(m) for m in reversed(asked["messages"]) if m["role"] == "user"), "")
+        words, pace = next((a for phrase, a in ANSWERS.items() if phrase in newest), ("ok", 0.01))
+        self._head("text/event-stream")
+
+        def say(delta, finish=None, usage=None):
+            chunk = {"id": "c", "object": "chat.completion.chunk", "model": "fake",
+                     "choices": [{"index": 0, "delta": delta, "finish_reason": finish}], **({"usage": usage} if usage else {})}
+            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+            self.wfile.flush()
+
+        try:
+            say({"role": "assistant"})
+            for word in words.split(" "):
+                say({"content": word + " "})
+                time.sleep(pace)
+            say({}, "stop", {"prompt_tokens": 1200, "completion_tokens": 40, "total_tokens": 1240})
+            self.wfile.write(b"data: [DONE]\n\n")
+        except OSError:
+            pass  # the turn was stopped
+
+
+ThreadingHTTPServer(("127.0.0.1", 8901), Model).serve_forever()

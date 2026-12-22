@@ -697,7 +697,7 @@ open nothing.
 |---|---|---|
 | `already_running` (+ `delivery`) | `withdraw`: its turn begins or runs | nothing was done |
 | `not_waiting` (+ `delivery`) | `withdraw`: its turn is over | nothing was done |
-| `message_unknown` (+ `certain`) | `delivery`: no such id. `certain: false`: the daemon has forgotten ids (it keeps 500) or could not read its file, so it may have been here | nothing was done |
+| `message_unknown` (+ `certain`) | `delivery`: no such id. `certain: false`: the daemon has forgotten ids (it keeps 500) or could not read its file, so it may have been here. `since`: a daemon that kept no ids (an older image) ran here until then, `null` = never; of a message sent before that nobody knows | nothing was done |
 | `message_withdrawn` (+ `delivery`) | `prompt`: this id was taken back | nothing was done |
 | `not_recorded` | the withdrawal could not be written; the message still waits and will run | nothing was done |
 | `bad_message_id` | not an id | nothing was done |

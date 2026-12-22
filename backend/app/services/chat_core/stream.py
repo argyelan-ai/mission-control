@@ -214,6 +214,10 @@ class _Growing:
         return frame
 
 
+def _from_journal(state: dict[str, Any] | None) -> bool:
+    return state is not None and state["turn"]["status"] != "unknown"
+
+
 def growing(state: dict[str, Any] | None) -> bool:
     return state is not None and bool(state["turn"]["turns"])
 
@@ -272,7 +276,7 @@ async def frames(user: Any, chat: Any, rev: int | None) -> AsyncGenerator[dict[s
                         # subscription: before it a wake-up could get lost.
                         break
                     # A chat with a journal has its growing text from there.
-                    event = _volatile_event(message) if state is None else None
+                    event = _volatile_event(message) if not _from_journal(state) else None
                     if event is not None:
                         yield _frame("chat_event", event)
         finally:

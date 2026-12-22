@@ -33,6 +33,8 @@ from app.services.chat_core.journal import (
 STALE_AFTER = timedelta(seconds=100)
 #: A waiting message's text, for the bubble on other devices.
 TEXT_CHARS = 4000
+#: Files one message can carry.
+MAX_ATTACHMENTS = 20
 _MAX = 100
 _ENDED_KEPT = 30
 
@@ -332,6 +334,15 @@ def document(
         "record": {"complete": complete},
         "capabilities": capabilities,
     }
+
+
+def unknown_document(queue: list[dict[str, Any]], **known: Any) -> dict[str, Any]:
+    """MC holds a message of the chat and no journal was read yet: what waits
+    is known, everything else is not, and that is no "idle"."""
+    doc = document(empty() | {"turns": [], "helpers": [], "requests": [], "queue": queue}, rev=0, **known)
+    doc |= {"working": "unknown", "canStop": "unknown", "turn": {"status": "unknown", "turns": []}, "background": None}
+    doc["adapter"]["alive"] = "unknown"
+    return doc
 
 
 def now_utc() -> datetime:

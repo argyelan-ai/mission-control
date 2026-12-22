@@ -2831,6 +2831,40 @@
         ]
       }
     },
+    "/api/v1/chat-record/chats/{chat_id}/messages": {
+      "post": {
+        "operationId": "send_message_api_v1_chat_record_chats__chat_id__messages_post",
+        "summary": "Send Message",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/messages/{message_id}": {
+      "delete": {
+        "operationId": "take_message_back_api_v1_chat_record_chats__chat_id__messages__message_id__delete",
+        "summary": "Take Message Back",
+        "tags": [
+          "chat-record"
+        ]
+      },
+      "get": {
+        "operationId": "get_message_api_v1_chat_record_chats__chat_id__messages__message_id__get",
+        "summary": "Get Message",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/messages/{message_id}/again": {
+      "post": {
+        "operationId": "send_again_api_v1_chat_record_chats__chat_id__messages__message_id__again_post",
+        "summary": "Send Again",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/chats/{chat_id}/mode": {
       "post": {
         "operationId": "set_mode_api_v1_chat_record_chats__chat_id__mode_post",
