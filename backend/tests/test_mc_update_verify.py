@@ -68,7 +68,7 @@ OTHER_COMMIT = "b" * 40
 DIGEST = {"mc-backend": "sha256:" + "1" * 64, "mc-frontend": "sha256:" + "2" * 64}
 IMAGE_ID = {"mc-backend": "sha256:" + "d" * 64, "mc-frontend": "sha256:" + "e" * 64}
 IDENTITY = (
-    "https://github.com/argyelan-ai/mission-control/.github/workflows/release.yml"
+    "https://github.com/argyelan-ai/argyelan/.github/workflows/release.yml"
     "@refs/tags/v1.2.3"
 )
 
@@ -205,7 +205,7 @@ def test_cosign_image_is_pinned_by_digest(mv):
 
 def test_trust_defaults_are_this_repository(mv):
     t = mv.Trust()
-    assert t.repo == "argyelan-ai/mission-control"
+    assert t.repo == "argyelan-ai/argyelan"
     assert t.registry == "ghcr.io/argyelan-ai"
     assert t.images == ("mc-backend", "mc-frontend")
     assert t.identity(TAG) == IDENTITY
@@ -316,7 +316,7 @@ def test_cosign_argv_binds_repo_workflow_tag_and_commit(mv):
     assert flags == {
         "--certificate-identity": IDENTITY,
         "--certificate-oidc-issuer": "https://token.actions.githubusercontent.com",
-        "--certificate-github-workflow-repository": "argyelan-ai/mission-control",
+        "--certificate-github-workflow-repository": "argyelan-ai/argyelan",
         "--certificate-github-workflow-ref": "refs/tags/v1.2.3",
         "--certificate-github-workflow-sha": COMMIT,
         "--certificate-github-workflow-trigger": "push",
@@ -512,7 +512,7 @@ def _cli(tmp_path, repo_path, commit, release, unsigned=(), platforms=("amd64", 
     state = tmp_path / "state.json"
     state.write_text(json.dumps({"arch": "aarch64", "commit": commit, "digest": DIGEST,
                                  "unsigned": list(unsigned), "platforms": list(platforms)}))
-    api = tmp_path / "api" / "repos" / "argyelan-ai" / "mission-control" / "releases" / "tags"
+    api = tmp_path / "api" / "repos" / "argyelan-ai" / "argyelan" / "releases" / "tags"
     api.mkdir(parents=True, exist_ok=True)
     if release is not None:
         (api / TAG).write_text(json.dumps(release))

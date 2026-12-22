@@ -8,7 +8,7 @@ _Translated from German 2026-12; content unchanged._
 
 ## Context
 
-Since v0.1.0, MC is **public** (github.com/argyelan-ai/mission-control) — OSS users have
+Since v0.1.0, MC is **public** (github.com/argyelan-ai/argyelan) — OSS users have
 *different* GPU boxes than we do (or none at all). The control plane, however, assumed
 "exactly one GPU box" everywhere:
 

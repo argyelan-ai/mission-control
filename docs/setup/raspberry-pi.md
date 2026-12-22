@@ -52,7 +52,7 @@ reboot, `docker info 2>&1 | grep -i "memory limit"` prints nothing, and
 ## 3. Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash
 ```
 
 The installer clones the latest release and pulls its prebuilt `arm64`

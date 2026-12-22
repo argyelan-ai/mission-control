@@ -75,8 +75,8 @@ async def _create_repo_card_data(*, repo_id=True, human_review_required=None):
         if repo_id:
             s.add(Repo(
                 id=repo_pk,
-                full_name="argyelan-ai/mission-control",
-                url="https://github.com/argyelan-ai/mission-control",
+                full_name="argyelan-ai/argyelan",
+                url="https://github.com/argyelan-ai/argyelan",
             ))
 
         task = Task(

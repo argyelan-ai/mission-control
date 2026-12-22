@@ -568,7 +568,7 @@ export default function SetupWizardPage() {
               )}
 
               <a
-                href="https://github.com/argyelan-ai/mission-control/blob/main/docs/setup/first-agent.md"
+                href="https://github.com/argyelan-ai/argyelan/blob/main/docs/setup/first-agent.md"
                 target="_blank"
                 rel="noreferrer"
                 className="w-full text-sm rounded-lg px-4 py-2.5 flex items-center justify-center gap-2"

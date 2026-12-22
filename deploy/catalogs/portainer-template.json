@@ -7,12 +7,12 @@
       "description": "Self-hosted home base for coding agents on your own models — boards, approval gates, runtimes for your GPU boxes and token insights. FastAPI + Next.js + Postgres.",
       "categories": ["AI", "Productivity", "Self-hosted"],
       "platform": "linux",
-      "logo": "https://raw.githubusercontent.com/argyelan-ai/mission-control/main/docs/assets/social-preview.png",
+      "logo": "https://raw.githubusercontent.com/argyelan-ai/argyelan/main/docs/assets/social-preview.png",
       "repository": {
-        "url": "https://github.com/argyelan-ai/mission-control",
+        "url": "https://github.com/argyelan-ai/argyelan",
         "stackfile": "docker-compose.yml"
       },
-      "note": "Run ./setup.sh (or setup.ps1) once to generate the .env with secure secrets before deploying the stack. Details: https://github.com/argyelan-ai/mission-control#install"
+      "note": "Run ./setup.sh (or setup.ps1) once to generate the .env with secure secrets before deploying the stack. Details: https://github.com/argyelan-ai/argyelan#install"
     }
   ]
 }

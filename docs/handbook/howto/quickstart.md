@@ -10,7 +10,7 @@ you want the concept before the steps.
 ## 1. Install the core stack
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash
 ```
 
 It installs the latest release, starts Postgres, Redis, Qdrant, the backend

@@ -10,7 +10,7 @@ Full reference: [docs/setup/updating.md](../../setup/updating.md).
 
 ```bash
 cd <your-mission-control-directory>
-curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash -s -- --update
+curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash -s -- --update
 ```
 
 This always runs the newest updater, whatever version you have installed.
@@ -68,7 +68,7 @@ equivalent) and always matches the checked-out release. To go to a specific
 release instead of the latest one:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash -s -- --update --version v0.3.0
+curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash -s -- --update --version v0.3.0
 ```
 
 Do not change `MC_IMAGE_TAG` alone — images of one version on the code of

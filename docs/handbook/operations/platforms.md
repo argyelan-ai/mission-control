@@ -29,7 +29,7 @@ branch use `--channel edge` (built locally, not recommended for users).
 Nothing special — this is the tested path:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash
 ```
 
 The installer is non-interactive when there is no TTY, so it works from a
@@ -129,7 +129,7 @@ Use WSL2. Full guide: [docs/setup/windows.md](../../setup/windows.md).
 
 ```bash
 # inside your WSL2 Ubuntu distro
-curl -fsSL https://raw.githubusercontent.com/argyelan-ai/mission-control/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash
 ```
 
 Docker Desktop exposes Docker inside WSL2 automatically (*Settings →

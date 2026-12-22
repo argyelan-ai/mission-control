@@ -23,7 +23,7 @@ set -eu
 
 CHECKOUT="${MC_CHECKOUT_PATH:-$HOME/.mc/checkouts/mission-control}"
 REF="${MC_CHECKOUT_REF:-main}"
-OFFICIAL_URL="https://github.com/argyelan-ai/mission-control.git"
+OFFICIAL_URL="https://github.com/argyelan-ai/argyelan.git"
 
 log() { echo "[ensure-checkout] $*" >&2; }
 

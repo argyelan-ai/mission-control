@@ -19,7 +19,7 @@ from app.redis_client import get_redis
 logger = logging.getLogger("mc.update_check")
 
 RELEASES_URL = (
-    "https://api.github.com/repos/argyelan-ai/mission-control/releases/latest"
+    "https://api.github.com/repos/argyelan-ai/argyelan/releases/latest"
 )
 CACHE_KEY = "mc:update-check:latest"
 CACHE_TTL = 86400  # once daily is enough; protects the GitHub rate limit (60/h anon)
@@ -67,7 +67,7 @@ async def get_latest_release(
         if _fetch is not None:
             data = await _fetch()
         else:
-            async with httpx.AsyncClient(timeout=8) as client:
+            async with httpx.AsyncClient(timeout=8, follow_redirects=True) as client:
                 r = await client.get(
                     RELEASES_URL,
                     headers={"Accept": "application/vnd.github+json"},

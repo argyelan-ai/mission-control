@@ -62,8 +62,8 @@ async def _board_project(board_id) -> Project:
         id=uuid.uuid4(),
         board_id=board_id,
         name=f"Proj-{uuid.uuid4().hex[:5]}",
-        github_repo_name="argyelan-ai/mission-control",
-        github_repo_url="https://github.com/argyelan-ai/mission-control.git",
+        github_repo_name="argyelan-ai/argyelan",
+        github_repo_url="https://github.com/argyelan-ai/argyelan.git",
     )
     await _mk([project])
     return project
@@ -342,7 +342,7 @@ async def test_mutation_guard_verdict_never_silently_passes(fake_redis):
                 await evaluate_adr_gate(
                     s,
                     [(ADR_CANDIDATE, ADR_BODY_V1)],
-                    repo_full_name="argyelan-ai/mission-control",
+                    repo_full_name="argyelan-ai/argyelan",
                     pr_number=602,
                     task_id=task.id,
                 )
@@ -383,7 +383,7 @@ async def test_pr_number_prefers_field_then_falls_back_to_comment(fake_redis):
             task_id=legacy.id,
             author_type="system",
             comment_type="progress",
-            content="**PR erstellt:** https://github.com/argyelan-ai/mission-control/pull/537",
+            content="**PR erstellt:** https://github.com/argyelan-ai/argyelan/pull/537",
         )
     ])
     no_pr = await _card(board.id, None, pr_number=None)

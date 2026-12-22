@@ -370,7 +370,7 @@ def gh_fetch(path):
     return json.loads(p.stdout)
 
 
-def verify_runs(root, fetch, repo="argyelan-ai/mission-control"):
+def verify_runs(root, fetch, repo="argyelan-ai/argyelan"):
     """R9: every run id in the evidence column must exist. 'Red run <id>'
     must be a FAILED run of the row's own workflow, and if that job ran in
     it under its display name, the job itself must have failed. 'Run <id>'
