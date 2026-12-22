@@ -9,7 +9,7 @@ when the harness first uses the address, and ending the session closes its
 tabs and contexts (`DELETE /mc/sessions/<token>`).
 
 The token is derived, never stored: HMAC-SHA256 over the session id with a
-stable server secret (`_token_key`), url-safe base64. MC can recompute it to re-register after a
+stable server secret (browser_access.py), url-safe base64. MC can recompute it to re-register after a
 gateway restart (the gateway's register lives in memory), and a database dump
 contains no live address.
 
@@ -36,8 +36,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-import hashlib
-import hmac
 import logging
 import os
 import re
@@ -55,6 +53,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.config import settings
 from app.models.agent import Agent
 from app.models.browser_session import BrowserSession
+from app.services import browser_access
 from app.utils import utcnow
 
 logger = logging.getLogger(__name__)
@@ -69,25 +68,19 @@ _END_TIMEOUT = 15.0
 # Head run ids are uuids (docs/specs/head-launcher.md); anything else never
 # reaches a URL or the database.
 _RUN_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-# The gateway's slug rule (cdp_gateway.py `_SLUG_RE`); it refuses anything else.
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 # Tests swap in an httpx.MockTransport (same pattern as services/heads/engine.py).
 _transport: Optional[httpx.AsyncBaseTransport] = None
-
-
-def _token_key() -> bytes:
-    """The encryption key — stable by necessity, since rotating it already
-    breaks every stored secret — so no extra setting has to reach the
-    containers. The JWT secret is only the last resort for installs without
-    one: rotating it to log users out must not strand open sessions."""
-    return (settings.secrets_encryption_key or settings.jwt_secret_key).encode()
 
 
 def session_token(session_id: uuid.UUID) -> str:
     """The session's credential at the gateway: 43 url-safe characters,
     stable for the session, unguessable without the server secret."""
-    digest = hmac.new(_token_key(), b"mc-browser-session:" + session_id.bytes, hashlib.sha256).digest()
-    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    return browser_access.derive(b"mc-browser-session:" + session_id.bytes)
+
+
+def _token_header(session_id: uuid.UUID) -> dict[str, str]:
+    """For `/mc/sessions/-`: the token in a header, so no address carries it."""
+    return {browser_access.TOKEN_HEADER: session_token(session_id)}
 
 
 def endpoint_path(session_id: uuid.UUID) -> str:
@@ -95,16 +88,21 @@ def endpoint_path(session_id: uuid.UUID) -> str:
     return f"/s/{session_token(session_id)}/"
 
 
-def _agent_slug(agent: Agent) -> Optional[str]:
-    """The agent's name at the gateway — the same slug its `/a/<slug>/`
-    connections carry (routers/browser_live.py `_agent_slug`), so a session's
-    tabs still show up in that agent's panel."""
-    slug = agent.slug or (agent.name or "").lower().replace(" ", "-")
-    return slug if _SLUG_RE.match(slug) else None
-
-
 def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(base_url=GATEWAY_BASE_URL, timeout=_GATEWAY_TIMEOUT, transport=_transport)
+    return httpx.AsyncClient(
+        base_url=GATEWAY_BASE_URL, timeout=_GATEWAY_TIMEOUT, transport=_transport,
+        headers=browser_access.admin_headers(),
+    )
+
+
+async def access_report() -> Optional[dict]:
+    """The gateway's `/mc/access`, None if it cannot be had."""
+    try:
+        async with _client() as client:
+            return await _gateway_json(client, "/mc/access")
+    except (httpx.HTTPError, ValueError) as e:
+        logger.info("browser_sessions: no access report: %s", e)
+        return None
 
 
 async def register_with_gateway(row: BrowserSession, agent_slug: Optional[str] = None) -> bool:
@@ -115,7 +113,7 @@ async def register_with_gateway(row: BrowserSession, agent_slug: Optional[str] =
         params["agent"] = agent_slug
     try:
         async with _client() as client:
-            resp = await client.put(f"/mc/sessions/{session_token(row.id)}", params=params)
+            resp = await client.put("/mc/sessions/-", params=params, headers=_token_header(row.id))
     except httpx.HTTPError as e:
         logger.info("browser_sessions: gateway unreachable, %s not registered yet: %s", row.id, e)
         return False
@@ -168,7 +166,7 @@ async def open_session(
                 raise
         else:
             await session.refresh(row)
-    registered = await register_with_gateway(row, _agent_slug(agent) if agent is not None else None)
+    registered = await register_with_gateway(row, browser_access.agent_slug(agent) if agent is not None else None)
     return row, registered
 
 
@@ -186,7 +184,8 @@ async def end_session(
     try:
         async with _client() as client:
             resp = await client.delete(
-                f"/mc/sessions/{session_token(row.id)}",
+                "/mc/sessions/-",
+                headers=_token_header(row.id),
                 params={"agent_tabs": "1"} if agent_tabs else None,
                 timeout=_END_TIMEOUT,
             )
@@ -233,6 +232,7 @@ def frame_path(session_id: uuid.UUID) -> Path:
 
 async def _gateway_json(client: httpx.AsyncClient, path: str):
     resp = await client.get(path)
+    browser_access.say_if_refused(resp.status_code)
     resp.raise_for_status()
     return resp.json()
 
@@ -241,7 +241,7 @@ async def _take_frame(client: httpx.AsyncClient, row: BrowserSession, now: datet
     """Ask the gateway for the session's last image and store it. False (and
     the previous image kept) when there is no tab or the capture failed."""
     try:
-        resp = await client.get(f"/mc/sessions/{session_token(row.id)}/snapshot", timeout=_END_TIMEOUT)
+        resp = await client.get("/mc/sessions/-/snapshot", headers=_token_header(row.id), timeout=_END_TIMEOUT)
         if resp.status_code != 200:
             return False
         snap = resp.json()
@@ -351,7 +351,7 @@ async def lifecycle_tick(session: AsyncSession, *, now: Optional[datetime] = Non
     now = aware(now) or utcnow()
     report = {
         "gateway": "ok", "registered": 0, "opened": 0, "ended": 0, "frames": 0, "purged": 0,
-        "stale_ended": 0, "swept": 0,
+        "stale_ended": 0, "swept": 0, "clients": 0,
     }
     async with _client() as client:
         try:
@@ -361,6 +361,7 @@ async def lifecycle_tick(session: AsyncSession, *, now: Optional[datetime] = Non
             # While the gateway's own watcher reconnects it re-learns every
             # tab and reports it as fresh: no activity-based decisions then.
             healthy = (await client.get("/mc/health")).status_code == 200
+            report["clients"] = await browser_access.sync_clients(session, client)
         except (httpx.HTTPError, ValueError) as e:
             logger.info("browser_sessions: gateway unreachable, lifecycle pass skipped: %s", e)
             report["gateway"] = "unreachable"
@@ -385,7 +386,7 @@ async def lifecycle_tick(session: AsyncSession, *, now: Optional[datetime] = Non
             if healthy and t.get("agent") and not t.get("session")
             and float(t.get("idleSeconds") or 0.0) < settings.browser_session_idle_s
         }
-        open_agent_slugs = {_agent_slug(agents[r.agent_id]) for r in rows if r.agent_id in agents}
+        open_agent_slugs = {browser_access.agent_slug(agents[r.agent_id]) for r in rows if r.agent_id in agents}
         for slug in sorted(phase_slugs - open_agent_slugs):
             matches = (await session.exec(select(Agent).where(Agent.slug == slug))).all()
             # Ambiguous or unknown slug: never guess whose browser it is.
@@ -400,7 +401,7 @@ async def lifecycle_tick(session: AsyncSession, *, now: Optional[datetime] = Non
             report["opened"] += 1
 
         for row in rows:
-            slug = _agent_slug(agents[row.agent_id]) if row.agent_id in agents else None
+            slug = browser_access.agent_slug(agents[row.agent_id]) if row.agent_id in agents else None
             # 2. The gateway forgot it (restart): register again.
             if str(row.id) not in known:
                 if await register_with_gateway(row, slug):
@@ -480,7 +481,7 @@ async def lifecycle_tick(session: AsyncSession, *, now: Optional[datetime] = Non
         for sid in sorted(gateway_ids - live_ids - ended_now - {None}):
             if await _ended_or_unknown(session, sid):
                 try:
-                    await client.delete(f"/mc/sessions/{session_token(uuid.UUID(sid))}", timeout=_END_TIMEOUT)
+                    await client.delete("/mc/sessions/-", headers=_token_header(uuid.UUID(sid)), timeout=_END_TIMEOUT)
                     report["stale_ended"] += 1
                 except httpx.HTTPError as e:
                     logger.info("browser_sessions: could not end stale gateway session %s: %s", sid, e)

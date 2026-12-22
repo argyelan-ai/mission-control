@@ -304,3 +304,103 @@ async def test_upstream_down_closes_the_client_instead_of_hanging():
     finally:
         relay.close()
         await relay.wait_closed()
+
+
+# ── proof of access: the agent's token as a header ────────────────────────
+
+TOKEN_LINE = b"X-MC-Browser-Token: " + b"t" * 43 + b"\r\n"
+MC = {"MC_API_URL": "http://mc.invalid", "MC_TOKEN": "agent-mc-token"}
+
+
+class HeadRecorder:
+    """Upstream that keeps the raw request heads."""
+
+    async def start(self):
+        self.heads = []
+
+        async def on(reader, writer):
+            try:
+                while True:
+                    self.heads.append(await reader.readuntil(b"\r\n\r\n"))
+                    writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            except asyncio.IncompleteReadError:
+                writer.close()
+
+        self.server = await asyncio.start_server(on, "127.0.0.1", 0)
+        return self.server.sockets[0].getsockname()[1]
+
+
+async def _heads_with(token, path_prefix="/a/alpha"):
+    up = HeadRecorder()
+    port = await up.start()
+    relay = await cdp_relay.start_relay("127.0.0.1", 0, "127.0.0.1", port, path_prefix, token)
+    reader, writer = await asyncio.open_connection("127.0.0.1", relay.sockets[0].getsockname()[1])
+    for _ in range(2):  # keep-alive: every request, not only the first
+        writer.write(b"GET /json/version HTTP/1.1\r\nHost: 127.0.0.1:9222\r\n\r\n")
+        await asyncio.wait_for(reader.readuntil(b"ok"), 5)
+    writer.close()
+    relay.close()
+    up.server.close()
+    return up.heads
+
+
+@pytest.mark.asyncio
+async def test_every_request_carries_the_token_as_a_header():
+    heads = await _heads_with(cdp_relay.BrowserToken(MC, fetch=lambda: TOKEN_LINE))
+    assert heads == [b"GET /a/alpha/json/version HTTP/1.1\r\n" + TOKEN_LINE + b"Host: 127.0.0.1:9222\r\n\r\n"] * 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("env", [{}, {"MC_API_URL": "http://mc.invalid"}, MC])
+async def test_without_a_token_the_relay_works_as_before(env, caplog):
+    def fails():
+        raise RuntimeError("Bearer agent-mc-token")
+
+    with caplog.at_level("INFO"):
+        heads = await _heads_with(cdp_relay.BrowserToken(env, fetch=fails))
+    assert heads == [b"GET /a/alpha/json/version HTTP/1.1\r\nHost: 127.0.0.1:9222\r\n\r\n"] * 2
+    assert "agent-mc-token" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_token_is_refreshed_and_survives_a_failed_refresh():
+    now, answers = [0.0], [TOKEN_LINE, RuntimeError("down"), b"X-MC-Browser-Token: new\r\n"]
+
+    def fetch():
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    token = cdp_relay.BrowserToken(MC, now_fn=lambda: now[0], fetch=fetch)
+    assert await token.header_line() == TOKEN_LINE
+    now[0] = 299
+    assert await token.header_line() == TOKEN_LINE and len(answers) == 2
+    now[0] = 301
+    assert await token.header_line() == TOKEN_LINE and len(answers) == 1
+    now[0] = 332
+    assert await token.header_line() == b"X-MC-Browser-Token: new\r\n"
+
+
+@pytest.mark.asyncio
+async def test_a_slow_mc_is_asked_once_for_many_connections():
+    calls = []
+
+    def slow():
+        import time
+        calls.append(1)
+        time.sleep(0.1)
+        return TOKEN_LINE
+
+    token = cdp_relay.BrowserToken(MC, fetch=slow)
+    assert set(await asyncio.gather(*(token.header_line() for _ in range(5)))) == {TOKEN_LINE}
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("answer", [{"header": "X-MC-Browser-Token", "token": "a\r\nX-Evil: 1"}, {"header": "Host", "token": "t" * 43}, {}])
+def test_an_unexpected_answer_never_becomes_a_header(monkeypatch, answer):
+    import io
+    import json
+    monkeypatch.setattr(cdp_relay.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(answer).encode()))
+    with pytest.raises((ValueError, KeyError)):
+        cdp_relay.BrowserToken(MC)._fetch_from_mc()

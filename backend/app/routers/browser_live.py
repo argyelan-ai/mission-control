@@ -44,6 +44,7 @@ router = APIRouter(prefix="/api/v1/browser-live", tags=["browser-live"])
 # to the page. If attribution can't be read, every call here degrades to "no
 # attribution" (None), and callers fall back to showing every tab.
 # One definition (env CDP_GATEWAY_URL), shared with the browser-session register.
+from app.services.browser_access import admin_headers  # noqa: E402
 from app.services.browser_sessions import GATEWAY_BASE_URL  # noqa: E402
 
 CDP_BASE_URL = GATEWAY_BASE_URL
@@ -100,7 +101,7 @@ def _rewrite_ws_url(ws_url: str, netloc: str) -> str:
 
 async def _list_page_targets() -> list[dict]:
     netloc = _resolve_cdp_netloc()
-    async with httpx.AsyncClient(timeout=5.0) as client:
+    async with httpx.AsyncClient(timeout=5.0, headers=admin_headers()) as client:
         resp = await client.get(f"http://{netloc}/json/list")
         resp.raise_for_status()
         targets = resp.json()
@@ -158,7 +159,7 @@ async def _gateway_owned_ids(agent_slug: str) -> Optional[set[str]]:
     every call, so a dead gateway doesn't flood the log for as long as a
     panel stays open (low finding)."""
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=2.0, headers=admin_headers()) as client:
             resp = await client.get(f"{GATEWAY_BASE_URL}/mc/targets", params={"agent": agent_slug})
             resp.raise_for_status()
             rows = resp.json()
@@ -181,7 +182,7 @@ async def _gateway_assigned_ids() -> Optional[set[str]]:
     logging stays with `_gateway_owned_ids`, which every scoped call makes
     first anyway."""
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=2.0, headers=admin_headers()) as client:
             resp = await client.get(f"{GATEWAY_BASE_URL}/mc/targets")
             resp.raise_for_status()
             rows = resp.json()
@@ -431,12 +432,14 @@ async def _watch_targets_browser_ws(watcher: TargetWatcher, stop_event: asyncio.
     import websockets
 
     netloc = _resolve_cdp_netloc()
-    async with httpx.AsyncClient(timeout=5.0) as client:
+    async with httpx.AsyncClient(timeout=5.0, headers=admin_headers()) as client:
         resp = await client.get(f"http://{netloc}/json/version")
         resp.raise_for_status()
         browser_ws_url = _rewrite_ws_url(resp.json()["webSocketDebuggerUrl"], netloc)
 
-    async with websockets.connect(browser_ws_url, max_size=8 * 1024 * 1024) as ws:
+    async with websockets.connect(
+        browser_ws_url, max_size=8 * 1024 * 1024, additional_headers=admin_headers(),
+    ) as ws:
         await _send_cdp(ws, 1, "Target.setDiscoverTargets", {"discover": True})
         while not stop_event.is_set():
             raw = await ws.recv()
@@ -901,7 +904,9 @@ async def browser_live_ws(
                     ws_url = _rewrite_ws_url(raw["webSocketDebuggerUrl"], _resolve_cdp_netloc())
 
                     try:
-                        cdp = await websockets.connect(ws_url, max_size=32 * 1024 * 1024)
+                        cdp = await websockets.connect(
+                            ws_url, max_size=32 * 1024 * 1024, additional_headers=admin_headers(),
+                        )
                     except Exception as e:
                         logger.info("browser_live: could not attach to %s: %s", wanted, e)
                         current_id = None

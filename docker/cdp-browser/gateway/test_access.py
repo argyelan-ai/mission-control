@@ -189,6 +189,17 @@ async def test_a_session_address_registered_by_mc_is_a_proof():
         assert (await call(port, f"/s/{token}/json/version"))[0] == 404
 
 
+@pytest.mark.asyncio
+async def test_without_a_key_the_gateway_is_as_it_was_and_registers_nobody():
+    gateway = CdpGateway()
+    server = await start_server(gateway, host="127.0.0.1", port=0)
+    port = server.sockets[0].getsockname()[1]
+    assert (await call(port, "/mc/targets"))[0] == 200
+    assert (await register(port, A_ID, ALPHA, "alpha"))[0] == 503
+    assert gateway.access.clients == {}
+    server.close()
+
+
 # ── the register ───────────────────────────────────────────────────────────
 
 

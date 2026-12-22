@@ -1600,6 +1600,9 @@ class CdpGateway:
                 await _respond(writer, 403, "text/plain", b"cdp-gateway: not available from inside the browser")
                 return
             if not self._may_pass(req.target, req.headers, peer_ip):
+                if not self.access.configured:
+                    await _respond(writer, 503, "text/plain", b"cdp-gateway: CDP_GATEWAY_ADMIN_DIGEST is not set")
+                    return
                 await _respond(writer, 401, "text/plain", b"cdp-gateway: access needs proof "
                                b"(a registered browser token; an older agent image does not send one)")
                 return

@@ -49,6 +49,16 @@ leaves it alone and `on` is refused there with a warning.
 The slug comes from `AGENT_SLUG`, else `AGENT_NAME` (lowercased), and must
 match the gateway's own slug rule or attribution stays off.
 
+Proof of access
+---------------
+The path only says a name. What proves this agent to the gateway is a token
+that MC gives to the agent itself (`GET /api/v1/agent/browser/token`, with the
+agent's own MC token). The relay fetches it when the browser is first used,
+keeps it in memory only — never in the environment, a file, an address or the
+log — and sends it as a header with every request. Without one (older MC, MC
+away) it relays exactly as before; whether that is enough is the gateway's
+decision.
+
 Usage
 -----
   cdp_relay.py --agent-path                      # print "/a/<slug>" or "" (shell helper)
@@ -58,10 +68,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import re
 import sys
+import time
+import urllib.request
 from typing import Optional
 
 logger = logging.getLogger("cdp_relay")
@@ -107,6 +120,50 @@ def agent_path(env: Optional[dict] = None) -> str:
     if not _SLUG_RE.match(slug):
         return ""
     return f"/a/{slug}"
+
+
+class BrowserToken:
+    """This agent's token for the gateway: fetched on demand, refreshed now
+    and then (MC may have a new key), kept when a refresh fails."""
+
+    REFRESH_S = 300.0
+    RETRY_S = 30.0
+    TIMEOUT_S = 3.0
+
+    def __init__(self, env: Optional[dict] = None, *, now_fn=time.monotonic, fetch=None):
+        env = os.environ if env is None else env
+        self._url = (env.get("MC_API_URL") or "").rstrip("/") + "/api/v1/agent/browser/token"
+        self._mc_token = env.get("MC_AGENT_TOKEN") or env.get("MC_TOKEN") or ""
+        self._enabled = bool(env.get("MC_API_URL") and self._mc_token)
+        self._now = now_fn
+        self._fetch = fetch or self._fetch_from_mc
+        self._line = b""
+        self._next = 0.0
+        self._lock = asyncio.Lock()
+
+    def _fetch_from_mc(self) -> bytes:
+        req = urllib.request.Request(self._url, headers={"Authorization": f"Bearer {self._mc_token}"})
+        with urllib.request.urlopen(req, timeout=self.TIMEOUT_S) as resp:
+            answer = json.load(resp)
+        line = f"{answer['header']}: {answer['token']}"
+        if not re.fullmatch(r"X-MC-[A-Za-z-]{1,40}: [A-Za-z0-9_-]{32,128}", line):
+            raise ValueError("unexpected answer")
+        return line.encode("ascii") + b"\r\n"
+
+    async def header_line(self) -> bytes:
+        """`<name>: <token>\\r\\n`, or b"" without a token."""
+        if not self._enabled or self._now() < self._next:
+            return self._line
+        async with self._lock:
+            if self._now() >= self._next:
+                try:
+                    self._line = await asyncio.to_thread(self._fetch)
+                    self._next = self._now() + self.REFRESH_S
+                except Exception as e:  # noqa: BLE001 - the browser must keep working without a token
+                    # The kind of error only: a message could quote a header.
+                    logger.info("cdp_relay: no browser token from MC (%s)", type(e).__name__)
+                    self._next = self._now() + self.RETRY_S
+        return self._line
 
 
 def prefix_request_line(line: bytes, path_prefix: str) -> bytes:
@@ -161,6 +218,7 @@ async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
 
 async def _client_to_upstream(
     reader: asyncio.StreamReader, writer: asyncio.StreamWriter, path_prefix: str,
+    token: Optional[BrowserToken] = None,
 ) -> None:
     if not path_prefix:
         await _pipe(reader, writer)
@@ -179,9 +237,11 @@ async def _client_to_upstream(
             return
         first, sep, rest = head.partition(b"\r\n")
         new_first = prefix_request_line(first, path_prefix)
-        writer.write(new_first + sep + rest)
+        is_http = first.split(b" ")[-1].startswith(b"HTTP/1.")
+        proof = await token.header_line() if token is not None and is_http else b""
+        writer.write(new_first + sep + proof + rest)
         await writer.drain()
-        if new_first == first and not first.split(b" ")[-1].startswith(b"HTTP/1."):
+        if not is_http:
             await _pipe(reader, writer)  # wasn't HTTP after all
             return
         if _header(head, b"Upgrade") is not None:
@@ -214,6 +274,7 @@ async def _handle(
     target_host: str,
     target_port: int,
     path_prefix: str,
+    token: Optional[BrowserToken] = None,
 ) -> None:
     try:
         # Resolved per connection (like socat's `fork`): a recreated
@@ -223,7 +284,7 @@ async def _handle(
         logger.info("cdp_relay: upstream %s:%s unreachable: %s", target_host, target_port, e)
         await _close(client_writer)
         return
-    up = asyncio.ensure_future(_client_to_upstream(client_reader, up_writer, path_prefix))
+    up = asyncio.ensure_future(_client_to_upstream(client_reader, up_writer, path_prefix, token))
     down = asyncio.ensure_future(_pipe(up_reader, client_writer))
     try:
         done, pending = await asyncio.wait({up, down}, return_when=asyncio.FIRST_COMPLETED)
@@ -249,11 +310,12 @@ async def _handle(
 
 async def start_relay(
     listen_host: str, listen_port: int, target_host: str, target_port: int, path_prefix: str,
+    token: Optional[BrowserToken] = None,
 ):
     """Starts the relay server; returns the asyncio Server."""
 
     async def _on_client(reader, writer):
-        await _handle(reader, writer, target_host, target_port, path_prefix)
+        await _handle(reader, writer, target_host, target_port, path_prefix, token)
 
     return await asyncio.start_server(_on_client, listen_host, listen_port, limit=_MAX_HEAD_BYTES)
 
@@ -268,7 +330,7 @@ def _split_target(target: str) -> tuple[str, int]:
 async def _serve(listen_port: int, target: str) -> None:
     host, port = _split_target(target)
     prefix = agent_path()
-    server = await start_relay("127.0.0.1", listen_port, host, port, prefix)
+    server = await start_relay("127.0.0.1", listen_port, host, port, prefix, BrowserToken())
     logger.info(
         "cdp_relay: 127.0.0.1:%d -> %s (agent path %s)", listen_port, target, prefix or "(off)",
     )
