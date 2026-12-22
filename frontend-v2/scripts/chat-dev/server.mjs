@@ -634,7 +634,7 @@ const server = createServer(async (req, res) => {
   if (rest[0] === "events") return stream(req, res, chat, Number(url.searchParams.get("after_rev") ?? NaN));
   const [status, body] = await command(req, chat, rest, raw);
   if (fault?.dropAnswer) return req.socket.destroy();
-  json(res, status, body);
+  json(res, status, status >= 400 ? { detail: body } : body);
 });
 
 reset();

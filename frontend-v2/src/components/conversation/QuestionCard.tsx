@@ -85,7 +85,7 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
         );
       })}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {busy ? <Spinner className="mr-auto" /> : !oneTap && (missing || nothing) ? <span className="mr-auto text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
+        {busy ? <Spinner className="mr-auto" /> : !oneTap && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
         <Button variant="ghost" disabled={busy} onClick={() => void submit("cancel")}>{request.plan_approval ? t("cancelStops") : t("skip")}</Button>
         {oneTap ? null : (
           <Button variant="primary" disabled={busy || missing > 0 || nothing} onClick={() => void submit("accept", said())}>

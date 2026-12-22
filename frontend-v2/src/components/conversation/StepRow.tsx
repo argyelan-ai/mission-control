@@ -180,7 +180,7 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
       <>
         <span className={cn("shrink-0", active ? "text-ui-foreground" : "text-ui-foreground/80")}>{word}</span>
         <span className={cn("min-w-0 shrink-[999] truncate text-ui-muted-foreground", MACHINE.has(step.kind) || unknown ? "font-mono text-xs" : "text-sm")}>{step.kind === "ask" ? step.text : unknown ? [step.name, object].filter(Boolean).join(" · ") : object}</span>
-        <span className="ml-auto min-w-0 truncate pl-2 text-xs text-ui-muted-foreground tabular-nums"><Meta step={step} diffs={diffs} frozen={frozen} /></span>
+        <span className="ml-auto min-w-0 overflow-hidden pl-2 text-xs whitespace-nowrap text-ui-muted-foreground tabular-nums"><Meta step={step} diffs={diffs} frozen={frozen} /></span>
       </>
     );
     body = opens ? (
