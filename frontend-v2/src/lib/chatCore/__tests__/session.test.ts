@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearToken, signOut } from "@/lib/api";
 import { ChatSession, LOST_GRACE_MS, UNCONFIRMED_AFTER_MS, UNDO_MS } from "../session";
 import { placeAfter } from "../timeline";
 import { Refused, Unreachable, type OutgoingMessage, type Transport } from "../transport";
@@ -83,7 +84,7 @@ describe("connection", () => {
     server.reachable = false;
     server.cut();
     await tick(LOST_GRACE_MS + 10);
-    expect(s.getSnapshot().link).toEqual({ kind: "lost" });
+    expect(s.getSnapshot().link).toMatchObject({ kind: "lost" });
     server.write("s1", command("a", "done"));
     server.write("s2", thought("hm"), { turn: "T" });
     server.write("s3", command("b", "done"), { turn: "T" });
@@ -91,7 +92,7 @@ describe("connection", () => {
     hold = true;
     server.reachable = true;
     await tick(20_000);
-    expect(s.getSnapshot().link).toEqual({ kind: "lost" }); // everything is here, but the server has not said so
+    expect(s.getSnapshot().link).toMatchObject({ kind: "lost" }); // everything is here, but the server has not said so
     release();
     // the changed step and the turn are no new entries
     expect(s.getSnapshot()).toMatchObject({ link: { kind: "back", reloaded: false }, away: { count: 2, firstKey: "s2" } });
@@ -187,6 +188,17 @@ describe("connection", () => {
     const s = await open();
     expect(s.getSnapshot().timeline.work).toBe("T");
   });
+});
+
+it("a missing part is said until it is read, and not where a gap entry says it itself", async () => {
+  server.state = { ...state(1), record: { complete: false } };
+  const s = await open();
+  expect(s.getSnapshot()).toMatchObject({ toldIncomplete: false, timeline: { incomplete: true } });
+  s.dismissIncomplete();
+  expect((await open()).getSnapshot().toldIncomplete).toBe(true);
+  server.write("gap:1", { kind: "gap", reason: "not_written", lost: null });
+  await tick();
+  expect(s.getSnapshot().timeline).toMatchObject({ incomplete: false, items: [{ type: "note", note: { kind: "gap" } }] });
 });
 
 it("a burst of frames is one picture, not one per frame", async () => {
@@ -309,6 +321,22 @@ describe("sending", () => {
     expect((await open()).draft()).toBe("half a thou");
   });
 
+  it("belongs to the person signed in, and signing out leaves nothing on the device", async () => {
+    const who = (userId: string) => new ChatSession("c1", server.transport(), { storage, online: () => false, userId, newId: () => `id-${userId}` });
+    const [a, b] = [who("a"), who("b")];
+    a.send("secret");
+    a.saveDraft("half");
+    await tick();
+    expect([who("a").getSnapshot().outbox.length, who("a").draft()]).toEqual([1, "half"]);
+    expect([who("b").getSnapshot().outbox.length, b.draft()]).toEqual([0, ""]);
+    storage.setItem("mc_auth_token", "t");
+    storage.setItem("mc_theme", "dark");
+    clearToken(); // a session that ran out keeps them
+    expect(who("a").draft()).toBe("half");
+    signOut();
+    expect(Object.keys(storage)).toEqual(["mc_theme"]);
+  });
+
   it("discard can be undone for a few seconds", async () => {
     const s = await open();
     net = false;
@@ -414,6 +442,28 @@ describe("stop", () => {
     server.say(state(2, { working: "unknown", canStop: "unknown", lastStop: { turn: "T", outcome: "incomplete" } }));
     await tick();
     expect(s.getSnapshot()).toMatchObject({ stopping: null, timeline: { work: "background", stopUnconfirmed: true } });
+  });
+
+  it("stopping once more: a second word that nobody could confirm it ends the waiting too", async () => {
+    server.write("t", turn("ended", { reason: "error", code: "stop_incomplete" }));
+    const unsure = (rev: number, at: string) => state(rev, { working: "unknown", canStop: "unknown", lastStop: { turn: "T", outcome: "incomplete", at } });
+    server.state = unsure(1, "a");
+    const cancel = vi.fn(async () => {});
+    const s = await open({ cancel });
+    await s.cancel();
+    expect([cancel.mock.calls.length, s.getSnapshot().stopping]).toEqual([1, "background"]);
+    server.say(unsure(2, "b"));
+    await tick();
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, timeline: { stopUnconfirmed: true } });
+  });
+
+  it("a waiting message that is not there any more counts as taken back; one the agent has does not", async () => {
+    const refuse = (reason: string) => async () => {
+      throw new Refused(404, reason);
+    };
+    expect(await (await open({ retract: refuse("message_unknown") })).retract("q")).toBe(true);
+    const s = await open({ retract: refuse("conflict") });
+    expect([await s.retract("q"), s.getSnapshot().notice?.code]).toEqual([false, "already_arrived"]);
   });
 
   it("a turn that ends in the same moment is no error; a failed stop says so", async () => {

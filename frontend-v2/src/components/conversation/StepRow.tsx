@@ -1,0 +1,197 @@
+"use client";
+
+/** One step of the chain: icon on the line, what it did, what came of it. */
+import { useId, useMemo, useState, type ReactNode } from "react";
+import { useTranslations } from "next-intl";
+import { IconBrain, IconFileText, IconHandStop, IconInfoCircle, IconMessage, IconPencil, IconSearch, IconTerminal2, IconTool, IconUsers, IconWorld, type Icon } from "@tabler/icons-react";
+import { Spinner } from "@/components/foundation/Indicators";
+import { summarize } from "@/components/chat/ElicitationCard";
+import type { LineDiff } from "@/lib/chatCore/lineDiff";
+import { stepDiffs, testSummary, type Note, type Step, type StepKind } from "@/lib/chatCore/steps";
+import type { RequestEvent } from "@/lib/chatCore/types";
+import { serverNow } from "@/lib/chatCore/transport";
+import { useNow } from "@/hooks/useNow";
+import { maskSecrets } from "@/lib/maskSecrets";
+import { cn } from "@/lib/utils";
+import { Clamp } from "./Clamp";
+import { Counts, Diff } from "./Diff";
+import { Prose } from "./Prose";
+import { between, clock, duration } from "./format";
+
+export const STEP_ICON: Record<StepKind, Icon> = {
+  think: IconBrain,
+  say: IconMessage,
+  read: IconFileText,
+  search: IconSearch,
+  edit: IconPencil,
+  command: IconTerminal2,
+  web: IconWorld,
+  agent: IconUsers,
+  ask: IconHandStop,
+  note: IconInfoCircle,
+  tool: IconTool,
+};
+const STROKE = 1.75;
+/** Machine values (path, command, pattern) are set in the mono font. */
+const MACHINE = new Set<StepKind>(["read", "search", "edit", "command", "web"]);
+/** Longer than a phone row: the row opens to show it in full. */
+const LONG = 32;
+
+function RunningFor({ since, frozen }: { since: string | null; frozen: boolean }) {
+  const t = useTranslations("conversation.step");
+  useNow(1000);
+  const from = since ? Date.parse(since) : NaN;
+  if (frozen || Number.isNaN(from)) return <>{t("runningPlain")}</>;
+  return <>{t("running", { clock: clock(serverNow() - from) })}</>;
+}
+
+/** What came of the step, in a word or a number. */
+function Meta({ step, diffs, frozen }: { step: Step; diffs: LineDiff[]; frozen: boolean }) {
+  const t = useTranslations("conversation");
+  if (step.status === "running") return <RunningFor since={step.began} frozen={frozen} />;
+  if (step.status === "failed") return <span className="text-ui-destructive">{step.exitCode ? t("step.failedCode", { code: step.exitCode }) : t("step.failed")}</span>;
+  if (step.status !== "done") return <>{t(`step.${step.status}`)}</>;
+  if (step.helpers?.length) {
+    const count = step.helpers.length;
+    const working = step.helpers.filter((h) => h.status === "running").length;
+    const done = step.helpers.filter((h) => h.status === "done").length;
+    return <>{working ? t("helper.count", { count: working }) : done === count ? t("helper.allDone", { count }) : t("helper.some", { done, count })}</>;
+  }
+  if (diffs.length) return <Counts stats={{ additions: sum(diffs, "additions"), deletions: sum(diffs, "deletions") }} />;
+  if (step.found?.matches != null) return <>{step.found.files ? t("step.matchesFiles", { count: step.found.matches, files: step.found.files }) : t("step.matches", { count: step.found.matches })}</>;
+  if (step.kind === "command") {
+    const tests = testSummary(step.output);
+    if (tests) return <span className="text-ui-ok">{t("step.tests", tests)}</span>;
+    const took = between(step.began, step.ended);
+    return <span className="text-ui-ok">{t("step.ok")}{took !== null && took >= 1000 ? ` · ${took < 60_000 ? `${Math.round(took / 1000)} s` : duration(t, took)}` : ""}</span>;
+  }
+  if (step.images) return <>{t("step.images", { count: step.images })}</>;
+  if (step.request) return <Answered request={step.request} />;
+  return null;
+}
+const sum = (diffs: LineDiff[], of: "additions" | "deletions") => diffs.reduce((n, d) => n + d[of], 0);
+
+function Answered({ request }: { request: RequestEvent }) {
+  const t = useTranslations("chat.question");
+  if (request.status !== "answered") return <>{t(request.status === "open" ? "expired" : request.status)}</>;
+  const words = request.type === "question" ? summarize(request.answer as Record<string, unknown> | null, t("yes"), t("no")) : "";
+  return <>{words || t("answered")}</>;
+}
+
+/** Output of a command: its end first of all, the whole on request. */
+function Output({ text }: { text: string }) {
+  const t = useTranslations("conversation.step");
+  return (
+    <div className="rounded-md hairline bg-ui-card px-3 py-2">
+      <Clamp more={t("showAll")} less={t("showLess")}>
+        <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{maskSecrets(text)}</pre>
+      </Clamp>
+    </div>
+  );
+}
+
+function Detail({ step, diffs, object }: { step: Step; diffs: LineDiff[]; object: string }) {
+  const t = useTranslations("conversation");
+  return (
+    <div className="flex flex-col gap-2 pt-1 pb-2">
+      {step.lost ? <div className="text-xs text-ui-warn">{t("step.replaced")}</div> : null}
+      {step.path || object.length > LONG ? <div className="font-mono text-xs leading-relaxed whitespace-pre-wrap text-ui-muted-foreground wrap-anywhere">{step.path ?? object}</div> : null}
+      {step.helpers?.map((h, i) => (
+        <div key={h.id ?? i} className="flex gap-2 text-sm">
+          <span className="min-w-0 flex-1 truncate">{h.id ?? h.agent ?? t("helper.unnamed")}{h.task ? <span className="text-ui-muted-foreground"> · {h.task}</span> : null}</span>
+          <span className={cn("shrink-0 text-xs", h.status === "failed" ? "text-ui-destructive" : "text-ui-muted-foreground")}>
+            {t(`helper.${h.status}`)}
+            {h.duration_ms ? ` · ${duration(t, h.duration_ms)}` : ""}
+          </span>
+        </div>
+      ))}
+      {diffs.length ? diffs.map((d, i) => <Diff key={i} diff={d} cut={t("step.cut")} />) : step.output?.trim() ? <Output text={step.output} /> : step.status !== "running" && step.kind === "command" ? <div className="text-xs text-ui-muted-foreground">{t("step.noOutput")}</div> : null}
+    </div>
+  );
+}
+
+/** One quiet sentence for what is neither a message nor a step. */
+export function NoteText({ note }: { note: Note }) {
+  const t = useTranslations("conversation");
+  switch (note.kind) {
+    case "other":
+      return <>{t("step.unknown", { name: note.was })}</>;
+    case "gap":
+      return (
+        <span className="text-ui-warn">
+          {t("gap.title")}
+          {note.reason && t.has(`gap.${note.reason}`) ? ` · ${t(`gap.${note.reason}`)}` : ""}
+          {note.lost ? ` · ${t("gap.lost", { count: note.lost })}` : ""}
+        </span>
+      );
+    case "compaction":
+      return <>{t("step.summarised")}</>;
+    case "message":
+      return <>{t("step.sentBy")} · {note.text}</>;
+    case "error":
+    case "notice": {
+      const words = note.code && t.has(`code.${note.code}`) ? t(`code.${note.code}`) : note.text;
+      return note.kind === "error" ? <span className="text-ui-destructive first-letter:uppercase">{words}</span> : <>{words}</>;
+    }
+    default:
+      return <>{t("step.unknown", { name: (note as { kind: string }).kind })}</>;
+  }
+}
+
+function Thought({ step }: { step: Step }) {
+  const t = useTranslations("conversation.step");
+  return (
+    <Clamp more={t("showAll")} less={t("showLess")} lines={step.growing ? "max-h-none" : "max-h-40"}>
+      <p className="text-sm leading-relaxed whitespace-pre-line text-ui-muted-foreground italic wrap-anywhere">{step.text?.trim()}</p>
+    </Clamp>
+  );
+}
+
+/** `frozen`: the connection is gone, so nothing may look as if it moved. */
+export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
+  const t = useTranslations("conversation");
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const StepIcon = STEP_ICON[step.kind];
+  const active = step.status === "running" || step.status === "waiting";
+  const object = maskSecrets(step.object ?? "");
+  const diffs = useMemo(() => stepDiffs(step), [step]);
+
+  let body: ReactNode;
+  let opens = false;
+  if (step.kind === "think") body = <div className="py-1"><Thought step={step} /></div>;
+  else if (step.kind === "say") body = <div className="py-1"><Prose text={step.text ?? ""} /></div>;
+  else if (step.kind === "note") body = <p className="py-1 text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={step.note!} /></p>;
+  else {
+    // What was read or found is a long text the row already sums up; a failed
+    // step always shows why.
+    const summed = (step.kind === "read" || step.kind === "search") && step.status !== "failed";
+    opens = step.kind !== "ask" && (step.kind === "command" || object.length > LONG || diffs.length > 0 || !!step.helpers?.length || (!summed && !!step.output?.trim()));
+    const word = step.kind === "ask" ? t("verb.ask") : step.kind === "agent" ? t("verb.agent") : step.verb && step.verb !== "other" ? t(`verb.${step.verb}`) : step.name;
+    const row = (
+      <>
+        <span className={cn("shrink-0", active ? "text-ui-foreground" : "text-ui-foreground/80")}>{word}</span>
+        <span className={cn("min-w-0 truncate text-ui-muted-foreground", MACHINE.has(step.kind) ? "font-mono text-xs" : "text-sm")}>{step.kind === "ask" ? step.text : object}</span>
+        <span className="ml-auto shrink-0 pl-2 text-xs text-ui-muted-foreground tabular-nums"><Meta step={step} diffs={diffs} frozen={frozen} /></span>
+      </>
+    );
+    body = opens ? (
+      <>
+        <button type="button" data-opens aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex min-h-7 w-full items-center gap-2 rounded-sm text-left text-sm">
+          {row}
+        </button>
+        <div id={id} data-detail hidden={!open}>{open ? <Detail step={step} diffs={diffs} object={object} /> : null}</div>
+      </>
+    ) : (
+      <div className="flex min-h-7 items-center gap-2 text-sm">{row}</div>
+    );
+  }
+  return (
+    <li data-step={step.kind} data-status={step.status} className="relative grid grid-cols-[20px_minmax(0,1fr)] gap-x-2.5">
+      <span className="relative z-10 mt-1 flex size-5 items-center justify-center rounded-full bg-ui-background">
+        {step.status === "running" && !frozen ? <Spinner /> : <StepIcon aria-hidden className={cn("size-3.5", active ? "text-ui-foreground" : "text-ui-muted-foreground")} stroke={STROKE} />}
+      </span>
+      <div className="min-w-0">{body}</div>
+    </li>
+  );
+}

@@ -1,0 +1,605 @@
+#!/usr/bin/env node
+/**
+ * A stand-in for the backend of the new chat view, for development and for
+ * `check.mjs`. It keeps chats in memory and speaks the read contract of
+ * `docs/specs/chat-entries.md` (entries, state document, half-written answer)
+ * over real HTTP and SSE, plus the commands of `docs/specs/chat-commands.md`,
+ * which no backend has yet.
+ *
+ *   node scripts/chat-dev/server.mjs [--port 8099] [--texts texts.json]
+ *   NEXT_PUBLIC_API_URL=http://127.0.0.1:8099 npm run dev
+ *   http://localhost:3001/conversation
+ *
+ * The browser talks to it directly: Next's development proxy keeps a stream
+ * open towards the browser after the server behind it has gone.
+ *
+ * Chats: `weather-running`, `weather-done`, `playground` (a made-up agent
+ * answers; see `play`), `empty`, `long`, and every recorded conversation as
+ * `rec-<name>`. `POST /__dev/<what>` causes trouble on purpose (see `dev`).
+ */
+import { createServer } from "node:http";
+import { readFileSync, readdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const arg = (name, fallback) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
+const PORT = Number(arg("--port", 8099));
+const TEXTS = JSON.parse(readFileSync(arg("--texts", join(HERE, "texts.json")), "utf8"));
+const RECORDED = join(HERE, "../../src/lib/chatCore/__fixtures__/recorded");
+const PING_MS = 15_000;
+const MAX_TEXT = 20_000;
+const MAX_FILE = 5_000_000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Fixed width like the backend, so it sorts as text. */
+const stamp = (ms = Date.now()) => new Date(ms).toISOString().replace("Z", "000+00:00");
+
+// ── a chat ────────────────────────────────────────────────────────────────
+
+class Chat {
+  constructor(id, title) {
+    Object.assign(this, { id, entries: new Map(), nextRev: 1, resetRev: 0, nextSeq: 1, streams: new Set(), live: new Map(), sent: new Map(), files: new Map(), queue: [], turn: null, helpers: [], agentAlive: true, received: [] });
+    this.known = { title, harness: "claude", model: { confirmed: "Opus 5.5" }, effort: { confirmed: "high" }, context: { usedPct: 23 }, lastStop: null, capabilities: { cancel: "yes", queue: "adapter", attachments: ["image", "file"] } };
+    this.stateRev = 0;
+  }
+
+  /** The state document: what works and what waits, from what is there. */
+  get state() {
+    const turns = [...this.entries.values()].filter((e) => e.event.kind === "turn" && e.event.status === "running");
+    const working = this.silent || (this.known.lastStop?.outcome === "incomplete" && !turns.length) ? "unknown" : turns.length || this.helpers.length ? "yes" : "no";
+    return {
+      working,
+      canStop: working,
+      background: { running: this.helpers.length, steps: this.helpers },
+      queue: this.queue.map((id) => ({ messageId: id, origin: "operator", state: this.sent.get(id).state === "lost" ? "lost" : this.turn ? "queued" : "starting", text: this.sent.get(id).text, attachments: this.sent.get(id).attachments })),
+      ...this.known,
+      rev: this.stateRev,
+    };
+  }
+  setState(change = {}) {
+    Object.assign(this.known, change);
+    this.stateRev = this.nextRev++;
+    for (const s of this.streams) {
+      s.look();
+      s.frame("state", this.state);
+    }
+  }
+
+  put(key, event, { ts = stamp(), turn = null } = {}) {
+    const old = this.entries.get(key);
+    const place = old?.ts ?? ts;
+    const entry = { id: old?.id ?? randomUUID(), key, rev: this.nextRev++, seq: old?.seq ?? this.nextSeq++, ts: place, sessionId: "dev", turn: old ? old.turn : turn, nativeRef: null, event: { ts: place, ...event } };
+    this.entries.set(key, entry);
+    this.live.delete(key);
+    this.wake();
+    return entry;
+  }
+  patch(key, change) {
+    this.put(key, { ...this.entries.get(key).event, ...change });
+  }
+  remove(key) {
+    this.entries.delete(key);
+    this.resetRev = this.nextRev++;
+    this.wake();
+  }
+  grow(part) {
+    this.live.set(part.key, part);
+    this.sendLive();
+  }
+  sendLive() {
+    for (const s of this.streams) s.frame("live", { parts: [...this.live.values()] });
+  }
+  wake() {
+    for (const s of this.streams) s.look();
+  }
+  sorted() {
+    return [...this.entries.values()].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : a.seq - b.seq));
+  }
+}
+
+// ── the made-up agent ─────────────────────────────────────────────────────
+
+const say = (text) => ({ kind: "message", role: "assistant", text });
+const think = (text) => ({ kind: "thinking", text });
+/** `title` like the real one: "$ make", "read: a.ts", "grep: src". */
+const tool = (tool_kind, title, more = {}) => ({ kind: "tool", tool_kind, name: { execute: "bash", read: "read", search: "grep", edit: "edit", fetch: "web", other: "task" }[tool_kind], title, input: tool_kind === "execute" ? { command: title.replace(/^\$ /, "") } : {}, status: "running", result: null, ...more });
+const userMessage = (id, text, attachments) => ({ kind: "message", role: "user", origin: "operator", text, message: id, attachments });
+
+class Stopped extends Error {}
+class Empty extends Error {}
+
+/** One turn: `act` gets the tools to write steps; stop ends it at once. */
+async function runTurn(chat, messageId, act) {
+  const id = `t-${randomUUID().slice(0, 12)}`;
+  const turn = { id, stopped: false, answers: new Map(), open: null };
+  chat.turn = turn;
+  const at = { turn: id };
+  const sent = chat.sent.get(messageId);
+  const begun = { kind: "turn", status: "running", trigger: messageId ? "message" : "harness", message: messageId ?? null, attempt: sent?.attempt ?? 1 };
+  if (messageId) chat.queue = chat.queue.filter((q) => q !== messageId);
+  chat.put(`turn:${id}`, begun, at);
+  if (messageId) {
+    if (chat.entries.has(`msg:${messageId}`)) chat.entries.get(`msg:${messageId}`).turn = id;
+    chat.put(`msg:${messageId}`, userMessage(messageId, sent.text, sent.attachments), { ...at, ts: stamp(Date.now() + 1) });
+  }
+  chat.setState(messageId ? { lastStop: null } : {});
+  let n = 0;
+  const wait = async (ms) => {
+    for (let left = ms; left > 0; left -= 50) {
+      if (turn.stopped) throw new Stopped();
+      await sleep(Math.min(50, left));
+    }
+    if (turn.stopped) throw new Stopped();
+  };
+  /** Text that grows word by word, then stands. */
+  const grow = async (text, thinking, pace = 40) => {
+    const key = `e:${id}:${++n}`;
+    const event = thinking ? think : say;
+    // A long text grows line by line, or it would take minutes.
+    const words = text.split(text.length > 2000 ? /(?<=\n)/ : /(?<=\s)/);
+    const ts = stamp();
+    for (let i = 1; i < words.length; i++) {
+      const part = words.slice(0, i).join("");
+      chat.grow({ key, turn: id, ts, event: event(part) });
+      try {
+        await wait(pace);
+      } catch (e) {
+        chat.put(key, event(part), { ...at, ts });
+        throw e;
+      }
+    }
+    chat.put(key, event(text), { ...at, ts });
+  };
+  const step = async (kind, title, ms, end = {}, output = []) => {
+    const key = `tool:${id}:c${++n}`;
+    const ev = tool(kind, title);
+    chat.put(key, ev, at);
+    for (const line of output) {
+      await wait(ms / output.length);
+      chat.grow({ key, turn: id, ts: stamp(), event: { ...ev, result: line } });
+    }
+    if (!output.length) await wait(ms);
+    chat.patch(key, { status: "done", result: "ok", ended_at: stamp(), ...end });
+    return key;
+  };
+  const ask = async (message, schema, more = {}) => {
+    const key = `req:${randomUUID().slice(0, 8)}`;
+    chat.put(key, { kind: "request", type: "question", status: "open", message, schema, plan_approval: false, ...more }, at);
+    turn.open = key;
+    while (!turn.answers.has(key)) await wait(50);
+    return turn.answers.get(key);
+  };
+  let reason = "completed";
+  let code = null;
+  try {
+    await act({ chat, at, wait, grow, step, ask });
+  } catch (e) {
+    if (e instanceof Empty) code = "empty_turn";
+    else if (e instanceof Stopped) [reason, code] = turn.lost ? ["interrupted", "restarted"] : turn.unsure ? ["error", "stop_incomplete"] : ["cancelled", null];
+    else [reason, code] = ["error", String(e.message)];
+  }
+  chat.live.clear();
+  chat.sendLive();
+  // As the writer does it: nothing of a turn stays open behind its end.
+  for (const e of [...chat.entries.values()].filter((x) => x.turn === id)) {
+    if (e.event.kind === "tool" && e.event.status === "running") chat.patch(e.key, { status: turn.stopped && !turn.lost ? "stopped" : "unfinished", ended_at: stamp() });
+    if (e.event.kind === "request" && e.event.status === "open") chat.patch(e.key, { status: turn.stopped ? "cancelled" : "expired", reason: "turn_ended", ended_at: stamp() });
+  }
+  chat.put(`turn:${id}`, { ...begun, status: "ended", ended_at: stamp(), reason, ...(code ? { code } : {}) });
+  if (sent) Object.assign(sent, { state: "ended", reason: code ?? { completed: "answered", cancelled: "cancelled" }[reason] });
+  chat.turn = null;
+  chat.setState();
+  void next(chat);
+}
+
+/** What the playground's agent does, by a word in the message. */
+const PLAY = {
+  sleep: async (a) => {
+    await a.grow("This takes a while.", true);
+    await a.step("execute", "$ sleep 300", 300_000);
+  },
+  ask: async (a) => {
+    const got = await a.ask("Which colour do you prefer?", { type: "object", properties: { colour: { type: "string", oneOf: [{ const: "Red", title: "Red", description: "Warm" }, { const: "Blue", title: "Blue" }], default: "Red" } } });
+    await a.grow(`You chose **${got?.colour ?? "nothing"}**.`);
+  },
+  form: async (a) => {
+    await a.ask("Two things before I start:", { type: "object", properties: { where: { type: "string", title: "Where should it run?", oneOf: [{ const: "local", title: "On this machine" }, { const: "box", title: "On the box" }] }, where__other: { type: "string" }, when: { type: "array", title: "When?", items: { anyOf: [{ const: "now", title: "Now" }, { const: "night", title: "At night" }] } }, note: { type: "string", title: "Anything else?" } } });
+    await a.grow("Thanks, I have what I need.");
+  },
+  fail: async (a) => {
+    await a.grow("I start with the file.", true);
+    await a.step("read", "read: src/app.ts", 300);
+    throw new Error("model_unreachable");
+  },
+  todo: async (a) => {
+    const items = ["Read the code", "Change it", "Run the tests"];
+    for (let n = 0; n <= items.length; n++) {
+      a.chat.put(`e:${a.at.turn}:plan${n}`, { kind: "plan", items: items.map((content, i) => ({ content, status: i < n ? "completed" : i === n ? "in_progress" : "pending" })) }, a.at);
+      if (n < items.length) await a.step("execute", `$ step ${n + 1}`, 1500);
+    }
+    await a.grow("All three are done.");
+  },
+  helpers: async (a) => {
+    const key = `tool:${a.at.turn}:helper`;
+    const helper = (status) => [{ id: "StyleReader", agent: "scout", task: "Look at the styles", status, duration_ms: status === "done" ? 2400 : null }];
+    a.chat.put(key, tool("other", "Look at the styles", { helpers: helper("running") }), a.at);
+    await a.wait(600);
+    a.chat.patch(key, { status: "done", result: "spawned" }); // measured: done first …
+    await a.wait(900);
+    a.chat.patch(key, { status: "running", result: null }); // … then running again
+    await a.wait(1500);
+    a.chat.patch(key, { status: "done", result: "found it", ended_at: stamp(), helpers: helper("done") });
+    await a.grow("The helper found it.");
+  },
+  /** The answer is finished, the helper is not; then the harness starts the model again by itself. */
+  leaves: async (a) => {
+    const key = `tool:${a.at.turn}:helper`;
+    const helper = (status) => [{ id: "SlowHelper", agent: "task", task: "Count slowly", status, duration_ms: status === "running" ? null : 6000 }];
+    a.chat.put(key, tool("other", "Starting a slow helper", { status: "done", result: "spawned", helpers: helper("running") }), a.at);
+    await a.grow("I have started a helper and will tell you when it is done.");
+    a.chat.helpers = [key];
+    a.chat.helperEnds = async (status) => {
+      a.chat.helpers = [];
+      a.chat.patch(key, { helpers: helper(status) });
+      a.chat.setState();
+    };
+    a.chat.helper = setTimeout(async () => {
+      await a.chat.helperEnds("done");
+      await runTurn(a.chat, null, (b) => b.grow("The helper is done. It found nothing wrong."));
+    }, 6000);
+  },
+  nothing: async () => {
+    await sleep(300);
+    throw new Empty();
+  },
+  many: async (a) => {
+    for (let n = 1; n <= 200; n++) await a.step("execute", `$ step ${n}`, 20);
+    await a.grow("200 steps.");
+  },
+  kinds: async (a) => {
+    await a.grow("Every kind of step once.", true);
+    await a.step("read", "read: missing.ts", 100, { status: "failed", result: "No such file: missing.ts" });
+    await a.step("search", "grep: nothing", 100, { input: { pattern: "nothing" }, found: { matches: 0, files: 0 } });
+    await a.step("execute", "$ exit 3", 100, { status: "failed", exit_code: 3, result: "it went wrong" });
+    await a.step("execute", `$ seq 10000 && ${"echo a-very-long-command ".repeat(9)}`, 100, { result: Array.from({ length: 10000 }, (_, i) => i + 1).join("\n") });
+    await a.step("execute", "$ deploy --token", 100, { result: "Authorization: Bearer abcdef0123456789" });
+    await a.step("fetch", "fetch: example.com/docs", 100);
+    const other = `tool:${a.at.turn}:other`;
+    a.chat.put(other, { ...tool("other", "frobnicate: an unknown tool"), name: "frobnicate", status: "done", result: "it said something" }, a.at);
+    await a.step("edit", "edit: new.ts", 100, { locations: [`/w/${"very/long/folder/".repeat(12)}new.ts`], diffs: [{ path: "/w/src/new.ts", oldText: null, newText: "export const x = 1;\n" }] });
+    a.chat.put(`gap:${a.at.turn}`, { kind: "gap", reason: "not_written", lost: 2 }, a.at);
+    await a.grow(MARKDOWN, false, 8);
+  },
+};
+const MARKDOWN = `## What I found
+
+1. A list with **bold** and \`code\`
+2. and a [link](https://example.com)
+
+| File | Lines | Why it matters for the phone and the desktop | Owner |
+|---|---|---|---|
+| \`src/components/a-rather-long-name/Forecast.tsx\` | 120 | It draws the temperature twice | web |
+| \`src/api/weather.ts\` | 40 | It reads the numbers | api |
+
+\`\`\`ts
+${Array.from({ length: 100 }, (_, i) => `const line${i + 1} = "code that is wider than a phone screen, on purpose, and also wider than the reading column of a desktop screen, line ${i + 1}";`).join("\n")}
+\`\`\`
+
+> Done, and nothing jumped.`;
+
+async function shortTurn(a) {
+  await a.grow("A short one. I look and then answer.", true);
+  await a.step("execute", "$ echo hello", 700, { result: "hello" }, ["hel", "hello"]);
+  await a.grow("Here is the answer, written while you watch. It ends exactly where it stopped growing.", false, 120);
+}
+
+async function next(chat) {
+  if (chat.turn || !chat.agentAlive) return;
+  const messageId = chat.queue.find((id) => chat.sent.get(id).state === "queued");
+  if (!messageId) return;
+  const sent = chat.sent.get(messageId);
+  sent.state = "handed_over";
+  chat.received.push(messageId);
+  const word = Object.keys(PLAY).find((w) => sent.text.toLowerCase().includes(w));
+  await runTurn(chat, messageId, word && !(sent.attempt > 1 && word === "fail") ? PLAY[word] : shortTurn);
+}
+
+// ── chats to look at ──────────────────────────────────────────────────────
+
+const chats = new Map();
+const add = (id, title) => {
+  const c = new Chat(id, title);
+  chats.set(id, c);
+  return c;
+};
+
+/** The conversation of the accepted prototype, at one of its moments. */
+function weather(id, { done }) {
+  const c = add(id, TEXTS.title);
+  const now = Date.now();
+  const start = done ? now - 600_000 : now - 108_000;
+  let at = start;
+  const turn = "weather";
+  const put = (key, ev, secs) => c.put(key, ev, { ts: stamp((at += secs * 1000)), turn });
+  const begun = { kind: "turn", status: "running", trigger: "message", message: "w1" };
+  c.put("turn:weather", begun, { ts: stamp(start), turn });
+  c.put("msg:w1", userMessage("w1", TEXTS.question, []), { ts: stamp(start + 1), turn });
+  const ok = (more) => ({ status: "done", result: "ok", ...more });
+  const [t1, t2, t3] = TEXTS.thoughts;
+  put("1", think(t1), 4);
+  put("2", tool("read", "read: Forecast.tsx", ok({ input: { path: "src/components/Forecast.tsx" } })), 4);
+  put("3", think(t2), 8);
+  put("4", tool("search", "grep: src", ok({ input: { pattern: "{temp}°" }, found: { matches: 5, files: 3 } })), 6);
+  put("5", tool("read", "read: Forecast.test.tsx", ok({ input: { path: "src/components/Forecast.test.tsx" } })), 6);
+  put("6", think(t3), 10);
+  const around = (middle) => [...Array.from({ length: 40 }, (_, i) => `// line ${i + 1}`), '    <div className="forecast-now">', ...middle, "      <Conditions code={data.code} />", "    </div>"].join("\n");
+  const path = "/workspace/src/components/Forecast.tsx";
+  put("7", tool("edit", "edit: Forecast.tsx", ok({ locations: [path], diffs: [{
+    path,
+    oldText: around(['      <span className="temp">{temp}°</span>', '      <span className="temp sm:hidden">{temp}°</span>']),
+    newText: around(['      <span className="temp text-4xl sm:text-6xl">', "        {temp}°", "      </span>"]),
+  }] })), 20);
+  put("8", tool("execute", "$ npm test", ok({ result: "✓ src/components/Forecast.test.tsx (6 tests)\n✓ src/api/weather.test.ts (17 tests)\nTests  23 passed (23)" })), 12);
+  put("9", tool("execute", "$ npm run build"), done ? 40 : 24);
+  if (!done) return c;
+  c.patch("9", { status: "done", result: "✓ 412 modules transformed.\n✓ built in 8.4s", ended_at: stamp(at + 8000) });
+  put("10", say(TEXTS.answer), 10);
+  c.put("turn:weather", { ...begun, status: "ended", ended_at: stamp(at), reason: "completed" });
+  return c;
+}
+
+function long(id) {
+  const c = add(id, `A very long title that does not fit on a phone and has to end in three dots, ${"really ".repeat(8)}`);
+  for (let n = 0; n < 150; n++) {
+    const at = { ts: stamp(Date.now() - (200 - n) * 60_000), turn: `t${n}` };
+    c.put(`turn:t${n}`, { kind: "turn", status: "ended", trigger: "message", message: `l${n}`, ended_at: stamp(Date.parse(at.ts) + 12_000), reason: "completed" }, at);
+    c.put(`msg:l${n}`, userMessage(`l${n}`, n === 148 ? `${"x".repeat(300)} ${"A long message. ".repeat(320)}` : `Question ${n + 1}`, []), at);
+    c.put(`a${n}`, say(`Answer ${n + 1}. ${"It has a few words more than the question. ".repeat(3)}`), at);
+  }
+  return c;
+}
+
+function recorded(name) {
+  const c = add(`rec-${name}`, name);
+  for (const f of JSON.parse(readFileSync(join(RECORDED, `${name}.json`), "utf8")).frames) {
+    if (f.entry) c.put(f.entry.key, f.entry.event, f.entry);
+  }
+}
+
+function reset() {
+  for (const c of chats.values()) for (const s of [...c.streams]) s.end();
+  chats.clear();
+  weather("weather-running", { done: false });
+  weather("weather-done", { done: true });
+  add("playground", "Playground").setState({ mode: { value: "default", options: [{ value: "default", name: "Standard" }, { value: "plan", name: "Plan" }] } });
+  add("empty", null);
+  add("gaps", "Something is missing");
+  chats.get("gaps").setState({ record: { complete: false } });
+  long("long");
+  for (const f of readdirSync(RECORDED)) recorded(f.replace(/\.json$/, ""));
+}
+
+// ── trouble on purpose ────────────────────────────────────────────────────
+
+/** `down`: no answer at all. `faults`: what the next matching requests get. */
+const trouble = { down: false, faults: [], delay: 0 };
+
+const dev = {
+  reset: () => {
+    Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, opening: false });
+    reset();
+  },
+  /** Nobody answers, and every open connection breaks. */
+  down: ({ on }) => {
+    trouble.down = on;
+    if (on) for (const c of chats.values()) for (const s of [...c.streams]) s.cut();
+  },
+  /** From now on a stop cannot be confirmed. */
+  stopFails: ({ on = true }) => void (trouble.stopFails = on),
+  opening: () => void (trouble.opening = true),
+  delay: ({ ms }) => void (trouble.delay = ms),
+  /** {match, times, status, reason} refuses; {match, dropAnswer} does the work and cuts the answer. */
+  fault: (f) => void trouble.faults.push({ times: 1, ...f }),
+  put: ({ chat, key, event, turn, ts }) => {
+    chats.get(chat).put(key, event, { turn, ts });
+    if (event.kind === "turn") chats.get(chat).setState();
+  },
+  remove: ({ chat, key }) => chats.get(chat).remove(key),
+  state: ({ chat, state }) => chats.get(chat).setState(state),
+  /** Nothing is heard from the agent any more, though it should work. */
+  silent: ({ chat, on }) => {
+    chats.get(chat).silent = on;
+    chats.get(chat).setState();
+  },
+  /** The agent's process: gone means its queue is lost and its turn breaks. */
+  agent: ({ chat, alive }) => {
+    const c = chats.get(chat);
+    c.agentAlive = alive;
+    if (alive) return void next(c);
+    for (const id of c.queue) c.sent.get(id).state = "lost";
+    c.setState();
+    if (c.turn) Object.assign(c.turn, { stopped: true, lost: true });
+  },
+  look: ({ chat }) => {
+    const c = chats.get(chat);
+    return { rev: c.nextRev - 1, received: c.received, entries: c.sorted(), state: c.state, sent: [...c.sent] };
+  },
+};
+
+// ── HTTP ──────────────────────────────────────────────────────────────────
+
+const json = (res, status, body) => {
+  res.writeHead(status, { "content-type": "application/json", date: new Date().toUTCString() });
+  res.end(body === undefined ? "" : JSON.stringify(body));
+};
+const readBody = async (req) => {
+  const parts = [];
+  for await (const p of req) parts.push(p);
+  return Buffer.concat(parts);
+};
+
+function stream(req, res, chat, after) {
+  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+  let rev = after;
+  const s = {
+    frame: (event, data, id) => res.write(`${id === undefined ? "" : `id: ${id}\n`}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+    end: () => {
+      clearInterval(ping);
+      chat.streams.delete(s);
+      res.end();
+    },
+    cut: () => {
+      clearInterval(ping);
+      chat.streams.delete(s);
+      res.destroy();
+    },
+    look: () => {
+      const current = chat.nextRev - 1;
+      if (!Number.isInteger(rev) || rev < chat.resetRev || rev > current) {
+        s.frame("reload", {});
+        return s.end();
+      }
+      const changed = [...chat.entries.values()].filter((e) => e.rev > rev).sort((a, b) => a.rev - b.rev);
+      for (const e of changed) s.frame("entry", e, e.rev);
+      rev = current;
+    },
+  };
+  const ping = setInterval(() => s.frame("ping", {}), PING_MS);
+  req.on("close", () => {
+    clearInterval(ping);
+    chat.streams.delete(s);
+  });
+  s.look();
+  if (res.writableEnded) return;
+  chat.streams.add(s);
+  // A client that joins in the middle sees the half-written text (ADR-117 §1.6).
+  s.frame("state", chat.state);
+  if (chat.live.size) s.frame("live", { parts: [...chat.live.values()] });
+  s.frame("caught_up", { rev }, rev);
+}
+
+function page(chat, query) {
+  const limit = Number(query.get("limit") ?? 200);
+  const all = chat.sorted();
+  const before = query.get("before");
+  const end = before ? Math.max(0, all.findIndex((e) => e.id === before)) : all.length;
+  const start = Math.max(0, end - limit);
+  return { entries: all.slice(start, end), rev: chat.nextRev - 1, resetRev: chat.resetRev, hasMore: start > 0, reload: false, state: chat.state };
+}
+
+/** Takes a message once per id; a lost or broken one is delivered again. */
+function take(chat, { messageId, text, attachments }) {
+  const known = chat.sent.get(messageId);
+  const fine = known && (["queued", "handed_over"].includes(known.state) || ["answered", "cancelled", "withdrawn", "empty_turn", "stop_incomplete"].includes(known.reason));
+  if (fine) return { messageId, duplicate: true, delivery: known };
+  chat.sent.set(messageId, { text, attachments: attachments.map((id) => chat.files.get(id)), state: "queued", attempt: (known?.attempt ?? 0) + 1, reason: null });
+  if (!chat.queue.includes(messageId)) chat.queue.push(messageId);
+  chat.setState();
+  void next(chat);
+  // `trouble.opening`: a chat that is just being opened knows no more yet.
+  return { messageId, duplicate: false, delivery: trouble.opening ? null : { state: "queued", attempt: chat.sent.get(messageId).attempt } };
+}
+
+async function command(req, chat, rest, raw) {
+  const body = req.headers["content-type"]?.startsWith("application/json") && raw.length ? JSON.parse(raw) : {};
+  const [what, id, sub] = rest;
+  if (what === "messages" && req.method === "POST") {
+    if (body.text.length > MAX_TEXT) return [422, { reason: "too_long" }];
+    return [200, take(chat, body)];
+  }
+  if (what === "messages") {
+    const sent = chat.sent.get(id);
+    if (!sent) return [404, { reason: "message_unknown" }];
+    if (req.method === "GET") return [200, { messageId: id, delivery: { state: sent.state, attempt: sent.attempt, reason: sent.reason } }];
+    if (sent.state !== "queued" && sent.state !== "lost") return [409, { reason: "conflict" }];
+    chat.queue = chat.queue.filter((q) => q !== id);
+    chat.sent.delete(id);
+    chat.setState();
+    return [200, {}];
+  }
+  if (what === "cancel") {
+    const outcome = trouble.stopFails ? "incomplete" : "stopped";
+    if (chat.turn) {
+      Object.assign(chat.turn, { stopped: true, unsure: trouble.stopFails });
+      const { id: turn } = chat.turn;
+      while (chat.turn?.id === turn) await sleep(20);
+      chat.setState({ lastStop: { turn, outcome, at: stamp() } });
+      return [202, {}];
+    }
+    if (!chat.helpers.length && chat.known.lastStop?.outcome === "incomplete") {
+      await sleep(400);
+      chat.setState({ lastStop: { turn: chat.known.lastStop.turn, outcome, at: stamp() } });
+      return [202, {}];
+    }
+    if (!chat.helpers.length) return [409, { reason: "nothing_running" }];
+    clearTimeout(chat.helper);
+    await sleep(400);
+    chat.known.lastStop = { turn: null, outcome, at: stamp() };
+    await chat.helperEnds("stopped");
+    return [202, {}];
+  }
+  if (what === "requests" && sub === "answer") {
+    if (!chat.turn || chat.turn.open !== id) return [409, { reason: "conflict" }];
+    const answered = body.action === "accept";
+    chat.patch(id, { status: answered ? "answered" : "cancelled", answer: body.content ?? null, ended_at: stamp() });
+    chat.turn.open = null;
+    chat.turn.answers.set(id, answered ? body.content : null);
+    return [200, {}];
+  }
+  if (what === "mode") {
+    chat.setState({ mode: { ...chat.known.mode, value: body.mode } });
+    return [200, {}];
+  }
+  if (what === "attachments") {
+    if (raw.length > MAX_FILE) return [413, { reason: "too_large" }];
+    const name = /filename="([^"]*)"/.exec(raw.subarray(0, 2000).toString())?.[1] ?? "file";
+    const file = { id: randomUUID(), name, size: raw.length };
+    chat.files.set(file.id, file);
+    return [201, file];
+  }
+  return [404, { reason: "failed" }];
+}
+
+const server = createServer(async (req, res) => {
+  if (req.headers.origin) {
+    res.setHeader("access-control-allow-origin", req.headers.origin);
+    res.setHeader("access-control-allow-credentials", "true");
+    res.setHeader("access-control-allow-headers", "authorization,content-type");
+    res.setHeader("access-control-allow-methods", "GET,POST,DELETE");
+    res.setHeader("access-control-expose-headers", "date");
+  }
+  if (req.method === "OPTIONS" && !trouble.down) return res.writeHead(204).end();
+  const url = new URL(req.url, "http://dev");
+  const raw = await readBody(req).catch(() => Buffer.alloc(0));
+  const path = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  if (path[0] === "__dev") {
+    try {
+      return json(res, 200, dev[path[1]](raw.length ? JSON.parse(raw) : {}) ?? {});
+    } catch (e) {
+      return json(res, 400, { error: String(e) });
+    }
+  }
+  if (trouble.down) return req.socket.destroy();
+  if (url.pathname === "/api/v1/auth/stream-ticket") return json(res, 200, { ticket: randomUUID(), expires_in: 60 });
+  if (url.pathname === "/api/v1/chat-dev/chats") return json(res, 200, [...chats.keys()]);
+  if (path.slice(0, 4).join("/") !== "api/v1/chat-record/chats") return json(res, 404, {});
+  if (trouble.delay) await sleep(trouble.delay);
+  const [, , , , chatId, ...rest] = path;
+  const chat = chats.get(chatId);
+  if (!chat) return json(res, 404, { detail: "Not found" });
+  const line = `${req.method} /${rest.join("/")}`;
+  const fault = trouble.faults.find((f) => f.times > 0 && line.includes(f.match));
+  if (fault) {
+    fault.times--;
+    if (!fault.dropAnswer) return json(res, fault.status, fault.reason ? { detail: { reason: fault.reason } } : { detail: "refused" });
+  }
+  if (rest[0] === "entries") return json(res, 200, page(chat, url.searchParams));
+  if (rest[0] === "events") return stream(req, res, chat, Number(url.searchParams.get("after_rev") ?? NaN));
+  const [status, body] = await command(req, chat, rest, raw);
+  if (fault?.dropAnswer) return req.socket.destroy();
+  json(res, status, body);
+});
+
+reset();
+server.listen(PORT, "127.0.0.1", () => console.log(`chat-dev: http://127.0.0.1:${PORT} (${chats.size} chats)`));

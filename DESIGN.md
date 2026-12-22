@@ -169,7 +169,7 @@ This system explicitly rejects: the generic AI-tool purple, color gradients, neo
 | `Dialog`, `Popover` | on the phone both are a sheet from the bottom, on the desktop a centred dialog or a panel at its trigger |
 | `ChoiceGroup`, `Switch` | one of a few (`rows`, `tiles`); on or off |
 | `EffortSlider` | the levels a model reports, nothing guessed |
-| `Caption`, `IconTile`, `Meter`, `Ring`, `LiveDot`, `Spinner` | show something, cannot be pressed |
+| `Caption`, `IconTile`, `Meter`, `Ring`, `LiveDot`, `Spinner`, `Divider`, `Skeleton` | show something, cannot be pressed |
 
 A missing building block is added there and shown on `/ui-kit`, not built inside a screen. Harness marks come from `components/shared/HarnessIcon.tsx`; third-party logos are not copied in again.
 

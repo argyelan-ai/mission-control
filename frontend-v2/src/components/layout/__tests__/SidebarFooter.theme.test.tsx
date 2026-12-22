@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/api", () => ({
   api: { system: { status: () => Promise.resolve({ components: { database: { status: "ok" }, redis: { status: "ok" } } }) } },
-  clearToken: vi.fn(),
+  signOut: vi.fn(),
 }));
 vi.mock("@/lib/store", () => ({
   useAppStore: () => ({ currentUser: { name: "Op" }, sidebarCollapsed: false, toggleSidebar: vi.fn() }),

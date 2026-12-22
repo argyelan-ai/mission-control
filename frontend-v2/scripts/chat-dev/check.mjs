@@ -1,0 +1,834 @@
+#!/usr/bin/env node
+/**
+ * Clicks through the new chat view in a real browser, against the development
+ * server, and keeps a picture of every state.
+ *
+ *   node scripts/chat-dev/server.mjs &
+ *   NEXT_PUBLIC_API_URL=http://127.0.0.1:8099 npx next dev --turbopack -p 3117 &
+ *   node scripts/chat-dev/check.mjs --out <folder> [--lang de] [--frame desktop] [--only name] [--texts texts.json]
+ *
+ * A check names the lines of the acceptance list it proves. What it cannot
+ * prove: anything behind the backend (a real agent, a real process), a real
+ * phone and its keyboard.
+ */
+import { chromium } from "playwright";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const arg = (name, fallback) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
+const APP = arg("--app", "http://localhost:3117");
+const DEV = arg("--dev", "http://127.0.0.1:8099");
+const OUT = arg("--out", null);
+const LANG = arg("--lang", "en");
+const PHONE = arg("--frame", "phone") === "phone";
+const TEXTS = JSON.parse(readFileSync(arg("--texts", join(HERE, "texts.json")), "utf8"));
+const ONLY = arg("--only", "");
+const catalog = (l) => JSON.parse(readFileSync(join(HERE, `../../messages/${l}.json`), "utf8"));
+const M = catalog(LANG);
+const T = M.conversation;
+if (OUT) mkdirSync(OUT, { recursive: true });
+
+const dev = async (what, body = {}) => (await fetch(`${DEV}/__dev/${what}`, { method: "POST", body: JSON.stringify(body) })).json();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, what, ms = 8000) => {
+  const end = Date.now() + ms;
+  let last;
+  while (Date.now() < end) {
+    try {
+      last = await fn();
+      if (last) return last;
+    } catch (e) {
+      last = e.message;
+    }
+    await sleep(40);
+  }
+  throw new Error(`not seen: ${what} (last: ${JSON.stringify(last)?.slice(0, 200)})`);
+};
+const assert = (ok, what) => {
+  if (!ok) throw new Error(what);
+};
+const same = (got, want, what) => assert(JSON.stringify(got) === JSON.stringify(want), `${what}: got ${JSON.stringify(got)?.slice(0, 300)}, want ${JSON.stringify(want)}`);
+
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+let ctx;
+async function context(more = {}) {
+  const c = await browser.newContext({ viewport: PHONE ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark", hasTouch: PHONE, isMobile: PHONE, ...more });
+  await c.addCookies([{ name: "NEXT_LOCALE", value: LANG, url: APP }]);
+  return c;
+}
+
+/** A page of the view with the few words a check needs. */
+async function open(chat, { on = ctx, wait = true } = {}) {
+  const page = await on.newPage();
+  page.errors = [];
+  page.on("pageerror", (e) => page.errors.push(e.stack ?? e.message));
+  page.on("console", (m) => m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text()) && page.errors.push(m.text().slice(0, 900)));
+  await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "nextjs-portal{display:none!important}" }))));
+  await page.goto(`${APP}/conversation?chat=${chat}`);
+  const field = page.getByRole("textbox", { name: T.composer.placeholder });
+  await field.waitFor();
+  const p = {
+    page,
+    field,
+    chat,
+    btn: (name, scope = page) => scope.getByRole("button", { name, exact: true }),
+    say: async (text) => {
+      await field.fill(text);
+      await page.getByRole("button", { name: T.composer.send, exact: true }).click();
+    },
+    phase: (text) => page.locator("article", { hasText: text }).last().getAttribute("data-phase"),
+    messages: () => page.locator("article").count(),
+    turns: page.locator("section[data-turn]"),
+    look: () => dev("look", { chat }),
+    ended: (n) => until(async () => (await page.locator('section[data-turn][data-status="ended"]').count()) >= n, `${n} ended turns`, 20000),
+    shot: async (name) => {
+      if (OUT) await page.screenshot({ path: join(OUT, `${name}-${PHONE ? "phone" : "desktop"}-${LANG}.png`) });
+    },
+    text: () => page.locator("main").innerText(),
+  };
+  if (wait && chat !== "empty" && chat !== "playground") await page.locator("article, section[data-turn]").first().waitFor();
+  return p;
+}
+const userEntries = (l) => l.entries.filter((e) => e.event.kind === "message" && e.event.role === "user");
+const turnEntries = (l) => l.entries.filter((e) => e.event.kind === "turn");
+
+const CHECKS = {
+  "running EIN-06 GES-01 GES-03 GES-04 GES-05 GES-06 GES-07 GES-10": async () => {
+    const p = await open("weather-running");
+    await p.shot("04-running");
+    const header = p.turns.first().getByRole("button").first();
+    assert((await header.innerText()).includes(T.turn.working), "header says working");
+    assert((await header.innerText()).includes("+6"), "3 icons and +6 for 9 steps");
+    same(await p.page.locator("[data-step]").evaluateAll((l) => l.map((e) => e.dataset.step)), ["think", "read", "think", "search", "read", "think", "edit", "command", "command"], "chain in order");
+    const clock = async () => /(\d+):(\d\d)/.exec(await p.page.locator('[data-region="working"]').innerText()).slice(1).reduce((m, s) => m * 60 + +s, 0);
+    const a = await clock();
+    assert(a >= 108, `clock counts from the start (${a})`);
+    await p.page.reload();
+    await p.page.locator('[data-region="working"]').waitFor();
+    assert((await clock()) >= a, "clock does not restart on reload");
+    await sleep(1100);
+    assert((await clock()) > a, "clock runs");
+  },
+  "finished GES-08 GES-09 GES-11 GES-13 GES-14 ALL-13": async () => {
+    const p = await open("weather-done");
+    await p.shot("05-finished");
+    same(await p.page.locator("[data-step]").count(), 0, "folded");
+    await p.turns.first().getByRole("button").first().click();
+    same(await p.page.locator("[data-step]").count(), 9, "a tap opens it");
+    await p.shot("05a-finished-open");
+    await p.page.locator('[data-step="edit"] button').click();
+    assert((await p.page.locator('[data-step="edit"]').innerText()).includes("text-4xl"), "the change is shown");
+    await p.page.locator('[data-step="command"] button').first().click();
+    assert((await p.page.locator('[data-step="command"]').first().innerText()).includes("23 passed"), "the output is shown");
+    await p.page.locator('[data-step="edit"]').scrollIntoViewIfNeeded();
+    await p.shot("05c-step-details");
+    const view = p.btn(T.files.view);
+    await view.focus();
+    await p.page.keyboard.press("Enter");
+    const dialog = p.page.getByRole("dialog");
+    await dialog.waitFor();
+    assert((await dialog.innerText()).includes("src/components/Forecast.tsx"), "names the file");
+    await sleep(400);
+    await p.shot("05d-files");
+    await p.page.keyboard.press("Escape");
+    await until(async () => (await dialog.count()) === 0, "Esc closes");
+    assert(await view.evaluate((e) => e === document.activeElement), "focus returns");
+  },
+  "chain rows and distances ALL-12 GES-05": async () => {
+    const p = await open("weather-running");
+    const tops = await p.page.locator("[data-step]").evaluateAll((l) => l.filter((e) => e.dataset.step !== "think").map((e) => Math.round(e.getBoundingClientRect().height)));
+    same([...new Set(tops)], [28], "every row has the same height, whether it opens or not");
+    const opened = () => p.page.locator("[data-step] button[data-opens]").evaluateAll((l) => l.map((e) => e.getAttribute("aria-expanded") === "true"));
+    const click = (x, y) => (PHONE ? p.page.touchscreen.tap(x, y) : p.page.mouse.click(x, y));
+    const rows = p.page.locator("[data-step] button[data-opens]");
+    for (let i = 0; i < 3; i++) {
+      const box = await rows.nth(i).boundingBox();
+      for (const y of [box.y + 1, box.y + box.height - 1]) {
+        await click(box.x + 60, y);
+        same(await opened(), [0, 1, 2].map((n) => n === i), `the edge of row ${i + 1} opens row ${i + 1}`);
+        await rows.nth(i).click({ position: { x: 60, y: 14 } });
+      }
+    }
+    const first = await rows.first().boundingBox();
+    await click(first.x + 60, first.y + 14 - 21); // on the thought above it
+    same(await opened(), [true, false, false], "21 px above its middle, on text, still opens the first row");
+    const done = await open("weather-done");
+    await dev("fault", { match: "POST /messages", status: 429 });
+    await done.say("not sent");
+    await until(async () => (await done.phase("not sent")) === "failed", "failed");
+    const card = await done.btn(T.files.view).locator("xpath=../..").evaluate((e) => (e.closest("section") ?? e).getBoundingClientRect().bottom);
+    const bubble = await done.page.locator("article").last().locator("> div").first().evaluate((e) => e.getBoundingClientRect().top);
+    assert(bubble - card >= 30, `a message keeps its distance to the card above (${Math.round(bubble - card)} px)`);
+  },
+  "accepted, no word yet EIN-02 SEN-04": async () => {
+    const p = await open("playground");
+    await dev("agent", { chat: "playground", alive: false });
+    await dev("opening");
+    await p.say("first words");
+    await until(async () => (await p.phase("first words")) === "starting", "its state comes from the state document, not from the answer");
+    assert(!(await p.text()).includes(T.message.notSent), "no error");
+  },
+  "nobody heard of it EIN-06": async () => {
+    const p = await open("weather-running");
+    await dev("silent", { chat: "weather-running", on: true });
+    await until(async () => (await p.text()).includes(T.composer.silent), "says that it is not known");
+    same(await p.page.locator(".ui-spin, .ui-ping").count(), 0, "nothing looks alive");
+    assert(await p.btn(T.composer.stop).isEnabled(), "stop stays");
+    await p.shot("04g-no-word-from-the-agent");
+    await dev("silent", { chat: "weather-running", on: false });
+    await until(async () => !(await p.text()).includes(T.composer.silent), "and takes it back");
+  },
+  "sending EIN-02 SEN-08 ALL-06 ALL-08": async () => {
+    const p = await open("playground");
+    await dev("delay", { ms: 900 });
+    await p.field.fill("hello there");
+    const send = p.btn(T.composer.send);
+    const box = await send.boundingBox();
+    for (let i = 0; i < 5; i++) await p.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await p.field.press("Enter");
+    same(await p.phase("hello there"), "sending", "there at once");
+    same(await p.field.inputValue(), "", "field is empty");
+    await p.shot("05e-sending");
+    await dev("delay", { ms: 0 });
+    await p.ended(1);
+    const l = await p.look();
+    same([userEntries(l).length, l.received.length], [1, 1], "one entry, one delivery");
+    same(await p.messages(), 1, "one bubble");
+    assert(await p.btn(T.composer.send).isDisabled(), "nothing typed: no sending");
+  },
+  "field EIN-01": async () => {
+    let p = await open("playground");
+    await p.field.fill("one");
+    const small = (await p.field.boundingBox()).height;
+    await p.field.press("Shift+Enter");
+    assert((await p.field.inputValue()).includes("\n"), "Shift+Enter is a new line");
+    assert((await p.field.boundingBox()).height > small, "it grows");
+    await p.field.fill(Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n"));
+    const box = await p.field.evaluate((e) => ({ h: e.clientHeight, all: e.scrollHeight, line: parseFloat(getComputedStyle(e).lineHeight) }));
+    assert(box.h <= box.line * 8 + 1 && box.all > box.h, `stops at 8 lines and scrolls (${JSON.stringify(box)})`);
+    await p.shot("02-field-long");
+    await p.page.reload();
+    await p.field.waitFor();
+    assert((await p.field.inputValue()).endsWith("line 20"), "the draft survives a reload");
+    p = await open("empty");
+    same(await p.field.inputValue(), "", "each chat has its own draft");
+  },
+  "stop EIN-03 GES-11": async () => {
+    const p = await open("playground");
+    await p.say("sleep");
+    await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+    await dev("delay", { ms: 500 });
+    await p.btn(T.composer.stop).click();
+    await p.btn(T.composer.stopping).waitFor();
+    assert((await p.text()).includes(T.turn.stopping), "says that it is stopping, not that it has");
+    await p.shot("04a-stopping");
+    await dev("delay", { ms: 0 });
+    await p.ended(1);
+    const head = await p.turns.first().getByRole("button").first().innerText();
+    assert(head.includes(T.turn.stopped.split(" {")[0]), `says stopped (${head})`);
+    same(turnEntries(await p.look())[0].event.reason, "cancelled", "the turn was cancelled");
+    await p.shot("05f-stopped");
+    await p.say("and now?");
+    await p.ended(2);
+    assert((await p.text()).includes("where it stopped growing"), "the next message is answered");
+  },
+  "helper works on after the answer EIN-03 EIN-06 GES-16": async () => {
+    const p = await open("playground");
+    const words = T.composer.background.replace(/\{count, plural, one \{# ([^}]*)\}.*/, "1 $1");
+    const bar = () => p.page.locator('[data-region="working"]').innerText({ timeout: 300 }).catch(() => "");
+    await p.say("this leaves a helper");
+    await p.ended(1);
+    await until(async () => (await bar()) === words, `says so: ${words}`);
+    assert(await p.btn(T.composer.stop).isVisible(), "stop is there");
+    await p.turns.first().getByRole("button").first().click();
+    same(await p.page.locator('[data-step="agent"]').getAttribute("data-status"), "running", "the helper's step still runs");
+    await p.shot("05s-helper-works-on");
+    await p.ended(2);
+    assert((await p.text()).includes("found nothing wrong"), "the model came back by itself");
+    same([await p.messages(), await p.turns.count(), await bar()], [1, 2, ""], "a turn of its own, without a message; nothing works any more");
+    await p.say("this leaves another");
+    await p.ended(3);
+    await until(async () => (await bar()) === words, "again");
+    await p.btn(T.composer.stop).click();
+    await p.btn(T.composer.stopping).waitFor();
+    await until(async () => (await bar()) === "", "stopped");
+    await sleep(6500);
+    same(await p.turns.count(), 3, "and it does not come back");
+  },
+  "stop not confirmed EIN-03": async () => {
+    const p = await open("playground");
+    await dev("stopFails");
+    await p.say("sleep");
+    await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+    await p.btn(T.composer.stop).click();
+    await p.ended(1);
+    const text = await p.text();
+    assert(text.includes(T.turn.stopUnconfirmed) && text.includes(T.turn.stopOpen), "says that nobody could confirm it");
+    assert(!text.includes(T.turn.stopped.split(" {")[0]), "does not say stopped");
+    await p.shot("05t-stop-not-confirmed");
+    const again = p.btn(T.composer.stopAgain);
+    await again.click();
+    await until(async () => (await again.count()) === 1 && (await again.isEnabled()), "still not confirmed: it can be tried once more");
+    await dev("stopFails", { on: false });
+    await again.click();
+    await until(async () => !(await p.text()).includes(T.turn.stopUnconfirmed), "confirmed now: the word is gone");
+  },
+  "empty answer SEN-05": async () => {
+    const p = await open("playground");
+    await p.say("say nothing");
+    await until(async () => (await p.phase("say nothing")) === "empty", "no answer came");
+    await p.shot("05u-no-answer");
+    await p.btn(T.message.retry).click();
+    await p.ended(2);
+    const ids = userEntries(await p.look()).map((e) => e.event.message);
+    same([ids.length, new Set(ids).size], [2, 2], "trying again is a new message with its own id");
+  },
+  "waiting EIN-04": async () => {
+    const p = await open("playground");
+    await p.say("sleep");
+    await p.btn(T.composer.stop).waitFor();
+    await p.field.fill("first extra");
+    assert((await p.btn(T.composer.stop).count()) === 0, "typing turns stop into send");
+    await p.btn(T.composer.send).click();
+    await until(async () => (await p.phase("first extra")) === "queued", "waits visibly");
+    await p.say("second extra");
+    await until(async () => (await p.phase("second extra")) === "queued", "waits visibly");
+    await p.shot("04b-waiting-messages");
+    await p.btn(T.message.takeBack).first().click();
+    await until(async () => (await p.field.inputValue()) === "first extra", "its text is back in the field");
+    await until(async () => (await p.messages()) === 2, "its bubble is gone");
+    await p.field.fill("");
+    await p.btn(T.composer.stop).click();
+    await p.ended(1);
+    await until(async () => (await p.field.inputValue()) === "second extra", "stop brings waiting text back");
+    same((await p.look()).received.length, 1, "none of them was delivered");
+  },
+  "files EIN-05": async () => {
+    const p = await open("playground");
+    await dev("delay", { ms: 700 });
+    const pick = (files) => p.page.locator('input[type="file"]').setInputFiles(files);
+    await pick([{ name: "picture.png", mimeType: "image/png", buffer: Buffer.alloc(2000, 1) }]);
+    await p.field.fill("what is on it?");
+    assert(await p.btn(T.composer.send).isDisabled(), "sending waits for the upload");
+    await p.shot("02a-uploading");
+    await dev("delay", { ms: 0 });
+    await until(async () => p.btn(T.composer.send).isEnabled(), "upload done");
+    await pick([{ name: "huge.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(5_100_000) }]);
+    await until(async () => (await p.text()).includes(T.reason.too_large), "too large is said");
+    await p.shot("02b-files");
+    await p.btn(T.composer.remove.replace("{name}", "huge.bin")).click();
+    await p.btn(T.composer.send).click();
+    await p.ended(1);
+    same(userEntries(await p.look())[0].event.attachments.map((a) => a.name), ["picture.png"], "the message carries the file");
+    assert((await p.page.locator("article").innerText()).includes("picture.png"), "the bubble shows it");
+    await dev("state", { chat: "playground", state: { capabilities: { cancel: "yes", queue: "adapter", attachments: ["file"] } } });
+    await sleep(200);
+    await pick([{ name: "photo.png", mimeType: "image/png", buffer: Buffer.alloc(10) }]);
+    await until(async () => (await p.text()).includes(T.reason.no_images), "a model without pictures says so before");
+  },
+  "steps GES-05 GES-07 GES-08 GES-09 GES-13 ALL-09": async () => {
+    const p = await open("playground");
+    await p.say("kinds");
+    await p.ended(1);
+    await p.turns.first().getByRole("button").first().click();
+    const row = (t) => p.page.locator("[data-step]", { hasText: t }).first();
+    assert((await p.text()).includes(T.gap.title), "a gap in the record is said");
+    assert((await row("missing.ts").innerText()).includes(T.step.failed), "a missing file is a failure");
+    assert(/\b0 /.test(await row("nothing").innerText()), "0 matches");
+    const failed = row("exit 3");
+    assert((await failed.innerText()).includes("3"), "names the code");
+    const green = await p.page.evaluate(() => getComputedStyle(document.querySelector(".ui-scope")).getPropertyValue("--ui-ok"));
+    assert(!(await failed.innerHTML()).includes("text-ui-ok") && green, "a failed command is never green");
+    assert((await row("frobnicate").innerText()).includes("frobnicate"), "an unknown tool keeps its name");
+    await row("seq 10000").getByRole("button").first().click();
+    await p.btn(T.step.showAll).first().waitFor();
+    await row("seq 10000").scrollIntoViewIfNeeded();
+    await p.shot("05g-every-step");
+    await row("deploy").getByRole("button").click();
+    assert(!(await row("deploy").innerText()).includes("abcdef0123456789"), "a secret is masked");
+    await row("new.ts").getByRole("button").click();
+    assert((await row("new.ts").innerText()).includes("folder/new.ts"), "a long path can be read in full");
+    const wide = await p.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert(wide <= 0, `the page is not wider than the screen (${wide})`);
+    const inner = await p.page.locator("table, pre").evaluateAll((l) => l.some((e) => e.parentElement.scrollWidth > e.parentElement.clientWidth || e.scrollWidth > e.clientWidth));
+    assert(inner, "wide content scrolls in itself");
+    await p.page.locator("table").scrollIntoViewIfNeeded();
+    await p.shot("05h-markdown");
+  },
+  "many GES-04": async () => {
+    const p = await open("playground");
+    await p.page.evaluate(() => {
+      window.__long = 0;
+      new PerformanceObserver((l) => l.getEntries().forEach((e) => (window.__long = Math.max(window.__long, e.duration)))).observe({ entryTypes: ["longtask"] });
+    });
+    await p.say("many");
+    await p.ended(1);
+    const head = await p.turns.first().getByRole("button").first().innerText();
+    assert(head.includes("+199"), `1 icon and +199 (${head})`);
+    const worst = await p.page.evaluate(() => window.__long);
+    console.log(`      longest block of the page during 200 steps: ${Math.round(worst)} ms (development build)`);
+    assert(worst < 500, `stays responsive (${worst})`);
+  },
+  "live GES-06 GES-10 GES-13 ALL-11": async () => {
+    const p = await open("playground");
+    await p.say("hello");
+    await until(async () => /I look/.test(await p.page.locator('[data-step="think"]').innerText()), "the thought grows on screen");
+    await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+    await until(async () => (await p.text()).includes("written while"), "the answer grows");
+    await p.shot("04c-answer-growing");
+    await p.page.reload();
+    await until(async () => (await p.text()).includes("Here is the answer"), "after a reload its beginning is there", 1500);
+    same(await p.page.locator('section[data-status="running"]').count(), 1, "still running");
+    const top = () => p.page.locator("section[data-turn] p", { hasText: "Here is" }).evaluate((e) => e.getBoundingClientRect().height);
+    await until(async () => (await p.text()).includes("stopped growing."), "complete");
+    const before = await top();
+    await p.ended(1);
+    same(await top(), before, "the stored text takes over without a jump");
+    same(await p.page.locator("section[data-turn] p", { hasText: "Here is" }).count(), 1, "and not twice");
+  },
+  "folding GES-11": async () => {
+    const p = await open("playground");
+    await p.say("hello");
+    await p.ended(1);
+    await p.say("hello again");
+    await p.ended(2);
+    same(await p.page.locator("[data-step]").count(), 0, "both folded by themselves");
+    await p.turns.nth(0).getByRole("button").first().click();
+    same([await p.turns.nth(0).locator("[data-step]").count(), await p.turns.nth(1).locator("[data-step]").count()], [2, 0], "each on its own");
+    await dev("put", { chat: "playground", key: "turn:R", event: { kind: "turn", status: "running" }, turn: "R" });
+    for (let i = 0; i < 40; i++) await dev("put", { chat: "playground", key: `r${i}`, event: { kind: "thinking", text: `Thought ${i}` }, turn: "R" });
+    await until(async () => (await p.text()).includes("Thought 39"), "chain is there");
+    await p.page.locator("[data-scroller]").evaluate((e) => e.scrollBy(0, -400));
+    await sleep(150);
+    const line = p.page.locator("[data-step]", { hasText: "Thought 20" });
+    const y = (await line.boundingBox()).y;
+    await dev("put", { chat: "playground", key: "turn:R", event: { kind: "turn", status: "ended", ended_at: new Date().toISOString(), reason: "completed" } });
+    await p.ended(3);
+    same((await line.boundingBox())?.y, y, "what is being read stays in place when the turn ends");
+  },
+  "follow GES-15": async () => {
+    const p = await open("long");
+    const box = p.page.locator("[data-scroller]");
+    const gap = () => box.evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
+    await until(async () => (await gap()) <= 1, "opens at the end");
+    const put = (n) => dev("put", { chat: "long", key: `n${n}`, event: { kind: "message", role: "assistant", text: `New ${n}` } });
+    await put(1);
+    await until(async () => (await p.text()).includes("New 1"), "arrives");
+    await until(async () => (await gap()) <= 1, "follows");
+    await box.evaluate((e) => e.scrollBy(0, -600));
+    await until(async () => (await p.btn(T.toEnd).count()) === 1, "the button is there");
+    const y = await box.evaluate((e) => e.scrollTop);
+    for (const n of [2, 3, 4]) await put(n);
+    const label = T.toEndNew.replace("{count}", "3");
+    await p.btn(label).waitFor();
+    same(await box.evaluate((e) => e.scrollTop), y, "stands still while reading");
+    await p.shot("05i-to-the-end");
+    const covered = await p.btn(label).evaluate((e) => {
+      const a = e.getBoundingClientRect();
+      return [...document.querySelectorAll("main button, main a, main textarea, main article")].filter((x) => {
+        const b = x.getBoundingClientRect();
+        const box = x.closest("[data-scroller]")?.getBoundingClientRect();
+        const bottom = Math.min(b.bottom, box?.bottom ?? Infinity);
+        return x !== e && b.width && b.left < a.right && b.right > a.left && b.top < a.bottom - 1 && bottom > a.top + 1;
+      }).length;
+    });
+    same(covered, 0, "the button covers no button, no field and no message");
+    await p.btn(label).click();
+    await until(async () => (await gap()) <= 1, "back at the end");
+    await box.evaluate((e) => (e.scrollTop = 0));
+    await sleep(150);
+    const anchor = p.page.locator("article").nth(1);
+    const at = (await anchor.boundingBox()).y;
+    const id = await anchor.getAttribute("data-message");
+    const count = await p.messages();
+    await p.btn(T.loadOlder).click();
+    await until(async () => (await p.messages()) > count, "older ones came");
+    const moved = Math.abs((await p.page.locator(`article[data-message="${id}"]`).boundingBox()).y - at);
+    assert(moved <= 60, `the line being read stays (${moved})`);
+  },
+  "long ALL-09 GES-01 GES-03 GES-11": async () => {
+    const p = await open("long");
+    await p.shot("05j-long-texts");
+    assert((await p.page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, "no sideways scrolling");
+    const msg = p.page.locator('article[data-message="l148"]');
+    const h = (await msg.boundingBox()).height;
+    await p.btn(T.message.more, msg).click();
+    assert((await msg.boundingBox()).height > h * 2, "show more shows it all");
+    const title = p.page.getByRole("heading", { level: 1 });
+    assert(!PHONE || (await title.evaluate((e) => e.scrollWidth > e.clientWidth)), "the title is cut, not wrapped");
+    await dev("state", { chat: "long", state: { title: "Renamed elsewhere" } });
+    await until(async () => (await title.innerText()) === "Renamed elsewhere", "a new name arrives by itself");
+    const dur = T.duration.sec.replace("{n}", "12");
+    assert((await p.text()).includes(dur), `under a minute in seconds (${dur})`);
+  },
+  "questions GES-16 ALL-10": async () => {
+    const p = await open("playground");
+    const q = await open("playground");
+    await p.say("ask me");
+    const card = p.page.getByRole("region", { name: M.chat.question.aria });
+    await card.waitFor();
+    assert((await p.page.locator('[data-region="working"]').innerText()).includes(T.composer.waiting), "no working clock while it waits for you");
+    await p.shot("04d-question");
+    await q.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
+    const other = q.page.getByRole("region", { name: M.chat.question.aria }).getByRole("button", { name: /Blue/ });
+    await dev("delay", { ms: 300 });
+    await card.getByRole("button", { name: /Red/ }).click();
+    await other.click();
+    await until(async () => (await q.text()).includes(T.notice.already_answered), "the second device hears it is answered");
+    await dev("delay", { ms: 0 });
+    await p.ended(1);
+    assert((await p.text()).includes("You chose Red"), "the first answer counts");
+    await p.say("form");
+    await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
+    const send = p.btn(M.chat.question.send);
+    assert(await send.isDisabled(), "not complete yet");
+    await p.btn(/On the box/).click();
+    await p.btn(/Now/).click();
+    await p.btn(/At night/).click();
+    await p.page.getByRole("textbox", { name: "Anything else?" }).fill("no");
+    await p.shot("04e-question-form");
+    await send.click();
+    await p.ended(2);
+    const given = (await p.look()).entries.filter((e) => e.event.kind === "request").at(-1).event.answer;
+    same(given, { where: "box", when: ["now", "night"], note: "no" }, "exactly what was chosen");
+  },
+  "agent's list, helpers, plan GES-16 GES-05": async () => {
+    const p = await open("playground");
+    const plan = p.btn(M.chat.mode.plan);
+    await plan.click();
+    await until(async () => (await plan.getAttribute("aria-pressed")) === "true", "plan mode is on");
+    await plan.click();
+    await until(async () => (await plan.getAttribute("aria-pressed")) === "false", "and off");
+    await p.say("todo");
+    const strip = p.page.locator('[data-region="todo"]');
+    await until(async () => (await strip.innerText()).includes(T.todo.progress.replace("{done}", "1").replace("{total}", "3")), "1 of 3");
+    await strip.getByRole("button").click();
+    await sleep(100);
+    await p.shot("04f-todo");
+    await p.ended(1);
+    await until(async () => (await strip.count()) === 0, "gone when all is done");
+    await p.say("helpers");
+    const step = p.page.locator('[data-step="agent"]');
+    const seen = [];
+    await step.waitFor();
+    for (let i = 0; i < 100 && (await p.page.locator('section[data-status="running"]').count()); i++) {
+      const s = await step.getAttribute("data-status", { timeout: 200 }).catch(() => null);
+      if (s && s !== seen.at(-1)) seen.push(s);
+      await sleep(40);
+    }
+    same(seen, ["running", "done", "running", "done"], "done, then running again, then done");
+  },
+  "not sent SEN-01 SEN-06 SEN-09 ALL-07": async () => {
+    const own = await context();
+    const p = await open("weather-done", { on: own });
+    await own.setOffline(true);
+    await p.say(TEXTS.followUp);
+    await until(async () => (await p.phase(TEXTS.followUp)) === "failed", "says not sent");
+    assert((await p.text()).includes(T.message.notSent), "in words");
+    assert((await p.text()).includes(M.conversation.files.view), "the history stays readable");
+    await until(async () => (await p.page.locator('[data-link="lost"]').count()) === 1, "says that the connection is gone");
+    await p.shot("05b-not-sent-offline");
+    await own.setOffline(false);
+    await until(async () => (await p.page.locator('[data-link="back"]').count()) === 1, "back again", 20000);
+    await sleep(3000);
+    same(userEntries(await p.look()).length, 1, "nothing was sent by itself");
+    await p.btn(T.link.close).click();
+    await p.shot("05b-not-sent");
+    await p.page.close();
+    const again = await open("weather-done", { on: own });
+    same(await again.phase(TEXTS.followUp), "failed", "still there after closing the app");
+    await again.btn(T.message.retry).click();
+    await again.ended(2);
+    const l = await again.look();
+    same([userEntries(l).length, l.received.length], [2, 1], "exactly one arrived");
+    await own.close();
+  },
+  "answer lost SEN-02": async () => {
+    const p = await open("playground");
+    await dev("fault", { match: "POST /messages", dropAnswer: true });
+    await dev("fault", { match: "GET /messages", status: 503 });
+    await p.say("only once");
+    const seen = new Set();
+    for (let i = 0; i < 20; i++) {
+      seen.add(await p.phase("only once"));
+      await sleep(30);
+    }
+    assert(!seen.has("failed"), "never says 'not sent'");
+    await p.ended(1);
+    const l = await p.look();
+    same([userEntries(l).length, l.received.length, turnEntries(l).length, await p.messages()], [1, 1, 1, 1], "one entry, one turn, one bubble");
+  },
+  "not confirmed SEN-02": async () => {
+    const p = await open("playground");
+    await dev("down", { on: true });
+    await p.say("did it arrive?");
+    same(await p.phase("did it arrive"), "sending", "sending first");
+    await until(async () => (await p.phase("did it arrive")) === "unconfirmed", "then: not confirmed", 12000);
+    assert((await p.btn(T.message.discard).count()) === 0, "no discarding before it is clear");
+    await p.shot("05k-not-confirmed");
+    await dev("down", { on: false });
+    await until(async () => (await p.phase("did it arrive")) === "failed", "the server does not know it: not sent", 25000);
+    for (let i = 0; i < 3; i++) await p.btn(T.message.retry).click({ timeout: 300 }).catch(() => {});
+    await p.ended(1);
+    same(userEntries(await p.look()).length, 1, "three taps, one entry");
+  },
+  "refused SEN-03 ALL-08": async () => {
+    const p = await open("playground");
+    await p.say("x".repeat(20_001));
+    await until(async () => (await p.text()).includes(T.reason.too_long), "too long is said");
+    assert((await p.btn(T.message.retry).count()) === 0, "trying again would not help");
+    await p.shot("05l-too-long");
+    await p.btn(T.message.edit).click();
+    same((await p.field.inputValue()).length, 20_001, "back in the field");
+    await p.field.fill("");
+    for (const [status, reason, word] of [[403, null, T.reason.not_allowed], [401, null, T.reason.signed_out], [422, "install_blocked", T.reason.install_blocked]]) {
+      await dev("fault", { match: "POST /messages", status, reason });
+      await p.say(`refused ${status}`);
+      await until(async () => (await p.page.locator("article").last().innerText()).includes(word), `reason for ${status}`);
+    }
+    assert((await p.page.getByRole("link", { name: T.message.signIn }).count()) === 1, "signed out: a way to sign in");
+    await p.shot("05m-refused");
+    same(userEntries(await p.look()).length, 0, "none arrived");
+  },
+  "agent never got it SEN-04 SEN-07": async () => {
+    const p = await open("playground");
+    const q = await open("playground");
+    await dev("agent", { chat: "playground", alive: false });
+    await p.say("anybody there?");
+    await until(async () => (await p.phase("anybody there")) === "starting", "starting, not 'not sent'");
+    await p.shot("05n-starting");
+    await dev("agent", { chat: "playground", alive: false });
+    for (const x of [p, q]) await until(async () => (await x.phase("anybody there")) === "lost", "both devices see that the agent did not get it");
+    await p.shot("05o-agent-did-not-get-it");
+    await dev("agent", { chat: "playground", alive: true });
+    await dev("delay", { ms: 500 });
+    await Promise.all([p.btn(T.message.retry).click(), q.btn(T.message.retry).click()]);
+    await p.shot("05r-trying-again");
+    await dev("delay", { ms: 0 });
+    await p.ended(1);
+    const l = await p.look();
+    same([userEntries(l).length, l.received.length, await p.messages()], [1, 1, 1], "one bubble, one delivery from two devices");
+  },
+  "answer broke SEN-05": async () => {
+    const p = await open("playground");
+    await p.say("fail please");
+    await p.ended(1);
+    await until(async () => (await p.phase("fail please")) === "broken", "says so at the message");
+    const words = await p.page.locator("article").innerText();
+    assert(words.includes(T.message.broken) && words.includes(T.code.model_unreachable), `with the reason in words (${words})`);
+    await p.shot("05p-answer-interrupted");
+    await p.turns.first().getByRole("button").first().click();
+    same(await p.page.locator("[data-step]").count(), 2, "the steps already done are there");
+    await p.btn(T.message.retry).click();
+    await p.ended(2);
+    const l = await p.look();
+    same([userEntries(l).length, l.sent[0][1].attempt, await p.messages()], [1, 2, 1], "the same message, second attempt");
+    same(await p.phase("fail please"), "sent", "no complaint any more");
+    await p.say("fail once more");
+    await p.ended(3);
+    await p.btn(T.message.dismiss).click();
+    assert(!(await p.page.locator("article").last().innerText()).includes(T.message.broken), "the hint can be closed");
+  },
+  "order and undo SEN-10 SEN-11": async () => {
+    const own = await context();
+    const p = await open("playground", { on: own });
+    await dev("fault", { match: "POST /messages", status: 429 });
+    await p.say("first one");
+    await until(async () => (await p.phase("first one")) === "failed", "refused");
+    await p.say("second one");
+    await p.ended(1);
+    const order = () => p.page.locator("article").evaluateAll((l) => l.map((e) => (e.innerText.includes("first one") ? 1 : 2)));
+    same(await order(), [1, 2], "stands where it was sent");
+    await p.btn(T.message.discard).click();
+    await p.shot("05q-discarded-undo");
+    same(await order(), [2], "gone");
+    await p.btn(T.message.undo).click();
+    same(await order(), [1, 2], "back");
+    await p.btn(T.message.retry).click();
+    await p.ended(2);
+    same(await order(), [2, 1], "moves to where the agent got it");
+    await own.close();
+  },
+  "dead zone FUN-01 FUN-02 FUN-03 FUN-04 GES-10 ALL-07": async () => {
+    const p = await open("weather-running");
+    await dev("down", { on: true });
+    await p.page.locator('[data-link="lost"]').waitFor();
+    const strip = await p.page.locator('[data-link="lost"]').innerText();
+    assert(new RegExp(`^${T.link.lost.replace("{time}", "\\d\\d:\\d\\d")}$`).test(strip.trim()), `says as of when, claims nothing more (${strip})`);
+    same(await p.page.locator('[data-region="working"]').count(), 0, "no clock runs");
+    const y = await p.page.locator("article").first().boundingBox();
+    assert(y.y > 40, "covers nothing");
+    same(await p.page.locator("[data-status=running] .ui-spin").count(), 0, "nothing spins without a connection");
+    await p.shot("13a-no-connection");
+    const step = (key, event) => dev("put", { chat: "weather-running", key, event, turn: "weather" });
+    const now = () => new Date().toISOString();
+    const running = (await p.look()).entries.find((e) => e.event.title === "$ npm run build").event;
+    await step("9", { ...running, status: "done", result: "✓ built in 8.4s", ended_at: now() });
+    for (let i = 0; i < 5; i++) await step(`away${i}`, { kind: "thinking", text: `While you were away ${i}` });
+    await step("away-answer", { kind: "message", role: "assistant", text: "Everything is done." });
+    await dev("down", { on: false });
+    await p.page.locator('[data-link="back"]').waitFor({ timeout: 25000 });
+    assert((await p.text()).includes(T.link.back), "nothing missed");
+    const sep = p.page.getByRole("separator");
+    assert((await sep.innerText()).includes("6"), "six new entries, the finished step is not one of them");
+    const next = await sep.evaluate((e) => e.closest("li").nextElementSibling.innerText);
+    assert(next.includes("away 0"), "the line stands before the first new one");
+    same(await p.page.locator('[data-step="command"]').last().getAttribute("data-status"), "done", "the old step got its result");
+    await p.page.locator("[data-scroller]").evaluate((e) => e.scrollBy(0, -200));
+    await p.shot("13b-reconnected-in-chain");
+    await p.btn(T.link.close).click();
+    same([await sep.count(), await p.page.locator("[data-link]").count()], [0, 0], "closing takes strip and line away");
+  },
+  "dead zone, turn ended FUN-01 FUN-02": async () => {
+    const p = await open("weather-running");
+    await dev("down", { on: true });
+    await p.page.locator('[data-link="lost"]').waitFor();
+    const done = await (await fetch(`${DEV}/__dev/look`, { method: "POST", body: JSON.stringify({ chat: "weather-done" }) })).json();
+    const now = new Date().toISOString();
+    const at = "weather";
+    const answer = done.entries.find((e) => e.event.kind === "message" && e.event.role === "assistant").event;
+    await dev("put", { chat: "weather-running", key: "10", event: { ...answer, ts: now }, turn: at });
+    const turn = turnEntries(await p.look())[0].event;
+    await dev("put", { chat: "weather-running", key: "turn:weather", event: { ...turn, status: "ended", ended_at: now, reason: "completed" } });
+    await dev("down", { on: false });
+    await p.page.locator('[data-link="back"]').waitFor({ timeout: 25000 });
+    assert(/\b1\b/.test(await p.page.getByRole("separator").innerText()), "one new entry");
+    await p.shot("13-reconnected");
+  },
+  "short hiccup FUN-01": async () => {
+    const p = await open("weather-done");
+    await dev("down", { on: true });
+    await sleep(400);
+    await dev("down", { on: false });
+    let strips = 0;
+    for (let i = 0; i < 60; i++) {
+      strips += await p.page.locator("[data-link]").count();
+      await sleep(50);
+    }
+    same(strips, 0, "no word about it");
+  },
+  "loading and empty ALL-04 ALL-05 ALL-08": async () => {
+    await dev("delay", { ms: 1500 });
+    const p = await open("weather-done", { wait: false });
+    await p.page.getByRole("status", { name: T.loading }).waitFor();
+    await p.shot("01-loading");
+    await dev("delay", { ms: 0 });
+    await p.page.locator("article").first().waitFor();
+    const g = await open("gaps", { wait: false });
+    await until(async () => (await g.text()).includes(T.gap.incomplete), "says once that something is missing");
+    await g.shot("02c-something-missing");
+    await g.btn(T.link.close).click();
+    await g.page.reload();
+    await g.field.waitFor();
+    await sleep(500);
+    assert(!(await g.text()).includes(T.gap.incomplete), "read once, not said again");
+    await dev("put", { chat: "gaps", key: "m", event: { kind: "message", role: "assistant", text: "Before the gap." } });
+    await dev("put", { chat: "gaps", key: "gap:1", event: { kind: "gap", reason: "not_written", lost: null } });
+    await until(async () => (await g.page.locator("[data-scroller]").innerText()).trim().endsWith(T.gap.not_written), "a gap at the very end stands at the end");
+    await g.shot("02d-gap-at-the-end");
+    const e = await open("empty");
+    same(await e.page.getByRole("heading", { level: 1 }).innerText(), T.newChat, "a chat without a title has the translated word");
+    await until(async () => (await e.text()).includes(T.empty), "one sentence for an empty chat");
+    await e.shot("02-empty");
+    await dev("down", { on: true });
+    const f = await open("weather-done", { wait: false });
+    await until(async () => (await f.text()).includes(T.loadFailed), "says that it could not load");
+    await f.shot("01a-load-failed");
+    await dev("down", { on: false });
+    await f.btn(T.retryNow).click();
+    await f.page.locator("article").first().waitFor();
+  },
+  "two devices ALL-10": async () => {
+    const other = await context();
+    const p = await open("playground");
+    const q = await open("playground", { on: other });
+    await p.say("hello from one");
+    await until(async () => (await q.text()).includes("hello from one"), "the other device has it without a reload");
+    await Promise.all([p.ended(1), q.ended(1)]);
+    const part = async (x) => (await x.text()).split(T.composer.placeholder)[0];
+    same(await part(q), await part(p), "same picture");
+    await other.close();
+  },
+  "confirmed only ALL-16": async () => {
+    const p = await open("weather-done");
+    const word = (l) => M.common.effortLevel[l];
+    const bar = async () => (await p.text()).split("\n").join(" ");
+    await dev("state", { chat: "weather-done", state: { effort: { requested: "max", confirmed: "high" } } });
+    await sleep(300);
+    assert((await bar()).includes(word("high")) && !(await bar()).includes(word("max")), "a wish is not shown as the state");
+    await dev("state", { chat: "weather-done", state: { effort: { requested: "max", confirmed: "max" } } });
+    await until(async () => (await bar()).includes(word("max")), "shown once confirmed");
+    await dev("state", { chat: "weather-done", state: { effort: null, model: null, context: null } });
+    await until(async () => !(await bar()).includes("Opus") && !(await bar()).includes("%"), "unknown is not shown");
+  },
+  "sizes, names, motion, words ALL-03 ALL-12 ALL-13 ALL-14": async () => {
+    const still = await context({ reducedMotion: "reduce" });
+    const wrong = [];
+    // Words of the other language that this one does not have.
+    const flat = (o) => Object.values(o).flatMap((v) => (typeof v === "string" ? [v] : flat(v)));
+    const mine = new Set(flat(T));
+    const foreign = flat(catalog(LANG === "en" ? "de" : "en").conversation).filter((s) => !s.includes("{") && s.length > 3 && !mine.has(s));
+    const states = [["weather-running"], ["weather-done", async (p) => p.turns.first().getByRole("button").first().click()], ["empty"], ["playground", async (p) => {
+      await dev("fault", { match: "POST /messages", status: 429 });
+      await p.say("not sent");
+      await until(async () => (await p.phase("not sent")) === "failed", "failed");
+    }]];
+    for (const [chat, prepare] of states) {
+      const p = await open(chat, { on: still });
+      await prepare?.(p);
+      await sleep(300);
+      same(await p.page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length), 0, `${chat}: nothing moves with reduced motion`);
+      const targets = await p.page.locator("main button, main a[href], main textarea").evaluateAll((l) => l.filter((e) => e.checkVisibility()).map((e) => {
+        const r = e.getBoundingClientRect();
+        return { name: e.getAttribute("aria-label") || e.innerText.trim(), w: Math.round(r.width), h: Math.round(r.height), disabled: e.disabled, row: "opens" in e.dataset };
+      }));
+      for (const x of targets) {
+        if (!x.name) wrong.push(`${chat}: a control without a name`);
+        if (PHONE && !x.disabled && !x.row && (x.w < 44 || x.h < 44)) wrong.push(`${chat}: "${x.name}" is ${x.w}×${x.h}`);
+      }
+      const names = (await p.page.locator("main [aria-label], main [title]").evaluateAll((l) => l.flatMap((e) => [e.getAttribute("aria-label"), e.getAttribute("title")]))).join("\n");
+      const text = `${await p.text()}\n${names}`;
+      for (const w of foreign) if (new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}])`, "mu").test(text)) wrong.push(`${chat}: foreign words "${w}"`);
+      if (!PHONE) {
+        const reached = new Set();
+        await p.page.locator("body").click({ position: { x: 5, y: 300 } });
+        for (let i = 0; i < 40; i++) {
+          await p.page.keyboard.press("Tab");
+          const f = await p.page.evaluate(() => {
+            const e = document.activeElement;
+            const ring = getComputedStyle(e).outlineStyle !== "none" || !!e.closest(".ui-focus-within");
+            return e.closest("main") ? { name: e.getAttribute("aria-label") || e.innerText.trim(), ring } : null;
+          });
+          if (f) reached.add(f.name);
+          if (f && !f.ring) wrong.push(`${chat}: focus on "${f.name}" is not visible`);
+        }
+        for (const x of targets) if (!x.disabled && !reached.has(x.name)) wrong.push(`${chat}: Tab does not reach "${x.name}"`);
+      }
+    }
+    await still.close();
+    same([...new Set(wrong)], [], "findings");
+  },
+};
+
+let failed = 0;
+for (const [name, run] of Object.entries(CHECKS)) {
+  if (ONLY && !name.includes(ONLY)) continue;
+  await dev("reset");
+  ctx = await context();
+  try {
+    await run();
+    for (const page of ctx.pages()) if (page.errors?.length) throw new Error(`page errors: ${page.errors.slice(0, 2).join(" | ")}`);
+    console.log(`ok    ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL  ${name}\n      ${e.message.split("\n").slice(0, 4).join("\n      ")}`);
+    if (OUT) for (const [i, page] of ctx.pages().entries()) await page.screenshot({ path: join(OUT, `fail-${name.split(" ")[0]}-${i}.png`) }).catch(() => {});
+  }
+  await ctx.close();
+}
+await dev("reset");
+await browser.close();
+console.log(failed ? `${failed} failed` : "all green");
+process.exit(failed ? 1 : 0);

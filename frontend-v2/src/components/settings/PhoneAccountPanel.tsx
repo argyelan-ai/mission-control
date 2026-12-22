@@ -14,7 +14,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, LogOut } from "lucide-react";
-import { api, clearToken } from "@/lib/api";
+import { api, signOut } from "@/lib/api";
 import { useAppStore } from "@/lib/store";
 import { canSwitchBoards } from "@/lib/boards";
 import type { Board } from "@/lib/types";
@@ -54,7 +54,7 @@ export function PhoneAccountPanel() {
   const canSwitch = canSwitchBoards(boards);
 
   function logout() {
-    clearToken();
+    signOut();
     router.replace("/login");
   }
 

@@ -1,6 +1,6 @@
 /**
  * Small things that show something and cannot be pressed (Style A):
- * caption, icon tile, meter, ring, live dot, spinner.
+ * caption, icon tile, meter, ring, live dot, spinner, divider, skeleton.
  */
 
 import type { ReactNode } from "react";
@@ -63,4 +63,20 @@ export function Spinner({ className }: { className?: string }) {
       <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
     </svg>
   );
+}
+
+/** A line across with a quiet sentence in it. */
+export function Divider({ children }: { children: ReactNode }) {
+  return (
+    <div role="separator" className="flex items-center gap-3 py-1 text-xs text-ui-muted-foreground">
+      <span aria-hidden className="flex-1 hairline-t" />
+      <span className="text-center">{children}</span>
+      <span aria-hidden className="flex-1 hairline-t" />
+    </div>
+  );
+}
+
+/** Stands where text will be. The container says what is loading. */
+export function Skeleton({ className }: { className?: string }) {
+  return <div aria-hidden className={cn("rounded-md bg-ui-muted", className)} />;
 }

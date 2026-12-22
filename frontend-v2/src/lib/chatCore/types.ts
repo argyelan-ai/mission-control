@@ -193,7 +193,9 @@ export interface ChatStateDoc {
   effort?: Confirmed<string> | null;
   mode?: { value: string | null; options: { value: string; name: string }[] } | null;
   context?: { usedPct?: number | null } | null;
-  /** What the harness can do (ADR-117 §9). */
+  /** `false`: something of this chat is missing (its `gap` entries). */
+  record?: { complete: boolean } | null;
+  /** What the harness can do (ADR-117 §9); not delivered yet. */
   capabilities?: { cancel?: "yes" | "turn-boundary" | "no"; queue?: "native" | "adapter" | "no"; attachments?: string[] } | null;
 }
 

@@ -2,11 +2,12 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ChatSession, type ChatSnapshot } from "./session";
+import { getStoredUser } from "@/lib/api";
 import { httpTransport } from "./transport";
 
 /** The open chat `chatId`. Mount it with `key={chatId}`: one session, one chat. */
 export function useChat(chatId: string): { session: ChatSession; chat: ChatSnapshot } {
-  const [session] = useState(() => new ChatSession(chatId, httpTransport(chatId)));
+  const [session] = useState(() => new ChatSession(chatId, httpTransport(chatId), { userId: getStoredUser()?.id }));
   const chat = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   useEffect(() => {
     session.start();

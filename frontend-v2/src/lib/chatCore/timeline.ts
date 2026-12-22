@@ -70,6 +70,8 @@ export interface Timeline {
   work: string | null;
   /** The last stop could not be confirmed. */
   stopUnconfirmed: boolean;
+  /** Something of this chat is missing, and no loaded entry says where. */
+  incomplete: boolean;
   plan: PlanEvent | null;
   /** Only a part of one turn is loaded: load older entries. */
   cut: boolean;
@@ -249,6 +251,7 @@ export function buildTimeline(s: ChatStore): Timeline {
     waiting: [...turnItems.values()].some((t) => t.waiting.length > 0),
     helpers: running.length ? 0 : (s.state?.background?.running ?? 0),
     work: canStop ? [...turns].flatMap(([id, t]) => (t.status === "running" ? [id] : [])).join(" ") || "background" : null,
+    incomplete: s.state?.record?.complete === false && !stored.some((e) => e.event.kind === "gap"),
     stopUnconfirmed: s.state?.lastStop?.outcome === "incomplete",
     plan: planOpen ? plan!.event : null,
     cut,

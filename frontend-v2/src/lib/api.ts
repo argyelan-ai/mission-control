@@ -1,3 +1,4 @@
+import { forgetUnsent } from "./chatCore/outbox";
 import type { Directory as CommsDirectory, Conversation as CommsConversation, CommsMessage } from "./comms";
 import type {
   ActivityEvent,
@@ -143,6 +144,14 @@ export function clearToken() {
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(USER_INFO_KEY);
   }
+}
+
+/** The operator signs out on this device: with the session goes every chat
+ *  message that was typed here and never sent. A session that ran out
+ *  (`clearToken` after a 401) keeps them for the same person. */
+export function signOut() {
+  clearToken();
+  if (typeof window !== "undefined") forgetUnsent(localStorage);
 }
 
 /** A password change signs out every other session; the backend hands the
