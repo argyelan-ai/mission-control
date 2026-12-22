@@ -85,7 +85,9 @@ from app.services.decision_docs import (
 # +1 on 2026-12-19: ADR-115 (Jarvis is the live voice: it reads and acts
 #   itself through one server-side action registry) — Accepted, operator
 #   decision of 2026-12-19; supersedes ADR-110 in part.
-EXPECTED_DECISION_DOCS = 113
+# +1 on 2026-12-22: ADR-116 (product and repository named Argyelan) — Accepted,
+# operator decision.
+EXPECTED_DECISION_DOCS = 114
 
 
 def _repo_root() -> Path:
