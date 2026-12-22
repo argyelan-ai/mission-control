@@ -47,6 +47,10 @@ SWITCH_ENV = "OMP_ACP_CHAT_JOURNAL"
 #: The longest line, in bytes. A longer event loses its largest texts first
 #: and says so (``cut``).
 MAX_LINE_BYTES = 1024 * 1024
+#: Who may read: everybody on the machine, like the transcript beside it. On
+#: Linux the reader is another user (the backend's), and the folder above is
+#: what keeps strangers out.
+FILE_MODE = 0o644
 #: Events that wait for a disk that takes writes again.
 MAX_WAITING = 2000
 _SESSION_RE = re.compile(r"[A-Za-z0-9._:-]{1,128}")
@@ -102,8 +106,8 @@ def read_lines(path: Path) -> Iterator[dict]:
 
 
 class OpenWork:
-    """What a journal says is not finished: the open turns, the steps without
-    an end, the requests without an answer."""
+    """What a journal says is not finished: the open turns with their steps,
+    the requests without an answer, the messages without a turn."""
 
     def __init__(self) -> None:
         self.turns: dict[str, dict] = {}
@@ -129,11 +133,8 @@ class OpenWork:
                 self.keys.clear()
         elif kind == "entry":
             self.keys.add(line["key"])
-            if line.get("kind") == "tool":
-                if (line.get("data") or {}).get("status") == "running":
-                    self.tools[line["key"]] = line
-                else:
-                    self.tools.pop(line["key"], None)
+            if line.get("kind") == "tool" and turn in self.turns:
+                self.tools[line["key"]] = line
         elif kind == "request_opened":
             self.requests[line["key"]] = line
         elif kind == "request_closed":
@@ -172,6 +173,7 @@ class ChatJournal:
         self._waiting: "deque[tuple[dict, bool]]" = deque()
         self._dropped = 0
         self._missing_since: Optional[str] = None  # a last process lost lines
+        self._marked = False  # the marker is of this process, for lines it still has
         self._problem: Optional[dict] = None
         self._closed = False
         self.left_open = OpenWork()
@@ -189,8 +191,11 @@ class ChatJournal:
                 self._failed("unreadable", exc)
 
     def _load(self) -> None:
+        fresh = not self.path.exists()
         fd = self._open(os.O_RDWR | os.O_CREAT)
         try:
+            if fresh:
+                os.fchmod(fd, FILE_MODE)  # whatever the umask is
             size = os.fstat(fd).st_size
             good, work, n, last = 0, OpenWork(), 0, 0
             with os.fdopen(os.dup(fd), "rb") as fh:
@@ -219,13 +224,13 @@ class ChatJournal:
         # Never a number twice, also when the file lost lines since.
         self.n, self._size, self.left_open = max(self.n, n), good, work
         self._last_ms = max(self._last_ms, last)
-        if self._problem is None and self.missing_path.exists():
+        if not self._marked and self.missing_path.exists():
             # The last process ended while lines of it were waiting.
             self._missing_since = iso(self.missing_path.stat().st_mtime_ns // 1_000_000)
 
     def _open(self, flags: int) -> int:
         fd = os.open(str(self.path), flags | getattr(os, "O_NOFOLLOW", 0)
-                     | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0), 0o600)
+                     | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0), FILE_MODE)
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             os.close(fd)
             raise OSError("the journal is no regular file")
@@ -293,7 +298,8 @@ class ChatJournal:
     def retry(self) -> bool:
         """Try again to write what waits."""
         with self._lock:
-            return self._closed or not (self._waiting or self._dropped) or self._flush()
+            return self._closed or not (
+                self._waiting or self._dropped or self._missing_since) or self._flush()
 
     def _flush(self) -> bool:
         try:
@@ -355,19 +361,27 @@ class ChatJournal:
         self._size += len(data)
 
     def _failed(self, code: str, exc: BaseException) -> None:
-        if self._problem is None:
+        # Lines that wait outweigh every other problem.
+        if self._problem is None or code == "not_written" != self._problem["code"]:
             logger.error("journal %s: %s: %s", self.path.name, code, exc)
             self._problem = {"code": code, "since": iso(self._clock())}
-            if code == "not_written":
-                self._mark(True)
+        if code == "not_written":
+            self._mark(True)
         self._problem["detail"] = f"{type(exc).__name__}: {exc}"[:300]
 
     def _mark(self, missing: bool) -> None:
         try:
             if missing:
-                self.missing_path.touch(mode=0o600)
+                # Its age is the beginning of the hole: one that is there
+                # stays as it is, also that of an earlier process.
+                if not self._marked:
+                    os.close(os.open(self.missing_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE))
+                    self._marked = True
             else:
                 self.missing_path.unlink(missing_ok=True)
+                self._marked = False
+        except FileExistsError:
+            pass
         except OSError as exc:
             logger.error("journal %s: %s", self.path.name, exc)
 
@@ -384,9 +398,16 @@ class ChatJournal:
                     if self.open_path.exists():
                         os.unlink(self.open_path)
                     return
-                with open(tmp, "w", encoding="utf-8") as fh:
-                    json.dump({"format": FORMAT, "session": self.session_id, "n": self.n,
-                               "at": iso(self._clock()), **state}, fh, ensure_ascii=False)
+                data = json.dumps({"format": FORMAT, "session": self.session_id, "n": self.n,
+                                   "at": iso(self._clock()), **state},
+                                  ensure_ascii=False).encode("utf-8", "replace")
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, FILE_MODE)
+                try:
+                    os.fchmod(fd, FILE_MODE)
+                    if os.write(fd, data) != len(data):
+                        raise OSError("the open state was only written in part")
+                finally:
+                    os.close(fd)
                 os.replace(tmp, self.open_path)
             except (OSError, ValueError) as exc:
                 self._failed("open_state_not_written", exc)
@@ -413,31 +434,46 @@ class ChatJournal:
 
     def close(self) -> None:
         """No line after this, from any thread: the file may be the next
-        process's now."""
+        process's now. Lines that still wait are lost, and marked."""
         with self._lock:
+            if not self._closed:
+                self.retry()
             self._closed = True
 
 
 def encode(line: dict) -> bytes:
-    """A line as bytes, at most MAX_LINE_BYTES: the largest texts of ``data``
-    are shortened until it fits, and ``cut`` names them."""
-    line = {"n": line["n"], "at": line["at"], "type": line["type"], **line}
-    data = _dump(line)
-    if len(data) <= MAX_LINE_BYTES:
+    """A line as bytes, at most MAX_LINE_BYTES. What is too long is shortened,
+    the largest text or list first, and ``cut`` names it. An event that still
+    does not fit, or is no JSON at all, is replaced by what it is about
+    (``replaced``): one bad event must not hold up all that follow."""
+    head = {"n": line["n"], "at": line["at"], "type": line["type"]}
+    try:
+        data = _dump({**head, **line})
+        if len(data) <= MAX_LINE_BYTES:
+            return data
+        line = json.loads(data)
+        cut: list[str] = []
+        while len(data) > MAX_LINE_BYTES:
+            size, holder, key, path = max(_large(line, ""), key=lambda t: t[0])
+            if size < 1024:
+                raise ValueError("nothing left to shorten")
+            holder[key] = holder[key][: len(holder[key]) // 2]
+            if path not in cut:
+                cut.append(path)
+            line["cut"] = cut[:20]
+            data = _dump(line)
         return data
-    line = json.loads(data)
-    cut: list[str] = []
-    while len(data) > MAX_LINE_BYTES:
-        holder, key, path = max(_texts(line, ""), key=lambda t: len(t[0][t[1]]))
-        text = holder[key]
-        if len(text) < 1024:
-            raise ValueError("an event without large texts is too long for a line")
-        holder[key] = text[: len(text) // 2]
-        if path not in cut:
-            cut.append(path)
-        line["cut"] = cut
-        data = _dump(line)
-    return data
+    except (ValueError, TypeError, RecursionError, OverflowError) as exc:
+        logger.error("an event of type %s was replaced: %s", line.get("type"), exc)
+        about = {k: line.get(k) for k in ("turn", "key", "kind", "ts", "began", "status", "reason", "request",
+                                          "trigger", "message", "id", "native_ref")
+                 if k in line and isinstance(line[k], (str, int, type(None)))}
+        inside = line.get("data") if isinstance(line.get("data"), dict) else {}
+        small = {k: v[:500] if isinstance(v, str) else v for k, v in inside.items()
+                 if isinstance(k, str) and isinstance(v, (str, int, float, bool, type(None)))}
+        return _dump({**head, **{k: v[:500] if isinstance(v, str) else v for k, v in about.items()},
+                      **({"data": dict(list(small.items())[:30])} if inside else {}),
+                      "replaced": f"{type(exc).__name__}: {exc}"[:200]})
 
 
 def _dump(line: dict) -> bytes:
@@ -446,15 +482,19 @@ def _dump(line: dict) -> bytes:
         "utf-8", "replace")
 
 
-def _texts(node: Any, path: str) -> Iterator[tuple]:
+def _large(node: Any, path: str) -> Iterator[tuple]:
+    """(size, holder, key, path) of every text and every list in a line."""
     items = node.items() if isinstance(node, dict) else enumerate(node) \
         if isinstance(node, list) else ()
     for key, value in items:
         here = f"{path}.{key}" if path else str(key)
         if isinstance(value, str):
-            yield node, key, here
+            yield len(value), node, key, here
+        elif isinstance(value, list):
+            yield sum(len(v) if isinstance(v, str) else 8 for v in value), node, key, here
+            yield from _large(value, here)
         else:
-            yield from _texts(value, here)
+            yield from _large(value, here)
 
 
 def last_place_of(folder: Path, chat: Optional[str], *, but: str = "") -> int:
@@ -482,11 +522,18 @@ def last_place_of(folder: Path, chat: Optional[str], *, but: str = "") -> int:
 
 def left_open_sessions(folder: Path) -> list[str]:
     """Sessions whose journal has work that never ended, by their open-state
-    files."""
+    files, or lines that were never written, by their marker."""
     try:
         names = sorted(p.name for p in Path(folder).iterdir())
     except OSError:
         return []
-    return [n[: -len(".open.json")] for n in names
-            if n.endswith(".open.json") and _SESSION_RE.fullmatch(n[: -len(".open.json")])
-            and not n.startswith(".")]
+    found = {n[: -len(end)] for n in names for end in (".open.json", ".missing") if n.endswith(end)}
+    return sorted(s for s in found if _SESSION_RE.fullmatch(s) and not s.startswith("."))
+
+
+def chat_of(path: Path) -> Optional[str]:
+    """The chat a journal belongs to, by its first line."""
+    try:
+        return next(read_lines(path), {}).get("chat")
+    except (OSError, ValueError):
+        return None

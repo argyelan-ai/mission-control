@@ -93,6 +93,30 @@ describe("Chat-Hinweiskarte (model_fallback)", () => {
     expect(tDe("notice.model_fallbackLabel")).toBe("Modell gewechselt");
   });
 
+  it.each([
+    [
+      "model_change_failed",
+      "A new process with NEW-2 could not open this conversation. It goes on with OLD-1.",
+    ],
+    [
+      "model_change_timeout",
+      "A new process with NEW-2 did not answer in time and was ended. The conversation goes on with OLD-1.",
+    ],
+  ])("%s: says why the model stayed", (code, sentence) => {
+    render(
+      <ChatMessage
+        ev={mkNotice({
+          text: "daemon text",
+          source: { kind: "notice", title: code },
+          notice: { code, previous: "OLD-1", current: "NEW-2" },
+        })}
+      />
+    );
+
+    expect(screen.getByTestId("chat-notice-label")).toHaveTextContent("Model not changed");
+    expect(screen.getByTestId("chat-notice-text")).toHaveTextContent(sentence);
+  });
+
   it("falls back to the daemon's own text for an unknown code — a notice is never swallowed", () => {
     render(
       <ChatMessage

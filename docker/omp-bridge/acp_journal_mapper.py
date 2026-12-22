@@ -78,6 +78,14 @@ def _squeeze(text: Any) -> str:
     return "".join(str(text or "").split())
 
 
+def _unfinished(turn: Optional[dict]) -> Optional[dict]:
+    """An open turn without its finished steps: those are in the journal,
+    and with them every write of the open state would grow with the turn."""
+    if turn is None:
+        return None
+    return {**turn, "tools": {c: s for c, s in turn["tools"].items() if s["data"]["status"] == "running"}}
+
+
 def _has_content(report: dict) -> bool:
     return bool(_squeeze(report.get("text")) or _squeeze(report.get("thought")) or report.get("calls"))
 
@@ -161,6 +169,7 @@ class JournalMapper:
         self._own_failed: Optional[tuple] = None  # (error text, when it is final)
         self._holding_own_end = False
         self._runs: "OrderedDict[str, str]" = OrderedDict()
+        self._loose: Optional[dict] = None  # what the harness says outside every turn
         self._requests: dict[str, dict] = {}
         self._state: dict[str, Any] = {}
         self._usage_window: Optional[dict] = None
@@ -173,6 +182,7 @@ class JournalMapper:
                             "session": self.journal.session_id, **facts}, sync=True)
 
     def closed(self, reason: str, **facts: Any) -> None:
+        self.flush_loose()
         self.journal.write({"type": "closed", "reason": reason, **facts}, sync=True)
 
     def state(self, **fields: Any) -> None:
@@ -227,6 +237,7 @@ class JournalMapper:
             # The daemon runs one prompt at a time; a turn that was never
             # ended must not swallow the next one's steps.
             self.turn_ended(INTERRUPTED, code="not_ended")
+        self.flush_loose()
         message_id = message_id or f"local-{self._new_id()}"
         turn = self.prompt = _Turn.new(f"t-{self._new_id()}", message_id)
         self.accepted.pop(message_id, None)
@@ -295,6 +306,7 @@ class JournalMapper:
     def interrupt(self, by: str, code: str = "restarted") -> bool:
         """Close whatever is open, because the process that worked on it is
         gone. True when a turn was open."""
+        self.flush_loose()
         turns = self._turns()
         self.prompt = self.own = self._own_end = self._own_failed = None
         self._holding_own_end = False
@@ -340,9 +352,7 @@ class JournalMapper:
                 if turn is not None:
                     self._chunk(turn, kind == "agent_thought_chunk", update.get("messageId"), text)
                 elif kind == "agent_message_chunk":
-                    # The harness talks outside every turn (a tool server that
-                    # failed to start): nobody else would show it.
-                    self.notice("harness_message", text)
+                    self._loose_chunk(update.get("messageId"), text)
         elif turn is None:
             return  # a step of a turn that has ended is final
         elif kind == "tool_call":
@@ -376,6 +386,26 @@ class JournalMapper:
         if segment["key"] not in said[-1]["keys"]:
             said[-1]["keys"].append(segment["key"])
         self._touch(False)
+
+    def _loose_chunk(self, wire_id: Any, text: str) -> None:
+        """The harness talks outside every turn (a tool server that failed to
+        start, words after a time limit): nobody else would show it. One
+        message is one notice, however many pieces it comes in."""
+        if self._loose is not None and self._loose["wire"] != wire_id:
+            self.flush_loose()
+        if self._loose is None:
+            self._loose = {"wire": wire_id, "text": "", "ts": self.journal.tick()}
+        self._loose["text"] += text
+        self._loose["at"] = self.journal._clock()
+
+    def flush_loose(self, idle_ms: int = 0) -> None:
+        loose = self._loose
+        if loose is None or self.journal._clock() - loose["at"] < idle_ms:
+            return
+        self._loose = None
+        if loose["text"].strip():
+            self._entry(None, f"card:{self._new_id()}", "notice", {
+                "code": "harness_message", **self._text(loose["text"]), "data": {}}, ts=loose["ts"])
 
     def _end_segments(self, turn: _Turn, incomplete: bool = False) -> None:
         # In the order they began: at most one of the two is ever growing.
@@ -980,11 +1010,20 @@ class JournalMapper:
         self._written_open_at = self.journal._clock()
         turns = self._turns()
         self.journal.write_open({
-            "chat": self.chat, "prompt": self.prompt, "own": self.own, "own_end": self._own_end,
+            "chat": self.chat, "prompt": _unfinished(self.prompt), "own": _unfinished(self.own),
+            "own_end": self._own_end,
             "runs": dict(self._runs), "requests": self._requests,
             "stored": list(self._stored)[-50:], "helpers": self._helpers,
             "usage_window": self._usage_window, "cost": self._cost,
         } if turns or self._requests or self.accepted else None)
+
+    @staticmethod
+    def _steps_of(left: chat_journal.OpenWork, turn_id: str) -> dict:
+        return {tool["data"].get("call"): {
+                    "key": tool["key"], "ts": chat_journal._ms_of(tool["ts"]),
+                    "native_ref": tool.get("native_ref"), "data": tool["data"]}
+                for tool in left.tools.values()
+                if tool.get("turn") == turn_id and isinstance(tool.get("data"), dict)}
 
     def restore(self) -> None:
         """Take over what the last process left: its open-state file, and the
@@ -998,21 +1037,18 @@ class JournalMapper:
                 for part in ("text", "thought"):
                     if turn[part] and turn[part]["key"] in left.keys:
                         turn[part] = None  # it made it into the journal
-                for step in turn["tools"].values():
-                    if step["key"] in left.keys and step["key"] not in left.tools \
-                            and step["data"]["status"] == "running":
-                        step["data"]["status"] = "done"
                 setattr(self, name, turn)
+        for turn in self._turns():
+            # A step's last line counts, unless the open state has it running.
+            turn["tools"] = {**self._steps_of(left, turn["id"]), **{
+                c: s for c, s in turn["tools"].items()
+                if (left.tools.get(s["key"]) or s)["data"]["status"] == "running"}}
         known = {t["id"] for t in self._turns()}
         for turn_id, line in left.turns.items():
             if turn_id in known:
                 continue
             turn = _Turn.new(turn_id, line.get("message"))
-            for tool in left.tools.values():
-                if tool.get("turn") == turn_id:
-                    turn["tools"][tool["data"]["call"]] = {
-                        "key": tool["key"], "ts": chat_journal._ms_of(tool["ts"]),
-                        "native_ref": tool.get("native_ref"), "data": tool["data"]}
+            turn["tools"] = self._steps_of(left, turn_id)
             while f"e:{turn_id}:{turn['k'] + 1}" in left.keys:
                 turn["k"] += 1
             setattr(self, "own" if line.get("trigger") == "harness" else "prompt", turn)

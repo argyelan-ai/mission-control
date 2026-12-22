@@ -221,6 +221,30 @@ CHAT_SESSION_ROLE = "chat"
 CHAT_CONTEXT_ENV_PATH = "/tmp/mc-chat-context.env"
 _RUN_CONTEXT_KEYS = ("TASK_ID", "BOARD_ID", "X_DISPATCH_ATTEMPT_ID")
 
+#: What omp answers to a prompt while it works by itself (measured, 18.14.2:
+#: a helper finished after the reply). Nothing of the prompt was taken.
+_ALREADY_WORKING = "Agent is already processing"
+_RETRY_BUSY_S = 0.5
+#: After a time limit: how long to wait for the agent's last words.
+_LAST_WORDS_S = 5.0
+
+#: The card when another process has the session open, and how often this one
+#: asks again. Until then it sends nothing and writes nothing they share.
+SESSION_HELD = "session_held"
+
+#: How long a new process may take to take the conversation over when the
+#: runtime's model changed (with the journal), start included. The old one is
+#: stopped meanwhile, so the chat stands still.
+MODEL_CHANGE_S = 30.0
+MODEL_CHANGE_FAILED = "model_change_failed"
+MODEL_CHANGE_TIMEOUT = "model_change_timeout"
+_MOVE_STOPPED = "stopped"
+_SESSION_HELD_TEXT = (
+    "Another process has this conversation open, so nothing is sent from here. "
+    "The chat goes on by itself as soon as that one has ended."
+)
+RETRY_HELD_S = 5.0
+
 #: How long the end of a turn waits for the harness's id of its last message
 #: (it is there within milliseconds, or the extension is not).
 NATIVE_ID_WAIT_S = 0.3
@@ -500,6 +524,20 @@ class ChatSession:
         # takes no lines is in the journal's status.
         self._journal_problem: Optional[dict] = None
         self._lock_problem: Optional[dict] = None  # the session has no lock (`_claim`)
+        # Messages that came before the first session was open (`open_later`);
+        # None: it is open, or nobody asked for that way of starting.
+        self._early: Optional[list[dict]] = None
+        # Of those, taken back before they ran: id -> text. The delivery
+        # states are on a file the last process may still write, so they are
+        # recorded only once the session is open.
+        self._early_withdrawn: dict[str, str] = {}
+        self._early_kept = acp_chat_delivery.EarlyMessages(self._state_dir)
+        # A model change that is running: the process it tries, and why it was
+        # given up (`_give_up_move`).
+        self._moving: Optional[dict] = None
+        self._held = False  # another process has the session (`_say_held`)
+        self._frozen: Optional[int] = None  # the old child while a new one tries
+        self._heard_at = 0.0  # the last update of the wire
         if journal:
             self._session_lock = chat_session_lock.SessionLock(self._sessions_dir)
             self._journal = acp_chat_journal.SessionJournal(
@@ -585,8 +623,10 @@ class ChatSession:
         if interrupted is not None:
             # The running turn came before anything held behind it.
             self._report_interrupted_turn(interrupted)
+        lost = [*lost, *self._early_of_others()]
         if lost:
             self._report_lost_queue(lost)
+        self._early_kept.reported()
         if self._unreported is not None:
             # Its card is on disk now. A stop right here shows it once more
             # on the next start — twice is better than never.
@@ -658,11 +698,12 @@ class ChatSession:
             return
         self._lock_problem = None
         try:
-            self._session_lock.take(session_id, pid)
+            self._session_lock.take(session_id, pid, frozen=self._frozen)
         except (OSError, ValueError) as exc:
             logger.error("session %s has no lock: %s", session_id, exc)
             self._lock_problem = {"code": "lock_not_written", "since": _now_iso(),
                                   "detail": f"{type(exc).__name__}: {exc}"[:300]}
+        self._held = False
 
     def _new_native_session(self, client: Any) -> str:
         session_id = client.new_session(self._cwd)
@@ -675,6 +716,137 @@ class ChatSession:
         fill = state.get("context")
         return dict(fill) if self._journal is not None and isinstance(fill, dict) \
             and state.get("sessionId") == session_id else None
+
+    # -- starting with the socket open ------------------------------------------
+
+    def open_later(self) -> None:
+        """From here on messages are taken although no session is open yet;
+        `open_until_done` runs them. (With the journal: opening may have to
+        wait for the last process to be proven gone.)"""
+        with self._lock:
+            self._early = []
+
+    def open_until_done(self, stop: threading.Event) -> bool:
+        """`start`, again and again while another process has the session.
+        Any other failure is the caller's. False when `stop` was set first."""
+        while not stop.is_set():
+            try:
+                self.start()
+            except chat_session_lock.SessionHeld as exc:
+                self._say_held(exc)
+                stop.wait(RETRY_HELD_S)
+                continue
+            self._run_early()
+            return True
+        return False
+
+    def _known_early(self, message_id: Optional[str], text: str) -> Optional[dict]:
+        """The answer to an id that was used before, while the session is not
+        open yet; None for a new message. Reads the delivery states afresh and
+        never writes them. Caller holds `_lock`."""
+        if message_id is None:
+            return None
+        if message_id in self._early_withdrawn:
+            digest = acp_chat_delivery.digest_of(self._early_withdrawn[message_id])
+            delivery = {"state": acp_chat_delivery.ENDED, "attempt": 1,
+                        "reason": acp_chat_delivery.WITHDRAWN}
+        elif (kept := self._early_kept.get(message_id)) is not None:
+            digest = acp_chat_delivery.digest_of(kept["text"])
+            delivery = {"state": acp_chat_delivery.QUEUED, "attempt": kept["attempt"]}
+        elif (row := self._ledger_on_disk().get(message_id)) is not None:
+            digest = row["digest"]
+            delivery = None if acp_chat_delivery.may_deliver_again(row) else acp_chat_delivery.public(row)
+        else:
+            return None
+        if digest != acp_chat_delivery.digest_of(text):
+            return {"ok": False, "error": "message_id_conflict"}
+        return None if delivery is None else {
+            "ok": True, "duplicate": True, "messageId": message_id, "delivery": delivery}
+
+    def _ledger_on_disk(self) -> acp_chat_delivery.DeliveryLedger:
+        return acp_chat_delivery.DeliveryLedger(self._state_dir / acp_chat_delivery.FILENAME)
+
+    def keep_early(self, text: str, message_id: Optional[str]) -> Optional[dict]:
+        """Put a message on disk that is taken before the session is open.
+        None: kept. Else the answer for its sender, and it is not taken."""
+        with self._lock:
+            known = self._known_early(message_id, text)
+            if known is not None:
+                return known
+            row = self._ledger_on_disk().get(message_id) if message_id is not None else None
+            try:
+                self._early_kept.add(message_id, text, row["attempt"] + 1 if row else 1)
+            except acp_chat_delivery.NotRecorded as exc:
+                logger.error("message %s refused: %s", message_id, exc)
+                return {"ok": False, "error": "not_recorded", "detail": f"{exc}"}
+            return None
+
+    def _early_of_others(self) -> list[dict]:
+        """Messages an earlier daemon took before its session was open and
+        never ran. On record as lost, so that the same id is a new attempt."""
+        lost = []
+        with self._lock:
+            for row in self._early_kept.left_by_others():
+                if row["id"] is not None:
+                    known = self._deliveries.get(row["id"])
+                    if known is not None and known["attempt"] >= row["attempt"]:
+                        continue  # it got further: that is reported as it is
+                    try:
+                        self._deliveries.accept(row["id"], row["text"])
+                        self._deliveries.finish(row["id"], acp_chat_delivery.RESTARTED)
+                    except acp_chat_delivery.NotRecorded as exc:
+                        logger.error("message %s is lost, which could not be recorded: %s", row["id"], exc)
+                lost.append(_job("prompt", row["text"]))
+        return lost
+
+    def _run_early(self) -> None:
+        refused: list[dict] = []
+        with self._lock:
+            if self._early_kept.taken_over():
+                logger.warning("%d early message(s) were reported as not sent by another daemon",
+                               len(self._early or []))
+                self._early = []
+        while True:
+            with self._lock:
+                withdrawn, self._early_withdrawn = self._early_withdrawn, {}
+                for message_id, text in withdrawn.items():
+                    if self._deliveries.get(message_id) is None:
+                        try:
+                            self._deliveries.accept(message_id, text)
+                        except acp_chat_delivery.NotRecorded:
+                            logger.error("message %s was taken back, which could not be recorded",
+                                         message_id)
+                            continue
+                        self._deliveries.finish(message_id, acp_chat_delivery.WITHDRAWN)
+                if not self._early:
+                    self._early = None
+                    break
+                request = self._early.pop(0)
+                # Inside the lock: a message that comes now is behind these.
+                answer = self._prompt_now(**{**request, "mode": MODE_QUEUE})
+                self._early_kept.done()
+            if not answer.get("ok"):
+                logger.warning("a message taken before the start was refused: %s", answer.get("error"))
+                refused.append(_job("prompt", request["text"]))
+        if refused:
+            self._report_lost_queue(refused)
+
+    def _say_held(self, exc: Exception) -> None:
+        """One card in the conversation the operator looks at. It is the only
+        line this process writes while the session is not its own."""
+        logger.error("the session is in use: %s — trying again every %.0f s", exc, RETRY_HELD_S)
+        with self._lock:
+            if self._held:
+                return
+            self._held = True
+            persisted = self._read_persisted()
+            path = _find_transcript(persisted.get("transcript") or "") if persisted else None
+            if path is not None:
+                self._mapper.set_session_id(persisted["sessionId"])
+                self._sink = acp_chat_events.ChatEventSink.appending(path, persisted["sessionId"])
+        self._emit_error(SESSION_HELD, f"{exc}", text=_SESSION_HELD_TEXT)
+        with self._lock:
+            self._sink = None
 
     def _may_replace_unloadable(self, session_id: str) -> bool:
         """May a session whose `session/load` failed be replaced by a new
@@ -714,11 +886,16 @@ class ChatSession:
     def _new_client(self) -> Any:
         """A fresh child, handshaken — launched on the model it will run."""
         client = self._client_factory()
+        with self._lock:
+            if self._moving is not None:
+                if self._moving["over"]:
+                    raise acp_client.ACPError(self._moving["over"])
+                self._moving["client"] = client
         client.on_event(self._on_event)
         client.on_permission(self._on_permission)
         if self._journal is not None and hasattr(client, "on_report"):
             client.on_report(lambda report: self._journal_do("report", report))
-        if hasattr(client, "tap"):
+        if self._journal is not None and hasattr(client, "tap"):
             client.tap = acp_chat_journal.wire_tap(self._state_dir, self._sessions_dir)
         # P3: only the chat registers an elicitation handler (and with it
         # advertises `elicitation.form`). Task runs (bridge.run_acp_once)
@@ -1153,34 +1330,47 @@ class ChatSession:
             logger.info("runtime model is now %s — re-pinning the open session", fresh)
             self._pin_model()
             return
-        self._followed = fresh
+        before, self._followed = self._followed, fresh
         if sid is None:
             return
         logger.info("runtime model is now %s, the omp child does not offer it — "
                     "moving session %s to a fresh child", fresh, sid)
+        moving = self._begin_move()
         try:
             client = self._new_client()
+            if moving is not None and moving["over"]:
+                client.close()
+                raise acp_client.ACPError(moving["over"])
         except Exception as exc:  # noqa: BLE001 — the old child keeps serving
             logger.warning("fresh child for %s failed to start: %s", fresh, exc)
+            self._move_failed(moving, before, fresh, exc)
             return
-        if self._session_lock is not None and self._client is not None:
-            # One session, one process: the new child has started, so the old
-            # one goes first. If the load then fails, it is loaded again as
-            # after a crash.
-            self._client.close()
+        if not self._freeze_child(sid):
+            client.close()
+            self._end_move(moving)
+            self._followed = before  # not now; the next turn tries again
+            return
         try:
             client = self._load_session(client, sid)
+            over = self._end_move(moving)
+            if over:
+                raise acp_client.ACPError(over)
         except Exception as exc:  # noqa: BLE001 — the old child keeps serving
             logger.warning("fresh child could not load %s on %s: %s", sid, fresh, exc)
             try:
                 client.close()
             except Exception:  # noqa: BLE001
                 pass
-            if self._session_lock is not None:
-                self._restart_child()
+            self._wake_child(sid)
+            self._move_failed(moving, before, fresh, exc)
             return
         with self._lock:
             old, self._client = self._client, client
+        if self._frozen is not None:
+            # Killed, not woken: at its own end omp writes one more line into
+            # the session (measured), behind the back of the new process.
+            os.kill(self._frozen, signal.SIGKILL)
+            self._frozen = None
         if old is not None and old is not client:
             try:
                 old.close()
@@ -1190,6 +1380,110 @@ class ChatSession:
             self._open_journal("model_change", self._sink, sid)
         self._absorb_session_result(getattr(client, "last_session_result", None))
         self._pin_model()
+
+    def _begin_move(self) -> Optional[dict]:
+        """With the journal a model change has a limit, and Stop ends it."""
+        if self._journal is None:
+            return None
+        moving = {"client": None, "over": None}
+        timer = threading.Timer(MODEL_CHANGE_S, self._give_up_move, args=(
+            moving, f"no answer within {MODEL_CHANGE_S:g} s"))
+        timer.daemon = True
+        moving["timer"] = timer
+        with self._lock:
+            self._moving = moving
+        timer.start()
+        return moving
+
+    def _give_up_move(self, moving: dict, why: str) -> None:
+        """End the process a model change tries, whatever it hangs in; the
+        worker sees `over` and goes back to the old one. Any thread."""
+        with self._lock:
+            if moving is not self._moving or moving["over"]:
+                return
+            moving["over"] = why
+            client = moving["client"]
+        if client is None:
+            return
+        client._closed = True  # it may not start another process
+        proc = getattr(client, "_proc", None)
+        if proc is not None:
+            proc.kill()
+        wake = getattr(client, "_wake_all", None)
+        if wake is not None:
+            wake()
+
+    def _end_move(self, moving: Optional[dict]) -> Optional[str]:
+        """The change is decided: nobody can give it up any more. Returns why
+        it was given up, or None."""
+        if moving is None:
+            return None
+        moving["timer"].cancel()
+        with self._lock:
+            if self._moving is moving:
+                self._moving = None
+            return moving["over"]
+
+    def _move_failed(self, moving: Optional[dict], before: Optional[str], wanted: str,
+                     exc: Exception) -> None:
+        """Say why the conversation goes on with the old model."""
+        over = self._end_move(moving)
+        if moving is None:
+            return
+        if over == _MOVE_STOPPED:
+            self._followed = before  # the operator's wish, not a failure
+            return
+        self._emit_notice(
+            MODEL_CHANGE_TIMEOUT if over else MODEL_CHANGE_FAILED,
+            f"The model could not be changed to {wanted} ({over or exc}). "
+            "The conversation goes on with the model it had.",
+            {"previous": self._config_value("model") or before, "current": wanted,
+             "reason": over or f"{exc}"[:300]})
+
+    def _freeze_child(self, session_id: str) -> bool:
+        """Before a new child may try the session (with the lock: one session,
+        one process): the old one is stopped by a signal and can do nothing
+        from then on. It is not ended, because if the new one cannot open the
+        conversation the old one goes on with it, on the model it has
+        (measured: woken, it answers as if nothing had been). False when it
+        cannot be stopped; without a lock or a process there is nothing to
+        do."""
+        pid = getattr(getattr(self._client, "_proc", None), "pid", None)
+        if self._session_lock is None or pid is None:
+            return True
+        # Its helpers end now: they would go on without anybody to report to.
+        problem = self._end_background_jobs() if self._jobs_command is not None else None
+        if problem is not None:
+            logger.warning("the session stays where it is: %s", problem)
+            return False
+        try:
+            os.kill(pid, signal.SIGSTOP)
+            deadline = time.monotonic() + 1.0
+            while not chat_session_lock.is_frozen(pid):
+                if time.monotonic() > deadline:
+                    raise OSError(f"process {pid} does not stop")
+                time.sleep(0.01)
+        except OSError as exc:
+            logger.warning("the session stays where it is: %s", exc)
+            os.kill(pid, signal.SIGCONT)
+            return False
+        self._frozen = pid
+        self._session_lock.give_back(session_id)
+        return True
+
+    def _wake_child(self, session_id: str) -> None:
+        """The new child is gone; the old one has the session again."""
+        pid, self._frozen = self._frozen, None
+        if pid is None:
+            return
+        try:
+            self._claim(self._client, session_id)
+        except chat_session_lock.SessionHeld:
+            # Somebody else took it meanwhile: the old one may not go on
+            # with it, and nobody would ever wake it.
+            os.kill(pid, signal.SIGKILL)
+            raise
+        os.kill(pid, signal.SIGCONT)
 
     def _reopen(self, client: Any, session_id: str) -> None:
         """Open a stored session in `client`: without a replay where the
@@ -1307,8 +1601,10 @@ class ChatSession:
     def close(self) -> None:
         with self._lock:
             self._closed = True
-            client = self._client
+            client, moving = self._client, self._moving
             pump, self._pump = self._pump, None
+        if moving is not None:
+            self._give_up_move(moving, _MOVE_STOPPED)
         if pump is not None:
             pump.stop()
         if self._journal is not None:
@@ -1349,6 +1645,36 @@ class ChatSession:
         agent or broke off: then it is the next attempt. Every accepted
         message with an id is answered with its `delivery`. Without an id
         nothing is recorded and every call is a message of its own."""
+        with self._lock:
+            if self._early is not None and not self._closed:
+                text = str(text or "")
+                if (mode or MODE_NOW) not in _MODES:
+                    return {"ok": False, "error": "bad_mode", "detail": str(mode)}
+                if message_id is not None and acp_chat_delivery.message_id_of(message_id) is None:
+                    return {"ok": False, "error": "bad_message_id"}
+                if self._early_kept.taken_over():
+                    self._early = []  # another daemon said they were not sent
+                known = self._known_early(message_id, text)
+                if known is not None:
+                    return known
+                if self._held:
+                    return {"ok": False, "error": SESSION_HELD}
+                if len(self._early) >= MAX_QUEUE:
+                    return {"ok": False, "error": "queue_full"}
+                refused = self.keep_early(text, message_id)
+                if refused is not None:
+                    return refused
+                self._early.append({"text": text, "origin": origin, "context": context,
+                                    "message_id": message_id})
+                return {"ok": True, "opening": True, "queued": True, **(
+                    {"messageId": message_id, "delivery": {
+                        "state": acp_chat_delivery.QUEUED,
+                        "attempt": self._early_kept.get(message_id)["attempt"]}}
+                    if message_id is not None else {})}
+        return self._prompt_now(text, mode, origin, context, message_id)
+
+    def _prompt_now(self, text: str, mode: str = MODE_NOW, origin: Any = None,
+                    context: Any = None, message_id: Any = None) -> dict:
         text = str(text or "")
         mode = mode or MODE_NOW
         origin = _origin_of(origin)
@@ -1523,6 +1849,12 @@ class ChatSession:
         without the operator seeing it."""
         with self._lock:
             dropped, self._queue = self._queue, []
+            if self._early:
+                early, self._early = self._early, []
+                self._early_kept.clear()
+                dropped = [_job("prompt", str(e["text"] or "")) for e in early]
+                self._early_withdrawn.update(
+                    (e["message_id"], str(e["text"] or "")) for e in early if e["message_id"] is not None)
             current = self._session_id
             for job in dropped:
                 if job.get("messageId") and not self._closed:
@@ -1559,7 +1891,7 @@ class ChatSession:
             if busy:
                 self._stop_requested = True
                 self._journal_do("stop_begins")
-            settling = self._stop_settled
+            settling, moving = self._stop_settled, self._moving
             job = None
             if not busy and not self._closed and client is not None and sid \
                     and self._jobs_command is not None:
@@ -1570,7 +1902,10 @@ class ChatSession:
             self._write_state()
             self._spawn(job)
             return {"ok": True}
-        if client is not None and sid and busy and not settling:
+        if moving is not None:
+            # Nothing was sent yet: end the wait for the new process.
+            self._give_up_move(moving, _MOVE_STOPPED)
+        elif client is not None and sid and busy and not settling:
             try:
                 client.cancel(sid)
             except Exception as exc:  # noqa: BLE001 — cancel is best-effort
@@ -1631,14 +1966,28 @@ class ChatSession:
             return "no process to end"
         return "the agent's process had to be killed" if code == -signal.SIGKILL else None
 
-    def _settle_stop(self) -> Optional[dict]:
+    def _time_is_up(self) -> None:
+        """The turn's time limit has passed, but only for us: the agent works
+        on. It is told to stop, and what it still says belongs to the turn."""
+        with self._lock:
+            client, sid = self._client, self._session_id
+        try:
+            client.cancel(sid)
+        except Exception as exc:  # noqa: BLE001 — `_settle_stop` sees to the rest
+            logger.warning("cancel after the time limit failed: %s", exc)
+        end = time.monotonic() + _LAST_WORDS_S
+        self._heard_at = time.monotonic()
+        while time.monotonic() < end and time.monotonic() - self._heard_at < 0.3:
+            time.sleep(0.05)
+
+    def _settle_stop(self, time_is_up: bool = False) -> Optional[dict]:
         """After a stopped turn: nothing it started may go on working. First
         by the agent's own command; if that cannot confirm it, by ending the
         agent's process (the caller reconnects the session). Returns the new
         `lastStop`, or None when there is nothing to settle. Worker thread,
         after the prompt returned."""
         with self._lock:
-            if not self._stop_requested or self._stop_settled or self._closed \
+            if not (self._stop_requested or time_is_up) or self._stop_settled or self._closed \
                     or self._jobs_command is None:
                 return None
             self._stop_settled = True
@@ -1858,6 +2207,7 @@ class ChatSession:
                 "lastError": json.loads(json.dumps(self._last_error))
                 if self._last_error else None,
                 **({"journal": self._journal_status()} if self._journal is not None else {}),
+                **({"opening": True, "held": self._held} if self._early is not None else {}),
             }
 
     def _journal_status(self) -> dict:
@@ -2112,6 +2462,7 @@ class ChatSession:
         # True once a reload in this turn failed: its `process_exit` card
         # already told the operator — no second card for the same cause.
         restart_failed = False
+        time_is_up = False
         self._mapper.begin_turn()
         self._full_text = []
         self._throttle = {"chars": -10 ** 9, "at": time.monotonic(), "pending": None}
@@ -2154,6 +2505,9 @@ class ChatSession:
                 result = self._prompt_once(text, context, message_id)
         except Exception as exc:  # noqa: BLE001 — a dead turn must still report
             error_text = f"{exc}"
+            if self._journal is not None and isinstance(exc, acp_client.ACPTimeout):
+                self._time_is_up()
+                time_is_up = True
         finally:
             # The LAST preview state always reaches the sink — the preview
             # slot must never rest on a stale snapshot.
@@ -2162,7 +2516,7 @@ class ChatSession:
                 self._throttle["pending"] = None
 
         # Stop: before the chat says so, nothing of the turn may still work.
-        stop = self._settle_stop()
+        stop = self._settle_stop(time_is_up)
 
         with self._lock:
             closed = self._closed
@@ -2328,9 +2682,34 @@ class ChatSession:
                 # "not sent" (ADR-117 §5.2). Not writable: the turn fails and
                 # the message stays undelivered.
                 self._deliveries.handed_over(message_id)
-        result = client.prompt(sid, _model_text(text, context), timeout=self._prompt_timeout)
+        result = self._prompt_when_free(client, sid, _model_text(text, context))
         self._journal_do("prompt_answered")
         return result
+
+    def _prompt_when_free(self, client: Any, sid: str, text: str):
+        """`session/prompt`. omp refuses it while it works on something it
+        began itself: the message then waits here and goes out as soon as omp
+        takes it. Stop ends the waiting (and omp's own work)."""
+        deadline = time.monotonic() + self._prompt_timeout
+        waited = False
+        with self._lock:
+            if self._journal is not None and self._stop_requested:
+                return acp_client.PromptResult(stopReason="cancelled")  # not even sent
+        while True:
+            try:
+                return client.prompt(sid, text, timeout=max(1.0, deadline - time.monotonic())
+                                     if waited else self._prompt_timeout)
+            except acp_client.ACPError as exc:
+                if self._journal is None or _ALREADY_WORKING not in f"{exc}" \
+                        or time.monotonic() >= deadline:
+                    raise
+            if not waited:
+                logger.info("the agent works by itself — the message waits")
+            waited = True
+            time.sleep(_RETRY_BUSY_S)
+            with self._lock:
+                if self._stop_requested or self._closed:
+                    return acp_client.PromptResult(stopReason="cancelled")
 
     def _session_unknown(self, exc: BaseException) -> bool:
         """True when omp answered "Resource not found" for OUR session id —
@@ -2378,6 +2757,7 @@ class ChatSession:
     # ------------------------------------------------------------------
 
     def _on_event(self, params: dict) -> None:
+        self._heard_at = time.monotonic()
         try:
             update = params.get("update") or {}
             su = update.get("sessionUpdate")
@@ -2742,7 +3122,7 @@ class ChatSession:
         would hide the reply it cut off from the next start (S1-R5)."""
         target = self.state_file
         with self._lock:
-            if self._closed:
+            if self._closed or self._held:
                 return
             if self._journal is not None:
                 thinking = self._thinking_option_id()
@@ -3402,6 +3782,10 @@ class ChatSocketServer:
     def serve_forever(self) -> None:
         self._server.serve_forever(poll_interval=0.1)
 
+    def stop(self) -> None:
+        """End `serve_forever`, from another thread."""
+        self._server.shutdown()
+
     def shutdown(self) -> None:
         try:
             self._server.shutdown()
@@ -3509,26 +3893,51 @@ def main(argv: Optional[list[str]] = None) -> int:
         parser.error("--serve is required")
 
     session = build_session()
-    session.start()
+    waiting = session._journal is not None
+    if waiting:
+        session.open_later()
+    else:
+        session.start()
     import acp_chat_pool  # noqa: PLC0415 — it imports this module
 
     # Further chats of this agent (S2): opened on their first message, each
     # with its own omp child and native session.
     pool = acp_chat_pool.build_pool(session)
     server = ChatSocketServer(session, args.socket or default_socket_path(), pool=pool)
-    sys.stderr.write(
-        f"[acp-chat] ready: session={session.state()['sessionId']} "
-        f"model={session._model} socket={server.path} "
-        f"transcript={session.transcript_path}\n"
-    )
+    stop = threading.Event()
+    failed: list[BaseException] = []
+
+    def ready() -> None:
+        sys.stderr.write(
+            f"[acp-chat] ready: session={session.state()['sessionId']} "
+            f"model={session._model} socket={server.path} "
+            f"transcript={session.transcript_path}\n"
+        )
+
+    def open_session() -> None:
+        try:
+            if session.open_until_done(stop):
+                ready()
+        except BaseException as exc:  # noqa: BLE001 — ends the daemon, as a failed start does
+            failed.append(exc)
+            server.stop()
+
+    if waiting:
+        # The socket is there first: the last process may take a while to go.
+        threading.Thread(target=open_session, name="acp-chat-start", daemon=True).start()
+    else:
+        ready()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stop.set()
         server.shutdown()
         pool.close()
         session.close()
+    if failed:
+        raise failed[0]
     return 0
 
 

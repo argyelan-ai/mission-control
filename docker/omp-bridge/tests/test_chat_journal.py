@@ -142,6 +142,33 @@ def test_a_line_that_is_too_long_loses_its_largest_text_and_says_so(folder, monk
     assert len(journal.path.read_bytes()) <= 20_000
 
 
+def test_one_bad_event_does_not_hold_up_the_others(folder):
+    """1.2 MB in 2000 small texts; a value no JSON has; and a dict without end."""
+    journal = ChatJournal(folder, "s1")
+    assert journal.write({"type": "entry", "key": "a", "data": {"name": "w", "input": {"rows": ["x" * 600] * 2000}}})
+    assert journal.write({"type": "entry", "key": "b", "ts": "T", "data": {"name": "w", "input": {1, 2}}})
+    assert journal.write({"type": "entry", "key": "c", "data": {"name": "w", "input": {f"k{i}": "x" * 200 for i in range(9000)}}})
+    assert journal.write({"type": "entry", "key": "d", "data": {"name": "w"}})
+    a, b, c, d = read_lines(journal.path)
+    assert a["cut"] == ["data.input.rows"] and a["data"]["input"]["rows"][0] == "x" * 600
+    assert (b["key"], b["ts"], b["data"]) == ("b", "T", {"name": "w"}) and "TypeError" in b["replaced"]
+    assert (c["key"], c["data"]) == ("c", {"name": "w"}) and c["replaced"]
+    assert "replaced" not in d and journal.status()["ok"] is True
+    assert all(len(x) <= chat_journal.MAX_LINE_BYTES for x in journal.path.read_bytes().splitlines(True))
+
+
+@pytest.mark.parametrize("umask", [0o077, 0o022])
+def test_another_user_can_read_both_files_and_change_none(folder, umask):
+    before = os.umask(umask)
+    try:
+        journal = ChatJournal(folder, "s1")
+        fill(journal, 1)
+        journal.write_open({"x": 1})
+        assert [oct(p.stat().st_mode & 0o777) for p in (journal.path, journal.open_path)] == ["0o644"] * 2
+    finally:
+        os.umask(before)
+
+
 def test_text_no_utf8_can_hold_does_not_stop_the_journal(folder):
     journal = ChatJournal(folder, "s1")
     assert journal.write({"type": "entry", "text": "a\ud800b\n c"})
@@ -195,6 +222,73 @@ def test_lines_that_died_with_the_daemon_leave_a_gap_at_the_next_start(folder, m
     assert [x["n"] for x in lines] == [1, 2, 3, 4, 5]
     assert (lines[2]["type"], lines[2]["reason"], lines[2]["lost"]) == ("gap", "not_written", None)
     assert lines[2]["since"] and not again.missing_path.exists()
+
+
+class Disk:
+    """A full disk, only as an error of the one function that writes."""
+
+    def __init__(self, monkeypatch):
+        self.takes, real = ("{",), os.write
+        monkeypatch.setattr(chat_journal.os, "write", lambda fd, data: real(fd, data)
+                            if bytes(data).startswith(tuple(t.encode() for t in self.takes)) or data[:1] != b"{"
+                            else (_ for _ in ()).throw(OSError(28, "No space left on device")))
+
+    def full(self, *, but=()):
+        self.takes = tuple(but)
+
+    def free(self):
+        self.takes = ("{",)
+
+
+def test_lines_lost_behind_another_problem_leave_their_mark_too(folder, monkeypatch):
+    """The open file is written more often, so it fails first."""
+    disk, journal = Disk(monkeypatch), ChatJournal(folder, "s1")
+    fill(journal, 2)
+    disk.full()
+    journal.write_open({"x": 1})
+    assert journal.status()["problem"]["code"] == "open_state_not_written"
+    assert not journal.missing_path.exists(), "no line is missing yet"
+    fill(journal, 3)
+    assert journal.status()["problem"]["code"] == "not_written"
+    assert journal.missing_path.exists()
+    disk.free()
+    again = ChatJournal(folder, "s1")
+    fill(again, 1)
+    assert [x["type"] for x in read_lines(again.path)][2] == "gap"
+
+
+def test_a_start_on_a_disk_still_full_does_not_move_the_beginning_of_the_gap(folder, monkeypatch):
+    disk, journal = Disk(monkeypatch), ChatJournal(folder, "s1")
+    fill(journal, 2)
+    disk.full()
+    fill(journal, 1)
+    long_ago = 1_700_000_000
+    os.utime(journal.missing_path, (long_ago, long_ago))
+    fill(journal, 1)  # goes on failing
+    for first in ("line", "open state"):
+        second = ChatJournal(folder, "s1")
+        second.write_open({"x": 1}) if first == "open state" else None
+        fill(second, 1)
+        assert second.missing_path.stat().st_mtime == long_ago
+    third = ChatJournal(folder, "s1")
+    third.write_open({"x": 1})  # another problem comes before the first line
+    disk.free()
+    fill(third, 1)
+    gap, = [x for x in read_lines(third.path) if x["type"] == "gap"]
+    assert gap["since"] == chat_journal.iso(long_ago * 1000)
+
+
+def test_the_gap_is_written_also_when_nothing_else_is(folder, monkeypatch):
+    disk, journal = Disk(monkeypatch), ChatJournal(folder, "s1")
+    fill(journal, 1)
+    disk.full()
+    fill(journal, 1)
+    disk.free()
+    assert chat_journal.left_open_sessions(folder) == ["s1"]
+    again = ChatJournal(folder, "s1")
+    again.load()
+    assert again.retry() is True
+    assert [x["type"] for x in read_lines(again.path)][-1] == "gap" and not again.missing_path.exists()
 
 
 def test_a_disk_that_recovered_in_time_leaves_no_gap(folder, monkeypatch):

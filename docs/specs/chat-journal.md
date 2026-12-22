@@ -22,6 +22,9 @@ harness never looks):
 | `.mc/locks/<native session id>.<number>.json` | which process has the session open (`chat_session_lock.py`); nothing for a reader |
 | `.mc/wire/*.ndjson` | raw recording of a test chat; nothing for a reader |
 
+Journal and open state can be read by every user of the machine (`0644`), like the transcript beside
+them: on Linux the reader is another user than the writer. The recording cannot (`0600`).
+
 Off by default. `OMP_ACP_CHAT_JOURNAL=1` in the environment of the chat
 daemon switches on the journal, the message-id extension, the session lock and
 resuming without a replay, together.
@@ -39,7 +42,8 @@ Every line has:
 | `n` | 1, 2, 3 … without a hole, also across restarts of the writer |
 | `at` | when the line was written, by the clock (UTC, milliseconds) |
 | `type` | see below |
-| `cut` | only when texts were shortened to fit the line: their paths |
+| `cut` | only when texts or lists were shortened to fit the line: their paths |
+| `replaced` | only when the event could not be written at all (too long without anything to shorten, or no JSON): why. What is there says which entry it was; its content is lost |
 
 Lines that belong to a turn carry `turn`. `null` means "between turns".
 
@@ -205,7 +209,9 @@ rewind) and what only the harness knows about it.
 - **`native_ref: null` in an entry means "not known yet", never "none any more".** It never removes
   one you have.
 - `role: "user"`: **the harness has the operator's message** — the confirmation of
-  ADR-117 §5.2.
+  ADR-117 §5.2. **A slash command gets none**: the harness runs it itself and stores no message of the
+  operator. For such a turn its `turn_ended` is the confirmation; do not wait for this line or offer
+  the text again because it is missing.
 - `role: "toolResult"`: the id of the stored result of the step in `keys`. The step keeps the id
   of the message that called it.
 - `usage` is that one message's; `turn_ended.usage` is the turn's.
@@ -267,8 +273,11 @@ written. So **a missing `n` never tells you about them**.
 
 - The disk recovers in time: all lines are there, late (`at`), at their right places (`ts`). No gap.
 - Too many wait: the oldest are dropped, the gap says how many (`lost`).
+- The chat goes on in a new session meanwhile: the old journal's lines go on waiting, and its end is
+  written when the disk takes it.
 - The daemon ends while lines wait: the next start writes a gap with `lost: null` and `since`, from the
-  empty `.missing` file. What it says: between `since` and here messages, whole turns, or their ends can
+  empty `.missing` file, in every journal that has one, and closes what stands open there. `since` is when
+  the first line had to wait, also after several starts on a full disk. What it says: between `since` and here messages, whole turns, or their ends can
   be missing. What it does not say: which.
 - **What nobody can know:** a disk on which not even an empty file can be made, and a power cut that takes
   the last written lines. After a power cut the file is shorter than your offset (rule 3), or it is not
@@ -281,8 +290,8 @@ section with the code) and is shown until then by its English `text`.
 
 | Where | Values |
 |---|---|
-| `error.code` | `busy` · `chat_load_failed` · `chat_open_failed` · `chat_pin_failed` · `empty_turn` · `harness_error` · `model_unreachable` · `new_session_failed` · `process_exit` · `provider_error` · `queue_full` · `queue_lost` · `rpc_error` · `session_reset` · `stop_incomplete` · `switch_refused` · `turn_interrupted` |
-| `notice.code` | `background_result` · `chat_started_fresh` · `harness_message` · `model_fallback` · `new_conversation` · `sink_migration_skipped` · `tool_result` |
+| `error.code` | `busy` · `chat_load_failed` · `chat_open_failed` · `chat_pin_failed` · `empty_turn` · `harness_error` · `model_unreachable` · `new_session_failed` · `process_exit` · `provider_error` · `queue_full` · `queue_lost` · `rpc_error` · `session_held` (only in the old copy: the journal is the other process's) · `session_reset` · `stop_incomplete` · `switch_refused` · `turn_interrupted` |
+| `notice.code` | `background_result` · `chat_started_fresh` · `harness_message` · `model_change_failed` · `model_change_timeout` · `model_fallback` · `new_conversation` · `sink_migration_skipped` · `tool_result` |
 | `turn_ended.reason` | `completed` · `cancelled` · `error` · `interrupted` |
 | `turn_ended.code` | `empty_turn` (only tools, no text; reason `completed`) · `job_failed` · `model_unreachable` · `no_end_seen` · `not_ended` · `process_exit` · `provider_error` · `restarted` · `rpc_error` · `session_replaced` · `stop_incomplete` |
 | `turn_ended.by` | `harness` · `adapter` · `next_start` |
@@ -293,7 +302,7 @@ section with the code) and is shown until then by its English `text`.
 | `gap.reason` | `not_written` · `error` (the writer failed at an event) · `changed_outside` (somebody else changed the file) |
 | `state.native_ids_reason` | `not_loaded` · `no_report` |
 
-`harness_message`: the harness said something outside every turn. `background_result`: a helper finished
+`harness_message`: the harness said something outside every turn; one message is one entry. `background_result`: a helper finished
 while the reply was still being written. `tool_result`: the result of a call nobody saw begin. All three
 hold words meant for the model; a surface may fold them away.
 
@@ -313,6 +322,6 @@ hold words meant for the model; a surface may fold them away.
 
 `<session>.open.json`: `format`, `session`, `n` (the journal's last line when it was written), `at`,
 `chat`, and in `prompt` / `own` the open turns: `text` and `thought` (each `{key, ts, text}`, whole, growing),
-`tools` (call id → `{key, ts, data}` with the output so far). Written at most every 250 ms while text grows.
+`tools` (call id → `{key, ts, data}` with the output so far, only steps that run). Written at most every 250 ms while text grows.
 A `key` here is the key the entry will have. Everything else in it belongs to the writer.
 It is what a client that connects in the middle of an answer is shown at once.
