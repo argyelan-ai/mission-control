@@ -142,6 +142,33 @@ def test_a_line_that_is_too_long_loses_its_largest_text_and_says_so(folder, monk
     assert len(journal.path.read_bytes()) <= 20_000
 
 
+def test_one_bad_event_does_not_hold_up_the_others(folder):
+    """1.2 MB in 2000 small texts; a value no JSON has; and a dict without end."""
+    journal = ChatJournal(folder, "s1")
+    assert journal.write({"type": "entry", "key": "a", "data": {"name": "w", "input": {"rows": ["x" * 600] * 2000}}})
+    assert journal.write({"type": "entry", "key": "b", "ts": "T", "data": {"name": "w", "input": {1, 2}}})
+    assert journal.write({"type": "entry", "key": "c", "data": {"name": "w", "input": {f"k{i}": "x" * 200 for i in range(9000)}}})
+    assert journal.write({"type": "entry", "key": "d", "data": {"name": "w"}})
+    a, b, c, d = read_lines(journal.path)
+    assert a["cut"] == ["data.input.rows"] and a["data"]["input"]["rows"][0] == "x" * 600
+    assert (b["key"], b["ts"], b["data"]) == ("b", "T", {"name": "w"}) and "TypeError" in b["replaced"]
+    assert (c["key"], c["data"]) == ("c", {"name": "w"}) and c["replaced"]
+    assert "replaced" not in d and journal.status()["ok"] is True
+    assert all(len(x) <= chat_journal.MAX_LINE_BYTES for x in journal.path.read_bytes().splitlines(True))
+
+
+@pytest.mark.parametrize("umask", [0o077, 0o022])
+def test_another_user_can_read_both_files_and_change_none(folder, umask):
+    before = os.umask(umask)
+    try:
+        journal = ChatJournal(folder, "s1")
+        fill(journal, 1)
+        journal.write_open({"x": 1})
+        assert [oct(p.stat().st_mode & 0o777) for p in (journal.path, journal.open_path)] == ["0o644"] * 2
+    finally:
+        os.umask(before)
+
+
 def test_text_no_utf8_can_hold_does_not_stop_the_journal(folder):
     journal = ChatJournal(folder, "s1")
     assert journal.write({"type": "entry", "text": "a\ud800b\n c"})

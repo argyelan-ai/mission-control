@@ -47,6 +47,10 @@ SWITCH_ENV = "OMP_ACP_CHAT_JOURNAL"
 #: The longest line, in bytes. A longer event loses its largest texts first
 #: and says so (``cut``).
 MAX_LINE_BYTES = 1024 * 1024
+#: Who may read: everybody on the machine, like the transcript beside it. On
+#: Linux the reader is another user (the backend's), and the folder above is
+#: what keeps strangers out.
+FILE_MODE = 0o644
 #: Events that wait for a disk that takes writes again.
 MAX_WAITING = 2000
 _SESSION_RE = re.compile(r"[A-Za-z0-9._:-]{1,128}")
@@ -102,8 +106,8 @@ def read_lines(path: Path) -> Iterator[dict]:
 
 
 class OpenWork:
-    """What a journal says is not finished: the open turns, the steps without
-    an end, the requests without an answer."""
+    """What a journal says is not finished: the open turns with their steps,
+    the requests without an answer, the messages without a turn."""
 
     def __init__(self) -> None:
         self.turns: dict[str, dict] = {}
@@ -129,11 +133,8 @@ class OpenWork:
                 self.keys.clear()
         elif kind == "entry":
             self.keys.add(line["key"])
-            if line.get("kind") == "tool":
-                if (line.get("data") or {}).get("status") == "running":
-                    self.tools[line["key"]] = line
-                else:
-                    self.tools.pop(line["key"], None)
+            if line.get("kind") == "tool" and turn in self.turns:
+                self.tools[line["key"]] = line
         elif kind == "request_opened":
             self.requests[line["key"]] = line
         elif kind == "request_closed":
@@ -189,8 +190,11 @@ class ChatJournal:
                 self._failed("unreadable", exc)
 
     def _load(self) -> None:
+        fresh = not self.path.exists()
         fd = self._open(os.O_RDWR | os.O_CREAT)
         try:
+            if fresh:
+                os.fchmod(fd, FILE_MODE)  # whatever the umask is
             size = os.fstat(fd).st_size
             good, work, n, last = 0, OpenWork(), 0, 0
             with os.fdopen(os.dup(fd), "rb") as fh:
@@ -225,7 +229,7 @@ class ChatJournal:
 
     def _open(self, flags: int) -> int:
         fd = os.open(str(self.path), flags | getattr(os, "O_NOFOLLOW", 0)
-                     | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0), 0o600)
+                     | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0), FILE_MODE)
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             os.close(fd)
             raise OSError("the journal is no regular file")
@@ -365,7 +369,7 @@ class ChatJournal:
     def _mark(self, missing: bool) -> None:
         try:
             if missing:
-                self.missing_path.touch(mode=0o600)
+                self.missing_path.touch()
             else:
                 self.missing_path.unlink(missing_ok=True)
         except OSError as exc:
@@ -385,6 +389,7 @@ class ChatJournal:
                         os.unlink(self.open_path)
                     return
                 with open(tmp, "w", encoding="utf-8") as fh:
+                    os.fchmod(fh.fileno(), FILE_MODE)
                     json.dump({"format": FORMAT, "session": self.session_id, "n": self.n,
                                "at": iso(self._clock()), **state}, fh, ensure_ascii=False)
                 os.replace(tmp, self.open_path)
@@ -419,25 +424,38 @@ class ChatJournal:
 
 
 def encode(line: dict) -> bytes:
-    """A line as bytes, at most MAX_LINE_BYTES: the largest texts of ``data``
-    are shortened until it fits, and ``cut`` names them."""
-    line = {"n": line["n"], "at": line["at"], "type": line["type"], **line}
-    data = _dump(line)
-    if len(data) <= MAX_LINE_BYTES:
+    """A line as bytes, at most MAX_LINE_BYTES. What is too long is shortened,
+    the largest text or list first, and ``cut`` names it. An event that still
+    does not fit, or is no JSON at all, is replaced by what it is about
+    (``replaced``): one bad event must not hold up all that follow."""
+    head = {"n": line["n"], "at": line["at"], "type": line["type"]}
+    try:
+        data = _dump({**head, **line})
+        if len(data) <= MAX_LINE_BYTES:
+            return data
+        line = json.loads(data)
+        cut: list[str] = []
+        while len(data) > MAX_LINE_BYTES:
+            size, holder, key, path = max(_large(line, ""), key=lambda t: t[0])
+            if size < 1024:
+                raise ValueError("nothing left to shorten")
+            holder[key] = holder[key][: len(holder[key]) // 2]
+            if path not in cut:
+                cut.append(path)
+            line["cut"] = cut[:20]
+            data = _dump(line)
         return data
-    line = json.loads(data)
-    cut: list[str] = []
-    while len(data) > MAX_LINE_BYTES:
-        holder, key, path = max(_texts(line, ""), key=lambda t: len(t[0][t[1]]))
-        text = holder[key]
-        if len(text) < 1024:
-            raise ValueError("an event without large texts is too long for a line")
-        holder[key] = text[: len(text) // 2]
-        if path not in cut:
-            cut.append(path)
-        line["cut"] = cut
-        data = _dump(line)
-    return data
+    except (ValueError, TypeError, RecursionError, OverflowError) as exc:
+        logger.error("an event of type %s was replaced: %s", line.get("type"), exc)
+        about = {k: line.get(k) for k in ("turn", "key", "kind", "ts", "began", "status", "reason", "request",
+                                          "trigger", "message", "id", "native_ref")
+                 if k in line and isinstance(line[k], (str, int, type(None)))}
+        inside = line.get("data") if isinstance(line.get("data"), dict) else {}
+        small = {k: v[:500] if isinstance(v, str) else v for k, v in inside.items()
+                 if isinstance(k, str) and isinstance(v, (str, int, float, bool, type(None)))}
+        return _dump({**head, **{k: v[:500] if isinstance(v, str) else v for k, v in about.items()},
+                      **({"data": dict(list(small.items())[:30])} if inside else {}),
+                      "replaced": f"{type(exc).__name__}: {exc}"[:200]})
 
 
 def _dump(line: dict) -> bytes:
@@ -446,15 +464,19 @@ def _dump(line: dict) -> bytes:
         "utf-8", "replace")
 
 
-def _texts(node: Any, path: str) -> Iterator[tuple]:
+def _large(node: Any, path: str) -> Iterator[tuple]:
+    """(size, holder, key, path) of every text and every list in a line."""
     items = node.items() if isinstance(node, dict) else enumerate(node) \
         if isinstance(node, list) else ()
     for key, value in items:
         here = f"{path}.{key}" if path else str(key)
         if isinstance(value, str):
-            yield node, key, here
+            yield len(value), node, key, here
+        elif isinstance(value, list):
+            yield sum(len(v) if isinstance(v, str) else 8 for v in value), node, key, here
+            yield from _large(value, here)
         else:
-            yield from _texts(value, here)
+            yield from _large(value, here)
 
 
 def last_place_of(folder: Path, chat: Optional[str], *, but: str = "") -> int:

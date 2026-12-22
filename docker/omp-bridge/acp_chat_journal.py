@@ -44,6 +44,8 @@ BOOT = uuid.uuid4().hex[:12]
 RECORD_FLAG = "record-wire"
 RECORD_DIRNAME = "wire"
 MAX_RECORD_BYTES = 64 * 1024 * 1024
+#: All recordings of a session folder together; the oldest go first.
+MAX_RECORDS_BYTES = 256 * 1024 * 1024
 
 
 class SessionJournal:
@@ -178,6 +180,7 @@ class SessionJournal:
                     if self.map.own is not None and not self._harness_alive():
                         self.map.interrupt_own("process_exit")
                     self.map.settle_own()
+                    self.map.flush_loose(2000)
                     self.map.journal.retry()
                     self.map.write_open()
                     if time.monotonic() - self._alive_at >= ALIVE_S:
@@ -212,14 +215,18 @@ class SessionJournal:
 
 def wire_tap(state_folder: Path, session_folder: Path) -> Optional[Callable[[str, Any], None]]:
     """A writer for everything that travels between daemon and harness, when
-    this chat's recording is switched on; else None. One file per process,
-    in the bench's format (``{"t", "dir", "msg"}``), readable by the agent's
-    user only. It holds whole messages: for a test chat, not for daily use."""
+    this chat's recording is switched on (and the journal, which the caller
+    checks); else None. One file per process, in the bench's format
+    (``{"t", "dir", "msg"}``), readable by the agent's user only. It holds
+    whole messages: for a test chat, not for daily use."""
     try:
         if not (Path(state_folder) / RECORD_FLAG).is_file():
             return None
         folder = acp_chat_events.mc_sink_dir(Path(session_folder)) / RECORD_DIRNAME
         folder.mkdir(exist_ok=True)
+        old = sorted(folder.glob("*.ndjson"), key=lambda p: p.name)
+        while old and sum(p.stat().st_size for p in old) > MAX_RECORDS_BYTES - MAX_RECORD_BYTES:
+            old.pop(0).unlink()
         path = folder / f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime())}-{uuid.uuid4().hex[:8]}.ndjson"
         fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except OSError as exc:
@@ -233,7 +240,7 @@ def wire_tap(state_folder: Path, session_folder: Path) -> Optional[Callable[[str
         line = json.dumps({"t": round(time.monotonic() - began, 3), "dir": direction,
                            "msg": message}, ensure_ascii=False) + "\n"
         with lock:
-            size[0] += len(line)
+            size[0] += len(line.encode("utf-8", "replace"))
             if size[0] > MAX_RECORD_BYTES:
                 return
             try:

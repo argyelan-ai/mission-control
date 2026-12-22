@@ -53,6 +53,9 @@ def main():
             sid = "fake-" + uuid.uuid4().hex[:12]
             _store(sid, [])
             _send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": sid}})
+        elif method == "session/load" and os.environ.get("FAKE_OMP_REFUSE"):
+            _send({"jsonrpc": "2.0", "id": rid,
+                   "error": {"code": -32603, "message": "Internal error: refused"}})
         elif method == "session/load":
             sid = params.get("sessionId")
             if _history(sid) is None:
@@ -62,6 +65,11 @@ def main():
                 _send({"jsonrpc": "2.0", "id": rid, "result": {}})
         elif method == "session/prompt":
             sid = params.get("sessionId")
+            busy = STORE / "works-by-itself"
+            if busy.exists():
+                _send({"jsonrpc": "2.0", "id": rid, "error": {
+                    "code": -32603, "message": "Agent is already processing. Use steer()"}})
+                continue
             said = _history(sid)
             if said is None:
                 _send({"jsonrpc": "2.0", "id": rid,

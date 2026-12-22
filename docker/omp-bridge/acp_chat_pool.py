@@ -811,6 +811,7 @@ class ChatPool:
         self._opening: dict[str, _Opening] = {}
         self._lock = threading.Lock()
         self._closed = False
+        self._stopping = threading.Event()
 
     def open_chats(self) -> list[dict]:
         with self._lock:
@@ -982,7 +983,16 @@ class ChatPool:
         chat = opening.chat
         error: Optional[BaseException] = None
         try:
-            chat.start()
+            while True:
+                try:
+                    chat.start()
+                    break
+                except chat_session_lock.SessionHeld as exc:
+                    # In use elsewhere: a card, and again until it is free.
+                    # Its messages wait in line meanwhile.
+                    chat._say_held(exc)
+                    if self._stopping.wait(acp_chat.RETRY_HELD_S):
+                        raise
         except BaseException as exc:  # noqa: BLE001 — every failure is a card
             error = exc
         with self._lock:
@@ -1046,6 +1056,7 @@ class ChatPool:
         return True
 
     def close(self) -> None:
+        self._stopping.set()
         with self._lock:
             self._closed = True
             chats, self._chats = list(self._chats.values()), {}

@@ -22,6 +22,9 @@ harness never looks):
 | `.mc/locks/<native session id>.<number>.json` | which process has the session open (`chat_session_lock.py`); nothing for a reader |
 | `.mc/wire/*.ndjson` | raw recording of a test chat; nothing for a reader |
 
+Journal and open state can be read by every user of the machine (`0644`), like the transcript beside
+them: on Linux the reader is another user than the writer. The recording cannot (`0600`).
+
 Off by default. `OMP_ACP_CHAT_JOURNAL=1` in the environment of the chat
 daemon switches on the journal, the message-id extension, the session lock and
 resuming without a replay, together.
@@ -39,7 +42,8 @@ Every line has:
 | `n` | 1, 2, 3 … without a hole, also across restarts of the writer |
 | `at` | when the line was written, by the clock (UTC, milliseconds) |
 | `type` | see below |
-| `cut` | only when texts were shortened to fit the line: their paths |
+| `cut` | only when texts or lists were shortened to fit the line: their paths |
+| `replaced` | only when the event could not be written at all (too long without anything to shorten, or no JSON): why. What is there says which entry it was; its content is lost |
 
 Lines that belong to a turn carry `turn`. `null` means "between turns".
 
@@ -281,7 +285,7 @@ section with the code) and is shown until then by its English `text`.
 
 | Where | Values |
 |---|---|
-| `error.code` | `busy` · `chat_load_failed` · `chat_open_failed` · `chat_pin_failed` · `empty_turn` · `harness_error` · `model_unreachable` · `new_session_failed` · `process_exit` · `provider_error` · `queue_full` · `queue_lost` · `rpc_error` · `session_reset` · `stop_incomplete` · `switch_refused` · `turn_interrupted` |
+| `error.code` | `busy` · `chat_load_failed` · `chat_open_failed` · `chat_pin_failed` · `empty_turn` · `harness_error` · `model_unreachable` · `new_session_failed` · `process_exit` · `provider_error` · `queue_full` · `queue_lost` · `rpc_error` · `session_held` (only in the old copy: the journal is the other process's) · `session_reset` · `stop_incomplete` · `switch_refused` · `turn_interrupted` |
 | `notice.code` | `background_result` · `chat_started_fresh` · `harness_message` · `model_fallback` · `new_conversation` · `sink_migration_skipped` · `tool_result` |
 | `turn_ended.reason` | `completed` · `cancelled` · `error` · `interrupted` |
 | `turn_ended.code` | `empty_turn` (only tools, no text; reason `completed`) · `job_failed` · `model_unreachable` · `no_end_seen` · `not_ended` · `process_exit` · `provider_error` · `restarted` · `rpc_error` · `session_replaced` · `stop_incomplete` |
@@ -293,7 +297,7 @@ section with the code) and is shown until then by its English `text`.
 | `gap.reason` | `not_written` · `error` (the writer failed at an event) · `changed_outside` (somebody else changed the file) |
 | `state.native_ids_reason` | `not_loaded` · `no_report` |
 
-`harness_message`: the harness said something outside every turn. `background_result`: a helper finished
+`harness_message`: the harness said something outside every turn; one message is one entry. `background_result`: a helper finished
 while the reply was still being written. `tool_result`: the result of a call nobody saw begin. All three
 hold words meant for the model; a surface may fold them away.
 
@@ -313,6 +317,6 @@ hold words meant for the model; a surface may fold them away.
 
 `<session>.open.json`: `format`, `session`, `n` (the journal's last line when it was written), `at`,
 `chat`, and in `prompt` / `own` the open turns: `text` and `thought` (each `{key, ts, text}`, whole, growing),
-`tools` (call id → `{key, ts, data}` with the output so far). Written at most every 250 ms while text grows.
+`tools` (call id → `{key, ts, data}` with the output so far, only steps that run). Written at most every 250 ms while text grows.
 A `key` here is the key the entry will have. Everything else in it belongs to the writer.
 It is what a client that connects in the middle of an answer is shown at once.
