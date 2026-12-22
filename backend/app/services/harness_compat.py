@@ -307,6 +307,20 @@ def omp_driver_for(harness: str | None) -> str:
 
 
 @dataclass(frozen=True)
+class ChatCapabilities:
+    """What a chat on this harness can do (ADR-117 §9). The surface follows
+    these words and never asks for a name. Only what a surface uses today is
+    here; a row of the ADR's table joins with its first user."""
+
+    #: ``yes`` includes everything the turn started · ``turn-boundary`` · ``no``
+    cancel: str
+    #: Follow-ups while a turn runs: ``native`` · ``adapter`` · ``no``
+    queue: str
+    #: Kinds of files a message can carry.
+    attachments: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class HarnessCapabilities:
     """What a harness supports — the matrix ADR-084 consolidates.
 
@@ -348,6 +362,9 @@ class HarnessCapabilities:
     #: may carry a sealed place; provisioning, start and switch refuse a
     #: sealed row without it.
     tool_allowlist: bool = False
+    #: ADR-117 §9, for the chats of the chat core. ``None`` = not declared:
+    #: a surface knows nothing then and offers what works everywhere.
+    chat: ChatCapabilities | None = None
 
 
 HARNESS_CAPABILITIES: dict[str, HarnessCapabilities] = {
@@ -375,6 +392,9 @@ HARNESS_CAPABILITIES: dict[str, HarnessCapabilities] = {
         mcp_servers=False,
         cli_skills=True,  # reads ~/.claude/skills (live 2026-11-28)
         tool_allowlist=True,  # seal-gate.mjs (docker/mc-sealed/omp), ADR-110 PR 5
+        # Stop ends the background jobs too and confirms it; the chat daemon
+        # holds follow-ups (docker/omp-bridge/acp_chat.py). omp reads any file.
+        chat=ChatCapabilities(cancel="yes", queue="adapter", attachments=("file", "image")),
     ),
     "kimi": HarnessCapabilities(
         settings_extras=False,

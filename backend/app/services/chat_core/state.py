@@ -265,7 +265,7 @@ def _without_time(value: Any) -> Any:
 
 def document(
     state: dict[str, Any] | None, *, rev: int | None, now: datetime, harness: str | None,
-    requested_model: str | None, complete: bool,
+    requested_model: str | None, complete: bool, capabilities: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """The state document; ``None`` = nothing is known about this chat."""
     if state is None:
@@ -319,6 +319,7 @@ def document(
         "context": {**context, "usedPct": round(100 * context["used"] / size, 1) if size else None} if context else None,
         "adapter": {"alive": alive, "heardAt": state["heard"], "version": state["version"]},
         "record": {"complete": complete},
+        "capabilities": capabilities,
     }
 
 

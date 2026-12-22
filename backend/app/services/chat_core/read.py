@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -25,6 +25,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services.chat_core import state
+from app.services.harness_compat import capabilities_for
 
 _REV = re.compile(r"[0-9]{1,18}")
 
@@ -124,6 +125,7 @@ async def state_of(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
         chat.state, rev=chat.state_rev, now=state.now_utc(), harness=chat.harness,
         # MC's own knowledge, not the journal's: the pick, else nothing.
         requested_model=(chat.model or "").strip() or None, complete=broken is None,
+        capabilities=asdict(can) if (can := capabilities_for(chat.harness).chat) is not None else None,
     )
 
 
