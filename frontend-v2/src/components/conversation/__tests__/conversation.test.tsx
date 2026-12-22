@@ -637,6 +637,7 @@ it("a permission: what is to be allowed, where it is answered, and no claim that
   await show();
   const card = within(screen.getByRole("region", { name: en.conversation.request.permission }));
   expect(card.getByText("$ rm -rf build")).toBeInTheDocument();
+  expect(document.querySelector('[data-step="ask"]')).toHaveTextContent("Permission$ rm -rf build");
   expect(card.getByRole("link", { name: en.conversation.request.openOther })).toHaveAttribute("href", "/sessions?all=1");
   fireEvent.change(field(), { target: { value: "no, do not" } });
   expect(screen.queryByText(en.conversation.composer.waitsAbove)).toBeNull();
