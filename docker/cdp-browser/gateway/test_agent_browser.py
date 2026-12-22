@@ -162,9 +162,9 @@ async def test_large_fragmented_and_malformed_messages():
         big = "x" * (3 * 1024 * 1024)
         reply, _ = await call(ws, 1, "Test.echo", {"big": big})
         assert reply["result"]["params"]["big"] == big
-        text = json.dumps({"id": 2, "method": "Test.echo", "params": {"t": "ä✓😀"}})
+        text = json.dumps({"id": 2, "method": "Test.echo", "params": {"t": "é✓😀"}})
         await ws.send([text[:20], text[20:]])
-        assert json.loads(await ws.recv())["result"]["params"] == {"t": "ä✓\U0001f600"}
+        assert json.loads(await ws.recv())["result"]["params"] == {"t": "é✓\U0001f600"}
         for bad in ("no json", "[]", '{"id":"1","method":"Test.echo"}', '{"id":3}'):
             await ws.send(bad)
             assert json.loads(await asyncio.wait_for(ws.recv(), 5))["error"]["code"] in (-32700, -32600)
