@@ -287,7 +287,7 @@ class Fold:
         # its own (see ``_ended_at``), the beginning keeps the first.
         began = entry.payload.get("began") or (
             item.get("began") if entry.payload == {} or item["type"] in ("entry", "compaction") else None)
-        for name, value in (("began", began), ("cut", item.get("cut"))):
+        for name, value in (("began", began), ("cut", item.get("cut")), ("replaced", item.get("replaced"))):
             if value is not None:
                 payload[name] = value
         # The place never changes, so neither does the time written beside it.
@@ -307,7 +307,12 @@ class Fold:
 
     def _entry(self, item: dict[str, Any]) -> None:
         data = dict(item["data"]) if isinstance(item.get("data"), dict) else {}
-        kind = str(item.get("kind") or "notice")[:40]
+        stored = self.entries.get(item["key"])
+        if item.get("replaced") and stored is not None:
+            # The writer lost this content: what is known already stays.
+            data = {**{k: v for k, v in stored.payload.items() if k != "tool_kind"},
+                    **({"kind": stored.payload["tool_kind"]} if "tool_kind" in stored.payload else {}), **data}
+        kind = str(item.get("kind") or (stored.payload.get("kind") if stored else None) or "notice")[:40]
         if kind == "tool" and "kind" in data:
             data["tool_kind"] = data.pop("kind")
         data["kind"] = kind

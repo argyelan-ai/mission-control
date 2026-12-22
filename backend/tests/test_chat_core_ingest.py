@@ -224,6 +224,21 @@ async def test_a_step_runs_again_after_done_and_its_place_never_changes(tmp_path
     assert len({s[2:] for s in seen}) == 1
 
 
+async def test_content_the_writer_lost_does_not_wipe_what_is_known(tmp_path):
+    j, chat = await _start(tmp_path)
+    src = source(j, chat.id)
+    j.write(j.tool("running", "so far"))
+    await to_end(src)
+    j.write({**j.line("entry", turn="t1", key="tool:t1:c1", kind="tool", data={"status": "done"}),
+             "replaced": "too long"},
+            {**j.line("entry", turn="t1", key="e:t1:9", kind="message"), "replaced": "no JSON"})
+    await to_end(src)
+    tool, message = [e["event"] for e in await entries(chat.id)]
+    assert (tool["status"], tool["result"], tool["tool_kind"], tool["replaced"]) == \
+        ("done", "so far", "execute", "too long")
+    assert (message["kind"], message["replaced"]) == ("message", "no JSON")
+
+
 async def test_the_old_writers_still_keep_a_result(tmp_path):
     chat = await core_chat("legacy", writer=None)
     tool = {"kind": "tool", "toolUseId": "t1", "name": "Bash"}

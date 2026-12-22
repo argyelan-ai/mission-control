@@ -14,6 +14,8 @@ from `GET /api/v1/chat-record/chats/{id}/entries` and `…/events`:
 - `key` is the journal's key. A request is answered by it, and text that is still growing
   carries the key its entry will have.
 - `nativeRef: null` = no fork and no rewind at this entry.
+- `event.replaced` = the writer could not write the entry's last content (why, in its words). What was
+  known before stays; something is missing here.
 - An entry can change at any time after it was written, a step also from `done` back to `running`.
 
 ## `event` by `kind`
