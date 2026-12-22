@@ -77,8 +77,9 @@ place is the `ts` of its **first** line (`chat_events.ts` never changes).
 {"type":"closed","reason":"new_session","next":"01a3…"}
 ```
 
-- `opened` comes each time a process opens the session. It is the first line of the file, except
-  behind the lines with which a start closes what the last process left open.
+- `opened` comes each time a process opens the session, behind the lines with which that start closes
+  what the last process left open. It is always the first line of the file: a file that begins with
+  anything else has lost its beginning (rule 3).
   **`copy.bytes` is where the old copy (`.mc/<file>`) ends and the
   journal begins**: a reader that takes the session over from there reads the
   old copy up to that byte and no further.
@@ -157,7 +158,8 @@ in `accepted` and `turn_started`, and `msg:<id>` comes a second time. It is the 
 | `plan` | `e:<turn>:<k>` | `items: [{content, status, priority}]`, the whole list each time |
 | `error`, `notice` | `e:<turn>:<k>` | `code`, `text` (English), `data` (values for the card; `retryText` = offer to send again) |
 
-Between turns the key is `card:<id>` instead of `e:<turn>:<k>`. No entry of a turn comes after
+Between turns the key is `card:<id>` instead of `e:<turn>:<k>`. MC's own cards have keys that begin the
+same way: a reader never lets a journal line change a row that MC wrote. No entry of a turn comes after
 its end. Nothing the harness says is dropped: what fits nowhere is an entry between turns.
 
 Next to a `text`: `chars` = its full length when the middle was cut out (over
@@ -189,7 +191,8 @@ No line of a step comes after its turn's end; how a helper ended that worked on 
  "turn":"t-a1…","native_ref":"824be6a8"}
 ```
 
-`status`: `done` · `failed` · `stopped`. `step`: the step that started it, `null` when not known any more.
+`status`: `done` · `failed` · `stopped`. `step`: the step that started it, `null` when not known any more:
+such a line belongs to no entry, and the `cause` of the turn that the news started is what shows it.
 `turn`: the turn in which the news came.
 
 ### `ref`: what the harness stored
@@ -212,6 +215,8 @@ rewind) and what only the harness knows about it.
   ADR-117 §5.2. **A slash command gets none**: the harness runs it itself and stores no message of the
   operator. For such a turn its `turn_ended` is the confirmation; do not wait for this line or offer
   the text again because it is missing.
+- `role: "assistant"`, and `role: "custom"` for words the harness put in by itself (a `notice` here): the
+  same rule, `native_ref` goes on the entries in `keys`.
 - `role: "toolResult"`: the id of the stored result of the step in `keys`. The step keeps the id
   of the message that called it.
 - `usage` is that one message's; `turn_ended.usage` is the turn's.
@@ -313,10 +318,18 @@ hold words meant for the model; a surface may fold them away.
 3. The record of the session is **incomplete**, and must say so, when `n` jumps, on a `gap`, on a
    complete line that is no JSON, when the file is shorter than the offset, or when the first line of the file
    is not `opened`. Go on reading after it.
+   After a file that got shorter, or was replaced, start again at its first byte and forget the `n` you had:
+   the writer goes on from the last line it finds, so numbers you know come a second time for new lines,
+   and rule 2 would drop them. What you have already is recognised by its key.
 4. Upsert `entry`, `compaction` and requests by `key`, set `turn` and `native_ref`; take the last content, keep the
    first `ts`. For `tool` do **not** keep an older result against a newer `running` line.
    (`chat_core/write.py` does that today for the old writers; the ingester needs it off.)
 5. A key is unique in the chat, not only in the session.
+6. **Take a line for what the place says, never for MC's word.** Only the kinds, roles, origins and fields
+   listed here are stored (`docs/specs/chat-entries.md`, "What a place cannot say").
+7. A line that was `replaced` is not a gap: keep what you had of the entry and show the note.
+8. A picture is on disk before the line that names it. If it is not there when you read the line, the folder
+   has let it go: say `missing`, do not wait for it.
 
 ## The open state
 

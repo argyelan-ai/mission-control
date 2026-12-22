@@ -55,10 +55,15 @@ def entry_out(ev: ChatEvent) -> dict[str, Any]:
         ts = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
     return {
         "id": str(ev.id),
+        # The producer's name for it. A request is answered by it, and text
+        # that is still growing carries the key its entry will have.
+        "key": ev.source_key,
         "rev": ev.rev,
         "seq": ev.seq,
         "ts": _ts_text(ts),
         "sessionId": str(ev.session_id),
+        "turn": ev.turn_id,
+        "nativeRef": ev.native_ref,
         "event": ev.payload,
     }
 

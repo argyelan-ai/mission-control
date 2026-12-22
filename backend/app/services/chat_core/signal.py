@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 EVENT = "chat_changed"
 _KEY = "chat_core_changed"
+#: ``session.info`` key of a session that wakes nobody (the shadow schema).
+QUIET = "chat_core_quiet"
 _tasks: set[asyncio.Task] = set()
 
 
@@ -39,7 +41,7 @@ def _after_commit(session: Session) -> None:
     if session.in_nested_transaction():
         return
     chat_ids = session.info.pop(_KEY, None)
-    if not chat_ids:
+    if not chat_ids or session.info.get(QUIET):
         return
     try:
         task = asyncio.get_running_loop().create_task(_publish(chat_ids))
