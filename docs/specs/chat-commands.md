@@ -141,7 +141,7 @@ approval it stops the agent).
 - **200** `{}`; the switch follows `state.mode.value`, never this answer.
 - **409** `agent_busy`: not while a turn runs or a question is open. **409** `unsupported`: this chat does not offer it.
 
-## Every code
+## Every refusal
 
 A test compares this table with the code (`backend/app/services/chat_place.py`, `REFUSALS`), in both directions.
 

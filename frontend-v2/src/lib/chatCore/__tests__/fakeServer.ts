@@ -82,7 +82,7 @@ export class FakeServer {
     const reach = async <T>(fn: () => T): Promise<T> => {
       await Promise.resolve();
       if (!this.reachable) throw new Unreachable("down");
-      if (this.deleted) throw new Refused(404, "chat_not_found");
+      if (this.deleted) throw new Refused(404, "chat_gone");
       return fn();
     };
     return {

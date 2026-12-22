@@ -356,7 +356,7 @@ NOT_YET = {"message_unknown", "already_running", "message_id_conflict", "message
 
 
 async def test_the_codes_are_the_ones_of_the_spec_in_both_directions():
-    table = SPEC[SPEC.index("## Every code"):]
+    table = SPEC[SPEC.index("## Every refusal"):]
     said = {code: int(status) for status, code in re.findall(r"^\| (\d{3}) \| `([a-z_]+)` \|", table, re.M)}
     assert {k: v for k, v in said.items() if k not in IN_FRONT} == REFUSALS and IN_FRONT <= said.keys()
     # Every code the text above the table names is in it.

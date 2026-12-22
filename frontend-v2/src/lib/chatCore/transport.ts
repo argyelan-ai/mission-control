@@ -70,10 +70,10 @@ const UPLOAD_TIMEOUT_MS = 120_000;
 const REASON_BY_STATUS: Record<number, string> = {
   401: "signed_out",
   403: "not_allowed",
-  404: "chat_not_found",
+  404: "chat_gone",
   409: "conflict",
   413: "too_large",
-  415: "unsupported",
+  415: "unsupported_file",
   429: "too_many",
 };
 
