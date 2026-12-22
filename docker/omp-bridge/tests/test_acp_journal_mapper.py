@@ -408,6 +408,34 @@ def test_messages_that_wait_are_lost_with_the_process_and_only_those(m, tmp_path
         ("m3", "withdrawn"), ("m2", "lost")]
 
 
+def test_words_outside_a_turn_are_one_notice_not_one_per_piece(m):
+    for word in ("a ", "tool ", "server ", "failed"):
+        chunk(m, word)
+    chunk(m, "another", wire="w2")
+    m.flush_loose(2000)
+    assert [x["data"]["text"] for x in written(m, "entry")] == ["a tool server failed"]
+    m.now[0] += 2000
+    m.flush_loose(2000)
+    assert [x["data"]["code"] for x in written(m, "entry")] == ["harness_message"] * 2
+
+
+def test_finished_steps_leave_the_open_file_and_come_back_after_a_restart(m):
+    m.turn_started("go")
+    sizes = []
+    for i in range(20):
+        tool(m, f"c{i}", name="bash", rawInput={"command": "x"})
+        tool(m, f"c{i}", status="completed", rawOutput={"content": [{"type": "text", "text": "y" * 5000}]})
+        sizes.append(m.journal.open_path.stat().st_size)
+    assert sizes[-1] < 3000 and sizes[-1] < sizes[0] + 1000
+    tool(m, "c20", name="bash", rawInput={})
+    tool(m, "c20", status="in_progress", rawOutput={"content": [{"type": "text", "text": "so far"}]})
+    again = JournalMapper(chat_journal.ChatJournal(m.journal.path.parent, "s1"), open_interval_ms=0)
+    again.restore()
+    assert len(again.prompt["tools"]) == 21
+    assert again.prompt["tools"]["c3"]["data"]["status"] == "done"
+    assert again.prompt["tools"]["c20"]["data"]["result"] == "so far"
+
+
 def test_the_reading_rules_put_lines_in_the_order_of_the_chat(m):
     m.turn_started("go")
     chunk(m, "I think", kind="agent_thought_chunk")
@@ -603,7 +631,8 @@ def test_the_format_lists_every_code_the_daemon_can_write():
         # what `_classify_turn` and the clock of a turn of its own add
         "empty_turn", "model_unreachable", "provider_error", "rpc_error", "harness_error"}
     assert errors == listed("error.code")
-    notices = used_in_code({"_emit_notice": (0,), "notice": (0,)}, names) | {"background_result", "tool_result"}
+    notices = used_in_code({"_emit_notice": (0,), "notice": (0,)}, names) | {
+        "background_result", "tool_result", "harness_message"}
     assert notices == listed("notice.code")
     assert used_in_code({"turn_ended": (0,), "interrupt_own": ()}, names) <= listed("turn_ended.reason")
     codes = used_in_code({"turn_ended": ("code",), "_finish_own": ("code",), "interrupt_own": (0,),

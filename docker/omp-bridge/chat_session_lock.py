@@ -13,8 +13,9 @@ that process lives; nobody has to remove it. Whether it lives:
 * same container (or host): the process table — id AND start time, so a
   number that was given out again is not taken for the old process;
 * another container on the same folder: its process table cannot be read, so
-  the holder's daemon touches the file every ``BEAT_S`` seconds; without a
-  touch for ``STALE_S`` it is gone.
+  the holder's daemon touches the file every ``BEAT_S`` seconds; when nothing
+  changed for ``STALE_S`` of watching, it is gone. Watched, not calculated: a
+  file from a clock that was ahead would look fresh for ever.
 
 Why no ``flock``: measured on a folder shared from macOS into containers, the
 same process got the lock a second time through another handle. And a handle
@@ -43,7 +44,7 @@ logger = logging.getLogger("chat_session_lock")
 
 DIRNAME = "locks"
 BEAT_S = 2.0
-STALE_S = 15.0
+STALE_S = 10.0
 #: How long a process whose daemon is gone may take to end by itself. omp
 #: ends when its input closes; with a sub-agent at work it took 0.4 s.
 LEAVE_S = 5.0
@@ -78,6 +79,17 @@ def start_of(pid: int) -> Optional[str]:
                          capture_output=True, text=True, check=False).stdout.strip()
     state, _, started = out.partition(" ")
     return None if not state or state.startswith("Z") else started.strip()
+
+
+def is_frozen(pid: int) -> bool:
+    """Stopped by a signal: until it is woken the process does nothing."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as fh:
+            return fh.read().rpartition(b")")[2].split()[0] == b"T"
+    except OSError:
+        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
+                             capture_output=True, text=True, check=False).stdout.strip()
+        return out.startswith("T")
 
 
 def _alive(process: Any) -> bool:
@@ -129,11 +141,14 @@ class SessionLock:
 
     # -- taking and giving back ---------------------------------------------
 
-    def take(self, session: str, pid: int) -> None:
+    def take(self, session: str, pid: int, frozen: Optional[int] = None) -> None:
         """Process ``pid`` (a child of this daemon) may open ``session``.
         Returns when every process that had it open is proven gone; raises
-        SessionHeld when one is not."""
-        me = {"host": _here(), "pid": pid, "start": start_of(pid),
+        SessionHeld when one is not. ``frozen``: the child that had it until
+        now is stopped (:func:`is_frozen`) and waits for the outcome; should
+        this daemon die meanwhile, the next holder ends it."""
+        me = {**({"frozen": {"pid": frozen, "start": start_of(frozen)}} if frozen else {}),
+              "host": _here(), "pid": pid, "start": start_of(pid),
               "daemon": {"pid": os.getpid(), "start": start_of(os.getpid())},
               "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         if me["start"] is None:
@@ -213,6 +228,9 @@ class SessionLock:
         return found if isinstance(found, dict) else {}
 
     def _wait_gone(self, path: Path, holder: dict) -> None:
+        frozen = holder.get("frozen")
+        if holder.get("host") == _here() and _alive(frozen) and not _alive(holder.get("daemon")):
+            os.kill(frozen["pid"], signal.SIGKILL)  # it can neither act nor end by itself
         if holder.get("free"):
             return
         if holder.get("host") == _here():
@@ -243,23 +261,18 @@ class SessionLock:
         raise SessionHeld(f"process {holder['pid']} does not end")
 
     def _wait_silence(self, path: Path) -> None:
-        """The file's age by the file system's own clock."""
-        probe = path.with_name(f".{uuid.uuid4().hex}.tmp")
-        deadline = time.monotonic() + STALE_S + 2 * BEAT_S
-        probe.touch()
-        try:
-            while time.monotonic() < deadline:
-                try:
-                    touched = path.stat().st_mtime
-                except FileNotFoundError:
-                    return
-                os.utime(probe)
-                if probe.stat().st_mtime - touched > STALE_S:
-                    return
-                time.sleep(BEAT_S / 4)
-        finally:
-            probe.unlink()
-        raise SessionHeld("open in another container")
+        """Watch the file: three changes are a holder that lives."""
+        seen, changes, since = None, -1, time.monotonic()
+        while time.monotonic() - since < STALE_S:
+            try:
+                touched = path.stat().st_mtime_ns
+            except FileNotFoundError:
+                return
+            if touched != seen:
+                seen, changes, since = touched, changes + 1, time.monotonic()
+                if changes >= 3:
+                    raise SessionHeld("open in another container")
+            time.sleep(BEAT_S / 8)
 
     def _beats(self) -> None:
         while not self._closed.wait(BEAT_S):

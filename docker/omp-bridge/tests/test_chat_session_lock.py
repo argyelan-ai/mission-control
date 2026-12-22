@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -139,7 +140,8 @@ def test_only_one_of_many_gets_a_session_a_dead_one_left(tmp_path, child, _round
     assert len(got) == 1 and holder(tmp_path)["pid"] == got[0]
 
 
-def test_another_container_holds_it_as_long_as_it_touches_the_file(tmp_path, child, monkeypatch):
+@pytest.mark.parametrize("ahead", [False, True])
+def test_another_container_holds_it_as_long_as_it_touches_the_file(tmp_path, child, monkeypatch, ahead):
     monkeypatch.setattr(csl, "BEAT_S", 0.1)
     monkeypatch.setattr(csl, "STALE_S", 0.6)
     there = SessionLock(tmp_path)
@@ -150,8 +152,28 @@ def test_another_container_holds_it_as_long_as_it_touches_the_file(tmp_path, chi
     with pytest.raises(SessionHeld, match="another container"):
         here.take("s1", proc.pid)
     there._closed.set()  # the container is gone, nothing was cleaned up
+    if ahead:  # its clock was: the file is from tomorrow
+        os.utime(lock_file(tmp_path), (time.time() + 86_400,) * 2)
     here.take("s1", proc.pid)
     assert holder(tmp_path)["host"].startswith("container-b")
+
+
+def test_a_frozen_child_is_ended_by_the_next_daemon(tmp_path, child):
+    """The daemon died while a new process tried the session."""
+    old, new, lock = child(), child(), SessionLock(tmp_path)
+    os.kill(old.pid, signal.SIGSTOP)
+    deadline = time.time() + 5
+    while not csl.is_frozen(old.pid) and time.time() < deadline:
+        time.sleep(0.01)
+    assert csl.is_frozen(old.pid) and not csl.is_frozen(new.pid)
+    lock.take("s1", new.pid, frozen=old.pid)
+    new.kill()
+    new.wait()
+    data = holder(tmp_path)
+    data["daemon"] = {"pid": 999_999, "start": "long ago"}
+    lock_file(tmp_path).write_text(json.dumps(data))
+    SessionLock(tmp_path).take("s1", child().pid)
+    assert old.wait(5) == -signal.SIGKILL
 
 
 def test_no_files_are_left_behind(tmp_path, child):
