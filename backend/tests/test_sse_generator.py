@@ -142,3 +142,33 @@ async def test_transform_rewrites_or_drops_frames_per_channel(fake_pubsub):
     assert first["id"] == "2"
     assert json.loads(first["data"]) == {"x": 1}
     assert [c for c, _ in seen] == ["drop-me", "keep"]
+
+
+@pytest.mark.asyncio
+async def test_a_client_gone_while_a_frame_is_sent_closes_the_generator():
+    """sse-starlette leaves the generator waiting at its ``yield``; its
+    cleanup then ran whenever the garbage collector came by."""
+    closed = asyncio.Event()
+
+    async def content():
+        try:
+            while True:
+                yield {"event": "x", "data": "{}"}
+        finally:
+            await asyncio.sleep(0)  # a cleanup that awaits
+            closed.set()
+
+    sending = asyncio.Event()
+
+    async def send(message):
+        if message["type"] == "http.response.body":
+            sending.set()
+            await asyncio.Event().wait()  # the client takes nothing any more
+
+    async def receive():
+        await sending.wait()
+        return {"type": "http.disconnect"}
+
+    body = content()
+    await asyncio.wait_for(sse.sse_response(body)({"type": "http"}, receive, send), 5)
+    assert closed.is_set()

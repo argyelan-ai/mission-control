@@ -2768,6 +2768,24 @@
         ]
       }
     },
+    "/api/v1/chat-record/chats/{chat_id}/entries": {
+      "get": {
+        "operationId": "get_chat_entries_api_v1_chat_record_chats__chat_id__entries_get",
+        "summary": "Get Chat Entries",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/events": {
+      "get": {
+        "operationId": "stream_chat_events_api_v1_chat_record_chats__chat_id__events_get",
+        "summary": "Stream Chat Events",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/chats/{chat_id}/history": {
       "get": {
         "operationId": "get_record_history_api_v1_chat_record_chats__chat_id__history_get",

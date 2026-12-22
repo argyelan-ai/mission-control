@@ -174,7 +174,7 @@ async def chat_messages(
         func.coalesce(ChatEvent.payload["sidechain"].as_boolean(), false()) == false(),
     )
     if chat.cleared_at is not None:
-        q = q.where(chat_record._after_point(chat.cleared_at))
+        q = q.where(chat_record.after_point(chat.cleared_at))
     if before is not None:
         anchor = (await session.exec(
             select(ChatEvent).where(ChatEvent.chat_id == chat.id, ChatEvent.id == before)

@@ -42,7 +42,7 @@ AUTH = Path(__file__).resolve().parent.parent / "app" / "auth.py"
 
 # Streaming response constructors whose surrounding endpoint holds the
 # response open for as long as the client stays connected.
-_STREAM_CALLS = {"EventSourceResponse", "StreamingResponse", "make_sse_response"}
+_STREAM_CALLS = {"EventSourceResponse", "StreamingResponse", "make_sse_response", "sse_response"}
 
 
 # ── AST guard helpers ─────────────────────────────────────────────────────

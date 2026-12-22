@@ -185,6 +185,8 @@
     "GET /api/v1/channels/settings",
     "GET /api/v1/chat-record/agent/me/chats/{chat_id}/resume",
     "GET /api/v1/chat-record/chats",
+    "GET /api/v1/chat-record/chats/{chat_id}/entries",
+    "GET /api/v1/chat-record/chats/{chat_id}/events",
     "GET /api/v1/chat-record/chats/{chat_id}/history",
     "GET /api/v1/chat-record/chats/{chat_id}/resume",
     "GET /api/v1/chat-record/chats/{chat_id}/sessions",

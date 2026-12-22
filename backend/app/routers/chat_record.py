@@ -21,7 +21,7 @@ import re
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -29,6 +29,7 @@ from app.auth import Role, require_agent, require_role
 from app.database import get_session, release_session
 from app.scopes import Scope, require_any_scope
 from app.services import chat_record, chat_record_search, chat_switch, chat_turn_state
+from app.services.chat_core import read as core_read
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/chat-record", tags=["chat-record"])
@@ -242,6 +243,81 @@ async def stream_record_chat(
             await LIVE.release(key)
 
     return sse_response(_generator())
+
+
+@router.get("/chats/{chat_id}/entries")
+async def get_chat_entries(
+    chat_id: uuid.UUID,
+    after_rev: str | None = Query(None, max_length=40),
+    before: uuid.UUID | None = Query(None),
+    limit: int = Query(200, ge=1, le=1000),
+    current_user=Depends(require_role(Role.VIEWER)),
+    session: AsyncSession = Depends(get_session),
+):
+    """The chat's entries, two ways (ADR-117 §7):
+
+    * without ``after_rev``: the newest page, or the page right before entry
+      ``before``, oldest first by ``(ts, seq)``. ``hasMore`` = older ones
+      exist;
+    * with ``after_rev``: what changed since that rev, in ``rev`` order.
+      ``hasMore`` = ask again with the returned ``rev``. ``reload: true`` =
+      that rev cannot be caught up from (entries were cleared, removed or
+      moved, or the rev is unknown here): drop everything and load the
+      newest page.
+
+    ``rev`` is what the client holds afterwards, for the next ``after_rev``
+    or for ``…/events``. An older page does not change what the client holds:
+    it keeps its own rev, and reloads when ``resetRev`` is above it. A client
+    takes over a ``rev`` only together with the entries that came with it: a
+    load that broke off leaves it with nothing. The same entry may arrive
+    twice; the one with the higher ``rev`` wins. A changed entry older than
+    the oldest one loaded can be left out while ``hasMore``: it comes with
+    its page. Same access as ``…/history``."""
+    _require_enabled()
+    if after_rev is not None and before is not None:
+        raise HTTPException(status_code=422, detail={"reason": "after_rev_or_before"})
+    chat = await _visible_chat(session, current_user, chat_id)
+    if after_rev is not None:
+        found = await core_read.changes_after(session, chat, core_read.parse_rev(after_rev), limit=limit)
+        rows, has_more, rev, reload = found.entries, found.has_more, found.rev, found.reload
+    else:
+        rows, has_more = await core_read.page(session, chat.id, chat.cleared_at, limit=limit, before=before)
+        rev, reload = core_read.current_rev(chat), False
+    return {
+        "entries": [core_read.entry_out(e) for e in rows],
+        "rev": rev,
+        "resetRev": chat.reset_rev,
+        "hasMore": has_more,
+        "reload": reload,
+    }
+
+
+@router.get("/chats/{chat_id}/events")
+async def stream_chat_events(
+    chat_id: uuid.UUID,
+    request: Request,
+    after_rev: str | None = Query(None, max_length=40),
+    last_event_id: str | None = Header(None, alias="Last-Event-ID"),
+    current_user=Depends(require_role(Role.VIEWER)),
+    session: AsyncSession = Depends(get_session),
+):
+    """The one live stream of a chat (SSE; frames: ``chat_core/stream.py``).
+    It starts after the rev the client holds: ``Last-Event-ID`` (a browser
+    sends it by itself when it reconnects), else ``after_rev`` from
+    ``…/entries``. Neither, or one this chat never gave out: one ``reload``
+    frame. Works for every chat, the agent's own one too. Same access as
+    ``…/history``, checked again at every look into the database."""
+    _require_enabled()
+    chat = await _visible_chat(session, current_user, chat_id)
+    # No DB connection held for the stream's lifetime (pool exhaustion
+    # incident 2026-09-14); the stream opens its own for each look.
+    await release_session(session, route=request.url.path)
+
+    from app.services.chat_core import stream
+    from app.services.sse import sse_response
+
+    rev = core_read.parse_rev(last_event_id if last_event_id is not None else after_rev)
+    return sse_response(stream.frames(current_user, chat, rev))
 
 
 @router.get("/chats/{chat_id}/sessions")

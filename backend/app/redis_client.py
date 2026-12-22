@@ -176,6 +176,12 @@ class RedisKeys:
         return f"mc:chat:{chat_id}:live"
 
     @staticmethod
+    def chat_changed_channel(chat_id: str) -> str:
+        """Per chat pub/sub channel of the empty "look into the database"
+        message (``chat_core/signal.py``)."""
+        return f"mc:chat:{chat_id}:changed"
+
+    @staticmethod
     def group_events(group_id: str) -> str:
         """Per-group pub/sub channel (group chat V1) — SSE events such as
         group.message_posted / group.member_changed; the round engine (PR B)
