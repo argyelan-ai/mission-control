@@ -1808,8 +1808,6 @@
     "resizeSidebarHint": "Drag to resize · double-click resets"
   },
   "login": {
-    "consoleAccess": "Console · Access",
-    "tagline": "A phone remote for coding agents on your own models.",
     "createFirstAdmin": "Create the first admin account",
     "signIn": "Sign in",
     "signingIn": "Signing in…",
@@ -1826,6 +1824,11 @@
     "passwordMin": "Password must be at least 6 characters.",
     "passwordsMismatch": "Passwords do not match.",
     "connectionFailed": "Connection failed.",
+    "wrongCredentials": "Wrong email or password.",
+    "accountDisabled": "This account is disabled.",
+    "registrationClosed": "Registration is closed. Ask an admin for an account.",
+    "accountExists": "This account already exists.",
+    "tooManyAttempts": "Too many attempts. Wait 15 minutes and try again.",
     "firstUserAdmin": "The first user automatically becomes the admin."
   },
   "setup": {

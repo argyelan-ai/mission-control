@@ -275,7 +275,7 @@ async function publicRequest<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
-    throw new Error(text);
+    throw new Error(`API ${res.status}: ${text}`);
   }
   return res.json() as Promise<T>;
 }

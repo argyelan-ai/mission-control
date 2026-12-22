@@ -9,13 +9,13 @@ import { SCROLLBAR_INIT_SCRIPT } from "@/lib/scrollbarScript";
 import { LocaleSync } from "@/i18n/LocaleSync";
 
 export const metadata: Metadata = {
-  title: process.env.NEXT_PUBLIC_BRAND?.replace(".", "") || "Argyelan",
+  title: process.env.NEXT_PUBLIC_BRAND || "Argyelan",
   description: "A phone remote for coding agents on your own models.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: process.env.NEXT_PUBLIC_BRAND?.replace(".", "") || "Argyelan",
+    title: process.env.NEXT_PUBLIC_BRAND || "Argyelan",
   },
 };
 

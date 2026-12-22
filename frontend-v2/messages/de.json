@@ -1808,8 +1808,6 @@
     "resizeSidebarHint": "Ziehen ändert die Breite · Doppelklick setzt zurück"
   },
   "login": {
-    "consoleAccess": "Konsole · Zugang",
-    "tagline": "Die Handy-Fernbedienung für Coding-Agenten auf deinen eigenen Modellen.",
     "createFirstAdmin": "Ersten Admin-Account erstellen",
     "signIn": "Anmelden",
     "signingIn": "Anmeldung…",
@@ -1826,6 +1824,11 @@
     "passwordMin": "Passwort muss mindestens 6 Zeichen haben.",
     "passwordsMismatch": "Passwörter stimmen nicht überein.",
     "connectionFailed": "Verbindung fehlgeschlagen.",
+    "wrongCredentials": "E-Mail oder Passwort ist falsch.",
+    "accountDisabled": "Dieses Konto ist deaktiviert.",
+    "registrationClosed": "Die Registrierung ist geschlossen. Bitte einen Admin um ein Konto.",
+    "accountExists": "Dieses Konto gibt es schon.",
+    "tooManyAttempts": "Zu viele Versuche. Warte 15 Minuten und versuche es nochmals.",
     "firstUserAdmin": "Der erste User wird automatisch Admin."
   },
   "setup": {

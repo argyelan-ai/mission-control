@@ -6,6 +6,9 @@ follow [SemVer](https://semver.org/) with a `0.x` "expect movement" caveat.
 
 ## [Unreleased]
 
+- New sign-in page: the name, two fields, one button. A refused sign-in now
+  shows a clear sentence in the language of the page instead of the raw server
+  answer.
 - The product is now called **Argyelan** (was Mission Control): app title,
   installer, UI texts, README and handbook. `NEXT_PUBLIC_BRAND` still overrides
   the name shown in the app.

@@ -1,5 +1,5 @@
 /**
- * The wordmark from `NEXT_PUBLIC_BRAND` (default "Argyelan").
+ * The wordmark from `NEXT_PUBLIC_BRAND` (default "argyelan.ai").
  *
  * A two-part name ("Mission.Control") shows its second part in the accent
  * colour. A web-domain ending ("argyelan.ai", "example.com": a dot plus 2–6
@@ -15,4 +15,4 @@ export function wordmarkParts(brand: string): { main: string; accent: string } {
   return { main, accent };
 }
 
-export const BRAND = process.env.NEXT_PUBLIC_BRAND || "Argyelan";
+export const BRAND = process.env.NEXT_PUBLIC_BRAND || "argyelan.ai";
