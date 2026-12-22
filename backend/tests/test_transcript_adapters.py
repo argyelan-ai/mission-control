@@ -121,6 +121,11 @@ def test_every_adapter_offers_the_full_contract():
                 # Optional (ADR-117 §6): only a harness whose adapter writes
                 # chat journals; ``None`` = the chat core leaves it alone.
                 assert value is None or callable(value), (harness, field.name)
+            elif field.name in ("own_record", "todays_state"):
+                # Optional (ADR-117, the comparison before the switch): both
+                # or neither, and only where there are journals to compare.
+                assert value is None or callable(value), (harness, field.name)
+                assert (a.own_record is None) == (a.todays_state is None) == (a.journal_files is None), harness
             elif field.name == "head_transcript_glob":
                 # Optional: a harness adapter may have no head reader yet
                 # (docs/decisions/085 Nachtrag 2026-10-04) — ``None`` means

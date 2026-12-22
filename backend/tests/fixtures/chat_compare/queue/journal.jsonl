@@ -1,0 +1,20 @@
+{"n":1,"at":"2026-12-22T20:04:13.209Z","type":"opened","format":1,"session":"01a29f5a-b752-74cf-8ea0-ee068674086e","chat":null,"via":"new_session","previous":null,"boot":"0fc9b6e4b20d","harness":{"id":"omp","name":"omp","version":"18.14.2"},"copy":{"file":"2026-12-22T20-04-13_01a29f5a-b752-74cf-8ea0-ee068674086e.jsonl","bytes":165}}
+{"n":2,"at":"2026-12-22T20:04:13.218Z","type":"state","model":"mc-openai/fake","mode":"default","effort":"off","title":null}
+{"n":3,"at":"2026-12-22T20:04:13.249Z","type":"state"}
+{"n":4,"at":"2026-12-22T20:04:13.628Z","type":"message","id":"m-1","status":"accepted","attempt":1,"origin":"operator","queued":false,"text":"This is the first message."}
+{"n":5,"at":"2026-12-22T20:04:13.631Z","type":"turn_started","turn":"t-17e34d75bb60","trigger":"message","message":"m-1","attempt":1,"model":"mc-openai/fake","effort":"off","ts":"2026-12-22T20:04:13.631Z"}
+{"n":6,"at":"2026-12-22T20:04:13.632Z","type":"entry","turn":"t-17e34d75bb60","key":"msg:m-1","kind":"message","ts":"2026-12-22T20:04:13.632Z","native_ref":null,"data":{"role":"user","origin":"operator","message":"m-1","text":"This is the first message."}}
+{"n":7,"at":"2026-12-22T20:04:13.653Z","type":"state","native_ids":"ok"}
+{"n":8,"at":"2026-12-22T20:04:13.653Z","type":"ref","turn":"t-17e34d75bb60","keys":["msg:m-1"],"native_ref":"5d934946","native_parent":"87037453","role":"user"}
+{"n":9,"at":"2026-12-22T20:04:14.133Z","type":"message","id":"m-2","status":"accepted","attempt":1,"origin":"operator","queued":true,"text":"This is the second message."}
+{"n":10,"at":"2026-12-22T20:04:14.213Z","type":"alive","turn":"t-17e34d75bb60"}
+{"n":11,"at":"2026-12-22T20:04:16.072Z","type":"entry","turn":"t-17e34d75bb60","key":"e:t-17e34d75bb60:1","kind":"message","ts":"2026-12-22T20:04:13.656Z","native_ref":"ae573598","data":{"role":"assistant","text":"First answer, written slowly on purpose. "}}
+{"n":12,"at":"2026-12-22T20:04:16.073Z","type":"ref","turn":"t-17e34d75bb60","keys":["e:t-17e34d75bb60:1"],"native_ref":"ae573598","native_parent":"a643846d","role":"assistant","usage":{"input":1200,"output":40,"cache_read":0,"cache_write":0},"model":"mc-openai/fake","duration_ms":2413,"stop":"stop"}
+{"n":13,"at":"2026-12-22T20:04:16.077Z","type":"turn_ended","turn":"t-17e34d75bb60","reason":"completed","ts":"2026-12-22T20:04:16.077Z","usage":{"input":1200,"output":40,"cache_read":0,"cache_write":0},"context":{"used":1200,"size":200000},"cost":null,"stop_reason":"end_turn","by":"harness","copy_bytes":777}
+{"n":14,"at":"2026-12-22T20:04:16.079Z","type":"turn_started","turn":"t-cfb969bab228","trigger":"message","message":"m-2","attempt":1,"model":"mc-openai/fake","effort":"off","ts":"2026-12-22T20:04:16.079Z"}
+{"n":15,"at":"2026-12-22T20:04:16.080Z","type":"entry","turn":"t-cfb969bab228","key":"msg:m-2","kind":"message","ts":"2026-12-22T20:04:16.080Z","native_ref":null,"data":{"role":"user","origin":"operator","message":"m-2","text":"This is the second message."}}
+{"n":16,"at":"2026-12-22T20:04:16.089Z","type":"ref","turn":"t-cfb969bab228","keys":["msg:m-2"],"native_ref":"394a3ec2","native_parent":"ae573598","role":"user"}
+{"n":17,"at":"2026-12-22T20:04:16.114Z","type":"entry","turn":"t-cfb969bab228","key":"e:t-cfb969bab228:1","kind":"message","ts":"2026-12-22T20:04:16.091Z","native_ref":"5dbe3f78","data":{"role":"assistant","text":"Second answer. "}}
+{"n":18,"at":"2026-12-22T20:04:16.115Z","type":"ref","turn":"t-cfb969bab228","keys":["e:t-cfb969bab228:1"],"native_ref":"5dbe3f78","native_parent":"394a3ec2","role":"assistant","usage":{"input":1200,"output":40,"cache_read":0,"cache_write":0},"model":"mc-openai/fake","duration_ms":23,"stop":"stop"}
+{"n":19,"at":"2026-12-22T20:04:16.118Z","type":"turn_ended","turn":"t-cfb969bab228","reason":"completed","ts":"2026-12-22T20:04:16.118Z","usage":{"input":1200,"output":40,"cache_read":0,"cache_write":0},"context":{"used":1200,"size":200000},"cost":null,"stop_reason":"end_turn","by":"harness","copy_bytes":1364}
+{"n":20,"at":"2026-12-22T20:04:16.423Z","type":"closed","reason":"shutdown"}

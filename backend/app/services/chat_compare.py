@@ -1,0 +1,389 @@
+"""The comparison before the switch to the chat core (ADR-117, etappe 1,
+PR 9): today's record, the core's and the harness's own file, for every
+session that changed. By hand only: ``GET /api/v1/chat-record/core/compare``
+or ``python -m app.services.chat_compare``. It reads and writes nothing.
+
+What is compared and how is ``chat_core.compare``; this module finds the
+three sides and says the result in words. It goes 30 days after the switch,
+with ``CHAT_CORE_MODE`` (ADR-117 §10).
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import uuid
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from sqlmodel import select
+
+from app import database
+from app.config import settings
+from app.models.chat_record import Chat, ChatEvent, ChatSession
+from app.services import chat_journals, chat_turn_state, sealed_chat_mirror
+from app.services.chat_core import compare as cc
+from app.services.chat_core import ingest, read, write
+from app.services.chat_core.journal import Entry, parse_ts
+from app.services.chat_record_import import _read_events, agent_snapshot, session_files
+from app.services.neutralise import seal_event
+from app.services.transcript_adapters import adapter_for
+
+logger = logging.getLogger(__name__)
+
+SAME, EXPLAINED, NOT_EXPLAINED = "same", "different, explained", "different, NOT explained"
+#: Not a verdict about the record: there is none yet. The switch waits for these too.
+LATER, NOT_CHECKED = "not finished yet", "could not be checked"
+#: How long the ingester may need before "not read yet" is a finding.
+_PATIENCE = timedelta(minutes=2)
+_ONE_AT_A_TIME = asyncio.Lock()
+
+
+class Busy(Exception):
+    """A comparison is running already."""
+
+
+@dataclass
+class ChatReport:
+    title: str
+    verdict: str
+    chat_id: str | None = None
+    session: str | None = None
+    why: str | None = None
+    differences: list[cc.Difference] = field(default_factory=list)
+    counts: dict[str, dict[str, int]] = field(default_factory=dict)
+    before: int = 0
+    delays: list[float] = field(default_factory=list)
+
+
+@dataclass
+class Report:
+    made_at: datetime
+    since: datetime
+    mode: str
+    chats: list[ChatReport] = field(default_factory=list)
+    unchanged: int = 0
+    deleted: int = 0
+    #: Agents that could write a journal and have none: nothing to compare.
+    without_journal: list[str] = field(default_factory=list)
+
+    @property
+    def ready(self) -> bool:
+        """Nothing speaks against the switch. An empty report proves nothing."""
+        return bool(self.chats) and all(c.verdict in (SAME, EXPLAINED) for c in self.chats)
+
+
+@dataclass
+class _Files:
+    native: str
+    journal: Path | None
+    today: Path | None
+    changed: datetime
+
+
+# ── Finding the sessions ─────────────────────────────────────────────────
+
+
+def _changed_at(path: Path | None) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) if path else None
+    except OSError:
+        return None
+
+
+def _sessions_of(adapter: Any, agent: Any, root: Path) -> list[_Files]:
+    journals = {p.stem: p for p in adapter.journal_files(root) if adapter.transcript_allowed(agent, p)}
+    if not journals:
+        return []
+    today = {adapter.session_id_for(p): p for p in session_files(adapter, root) if adapter.transcript_allowed(agent, p)}
+    # A chat from before the journal was switched on has none; one that
+    # changed since then must have one.
+    began = min(filter(None, (parse_ts((_lines(p, 1) or [{}])[0].get("at")) for p in journals.values())), default=None)
+    out = []
+    for native in journals.keys() | today.keys():
+        times = [t for t in (_changed_at(journals.get(native)), _changed_at(today.get(native))) if t]
+        if times and (native in journals or began is not None and max(times) > began + _PATIENCE):
+            out.append(_Files(native, journals.get(native), today.get(native), max(times)))
+    return out
+
+
+def _lines(path: Path, limit: int | None = None) -> list[dict[str, Any]]:
+    out = []
+    with open(path, "rb") as fh:
+        for raw in fh:
+            if not raw.endswith(b"\n") or limit is not None and len(out) >= limit:
+                break
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue  # the ingester makes a gap of it, and that is a finding
+            if isinstance(line, dict):
+                out.append(line)
+    return out
+
+
+def _utc(ts: datetime | None) -> datetime | None:
+    return ts.replace(tzinfo=timezone.utc) if ts is not None and ts.tzinfo is None else ts
+
+
+def _whole(path: Path) -> int:
+    """The bytes of a journal's finished lines. What a killed writer left
+    behind the last newline is no line, and nobody will ever read it."""
+    data = path.read_bytes()
+    return data.rfind(b"\n") + 1
+
+
+# ── One session ──────────────────────────────────────────────────────────
+
+
+async def _core_side(chat_id: uuid.UUID, native: str) -> tuple[ChatSession, list[ChatEvent], list[ChatEvent]] | None:
+    """The session, its entries, and the operator's messages that stand in
+    another session of the chat (a message sent again stays where it was)."""
+    async with ingest.new_session() as db:
+        row = (
+            await db.exec(select(ChatSession).where(
+                ChatSession.chat_id == chat_id, ChatSession.native_session_id == native,
+                ChatSession.writer == write.CORE,
+            ))
+        ).first()
+        if row is None:
+            return None
+        mine = list((await db.exec(select(ChatEvent).where(ChatEvent.session_id == row.id))).all())
+        others = list((await db.exec(select(ChatEvent).where(
+            ChatEvent.chat_id == chat_id, ChatEvent.session_id != row.id, ChatEvent.source_key.startswith("msg:"),
+        ))).all())
+        return row, mine, others
+
+
+async def _one(agent: Any, adapter: Any, root: Path, files: _Files) -> ChatReport | None:
+    """``None``: the chat was deleted, its record is meant to be gone."""
+    native = files.native
+    async with database.async_session_maker() as db:
+        chat_id = await chat_journals._bound_chat(db, agent.id, native)
+        chat = await db.get(Chat, chat_id) if chat_id else None
+    if chat is None:
+        return ChatReport("(no chat)", NOT_CHECKED, session=native, why="MC has no chat for this session.")
+    if chat.deleted_at is not None or chat.purged_at is not None:
+        return None
+    out = ChatReport(chat.title or agent.name or agent.slug, NOT_CHECKED, str(chat.id), native)
+    if files.journal is None:
+        out.verdict, out.why = NOT_EXPLAINED, "This session went on without a journal: the new record has nothing of it."
+        return out
+    if files.today is None:
+        out.why = "Today's copy of this session is not there."
+        return out
+    size = await asyncio.to_thread(_whole, files.journal)
+    core = await _core_side(chat.id, native)
+    fresh = datetime.now(timezone.utc) - files.changed < _PATIENCE
+    if core is None or core[0].journal_offset < size:
+        said = "nothing of it" if core is None else "only a part of it"
+        out.verdict = LATER if fresh else NOT_EXPLAINED
+        out.why = f"The new record has read {said} so far."
+        return out
+    row, rows, others = core
+    if row.last_error:
+        out.differences.append(cc.Difference("journal", "is damaged or has a hole", None, row.last_error))
+    if (row.journal_state or {}).get("turns"):
+        out.verdict, out.why = LATER, "An answer is still being written, or was never closed."
+        return out
+
+    def look() -> tuple[cc.Result, int, list[float]] | None:
+        lines = _lines(files.journal)
+        own = adapter.own_record(root, native)
+        if own is None:
+            return None
+        start = min(filter(None, (parse_ts(x.get("at")) for x in lines)), default=None)
+        today = cc.today_items(_read_events(agent, adapter, files.today)[0])
+        items = cc.own_items(seal_event(agent.sealed, own))
+        kept = [[i for i in side if start is None or i.at is None or i.at >= start] for side in (today, items)]
+        first, last = cc.last_words(lines)
+        entries = {r.source_key: Entry(_utc(r.ts), r.payload, r.turn_id, r.native_ref) for r in rows}
+        began = _utc(row.created_at)
+        delays = [
+            (_utc(r.created_at) - first[r.source_key]).total_seconds() for r in rows
+            if r.source_key in first and first[r.source_key] >= began
+        ]
+        here = cc.core_items(entries, last)
+        here += [
+            cc.Item("operator", r.payload.get("text") or "", None, None, r.native_ref, None, {"elsewhere": True})
+            for r in others if r.source_key in first
+        ]
+        return cc.compare(here, *kept, silences=cc.silences_of(lines)), len(today) - len(kept[0]), delays
+
+    found = await asyncio.to_thread(look)
+    if found is None:
+        out.why = "The agent's own file of this session is not there, so nobody can tell whether both records lost something."
+        return out
+    if await asyncio.to_thread(_whole, files.journal) != size:
+        out.verdict, out.why = LATER, "It went on while it was being compared."
+        return out
+    result, out.before, out.delays = found
+    out.differences += result.differences
+    out.counts = result.counts
+    out.differences += await _state(agent, adapter, root, chat, native)
+    out.verdict = SAME if not out.differences else (
+        EXPLAINED if all(d.reason for d in out.differences) else NOT_EXPLAINED)
+    return out
+
+
+async def _state(agent: Any, adapter: Any, root: Path, chat: Chat, native: str) -> list[cc.Difference]:
+    """The state is the chat's, so only its newest session is asked."""
+    further = None if chat.agent_default else str(chat.id)
+    before = await asyncio.to_thread(adapter.todays_state, root, further)
+    if before is None or before["session"] != native:
+        return []
+    async with ingest.new_session() as db:
+        mine = await db.get(Chat, chat.id)
+        doc = await read.state_of(db, mine) if mine is not None else None
+    async with database.async_session_maker() as db:
+        listed = (await chat_turn_state.turn_states(db, [chat])).get(chat.id)
+    if await asyncio.to_thread(adapter.todays_state, root, further) != before:
+        return []  # it moved meanwhile: two moments are no comparison
+    if doc is None:
+        return [cc.Difference("state", "is not known in the new record")]
+    # The file is the place's; the document was sealed when it was read.
+    return cc.compare_state(doc, seal_event(agent.sealed, before), (listed or {}).get("state"))
+
+
+# ── All of them ──────────────────────────────────────────────────────────
+
+
+async def compare_all(*, since: datetime, chat_id: uuid.UUID | None = None) -> Report:
+    """Every session that changed after ``since``, one after the other."""
+    if _ONE_AT_A_TIME.locked():
+        raise Busy
+    async with _ONE_AT_A_TIME:
+        return await _all(since, chat_id)
+
+
+async def _all(since: datetime, chat_id: uuid.UUID | None) -> Report:
+    from app.models.agent import Agent
+
+    report = Report(datetime.now(timezone.utc), since, settings.chat_core_mode)
+    async with database.async_session_maker() as db:
+        agents = [agent_snapshot(a) for a in (await db.exec(select(Agent).order_by(Agent.slug))).all()]
+    for agent in agents:
+        adapter = adapter_for(agent)
+        if adapter.journal_files is None or adapter.own_record is None or adapter.todays_state is None:
+            continue
+        await sealed_chat_mirror.refresh(agent)
+        root = adapter.resolve_transcript_dir(agent)
+        if root is None:
+            continue
+        sessions = await asyncio.to_thread(_sessions_of, adapter, agent, root)
+        if not sessions:
+            report.without_journal.append(agent.name or agent.slug)
+        for files in sorted(sessions, key=lambda f: f.changed, reverse=True):
+            if files.changed < since:
+                report.unchanged += 1
+                continue
+            try:
+                one = await _one(agent, adapter, root, files)
+            except Exception as exc:  # noqa: BLE001 — said in the report, never passed over
+                logger.exception("chat comparison: session %s", files.native)
+                one = ChatReport(agent.name or agent.slug, NOT_CHECKED, session=files.native,
+                                 why=f"The comparison itself failed ({type(exc).__name__}).")
+            if one is None:
+                report.deleted += 1
+            elif chat_id is None or one.chat_id == str(chat_id):
+                report.chats.append(one)
+    return report
+
+
+# ── In words ─────────────────────────────────────────────────────────────
+
+_NAMES = {
+    "operator": "a message to the agent", "agent": "an answer", "thought": "a thought", "step": "a step",
+    "plan": "a task list", "question": "a question", "permission": "a request for permission",
+    "card": "an error or notice", "compaction": "a summary of the older part", "reading": "the usage figures",
+    "turn": "the beginning and end of a turn", "gap": "a gap", "picture": "a picture",
+    "file change": "a file change", "mode": "a change of mode", "report": "a report to the agent",
+    "other": "something", "state": "the state", "journal": "the journal", "notification": "the end of a helper",
+}
+
+
+def _grouped(differences: Sequence[cc.Difference]) -> list[dict[str, Any]]:
+    """One line per kind of difference and reason, the open ones first."""
+    counted = Counter((d.kind, d.what, d.reason) for d in differences)
+    rows = [{
+        "count": n, "what": f"{_NAMES.get(kind, kind)} {what}", "kind": kind, "explained": reason is not None,
+        "reason": reason,
+        "examples": [d.example for d in differences if (d.kind, d.what, d.reason) == (kind, what, reason) and d.example][:3],
+    } for (kind, what, reason), n in counted.items()]
+    return sorted(rows, key=lambda r: (r["explained"], -r["count"]))
+
+
+def _delay(report: Report) -> dict[str, Any] | None:
+    all_ = sorted(d for c in report.chats for d in c.delays)
+    if not all_:
+        return None
+    return {"entries": len(all_), "median": round(all_[len(all_) // 2], 2),
+            "p95": round(all_[int(len(all_) * 0.95)], 2), "max": round(all_[-1], 2)}
+
+
+def as_dict(report: Report) -> dict[str, Any]:
+    return {
+        "ready": report.ready, "madeAt": report.made_at, "since": report.since, "mode": report.mode,
+        "verdicts": dict(Counter(c.verdict for c in report.chats)), "notChanged": report.unchanged,
+        "deleted": report.deleted, "withoutJournal": report.without_journal, "delaySeconds": _delay(report),
+        "chats": [{
+            "title": c.title, "chatId": c.chat_id, "session": c.session, "verdict": c.verdict, "why": c.why,
+            "olderNotCompared": c.before, "counts": c.counts, "differences": _grouped(c.differences),
+        } for c in report.chats],
+    }
+
+
+def as_text(report: Report) -> str:
+    said, when = as_dict(report), "%Y-%m-%d %H:%M UTC"
+    bad = [c for c in report.chats if c.verdict == NOT_EXPLAINED]
+    waiting = [c for c in report.chats if c.verdict in (LATER, NOT_CHECKED)]
+    out = [f"Chat comparison, {report.made_at.strftime(when)}",
+           f"All conversations that changed since {report.since.strftime(when)}: today's record, the new record, and "
+           "what the agent itself wrote down.", ""]
+    if not report.chats:
+        out.append("RESULT: NOTHING TO COMPARE. This proves nothing. "
+                   + ("The new record is switched off." if report.mode == "off" else "No conversation with a journal changed."))
+    elif bad:
+        out.append(f"RESULT: DO NOT SWITCH. {len(bad)} of {len(report.chats)} have a difference that nobody can explain.")
+    elif waiting:
+        out.append(f"RESULT: NOT YET. {len(waiting)} of {len(report.chats)} could not be compared. Run it again.")
+    else:
+        out.append(f"RESULT: GOOD. {len(report.chats)} compared, no difference without an explanation.")
+    out.append("")
+    for n, chat in enumerate(said["chats"], 1):
+        out.append(f"{n}. {chat['title']} — {chat['verdict']}")
+        if chat["why"]:
+            out.append(f"     {chat['why']}")
+        for row in chat["differences"]:
+            out.append(f"   {' ' if row['explained'] else '!'} {row['count']} x {row['what']}")
+            if row["explained"]:
+                out.append(f"         Why this is fine: {row['reason']}")
+            else:
+                out += [f"         For example: {e}" for e in row["examples"]]
+        if chat["olderNotCompared"]:
+            out.append(f"     {chat['olderNotCompared']} older entries from before the new record began were not compared.")
+    out.append("")
+    if (d := said["delaySeconds"]) is not None:
+        out.append(f"How long until the new record has an entry: usually {d['median']} s, 95 of 100 within {d['p95']} s, "
+                   f"the slowest {d['max']} s ({d['entries']} entries).")
+    out.append(f"Not looked at: {report.unchanged} that did not change, {report.deleted} deleted.")
+    if report.without_journal:
+        out.append(f"Agents without any journal (nothing to compare): {', '.join(report.without_journal)}.")
+    return "\n".join(out) + "\n"
+
+
+async def _main(hours: float) -> int:  # pragma: no cover — the command line
+    report = await compare_all(since=datetime.now(timezone.utc) - timedelta(hours=hours))
+    print(as_text(report))
+    return 0 if report.ready else 1
+
+
+if __name__ == "__main__":  # pragma: no cover
+    parser = argparse.ArgumentParser(description="Compare the chat core's record with today's.")
+    parser.add_argument("--hours", type=float, default=48)
+    raise SystemExit(asyncio.run(_main(parser.parse_args().hours)))

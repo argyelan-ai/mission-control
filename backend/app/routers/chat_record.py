@@ -19,9 +19,10 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -30,6 +31,7 @@ from app.database import get_session, release_session
 from app.scopes import Scope, require_any_scope
 from app.services import chat_record, chat_record_search, chat_switch, chat_turn_state
 from app.services.chat_core import read as core_read
+from app.utils import utcnow
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/chat-record", tags=["chat-record"])
@@ -321,6 +323,32 @@ async def stream_chat_events(
 
     rev = core_read.parse_rev(last_event_id if last_event_id is not None else after_rev)
     return sse_response(stream.frames(current_user, chat, rev))
+
+
+@router.get("/core/compare")
+async def compare_chat_core(
+    hours: float = Query(48, gt=0, le=24 * 31),
+    chat_id: uuid.UUID | None = Query(None, alias="chatId"),
+    format: str = Query("json", pattern="^(json|text)$"),
+    current_user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+):
+    """Is the chat core's record as good as today's? (ADR-117, for the switch
+    of ``CHAT_CORE_MODE``.) Compares every session that changed in the last
+    ``hours``; ``format=text`` is the report for reading. Reads files and
+    both records, writes nothing; one at a time, else 409. Admins only: it
+    quotes from every chat."""
+    _require_enabled()
+    await release_session(session)  # it can take a while
+    from app.services import chat_compare
+
+    try:
+        report = await chat_compare.compare_all(since=utcnow() - timedelta(hours=hours), chat_id=chat_id)
+    except chat_compare.Busy as exc:
+        raise HTTPException(status_code=409, detail={"reason": "comparison_running"}) from exc
+    if format == "text":
+        return PlainTextResponse(chat_compare.as_text(report))
+    return chat_compare.as_dict(report)
 
 
 @router.get("/chats/{chat_id}/sessions")

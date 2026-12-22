@@ -194,6 +194,7 @@
     "GET /api/v1/chat-record/chats/{chat_id}/sessions",
     "GET /api/v1/chat-record/chats/{chat_id}/stream",
     "GET /api/v1/chat-record/chats/{chat_id}/switch/{event_id}",
+    "GET /api/v1/chat-record/core/compare",
     "GET /api/v1/chat-record/search",
     "GET /api/v1/claude-account",
     "GET /api/v1/claude-account/login",

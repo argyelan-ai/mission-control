@@ -346,6 +346,7 @@ ADAPTER_FOR_SITES: dict[tuple[str, str], str] = {
     ("routers/voice_live.py", "_prompt_open"): "non-emitting: pane state",
     ("services/agent_chat_input.py", "_wait_for_send_readiness"): "non-emitting: pane state",
     ("services/agent_chat_input.py", "_omp_pane_busy"): "non-emitting: pane state",
+    ("services/chat_compare.py", "_all"): "row (comparison: parser wrapper; own file and state file by seal_event)",
     ("services/chat_live.py", "_run"): "snapshot (further-chat live preview)",
     ("services/chat_record.py", "harness_name"): "non-emitting: adapter name",
     ("services/chat_record_follow.py", "follow"): "snapshot (further-chat follow)",

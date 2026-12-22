@@ -113,7 +113,7 @@ async def _open(db: AsyncSession, source: Source, chat_id: uuid.UUID) -> uuid.UU
     ).scalar_one_or_none()
 
 
-def _new_session() -> AsyncSession:
+def new_session() -> AsyncSession:
     return shadow.shadow_session() if settings.chat_core_mode == "shadow" else database.async_session_maker()
 
 
@@ -141,7 +141,7 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
         chat_id = await source.bind(db)
     if chat_id is None:
         raise NotNow("no chat")
-    async with _new_session() as db:
+    async with new_session() as db:
         row_id = await _open(db, source, chat_id)
         if row_id is None:
             raise NotNow("not the core's session")
@@ -162,7 +162,7 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
         piece = Piece(piece.start, piece.end, [
             Gap(f"gap:{source.native_session_id}:b{start.offset}", LINE_UNREADABLE)], piece.more)
 
-    async with _new_session() as db:
+    async with new_session() as db:
         done = await _store(db, chat_id, row_id, piece)
         await db.commit()
     return piece.more or not done
@@ -240,7 +240,7 @@ async def report_gone(source: Source) -> None:
         chat_id = await source.bind(db)
     if chat_id is None:
         return
-    async with _new_session() as db:
+    async with new_session() as db:
         row_id = await _open(db, source, chat_id)
         if row_id is None:
             return
