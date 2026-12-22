@@ -1,0 +1,398 @@
+"""Reading a chat journal: file -> lines -> entries. No database here.
+
+Built against ``docs/specs/chat-journal.md``. Two halves:
+
+* :func:`read_piece` takes the complete lines behind a :class:`Position` and
+  names everything that makes the record of the session incomplete;
+* :class:`Fold` applies them to the entries as they are stored: a key is one
+  entry, its last line has the content, its first line the place.
+
+What the entries look like: ``docs/specs/chat-entries.md``.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import stat
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+FORMAT = 1
+#: One read. A line has at most 1 MiB, so a piece always holds whole lines.
+PIECE_BYTES = 4 * 1024 * 1024
+#: Lines per transaction.
+PIECE_LINES = 500
+_TAIL_BYTES = 256
+
+#: Reasons of a ``gap`` entry this side adds to the writer's own.
+LINE_MISSING = "line_missing"
+LINE_UNREADABLE = "line_unreadable"
+FILE_SHORTENED = "file_shortened"
+FILE_REPLACED = "file_replaced"
+FILE_GONE = "file_gone"
+BEGINNING_MISSING = "beginning_missing"
+
+
+class UnknownFormat(Exception):
+    """The journal says it follows rules this code does not know."""
+
+
+@dataclass(frozen=True)
+class Position:
+    """How far a journal has been read: the byte behind the last line, that
+    line's ``n``, and a hash of the bytes before that place."""
+
+    offset: int = 0
+    n: int = 0
+    tail: str | None = None
+
+
+@dataclass(frozen=True)
+class Gap:
+    """Something of the session is missing here. ``key`` is made from the
+    place in the journal, so reading it again adds nothing."""
+
+    key: str
+    reason: str
+    lost: int | None = None
+    since: str | None = None
+    at: str | None = None
+
+
+@dataclass(frozen=True)
+class Piece:
+    start: Position
+    end: Position
+    #: Lines (dicts) and gaps, in the order of the file.
+    items: list[dict[str, Any] | Gap] = field(default_factory=list)
+    #: More complete lines wait behind ``end``.
+    more: bool = False
+
+
+def _tail(data: bytes) -> str:
+    return hashlib.sha256(data[-_TAIL_BYTES:]).hexdigest()
+
+
+def _no_constant(name: str) -> None:
+    raise ValueError(f"{name} is no JSON")
+
+
+def _clean(value: Any) -> Any:
+    """Without what a database text cannot hold: U+0000, lone surrogates."""
+    if isinstance(value, str):
+        return value.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, dict):
+        return {_clean(k): _clean(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_clean(v) for v in value]
+    return value
+
+
+def _parse(raw: bytes) -> dict[str, Any] | None:
+    try:
+        line = _clean(json.loads(raw.decode("utf-8"), parse_constant=_no_constant))
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(line, dict) or not isinstance(line.get("type"), str):
+        return None
+    n = line.get("n")
+    return line if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
+
+
+def read_piece(path: Path, start: Position, *, session: str, lines: int = PIECE_LINES) -> Piece | None:
+    """The next complete lines of ``path``; ``None`` = nothing new. ``session``
+    only names the gaps. Bytes behind the last newline are no line yet and stay
+    where they are. Raises ``OSError`` when the file cannot be read."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as fh:
+        info = os.fstat(fh.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError(f"{path.name} is no regular file")
+        items: list[dict[str, Any] | Gap] = []
+        pos, lost_place = start, None
+        base = max(0, pos.offset - _TAIL_BYTES)
+        fh.seek(base)
+        before = fh.read(pos.offset - base)
+        if info.st_size < pos.offset:
+            lost_place = FILE_SHORTENED
+        elif pos.offset and _tail(before) != pos.tail:
+            lost_place = FILE_REPLACED
+        if lost_place:
+            # From the start again: numbers behind the cut are given out a
+            # second time, so an old ``n`` proves nothing any more. What is
+            # stored already is recognised by its key.
+            items.append(Gap(f"gap:{session}:{start.n}@{start.offset}", lost_place))
+            pos, before = Position(), b""
+            fh.seek(0)
+        data = fh.read(PIECE_BYTES)
+    if b"\n" not in data:
+        if len(data) < PIECE_BYTES:
+            return Piece(start, pos, items) if items else None
+        # Longer than any line may be: skip it, in steps of a piece.
+        items.append(Gap(f"gap:{session}:b{pos.offset}", LINE_UNREADABLE))
+        return Piece(start, Position(pos.offset + len(data), pos.n, _tail(data)), items, more=True)
+
+    offset, n, used, taken = pos.offset, pos.n, 0, 0
+    whole = data[: data.rindex(b"\n") + 1]
+    for raw in whole.split(b"\n")[:-1]:
+        if taken == lines:
+            break
+        taken += 1
+        at, used = offset + used, used + len(raw) + 1
+        line = _parse(raw)
+        if line is None:
+            # It was a line, so it had a number: the next one is no jump.
+            items.append(Gap(f"gap:{session}:b{at}", LINE_UNREADABLE))
+            n += 1
+            continue
+        if line["n"] <= n:
+            continue
+        if line["type"] == "opened" and line.get("format", FORMAT) != FORMAT:
+            raise UnknownFormat(f"format {line.get('format')!r}")
+        if at == 0 and line["type"] != "opened":
+            items.append(Gap(f"gap:{session}:head", BEGINNING_MISSING, at=line.get("at")))
+        elif line["n"] > n + 1:
+            items.append(Gap(f"gap:{session}:{n}-{line['n']}", LINE_MISSING, lost=line["n"] - n - 1, at=line.get("at")))
+        n = line["n"]
+        if line["type"] == "gap":
+            lost, since = line.get("lost"), line.get("since")
+            items.append(Gap(
+                f"gap:{session}:{n}", str(line.get("reason") or "error")[:40],
+                lost=lost if isinstance(lost, int) else None,
+                since=since if isinstance(since, str) else None, at=line.get("at"),
+            ))
+        else:
+            items.append(line)
+    end = Position(offset + used, n, _tail(before + data[:used]))
+    return Piece(start, end, items, more=used < len(whole) or len(data) == PIECE_BYTES)
+
+
+# ── Lines -> entries ─────────────────────────────────────────────────────
+
+
+@dataclass
+class Entry:
+    ts: datetime | None
+    payload: dict[str, Any]
+    turn: str | None = None
+    native_ref: str | None = None
+    changed: bool = False
+
+
+#: Entry keys a journal may use. Everything else is refused: the content of a
+#: session folder comes from the place, and a key like ``switch:…`` would let
+#: it rewrite a row of MC's own.
+_KEYS = {"entry": ("msg:", "e:", "tool:", "card:"), "compaction": ("compaction:",), "request": ("req:",)}
+_MAX_KEY = 300
+
+
+def _kind_of(line: dict[str, Any]) -> str | None:
+    kind = line["type"]
+    if kind in ("request_opened", "request_closed"):
+        return "request"
+    return kind if kind in _KEYS else None
+
+
+def _turn_key(line: dict[str, Any]) -> str | None:
+    turn = line.get("turn")
+    return f"turn:{turn}" if isinstance(turn, str) and 0 < len(turn) <= 80 else None
+
+
+def _key_ok(kind: str, key: Any) -> bool:
+    return isinstance(key, str) and len(key) <= _MAX_KEY and key.startswith(_KEYS[kind])
+
+
+def keys_of(items: Iterable[dict[str, Any] | Gap]) -> set[str]:
+    """The entries these lines touch: what a :class:`Fold` must be given."""
+    keys: set[str] = set()
+    for item in items:
+        if isinstance(item, Gap):
+            keys.add(item.key)
+            continue
+        if item["type"] in ("turn_started", "turn_ended"):
+            keys.add(_turn_key(item) or "")
+        elif _kind_of(item):
+            keys.add(item.get("key"))
+        elif item["type"] == "ref":
+            keys.update(k for k in item.get("keys") or [] if isinstance(k, str))
+        elif item["type"] == "helper":
+            keys.add(item.get("step"))
+    return {k for k in keys if isinstance(k, str) and k and len(k) <= _MAX_KEY}
+
+
+def parse_ts(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        ts = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return ts if ts.tzinfo is not None else ts.replace(tzinfo=timezone.utc)
+
+
+def _ended_at(item: dict[str, Any]) -> Any:
+    return item.get("began") or item.get("ts")
+
+
+_TURN_END = ("reason", "stop_reason", "code", "detail", "by", "background", "usage", "context", "cost")
+
+
+class Fold:
+    """Applies lines to entries. ``stored``: what the database has for
+    :func:`keys_of` the lines. ``last_ts``: the chat's last place, for the
+    gaps, which are rows of MC's own. ``now``: the clock."""
+
+    def __init__(self, stored: dict[str, Entry], *, last_ts: datetime | None, now: datetime) -> None:
+        self.entries = dict(stored)
+        self._last = last_ts
+        self._now = now
+
+    def changed(self) -> dict[str, Entry]:
+        return {k: e for k, e in self.entries.items() if e.changed}
+
+    def apply(self, item: dict[str, Any] | Gap) -> None:
+        if isinstance(item, Gap):
+            self._gap(item)
+            return
+        kind = _kind_of(item)
+        if kind is not None:
+            if not _key_ok(kind, item.get("key")):
+                logger.warning("chat journal: line %s refused, key %.60r", item["n"], item.get("key"))
+                return
+            stored = self.entries.get(item["key"])
+            if stored is not None and stored.payload.get("kind") == "card":
+                logger.warning("chat journal: line %s refused, %s is a card of MC", item["n"], item["key"])
+                return
+        handler = getattr(self, f"_{item['type']}", None)
+        if handler is not None:  # a line type this code does not know is ignored
+            handler(item)
+
+    # -- one entry ---------------------------------------------------------
+
+    def _put(self, key: str, item: dict[str, Any], payload: dict[str, Any]) -> Entry:
+        entry = self.entries.get(key)
+        if entry is None:
+            ts = parse_ts(item.get("ts")) or parse_ts(item.get("at")) or self._now
+            entry = self.entries[key] = Entry(ts=ts, payload={})
+            if self._last is None or ts > self._last:
+                self._last = ts
+        # ``began`` is the time a person is shown. A line about the end has
+        # its own (see ``_ended_at``), the beginning keeps the first.
+        began = entry.payload.get("began") or (
+            item.get("began") if entry.payload == {} or item["type"] in ("entry", "compaction") else None)
+        for name, value in (("began", began), ("cut", item.get("cut"))):
+            if value is not None:
+                payload[name] = value
+        # The place never changes, so neither does the time written beside it.
+        payload["ts"] = _iso(entry.ts)
+        entry.payload = payload
+        if isinstance(item.get("turn"), str) and len(item["turn"]) <= 80:
+            entry.turn = item["turn"]
+        self._ref_on(entry, item.get("native_ref"))
+        entry.changed = True
+        return entry
+
+    @staticmethod
+    def _ref_on(entry: Entry, native_ref: Any) -> None:
+        # No id means "not known yet", never "none any more".
+        if isinstance(native_ref, str) and 0 < len(native_ref) <= 200 and entry.native_ref != native_ref:
+            entry.native_ref, entry.changed = native_ref, True
+
+    def _entry(self, item: dict[str, Any]) -> None:
+        data = dict(item["data"]) if isinstance(item.get("data"), dict) else {}
+        kind = str(item.get("kind") or "notice")[:40]
+        if kind == "tool" and "kind" in data:
+            data["tool_kind"] = data.pop("kind")
+        data["kind"] = kind
+        self._put(item["key"], item, data)
+
+    def _compaction(self, item: dict[str, Any]) -> None:
+        names = ("text", "method", "first_kept", "tokens_before", "tokens_after")
+        self._put(item["key"], item, {"kind": "compaction", **{k: item.get(k) for k in names}})
+
+    # -- turns ---------------------------------------------------------------
+
+    def _turn_started(self, item: dict[str, Any]) -> None:
+        key = _turn_key(item)
+        if key:
+            names = ("trigger", "message", "attempt", "cause", "model", "effort")
+            self._put(key, item, {"kind": "turn", "status": "running", **{k: item.get(k) for k in names}})
+
+    def _turn_ended(self, item: dict[str, Any]) -> None:
+        key = _turn_key(item)
+        if not key:
+            return
+        stored = self.entries.get(key)
+        begun = dict(stored.payload) if stored else {"kind": "turn", "beginning": "unknown"}
+        self._put(key, item, {
+            **begun, "status": "ended", "ended_at": _ended_at(item),
+            **{k: item[k] for k in _TURN_END if item.get(k) is not None},
+        })
+
+    # -- requests --------------------------------------------------------------
+
+    def _request_opened(self, item: dict[str, Any]) -> None:
+        data = item["data"] if isinstance(item.get("data"), dict) else {}
+        self._put(item["key"], item, {**data, "kind": "request", "type": item.get("request"), "status": "open"})
+
+    def _request_closed(self, item: dict[str, Any]) -> None:
+        stored = self.entries.get(item["key"])
+        asked = dict(stored.payload) if stored else {"kind": "request", "type": None}
+        self._put(item["key"], item, {
+            **asked, "status": item.get("status"), "answer": item.get("answer"),
+            "reason": item.get("reason"), "ended_at": _ended_at(item),
+        })
+
+    # -- what is said about an entry later -----------------------------------
+
+    def _ref(self, item: dict[str, Any]) -> None:
+        if item.get("role") == "toolResult":
+            return  # the step keeps the id of the message that called it
+        for key in item.get("keys") or []:
+            entry = self.entries.get(key) if isinstance(key, str) else None
+            if entry is None:
+                logger.warning("chat journal: line %s names %.80r, which is no entry yet", item["n"], key)
+            else:
+                self._ref_on(entry, item.get("native_ref"))
+
+    def _helper(self, item: dict[str, Any]) -> None:
+        step = item.get("step")
+        entry = self.entries.get(step) if isinstance(step, str) else None
+        if entry is None or entry.payload.get("kind") != "tool":
+            logger.warning("chat journal: helper %.60r ended, its step is not known", item.get("id"))
+            return
+        news = {k: item[k] for k in ("id", "status", "duration_ms") if item.get(k) is not None}
+        helpers = [h for h in entry.payload.get("helpers") or [] if isinstance(h, dict)]
+        if any(h.get("id") == item.get("id") for h in helpers):
+            helpers = [{**h, **news} if h.get("id") == item.get("id") else h for h in helpers]
+        else:
+            helpers.append(news)
+        entry.payload = {**entry.payload, "helpers": helpers}
+        entry.changed = True
+
+    def _gap(self, gap: Gap) -> None:
+        if gap.key in self.entries:
+            return
+        ts = parse_ts(gap.at) or self._now
+        if self._last is not None and ts <= self._last:
+            ts = self._last + timedelta(milliseconds=1)
+        self._last = ts
+        self.entries[gap.key] = Entry(
+            ts=ts,
+            payload={"kind": "gap", "ts": _iso(ts), "reason": gap.reason, "lost": gap.lost, "since": gap.since},
+            changed=True,
+        )
+
+
+def _iso(ts: datetime | None) -> str | None:
+    if ts is None:
+        return None
+    ts = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
+    return ts.isoformat(timespec="milliseconds").replace("+00:00", "Z")

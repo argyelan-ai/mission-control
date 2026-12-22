@@ -337,57 +337,80 @@ async def upsert_events(
     ``chat_core.write.put_entries``, which decides under the chat's row lock
     what is new, changed or unchanged. Returns the number of rows written
     (inserted or changed). Does not commit."""
-    events = _dedupe(items)
-    if not events:
+    rows = [prepared_row(key, ev) for key, ev in _dedupe(items)]
+    if not rows:
         return 0
-    rows: list[dict[str, Any]] = []
-    for key, ev in events:
-        payload = capped_payload(ev)
-        # U+0000 shows up in real tool output; Postgres text and JSONB refuse
-        # it (measurement run 2026-11-18). Dropped from the JSON escape form.
-        encoded = json.dumps(_strip_nul(payload), ensure_ascii=False, default=str, sort_keys=True)
-        rows.append(
-            {
-                "source_key": key,
-                "ts": parse_ts(ev.get("ts")),
-                "kind": str(ev.get("kind"))[:40],
-                "role": (ev.get("role") or None) and str(ev.get("role"))[:20],
-                "payload": json.loads(encoded),
-                "search_text": (search_text_of(ev) or "").replace("\x00", "") or None,
-                "payload_bytes": len(encoded.encode("utf-8")),
-                "payload_hash": hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
-            }
-        )
     # Locked only now: preparing a whole session file takes a while.
     chat = await core_write.lock_chat(session, chat_id)
-    cleared = _aware(chat.cleared_at)
-    # Inside the undo window an event from before the clear point is stored
-    # (hidden on read): a line written just before the clear and imported
-    # during the undo toast must come back with the undo (critic F2). Once
-    # the window is over (undo answers 410, the purge has run or will) it is
-    # never written again: a re-import after the purge (dedupe keys gone) or
-    # a replayed live line must not bring the cleared history back.
-    if cleared is not None and cleared >= utcnow() - timedelta(days=PURGE_AFTER_DAYS):
-        cleared = None
-    if cleared is not None:
-        rows = [r for r in rows if r["ts"] is None or _aware(r["ts"]) > cleared]
+    if await core_write.writer_of(session, chat, session_row_id) == core_write.CORE:
+        # The session's entries come from its journal; only MC's own rows are
+        # still written here, and they go behind everything the chat shows:
+        # a journal's ``ts`` can be ahead of the clock (docs/specs/chat-journal.md).
+        rows = [r for r in rows if is_mc_key(r["source_key"])]
+        last = _aware(await core_write.last_ts(session, chat_id))
+        for r in rows:
+            r["ts"] = _aware(r["ts"]) or utcnow()
+            if last is not None and r["ts"] <= last:
+                r["ts"] = last + timedelta(milliseconds=1)
+            last = r["ts"]
+    rows = kept_by_clear(chat.cleared_at, rows)
     if not rows:
         return 0
     written = await core_write.put_entries(session, chat, session_row_id, rows)
-    last_ts = max((r["ts"] for r in rows if r["ts"] is not None), default=None)
-    if last_ts is not None:
-        await session.execute(
-            update(Chat.__table__)
-            .where(Chat.__table__.c.id == chat_id)
-            .where(
-                or_(
-                    Chat.__table__.c.last_activity_at.is_(None),
-                    Chat.__table__.c.last_activity_at < last_ts,
-                )
-            )
-            .values(last_activity_at=last_ts)
-        )
+    await touch_activity(session, chat_id, rows)
     return written
+
+
+def prepared_row(key: str, ev: dict[str, Any]) -> dict[str, Any]:
+    """The columns of one event that follow from its content: size caps,
+    search text, hash."""
+    payload = capped_payload(ev)
+    # U+0000 shows up in real tool output; Postgres text and JSONB refuse
+    # it (measurement run 2026-11-18). Dropped from the JSON escape form.
+    encoded = json.dumps(_strip_nul(payload), ensure_ascii=False, default=str, sort_keys=True)
+    return {
+        "source_key": key,
+        "ts": parse_ts(ev.get("ts")),
+        "kind": str(ev.get("kind"))[:40],
+        "role": (ev.get("role") or None) and str(ev.get("role"))[:20],
+        "payload": json.loads(encoded),
+        "search_text": (search_text_of(ev) or "").replace("\x00", "") or None,
+        "payload_bytes": len(encoded.encode("utf-8")),
+        "payload_hash": hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+    }
+
+
+def kept_by_clear(cleared_at: datetime | None, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows a cleared chat still takes.
+
+    Inside the undo window an event from before the clear point is stored
+    (hidden on read): a line written just before the clear and imported
+    during the undo toast must come back with the undo (critic F2). Once
+    the window is over (undo answers 410, the purge has run or will) it is
+    never written again: a re-import after the purge (dedupe keys gone) or
+    a replayed live line must not bring the cleared history back."""
+    cleared = _aware(cleared_at)
+    if cleared is None or cleared >= utcnow() - timedelta(days=PURGE_AFTER_DAYS):
+        return rows
+    return [r for r in rows if r["ts"] is None or _aware(r["ts"]) > cleared]
+
+
+async def touch_activity(session: AsyncSession, chat_id: uuid.UUID, rows: list[dict[str, Any]]) -> None:
+    """Moves the chat's last activity up to the newest of ``rows``."""
+    last_ts = max((r["ts"] for r in rows if r["ts"] is not None), default=None)
+    if last_ts is None:
+        return
+    await session.execute(
+        update(Chat.__table__)
+        .where(Chat.__table__.c.id == chat_id)
+        .where(
+            or_(
+                Chat.__table__.c.last_activity_at.is_(None),
+                Chat.__table__.c.last_activity_at < last_ts,
+            )
+        )
+        .values(last_activity_at=last_ts)
+    )
 
 
 # ── Live sink ────────────────────────────────────────────────────────────
@@ -747,11 +770,15 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
             # chat's own file; the rows MC wrote itself are in no file and
             # move over below.
             await core_write.remove_entries(
-                session, table.c.session_id == row.id, transcript_rows(table.c.source_key)
+                session, table.c.session_id == row.id, transcript_rows(table.c.source_key), core_write.not_core()
             )
         moved += await core_write.move_entries(session, row.id, chat.id, own.id)
         # Anything left under the stray row is a key the chat already has.
         await core_write.remove_entries(session, table.c.session_id == row.id)
+        if row.writer is not None and own.writer is None:
+            # The place in the journal goes with the rows.
+            for column in ("writer", "journal_offset", "journal_n", "journal_tail"):
+                setattr(own, column, getattr(row, column))
         await session.execute(delete(ChatSession.__table__).where(ChatSession.__table__.c.id == row.id))
         own.imported_bytes = 0
         session.add(own)

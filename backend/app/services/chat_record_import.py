@@ -281,7 +281,8 @@ async def import_session_file(
         # transcript and would be lost for good.
         table = ChatEvent.__table__
         await core_write.remove_entries(
-            db, table.c.session_id == row.id, chat_record.transcript_rows(table.c.source_key)
+            db, table.c.session_id == row.id, chat_record.transcript_rows(table.c.source_key),
+            core_write.not_core(),
         )
         row.transcript_path = str(path)
         row.imported_bytes = 0

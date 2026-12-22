@@ -247,6 +247,11 @@ class TranscriptAdapter:
     #: chat too.
     tasks_in_own_session: Callable[[], bool] = lambda: False
 
+    #: The chat journals below a transcript folder (ADR-117 §6), for a harness
+    #: whose adapter writes them. ``None``: this harness has none, and the
+    #: chat core leaves its chats to the writers there are.
+    journal_files: Callable[[Path], list[Path]] | None = None
+
     #: ADR-110 §7 (lock 5): the place's ``agents.sealed``, copied VERBATIM
     #: by ``adapter_for`` (``True`` / ``False``, or ``None`` when the object
     #: it got carries no such field). ``adapter_for`` stays lenient — it
@@ -341,6 +346,7 @@ def _omp_adapter(harness: str = OMP) -> TranscriptAdapter:
         tasks_in_own_session=(
             (lambda: omp_chat.chat_runs_over_acp(harness)) if harness == OMP else (lambda: False)
         ),
+        journal_files=omp_chat.journal_files,
     )
 
 

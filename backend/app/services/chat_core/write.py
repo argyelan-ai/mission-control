@@ -40,16 +40,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, exists, func, insert, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.models.chat_record import Chat, ChatEvent
+from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services.chat_core.signal import mark_changed
 from app.utils import utcnow
 
 _CHUNK = 500
 
 _chats = Chat.__table__
+_sessions = ChatSession.__table__
 _entries = ChatEvent.__table__
 
 
@@ -59,6 +60,8 @@ class LockedChat:
 
     id: uuid.UUID
     cleared_at: datetime | None
+    deleted_at: datetime | None
+    purged_at: datetime | None
 
 
 async def lock_chat(session: AsyncSession, chat_id: uuid.UUID) -> LockedChat:
@@ -67,12 +70,39 @@ async def lock_chat(session: AsyncSession, chat_id: uuid.UUID) -> LockedChat:
     does not block foreign-key checks from other tables."""
     row = (
         await session.execute(
-            select(_chats.c.id, _chats.c.cleared_at)
+            select(_chats.c.id, _chats.c.cleared_at, _chats.c.deleted_at, _chats.c.purged_at)
             .where(_chats.c.id == chat_id)
             .with_for_update(key_share=True)
         )
     ).one()
-    return LockedChat(id=row.id, cleared_at=row.cleared_at)
+    return LockedChat(
+        id=row.id, cleared_at=row.cleared_at, deleted_at=row.deleted_at, purged_at=row.purged_at
+    )
+
+
+#: ``chat_sessions.writer`` of a session whose entries come from its journal.
+CORE = "core"
+
+
+async def writer_of(session: AsyncSession, chat: LockedChat, session_row_id: uuid.UUID) -> str | None:
+    """Who writes this session's entries. Asked under the chat's lock, before
+    every write: the owner changes under the same lock."""
+    return (
+        await session.execute(select(_sessions.c.writer).where(_sessions.c.id == session_row_id))
+    ).scalar_one_or_none()
+
+
+def not_core() -> Any:
+    """Condition on ``chat_events``: the row's session is not the core's. For
+    code that throws away a session's rows to read its file again."""
+    return ~exists().where(_sessions.c.id == _entries.c.session_id, _sessions.c.writer == CORE)
+
+
+async def last_ts(session: AsyncSession, chat_id: uuid.UUID) -> datetime | None:
+    """The chat's last place."""
+    return (
+        await session.execute(select(func.max(_entries.c.ts)).where(_entries.c.chat_id == chat_id))
+    ).scalar_one()
 
 
 async def _take(session: AsyncSession, chat_id: uuid.UUID, *, revs: int, seqs: int = 0) -> tuple[int, int]:
@@ -103,13 +133,22 @@ def has_result(payload: Any) -> bool:
 
 
 async def put_entries(
-    session: AsyncSession, chat: LockedChat, session_row_id: uuid.UUID, rows: list[dict[str, Any]]
+    session: AsyncSession,
+    chat: LockedChat,
+    session_row_id: uuid.UUID,
+    rows: list[dict[str, Any]],
+    *,
+    last_state_counts: bool = False,
 ) -> int:
     """Stores prepared rows (column values without id, chat, session, seq and
     rev; one per ``source_key``). A new key becomes a new row; a known key
     gets the newer payload, keeps its seq and takes a new rev. An unchanged
-    payload is not written, and a tool card that has its result is never
-    replaced by one without. Returns the rows written."""
+    payload is not written. The caller has asked :func:`writer_of` first.
+
+    ``last_state_counts``: the rows of a journal, where a step can run again
+    after it said "done". Without it (the writers that read a harness's own
+    file, in any order) a tool card that has its result is never replaced by
+    one without. Returns the rows written."""
     written = 0
     for start in range(0, len(rows), _CHUNK):
         chunk = rows[start : start + _CHUNK]
@@ -131,7 +170,8 @@ async def put_entries(
         # A card that already carries its result keeps it.
         bare_tools = [
             r["source_key"] for r in todo
-            if r["source_key"] in stored and r["kind"] == "tool" and not has_result(r["payload"])
+            if not last_state_counts
+            and r["source_key"] in stored and r["kind"] == "tool" and not has_result(r["payload"])
         ]
         if bare_tools:
             kept = {
@@ -163,6 +203,8 @@ async def put_entries(
                         payload_bytes=r["payload_bytes"],
                         payload_hash=r["payload_hash"],
                         rev=rev,
+                        # Only a journal knows these two.
+                        **{k: r[k] for k in ("turn_id", "native_ref") if k in r},
                     )
                 )
             else:
