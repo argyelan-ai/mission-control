@@ -154,6 +154,14 @@ _MC_SINK_DIRNAME = ".mc"
 #: are previews, media and blobs, never a session.
 _SESSION_GLOBS = ("*.jsonl", "*/*.jsonl", f"*/{_MC_SINK_DIRNAME}/*.jsonl")
 
+
+
+def journal_files(root: Path) -> list[Path]:
+    """The chat journals under a sessions root, one per native session
+    (``docs/specs/chat-journal.md``, "Files")."""
+    return sorted(root.glob(f"*/{_MC_SINK_DIRNAME}/journal/*.jsonl"))
+
+
 #: Subdirectory in the sessions root where the omp-bridge ACP driver puts the
 #: VOLATILE preview snapshots (follow-up PR to #471):
 #: ``<copy folder>/previews/<ts>_<sessionId>.jsonl`` (i.e.

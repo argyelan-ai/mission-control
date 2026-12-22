@@ -124,6 +124,7 @@ from app.services.runtime_pulse import runtime_pulse
 from app.services.heads.sync import heads_sync
 from app.services.checklist_todo_sync import chat_todo_sync
 from app.services.chat_reset_audit import chat_reset_audit
+from app.services.chat_core.ingest import journal_ingester
 from app.services.chat_record_import import chat_record_sync
 from app.services.knowledge_import import knowledge_sync
 from app.services.browser_sessions import browser_session_lifecycle
@@ -221,6 +222,9 @@ async def start_background_services(app: Any) -> None:
     # the record — the live sink only writes while a chat is open. Idles
     # while CHAT_RECORD_ENABLED is off.
     await chat_record_sync.start()
+    # The chat core's ingester (ADR-117 §6): follows the chat journals. Does
+    # not start while CHAT_CORE_MODE is off.
+    await journal_ingester.start()
     # Knowledge in one place (ADR-104): project folders + index over the
     # knowledge root, the vault and the skills folder. Idles while
     # KNOWLEDGE_ROOT_ENABLED is off.
@@ -308,6 +312,7 @@ async def stop_background_services(app: Any) -> None:
     await _timed_stop("heads_sync", heads_sync.stop())
     await _timed_stop("chat_todo_sync", chat_todo_sync.stop())
     await _timed_stop("chat_reset_audit", chat_reset_audit.stop())
+    await _timed_stop("journal_ingester", journal_ingester.stop())
     await _timed_stop("chat_record_sync", chat_record_sync.stop())
     await _timed_stop("knowledge_sync", knowledge_sync.stop())
     await _timed_stop("browser_session_lifecycle", browser_session_lifecycle.stop())

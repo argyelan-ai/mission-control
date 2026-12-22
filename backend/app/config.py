@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -505,6 +506,14 @@ class Settings(BaseSettings):
     # sink only writes while somebody has the chat open; this covers the
     # rest. Unchanged files cost one stat each. Idles while the flag is off.
     chat_record_import_interval: int = 600
+
+    # The chat core (ADR-117): who turns the chat journals into entries.
+    # "off" = no journal is read. "shadow" = the ingester fills a second
+    # database schema (chat_shadow) nobody sees; the record stays as it is.
+    # "on" = it writes the record, for the sessions that are handed over to it
+    # (chat_sessions.writer = "core"). Needs CHAT_RECORD_ENABLED. Env
+    # CHAT_CORE_MODE. Goes 30 days after the switch (ADR-117 §10).
+    chat_core_mode: Literal["off", "shadow", "on"] = "off"
 
     # Knowledge in one place, slice 1 (ADR-104). False = no folder under
     # ~/.mc/knowledge is made, the index stays empty and /api/v1/knowledge-root

@@ -148,6 +148,15 @@ class ChatSession(SQLModel, table=True):
     last_error_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
+    #: Who writes this session's entries: ``None`` = the import, the live sink
+    #: and the follower; ``core`` = the journal's ingester (ADR-117 §6). Read
+    #: under the chat's lock at every write.
+    writer: str | None = Field(default=None, max_length=20)
+    #: How far the ingester has read the journal: the byte behind the last
+    #: line, that line's ``n``, and a hash of the bytes before that place.
+    journal_offset: int = Field(default=0, sa_column=Column(BigInteger, nullable=False, server_default="0"))
+    journal_n: int = Field(default=0, sa_column=Column(BigInteger, nullable=False, server_default="0"))
+    journal_tail: str | None = Field(default=None, max_length=64)
     started_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
@@ -186,6 +195,10 @@ class ChatEvent(SQLModel, table=True):
     kind: str = Field(max_length=40)
     role: str | None = Field(default=None, max_length=20)
     payload: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONType, nullable=False))
+    #: The turn this entry belongs to, and the harness's own id of it (both
+    #: only from the journal; no id = no fork and no rewind at this entry).
+    turn_id: str | None = Field(default=None, max_length=80)
+    native_ref: str | None = Field(default=None, max_length=200)
     #: Plain text for search (message / thinking text, tool title, command).
     search_text: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     payload_bytes: int = Field(default=0, sa_column=Column(Integer, nullable=False, server_default="0"))
