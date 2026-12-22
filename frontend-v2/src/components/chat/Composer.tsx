@@ -310,7 +310,7 @@ interface ComposerProps {
   capabilities?: ChatCapabilities | null;
   /** Text the parent wants in the box (a withdrawn steer coming back for
    *  editing). `at` makes the same text re-applicable: a new stamp = apply. */
-  prefill?: { text: string; at: number } | null;
+  prefill?: { text: string; at: number; keepTyped?: boolean } | null;
   /** A reply the operator quoted (`chatQuote`): appended to the draft as a
    *  Markdown blockquote, never sent. `at` makes the same text re-applicable. */
   quote?: { text: string; at: number } | null;
@@ -384,7 +384,8 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
   const locale = useLocale();
   const [text, setText] = useState("");
   useEffect(() => {
-    if (prefill) setText(prefill.text);
+    // A refused send comes back (`keepTyped`): in front of what was typed since.
+    if (prefill) setText((typed) => (prefill.keepTyped && typed.trim() ? `${prefill.text}\n\n${typed}` : prefill.text));
   }, [prefill]);
   const [focused, setFocused] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);

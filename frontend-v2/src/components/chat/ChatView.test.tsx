@@ -1445,6 +1445,33 @@ describe("ChatView", () => {
     await waitFor(() => expect(echoFailed).toHaveBeenCalledWith("does not work"));
   });
 
+  // Found 2026-12-22: outside a new chat the text of a failed send was lost;
+  // only a short notice stayed.
+  it("puts the text back into the field when the send fails", async () => {
+    vi.mocked(api.chat.sendText).mockRejectedValue(new Error("API 500"));
+    mockUseChatStream.mockReturnValue(mkStream({ echoFailed: vi.fn() }));
+    const user = userEvent.setup();
+    renderChatView();
+    const field = screen.getByPlaceholderText("Message the agent…");
+    await user.type(field, "a long thought");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(field).toHaveValue("a long thought"));
+  });
+
+  it("a failed send does not overwrite what was typed in the meantime", async () => {
+    let fail: (e: Error) => void = () => {};
+    vi.mocked(api.chat.sendText).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    mockUseChatStream.mockReturnValue(mkStream({ echoFailed: vi.fn() }));
+    const user = userEvent.setup();
+    renderChatView();
+    const field = screen.getByPlaceholderText("Message the agent…");
+    await user.type(field, "first");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await user.type(field, "second");
+    act(() => fail(new Error("API 500")));
+    await waitFor(() => expect(field).toHaveValue("first\n\nsecond"));
+  });
+
   it("names the install-approval-card refusal instead of a generic send failure", async () => {
     // Operator rule (12.10.2026): no approval card exists yet, so the
     // backend refuses install/modify slash commands with a named 409

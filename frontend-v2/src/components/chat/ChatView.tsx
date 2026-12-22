@@ -393,7 +393,7 @@ export function ChatView({
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const directory = useCommsDirectory(!!agent && !head);
   /** Text of a retrieved steer that is to be edited once more. */
-  const [composerPrefill, setComposerPrefill] = useState<{ text: string; at: number } | null>(null);
+  const [composerPrefill, setComposerPrefill] = useState<{ text: string; at: number; keepTyped?: boolean } | null>(null);
   /** A reply quoted from the transcript (chatQuote.ts) — appended, never sent. */
   const [composerQuote, setComposerQuote] = useState<{ text: string; at: number } | null>(null);
   /** Desktop ⋯ menu (detail level, ADR-099 E1). Rendered through a portal
@@ -1046,7 +1046,7 @@ export function ChatView({
       stream.echoSent(text, false);
       draft.onSend(text).catch(() => {
         stream.echoFailed(text);
-        setComposerPrefill({ text, at: Date.now() });
+        setComposerPrefill({ text, at: Date.now(), keepTyped: true });
       });
       return;
     }
@@ -1085,6 +1085,8 @@ export function ChatView({
         return;
       }
       stream.echoFailed(text);
+      // The field is already empty: without this the typed text is gone.
+      setComposerPrefill({ text, at: Date.now(), keepTyped: true });
       if (isInstallBlockedError(err)) {
         // A real, named refusal — not a transport failure — so it gets its
         // own honest wording instead of the generic "Send failed".
