@@ -4,6 +4,13 @@
 **Datum:** 2026-09-24
 **Scope:** Frontend/Design-System · Frontend/State · Docs
 
+> **Note (2026-12-22) — [ADR-118](118-style-a.md).** The switch stays (dark, light,
+> system; dark is the default). On screens that have moved to the look
+> "Style A" the colour values live in the foundation stylesheet, scoped to a
+> class, instead of the global one. The light theme of Style A is **not
+> accepted by the operator yet**; no moved screen ships it before he has
+> seen it. Screens that have not moved keep the values of this document.
+
 ## Context
 
 Mission Control was dark only. "Serious. Dark. Achromatic. Colour means
