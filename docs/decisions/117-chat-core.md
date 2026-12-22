@@ -1,6 +1,6 @@
 # ADR-117 — One chat core: entries with an order and `rev`, turns, requests, server-side state, one adapter contract
 
-**Status:** Accepted (2026-12-22, operator go-ahead for the target picture of the chat and for its build) · amends ADR-103 §2–§3 (several writers → one) · amends ADR-068 and PRINCIPLES §8 rule 10 (print mode: one exception for chats, under a condition, §9) · amends PRINCIPLES §8 rule 7, ADR-106 §1 / §3 / §4 / §4a / §5 and ADR-109 §2.3 / E8 / E11 (§12, §13) · supersedes ADR-073 once the deletion list (§10) is done · amends the sink format of `docs/specs/chat-over-acp.md` · builds on ADR-102, ADR-107, ADR-113
+**Status:** Accepted (2026-12-22, operator go-ahead for the target picture of the chat and for its build) · Amendment 1 of 2026-12-22 worked in (see the section at the end) · amends ADR-103 §2–§3 (several writers → one) · amends ADR-068 and PRINCIPLES §8 rule 10 (print mode: one exception for chats, under a condition, §9) · amends PRINCIPLES §8 rule 7, ADR-106 §1 / §3 / §4 / §4a / §5 and ADR-109 §2.3 / E8 / E11 (§12, §13) · supersedes ADR-073 once the deletion list (§10) is done · amends the sink format of `docs/specs/chat-over-acp.md` · builds on ADR-102, ADR-107, ADR-113
 **Date:** 2026-12-22
 **Scope:** Architecture/Direction · Backend/DB · Backend/Services · Backend/API · Harness bridges · Frontend/Chat · Docs
 
@@ -76,7 +76,9 @@ edit, retry, pin) on every harness.
      changed afterwards, never empty;
    - `seq` — its arrival number in the chat, assigned once, never changed;
    - `rev` — the chat's change counter at the entry's last write. Every
-     insert **and every update** takes the next `rev`. `rev` is never empty;
+     insert **and every update** takes the next `rev`. `rev` is never empty.
+     Per chat it rises strictly; it is **not** gapless, because a change
+     that leaves no row behind takes a number too (5);
    - `native_ref` — the harness's own id of that message, where it has one.
      Branch and rewind address the harness by **its** id (measured for two
      harnesses); the field exists from the first journal line on, because it
@@ -99,10 +101,18 @@ edit, retry, pin) on every harness.
    a request gets its answer), not a pure append-only event log. Reason: the
    existing record is built this way (ADR-103 §2, "same key, fuller
    payload"), and catch-up by `rev` covers growth. Hiding an entry is a
-   write too (it takes a `rev`). Where rows really leave a chat — the chat
-   is cleared, purged, or rows move to another chat — the chat's **history
-   epoch** rises; a client that sees a new epoch reloads the history instead
-   of catching up. Nothing disappears silently on a second device.
+   write too (it takes a `rev`). A change that leaves no row behind — entries
+   deleted, moved to another chat, hidden or shown again by a clear — takes
+   the next number of the same counter and stores it on the chat as
+   `chats.reset_rev`; there is no second counter. The contract for a reader
+   that holds rev N (the docstring of
+   `backend/app/services/chat_core/write.py` is its source): if
+   `N < reset_rev` or `N >= next_rev`, load the history again (entries went
+   or came back without a row, or the counter is not the one N came from,
+   for example after a restored backup); otherwise the entries with
+   `rev > N` are everything that changed. The reader takes `next_rev` and
+   `reset_rev` **before** the entries, or in one statement. Nothing
+   disappears silently on a second device.
 6. **[T]** Volatile data (text that is still growing, a running tool's
    output) is never stored as an entry and never written to the journal
    (§6). The adapter keeps the latest snapshot per chat in a small file of
@@ -123,7 +133,18 @@ edit, retry, pin) on every harness.
    next start closes the open turn as `interrupted` **in the journal of the
    session the turn belongs to**, also when that session can no longer be
    loaded and a new one starts.
-4. **[G]** Entries imported from before this ADR have no turn. Holds if a
+4. **[T] "Stopped" means everything the turn started has ended.** Measured
+   on the ACP harness: its cancel ends the turn at once, but a sub-agent
+   started in that turn kept working and wrote its file afterwards, without
+   a single event. So after a cancel the adapter ends the background work of
+   the session (measured: the harness's own command for it works) and
+   **checks** that nothing runs any more; only then the turn ends as
+   `cancelled`. If the check fails, the adapter ends the session's process
+   and resumes it; if that cannot be proven either, the state says "stop
+   incomplete" and never "stopped". **[G]** Holds for sub-agents of
+   sub-agents if the same command ends them too (not measured); otherwise
+   ending the process is the rule, not the exception.
+5. **[G]** Entries imported from before this ADR have no turn. Holds if a
    one-time derivation at import (a turn runs from an operator message to
    the next one) gives a correct fold on a sample of real chats; otherwise
    old history is shown unfolded and says so.
@@ -175,8 +196,22 @@ edit, retry, pin) on every harness.
    Claude Code waited 12 minutes without a limit (longer not measured); if
    its process ends, the open request is gone and is asked again under a new
    id after the next message — the adapter then closes the old request as
-   `expired` and never stops an idle process while a request is open. The
-   ACP harness: not measured yet.
+   `expired` and never stops an idle process while a request is open.
+   The ACP harness (measured): it waits without a limit of its own (330 s
+   measured, longer not); after a cancel a late "yes" runs nothing; if its
+   process ends with a request open, **no** new request comes after the
+   resume — the adapter closes the card as `expired` and says "ask again".
+   Today's daemon does not wait (600 s for one question, 3 600 s per turn);
+   its limit must pause while a request is open.
+8. **[T] The ACP harness asks through an extension of MC's own, not through
+   its built-in question.** Measured: its sub-agents never ask, whatever the
+   setting; "always" remembers the tool, not the command; and one tool can
+   start a shell without the shell tool being asked. With a small approval
+   extension loaded at start and the built-in question switched off, shell,
+   write, script and the shell **inside a sub-agent** asked on one path, a
+   no blocked there too, and no question came twice. The extension is a
+   file of its own: the existing guard hook lets a command pass when it
+   fails itself, an approval must refuse.
 
 ### 4. State
 
@@ -255,8 +290,11 @@ ask in a side chat, time). The model carries them:
    fresh session and hands it the record up to the anchor (the handoff
    package), and the side chat says so in its first line. **[G]** "The main
    chat goes on" while its turn is still running holds only if such a fork
-   is clean in the middle of a running answer (measured for no harness yet);
-   otherwise the side chat anchors at the last finished answer and says so.
+   is clean in the middle of a running answer; otherwise the side chat
+   anchors at the last finished answer and says so. Measured for the ACP
+   harness: a fork in a second process while the answer ran took 1.0 s and
+   left the answer alone (inside the same process the harness refuses it);
+   for Claude Code this is not measured.
    Measured for Claude Code: a fork from an idle, living parent works and
    leaves the parent byte-identical; its built-in side question has no
    tools, does not stream and remembers no earlier side question, so it is
@@ -275,7 +313,12 @@ ask in a side chat, time). The model carries them:
    the last answer that stays, rewind = the id of the operator's message);
    after a rewind by restart the old branch is no longer reachable through
    the harness, so "undo the rewind" rests on MC's record. The ACP harness
-   announces forking; whether from a given message is not measured.
+   (measured): over the wire it forks only the whole session — a target
+   message sent along is ignored — and it offers no rewind there. With a
+   small extension that uses only what the harness offers extensions, fork
+   at a message, rewind and edit all work, addressed by the harness's entry
+   id (§6.1). Its capability is therefore `native`, through that extension;
+   chats recorded without the entry id do not offer these actions.
 7. **[G] Rewinding files.** Holds if the harness or MC can restore the
    workspace to the state at that message and prove it (a checkpoint per
    turn, §2.1); otherwise "rewind conversation" is offered without "and
@@ -283,7 +326,10 @@ ask in a side chat, time). The model carries them:
    Code: it restores files it edited or created itself; files changed **by a
    command** stay and are missing from its preview, and a hand edit to a
    file the agent also changed is lost without a warning. The card shows the
-   preview and names both limits before the operator confirms.
+   preview and names both limits before the operator confirms. The ACP
+   harness cannot rewind files at all (measured: after a rewind the file
+   still held the later content; no such function exists): it reports
+   `rewind_files: no`.
 8. **[T]** Pin is a flag on the entry (a write, so it takes a `rev`). Copy,
    time and read aloud need nothing beyond the stable id and the text.
 9. **[T]** Branch, side chat, pin and rewind ship only after the old sink is
@@ -299,8 +345,23 @@ ask in a side chat, time). The model carries them:
    started, entry (full payload under a stable key, with `native_ref` —
    never a delta, never a growing preview), request opened, request closed,
    state (model, effort, context, commands, capabilities), turn ended,
-   error, alive. For one tool, a result wins over a later "running" line
-   (measured on the ACP harness with a background command).
+   error, alive. **For one tool the last state counts; final is its last
+   end,** at the latest the end of the turn. Measured on the ACP harness: a
+   sub-agent's step reported "completed" right after its start and then
+   "in progress" under the same id for more than ten seconds; a later
+   "in progress" opens the step again. (The first text of this ADR said "a
+   result wins over a later running line"; the measurement refutes it.)
+   **`native_ref` on the ACP harness is the harness's own entry id.** The
+   message id on the wire is new after every load (measured: none in common
+   between live, first and second load) and is never stored. The entry id
+   is stable across load, fork and rewind, but does not travel over the
+   wire: a small extension of MC's own, loaded at start, reports it after
+   every message, and that report is also the confirmation of §5.2.
+   Alternative, rejected: reading it from the harness's session file — the
+   file reader §10 removes. After a restart the adapter resumes the session
+   without a replay where the harness offers that (measured: it does, and
+   the model still knows the conversation), so nothing old is written
+   twice.
 2. **[T]** **One ingester**, always running, follows every journal and is
    the only code that turns harness output into entries. It stores its
    position per journal (byte offset and last `n`), ignores a repeated `n`,
@@ -317,17 +378,25 @@ ask in a side chat, time). The model carries them:
    checked under the chat lock on every write, not once at start. Old
    clean-up code that removes rows by the prefix of their key removes by
    owner instead, so it can never delete what the core wrote.
-5. **[T] The hand-over from the old writers happens at the start of the
+5. **[T] One native session has exactly one process.** Measured on the ACP
+   harness: the same session opened in two processes is neither locked nor
+   warned about; both wrote on, and after the next load the second one's
+   message was gone. The core rules it out in two places: the owner of a
+   session is stored (`chat_sessions`, given out under the chat lock), and
+   the adapter opens a session only with that grant and holds a lock file
+   per session. At every restart and at the hand-over of 6, the old process
+   is proven gone before the new one opens.
+6. **[T] The hand-over from the old writers happens at the start of the
    adapter's daemon,** when no turn can run: the first journal line of a
    session says "opened; the old copy ends at byte X". The old writers read
    that session up to X and no further; the core owns it from there. A cut
    in the middle of operation would leave a window in which one message
    lands in both.
-6. **[T]** Why a file and not a call from the adapter into MC: a sealed
+7. **[T]** Why a file and not a call from the adapter into MC: a sealed
    place has no network and MC fetches from it (ADR-114); and the backend
    restarts often — the journal is the buffer, the ingester continues where
    it stopped. One transport for every place.
-7. **[G]** Holds if an entry is visible in the record within one second of
+8. **[G]** Holds if an entry is visible in the record within one second of
    being written, at the cost of one `stat` per active journal per tick;
    otherwise the adapter additionally sends a content-free wake-up signal
    and the ingester still reads the journal (the signal is never the data).
@@ -341,8 +410,8 @@ ask in a side chat, time). The model carries them:
 ### 7. One read path, with catch-up
 
 1. **[T]** `GET …/chats/{id}/entries?after_rev=N` returns the entries with
-   `rev > N` in `rev` order, the state document, the chat's current `rev`
-   and its history epoch (§1.5). Paging backwards through history is by
+   `rev > N` in `rev` order, the state document, and the chat's `next_rev`
+   and `reset_rev` with the reader's contract of §1.5. Paging backwards through history is by
    `(ts, seq)`; the client sorts what it holds by the same pair.
 2. **[T]** `GET …/chats/{id}/events` is the one live stream (SSE). The id of
    every frame is a `rev`; a client that reconnects with `Last-Event-ID`
@@ -398,7 +467,7 @@ a harness name (PRINCIPLES §3 rule 4):
 | `tool_list` | yes / no | `no` together with `tool_gate: no`: a profile that limits tools is not offered for this harness (§13.3) |
 | `queue` | native / adapter / no | `adapter`: the adapter holds follow-ups itself; `no`: sending is locked while a turn runs |
 | `steer` | yes / no | no "steer now"; the message is queued |
-| `cancel` | yes / turn-boundary / no | the stop button says what it will do |
+| `cancel` | yes / turn-boundary / no | the stop button says what it will do; `yes` includes everything the turn started (§2.4) |
 | `requests` | yes / degraded / no | see §3.7 |
 | `models` | list / fixed | no model choice after the chat started |
 | `effort_levels` | list / none | no slider |
@@ -410,6 +479,14 @@ a harness name (PRINCIPLES §3 rule 4):
 | `max_open` | number | the adapter closes the idle chat used least recently; all busy = a clear refusal, nothing dropped |
 | `usage` | per turn / none | no usage line |
 | `plan_window` | yes / no | no line for the subscription window |
+
+**[T] A question to the harness that travels as a prompt is asked only
+when the chat is idle.** Measured on the ACP harness: the context breakdown
+is only available as such a prompt, and sent during an answer it cancels the
+answer — as every second prompt does. The adapter asks right after a turn
+ends, writes nothing into the history, and the state shows the last value
+with its time. Commands that exist only in the harness's terminal are caught
+by MC; sent over the wire they reach the model as a question.
 
 **[T]** The contract is proven per adapter by one shared conformance suite
 with recorded fixtures per harness version (the practice of
@@ -556,7 +633,9 @@ and a harness (§13); the profile is a choice, not a running agent.
 3. **[G]** Holds if a place per chat starts fast enough and enough of them
    fit in memory for the agreed number of chats working at once (to be
    measured per harness; today's one container for all chats of the
-   local-model agent uses 965 MB); otherwise idle places are stopped and
+   local-model agent uses 965 MB; one process of the ACP harness needs
+   about 145 MB with a short chat, eight about 1.2 GB — long chats and the
+   place around the process are not measured); otherwise idle places are stopped and
    resumed on the next message (`resume`), and the limit of places working
    at once is shown — never a silently shared place.
 4. **[O]** The lead agent's terminal chat is retired, not moved to an
@@ -565,7 +644,8 @@ and a harness (§13); the profile is a choice, not a running agent.
    stage of its own, because today's agents carry more than a chat
    (measured: 31 foreign keys to the agent table in 20 model files). That
    stage delivers, before any deletion, a list for the operator: what hangs
-   on an agent today — task delivery and its watchdogs, one-job runs,
+   on an agent today — tasks and everything that hangs on them (§14), task
+   delivery and its watchdogs, one-job runs,
    inbound channels, the voice's agent mode, workspaces and containers,
    memory and instruction cards, tokens and scopes, the comms directory and
    groups, the runtime binding, usage history — and for each: replaced by
@@ -661,6 +741,50 @@ process, no inbox, no token, no container of its own.
    every part of the profile can arrive at chat start — assumed until the
    gate of §12.3 is measured.
 
+### 14. No tasks in the target chat (operator decision 2026-12-22)
+
+1. **[O]** Tasks and the task card are no longer needed: single chats cover
+   the work. This reverses the operator's decision of 2026-12-05/07 for the
+   task part of ADR-109: the table `goals`, `chats.goal_id`, the task
+   overview and build step V4 with what builds on it are **not built**. The
+   profile part of ADR-109 stays (§13).
+2. **[T]** The target chat has no task card and no task section. The
+   agent's own to-do list inside a chat stays: it is a view of the
+   harness's list, not a task.
+3. **[T]** Removing the old task core is **not** part of the chat stages.
+   It belongs to the late retirement stage of §12.5, under the same order:
+   the list → backup → build what replaces → pause → two weeks of measured
+   non-use → the operator's separate yes → delete. Until then tasks keep
+   working as built, and PRINCIPLES §8 rule 4 (the task core is frozen)
+   holds without its exception.
+4. **[T]** What hangs on tasks today, read in the code and counted
+   read-only on the operator's installation on 2026-12-22 (23 tables carry
+   a foreign key to `tasks`; 1 179 tasks, one of them created in the last
+   30 days). The retirement stage settles each line; the right column is a
+   proposal, not a decision, except where it says "decided":
+
+   | What | Today | Proposal |
+   |---|---|---|
+   | Schedules | a job's action is `create_task` or `start_loop` (two jobs, none enabled) | a schedule starts a chat at a place |
+   | Bench Studio | the orchestrator creates one task per run; 34 of 64 bench entries point at one | **decided (operator, 2026-12-22): not needed any more**, retired with the task core. The prompt library stays (`prompt_templates` with its own router; the bench tables point at it, not the other way round). The old results (64 entries, 57 with a file) are backed up first |
+   | Approvals | `approvals` points at a task (247 rows, one in the last 30 days) | requests of the chat (§3) and the one approval registry of ADR-110 |
+   | Loops | `loops`, `loop_rounds`, the loop runner (one loop) | open: a chat that continues, or dropped |
+   | Cost and usage | `cost_events`, `model_usage_events` point at a task (no cost row does) | counted per chat and turn (§2.1); history rows stay |
+   | Deliverables and files | `task_deliverables` (1 640 rows, one in the last 30 days), `reference_files`, `file_index`, `review_evidence` | files of the chat's place; old rows stay readable as an archive |
+   | The task's own record | comments, events, checklist, checkpoints, dependencies, attempt audit, tags, threads, the activity feed, the comment cursor | dropped with the task; history kept in the backup |
+   | Delivery and watchers | the delivery loop into terminal harnesses (§10), the task queue and runner, the task and session watchers | dropped; a chat needs no delivery |
+   | The agent's current task | `agents` points at a task | goes with the fixed agents (§12) |
+
+5. **[G] "A goal in the chat" is not decided as the replacement.** Read:
+   the ACP harness has a goal mode, and its own help calls it "interactive
+   only". Whether it can be started and followed over the wire, and
+   whether Claude Code's print mode has anything like it, is **not
+   measured**. Holds if a measurement on both harnesses shows: a goal can
+   be set from MC, its progress and its end arrive as events, and stop
+   ends it. That measurement comes before the stage that shows a goal in
+   the chat; without it that stage shows no goal, and a long piece of work
+   is simply a chat.
+
 ## Alternatives
 
 - **Keep the harness file as the source and repair the copy** (add `rev`,
@@ -728,7 +852,7 @@ stage, the switch that turns it on and the way back.
 ### Way back
 
 Per stage, by its mode switch. The schema changes of the first stage are
-additive (`rev`, `turn_id`, `native_ref`, `state`, the history epoch,
+additive (`rev`, `turn_id`, `native_ref`, `state`, `reset_rev`,
 journal positions) and can stay unused. Harness files are never touched.
 
 ## Open with the operator (not assumed)
@@ -741,11 +865,31 @@ journal positions) and can stay unused. Harness files are never touched.
    here; the rule stays.
 4. Which fallback of §9 applies if a guard can no longer be met.
 
-Still to be measured, and written above as gates: tool ids, message
-confirmation and turn ends of the ACP harness; its fork from a given
-message; a fork in the middle of a running answer; start time and memory of
-a place per chat; the mirror's delay with eight places; a request that waits
-longer than twelve minutes.
+Still to be measured, and written above as gates: whether a goal can be
+set and followed from MC on either harness (§14.5); whether the stop of §2.4
+ends sub-agents of sub-agents; a fork in the middle of a running answer on
+Claude Code; start time and memory of a whole place per chat, and of long
+chats; the delay from journal to record and the mirror's delay with eight
+places; a request that waits longer than the measured minutes.
+
+## Amendment 1 (2026-12-22)
+
+Worked into the text above, after the measurement of the ACP harness
+(pinned version 18.14.2) and the first build step (the write function).
+One sentence was wrong and is corrected. One direction changes, by a new
+operator decision of the same day: tasks (§14).
+
+| Where | Before | Now | Why |
+|---|---|---|---|
+| §6.1 | "a result wins over a later running line" | the last state counts, final is the last end | measured: "completed" came first, "in progress" after it, same id |
+| §6.5 (new) | — | one native session = exactly one process, with a stored owner and a lock | measured: two processes on one session lose a message silently |
+| §1.5, §7.1 | a separate "history epoch" | `chats.reset_rev` in the one counter, with the reader's contract | as built: one counter is enough, and it also catches a restored backup |
+| §1.2 | `rev` never empty | also: strictly rising, not gapless | a change without a row takes a number |
+| §6.1, §5.6 | `native_ref` "where the harness has one" | on the ACP harness: its entry id, reported by a small extension; the wire's message id is never stored | measured: the wire id is new after every load |
+| §2.4 (new) | — | "stopped" only when everything the turn started has ended, with a check | measured: a sub-agent worked on after the cancel |
+| §5.7 | gate open for the ACP harness | `rewind_files: no` | measured: the harness has no such function |
+| §3.7, §3.8, §5.4, §12.3, §9 | gates open | closed or narrowed with the measured values | see each place |
+| §14 (new), §12.5 | — | no tasks in the target chat; the `goals` part of ADR-109 is not built; removing tasks belongs to the retirement stage; "a goal in the chat" is a gate | operator decision 2026-12-22, reversing 2026-12-05/07 for the task part |
 
 ## References
 

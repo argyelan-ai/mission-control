@@ -6,6 +6,14 @@
 
 _Translated from German 2026-12; content unchanged._
 
+> **Note (2026-12-22) — [ADR-117](117-chat-core.md) §14.4.** Operator
+> decision: Benchmark Studio is not needed any more. It is retired together
+> with the task core in the late retirement stage (list, backup, pause,
+> measured non-use, the operator's separate yes, deletion); the old results
+> are backed up first. **The prompt library stays** (`prompt_templates` and
+> its router); it does not depend on the bench tables. Until that stage the
+> code keeps working as built.
+
 **Numbering note:** the highest ADR at branch time was 065. ADR-066 (grok harness) and
 ADR-068 (grok bridge v2) were merged to main in the meantime; ADR-067 stayed free
 (gap). This decision therefore carries 069 instead of the 066 originally estimated in
