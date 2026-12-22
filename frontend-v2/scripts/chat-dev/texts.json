@@ -1,0 +1,11 @@
+{
+  "title": "Weather app: temperature shown twice",
+  "question": "The weather app shows the temperature twice on the phone. Can you fix that and then run the tests?",
+  "thoughts": [
+    "Twice only on the phone: that sounds like two displays for two screen sizes. Read the weather card first.",
+    "Two <span> with {temp}°, the first one is missing the rule that hides it. Check whether the temperature is drawn anywhere else.",
+    "Cleaner than a second rule: one display that grows with the width. Then tests and build."
+  ],
+  "answer": "Done. The temperature was drawn twice: once for large and once for small screens, but the rule that hides one was missing. Now there is a single display that adapts to the width.\n\nAll 23 tests pass, `npm run build` is clean.",
+  "followUp": "Great. Please push the change to GitHub."
+}

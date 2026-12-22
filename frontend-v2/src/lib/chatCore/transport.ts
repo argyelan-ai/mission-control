@@ -3,9 +3,8 @@
  *
  * Reading exists in the backend: `GET …/entries` and `GET …/events`
  * (`docs/specs/chat-entries.md`; the frames `state` and `live` come with the
- * state document). The commands (messages, cancel, answer, mode, attachments) do not exist by chat
- * yet; the paths here are this client's proposal, answered today by the
- * development server only (`scripts/chat-dev`).
+ * state document). The commands are written down in `docs/specs/chat-commands.md`;
+ * no backend answers them yet, only the development server (`scripts/chat-dev`).
  */
 import { BASE_URL, getToken } from "@/lib/authToken";
 import { withStreamTicket } from "@/lib/streamTicket";
@@ -71,9 +70,10 @@ const UPLOAD_TIMEOUT_MS = 120_000;
 const REASON_BY_STATUS: Record<number, string> = {
   401: "signed_out",
   403: "not_allowed",
-  404: "chat_gone",
+  404: "chat_not_found",
   409: "conflict",
   413: "too_large",
+  415: "unsupported",
   429: "too_many",
 };
 
@@ -128,7 +128,7 @@ export function httpTransport(chatId: string): Transport {
     older: (before) => call(`${base}/entries?limit=${PAGE}&before=${encodeURIComponent(before)}`),
     probe: (rev) => call(`${base}/entries?limit=1&after_rev=${rev}`),
     stream: (afterRev, handlers) => openStream(`${BASE_URL}${base}/events?after_rev=${afterRev}`, handlers),
-    send: (message) => post("/messages", message),
+    send: ({ messageId, text, attachments }) => post("/messages", { messageId, text, attachments: attachments.map((a) => a.id) }),
     message: async (id) => {
       try {
         return await call(messagePath(id));

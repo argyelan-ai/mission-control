@@ -1,0 +1,192 @@
+"use client";
+
+/**
+ * One turn of the agent: a header, the chain of its steps, what waits for the
+ * operator, the answer. The chain is open while the turn runs and folds when
+ * its end arrives — read from the turn entry, nothing else (ADR-117 §2.2).
+ */
+import { useId, useMemo, useState, type MouseEvent } from "react";
+import { useTranslations } from "next-intl";
+import { IconChevronDown, IconChevronRight, IconCircleCheck, IconFileDiff, IconHandStop, IconPlayerStop, IconAlertCircle } from "@tabler/icons-react";
+import { Button } from "@/components/foundation/Button";
+import { Divider, Spinner } from "@/components/foundation/Indicators";
+import { Dialog } from "@/components/foundation/Overlay";
+import { lineDiff } from "@/lib/chatCore/lineDiff";
+import { wholeChange, type FileChange } from "@/lib/chatCore/steps";
+import type { TurnItem } from "@/lib/chatCore/timeline";
+import { cn } from "@/lib/utils";
+import { Counts, Diff } from "./Diff";
+import { Prose } from "./Prose";
+import { QuestionCard, type AnswerFn } from "./QuestionCard";
+import { STEP_ICON, StepRow } from "./StepRow";
+import { between, duration } from "./format";
+
+const STROKE = 1.75;
+
+function useLabel(item: TurnItem, stopping: boolean, silent: boolean): string {
+  const t = useTranslations("conversation");
+  const { turn } = item;
+  if (!turn) return "";
+  if (turn.status === "running") return stopping ? t("turn.stopping") : item.waiting.length ? t("turn.waiting") : silent ? t("turn.silent") : t("turn.working");
+  if (turn.code === "stop_incomplete") return t("turn.stopOpen");
+  const ms = turn.beginning === "unknown" ? null : between(turn.began ?? turn.ts, turn.ended_at);
+  if (ms === null) return t("turn.workedNoTime");
+  const key = turn.reason === "cancelled" ? "stopped" : turn.reason === "error" || turn.reason === "interrupted" ? "broken" : "worked";
+  return t(`turn.${key}`, { duration: duration(t, ms) });
+}
+
+function HeaderIcon({ item, frozen }: { item: TurnItem; frozen: boolean }) {
+  const turn = item.turn!;
+  if (turn.status === "running") {
+    if (item.waiting.length) return <IconHandStop aria-hidden className="size-3.5" stroke={STROKE} />;
+    return frozen ? <span aria-hidden className="mx-1 size-1.5 rounded-full bg-ui-muted-foreground" /> : <Spinner />;
+  }
+  const Done = turn.reason === "cancelled" ? IconPlayerStop : turn.reason === "error" || turn.reason === "interrupted" ? IconAlertCircle : IconCircleCheck;
+  return <Done aria-hidden className="size-3.5" stroke={STROKE} />;
+}
+
+/** How far from the middle of a row a finger still means it: half of 44 px. */
+const REACH = 22;
+
+/**
+ * The rows stand 28 px apart, too close for a finger. A tap beside a row that
+ * opens (on text, on a row that does not open, between two) counts for the
+ * nearest one within reach. A tap on a row always means that row.
+ */
+function openNearest(e: MouseEvent<HTMLElement>) {
+  const hit = e.target as Element;
+  if (hit.closest("button, a, [data-detail]") || !window.getSelection()?.isCollapsed) return;
+  let best: { row: HTMLElement; off: number } | null = null;
+  for (const row of e.currentTarget.querySelectorAll<HTMLElement>("button[data-opens]")) {
+    const box = row.getBoundingClientRect();
+    const off = Math.abs(e.clientY - (box.top + box.height / 2));
+    if (off <= REACH && (!best || off < best.off)) best = { row, off };
+  }
+  best?.row.click();
+}
+
+const fileName = (path: string) => path.split("/").pop() || path;
+
+function FilesCard({ files }: { files: FileChange[] }) {
+  const t = useTranslations("conversation");
+  const changes = useMemo(() => files.map((f) => ({ ...f, whole: wholeChange(f) })), [files]);
+  const [first] = changes;
+  return (
+    <div className="flex items-center gap-3 rounded-lg hairline bg-ui-card py-1.5 pr-1.5 pl-3">
+      <IconFileDiff aria-hidden className="size-4 shrink-0 text-ui-muted-foreground" stroke={STROKE} />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm">{t("files.changed", { count: files.length })}</div>
+        <div className="flex gap-1.5 text-xs text-ui-muted-foreground">
+          <span className="truncate font-mono">{files.map((f) => fileName(f.path)).join(", ")}</span>
+          {files.length === 1 && first.whole ? <span className="shrink-0"><Counts stats={first.whole} /></span> : null}
+        </div>
+      </div>
+      <Dialog title={t("files.title")} className="md:w-[680px]" trigger={<Button variant="ghost" className="text-ui-foreground">{t("files.view")}</Button>}>
+        <div className="flex flex-col gap-4">
+          {changes.map((f) => (
+            <section key={f.path} className="flex flex-col gap-2">
+              <h3 className="flex gap-2 text-xs">
+                <span className="min-w-0 flex-1 font-mono wrap-anywhere">{f.path}</span>
+                <span className="shrink-0 text-ui-muted-foreground">{f.whole ? <Counts stats={f.whole} /> : t("files.edits", { count: f.edits.length })}</span>
+              </h3>
+              {(f.whole ? [f.whole] : f.edits.flatMap((e) => lineDiff(e) ?? [])).map((d, i) => <Diff key={i} diff={d} cut={t("step.cut")} />)}
+            </section>
+          ))}
+        </div>
+      </Dialog>
+    </div>
+  );
+}
+
+interface TurnProps {
+  item: TurnItem;
+  /** Nothing may look as if it moved: no connection, or `silent`. */
+  frozen: boolean;
+  /** Nobody has heard of this turn for a while. */
+  silent: boolean;
+  stopping: boolean;
+  /** The first entry that came in while the connection was gone. */
+  away: { firstKey: string; label: string } | null;
+  /** The reader is not at the end: nothing may fold away under their eyes. */
+  isReading: () => boolean;
+  onAnswer: AnswerFn;
+}
+
+export function Turn({ item, frozen, stopping, silent, away, isReading, onAnswer }: TurnProps) {
+  const t = useTranslations("conversation");
+  const { turn, steps } = item;
+  const running = turn?.status === "running";
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const [was, setWas] = useState(running);
+  if (was !== running) {
+    setWas(running);
+    setChoice(!running && isReading() ? (choice ?? true) : null);
+  }
+  const open = !turn || (choice ?? running);
+  const id = useId();
+  const label = useLabel(item, stopping, silent);
+
+  const kinds = [...new Set(steps.map((s) => s.kind))].slice(0, 3);
+  const rest = steps.length - kinds.length;
+  const newStep = away ? steps.findIndex((s) => s.key === away.firstKey) : -1;
+  const newAnswer = away ? item.answers.findIndex((a) => a.key === away.firstKey) : -1;
+  // Inside a folded chain the line cannot be seen: it moves above the turn.
+  const above = newStep === 0 || (newStep > 0 && !open);
+
+  return (
+    <section data-turn={item.turnId ?? ""} data-status={turn?.status} aria-label={label || undefined} className="flex flex-col gap-4">
+      {away && above ? <Divider>{away.label}</Divider> : null}
+      {turn || steps.length ? (
+        <div className="flex flex-col">
+          {turn?.trigger === "harness" ? <p className="pb-1 text-xs text-ui-muted-foreground">{t("turn.byItself")}</p> : null}
+          {turn ? (
+            <button
+              type="button"
+              aria-expanded={steps.length ? open : undefined}
+              aria-controls={steps.length ? id : undefined}
+              disabled={!steps.length}
+              onClick={() => setChoice(!open)}
+              className={cn("-ml-1.5 flex h-8 w-fit max-w-full items-center gap-2 rounded-md px-1.5 text-sm touch:h-11", steps.length > 0 && "hover:bg-ui-muted", running ? "text-ui-foreground" : "text-ui-muted-foreground")}
+            >
+              <HeaderIcon item={item} frozen={frozen} />
+              <span className="truncate">{label}</span>
+              {steps.length ? (
+                <>
+                  {open ? <IconChevronDown aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} /> : <IconChevronRight aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} />}
+                  <span className="sr-only">{t("turn.steps", { count: steps.length })}</span>
+                  <span aria-hidden className="ml-1 flex items-center gap-1.5 text-ui-muted-foreground">
+                    {kinds.map((k) => {
+                      const KindIcon = STEP_ICON[k];
+                      return <KindIcon key={k} className="size-3.5" stroke={STROKE} />;
+                    })}
+                    {rest > 0 ? <span className="text-xs tabular-nums">+{rest}</span> : null}
+                  </span>
+                </>
+              ) : null}
+            </button>
+          ) : (
+            <p className="pb-1 text-xs text-ui-muted-foreground">{t("earlier")}</p>
+          )}
+          {steps.length ? (
+            <div id={id} hidden={!open} className="mt-1">
+              {open ? (
+                <ol className="relative flex flex-col" onClick={openNearest}>
+                  <li aria-hidden className="absolute top-3.5 bottom-3.5 left-2.5 w-px -translate-x-1/2 bg-ui-border" />
+                  {steps.map((s, i) => [
+                    away && i === newStep && !above ? <li key="away" className="relative z-10 bg-ui-background"><Divider>{away.label}</Divider></li> : null,
+                    <StepRow key={s.key} step={s} frozen={frozen} />,
+                  ])}
+                </ol>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {item.waiting.map((w) => (w.request.type === "question" && w.request.schema ? <QuestionCard key={w.key} id={w.key} request={w.request} onAnswer={onAnswer} /> : <p key={w.key} className="rounded-xl hairline bg-ui-card px-4 py-3 text-sm text-ui-muted-foreground">{t("request.later")}</p>))}
+      {away && newAnswer >= 0 ? <Divider>{away.label}</Divider> : null}
+      {/* The growing text has the key of its entry, so the stored one takes over in place. */}
+      {item.answers.map((a) => <Prose key={a.key} text={a.text} growing={a.growing} />)}
+      {!running && item.files.length ? <FilesCard files={item.files} /> : null}
+    </section>
+  );
+}

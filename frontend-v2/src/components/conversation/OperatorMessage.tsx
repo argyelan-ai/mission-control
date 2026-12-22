@@ -1,0 +1,182 @@
+"use client";
+
+/**
+ * The operator's message, on this device or on the server: one bubble, and
+ * below it what became of it. "Try again" stands here and nowhere else.
+ */
+import Link from "next/link";
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { IconAlertCircle, IconClock, IconFile, IconRefresh, IconTrash, IconX } from "@tabler/icons-react";
+import { Button } from "@/components/foundation/Button";
+import { Spinner } from "@/components/foundation/Indicators";
+import { useNow } from "@/hooks/useNow";
+import type { OutboxItem } from "@/lib/chatCore/outbox";
+import type { MessageItem } from "@/lib/chatCore/timeline";
+import type { SentAttachment } from "@/lib/chatCore/types";
+import { cn } from "@/lib/utils";
+import { Clamp } from "./Clamp";
+import { reasonText } from "./format";
+
+const STROKE = 1.75;
+/** A message begins something new: more room above it than between its parts. */
+const ARTICLE = "flex flex-col items-end gap-1 not-first:pt-4";
+/** Sending the same again cannot help here. */
+const NEEDS_EDIT = new Set(["too_long", "install_blocked", "session_command_blocked", "message_id_conflict"]);
+
+function Bubble({ text, attachments, tone }: { text: string; attachments: SentAttachment[]; tone?: "pale" | "failed" }) {
+  const t = useTranslations("conversation.message");
+  return (
+    <div className={cn("flex max-w-[85%] min-w-0 flex-col gap-2 rounded-xl bg-ui-muted px-3.5 py-2 text-base leading-relaxed", tone === "failed" && "hairline border-ui-destructive/50", tone === "pale" && "text-ui-muted-foreground")}>
+      {attachments.length ? (
+        <ul className="flex flex-wrap gap-1.5">
+          {attachments.map((a) => (
+            <li key={a.id} className="flex max-w-full items-center gap-1.5 rounded-md bg-ui-card px-2 py-1 text-xs">
+              <IconFile aria-hidden className="size-3.5 shrink-0" stroke={STROKE} />
+              <span className="truncate">{a.name}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {text ? (
+        <Clamp more={t("more")} less={t("less")}>
+          <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
+        </Clamp>
+      ) : null}
+    </div>
+  );
+}
+
+/** The line below the bubble; `status` announces its changes. */
+const Line = ({ children }: { children: React.ReactNode }) => (
+  <div role="status" className="flex max-w-full flex-wrap items-center justify-end gap-x-1 text-xs text-ui-muted-foreground touch:min-h-11">{children}</div>
+);
+
+/** The buttons of a line stay together, also when the line breaks. */
+const Actions = ({ children }: { children: React.ReactNode }) => <span className="flex shrink-0 items-center gap-1">{children}</span>;
+
+function Trouble({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="flex items-center gap-1.5 pr-1 text-ui-destructive">
+      <IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} />
+      {children}
+    </span>
+  );
+}
+
+function Retry({ onClick }: { onClick: () => void }) {
+  const t = useTranslations("conversation.message");
+  return (
+    <Button variant="ghost" size="sm" className="gap-1.5 px-2 text-ui-foreground touch:px-2" onClick={onClick}>
+      <IconRefresh aria-hidden stroke={STROKE} />
+      {t("retry")}
+    </Button>
+  );
+}
+
+function Sending() {
+  const t = useTranslations("conversation.message");
+  return (
+    <span className="flex items-center gap-1.5">
+      <Spinner className="size-3" /> {t("sending")}
+    </span>
+  );
+}
+
+/** Accepted, and its entry should have been here long ago. */
+const QUIET_MS = 3_000;
+function Accepted({ since }: { since: number }) {
+  const t = useTranslations("conversation.message");
+  const now = useNow(1000);
+  return now - since > QUIET_MS ? <Line>{t("accepted")}</Line> : null;
+}
+
+export function LocalMessage({ item, onRetry, onDiscard, onEdit }: { item: OutboxItem; onRetry: () => void; onDiscard: () => void; onEdit: () => void }) {
+  const t = useTranslations("conversation");
+  const { phase, reason } = item;
+  return (
+    <article data-message={item.messageId} data-phase={phase} className={ARTICLE}>
+      <Bubble text={item.text} attachments={item.attachments} tone={phase === "failed" || phase === "unconfirmed" ? "failed" : phase === "sending" ? "pale" : undefined} />
+      {phase === "sending" ? <Line><Sending /></Line> : null}
+      {phase === "accepted" ? <Accepted since={item.createdAt} /> : null}
+      {phase === "unconfirmed" ? (
+        <Line>
+          <Trouble>{t("message.unconfirmed")}</Trouble>
+          <Retry onClick={onRetry} />
+        </Line>
+      ) : null}
+      {phase === "failed" ? (
+        <Line>
+          <Trouble>
+            {t("message.notSent")}
+            {reason && reason !== "no_connection" ? ` · ${reasonText(t, reason)}` : ""}
+          </Trouble>
+          <Actions>
+            {reason === "signed_out" ? <Link href="/login" className="flex items-center rounded-md px-2 text-sm font-medium text-ui-foreground hover:bg-ui-muted touch:min-h-11">{t("message.signIn")}</Link> : NEEDS_EDIT.has(reason ?? "") ? <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={onEdit}>{t("message.edit")}</Button> : <Retry onClick={onRetry} />}
+            <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} onClick={onDiscard}>
+              <IconTrash aria-hidden stroke={STROKE} />
+            </Button>
+          </Actions>
+        </Line>
+      ) : null}
+    </article>
+  );
+}
+
+export function SentMessage({ item, retrying, onRetry, onTakeBack }: { item: MessageItem; retrying: boolean; onRetry: () => void; onTakeBack: () => Promise<unknown> }) {
+  const t = useTranslations("conversation");
+  const codes = useTranslations("conversation.code");
+  const { status } = item;
+  const [taking, setTaking] = useState(false);
+  const [closed, setClosed] = useState<number | null>(null);
+  const takeBack = () => {
+    setTaking(true);
+    void onTakeBack().finally(() => setTaking(false));
+  };
+  let line: React.ReactNode = null;
+  if (retrying) line = <Sending />;
+  else if (status.kind === "queued")
+    line = (
+      <>
+        <span className="flex items-center gap-1.5"><IconClock aria-hidden className="size-3.5" stroke={STROKE} />{t("message.queued")}</span>
+        <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button>
+      </>
+    );
+  else if (status.kind === "starting") line = <span className="flex items-center gap-1.5"><Spinner className="size-3" /> {t("message.starting")}</span>;
+  else if (status.kind === "lost")
+    line = (
+      <>
+        <Trouble>{t("message.lost")}</Trouble>
+        <Actions>
+          <Retry onClick={onRetry} />
+          <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} disabled={taking} onClick={takeBack}><IconTrash aria-hidden stroke={STROKE} /></Button>
+        </Actions>
+      </>
+    );
+  else if (status.kind === "empty")
+    line = (
+      <>
+        <span className="pr-1">{t("message.empty")}</span>
+        {status.newest ? <Retry onClick={onRetry} /> : null}
+      </>
+    );
+  else if (status.kind === "broken" && closed !== status.attempt) {
+    const why = status.code && codes.has(status.code) ? codes(status.code) : status.detail;
+    line = (
+      <>
+        <Trouble><span className="wrap-anywhere">{t("message.broken")}{why ? ` · ${why}` : ""}</span></Trouble>
+        <Actions>
+          {status.newest ? <Retry onClick={onRetry} /> : null}
+          <Button variant="ghost" size="icon-sm" aria-label={t("message.dismiss")} title={t("message.dismiss")} onClick={() => setClosed(status.attempt)}><IconX aria-hidden stroke={STROKE} /></Button>
+        </Actions>
+        {status.newest && status.steps ? <span className="w-full text-right">{t("message.brokenSteps", { count: status.steps })}</span> : null}
+      </>
+    );
+  }
+  return (
+    <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
+      <Bubble text={item.text} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />
+      {line ? <Line>{line}</Line> : null}
+    </article>
+  );
+}

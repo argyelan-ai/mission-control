@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Settings, LogOut, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useAppStore } from "@/lib/store";
-import { api, clearToken } from "@/lib/api";
+import { api, signOut } from "@/lib/api";
 import { ThemeCycleButton } from "@/components/shared/ThemeSwitch";
 
 const MONO = { fontFamily: "var(--font-p2-mono)" };
@@ -67,7 +67,7 @@ export default function SidebarFooter({
   const initial = (currentUser?.name?.[0] ?? "?").toUpperCase();
 
   function handleLogout() {
-    clearToken();
+    signOut();
     router.replace("/login");
   }
 

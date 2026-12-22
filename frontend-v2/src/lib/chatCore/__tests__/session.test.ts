@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearToken, signOut } from "@/lib/api";
 import { ChatSession, LOST_GRACE_MS, UNCONFIRMED_AFTER_MS, UNDO_MS } from "../session";
 import { placeAfter } from "../timeline";
 import { Refused, Unreachable, type OutgoingMessage, type Transport } from "../transport";
@@ -309,6 +310,22 @@ describe("sending", () => {
     expect((await open()).draft()).toBe("half a thou");
   });
 
+  it("belongs to the person signed in, and signing out leaves nothing on the device", async () => {
+    const who = (userId: string) => new ChatSession("c1", server.transport(), { storage, online: () => false, userId, newId: () => `id-${userId}` });
+    const [a, b] = [who("a"), who("b")];
+    a.send("secret");
+    a.saveDraft("half");
+    await tick();
+    expect([who("a").getSnapshot().outbox.length, who("a").draft()]).toEqual([1, "half"]);
+    expect([who("b").getSnapshot().outbox.length, b.draft()]).toEqual([0, ""]);
+    storage.setItem("mc_auth_token", "t");
+    storage.setItem("mc_theme", "dark");
+    clearToken(); // a session that ran out keeps them
+    expect(who("a").draft()).toBe("half");
+    signOut();
+    expect(Object.keys(storage)).toEqual(["mc_theme"]);
+  });
+
   it("discard can be undone for a few seconds", async () => {
     const s = await open();
     net = false;
@@ -414,6 +431,15 @@ describe("stop", () => {
     server.say(state(2, { working: "unknown", canStop: "unknown", lastStop: { turn: "T", outcome: "incomplete" } }));
     await tick();
     expect(s.getSnapshot()).toMatchObject({ stopping: null, timeline: { work: "background", stopUnconfirmed: true } });
+  });
+
+  it("a waiting message that is not there any more counts as taken back; one the agent has does not", async () => {
+    const refuse = (reason: string) => async () => {
+      throw new Refused(404, reason);
+    };
+    expect(await (await open({ retract: refuse("message_unknown") })).retract("q")).toBe(true);
+    const s = await open({ retract: refuse("conflict") });
+    expect([await s.retract("q"), s.getSnapshot().notice?.code]).toEqual([false, "already_arrived"]);
   });
 
   it("a turn that ends in the same moment is no error; a failed stop says so", async () => {

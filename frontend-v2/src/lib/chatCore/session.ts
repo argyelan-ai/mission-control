@@ -66,6 +66,8 @@ export interface ChatSnapshot {
 }
 
 export interface SessionOptions {
+  /** Who is signed in: unsent messages belong to a person. */
+  userId?: string;
   storage?: Storage | null;
   online?: () => boolean;
   now?: () => number;
@@ -99,7 +101,7 @@ export class ChatSession {
 
   constructor(chatId: string, private readonly transport: Transport, options: SessionOptions = {}) {
     const storage = options.storage !== undefined ? options.storage : typeof window === "undefined" ? null : window.localStorage;
-    this.outboxStore = createOutbox(chatId, storage);
+    this.outboxStore = createOutbox(chatId, storage, options.userId ?? "");
     this.online = options.online ?? (() => typeof navigator === "undefined" || navigator.onLine);
     this.now = options.now ?? Date.now;
     this.newId = options.newId ?? (() => crypto.randomUUID());
@@ -232,7 +234,7 @@ export class ChatSession {
   }
 
   private isGone(e: unknown): boolean {
-    if (!(e instanceof Refused && e.reason === "chat_gone")) return false;
+    if (!(e instanceof Refused && e.reason === "chat_not_found")) return false;
     this.apply({ type: "gone" });
     this.stop();
     return true;
@@ -440,6 +442,7 @@ export class ChatSession {
       await this.transport.retract(messageId);
       return true;
     } catch (e) {
+      if (e instanceof Refused && e.reason === "message_unknown") return true;
       this.notify(e instanceof Refused && e.reason === "conflict" ? "already_arrived" : reasonOf(e));
       return false;
     }

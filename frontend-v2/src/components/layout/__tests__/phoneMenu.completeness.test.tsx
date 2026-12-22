@@ -47,14 +47,14 @@ vi.mock("next/navigation", () => ({
 const api = vi.hoisted(() => ({
   /** The user's stored `nav.layout`; null = nothing stored (404). */
   navLayout: null as unknown,
-  clearToken: vi.fn(),
+  signOut: vi.fn(),
   boards: [
     { id: "b1", name: "Board One", color: null, icon: null },
     { id: "b2", name: "Board Two", color: null, icon: null },
   ],
 }));
 vi.mock("@/lib/api", () => ({
-  clearToken: api.clearToken,
+  signOut: api.signOut,
   api: {
     approvals: { list: vi.fn(async () => []) },
     boards: { list: vi.fn(async () => api.boards) },
@@ -159,7 +159,7 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "a1" }]));
   router.replace.mockClear();
-  api.clearToken.mockClear();
+  api.signOut.mockClear();
   store.setActiveBoardId.mockClear();
   voice.toggleButton.mockClear();
   waiting.count = 0;
@@ -385,7 +385,7 @@ describe("phone navigation completeness (app bar + drawer + Knowledge + More)", 
   it("Settings logs out", async () => {
     wrap(<PhoneAccountPanel />);
     await userEvent.click(screen.getByTestId("phone-logout"));
-    expect(api.clearToken).toHaveBeenCalledTimes(1);
+    expect(api.signOut).toHaveBeenCalledTimes(1);
     expect(router.replace).toHaveBeenCalledWith("/login");
   });
 

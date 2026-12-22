@@ -12,7 +12,7 @@ import { IconBrain, IconCheck, IconFolder, IconPlayerStop, IconSearch, IconTrash
 import { Button } from "@/components/foundation/Button";
 import { ChoiceGroup, Switch } from "@/components/foundation/Choice";
 import { EffortSlider } from "@/components/foundation/EffortSlider";
-import { Caption, IconTile, LiveDot, Meter, Ring, Spinner } from "@/components/foundation/Indicators";
+import { Caption, Divider, IconTile, LiveDot, Meter, Ring, Skeleton, Spinner } from "@/components/foundation/Indicators";
 import { Input } from "@/components/foundation/Input";
 import { Dialog, Popover } from "@/components/foundation/Overlay";
 import { TabPanel, Tabs } from "@/components/foundation/Tabs";
@@ -149,6 +149,8 @@ export default function UiKitPage() {
               <div className="flex items-center gap-2 text-xs text-ui-muted-foreground tabular-nums"><Ring pct={23} />23 %</div>
               <Caption>{t("used")}</Caption>
               <Meter pct={38} label={t("used")} />
+              <Divider>{t("used")}</Divider>
+              <Skeleton className="h-4 w-2/3" />
               <div className="flex items-center gap-3 text-ui-muted-foreground">
                 {[IconBrain, IconFolder, IconCheck, IconPlayerStop].map((Icon, i) => <Icon key={i} aria-hidden className="size-4" stroke={1.75} />)}
               </div>

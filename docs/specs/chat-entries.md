@@ -2,7 +2,8 @@
 
 The ingester (`backend/app/services/chat_core/ingest.py`) turns the lines of a
 [chat journal](chat-journal.md) into entries of the chat. A client gets them
-from `GET /api/v1/chat-record/chats/{id}/entries` and `…/events`:
+from `GET /api/v1/chat-record/chats/{id}/entries` and `…/events` (what a client may ask of a chat:
+[chat-commands.md](chat-commands.md)):
 
 ```json
 {"id":"<uuid>","key":"tool:t-9c…:call_1","rev":41,"seq":17,"ts":"2026-12-22T14:33:45.000000+00:00",

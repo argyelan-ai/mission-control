@@ -5,6 +5,11 @@
  * for every further attempt. Each one is stored under its own key, so a reload
  * or a second tab loses nothing. It leaves the outbox when the server's entry
  * with that id is in the chat — never by comparing text.
+ *
+ * Everything here belongs to the person signed in: it carries their id, and
+ * `forgetUnsent` removes it all when somebody signs out on this device. A
+ * session that merely ran out keeps it: the text is still there after signing
+ * in again, and nobody else ever sees it.
  */
 import type { Position } from "./store";
 import type { SentAttachment } from "./types";
@@ -37,11 +42,19 @@ export interface Outbox {
   saveDraft(text: string): void;
 }
 
+const OUTBOX = "chat.outbox.";
+const DRAFT = "chat.draft.";
+
+/** Signing out: no unsent word of anybody stays on this device. */
+export function forgetUnsent(storage: Storage): void {
+  for (const key of Object.keys(storage)) if (key.startsWith(OUTBOX) || key.startsWith(DRAFT)) storage.removeItem(key);
+}
+
 /** `storage` may be full or forbidden (private window): then the chat works
  *  without surviving a reload. */
-export function createOutbox(chatId: string, storage: Storage | null): Outbox {
-  const prefix = `chat.outbox.${chatId}.`;
-  const draftKey = `chat.draft.${chatId}`;
+export function createOutbox(chatId: string, storage: Storage | null, userId: string): Outbox {
+  const prefix = `${OUTBOX}${userId}.${chatId}.`;
+  const draftKey = `${DRAFT}${userId}.${chatId}`;
   const attempt = <T>(fn: (s: Storage) => T, fallback: T): T => {
     try {
       return storage ? fn(storage) : fallback;

@@ -1,0 +1,112 @@
+"use client";
+
+/**
+ * An open chat (ADR-117, stage 2a): header, connection strip, conversation,
+ * message field. It knows a chat id and nothing of agents or programs.
+ * Reachable only through the development page `/conversation` for now.
+ */
+import { useEffect, useState, type ReactNode } from "react";
+import { useTranslations } from "next-intl";
+import { IconChevronLeft, IconWifi, IconWifiOff, IconX } from "@tabler/icons-react";
+import { Button } from "@/components/foundation/Button";
+import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
+import { useChat } from "@/lib/chatCore/useChat";
+import { Composer } from "./Composer";
+import { Thread } from "./Thread";
+import { TodoStrip } from "./TodoStrip";
+import { useDraft } from "./useDraft";
+import { reasonText } from "./format";
+
+const STROKE = 1.75;
+const NOTICE_MS = 6_000;
+
+/** Under the header, in the flow: it pushes the chat down, it covers nothing. */
+function LinkStrip({ chat, onClose }: { chat: ChatSnapshot; onClose: () => void }) {
+  const t = useTranslations("conversation.link");
+  const { link } = chat;
+  if (link.kind === "ok") return null;
+  const back = link.kind === "back";
+  const Sign = back ? IconWifi : IconWifiOff;
+  return (
+    <div role="status" data-link={link.kind} className="flex h-9 shrink-0 items-center justify-center gap-2 hairline-b bg-ui-sidebar text-sm touch:h-11">
+      <Sign aria-hidden className={back ? "size-4 text-ui-ok" : "size-4 text-ui-muted-foreground"} stroke={STROKE} />
+      <span className="truncate">{back ? t(link.reloaded ? "backReloaded" : "back") : t(chat.timeline.working === "yes" ? "lostRunning" : "lost")}</span>
+      {back ? <Button variant="ghost" size="icon-sm" aria-label={t("close")} onClick={onClose}><IconX aria-hidden stroke={STROKE} /></Button> : null}
+    </div>
+  );
+}
+
+/** What did not work, and the way back from a discarded message. */
+function Messages({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
+  const t = useTranslations("conversation");
+  const { notice, discarded } = chat;
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(session.dismissNotice, NOTICE_MS);
+    return () => clearTimeout(id);
+  }, [notice, session]);
+  const text = notice ? (t.has(`notice.${notice.code}`) ? t(`notice.${notice.code}`) : t("notice.other", { reason: reasonText(t, notice.code) })) : null;
+  return (
+    <div role="status" className="mx-auto w-full max-w-[728px] px-4 text-sm md:px-6">
+      {text ? <p className="py-1.5">{text}</p> : null}
+      {discarded ? (
+        <p className="flex items-center gap-1">
+          {t("message.discarded")}
+          <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={session.undoDiscard}>{t("message.undo")}</Button>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export interface ConversationViewProps {
+  chatId: string;
+  /** Leaves the chat on a phone; without it there is no back button. */
+  onBack?: () => void;
+  /** Header buttons of later stages (computer, settings, more). */
+  actions?: ReactNode;
+}
+
+function Conversation({ chatId, onBack, actions }: ConversationViewProps) {
+  const t = useTranslations("conversation");
+  const { session, chat } = useChat(chatId);
+  const draft = useDraft(session);
+  const [over, setOver] = useState(false);
+  const title = chat.store.state?.title || t("untitled");
+  const files = (e: React.DragEvent) => [...e.dataTransfer.types].includes("Files");
+
+  return (
+    <main
+      className="ui-scope relative flex h-dvh min-w-0 flex-col bg-ui-background antialiased"
+      style={{ paddingBottom: "var(--keyboard-inset, 0px)" }}
+      onDragOver={(e) => {
+        if (!files(e)) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
+      onDrop={(e) => {
+        if (!files(e)) return;
+        e.preventDefault();
+        setOver(false);
+        draft.attach([...e.dataTransfer.files]);
+      }}
+    >
+      <header className="flex h-13 shrink-0 items-center gap-1 hairline-b px-1 md:h-12 md:pr-3 md:pl-6">
+        {onBack ? <Button variant="ghost" size="icon" aria-label={t("back")} onClick={onBack} className="md:hidden"><IconChevronLeft aria-hidden className="size-5" stroke={STROKE} /></Button> : null}
+        <h1 title={title} className="min-w-0 flex-1 truncate px-1 text-sm font-medium md:px-0">{title}</h1>
+        {actions}
+      </header>
+      <LinkStrip chat={chat} onClose={session.dismissLink} />
+      <Thread session={session} chat={chat} onEdit={draft.putBack} />
+      <Messages session={session} chat={chat} />
+      {chat.timeline.plan ? <TodoStrip todo={chat.timeline.plan} /> : null}
+      <Composer session={session} chat={chat} draft={draft} />
+      {over ? <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ui-foreground/30 bg-ui-background/90 text-sm">{t("composer.drop")}</div> : null}
+    </main>
+  );
+}
+
+export function ConversationView(props: ConversationViewProps) {
+  return <Conversation key={props.chatId} {...props} />;
+}
