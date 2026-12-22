@@ -43,8 +43,8 @@ exact pre-change setup.
 
 Attribution is ON when `OMP_BROWSER_CDP_ATTRIBUTION` is `auto` (the default)
 and the target is the gateway port 9300, or `on` for another gateway port.
-`cdp-browser:9223` — the documented rollback that bypasses the gateway — is
-plain Chromium, which would answer `/a/<slug>/json/version` with 404: `auto`
+Port 9223 is by convention a plain
+Chromium, which would answer `/a/<slug>/json/version` with 404: `auto`
 leaves it alone and `on` is refused there with a warning.
 The slug comes from `AGENT_SLUG`, else `AGENT_NAME` (lowercased), and must
 match the gateway's own slug rule or attribution stays off.
@@ -70,7 +70,7 @@ logger = logging.getLogger("cdp_relay")
 # never be sent (it would silently fall back to "unidentified" there).
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _GATEWAY_PORT = "9300"
-_PLAIN_CHROMIUM_PORT = "9223"  # cdp-browser's socat port: Chromium itself, no gateway
+_PLAIN_CHROMIUM_PORT = "9223"  # by convention a plain Chromium, no gateway
 _MAX_HEAD_BYTES = 64 * 1024
 _CHUNK = 64 * 1024
 # After one direction ends, give the other this long to finish (socat's -t).

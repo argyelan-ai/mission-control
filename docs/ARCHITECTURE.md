@@ -1682,6 +1682,13 @@ All ADRs in `docs/decisions/`:
 
 ## Change history (high-level)
 
+- **2026-12-22** — **The agent browser listens on no debug port (ADR-088 addendum 2026-12-22).** The
+  `cdp-browser` entrypoint is `gateway/agent_browser.py`: it starts Chromium with `--remote-debugging-pipe`,
+  offers the DevTools shapes on a private unix socket (`PipeBrowser`, one object per Chromium) and runs
+  `cdp-gateway` on it. Port 9300 is the only way in; :9223 and socat are gone. The gateway refuses its own host
+  (except `GET /mc/health`, which now asks the browser itself), the playwright-mcp router refuses requests with an
+  `Origin`. The live view uses `CDP_GATEWAY_URL`; `CDP_BROWSER_URL` is gone.
+  Test: `docker/cdp-browser/test_control_access.sh` (CI, real image).
 - **2026-12-14** — **Sealed workloads: rendering, image side, seal check, Linux CI (ADR-114, PR D).**
   `backend/app/services/sealed_workloads.py` renders, from one `SealedWorkload` declaration per place,
   the sealed container profile (`network_mode: none`, `cap_drop: [ALL]`, `no-new-privileges`, read-only

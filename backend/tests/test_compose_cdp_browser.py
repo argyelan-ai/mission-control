@@ -68,17 +68,6 @@ def test_cdp_browser_base_is_debian_pinned_by_digest():
     assert "FROM debian:trixie-slim@sha256:" in text
 
 
-def test_websocat_download_is_checksum_verified():
-    text = CDP_DOCKERFILE.read_text(encoding="utf-8")
-    assert "ARG WEBSOCAT_VERSION=1.14.1" in text and "websocat/releases/download/v${WEBSOCAT_VERSION}/" in text
-    assert "sha256sum -c" in text
-    for digest in (
-        "711a69576a2ff473fb01a90ffafb571c2ed019e55479d7ae71b12c2eadeb7011",  # aarch64
-        "66f8dd3a0394761556339117f8bb5123bddefd44e087af2a72ec22b0bd08d514",  # x86_64
-    ):
-        assert digest in text
-
-
 def test_gateway_dependency_matches_the_ci_pin():
     """The gateway CI job installs websockets==15.0.1 'same version pinned in
     docker/cdp-browser/Dockerfile' — keep them equal."""
@@ -126,12 +115,24 @@ def test_playwright_mcp_viewport_matches_the_panel():
     assert args[args.index("--viewport-size") + 1] == "1280x800"
 
 
-def test_websocat_architecture_comes_from_the_image_not_a_default():
-    """A classic `docker build` leaves TARGETARCH empty; the old amd64
-    fallback would have shipped an x86_64 websocat in an arm64 image."""
+# ── one door to the browser (ADR-088 addendum 2026-12-22) ──────────────────
+
+def test_the_browser_opens_no_debug_port():
+    """The runtime proof is docker/cdp-browser/test_control_access.sh (CI)."""
+    assert not [f for f in _cdp_browser()["command"] if f.startswith("--remote-")]
+    assert "ports" not in _cdp_browser()
     text = CDP_DOCKERFILE.read_text(encoding="utf-8")
-    assert "dpkg --print-architecture" in text
-    assert "TARGETARCH:-amd64" not in text
+    assert 'ENTRYPOINT ["python3", "/opt/cdp-gateway/agent_browser.py"]' in text
+
+
+def test_every_consumer_goes_through_the_gateway():
+    from app.routers import browser_live
+    from app.services import browser_sessions
+
+    compose = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert ":9223" not in compose and ":9222" not in compose
+    assert "CDP_BROWSER_URL" not in compose
+    assert browser_live.CDP_BASE_URL == browser_sessions.GATEWAY_BASE_URL
 
 
 # ── router (ADR-088 router step): one playwright-mcp child per session ─────
@@ -148,12 +149,12 @@ def test_playwright_mcp_router_runs_under_init():
     assert _service("playwright-mcp").get("init") is True
 
 
-def test_router_sends_sessions_through_the_gateway_and_keeps_the_legacy_path():
+def test_router_sends_every_child_through_the_gateway():
     args = _service("playwright-mcp")["command"]
     own, child = args[: args.index("--")], args[args.index("--") + 1:]
     assert own[own.index("--gateway") + 1] == "http://cdp-browser:9300"
-    # /mcp stays exactly where every existing MCP config points today.
-    assert own[own.index("--legacy-cdp-endpoint") + 1] == "http://172.30.99.10:9223"
+    # The shared child too, without a prefix: its tabs belong to no agent.
+    assert own[own.index("--legacy-cdp-endpoint") + 1] == "http://cdp-browser:9300"
     # The router sets these per child; a fixed value would send every
     # session to the same address again.
     for flag in ("--cdp-endpoint", "--port", "--host"):

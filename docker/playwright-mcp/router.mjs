@@ -10,8 +10,8 @@
 // Routes (port 8931):
 //   /s/<token>/mcp   child on <gateway>/s/<token>/   (a browser session, ADR-088)
 //   /a/<slug>/mcp    child on <gateway>/a/<slug>/    (an agent's address)
-//   /mcp             the shared child on the legacy endpoint — unchanged for
-//                    every existing MCP config (extend, don't replace)
+//   /mcp             the shared child on the legacy endpoint (the gateway
+//                    without a prefix) — for every existing MCP config
 //   GET /healthz     router alive (starts no child)
 //   DELETE /_router/sessions/<token>   stop that session's child (MC's control
 //                    path when a session ends; needs the token)
@@ -25,6 +25,10 @@
 // (incl. event streams) are piped through unchanged; only the path loses its
 // /s/<token> or /a/<slug> prefix. A response whose child dies mid-way is
 // aborted, never left hanging.
+//
+// The browser is not a client of this router: a request with an `Origin` header
+// is refused (403). Browsers send one with every POST and DELETE; MCP clients
+// and MC are plain HTTP clients and send none.
 //
 // Tokens are credentials: they never appear in this process's log, and the
 // children's own output is forwarded with every token replaced.
@@ -343,6 +347,11 @@ export function createRouter({
       res.end(JSON.stringify({ ok: true, children: children.size }));
       return;
     }
+    if (req.headers.origin !== undefined) {
+      res.writeHead(403, { "content-type": "text/plain" });
+      res.end("router: not available to web pages");
+      return;
+    }
     const control = /^\/_router\/sessions\/([^/?]+)$/.exec(url);
     if (control) {
       const token = control[1];
@@ -427,7 +436,7 @@ export function parseCli(argv) {
     listen: Number(get("--listen", "8931")),
     host: get("--host", "0.0.0.0"),
     gatewayUrl: get("--gateway", "http://cdp-browser:9300"),
-    legacyCdpEndpoint: get("--legacy-cdp-endpoint", "http://cdp-browser:9223"),
+    legacyCdpEndpoint: get("--legacy-cdp-endpoint", "http://cdp-browser:9300"),
     idleMs: Number(get("--idle-minutes", "30")) * 60 * 1000,
     maxChildren: Number(get("--max-children", "16")),
     childArgs,

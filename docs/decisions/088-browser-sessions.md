@@ -1,6 +1,6 @@
 # ADR-088 — Browser sessions: one browser area per agent session and head run
 
-**Status:** Accepted · Addendum 2026-10-06 (operator decisions a–c, lifecycle)
+**Status:** Accepted · Addendum 2026-10-06 (operator decisions a–c, lifecycle) · Addendum 2026-12-22 (one door to the browser)
 **Datum:** 2026-10-06
 **Scope:** Infra/cdp-browser · Backend/DB · Harness layer
 
@@ -156,6 +156,26 @@ only confirmed closes. Both re-read the row first, so an open session is never t
 Ending an agent's phase closes only tabs the agent created or nobody known
 created — never a tab another owner created that the agent merely claimed.
 While the gateway is unreachable the loop changes nothing.
+
+## Addendum 2026-12-22 — one door to the browser
+
+Until now Chromium's debug port stayed open next to the gateway, for the live
+view, the shared playwright-mcp child and the healthcheck. Everything the
+gateway decides can only hold if there is no way around it, so:
+
+- Chromium runs with `--remote-debugging-pipe` and listens on no port. Flags
+  that ask for a debug port are ignored by the entrypoint.
+- `cdp-gateway` (:9300) is the only way in, for every consumer.
+- Page content is not a client: the gateway refuses connections from its own
+  host, the playwright-mcp router refuses requests with an `Origin`.
+- The pipe belongs to one object per Chromium (`PipeBrowser`, own socket), so
+  one Chromium per chat needs no further port and no second mechanism.
+
+Unchanged: on the internal network an agent's name is still a label, not a
+proof. That needs a credential per agent and is the next step.
+
+Rejected: keeping the port and blocking it with a URL policy or a proxy flag
+(an address has many spellings, and every new consumer reopens the question).
 
 ## Alternatives
 

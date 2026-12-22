@@ -57,30 +57,36 @@ docker run -d --name "$NAME" ${INIT_ARG[@]+"${INIT_ARG[@]}"} \
   -v "$HERE/webgl-probe.html:/probe/webgl-probe.html:ro" \
   "$IMAGE" "${FLAGS[@]}" about:blank >/dev/null
 
-cdp() { docker exec "$NAME" wget -qO- "http://127.0.0.1:9223$1" 2>/dev/null; }
+# DevTools HTTP over the browser's unix socket: from inside the container that
+# is the only door (cdp-gateway refuses its own host).
+cdp() { # METHOD PATH
+  docker exec "$NAME" python3 -c '
+import http.client, socket, sys
+c = http.client.HTTPConnection("127.0.0.1")
+c.sock = socket.socket(socket.AF_UNIX)
+c.sock.connect("/tmp/agent-browser/devtools.sock")
+c.request(sys.argv[1], sys.argv[2])
+r = c.getresponse()
+print(r.read().decode())
+sys.exit(r.status != 200)' "$1" "$2" 2>/dev/null
+}
 
-for _ in $(seq 1 30); do cdp /json/version >/dev/null && break; sleep 1; done
-cdp /json/version >/dev/null || fail "CDP endpoint never came up"
+for _ in $(seq 1 30); do cdp GET /json/version >/dev/null && break; sleep 1; done
+cdp GET /json/version >/dev/null || fail "CDP endpoint never came up"
 
-# Open the probe page via a browser-level CDP command (same WS path the
-# healthcheck uses), then read the result from the page title over HTTP.
+# Open the probe page, then read the result from its title.
 probe() {
-  local ws title
-  ws=$(cdp /json/version | sed -n 's/.*"webSocketDebuggerUrl": *"\([^"]*\)".*/\1/p')
-  # timeout ends websocat (no -1, see healthcheck.sh); capture instead of
-  # `grep -q` so pipefail doesn't trip on the SIGPIPE/timeout exit code.
-  local resp
-  resp=$(echo '{"id":1,"method":"Target.createTarget","params":{"url":"file:///probe/webgl-probe.html"}}' \
-    | docker exec -i "$NAME" timeout 3 websocat -n "$ws" 2>/dev/null || true)
-  case "$resp" in *'"id":1'*) ;; *) fail "Target.createTarget got no answer" ;; esac
+  local id title=""
+  id=$(cdp PUT "/json/new?file:///probe/webgl-probe.html" | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])') \
+    || fail "could not open the probe page"
   for _ in $(seq 1 20); do
-    title=$(cdp /json/list | grep -o '"title": *"WEBGL=[^"]*"' | tail -1 | sed 's/.*"\(WEBGL=[^"]*\)"/\1/' || true)
+    title=$(cdp GET /json/list | python3 -c '
+import json, sys
+print(*(t["title"] for t in json.load(sys.stdin) if t["id"] == sys.argv[1] and t["title"].startswith("WEBGL=")))' "$id" || true)
     [ -n "$title" ] && break; sleep 0.5
   done
-  # close the probe tabs again so the next probe reads a fresh title
-  for id in $(cdp /json/list | grep -B8 'webgl-probe.html' | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p' || true); do
-    cdp "/json/close/$id" >/dev/null || true
-  done
+  # close the probe tab again so the next probe reads a fresh title
+  cdp GET "/json/close/$id" >/dev/null || true
   echo "$title"
 }
 
@@ -100,7 +106,7 @@ done
 expect_webgl "after $GPU_KILLS GPU-process crashes"
 
 for _ in 1 2 3 4 5; do docker exec "$NAME" /usr/local/bin/cdp-healthcheck.sh 2>/dev/null || fail "healthcheck red"; done
-sleep 6   # let the orphaned `timeout 5 websocat` children exit
+sleep 2   # let orphaned children exit
 zombies=$(docker exec "$NAME" ps -o stat | grep -c '^Z' || true)
 echo "  zombies after 5 healthchecks: $zombies"
 [ "$zombies" -eq 0 ] || fail "$zombies zombie processes — nothing reaps healthcheck orphans (init: true missing?)"

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """cdp-gateway — agent-aware front door to the shared cdp-browser Chromium.
 
-Runs inside the `cdp-browser` container next to Chromium and the existing
-socat forwarder (port 9223, unchanged — the backend's screencast path and
-playwright-mcp keep using it exactly as before). This gateway listens on
+Runs inside the `cdp-browser` container, started together with Chromium by
+agent_browser.py, and is the only way to the browser: Chromium itself listens
+on no port (it is driven over a pipe). Agents, playwright-mcp and the
+backend's live view all come through here. This gateway listens on
 port 9300 and answers the same shapes Chromium's own debug port does
 (`/json/version`, `/json/list`, `/json/new` incl. `PUT`, and the
 `/devtools/browser|page/...` WebSockets) — but it also figures out WHICH
@@ -64,9 +65,9 @@ shared context, where omp reuses whatever page is open: it is isolated in
 `observe_command` / `_CLAIM_METHODS`, and with per-agent contexts it can only
 ever claim an agent's own tabs, so it needs no removal, just stops mattering.
 
-Who stays unassigned: playwright-mcp (shared by every claude agent) talks to
-:9223 directly, not through this gateway — and even through it, one MCP
-server serving every agent could only ever be one identity. Its tabs show up
+Who stays unassigned: the shared playwright-mcp child (one MCP server for
+every claude agent) comes in without a prefix — one server serving every agent
+could only ever be one identity. Its tabs show up
 in `/mc/targets` with `agent: null`; the operator panel labels them "not
 assigned to an agent" instead of pretending the agent has no tab.
 
@@ -116,12 +117,12 @@ A session opened for an agent "sees" the agent's tabs as well as its own.
 created and left behind (refused while it is registered); `/mc/targets`
 reports the creating session as `creatorSession` for that sweep.
 
-Trust model: identification is NOT authentication. Any container on the
-Docker-internal network can already reach Chromium's CDP port directly
-(:9223) — this gateway does not change that boundary, it only labels
-connections for the UI. A container could claim to be any agent by sending
-a matching path or header; an accepted limitation until B3's isolation + a
-real per-agent credential exist. A session token is that credential for the
+Trust model: the browser itself is not a client. A connection from this
+container's own address is refused (`is_local_peer`), except the healthcheck's
+`GET /mc/health` — whatever runs in the browser must not be able to drive it.
+For other containers, identification is NOT authentication: the gateway only
+labels their connections for the UI, a prefix or header is taken at its word;
+an accepted limitation until a real per-agent credential exists. A session token is that credential for the
 `/s/` path; `/mc/*` itself stays unauthenticated on the internal network
 (ending a session needs its token).
 """
@@ -146,8 +147,6 @@ import websockets
 
 logger = logging.getLogger("cdp_gateway")
 
-CHROMIUM_HOST = os.environ.get("CDP_GATEWAY_UPSTREAM_HOST", "127.0.0.1")
-CHROMIUM_PORT = int(os.environ.get("CDP_GATEWAY_UPSTREAM_PORT", "9222"))
 LISTEN_PORT = int(os.environ.get("CDP_GATEWAY_PORT", "9300"))
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -184,6 +183,9 @@ _CLEANUP_DEADLINE = 8.0
 # The spare blank page (see CdpGateway.keep_shared_page) must not hold up the
 # watcher for long; a create that misses this is retried on the next event.
 _SPARE_PAGE_DEADLINE = 5.0
+# /mc/health asks the browser itself; the container healthcheck waits longer
+# than this (healthcheck.sh).
+_HEALTH_DEADLINE = 5.0
 _ALREADY_GONE = re.compile(r"Failed to find context|No target with given id", re.I)
 
 # Commands that mean "the sending agent is working in this tab now".
@@ -818,6 +820,17 @@ async def _close_writer(writer: asyncio.StreamWriter) -> None:
         pass
 
 
+def is_local_peer(peer_ip: Optional[str], local_ip: Optional[str]) -> bool:
+    """Does the connection come from this very host (loopback, or its own
+    address)? An unreadable address counts as local — refuse, don't guess."""
+    try:
+        peer, local = ipaddress.ip_address(peer_ip or ""), ipaddress.ip_address(local_ip or "")
+    except ValueError:
+        return True
+    peer, local = (getattr(a, "ipv4_mapped", None) or a for a in (peer, local))
+    return peer.is_loopback or peer == local
+
+
 # ── passive WebSocket frame reader ─────────────────────────────────────────
 
 
@@ -1025,8 +1038,21 @@ async def _pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, snif
 
 
 class CdpGateway:
-    def __init__(self, *, upstream_host: str = CHROMIUM_HOST, upstream_port: int = CHROMIUM_PORT):
+    def __init__(
+        self,
+        *,
+        upstream_socket: Optional[str] = None,
+        upstream_host: str = "127.0.0.1",
+        upstream_port: int = 9222,
+        refuse_local_peers: bool = False,
+    ):
+        """The browser's DevTools endpoint is `upstream_socket` (the unix
+        socket of agent_browser.PipeBrowser); host and port are the TCP
+        variant the tests' fake browsers use. `refuse_local_peers` is on in
+        the container, see the trust model above."""
         self.state = GatewayState()
+        self._upstream_socket = upstream_socket
+        self._refuse_local_peers = refuse_local_peers
         self._upstream_host = upstream_host
         self._upstream_port = upstream_port
         self._dns_cache = _ReverseDnsCache()
@@ -1050,6 +1076,17 @@ class CdpGateway:
     @property
     def _upstream_netloc(self) -> str:
         return f"{self._upstream_host}:{self._upstream_port}"
+
+    async def _open_upstream(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        if self._upstream_socket:
+            return await asyncio.open_unix_connection(self._upstream_socket)
+        return await asyncio.open_connection(self._upstream_host, self._upstream_port)
+
+    def _upstream_ws(self, url: str):
+        """A WebSocket of the gateway's own to the browser."""
+        if self._upstream_socket:
+            return websockets.unix_connect(self._upstream_socket, url, max_size=None)
+        return websockets.connect(url, max_size=None)
 
     async def identify(self, path: str, headers, peer_ip: Optional[str]) -> Optional[str]:
         """Owner key for a request: `s/<session-id>` for a registered
@@ -1084,7 +1121,7 @@ class CdpGateway:
         a bound-less read simply hung forever)."""
 
         async def _do() -> tuple[int, str, bytes]:
-            reader, writer = await asyncio.open_connection(self._upstream_host, self._upstream_port)
+            reader, writer = await self._open_upstream()
             try:
                 # Chromium's debug HTTP server derives the host:port it
                 # reports back in `webSocketDebuggerUrl` from the Host header
@@ -1148,7 +1185,7 @@ class CdpGateway:
             ws_url = version.get("webSocketDebuggerUrl")
             if not ws_url:
                 raise RuntimeError("no webSocketDebuggerUrl")
-            async with websockets.connect(ws_url, max_size=None) as ws:
+            async with self._upstream_ws(ws_url) as ws:
                 for offset, (method, params) in enumerate(commands):
                     await ws.send(json.dumps({"id": _OWN_MSG_ID_BASE + offset, "method": method, "params": params}))
                 while len(replies) < len(commands):
@@ -1168,7 +1205,7 @@ class CdpGateway:
         """One command on a tab's own page connection (gateway-owned, short
         lived); returns Chromium's reply."""
         url = f"ws://{self._upstream_netloc}/devtools/page/{target_id}"
-        async with websockets.connect(url, max_size=None) as ws:
+        async with self._upstream_ws(url) as ws:
             await ws.send(json.dumps({"id": _OWN_MSG_ID_BASE, "method": method, "params": params}))
             while True:
                 reply = json.loads(await asyncio.wait_for(ws.recv(), timeout=_UPSTREAM_HTTP_TIMEOUT))
@@ -1343,6 +1380,23 @@ class CdpGateway:
             return 200, "application/json", json.dumps(result).encode()
         return 405, "text/plain", b"cdp-gateway: method not allowed"
 
+    async def _health(self) -> tuple[int, str, bytes]:
+        """The watcher is connected AND the browser answers a command right
+        now. Incident 2026-09-13: Chromium's DevTools side was wedged for days
+        while everything that only looked at open connections stayed green.
+        Target.getTargets is answered by the browser process, so one busy tab
+        cannot turn this red."""
+        if not self._watcher_connected:
+            return 503, "text/plain", b"cdp-gateway: watcher not connected"
+        try:
+            [reply] = await self._cdp_call([("Target.getTargets", {})], deadline=_HEALTH_DEADLINE)
+        except (OSError, RuntimeError, ValueError, websockets.WebSocketException) as e:
+            return 503, "text/plain", f"cdp-gateway: browser unreachable: {e}".encode()
+        # An error that came from Chromium is an answer too; only silence is not.
+        if "id" not in reply:
+            return 503, "text/plain", b"cdp-gateway: browser does not answer"
+        return 200, "text/plain", b"ok"
+
     # ── HTTP side: /json/*, /mc/targets, /mc/health ────────────────────────
 
     async def handle_http(self, path: str, headers, peer_ip: Optional[str], method: str = "GET"):
@@ -1353,9 +1407,7 @@ class CdpGateway:
         # MC's own endpoints first: the backend polls /mc/targets every
         # ~1.5 s per open panel, and none of this needs to know who asks.
         if local_path == "/mc/health":
-            if self._watcher_connected:
-                return 200, "text/plain", b"ok"
-            return 503, "text/plain", b"cdp-gateway: watcher not connected"
+            return await self._health()
         if local_path.startswith("/mc/targets"):
             want = want_session = None
             if "?" in local_path:
@@ -1452,6 +1504,14 @@ class CdpGateway:
             if req is None:
                 await _respond(writer, 400, "text/plain", b"cdp-gateway: malformed request")
                 return
+            sockname = writer.get_extra_info("sockname")
+            if (
+                self._refuse_local_peers
+                and (req.method, req.target) != ("GET", "/mc/health")
+                and is_local_peer(peer_ip, sockname[0] if sockname else None)
+            ):
+                await _respond(writer, 403, "text/plain", b"cdp-gateway: not available from inside the browser")
+                return
             if req.is_websocket_upgrade and "/devtools/" in req.target:
                 await self.proxy_ws(reader, writer, req, peer_ip)
                 return
@@ -1487,7 +1547,7 @@ class CdpGateway:
                 ws_url = version.get("webSocketDebuggerUrl")
                 if not ws_url:
                     raise RuntimeError("no webSocketDebuggerUrl")
-                async with websockets.connect(ws_url, max_size=None) as ws:
+                async with self._upstream_ws(ws_url) as ws:
                     # A tab that closed WHILE we were disconnected never
                     # sends us its targetDestroyed — start this (re)connect
                     # from a clean slate so discover's fresh targetCreated
@@ -1597,7 +1657,7 @@ class CdpGateway:
         upstream_path: str,
     ) -> None:
         try:
-            up_reader, up_writer = await asyncio.open_connection(self._upstream_host, self._upstream_port)
+            up_reader, up_writer = await self._open_upstream()
         except OSError as e:
             await _respond(client_writer, 502, "text/plain", f"cdp-gateway: upstream unreachable: {e}".encode())
             return
@@ -1664,21 +1724,3 @@ async def start_server(gateway: CdpGateway, host: str = "0.0.0.0", port: int = L
     """Starts the gateway's listening socket; returns the asyncio Server."""
     return await asyncio.start_server(gateway.handle_connection, host, port, limit=_MAX_HEAD_BYTES)
 
-
-async def main() -> None:
-    logging.basicConfig(level=logging.INFO)
-    gateway = CdpGateway()
-    stop_event = asyncio.Event()
-    watcher_task = asyncio.create_task(gateway.run_watcher(stop_event))
-    server = await start_server(gateway)
-    logger.info("cdp-gateway listening on :%d -> %s:%d", LISTEN_PORT, CHROMIUM_HOST, CHROMIUM_PORT)
-    try:
-        async with server:
-            await server.serve_forever()
-    finally:
-        stop_event.set()
-        watcher_task.cancel()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
