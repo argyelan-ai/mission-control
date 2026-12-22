@@ -134,6 +134,7 @@ class SessionJournal:
                 # A new process: the old one's own work went with it, and all
                 # readings are said again.
                 current.interrupt_own("process_exit")
+                current.helpers_gone("interrupted")
                 current.forget_state()
             self.map.opened(
                 chat=self._chat, via=via, previous=previous, boot=BOOT,
@@ -190,8 +191,10 @@ class SessionJournal:
                         self._leaving.remove(left)
                     if self.map is None:
                         continue
-                    if self.map.own is not None and not self._harness_alive():
+                    if self.map.prompt is None and not self._harness_alive():
+                        # A turn of ours says it itself.
                         self.map.interrupt_own("process_exit")
+                        self.map.helpers_gone("interrupted")
                     self.map.settle_own()
                     self.map.flush_loose(2000)
                     self.map.journal.retry()

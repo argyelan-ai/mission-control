@@ -114,6 +114,9 @@ class OpenWork:
         self.tools: dict[str, dict] = {}
         self.requests: dict[str, dict] = {}
         self.messages: dict[str, dict] = {}
+        #: Every helper with the newest word about it: ``step``, ``status``, and
+        #: whether a line of its own (``told``) said it.
+        self.helpers: dict[str, dict] = {}
         #: Keys of the entries of the open turns, so a text that made it into
         #: the journal is not written a second time from the open state.
         self.keys: set[str] = set()
@@ -135,6 +138,12 @@ class OpenWork:
             self.keys.add(line["key"])
             if line.get("kind") == "tool" and turn in self.turns:
                 self.tools[line["key"]] = line
+            for row in (line.get("data") or {}).get("helpers") or []:
+                known = self.helpers.setdefault(row["id"], {"step": line["key"], "told": False})
+                known["status"] = row["status"]
+        elif kind == "helper":
+            self.helpers.setdefault(line["id"], {"step": line.get("step")}).update(
+                status=line["status"], told=True)
         elif kind == "request_opened":
             self.requests[line["key"]] = line
         elif kind == "request_closed":

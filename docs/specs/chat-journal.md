@@ -125,6 +125,7 @@ in `accepted` and `turn_started`, and `msg:<id>` comes a second time. It is the 
   something nobody asked for and gave no reason. Such a turn can overlap with a turn of trigger `message`; every
   other two turns follow each other. A helper that finishes while a reply is still being written
   belongs to that reply: the harness answers both with one end.
+- Every turn that Stop ends is followed by the line `stopped` (below).
 - `code` / `detail` say more; `stop_reason` is the harness's own
   word. **`cancelled` is written only after it was confirmed that nothing the turn
   started works on**; when that failed: `error` with code `stop_incomplete`.
@@ -139,6 +140,17 @@ in `accepted` and `turn_started`, and `msg:<id>` comes a second time. It is the 
   damaged file): show it as a turn with an unknown beginning. Its entries may be missing.
 - `copy_bytes`: the size of the old copy at the turn's end. With `opened.copy` it
   shows a stretch the journal does not have because it was switched off.
+
+### Stop
+
+```json
+{"type":"stopped","turn":"t-9c…","confirmed":true,"background":"jobs"}
+```
+
+One line for every Stop that was pressed, when it is settled: behind the turn's end and the `helper` lines
+of what it ended. `turn`: the turn it ended, `null` when only helpers worked. `confirmed`: `true` nothing works any more ·
+`false` it could not be confirmed, something may work on (its helpers stay `running`) · `null` this
+harness has no way to tell. `background`: as in `turn_ended`, `null` when nothing beside the turn was ended.
 
 ### Entries
 
@@ -184,16 +196,35 @@ the harness does not know this text after a restart.
 
 **The last line counts: `running` can come after `done`** (a sub-agent's step says
 "done" right after its start) and then the step runs again, although the earlier line had a result.
-No line of a step comes after its turn's end; how a helper ended that worked on is a line of its own:
+No line of a step comes after its turn's end.
+
+### Helpers
+
+A helper (sub-agent) can work on when the turn that started it has ended. What becomes of it is a line of
+its own:
 
 ```json
 {"type":"helper","id":"LateHelper","step":"tool:t-9c…:call_1","status":"done","duration_ms":3066,
  "turn":"t-a1…","native_ref":"824be6a8"}
+{"type":"alive","turn":null,"helpers":["LateHelper"]}
 ```
 
-`status`: `done` · `failed` · `stopped`. `step`: the step that started it, `null` when not known any more:
-such a line belongs to no entry, and the `cause` of the turn that the news started is what shows it.
-`turn`: the turn in which the news came.
+- `status`: `running` · `done` · `failed` · `stopped` (by Stop) · `interrupted` (its process ended). The words in
+  a step's `helpers` are the same, `interrupted` aside.
+- **The newest word about a helper counts**, in the `helpers` of a step or in a line of its own. **A helper whose
+  newest word is `running` works, every other one does not.** So the open helpers are always known from the
+  journal alone, also after a restart: the next start writes `interrupted` for each that is left, before
+  its `opened`. Nothing has to be concluded from an `opened` or from a turn.
+- `running` in a line of its own: a helper that had ended got a message and works again.
+- `turn`: the turn in which the news came, `null` between turns. `step`: the step that started it, `null` when
+  not known: such a line belongs to no entry, and the `cause` of the turn that the news started is what shows it.
+- Several helpers can end with one cause: one turn, a line for each.
+- **A helper of a helper** has no word here. The harness ends the outer one only when the inner one is done
+  (measured on omp 18.14.2), so the outer one stands for both.
+- While helpers work and no turn is open, `alive` comes at least every 30 s and names them. Open helpers
+  without it for several times that long: nobody knows. So it is where `state` says `native_ids: "missing"`
+  (a sealed place has no extension): there the end of a helper after the reply is not heard of, and nothing is claimed.
+- **A quiet chat writes nothing.** That nothing is heard from it means nothing.
 
 ### `ref`: what the harness stored
 
