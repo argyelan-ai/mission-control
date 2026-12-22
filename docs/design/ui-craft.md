@@ -3,7 +3,9 @@
 The one workflow for anything visible in `frontend-v2/`: layout, a new block,
 a new page, spacing, type, colour — and for reviewing a UI pull request.
 **DESIGN.md is the only rule source** (colours, shapes and the composition rules
-K1–K14). This file is the procedure around it. Other taste skills or style
+K1–K14). New chat
+screens follow its section "Style A" (scoped tokens, `components/foundation/`,
+`/ui-kit` on the dev server). This file is the procedure around it. Other taste skills or style
 guides (landing-page checklists, "premium SaaS" prompts) are not used for MC.
 
 Why it exists: every earlier UI pull request was correct on its own, yet the task
@@ -80,8 +82,9 @@ concrete changes plus what must **stay**. It never edits DESIGN.md and never mer
 
 | Guard | What it catches | Where |
 |---|---|---|
-| `npm run design:ratchet` (runs inside `npm run test:run`, so in CI) | new free font sizes, off-scale spacing, inline colours, free tracking, font weights stored as `--font-*` | CI, red on more **and** on fewer (then lock the win in with `-- --update` in the same PR) |
+| `npm run design:ratchet` (runs inside `npm run test:run`, so in CI) | new free font sizes, off-scale spacing, inline colours, free tracking, font weights stored as `--font-*`; for Style A files: steps off its own spacing scale, and files that mix both token sets | CI, red on more **and** on fewer (then lock the win in with `-- --update` in the same PR) |
 | `npm run design:budget` | sizes, weights, text colours, capitals, left edges, nested surfaces, repeats, cut-off text of one region (K3–K9) | local / head worktree, report-only until calibrated (`--strict` exits 1) |
+| `src/lib/__tests__/ui-foundation.test.ts` | Style A: contrast in both themes, a missing light value, a rule that reaches outside `.ui-scope`, a free value in a foundation component | CI |
 | UI probe (`npm run probe`) | menus and dialogs off-screen, covered, empty, small targets | local |
 | impeccable (`shape`, `critique`, `distill`, `quieter`, browser detector) | a toolbox inside steps 2–6 — never a gate, never a second rule source | optional, when installed |
 

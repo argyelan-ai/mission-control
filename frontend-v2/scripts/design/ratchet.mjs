@@ -36,6 +36,28 @@ export const RULES = {
   "tracking-free": /\b(?:tracking|leading)-\[[^\]]+\]/g,
 };
 
+/**
+ * Style A (DESIGN.md, "Style A") — the target for new chat screens. A file
+ * belongs to it when it lives in components/foundation/, uses a `ui-` token or
+ * imports a foundation component. It has its own spacing scale (half steps
+ * 2/6/10/14 px are part of it), so `space-offscale` does not apply there;
+ * `style-a-offscale` does, and every other rule stays. `style-a-mixed` counts
+ * files that use both token sets at once: a screen is moved over as a whole.
+ */
+const USES_STYLE_A = /\bui-scope\b|(?<![\w-])(?:bg|text|border|ring|outline|fill|stroke|from|to|via|divide)-ui-[a-z]|var\(--ui-|components\/foundation\//;
+const USES_OLD_SET = /@\/lib\/colors["']|var\(--color-|\blabel-sys\b/;
+const STYLE_A_OFFSCALE = new RegExp(`(?<![\\w-])-?${SPACE}-(?:4\\.5|7|9|10|11|14)(?![\\w.])`, "g");
+
+export const isStyleA = (rel, src) => rel.startsWith("components/foundation/") || USES_STYLE_A.test(src);
+
+export function countStyleA(rel, src) {
+  if (!isStyleA(rel, src)) return { "style-a-offscale": 0, "style-a-mixed": 0 };
+  return {
+    "style-a-offscale": (src.match(STYLE_A_OFFSCALE) || []).length,
+    "style-a-mixed": USES_OLD_SET.test(src) ? 1 : 0,
+  };
+}
+
 /** The token source of truth is allowed to hold literals. */
 export const EXEMPT = [/^lib\/colors\.ts$/, /^components\/homepage\/colors\.ts$/];
 
@@ -66,12 +88,14 @@ const walk = (dir) =>
 
 /** Totals per rule over src/ plus the theme guard; perFile only for the hint on failure. */
 export function scan(srcDir) {
-  const totals = Object.fromEntries([...Object.keys(RULES), "theme-font-weight"].map((k) => [k, 0]));
+  const totals = Object.fromEntries([...Object.keys(RULES), "style-a-offscale", "style-a-mixed", "theme-font-weight"].map((k) => [k, 0]));
   const perFile = {};
   for (const f of walk(srcDir)) {
     const rel = relative(srcDir, f).split("\\").join("/");
     if (EXEMPT.some((re) => re.test(rel))) continue;
-    const c = countRules(readFileSync(f, "utf8"));
+    const src = readFileSync(f, "utf8");
+    const c = { ...countRules(src), ...countStyleA(rel, src) };
+    if (isStyleA(rel, src)) c["space-offscale"] = 0;
     for (const [k, n] of Object.entries(c)) {
       totals[k] += n;
       if (n) (perFile[k] ??= {})[rel] = n;

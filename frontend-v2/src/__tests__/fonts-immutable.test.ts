@@ -15,6 +15,7 @@ const FONT_SHA256_PREFIX: Record<string, string> = {
   "ClashDisplay-500.woff2": "6de911fc824613ef",
   "ClashDisplay-600.woff2": "e748ea11c49f39ae",
   "ClashDisplay-700.woff2": "532795f825c5a28b",
+  "GeistMono-Variable.woff2": "684ad5b531f81d43",
   "GeneralSans-400.woff2": "3ec2be771caf168b",
   "GeneralSans-500.woff2": "c30377df1de8444d",
   "GeneralSans-600.woff2": "94a2a0e1ef59728e",

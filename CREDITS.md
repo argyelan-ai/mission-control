@@ -61,11 +61,42 @@ The platform itself (backend, frontend, infra) is built on:
 - [PostgreSQL](https://www.postgresql.org/) + [Redis](https://redis.io/) — storage and task/pubsub layer
 - [Next.js](https://nextjs.org/) + [React](https://react.dev/) — frontend
 - [Tailwind CSS](https://tailwindcss.com/) + [Radix UI](https://www.radix-ui.com/) — frontend styling and components
+- [Base UI](https://base-ui.com/) (MIT, (c) 2019 Material-UI SAS) and [Tabler Icons](https://tabler.io/icons) (MIT, (c) 2020-2026 Paweł Kuna) — components and icons of the new chat screens
+- [Geist and Geist Mono](https://github.com/vercel/geist-font) (SIL Open Font License 1.1, (c) 2024 The Geist Project Authors) — typefaces of the new chat screens
 - [xterm.js](https://xtermjs.org/) — in-browser terminal rendering
 - [LiveKit](https://livekit.io/) — realtime voice (Jarvis)
 - [Remotion](https://www.remotion.dev/) — programmatic video rendering (used by the video/media agent)
 - [Docker](https://www.docker.com/) — agent and runtime containers
 - [Alembic](https://alembic.sqlalchemy.org/) — database migrations
+
+## Adapted source code
+
+`Button.tsx`, `Input.tsx` and `Tabs.tsx` in `frontend-v2/src/components/foundation/`
+are adapted from [CopilotKit/OpenBot](https://github.com/CopilotKit/OpenBot)
+(commit 63472ce, itself based on [shadcn/ui](https://ui.shadcn.com/), MIT,
+Copyright (c) 2023 shadcn; the same licence text applies):
+
+> MIT License
+>
+> Copyright (c) 2026 CopilotKit
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
 
 ## Trademarks
 
