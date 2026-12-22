@@ -1485,6 +1485,7 @@
       "new": "Neuen, leeren Chat beginnen"
     },
     "effortLevel": "Denktiefe",
+    "effortNotReported": "Nicht gemeldet",
     "effortLevelCurrent": "Denktiefe: {level}",
     "effortLevelLocked": "Denktiefe: {level} (nicht umschaltbar)",
     "effortLockedHint": "Die Denktiefe lässt sich für diesen Agenten nicht über den Chat umstellen — seine Runtime hat kein steuerbares Terminal.",
@@ -6564,5 +6565,59 @@
       "unknown": "unbekannt"
     },
     "unknown": "unbekannt"
+  },
+  "uiKit": {
+    "title": "Bausteine",
+    "toLight": "Hell",
+    "toDark": "Dunkel",
+    "buttons": "Knöpfe",
+    "allow": "Erlauben",
+    "deny": "Nicht erlauben",
+    "summarise": "Jetzt zusammenfassen",
+    "view": "Ansehen",
+    "search": "Suchen",
+    "delete": "Löschen",
+    "waiting": "Wartet auf die Antwort",
+    "field": "Textfeld",
+    "findModel": "Modell suchen",
+    "ask": "Fragen vor dem Handeln",
+    "level": {
+      "changes": "Bei jeder Änderung",
+      "commands": "Bei Befehlen",
+      "outside": "Nur nach aussen"
+    },
+    "levelHint": {
+      "changes": "Fragt vor jeder Änderung, jedem Befehl und allem nach aussen.",
+      "commands": "Ändern im eigenen Ordner ist frei. Befehle und alles nach aussen fragen.",
+      "outside": "Im eigenen Ordner ist alles frei. Alles mit Wirkung nach aussen fragt."
+    },
+    "reachTitle": "Wie weit gilt dein Ja?",
+    "reach": {
+      "once": "Nur dieses Mal",
+      "chat": "In diesem Chat",
+      "site": "Für diese Website"
+    },
+    "tabs": "Reiter",
+    "program": "Programm",
+    "panel": "Seitenfenster",
+    "tab": {
+      "files": "Dateien",
+      "consoles": "Konsolen",
+      "chat": "Dieser Chat"
+    },
+    "switches": "Schalter",
+    "showThinking": "Denken zeigen",
+    "flowing": "Farben fliessen",
+    "effort": "Aufwand",
+    "effortUnknown": "Aufwand, nicht gemeldet",
+    "overlays": "Fenster",
+    "openPopover": "Kleines Fenster öffnen",
+    "openDialog": "Dialog öffnen",
+    "signs": "Zeichen",
+    "working": "Arbeitet",
+    "used": "Belegt",
+    "type": "Schrift",
+    "sample": "Die Temperatur wurde doppelt gezeichnet.",
+    "colours": "Farben"
   }
 }

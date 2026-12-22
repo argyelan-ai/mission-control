@@ -103,6 +103,8 @@
 }
 
 @import "tailwindcss";
+/* Style A (new chat screens, scoped to .ui-scope) — the target set, see DESIGN.md. */
+@import "./ui-foundation.css";
 
 /* `light:` = only in the light mode (ADR-087). For the few places where the
    light palette needs a different treatment than dark (e.g. a text dimmed by

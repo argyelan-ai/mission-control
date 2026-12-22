@@ -1,0 +1,116 @@
+"use client";
+
+/**
+ * Dialog and Popover of Style A. One API each, two shapes: on a phone both are
+ * a sheet from the bottom (swipe down, tap outside or Esc closes it), on the
+ * desktop a centred dialog or a panel anchored to its trigger.
+ *
+ * All of them render into document.body (DESIGN.md, Portal rule) and therefore
+ * carry `ui-scope` themselves — outside the scope the tokens do not exist.
+ * Focus moves in on opening, is held by dialog and sheet, and returns to the
+ * trigger on closing (Base UI).
+ */
+
+import { useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { useTranslations } from "next-intl";
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
+import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+import { IconX } from "@tabler/icons-react";
+import { cn } from "@/lib/utils";
+import { Button } from "./Button";
+
+const PHONE = "(max-width: 767px)";
+
+function subscribePhone(fn: () => void) {
+  const query = window.matchMedia?.(PHONE);
+  query?.addEventListener("change", fn);
+  return () => query?.removeEventListener("change", fn);
+}
+
+function usePhone(): boolean {
+  return useSyncExternalStore(subscribePhone, () => !!window.matchMedia?.(PHONE).matches, () => false);
+}
+
+export interface OverlayProps {
+  /** Always announced; `hideTitle` when the content carries its own heading. */
+  title: string;
+  hideTitle?: boolean;
+  /** The element that opens it. Leave out and drive `open` instead. */
+  trigger?: ReactElement;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  className?: string;
+  children: ReactNode;
+}
+
+const FADE = "transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0";
+const POP = "transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] data-starting-style:scale-[0.98] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0";
+const PANEL = "ui-scope ui-focus-none hairline bg-ui-popover";
+
+function Sheet({ title, hideTitle, trigger, open, onOpenChange, className, children }: OverlayProps) {
+  const t = useTranslations("common");
+  return (
+    <DrawerPrimitive.Root open={open} onOpenChange={(next) => onOpenChange?.(next)}>
+      {trigger ? <DrawerPrimitive.Trigger render={trigger} /> : null}
+      <DrawerPrimitive.Portal>
+        <DrawerPrimitive.Backdrop className={cn("ui-scope fixed inset-0 z-100 bg-ui-scrim", FADE)} />
+        <DrawerPrimitive.Viewport className="ui-scope fixed inset-0 z-100 flex items-end">
+          <DrawerPrimitive.Popup
+            className={cn(
+              PANEL,
+              "flex max-h-[calc(100dvh-52px)] w-full translate-y-(--drawer-swipe-movement-y) flex-col rounded-t-2xl border-x-0 border-b-0 pb-safe",
+              "transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-starting-style:translate-y-full data-ending-style:translate-y-full data-swiping:duration-0 data-swiping:select-none",
+            )}
+          >
+            <div aria-hidden className="mx-auto mt-2 mb-1 h-1 w-9 shrink-0 rounded-full bg-ui-muted-foreground/35" />
+            <div className={hideTitle ? "sr-only" : "flex h-12 shrink-0 items-center pr-1 pl-5"}>
+              <DrawerPrimitive.Title className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</DrawerPrimitive.Title>
+              {hideTitle ? null : <DrawerPrimitive.Close render={<Button variant="ghost" size="icon" aria-label={t("close")} />}><IconX stroke={1.75} /></DrawerPrimitive.Close>}
+            </div>
+            <DrawerPrimitive.Content className={cn("min-h-0 overflow-y-auto overscroll-contain px-5 pt-1 pb-3", className)}>{children}</DrawerPrimitive.Content>
+          </DrawerPrimitive.Popup>
+        </DrawerPrimitive.Viewport>
+      </DrawerPrimitive.Portal>
+    </DrawerPrimitive.Root>
+  );
+}
+
+export function Dialog(props: OverlayProps) {
+  const phone = usePhone();
+  if (phone) return <Sheet {...props} />;
+  const { title, hideTitle, trigger, open, onOpenChange, className, children } = props;
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={(next) => onOpenChange?.(next)}>
+      {trigger ? <DialogPrimitive.Trigger render={trigger} /> : null}
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Backdrop className={cn("ui-scope fixed inset-0 z-100 bg-ui-scrim", FADE)} />
+        <DialogPrimitive.Viewport className="ui-scope fixed inset-0 z-100 flex items-center justify-center p-4">
+          <DialogPrimitive.Popup className={cn(PANEL, POP, "max-h-full w-[460px] max-w-full overflow-y-auto rounded-xl p-5", className)}>
+            <DialogPrimitive.Title className={hideTitle ? "sr-only" : "mb-3 text-base font-semibold tracking-tight"}>{title}</DialogPrimitive.Title>
+            {children}
+          </DialogPrimitive.Popup>
+        </DialogPrimitive.Viewport>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+export function Popover({ side = "top", align = "start", ...props }: OverlayProps & { side?: "top" | "bottom"; align?: "start" | "center" | "end" }) {
+  const phone = usePhone();
+  if (phone) return <Sheet {...props} />;
+  const { title, hideTitle, trigger, open, onOpenChange, className, children } = props;
+  return (
+    <PopoverPrimitive.Root open={open} onOpenChange={(next) => onOpenChange?.(next)}>
+      {trigger ? <PopoverPrimitive.Trigger render={trigger} /> : null}
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Positioner side={side} align={align} sideOffset={8} collisionPadding={8} className="z-100">
+          <PopoverPrimitive.Popup className={cn(PANEL, POP, "max-h-(--available-height) w-[390px] max-w-(--available-width) origin-(--transform-origin) overflow-y-auto rounded-xl p-4", className)}>
+            <PopoverPrimitive.Title className={hideTitle ? "sr-only" : "mb-3 text-sm font-medium"}>{title}</PopoverPrimitive.Title>
+            {children}
+          </PopoverPrimitive.Popup>
+        </PopoverPrimitive.Positioner>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
+  );
+}

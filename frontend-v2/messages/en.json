@@ -1485,6 +1485,7 @@
       "new": "Start a new, empty chat"
     },
     "effortLevel": "Effort level",
+    "effortNotReported": "Not reported",
     "effortLevelCurrent": "Effort level: {level}",
     "effortLevelLocked": "Effort level: {level} (not switchable)",
     "effortLockedHint": "Effort cannot be switched from the chat for this agent — its runtime has no controllable terminal.",
@@ -6564,5 +6565,59 @@
       "unknown": "unknown"
     },
     "unknown": "unknown"
+  },
+  "uiKit": {
+    "title": "Building blocks",
+    "toLight": "Light",
+    "toDark": "Dark",
+    "buttons": "Buttons",
+    "allow": "Allow",
+    "deny": "Don't allow",
+    "summarise": "Summarise now",
+    "view": "View",
+    "search": "Search",
+    "delete": "Delete",
+    "waiting": "Waiting for the answer",
+    "field": "Text field",
+    "findModel": "Find a model",
+    "ask": "Ask before acting",
+    "level": {
+      "changes": "On every change",
+      "commands": "On commands",
+      "outside": "Only for the outside"
+    },
+    "levelHint": {
+      "changes": "Asks before every change, every command and everything outside.",
+      "commands": "Changes in its own folder are free. Commands and everything outside ask.",
+      "outside": "Everything in its own folder is free. Anything with an effect outside asks."
+    },
+    "reachTitle": "How far does your yes go?",
+    "reach": {
+      "once": "Just this once",
+      "chat": "In this chat",
+      "site": "For this website"
+    },
+    "tabs": "Tabs",
+    "program": "Program",
+    "panel": "Side panel",
+    "tab": {
+      "files": "Files",
+      "consoles": "Consoles",
+      "chat": "This chat"
+    },
+    "switches": "Switches",
+    "showThinking": "Show thinking",
+    "flowing": "Colours flow",
+    "effort": "Effort",
+    "effortUnknown": "Effort, not reported",
+    "overlays": "Windows",
+    "openPopover": "Open the panel",
+    "openDialog": "Open the dialog",
+    "signs": "Signs",
+    "working": "Working",
+    "used": "Used",
+    "type": "Type",
+    "sample": "The temperature was drawn twice.",
+    "colours": "Colours"
   }
 }

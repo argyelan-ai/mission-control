@@ -1,0 +1,230 @@
+/* ============================================================
+   Style A — the UI foundation for the new chat (DESIGN.md, "Style A")
+
+   This is the TARGET token set. It lives beside the older set in
+   globals.css only until the old screens have moved over; do not add
+   to the old set for new chat screens, and do not use this one outside
+   a `.ui-scope` container.
+
+   Scoped means: every value below is declared on `.ui-scope`, not on
+   :root. Outside such a container `--ui-*` does not exist and the type,
+   radius and font scales keep their old values, so nothing that exists
+   today changes. What renders into document.body (dialog, sheet,
+   popover) carries the class itself.
+   ============================================================ */
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Utilities: bg-ui-card, text-ui-muted-foreground, border-ui-border …
+   The `ui-` prefix is needed: `accent`, `border`, `text-primary` and
+   `text-muted` already mean something else in the old set. */
+@theme inline {
+  --color-ui-background: var(--ui-background);
+  --color-ui-foreground: var(--ui-foreground);
+  --color-ui-card: var(--ui-card);
+  --color-ui-popover: var(--ui-popover);
+  --color-ui-sidebar: var(--ui-sidebar);
+  --color-ui-secondary: var(--ui-secondary);
+  --color-ui-muted: var(--ui-muted);
+  --color-ui-muted-foreground: var(--ui-muted-foreground);
+  --color-ui-dim: var(--ui-dim);
+  --color-ui-primary: var(--ui-primary);
+  --color-ui-primary-foreground: var(--ui-primary-foreground);
+  --color-ui-destructive: var(--ui-destructive);
+  --color-ui-ok: var(--ui-ok);
+  --color-ui-warn: var(--ui-warn);
+  --color-ui-border: var(--ui-border);
+  --color-ui-input: var(--ui-input);
+  --color-ui-ring: var(--ui-ring);
+  --color-ui-scrim: var(--ui-scrim);
+}
+
+/* Finger-sized controls: a phone, or any device used with a finger. */
+@custom-variant touch {
+  @media (max-width: 767px), (pointer: coarse) {
+    @slot;
+  }
+}
+
+/* ---- Tokens, dark (default) ---- */
+.ui-scope {
+  --ui-background: #131311;
+  --ui-sidebar: #0d0d0b;
+  --ui-card: #191917;
+  --ui-popover: #1c1c1a;
+  --ui-secondary: #21201f;
+  --ui-muted: #252423;
+  --ui-foreground: #ebe9e4;
+  --ui-muted-foreground: #a09e9a;
+  --ui-dim: #918f8b;
+  --ui-primary: #ebe8de; /* bone, the one accent */
+  --ui-primary-foreground: #131311;
+  --ui-destructive: #eb827b;
+  --ui-ok: #85bc79;
+  --ui-warn: #d9b982;
+  --ui-border: #ebe9e41c;
+  --ui-input: #ebe9e429;
+  --ui-ring: #ebe9e473;
+  --ui-scrim: #0000008c;
+
+  /* Effort slider only (operator decision 2026-12-22): grey → lavender → violet. */
+  --ui-effort-low: #a9a6a0;
+  --ui-effort-medium: #bdb4dc;
+  --ui-effort-high: #a794ee;
+  --ui-effort-xhigh: #8e6cf5;
+  --ui-effort-max: #7438ff;
+  --ui-effort-ink: #ffffff; /* mixed into the level colour where it is text */
+  --ui-effort-ink-share: 28%;
+
+  /* ---- Scales: the same Tailwind names, other values inside the scope ---- */
+  --font-sans: "Geist", ui-sans-serif, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --text-xs: 0.703125rem; /* 11.25px */
+  --text-sm: 0.8203125rem; /* 13.125px */
+  --text-base: 0.9375rem; /* 15px */
+  --text-lg: 1.0546875rem;
+  --text-xl: 1.171875rem;
+  --text-2xl: 1.40625rem;
+  --radius-sm: 0.45rem;
+  --radius-md: 0.6rem; /* control */
+  --radius-lg: 0.75rem; /* row, card */
+  --radius-xl: 1.05rem; /* dialog, popover */
+  --radius-2xl: 1.35rem; /* sheet */
+  --ui-hairline: 1px;
+}
+
+/* ---- Tokens, light — derived from the same roles (bone and ink swap places) ---- */
+:root[data-theme="light"] .ui-scope {
+  --ui-background: #f7f6f1;
+  --ui-sidebar: #f2f0ea;
+  --ui-card: #fcfcf9;
+  --ui-popover: #fefdfc;
+  --ui-secondary: #edebe5;
+  --ui-muted: #e8e6e0;
+  --ui-foreground: #1b1916;
+  --ui-muted-foreground: #5a5853;
+  --ui-dim: #676460;
+  --ui-primary: #1b1916;
+  --ui-primary-foreground: #f7f6f1;
+  --ui-destructive: #a82e29;
+  --ui-ok: #2f672a;
+  --ui-warn: #7b5518;
+  --ui-border: #1b19161f;
+  --ui-input: #1b191633;
+  --ui-ring: #1b191699;
+  --ui-scrim: #1b191666;
+  --ui-effort-ink: #000000;
+  --ui-effort-ink-share: 45%;
+}
+
+@media (min-resolution: 2x) {
+  .ui-scope { --ui-hairline: 0.5px; }
+}
+
+/* ---- Ground rules inside the scope ---- */
+@layer base {
+  .ui-scope {
+    color: var(--ui-foreground);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.5;
+  }
+  .ui-scope,
+  .ui-scope *,
+  .ui-scope ::before,
+  .ui-scope ::after { border-color: var(--ui-border); }
+  .ui-scope button:not(:disabled) { cursor: pointer; }
+}
+
+/* One hairline: half a pixel on sharp screens. Not named `border-…`: tailwind-merge
+   would take that for a colour and drop it next to border-ui-input. */
+@utility hairline { border-style: var(--tw-border-style); border-width: var(--ui-hairline); }
+@utility hairline-t { border-top-style: var(--tw-border-style); border-top-width: var(--ui-hairline); }
+@utility hairline-b { border-bottom-style: var(--tw-border-style); border-bottom-width: var(--ui-hairline); }
+
+/* One focus ring for everything. Not in a layer, because the app-wide clay
+   ring in globals.css is not either; the corner goes back to the element's
+   own class. `ui-focus-within` moves the ring to the frame of a bare field,
+   the effort slider wears it on its thumb (on the bar while no level is known);
+   a dialog that takes the focus on opening shows none. */
+.ui-scope:focus-visible,
+.ui-scope :focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
+  border-radius: revert-layer;
+}
+.ui-scope.ui-focus-none:focus-visible,
+.ui-scope .ui-focus-none:focus-visible,
+.ui-scope .ui-focus-within :focus-visible,
+.ui-scope .ui-effort :focus-visible { outline: none; }
+.ui-scope .ui-focus-within:has(:focus-visible),
+.ui-scope .ui-effort:has(:focus-visible) .ui-effort-thumb,
+.ui-scope .ui-effort:not([data-level]):has(:focus-visible) .ui-effort-track {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
+}
+
+.ui-scope ::selection {
+  background-color: color-mix(in srgb, var(--ui-foreground) 22%, transparent);
+  color: var(--ui-foreground);
+}
+
+/* ---- Motion ---- */
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+.ui-spin { animation: ui-spin 0.9s linear infinite; }
+@keyframes ui-ping { from { transform: scale(0.6); opacity: 0.7; } to { transform: scale(2.2); opacity: 0; } }
+.ui-ping { opacity: 0; animation: ui-ping 1.4s ease-out infinite; }
+
+/* ---- Effort slider: one colour per level; registered so a change blends ---- */
+@property --ui-effort { syntax: "<color>"; inherits: true; initial-value: #a9a6a0; }
+.ui-effort { --ui-effort: var(--ui-effort-low); transition: --ui-effort 320ms ease-out; }
+.ui-effort[data-level="medium"] { --ui-effort: var(--ui-effort-medium); }
+.ui-effort[data-level="high"] { --ui-effort: var(--ui-effort-high); }
+.ui-effort[data-level="xhigh"] { --ui-effort: var(--ui-effort-xhigh); }
+.ui-effort[data-level="max"] { --ui-effort: var(--ui-effort-max); }
+.ui-effort-word { color: color-mix(in srgb, var(--ui-effort-ink) var(--ui-effort-ink-share), var(--ui-effort)); }
+.ui-effort-fill {
+  background: linear-gradient(90deg, color-mix(in oklab, var(--ui-effort) 42%, var(--ui-muted)), var(--ui-effort));
+  transition: width 260ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+/* a light runs towards the thumb; the fill clips it */
+@keyframes ui-effort-run { from { transform: translateX(-90px); } to { transform: translateX(520px); } }
+.ui-effort-light {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 90px;
+  background: linear-gradient(90deg, transparent, #fff, transparent);
+  opacity: 0.6;
+  animation: ui-effort-run var(--ui-effort-speed, 3s) linear infinite;
+}
+.ui-effort-thumb {
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 var(--ui-effort-glow, 0) color-mix(in oklab, var(--ui-effort) 75%, transparent);
+  transition: left 260ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 260ms;
+}
+@keyframes ui-effort-flow { to { background-position: -200% 0; } }
+.ui-effort-flow {
+  background: linear-gradient(90deg, var(--ui-effort-low) 0%, var(--ui-effort-medium) 12%, var(--ui-effort-high) 25%, var(--ui-effort-xhigh) 37%, var(--ui-effort-max) 50%, var(--ui-effort-xhigh) 63%, var(--ui-effort-high) 75%, var(--ui-effort-medium) 88%, var(--ui-effort-low) 100%) 0 0 / 200% 100%;
+  animation: ui-effort-flow 2.4s linear infinite;
+}
+.ui-effort-flow .ui-effort-light { display: none; }
+
+/* ---- Reduced motion: everything in the scope stands still, nothing disappears
+   except pure decoration. One rule, so no component can forget it. ---- */
+@media (prefers-reduced-motion: reduce) {
+  .ui-scope,
+  .ui-scope *,
+  .ui-scope ::before,
+  .ui-scope ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .ui-effort-light { display: none; }
+}

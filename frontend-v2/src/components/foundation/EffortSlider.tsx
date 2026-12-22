@@ -1,0 +1,96 @@
+"use client";
+
+/**
+ * Effort slider of Style A: one stop per level the model really reports, never
+ * a guessed one. Its grey-to-violet colours are the only ones of their kind in
+ * the app (DESIGN.md, "Style A"; operator decision 2026-12-22).
+ *
+ * `value` is what the program confirmed, not what was wished for: the caller
+ * changes it after the confirmation and sets `disabled` in between. No value,
+ * or one the model does not list, means "not reported": the stops are shown and
+ * can be chosen, but nothing looks chosen (ADR-117 §4.3).
+ *
+ * A native range input lies on top, so dragging, tapping, arrow keys and
+ * screen readers work; everything visible is drawn below it.
+ */
+
+import type { CSSProperties } from "react";
+import { useTranslations } from "next-intl";
+import { useEffortWord } from "@/lib/effortWord";
+import { cn } from "@/lib/utils";
+
+export interface EffortSliderProps {
+  /** Levels in ascending order, as reported for this model. Render nothing for an empty list. */
+  levels: string[];
+  /** The confirmed level; leave out while none is reported. */
+  value?: string;
+  onValueChange: (level: string) => void;
+  /** The level the model uses by itself, if reported. */
+  defaultLevel?: string;
+  /** All colours flow (the mode above the highest level). */
+  flowing?: boolean;
+  disabled?: boolean;
+}
+
+export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowing, disabled }: EffortSliderProps) {
+  const t = useTranslations("sessions");
+  const word = useEffortWord();
+  if (!levels.length) return null;
+
+  const index = value === undefined ? -1 : levels.indexOf(value);
+  const known = index >= 0;
+  const at = (i: number) => (levels.length === 1 ? 0.5 : i / (levels.length - 1));
+  const left = (i: number) => ({ left: `${at(i) * 100}%` });
+  // Not reported: the field gets one more position, left of the lowest level and
+  // clipped away. Its value then differs from every level, so choosing the lowest
+  // one is a change too (a range input is silent when its value stays the same).
+  const extra = known ? 0 : levels.length === 1 ? 1 : 1 / (levels.length - 1);
+  const start = known ? 0 : at(0) - extra;
+  const inputStyle: CSSProperties = known
+    ? { left: "-12px", width: "calc(100% + 24px)" }
+    : { left: `calc(${start * 100}% - 12px)`, width: `calc(${(at(levels.length - 1) - start) * 100}% + 24px)`, clipPath: `inset(0 0 0 calc((100% - 24px) * ${extra / (at(levels.length - 1) - start)}))` };
+
+  return (
+    <div
+      data-base-ui-swipe-ignore
+      data-level={known ? value : undefined}
+      className={cn("ui-effort", disabled && "opacity-50")}
+      style={known ? ({ "--ui-effort-glow": `${Math.round(18 * at(index))}px`, "--ui-effort-speed": `${(3.4 - 2 * at(index)).toFixed(2)}s` } as CSSProperties) : undefined}
+    >
+      <div className="relative mx-5 h-8 touch:h-11">
+        <div className="ui-effort-track absolute top-1/2 h-2.5 w-[calc(100%+20px)] -translate-x-[10px] -translate-y-1/2 overflow-hidden rounded-full bg-ui-muted touch:h-3">
+          {known ? (
+            <div className={cn("ui-effort-fill relative h-full overflow-hidden rounded-full", flowing && "ui-effort-flow")} style={{ width: `calc(10px + (100% - 20px) * ${at(index)})` }}>
+              <span className="ui-effort-light" />
+            </div>
+          ) : null}
+        </div>
+        {levels.map((l, i) => (
+          <span key={l} style={left(i)} className={cn("absolute top-1/2 size-1 -translate-x-1/2 -translate-y-1/2 rounded-full", i < index ? "bg-ui-background/60" : "bg-ui-foreground/40")} />
+        ))}
+        {known ? <span style={left(index)} className="ui-effort-thumb absolute top-1/2 size-5 rounded-full border-2 border-ui-popover bg-ui-foreground touch:size-6" /> : null}
+        <input
+          type="range"
+          min={known ? 0 : -1}
+          max={levels.length - 1}
+          step={1}
+          value={index}
+          disabled={disabled}
+          onChange={(e) => onValueChange(levels[Number(e.target.value)])}
+          aria-label={t("effortLevel")}
+          aria-valuetext={known ? word(value) : t("effortNotReported")}
+          style={inputStyle}
+          className="absolute inset-y-0 m-0 h-full cursor-pointer opacity-0 disabled:cursor-default"
+        />
+      </div>
+      <div aria-hidden className="relative mx-5 h-8 text-xs">
+        {levels.map((l, i) => (
+          <span key={l} style={left(i)} className={cn("absolute top-0 -translate-x-1/2 text-center whitespace-nowrap", i === index ? "ui-effort-word font-medium" : "text-ui-muted-foreground")}>
+            {word(l)}
+            {l === defaultLevel ? <span className="block text-ui-dim">{word("default")}</span> : null}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}

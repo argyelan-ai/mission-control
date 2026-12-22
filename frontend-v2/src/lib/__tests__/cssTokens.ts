@@ -4,8 +4,11 @@ import path from "path";
 /** Test helper: read custom-property declarations from globals.css blocks. */
 export const GLOBALS_CSS = path.resolve(__dirname, "../../styles/globals.css");
 
-export function cssText(): string {
-  return readFileSync(GLOBALS_CSS, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+/** Style A, the scoped target set (DESIGN.md, "Style A"). */
+export const UI_FOUNDATION_CSS = path.resolve(__dirname, "../../styles/ui-foundation.css");
+
+export function cssText(file = GLOBALS_CSS): string {
+  return readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
 /** Declarations of the first top-level block whose selector matches exactly. */

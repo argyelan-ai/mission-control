@@ -104,6 +104,8 @@ components:
 
 # Design System: Mission Control v5 "Signal · warm"
 
+> **New chat screen? Use [Style A](#style-a--the-target-for-new-chat-screens), not the tokens described here.** Everything outside that section describes the older set, which goes away once the last screen has moved.
+
 ## Overview
 
 **Creative North Star: "The Control Room — Signal"**
@@ -124,6 +126,54 @@ This system explicitly rejects: the generic AI-tool purple, color gradients, neo
 - Round radii (6–28px) for things you touch, 4px in the grid; 1px lines, corner ticks as position marks
 - JetBrains Mono as signature: micro-labels (`.label-sys`), IDs, stats, data stream — Clash Display for titles/wordmark, General Sans for UI text
 - Calm motion: short fades/slides with ease-out, no bounce, no glow
+
+## Style A — the target for new chat screens
+
+**There are two token sets in the code right now, on purpose and for a limited time.** Before you style anything, pick the right one:
+
+| | Style A (**target**) | v5 "Signal · warm" (old) |
+|---|---|---|
+| Use it for | every screen of the new chat, and every screen that is moved over | fixing screens that exist today and have not been moved |
+| Never | outside a `.ui-scope` container | in a new chat screen |
+| Values | `frontend-v2/src/styles/ui-foundation.css` (`--ui-*`) | `globals.css` (`:root`), `lib/colors.ts` |
+| Components | `frontend-v2/src/components/foundation/` | `components/ui/`, `components/shared/` |
+| Icons | `@tabler/icons-react`, stroke 1.75 | `lucide-react` |
+| Look at it | `npm run dev`, then `/ui-kit` (development only) | the running app |
+
+**What "scoped" means.** All values are declared on the class `.ui-scope`, not on `:root`. The new chat view puts that class on its outermost element. Inside, `bg-ui-card`, `text-ui-muted-foreground` and so on have a colour, and the shared scale classes (`text-sm`, `rounded-md`, `font-sans`, `font-mono`) take Style A sizes. Outside, `--ui-*` does not exist and those classes keep their old values, so existing pages do not change. Dialogs, sheets and popovers render into `document.body` (Portal rule), outside the view: they carry `.ui-scope` themselves. `components/foundation/Overlay.tsx` does that already.
+
+**When the old set goes.** Screens move over as a whole, never half: one file uses one set (ratchet rule `style-a-mixed`, allowed: 0). When the last screen has moved, the old set (the colour tokens in `globals.css`, `lib/colors.ts`, the old shared components, the Radix, Lucide and font files nobody uses any more) is deleted, `.ui-scope` moves to `<body>`, and this section replaces the ones it overrides. Until then: do not add tokens to the old set for new work.
+
+**What applies.** For Style A screens this section replaces *Colors*, *Typography*, *Shapes*, *Components* and the frontmatter values. **Composition (K1–K14)**, the Portal rule, the Flat rule and the Alpha idea (no text dimmed through `opacity`) stay in force. Where K13 says Clay, JetBrains Mono and Clash Display, read bone, Geist Mono and Geist.
+
+### Colors
+- **Ground:** warm near-black, one step per layer: `sidebar` → `background` (page) → `card` → `popover` → `secondary` → `muted` (hover, selected, tracks). Light: warm paper, cards lighter than the page.
+- **Text:** `foreground`, `muted-foreground`, `dim`. All three, and `ok`, `warn`, `destructive`, are ≥ 4.5:1 on every ground in both themes.
+- **One accent: bone** (`primary`, #EBE8DE). It marks the one primary button of a screen and what is running right now, nothing else. In light, bone and ink swap places: the primary button is ink on paper. **Selection is neutral** (`muted` + a stronger line), never the accent.
+- **Colour means status** (`ok`, `warn`, `destructive`), always with a word or an icon. No clay, no cyan.
+- **The one exception to the Zero-Purple rule:** the effort slider runs from grey over lavender to violet and may glow (operator decision 2026-12-22). `--ui-effort-*` is used in `EffortSlider.tsx` and nowhere else.
+- **Light is derived** from the same roles and is not accepted by the operator yet; no screen ships it before the operator has seen it.
+
+### Type, shape, spacing
+- **Geist** for everything, **Geist Mono** only for machine values (path, command, branch). Sizes: `text-xs` 11.25 · `text-sm` 13.125 (controls, lists) · `text-base` 15 (reading) · `text-lg` · `text-xl` · `text-2xl`. Weights 400, 500, 600. Sentence case, no capitals as decoration.
+- **Corners:** control `rounded-md` 9.6 · row and card `rounded-lg` 12 · dialog and popover `rounded-xl` 16.8 · sheet `rounded-2xl` 21.6 px.
+- **Lines:** `hairline`, `hairline-t`, `hairline-b` (half a pixel on sharp screens). Surfaces are separated by a line and a tone, no shadow.
+- **Spacing:** 2 · 4 · 6 · 8 · 10 · 12 · 14 · 16 · 20 · 24 · 32 · 48 · 64 px. The half steps belong to this scale; other values are red in the ratchet (`style-a-offscale`).
+
+### Components
+| Component | For |
+|---|---|
+| `Button` | `primary` (one per screen), `secondary`, `outline`, `ghost`; sizes `md`, `sm`, `icon`, `icon-sm` |
+| `Input` | one line of text, optional icon in front |
+| `Tabs`, `TabPanel` | `segment` (filled strip) or `line` (head of the side panel) |
+| `Dialog`, `Popover` | on the phone both are a sheet from the bottom, on the desktop a centred dialog or a panel at its trigger |
+| `ChoiceGroup`, `Switch` | one of a few (`rows`, `tiles`); on or off |
+| `EffortSlider` | the levels a model reports, nothing guessed |
+| `Caption`, `IconTile`, `Meter`, `Ring`, `LiveDot`, `Spinner` | show something, cannot be pressed |
+
+A missing building block is added there and shown on `/ui-kit`, not built inside a screen. Harness marks come from `components/shared/HarnessIcon.tsx`; third-party logos are not copied in again.
+
+**Built in, do not rebuild:** keyboard operation and focus return (Base UI), one focus ring for the whole scope, 44 px finger targets through the `touch:` variant (phone width or coarse pointer), and one rule that stops all motion inside the scope under `prefers-reduced-motion`.
 
 ## Colors
 

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BASELINE, SRC_DIR, compare, countRules, countThemeWeights, scan } from "../ratchet.mjs";
+import { BASELINE, SRC_DIR, compare, countRules, countStyleA, countThemeWeights, isStyleA, scan } from "../ratchet.mjs";
 
 describe("design ratchet — rules", () => {
   it("counts free values and leaves tokens alone", () => {
@@ -28,6 +28,24 @@ describe("design ratchet — rules", () => {
   it("theme guard: numeric --font-* weights and font-weight: var(--font-*)", () => {
     expect(countThemeWeights("--font-sans: 'General Sans';\n--font-semibold: 600;\nbody{font-weight: var(--font-body)}")).toEqual({ "theme-font-weight": 2 });
     expect(countThemeWeights("--font-weight-semibold: 600;\nbody{font-weight: var(--font-weight-normal)}")).toEqual({ "theme-font-weight": 0 });
+  });
+});
+
+describe("design ratchet — Style A (new chat screens)", () => {
+  const A = "components/foundation/X.tsx";
+  it("knows a Style A file by folder, token or import, and leaves the rest alone", () => {
+    expect(isStyleA(A, "")).toBe(true);
+    expect(isStyleA("components/chat2/X.tsx", `<div className="p-2 hover:bg-ui-muted" />`)).toBe(true);
+    expect(isStyleA("components/chat2/X.tsx", `import { Button } from "@/components/foundation/Button";`)).toBe(true);
+    expect(isStyleA("components/chat/X.tsx", `<div className="bg-ui px-5 text-primary" style={{ color: C.text }} />`)).toBe(false);
+  });
+  it("half steps are on its scale, other steps are not", () => {
+    expect(countStyleA(A, `className="px-2.5 py-1.5 gap-5 touch:p-7 mt-9"`)["style-a-offscale"]).toBe(2);
+  });
+  it("a file that uses both token sets counts as mixed", () => {
+    expect(countStyleA(A, `<i className="bg-ui-card" style={{ color: "var(--color-accent)" }} />`)["style-a-mixed"]).toBe(1);
+    expect(countStyleA(A, `import { C } from "@/lib/colors";`)["style-a-mixed"]).toBe(1);
+    expect(countStyleA(A, `<i className="bg-ui-card" />`)["style-a-mixed"]).toBe(0);
   });
 });
 

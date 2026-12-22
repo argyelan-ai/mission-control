@@ -6,6 +6,9 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // `page.dev.tsx` is a page only while developing (the component page
+  // /ui-kit); a production build does not see it at all.
+  pageExtensions: [...(process.env.NODE_ENV === "development" ? ["dev.tsx"] : []), "tsx", "ts"],
   typescript: {
     ignoreBuildErrors: true,
   },
