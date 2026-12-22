@@ -193,6 +193,81 @@ _KEYS = {"entry": ("msg:", "e:", "tool:", "card:"), "compaction": ("compaction:"
 _MAX_KEY = 300
 
 
+#: What an entry may be and what it may say, by kind (the table of the spec).
+#: An allowlist: the words come from the place, and a client takes some kinds
+#: and fields for MC's or the operator's own — a card, ``source``, an
+#: ``answer``. What is not here is not stored.
+_TEXT = frozenset({"text", "chars", "incomplete"})
+_FIELDS: dict[str, frozenset[str]] = {
+    "message": _TEXT | {"role", "origin", "message"},
+    "thinking": _TEXT | {"duration_ms"},
+    "tool": frozenset({
+        "status", "kind", "name", "title", "call", "input", "result", "result_chars", "exit_code", "found",
+        "details", "details_cut", "locations", "ended_at", "diffs", "images", "helpers",
+    }),
+    "plan": frozenset({"items"}),
+    "error": _TEXT | {"code", "data"},
+    "notice": _TEXT | {"code", "data"},
+}
+_ROLES = ("user", "assistant")
+_ORIGINS = ("operator", "task", "nudge", "handoff")
+_ASKED = {
+    "question": frozenset({"message", "schema", "plan_approval"}),
+    "permission": frozenset({"title", "tool_kind", "call", "input", "choices"}),
+}
+_CLOSED = ("answered", "declined", "cancelled", "expired")
+
+#: Codes of the notice that stands for something this code does not take as
+#: what it says it is.
+UNKNOWN_KIND = "unknown_kind"
+UNKNOWN_ROLE = "unknown_role"
+UNKNOWN_REQUEST = "unknown_request"
+
+
+def _only(value: Any, names: Iterable[str]) -> dict[str, Any]:
+    return {k: v for k, v in value.items() if k in names} if isinstance(value, dict) else {}
+
+
+def _listed(value: Any, names: Iterable[str]) -> list[dict[str, Any]]:
+    return [_only(v, names) for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
+def _notice(code: str, was: Any, data: Any) -> dict[str, Any]:
+    """Not refused, because nothing the harness says is dropped; not taken at
+    its word either. Its text stays readable."""
+    said = data if isinstance(data, dict) else {}
+    text = next((said[k] for k in ("text", "message", "title") if isinstance(said.get(k), str) and said[k]), "")
+    return {"kind": "notice", "code": code, "text": text, "data": {"kind": str(was)[:40]}}
+
+
+def _said(kind: Any, data: Any) -> dict[str, Any]:
+    """The payload of an ``entry`` line."""
+    if not isinstance(kind, str) or kind not in _FIELDS:
+        return _notice(UNKNOWN_KIND, kind, data)
+    out = _only(data, _FIELDS[kind])
+    if kind == "message":
+        if out.get("role") not in _ROLES:
+            return _notice(UNKNOWN_ROLE, out.get("role"), data)
+        if out.get("origin") not in _ORIGINS:
+            out.pop("origin", None)
+            if out["role"] == "user":
+                out["origin"] = None  # unknown
+    elif kind == "tool":
+        if "kind" in out:
+            out["tool_kind"] = out.pop("kind")
+        if "images" in out:
+            out["images"] = _listed(out["images"], ("sha256", "mime", "bytes", "file", "missing"))
+    elif kind in ("error", "notice"):
+        # Values for the sentence of a card, nothing that acts: a client sends
+        # the turn's message again by its id, not a text that stands here.
+        out["data"] = {
+            k: v for k, v in (out["data"] if isinstance(out.get("data"), dict) else {}).items()
+            if k != "retryText" and isinstance(v, (str, int, float, bool))
+        }
+    out["kind"] = kind
+    return out
+
+
 def _kind_of(line: dict[str, Any]) -> str | None:
     kind = line["type"]
     if kind in ("request_opened", "request_closed"):
@@ -306,17 +381,19 @@ class Fold:
             entry.native_ref, entry.changed = native_ref, True
 
     def _entry(self, item: dict[str, Any]) -> None:
-        data = dict(item["data"]) if isinstance(item.get("data"), dict) else {}
         stored = self.entries.get(item["key"])
+        kind, data = item.get("kind"), item.get("data")
         if item.get("replaced") and stored is not None:
             # The writer lost this content: what is known already stays.
-            data = {**{k: v for k, v in stored.payload.items() if k != "tool_kind"},
-                    **({"kind": stored.payload["tool_kind"]} if "tool_kind" in stored.payload else {}), **data}
-        kind = str(item.get("kind") or (stored.payload.get("kind") if stored else None) or "notice")[:40]
-        if kind == "tool" and "kind" in data:
-            data["tool_kind"] = data.pop("kind")
-        data["kind"] = kind
-        self._put(item["key"], item, data)
+            known = {k: v for k, v in stored.payload.items() if k not in ("kind", "tool_kind")}
+            if "tool_kind" in stored.payload:
+                known["kind"] = stored.payload["tool_kind"]
+            kind = kind or stored.payload.get("kind")
+            data = {**known, **(data if isinstance(data, dict) else {})}
+        if item.get("replaced") and kind == "message" and "role" not in (data or {}):
+            # The key still says who spoke (the table of the spec).
+            data = {**(data or {}), "role": "user" if item["key"].startswith("msg:") else "assistant"}
+        self._put(item["key"], item, _said(kind, data))
 
     def _compaction(self, item: dict[str, Any]) -> None:
         names = ("text", "method", "first_kept", "tokens_before", "tokens_after")
@@ -344,14 +421,25 @@ class Fold:
     # -- requests --------------------------------------------------------------
 
     def _request_opened(self, item: dict[str, Any]) -> None:
-        data = item["data"] if isinstance(item.get("data"), dict) else {}
-        self._put(item["key"], item, {**data, "kind": "request", "type": item.get("request"), "status": "open"})
+        sort, data = item.get("request"), item.get("data")
+        if not isinstance(sort, str) or sort not in _ASKED:
+            self._put(item["key"], item, _notice(UNKNOWN_REQUEST, sort, data))
+            return
+        asked = _only(data, _ASKED[sort])
+        if "plan_approval" in asked:
+            asked["plan_approval"] = asked["plan_approval"] is True
+        if "choices" in asked:
+            asked["choices"] = _listed(asked["choices"], ("id", "name", "kind"))
+        self._put(item["key"], item, {**asked, "kind": "request", "type": sort, "status": "open"})
 
     def _request_closed(self, item: dict[str, Any]) -> None:
         stored = self.entries.get(item["key"])
+        if stored is not None and stored.payload.get("kind") != "request":
+            return  # it was never one here
         asked = dict(stored.payload) if stored else {"kind": "request", "type": None}
+        status = item.get("status")
         self._put(item["key"], item, {
-            **asked, "status": item.get("status"), "answer": item.get("answer"),
+            **asked, "status": status if status in _CLOSED else "cancelled", "answer": item.get("answer"),
             "reason": item.get("reason"), "ended_at": _ended_at(item),
         })
 

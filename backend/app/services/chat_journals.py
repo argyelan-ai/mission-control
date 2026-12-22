@@ -72,6 +72,7 @@ def _keep_pictures(media: chat_media.MediaContext | None, images: Any) -> list[d
         ref["id"] for ref in (media.from_refs(
             [{"sha256": i.get("sha256"), "mimeType": i.get("mime")} for i in images]) if media else [])
     }
+    images = [{k: v for k, v in i.items() if k != "missing"} for i in images]
     return [i if i.get("sha256") in kept else {**i, "missing": True} for i in images]
 
 

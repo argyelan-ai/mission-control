@@ -25,7 +25,7 @@ not know is shown as its `text`, or not at all.
 
 | `kind` | Key | Fields |
 |---|---|---|
-| `message`, `thinking`, `plan`, `error`, `notice` | `msg:` · `e:` · `card:` | as in the journal |
+| `message`, `thinking`, `plan`, `error`, `notice` | `msg:` · `e:` · `card:` | the ones of the journal's table |
 | `tool` | `tool:` | as in the journal, with the sort of step in **`tool_kind`**. `helpers[].status` also says how a helper ended after the turn. An image with `missing: true` could not be kept |
 | `turn` | `turn:<id>` | `status`: `running` · `ended`; `trigger`, `message`, `attempt`, `cause`, `model`, `effort`; once ended `reason`, `stop_reason`, `code`, `detail`, `by`, `background`, `usage`, `context`, `cost`, `ended_at`. `beginning: "unknown"` = its start was lost. **Several turns can run at once** |
 | `request` | `req:` | `type`: `question` · `permission`; `status`: `open` · `answered` · `declined` · `cancelled` · `expired`; what was asked; once closed `answer`, `reason`, `ended_at`. It can open again |
@@ -33,6 +33,21 @@ not know is shown as its `text`, or not at all.
 | `gap` | `gap:` | **Something is missing here.** `reason`, `lost` (how many lines, `null` = not known), `since` |
 
 A result is cut at 32 Ki characters (`resultTruncated`), a text at 128 Ki (`textTruncated`).
+
+## What a place cannot say
+
+The journal lies in a folder the agent can write to. So an entry has only the kinds and fields of the
+journal's table; the ingester stores nothing else, and a client can rely on it:
+
+- `card`, `switch` and every other kind come from MC alone. An unknown kind becomes a `notice` with code
+  `unknown_kind`, a message by somebody else than `user` or `assistant` one with `unknown_role`, a request
+  that is neither `question` nor `permission` one with `unknown_request`. The text stays readable, nothing is dropped.
+- No entry of a journal carries `source`, `teammate`, `install`, or an answer it was not given in a
+  `request_closed`. `origin` is one of the list or `null`.
+- `error` and `notice`: `code`, `text`, and in `data` single values for the sentence. They are the place's words:
+  plain text, no links. `retryText` is not stored. A client offers "send again" for the message of the turn, by its id.
+- What it still can claim: that the operator said something (`msg:`) or answered. That ends when MC writes
+  those entries itself (ADR-117 §5.1).
 
 ## `gap.reason`
 
