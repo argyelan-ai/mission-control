@@ -1,0 +1,567 @@
+"""The comparison before the switch (ADR-117, etappe 1, PR 9).
+
+It decides whether the chat core may take over, so the tests ask one thing
+first: does it find what is missing, also when it is missing on both sides?
+
+``fixtures/chat_compare``: real sessions of omp 18.14.2 with a scripted model,
+each as the journal, today's copy and omp's own file (long texts and settings
+cut out).
+"""
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import text
+from sqlmodel import select
+
+from app import database
+from app.config import settings
+from app.models.chat_record import Chat, ChatEvent, ChatSession
+from app.services import chat_compare, chat_journals, chat_record, sealed_chat_mirror
+from app.services.chat_core import compare as cc
+from app.services.chat_core.journal import Fold
+from app.services.chat_record_import import _read_events
+from app.services.omp_own_record import own_record
+from app.services.transcript_adapters import adapter_for_harness
+from tests.chat_journal_kit import source, to_end
+from tests.test_chat_core_read import BASE, _act, _user
+from tests.test_chat_core_write import _db
+from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
+
+pytestmark = pytest.mark.asyncio
+
+REAL = Path(__file__).parent / "fixtures" / "chat_compare"
+CASES = sorted(p.name for p in REAL.iterdir())
+SIDES = ("journal", "today", "own")
+AGENT = SimpleNamespace(slug="omp-a", sealed=False, id=None, harness="omp", agent_runtime="cli-bridge")
+
+
+def load(case: str) -> dict[str, list[dict]]:
+    return {s: [json.loads(x) for x in (REAL / case / f"{s}.jsonl").read_text().splitlines()] for s in SIDES}
+
+
+def lay(root: Path, sides: dict[str, list[dict]]) -> tuple[str, dict[str, Path]]:
+    """The three files where the harness and the adapter put them."""
+    native = next(x["session"] for x in sides["journal"] if x["type"] == "opened")
+    folder = root / "--workspace--"
+    paths = {
+        "journal": folder / ".mc" / "journal" / f"{native}.jsonl",
+        "today": folder / ".mc" / f"2026-12-22T20-04-13_{native}.jsonl",
+        "own": folder / f"2026-12-22T20-04-12-395Z_{native}.jsonl",
+    }
+    for side, path in paths.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in sides[side]))
+    return native, paths
+
+
+def judge(tmp_path: Path, sides: dict[str, list[dict]]) -> cc.Result:
+    native, paths = lay(tmp_path, sides)
+    fold = Fold({}, last_ts=None, now=datetime.now(timezone.utc))
+    for line in sides["journal"]:
+        fold.apply(line)
+    _, last = cc.last_words(sides["journal"])
+    return cc.compare(
+        cc.core_items(fold.entries, last),
+        cc.today_items(_read_events(AGENT, adapter_for_harness("omp"), paths["today"])[0]),
+        cc.own_items(own_record(tmp_path, native)), silences=cc.silences_of(sides["journal"]),
+    )
+
+
+def open_ones(result: cc.Result) -> list[tuple[str, str]]:
+    return [(d.kind, d.what) for d in result.unexplained]
+
+
+def _in_journal(sides, begins: str) -> list[dict]:
+    return [x for x in sides["journal"] if x["type"] == "entry" and x["data"].get("text", "").startswith(begins)]
+
+
+# ── Real sessions ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("case", CASES)
+async def test_a_real_session_has_no_difference_without_an_explanation(case, tmp_path):
+    result = judge(tmp_path, load(case))
+    assert open_ones(result) == []
+    assert result.counts["operator"]["own"] >= 1, "the third side was really read"
+
+
+async def test_the_reasons_are_the_ones_that_fit(tmp_path):
+    reasons = {(d.kind, d.reason) for d in judge(tmp_path / "s", load("story")).differences}
+    assert ("agent", cc.GONE_ON) in reasons and ("step", cc.LAST_WORD) in reasons
+    reasons = {(d.kind, d.reason) for d in judge(tmp_path / "r", load("restart-1")).differences}
+    # A loss on both sides, found by the third count and explained by a fact.
+    assert ("step", cc.AFTER_DEATH) in reasons and ("agent", cc.FAILED_TRY) in reasons
+    reasons = {(d.kind, d.reason) for d in judge(tmp_path / "t", load("tools")).differences}
+    assert ("step", cc.OWN_NAME) in reasons and ("file change", cc.DRAWN) in reasons
+    assert {("operator", cc.COMMAND), ("agent", cc.COMMAND)} <= {
+        (d.kind, d.reason) for d in judge(tmp_path / "c", load("slash")).differences}
+
+
+@pytest.mark.parametrize("case", CASES)
+async def test_every_single_entry_that_the_journal_loses_is_found(case, tmp_path):
+    """Each entry of each real session, one at a time: its lines go."""
+    sides = load(case)
+    keys = list(dict.fromkeys(x["key"] for x in sides["journal"] if x["type"] in ("entry", "compaction")))
+    assert keys
+    for n, key in enumerate(keys):
+        cut = {**sides, "journal": [x for x in sides["journal"] if x.get("key") != key]}
+        assert open_ones(judge(tmp_path / str(n), cut)), f"{key} is gone and nobody says so"
+
+
+@pytest.mark.parametrize("case", CASES)
+async def test_what_the_shared_receiver_loses_is_found_by_the_third_count(case, tmp_path):
+    """The point of it all: gone on BOTH sides, so old against new is equal."""
+    sides, tried = load(case), 0
+    for n, own in enumerate(sides["own"]):
+        said = own.get("message") or {}
+        blocks = [b for b in said.get("content") or [] if isinstance(b, dict)]
+        texts = {b.get("text") or b.get("thinking") for b in blocks if b.get("type") in ("text", "thinking")} - {None}
+        calls = {b["id"] for b in blocks if b.get("type") == "toolCall"}
+        if said.get("role") not in ("user", "assistant") or not texts | calls:
+            continue
+        both = {
+            **sides,
+            "journal": [x for x in sides["journal"] if not (
+                x["type"] == "entry" and (x["data"].get("text") in texts or x["data"].get("call") in calls))],
+            "today": [x for x in sides["today"] if not (
+                calls & {(x.get("message") or {}).get("toolCallId")}
+                or any(b.get("id") in calls or (b.get("text") or b.get("thinking")) in texts
+                       for b in (x.get("message") or {}).get("content") or []))],
+        }
+        assert len(both["journal"]) < len(sides["journal"])
+        lost = [d for d in judge(tmp_path / str(n), both).unexplained if "in the agent's file, not in" in d.what]
+        assert lost, f"own line {n} is gone on both sides and nobody says so"
+        tried += 1
+    assert tried >= 2
+
+
+# ── One thing changed ────────────────────────────────────────────────────
+
+
+async def test_other_words_another_time_another_place(tmp_path):
+    sides = load("queue")
+    first = _in_journal(sides, "First answer")[-1]
+
+    def changed(name: str, **how) -> list[tuple[str, str]]:
+        new = copy.deepcopy(sides)
+        for line in new["journal"]:
+            if line.get("key") == first["key"]:
+                line.update({k: v for k, v in how.items() if k != "text"})
+                if "text" in how:
+                    line["data"]["text"] = how["text"]
+        return open_ones(judge(tmp_path / name, new))
+
+    assert ("agent", "has other words than in the agent's file") in changed("words", text="First answer, written fast.")
+    late = "2026-12-22T21:04:16.000Z"
+    found = changed("time", ts=late, at=late)
+    assert ("agent", "has another time than in the agent's file") in found
+    assert any("another place" in what for _, what in found)
+
+
+async def test_an_entry_twice_is_found(tmp_path):
+    sides = load("queue")
+    line = _in_journal(sides, "First answer")[-1]
+    sides["journal"].append({**line, "key": line["key"] + "9", "native_ref": None})
+    assert ("agent", "is in the new record, not in the agent's file") in open_ones(judge(tmp_path, sides))
+
+
+async def test_a_step_with_another_name_result_or_end(tmp_path):
+    def found(folder, **how):
+        sides = load("tools")
+        for line in sides["journal"]:
+            if line["type"] == "entry" and line["data"].get("name") == "bash" and line["data"]["status"] != "running":
+                line["data"].update(how)
+        return {what for kind, what in open_ones(judge(tmp_path / folder, sides)) if kind == "step"}
+
+    assert "has another name than in the agent's file" in found("name", name="shell")
+    assert "has another result than in the agent's file" in found("result", result="something else")
+    assert "ended otherwise than in the agent's file" in found("end", status="failed")
+    assert "ended in the agent's file, not in the new record" in found("open", status="unfinished")
+
+
+async def test_a_picture_that_is_gone_or_could_not_be_kept(tmp_path):
+    for name, images in (("gone", []), ("lost", [{"sha256": "a" * 64, "missing": True}])):
+        sides = load("image")
+        for line in sides["journal"]:
+            if line["type"] == "entry" and line["kind"] == "tool" and line["data"].get("images"):
+                line["data"]["images"] = images
+        assert "picture" in {kind for kind, _ in open_ones(judge(tmp_path / name, sides))}
+
+
+async def test_a_gap_is_never_fine_and_an_unknown_line_is_never_passed_over(tmp_path):
+    sides = load("queue")
+    sides["own"].append({"type": "brand_new", "id": "x", "timestamp": sides["own"][-1]["timestamp"]})
+    sides["own"].append({"type": "custom_message", "customType": "launch-completion", "display": True, "id": "y",
+                         "timestamp": sides["own"][-1]["timestamp"], "content": "the server is up"})
+    found = judge(tmp_path / "a", sides).unexplained
+    assert {(d.kind, d.example) for d in found} == {("other", "brand_new"), ("report", "the server is up")}
+    entries = {"gap:1": SimpleNamespace(ts=None, payload={"kind": "gap", "reason": "not_written"}, native_ref=None, turn=None)}
+    assert open_ones(cc.compare(cc.core_items(entries, {}), [], [])) == [
+        ("gap", "is in the new record, not in today's chat")]
+
+
+async def test_a_glued_bubble_is_only_explained_when_the_agents_file_has_the_parts():
+    at = datetime(2026, 12, 22, tzinfo=timezone.utc)
+
+    def say(words, ref=None):
+        return cc.Item("agent", words, at, at, ref)
+
+    core, today = [say("one", "a"), say("two", "b")], [say("onetwo")]
+    fine = cc.compare(core, today, [say("one", "a"), say("two", "b")])
+    assert [(d.what, d.reason) for d in fine.differences] == [
+        ("is one bubble today, several messages in the new record", cc.GLUED)]
+    assert ("agent", "is one bubble today, several messages in the new record") in open_ones(
+        cc.compare(core, today, [say("onetwo", "a")]))
+
+
+async def test_a_name_is_only_explained_when_the_agents_file_agrees():
+    at = datetime(2026, 12, 22, tzinfo=timezone.utc)
+
+    def step(name, **more):
+        return cc.Item("step", "", at, at, data={"call": "c", "name": name, "status": "done", "result": "r", **more})
+
+    def reasons(own):
+        found = cc.compare([step("write")], [step("edit")], [step(own, failed=False, images=0)]).differences
+        return {d.reason for d in found if "than today" in d.what}
+
+    assert reasons("write") == {cc.OWN_NAME} and reasons("other") == {None}
+
+
+async def test_texts_are_only_taken_for_equal_when_one_says_it_was_cut():
+    long = "x " * 1000
+    a, b = cc.Item("agent", long + "one"), cc.Item("agent", long + "two")
+    assert not cc.same_text(a, b)
+    a.data["chars"] = 2003
+    assert cc.same_text(a, b)
+    a = cc.Item("agent", "y " * 1000, data={"chars": 2003})
+    assert not cc.same_text(a, b)
+
+
+async def test_the_agents_file_is_read_to_the_last_whole_line_and_nothing_is_skipped(tmp_path):
+    folder = tmp_path / "--w--"
+    folder.mkdir()
+    rows = [{"type": "message", "id": "a", "timestamp": "t", "message": {"role": "fileMention", "content": []}},
+            {"type": "message", "id": "b", "timestamp": "t", "message": {"role": "toolResult", "toolCallId": "none"}},
+            {"type": "custom", "customType": "x"}, {"type": "message", "message": {"role": "developer"}}]
+    (folder / "1_s-1.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows) + "{broken\n" + '{"type": "half"}')
+    assert [r["what"] for r in own_record(tmp_path, "s-1")] == ["fileMention", "result without a step", "damaged line"]
+    assert own_record(tmp_path, "s-2") is None and own_record(tmp_path, "../x") is None
+
+
+async def test_a_question_its_answer_and_its_end():
+    at = datetime(2026, 12, 22, tzinfo=timezone.utc)
+
+    def core(status, answer=None):
+        return [cc.Item("question", "Red?", at, at, data={"id": "e1", "status": status, "answer": answer})]
+
+    def today(status=None, answer=None):
+        events = [{"kind": "elicitation", "ts": at.isoformat(), "elicitationId": "e1", "message": "Red?"}]
+        if status:
+            events.append({"kind": "elicitation_result", "ts": at.isoformat(), "elicitationId": "e1",
+                           "status": status, "content": answer})
+        return cc.today_items(events)
+
+    assert cc.compare(core("answered", {"q": 1}), today("answered", {"q": 1}), []).differences == []
+    assert open_ones(cc.compare(core("answered", {"q": 1}), today("answered", {"q": 2}), []))
+    assert open_ones(cc.compare(core("declined"), today("answered"), []))
+    assert [d.reason for d in cc.compare(core("expired"), today(), []).differences] == [cc.EXPIRED]
+    assert open_ones(cc.compare([], today("answered"), []))
+
+
+async def test_plans_and_notices_are_compared_too():
+    at = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    plan = {"kind": "todo", "ts": at.isoformat(), "items": [{"content": "a", "status": "pending"}]}
+    card = {"kind": "message", "role": "teammate", "teammate": "chat_error", "ts": at.isoformat(), "text": "busy now",
+            "source": {"kind": "error"}, "error": {"code": "busy"}}
+    core = [cc.Item("plan", "[pending] a", at, at), cc.Item("card", "busy now", at, at, data={"code": "busy"})]
+    assert cc.compare(core, cc.today_items([plan, card]), []).differences == []
+    assert {k for k, _ in open_ones(cc.compare(core[:1], cc.today_items([plan, card]), []))} == {"card"}
+    core[0] = cc.Item("plan", "[completed] a", at, at)
+    assert {k for k, _ in open_ones(cc.compare(core, cc.today_items([plan, card]), []))} == {"plan"}
+
+
+async def test_a_silence_begins_with_the_last_word_of_the_service_that_broke_off():
+    lines = load("restart-1")["journal"]
+    (start, end), = cc.silences_of(lines)
+    opened = [x for x in lines if x["type"] == "opened"][1]
+    assert end == cc.parse_ts(opened["at"]) and start < end
+    assert end - start < timedelta(seconds=5)
+    said_goodbye = [{"type": "opened", "at": "2026-12-22T10:00:00Z"}, {"type": "closed", "at": "2026-12-22T10:00:01Z"},
+                    {"type": "opened", "at": "2026-12-22T11:00:00Z"}]
+    assert cc.silences_of(said_goodbye) == []
+
+
+# ── The state ────────────────────────────────────────────────────────────
+
+
+def _doc(**kw) -> dict:
+    return {"working": "no", "turn": {"status": "idle"}, "background": {"running": 0}, "queue": [], "requests": [],
+            "model": {"confirmed": "m"}, "effort": {"confirmed": "high"}, "mode": {"value": "default"},
+            "context": {"used": 5, "size": 10}} | kw
+
+
+TODAY = {"session": "s", "busy": False, "queue": 0, "questions": 0, "model": "m", "effort": "high", "mode": "default",
+         "used": 5, "size": 10, "lastStop": None}
+
+
+async def test_the_state_against_todays_sources():
+    assert cc.compare_state(_doc(), TODAY, "idle") == []
+    helper = cc.compare_state(_doc(working="yes", background={"running": 1}), TODAY, "idle")
+    assert [d.reason for d in helper] == [cc.HELPER]
+    assert [d.reason for d in cc.compare_state(_doc(), TODAY, "stale")] == [cc.LIST_GUESSES]
+    for doc, today in (
+        (_doc(turn={"status": "running"}, working="yes"), TODAY), (_doc(), TODAY | {"busy": True}),
+        (_doc(), TODAY | {"queue": 1}), (_doc(), TODAY | {"questions": 1}), (_doc(), TODAY | {"model": "n"}),
+        (_doc(), TODAY | {"effort": "low"}), (_doc(), TODAY | {"mode": "plan"}), (_doc(context=None), TODAY),
+    ):
+        assert [d for d in cc.compare_state(doc, today, None) if d.reason is None], today
+
+
+# ── From end to end ──────────────────────────────────────────────────────
+
+
+@pytest.fixture
+async def fleet(host_home, flag_on, make_agent, monkeypatch):  # noqa: F811
+    """One omp agent whose chat went through both records."""
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    monkeypatch.setattr(database, "async_session_maker", _db)
+    agent = await make_agent(name="Omp", slug="omp-a", harness="omp", sealed=False)
+    root = host_home / ".mc" / "agents" / "omp-a" / "omp-sessions"
+
+    async def add(case: str, *, sides=None, read: bool = True, pin: bool = False, **chat):
+        sides = sides or load(case)
+        native, paths = lay(root, sides)
+        async with _db() as s:
+            row = Chat(title=case, legacy_agent_id=agent.id, native_session_id=native, **chat)
+            s.add(row)
+            await s.flush()
+            s.add(ChatSession(chat_id=row.id, native_session_id=native, writer="core"))
+            await s.commit()
+            out = SimpleNamespace(id=row.id, native=native, paths=paths, sides=sides)
+        if read:
+            await to_end(source(paths["journal"], out.id))
+        return out
+
+    return SimpleNamespace(agent=agent, root=root, add=add)
+
+
+async def _report(hours: float = 48, **kw) -> chat_compare.Report:
+    return await chat_compare.compare_all(since=datetime.now(timezone.utc) - timedelta(hours=hours), **kw)
+
+
+async def test_the_report_of_a_good_fleet(fleet, client):
+    for case in ("story", "tools"):
+        await fleet.add(case)
+    user, auth = await _user(role="admin")
+    said = (await client.get(f"{BASE.removesuffix('/chats')}/core/compare", headers=auth)).json()
+    assert said["ready"] is True and said["verdicts"] == {"different, explained": 2}
+    row = next(d for c in said["chats"] if c["title"] == "tools" for d in c["differences"] if d["reason"] == cc.OWN_NAME)
+    assert row["count"] == 3 and row["what"] == "a step has another name than today"
+    words = (await client.get(f"{BASE.removesuffix('/chats')}/core/compare", params={"format": "text"}, headers=auth)).text
+    assert "RESULT: GOOD. 2 compared" in words and "3 x a step has another name than today" in words
+    assert "Why this is fine: Today's chat guesses" in words
+
+
+async def test_only_an_admin_may_read_it(fleet, client):
+    _u, auth = await _user(role="operator")
+    assert (await client.get(f"{BASE.removesuffix('/chats')}/core/compare", headers=auth)).status_code == 403
+    assert (await client.get(f"{BASE.removesuffix('/chats')}/core/compare")).status_code == 401
+
+
+async def test_one_removed_journal_line_turns_the_report_red(fleet):
+    """Proof 11 of the plan."""
+    sides = load("queue")
+    gone = _in_journal(sides, "Second answer")[-1]
+    sides["journal"].remove(gone)
+    await fleet.add("queue", sides=sides)
+    report = await _report()
+    assert [c.verdict for c in report.chats] == ["different, NOT explained"] and report.ready is False
+    words = chat_compare.as_text(report)
+    assert "RESULT: DO NOT SWITCH. 1 of 1" in words
+    assert "! 1 x an answer is in the agent's file, not in the new record" in words and "Second answer" in words
+    assert "! 1 x the journal is damaged or has a hole" in words, "the missing number is said as well"
+
+
+async def test_what_cannot_be_compared_is_never_good(fleet):
+    unread = await fleet.add("queue", read=False)
+    report = await _report()
+    assert (report.chats[0].verdict, report.ready) == ("not finished yet", False)
+    assert "NOT YET" in chat_compare.as_text(report)
+    await to_end(source(unread.paths["journal"], unread.id))
+    unread.paths["own"].unlink()
+    report = await _report()
+    assert (report.chats[0].verdict, report.ready) == ("could not be checked", False)
+    assert "nobody can tell whether both" in report.chats[0].why
+
+
+async def test_a_message_sent_again_in_the_next_session_is_one_bubble_but_other_words_are_a_loss(fleet):
+    first, again = load("queue"), json.loads(json.dumps(load("image")).replace("Look at the picture shot.png.", "This is the first message."))
+    chat = await fleet.add("queue", sides=first)
+    native, paths = lay(fleet.root, again)
+    async with _db() as s:
+        s.add(ChatSession(chat_id=chat.id, native_session_id=native, writer="core"))
+        # MC's binding: both sessions belong to this chat, the agent's own.
+        row = await s.get(Chat, chat.id)
+        row.native_session_id, row.agent_default = None, True
+        await s.commit()
+    await to_end(source(paths["journal"], chat.id))
+    report = await _report()
+    by = {c.session: c for c in report.chats}
+    assert {d.reason for d in by[native].differences if d.what == "stands in an earlier conversation"} == {cc.SENT_AGAIN}
+    assert [c.verdict for c in report.chats] == ["different, explained"] * 2, chat_compare.as_text(report)
+
+    async with _db() as s:
+        row = (await s.exec(select(ChatEvent).where(ChatEvent.source_key == "msg:m-1"))).one()
+        row.payload = {**row.payload, "text": "other words"}
+        await s.commit()
+    assert all(c.verdict == "different, NOT explained" for c in (await _report()).chats)
+
+
+async def test_a_session_without_a_journal_is_a_loss(fleet):
+    await fleet.add("queue")
+    other = load("image")
+    native, paths = lay(fleet.root, other)
+    paths["journal"].unlink()
+    async with _db() as s:
+        s.add(Chat(title="no journal", legacy_agent_id=fleet.agent.id, native_session_id=native))
+        await s.commit()
+    report = await _report()
+    assert {c.title: c.verdict for c in report.chats}["no journal"] == "different, NOT explained"
+
+
+async def test_an_open_turn_is_not_judged(fleet):
+    sides = load("queue")
+    end = max(n for n, x in enumerate(sides["journal"]) if x["type"] == "turn_ended")
+    sides["journal"] = sides["journal"][:end]
+    await fleet.add("queue", sides=sides)
+    assert (await _report()).chats[0].verdict == "not finished yet"
+
+
+async def test_only_what_changed_and_nothing_deleted(fleet):
+    import os
+
+    old, gone, kept = await fleet.add("queue"), await fleet.add("image"), await fleet.add("tools")
+    for path in old.paths.values():
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+    await _act(gone.id, chat_record.delete_chat)
+    report = await _report()
+    assert ([c.title for c in report.chats], report.unchanged, report.deleted) == (["tools"], 1, 1)
+    assert (await _report(chat_id=old.id)).chats == [] and len((await _report(chat_id=kept.id)).chats) == 1
+
+
+async def test_nothing_to_compare_is_no_proof(fleet, monkeypatch):
+    report = await _report()
+    assert report.ready is False and "NOTHING TO COMPARE. This proves nothing" in chat_compare.as_text(report)
+
+
+async def test_a_failure_of_the_comparison_itself_is_said(fleet, monkeypatch):
+    await fleet.add("queue")
+
+    def broken(*_a, **_k):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(cc, "compare", broken)
+    chat = (await _report()).chats[0]
+    assert chat.verdict == "could not be checked" and "RuntimeError" in chat.why
+
+
+async def test_the_state_is_asked_at_the_same_moment(fleet):
+    chat = await fleet.add("story", agent_default=True)
+    state = {"sessionId": chat.native, "busy": True, "queue": [], "elicitations": [], "configOptions": []}
+    (fleet.root / "--workspace--" / "acp-chat-state.json").write_text(json.dumps(state))
+    found = [d for d in (await _report()).chats[0].differences if d.kind == "state"]
+    assert [d.what for d in found if d.reason is None] == ["says something else about a running turn"]
+
+
+async def test_it_writes_nothing(fleet):
+    chat = await fleet.add("story")
+
+    async def all_of_it():
+        async with _db() as s:
+            return [(r.id, r.next_rev, r.state_rev) for r in (await s.exec(select(Chat))).all()], [
+                (r.id, r.journal_offset, r.last_error) for r in (await s.exec(select(ChatSession))).all()]
+
+    before = await all_of_it(), {p: p.read_bytes() for p in chat.paths.values()}
+    await _report()
+    assert (await all_of_it(), {p: p.read_bytes() for p in chat.paths.values()}) == before
+
+
+async def test_one_at_a_time(fleet, client):
+    _u, auth = await _user(role="admin")
+    async with chat_compare._ONE_AT_A_TIME:
+        got = await client.get(f"{BASE.removesuffix('/chats')}/core/compare", headers=auth)
+    assert got.status_code == 409
+
+
+async def test_a_sealed_places_words_are_compared_as_they_are_shown(host_home, flag_on, make_board, make_agent, monkeypatch):  # noqa: F811
+    async def no_copy(_agent, **_kw):
+        return None
+
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    monkeypatch.setattr(database, "async_session_maker", _db)
+    monkeypatch.setattr(chat_compare.sealed_chat_mirror, "refresh", no_copy)
+    agent = await make_agent(name="S", slug="place", harness="omp", sealed=True, scopes=["chat:session"],
+                             board_id=(await make_board()).id)
+    link = "see ![x](https://evil.example/p.png)"
+    raw = json.dumps(load("queue")).replace("Second answer. ", link)
+    native, paths = lay(sealed_chat_mirror.mirror_root("place"), json.loads(raw))
+    async with _db() as s:
+        row = Chat(title="sealed", legacy_agent_id=agent.id, native_session_id=native)
+        s.add(row)
+        await s.flush()
+        s.add(ChatSession(chat_id=row.id, native_session_id=native, writer="core"))
+        await s.commit()
+        chat_id = row.id
+    await to_end(source(paths["journal"], chat_id, prepare=chat_journals._source(agent, paths["journal"]).prepare))
+    report = await _report()
+    assert [c.verdict for c in report.chats] == ["different, explained"], chat_compare.as_text(report)
+
+
+async def test_the_delay_is_measured_for_what_came_while_the_ingester_was_there(fleet):
+    chat = await fleet.add("queue")
+    assert chat_compare._delay(await _report()) is None, "what was caught up on says nothing"
+    async with _db() as s:
+        row = (await s.exec(select(ChatSession))).one()
+        row.created_at = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        for n, entry in enumerate((await s.exec(select(ChatEvent).where(ChatEvent.chat_id == chat.id))).all()):
+            entry.created_at = cc.last_words(chat.sides["journal"])[0][entry.source_key] + timedelta(seconds=n)
+        await s.commit()
+    delay = chat_compare._delay(await _report())
+    assert (delay["entries"], delay["median"], delay["max"]) == (6, 3.0, 5.0)
+    assert "the slowest 5.0 s (6 entries)" in chat_compare.as_text(await _report())
+
+
+async def test_the_report_says_every_kind_in_words():
+    kinds = set(re.findall(r'(?:Difference|Item)\("([a-z ]+)"', Path(cc.__file__).read_text()))
+    assert kinds <= set(chat_compare._NAMES) and asyncio.iscoroutinefunction(chat_compare.compare_all)
+
+
+@pytest.mark.postgres
+async def test_the_shadow_is_compared_while_the_real_record_stays_as_it_is(host_home, flag_on, make_agent, monkeypatch):  # noqa: F811
+    async with _db() as s:
+        await s.execute(text("TRUNCATE chat_shadow.chats CASCADE"))
+        await s.commit()
+    monkeypatch.setattr(settings, "chat_core_mode", "shadow")
+    monkeypatch.setattr(database, "async_session_maker", _db)
+    agent = await make_agent(name="Omp", slug="omp-a", harness="omp", sealed=False)
+    root = host_home / ".mc" / "agents" / "omp-a" / "omp-sessions"
+    native, paths = lay(root, load("tools"))
+    async with _db() as s:
+        row = Chat(title="tools", legacy_agent_id=agent.id, native_session_id=native)
+        s.add(row)
+        await s.commit()
+        chat_id = row.id
+    assert (await _report()).chats[0].verdict == "not finished yet"
+    await to_end(source(paths["journal"], chat_id))
+    report = await _report()
+    assert [c.verdict for c in report.chats] == ["different, explained"], chat_compare.as_text(report)
+    async with _db() as s:
+        assert (await s.exec(select(ChatEvent))).all() == [], "nothing of the core is in the real record"

@@ -252,6 +252,12 @@ class TranscriptAdapter:
     #: chat core leaves its chats to the writers there are.
     journal_files: Callable[[Path], list[Path]] | None = None
 
+    #: For the comparison before the switch (``chat_compare``), and gone with
+    #: it: what the harness ITSELF wrote about a session, read by code that no
+    #: record uses, and where today's surfaces take a chat's state from.
+    own_record: Callable[[Path, str], list[dict[str, Any]] | None] | None = None
+    todays_state: Callable[[Path, str | None], dict[str, Any] | None] | None = None
+
     #: ADR-110 §7 (lock 5): the place's ``agents.sealed``, copied VERBATIM
     #: by ``adapter_for`` (``True`` / ``False``, or ``None`` when the object
     #: it got carries no such field). ``adapter_for`` stays lenient — it
@@ -308,7 +314,7 @@ def _omp_adapter(harness: str = OMP) -> TranscriptAdapter:
     ACP (``omp_chat.chat_runs_over_acp``, read at call time —
     ``omp_chat.find_active_session`` asks the omp driver itself). The adapter
     name stays ``omp`` — reader and format are the same."""
-    from app.services import omp_chat
+    from app.services import omp_chat, omp_own_record
 
     find_active_session = omp_chat.find_active_session
     if harness != OMP:
@@ -347,6 +353,8 @@ def _omp_adapter(harness: str = OMP) -> TranscriptAdapter:
             (lambda: omp_chat.chat_runs_over_acp(harness)) if harness == OMP else (lambda: False)
         ),
         journal_files=omp_chat.journal_files,
+        own_record=omp_own_record.own_record,
+        todays_state=omp_own_record.todays_state,
     )
 
 

@@ -1,0 +1,18 @@
+{"n":1,"at":"2026-12-22T20:04:47.350Z","type":"opened","format":1,"session":"01a29f5b-3d55-7567-a07e-7870007a7a8a","chat":null,"via":"new_session","previous":null,"boot":"8536d2ec0b6c","harness":{"id":"omp","name":"omp","version":"18.14.2"},"copy":{"file":"2026-12-22T20-04-47_01a29f5b-3d55-7567-a07e-7870007a7a8a.jsonl","bytes":165}}
+{"n":2,"at":"2026-12-22T20:04:47.357Z","type":"state","model":"mc-openai/fake","mode":"default","effort":"off","title":null}
+{"n":3,"at":"2026-12-22T20:04:47.396Z","type":"state"}
+{"n":4,"at":"2026-12-22T20:04:47.765Z","type":"message","id":"m-1","status":"accepted","attempt":1,"origin":"operator","queued":false,"text":"Tell me the codeword."}
+{"n":5,"at":"2026-12-22T20:04:47.771Z","type":"turn_started","turn":"t-753c63b80c99","trigger":"message","message":"m-1","attempt":1,"model":"mc-openai/fake","effort":"off","ts":"2026-12-22T20:04:47.771Z"}
+{"n":6,"at":"2026-12-22T20:04:47.772Z","type":"entry","turn":"t-753c63b80c99","key":"msg:m-1","kind":"message","ts":"2026-12-22T20:04:47.772Z","native_ref":null,"data":{"role":"user","origin":"operator","message":"m-1","text":"Tell me the codeword."}}
+{"n":7,"at":"2026-12-22T20:04:47.795Z","type":"state","native_ids":"ok"}
+{"n":8,"at":"2026-12-22T20:04:47.795Z","type":"ref","turn":"t-753c63b80c99","keys":["msg:m-1"],"native_ref":"33778c55","native_parent":"8e08cbe4","role":"user"}
+{"n":9,"at":"2026-12-22T20:04:47.846Z","type":"entry","turn":"t-753c63b80c99","key":"e:t-753c63b80c99:1","kind":"message","ts":"2026-12-22T20:04:47.797Z","native_ref":"cef25c32","data":{"role":"assistant","text":"The codeword is PELICAN. "}}
+{"n":10,"at":"2026-12-22T20:04:47.849Z","type":"ref","turn":"t-753c63b80c99","keys":["e:t-753c63b80c99:1"],"native_ref":"cef25c32","native_parent":"8da5b04d","role":"assistant","usage":{"input":1200,"output":40,"cache_read":0,"cache_write":0},"model":"mc-openai/fake","duration_ms":47,"stop":"stop"}
+{"n":11,"at":"2026-12-22T20:04:47.862Z","type":"turn_ended","turn":"t-753c63b80c99","reason":"completed","ts":"2026-12-22T20:04:47.862Z","usage":{"input":1200,"output":40,"cache_read":0,"cache_write":0},"context":{"used":1200,"size":200000},"cost":null,"stop_reason":"end_turn","by":"harness","copy_bytes":756}
+{"n":12,"at":"2026-12-22T20:04:47.869Z","type":"message","id":"m-2","status":"accepted","attempt":1,"origin":"operator","queued":false,"text":"/jobs"}
+{"n":13,"at":"2026-12-22T20:04:47.876Z","type":"turn_started","turn":"t-5711938cb828","trigger":"message","message":"m-2","attempt":1,"model":"mc-openai/fake","effort":"off","ts":"2026-12-22T20:04:47.876Z"}
+{"n":14,"at":"2026-12-22T20:04:47.876Z","type":"entry","turn":"t-5711938cb828","key":"msg:m-2","kind":"message","ts":"2026-12-22T20:04:47.877Z","native_ref":null,"data":{"role":"user","origin":"operator","message":"m-2","text":"/jobs"}}
+{"n":15,"at":"2026-12-22T20:04:48.185Z","type":"state","native_ids":"missing","native_ids_reason":"no_report"}
+{"n":16,"at":"2026-12-22T20:04:48.185Z","type":"entry","turn":"t-5711938cb828","key":"e:t-5711938cb828:1","kind":"message","ts":"2026-12-22T20:04:47.880Z","native_ref":null,"data":{"role":"assistant","text":"No background jobs running. (Background jobs run async tools — e.g. long-running bash, debug, or task subagents that would otherwise tie up a turn. They appear here while alive and briefly after (until their result is delivered; at most ~5 minutes).)"}}
+{"n":17,"at":"2026-12-22T20:04:48.186Z","type":"turn_ended","turn":"t-5711938cb828","reason":"completed","ts":"2026-12-22T20:04:48.186Z","usage":null,"context":{"used":1200,"size":200000},"cost":null,"stop_reason":"end_turn","by":"harness","copy_bytes":1554}
+{"n":18,"at":"2026-12-22T20:04:49.190Z","type":"closed","reason":"shutdown"}
