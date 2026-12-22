@@ -1,14 +1,15 @@
 /**
  * The network side of an open chat, addressed by chat only (ADR-117 §8).
  *
- * Reading exists in the backend: `GET …/entries` and `GET …/events`. The
- * commands (messages, cancel, answer, mode, attachments) do not exist by chat
+ * Reading exists in the backend: `GET …/entries` and `GET …/events`
+ * (`docs/specs/chat-entries.md`; the frames `state` and `live` come with the
+ * state document). The commands (messages, cancel, answer, mode, attachments) do not exist by chat
  * yet; the paths here are this client's proposal, answered today by the
  * development server only (`scripts/chat-dev`).
  */
 import { BASE_URL, getToken } from "@/lib/authToken";
 import { withStreamTicket } from "@/lib/streamTicket";
-import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, SentAttachment, VolatileEvent } from "./types";
+import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, LivePart, SentAttachment } from "./types";
 
 /** The server answered "no". `reason` is a code the view translates. */
 export class Refused extends Error {
@@ -22,7 +23,7 @@ export class Unreachable extends Error {}
 export type StreamFrame =
   | { type: "entry"; entry: ChatEntry }
   | { type: "caught_up"; rev: number }
-  | { type: "volatile"; event: VolatileEvent }
+  | { type: "live"; parts: LivePart[] }
   | { type: "state"; state: ChatStateDoc }
   | { type: "reload" }
   | { type: "gone" }
@@ -47,14 +48,17 @@ export interface Transport {
    *  "error", so this tells a deleted chat from a missing connection. */
   probe(rev: number): Promise<unknown>;
   stream(afterRev: number, handlers: StreamHandlers): () => void;
-  /** Sending the same id again never makes a second message (§5.2). */
+  /** Sending the same id again never makes a second message (§5.2).
+   *  `delivery: null` = accepted, and nobody knows more yet (a chat that is
+   *  just opening): neither an error nor delivered. */
   send(message: OutgoingMessage): Promise<{ delivery: Delivery | null; duplicate: boolean }>;
   /** `null` = the server does not know this message. */
   message(messageId: string): Promise<{ delivery: Delivery | null } | null>;
+  /** Answers a request by the key of its entry (`req:…`). */
+  answer(key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<void>;
   /** Takes back a message the agent does not have yet; refused otherwise. */
   retract(messageId: string): Promise<void>;
   cancel(): Promise<void>;
-  answer(requestId: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<void>;
   setMode(mode: string): Promise<void>;
   upload(file: File, signal: AbortSignal): Promise<SentAttachment>;
 }
@@ -135,7 +139,7 @@ export function httpTransport(chatId: string): Transport {
     },
     retract: (id) => call(messagePath(id), { method: "DELETE" }),
     cancel: () => post("/cancel", {}),
-    answer: (id, action, content) => post(`/requests/${encodeURIComponent(id)}/answer`, { action, content }),
+    answer: (key, action, content) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content }),
     setMode: (mode) => post("/mode", { mode }),
     upload: (file, signal) => {
       const form = new FormData();
@@ -193,7 +197,7 @@ function openStream(url: string, { onFrame, onClosed }: StreamHandlers): () => v
       });
     on("entry", (entry: ChatEntry) => ({ type: "entry", entry }));
     on("caught_up", ({ rev }: { rev: number }) => ({ type: "caught_up", rev }));
-    on("chat_event", (event: VolatileEvent) => ({ type: "volatile", event }));
+    on("live", ({ parts }: { parts: LivePart[] }) => ({ type: "live", parts }));
     on("state", (state: ChatStateDoc) => ({ type: "state", state }));
     on("reload", () => ({ type: "reload" }));
     on("gone", () => ({ type: "gone" }));

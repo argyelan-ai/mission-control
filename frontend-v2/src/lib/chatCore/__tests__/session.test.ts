@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSession, LOST_GRACE_MS, UNCONFIRMED_AFTER_MS, UNDO_MS } from "../session";
 import { placeAfter } from "../timeline";
 import { Refused, Unreachable, type OutgoingMessage, type Transport } from "../transport";
-import { FakeServer, answer, said, thought, tool, turn } from "./fakeServer";
+import { FakeServer, answer, command, said, state, thought, turn } from "./fakeServer";
 
 let server: FakeServer;
 let sent: OutgoingMessage[];
@@ -32,7 +32,7 @@ const tick = (ms = 20) => vi.advanceTimersByTimeAsync(ms);
 const accepting = async (m: OutgoingMessage) => {
   if (!server.reachable) throw new Unreachable();
   sent.push(m);
-  const known = [...server.entries.values()].some((e) => (e.event as { messageId?: string }).messageId === m.messageId);
+  const known = [...server.entries.values()].some((e) => (e.event as { message?: string }).message === m.messageId);
   if (!known) server.write(`msg:${m.messageId}`, said(m.text, m.messageId));
   return { delivery: null, duplicate: known };
 };
@@ -71,8 +71,8 @@ describe("connection", () => {
 
   it("says 'nothing missed' only when caught up, with the right number and place", async () => {
     server.write("m", said("go", "x"));
-    server.write("t", turn("T", "running"), { turnId: "T" });
-    server.write("s1", tool("$ a", "running"), { turnId: "T" });
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("s1", command("a", "running"), { turn: "T" });
     let release = () => {};
     const real = server.transport();
     let hold = false;
@@ -84,17 +84,17 @@ describe("connection", () => {
     server.cut();
     await tick(LOST_GRACE_MS + 10);
     expect(s.getSnapshot().link).toEqual({ kind: "lost" });
-    server.write("s1", tool("$ a", "done"));
-    server.write("s2", thought("hm"), { turnId: "T" });
-    server.write("s3", tool("$ b", "done"), { turnId: "T" });
-    server.write("t", turn("T", "ended"));
+    server.write("s1", command("a", "done"));
+    server.write("s2", thought("hm"), { turn: "T" });
+    server.write("s3", command("b", "done"), { turn: "T" });
+    server.write("t", turn("ended"));
     hold = true;
     server.reachable = true;
     await tick(20_000);
     expect(s.getSnapshot().link).toEqual({ kind: "lost" }); // everything is here, but the server has not said so
     release();
     // the changed step and the turn are no new entries
-    expect(s.getSnapshot()).toMatchObject({ link: { kind: "back", reloaded: false }, away: { count: 2, firstId: "s2" } });
+    expect(s.getSnapshot()).toMatchObject({ link: { kind: "back", reloaded: false }, away: { count: 2, firstKey: "s2" } });
     s.dismissLink();
     expect(s.getSnapshot()).toMatchObject({ link: { kind: "ok" }, away: null });
   });
@@ -181,11 +181,11 @@ describe("connection", () => {
   });
 
   it("completes a turn that began before the newest page", async () => {
-    server.write("t", turn("T", "running"), { turnId: "T" });
-    for (let i = 0; i < 9; i++) server.write(`s${i}`, tool(`$ ${i}`, "done"), { turnId: "T" });
+    server.write("t", turn("running"), { turn: "T" });
+    for (let i = 0; i < 9; i++) server.write(`s${i}`, command(`${i}`, "done"), { turn: "T" });
     server.pageSize = 3;
     const s = await open();
-    expect(s.getSnapshot().timeline.running?.turnId).toBe("T");
+    expect(s.getSnapshot().timeline.work).toBe("T");
   });
 });
 
@@ -248,6 +248,21 @@ describe("sending", () => {
     dropAnswer = false;
     expect(seen.has("failed")).toBe(false);
     expect(texts(s)).toEqual(["once"]);
+  });
+
+  it("accepted with nothing more known (`delivery: null`): no error, not delivered, asked about later", async () => {
+    // The first message into a chat that is just opening.
+    const asked = vi.fn(async (): Promise<{ delivery: null } | null> => ({ delivery: null }));
+    const s = await open({ send: async () => ({ delivery: null, duplicate: false }), message: asked });
+    s.send("first words");
+    await tick();
+    expect(phases(s)).toEqual([["first words", "accepted", undefined]]);
+    await cut(70_000);
+    expect(asked).toHaveBeenCalled();
+    expect(phases(s)).toEqual([["first words", "accepted", undefined]]); // still kept: nobody has shown it
+    server.write("msg:id1", said("first words", "id1"));
+    await tick();
+    expect(phases(s)).toEqual([]);
   });
 
   it("no answer at all: sending, then not confirmed; discarding has to wait; cleared up on return", async () => {
@@ -326,8 +341,11 @@ describe("sending", () => {
   });
 
   it("tries a message of the server again under its id, once at a time", async () => {
-    server.write("msg:id9", said("do it", "id9", { delivery: { state: "lost" } }));
-    const s = await open();
+    server.state = state(1, { queue: [{ messageId: "id9", state: "lost", text: "do it" }] });
+    const s = await open({ send: async (m) => {
+      sent.push(m);
+      return { delivery: null, duplicate: true };
+    } });
     const item = s.getSnapshot().timeline.items[0];
     if (item.type !== "message") throw new Error();
     void s.retrySent(item);
@@ -343,7 +361,7 @@ describe("sending", () => {
 describe("stop", () => {
   beforeEach(() => {
     server.write("m", said("go", "x"));
-    server.write("t", turn("T", "running", { messageId: "x" }), { turnId: "T" });
+    server.write("t", turn("running", { message: "x" }), { turn: "T" });
   });
 
   it("stays 'stopping' until the turn has ended, and asks once", async () => {
@@ -353,14 +371,14 @@ describe("stop", () => {
     await s.cancel();
     await tick();
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(s.getSnapshot()).toMatchObject({ stopping: "T", timeline: { running: { turnId: "T" } } });
-    server.write("t", turn("T", "ended", { reason: "cancelled" }));
+    expect(s.getSnapshot()).toMatchObject({ stopping: "T", timeline: { work: "T" } });
+    server.write("t", turn("ended", { reason: "cancelled" }));
     await tick(20);
-    expect(s.getSnapshot()).toMatchObject({ stopping: null, timeline: { running: null } });
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, timeline: { work: null } });
   });
 
   it("takes waiting messages back before it stops", async () => {
-    server.write("m2", said("later", "q", { delivery: { state: "queued" } }));
+    server.state = state(1, { working: "yes", queue: [{ messageId: "q", state: "queued", text: "later" }] });
     const calls: string[] = [];
     const s = await open({ cancel: async () => void calls.push("cancel"), retract: async (id) => void calls.push(`retract ${id}`) });
     expect((await s.cancel()).map((m) => m.text)).toEqual(["later"]);
@@ -369,22 +387,33 @@ describe("stop", () => {
 
   it("the answer is finished but a helper works on: there is something to stop, and it is not called stopped before it is", async () => {
     const cancel = vi.fn(async () => {});
-    server.write("t", turn("T", "ended"));
-    server.state = { rev: 1, background: { running: 1 } };
+    server.write("t", turn("ended"));
+    server.state = state(1, { working: "yes", background: { running: 1, steps: [] } });
     const s = await open({ cancel });
-    expect(s.getSnapshot().timeline).toMatchObject({ running: null, background: 1, work: "background" });
+    expect(s.getSnapshot().timeline).toMatchObject({ since: null, helpers: 1, work: "background" });
     await s.cancel();
     expect(cancel).toHaveBeenCalledTimes(1);
-    server.push({ type: "state", state: { rev: 2, background: { running: 1 } } });
+    server.say(state(2, { working: "yes", background: { running: 1, steps: [] } }));
     await tick();
     expect(s.getSnapshot().stopping).toBe("background");
-    server.push({ type: "state", state: { rev: 3, background: { running: 0 }, lastStop: { turn: "T", outcome: "incomplete" } } });
+    server.say(state(3, { working: "no", lastStop: { turn: null, outcome: "stopped" } }));
     await tick();
-    expect(s.getSnapshot()).toMatchObject({ stopping: null, timeline: { work: null, stopUnconfirmed: true } });
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, timeline: { work: null, stopUnconfirmed: false } });
     // the harness starts the model again by itself
-    server.write("t2", turn("T2", "running"), { turnId: "T2" });
+    server.write("t2", turn("running", { trigger: "harness" }), { turn: "T2" });
+    server.say(state(4, { working: "yes" }));
     await tick();
-    expect(s.getSnapshot().timeline).toMatchObject({ work: "T2", stopUnconfirmed: false });
+    expect(s.getSnapshot().timeline.work).toBe("T2");
+  });
+
+  it("a stop nobody could confirm ends the waiting and can be tried again", async () => {
+    server.state = state(1, { working: "yes" });
+    const s = await open();
+    await s.cancel();
+    server.write("t", turn("ended", { reason: "error", code: "stop_incomplete" }));
+    server.say(state(2, { working: "unknown", canStop: "unknown", lastStop: { turn: "T", outcome: "incomplete" } }));
+    await tick();
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, timeline: { work: "background", stopUnconfirmed: true } });
   });
 
   it("a turn that ends in the same moment is no error; a failed stop says so", async () => {
@@ -408,8 +437,8 @@ it("two devices see the same chat, and the second answer to a question says so",
   } });
   phone.send("from the phone");
   await tick();
-  server.write("t", turn("T", "ended", { messageId: "id1" }), { turnId: "T" });
-  server.write("a", answer("ok"), { turnId: "T" });
+  server.write("t", turn("ended", { messageId: "id1" }), { turn: "T" });
+  server.write("a", answer("ok"), { turn: "T" });
   await tick(20);
   expect(desktop.getSnapshot().timeline).toEqual(phone.getSnapshot().timeline);
   expect(await desktop.answer("q", "accept")).toBe(false);

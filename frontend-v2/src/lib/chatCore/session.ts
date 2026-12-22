@@ -20,8 +20,8 @@ export const UNDO_MS = 6_000;
 /** The server says something at least every 15 s. */
 const QUIET_MS = 17_000;
 const CLARIFY_EVERY_MS = 2_000;
-/** An accepted message whose entry is still not here after this long, although
- *  the chat has caught up, stands on an older page. */
+/** After this long without its entry the server is asked what became of an
+ *  accepted message. */
 const ACCEPTED_KEPT_MS = 60_000;
 const FRAME_MS = 16;
 const RETRY_BASE_MS = 1_000;
@@ -37,8 +37,8 @@ export type Link =
 /** What came in while the connection was gone. */
 export interface Away {
   count: number;
-  /** The first new entry, in the order of the chat. */
-  firstId: string;
+  /** The key of the first new entry, in the order of the chat. */
+  firstKey: string;
 }
 
 export interface Notice {
@@ -242,7 +242,7 @@ export class ChatSession {
     this.heardAt = this.now();
     if (frame.type === "ping") return;
     this.queue(frame);
-    if (frame.type === "entry" || frame.type === "volatile" || frame.type === "state") return;
+    if (frame.type === "entry" || frame.type === "live" || frame.type === "state") return;
     this.flush();
     if (frame.type === "gone") this.stop();
     else if (frame.type === "reload") void this.connect();
@@ -272,12 +272,12 @@ export class ChatSession {
     if (known && this.snap.link.kind === "lost") {
       const reloaded = this.reloaded;
       const fresh = reloaded ? [] : visibleEntries(this.snap.store).filter((e) => !known.has(e.id) && isReadable(e));
-      this.set({ link: { kind: "back", reloaded }, away: fresh.length ? { count: fresh.length, firstId: fresh[0].id } : null });
+      this.set({ link: { kind: "back", reloaded }, away: fresh.length ? { count: fresh.length, firstKey: fresh[0].key } : null });
     }
     this.reloaded = false;
+    // Accepted long ago and still no entry: on an older page, or nobody has it.
     const old = this.snap.outbox.filter((i) => i.phase === "accepted" && this.now() - i.createdAt > ACCEPTED_KEPT_MS);
-    for (const i of old) this.outboxStore.remove(i.messageId);
-    if (old.length) this.set({ outbox: this.snap.outbox.filter((i) => !old.includes(i)) });
+    for (const i of old) void this.clarify(i.messageId);
     for (const i of this.snap.outbox) if (i.phase === "unconfirmed") void this.clarify(i.messageId);
   }
 
@@ -358,6 +358,8 @@ export class ChatSession {
         const known = await this.transport.message(messageId);
         if (!current()) return;
         this.clarifying.delete(messageId);
+        const sentAt = this.snap.outbox.find((i) => i.messageId === messageId)?.createdAt ?? 0;
+        if (known?.delivery?.state === "ended" && this.now() - sentAt > ACCEPTED_KEPT_MS) return this.forget(messageId);
         return this.setItem(messageId, known ? { phase: "accepted", reason: undefined } : { phase: "failed", reason: "no_connection" });
       } catch (e) {
         if (!current()) return;
@@ -368,6 +370,12 @@ export class ChatSession {
         await new Promise((r) => setTimeout(r, CLARIFY_EVERY_MS));
       }
     }
+  }
+
+  /** Its turn is over and its entry stands on an older page. */
+  private forget(messageId: string) {
+    this.outboxStore.remove(messageId);
+    this.set({ outbox: this.snap.outbox.filter((i) => i.messageId !== messageId) });
   }
 
   /** "Try again" for a message that is still on this device. Same id. */
@@ -459,9 +467,9 @@ export class ChatSession {
     return taken;
   };
 
-  readonly answer = async (requestId: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<boolean> => {
+  readonly answer = async (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<boolean> => {
     try {
-      await this.transport.answer(requestId, action, content);
+      await this.transport.answer(key, action, content);
       return true;
     } catch (e) {
       this.notify(e instanceof Refused && e.reason === "conflict" ? "already_answered" : reasonOf(e));

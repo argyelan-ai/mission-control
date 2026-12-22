@@ -12,17 +12,11 @@
  *
  * Order is `(ts, seq)`, never the order of arrival (§1.3).
  */
-import type { ChatEntry, ChatStateDoc, EntriesPage, PreviewEvent, ToolOutputEvent, VolatileEvent } from "./types";
+import type { ChatEntry, ChatStateDoc, EntriesPage, LivePart } from "./types";
 
 export interface Position {
   ts: string | null;
   seq: number;
-}
-
-export interface LiveText {
-  ts: string;
-  text: string;
-  startedAt: string | null;
 }
 
 export interface ChatStore {
@@ -36,10 +30,9 @@ export interface ChatStore {
   from: Position | null;
   rev: number;
   resetRev: number;
-  /** Growing text, newest snapshot each. */
-  answer: LiveText | null;
-  thinking: LiveText | null;
-  outputs: ReadonlyMap<string, { ts: string; text: string }>;
+  /** The half-written answer: everything not finished, newest frame only. */
+  live: LivePart[];
+  /** `null` = nothing is known, which is not "idle". */
   state: ChatStateDoc | null;
   /** The held rev is no use any more: load the newest page again. */
   mustReload: boolean;
@@ -53,9 +46,7 @@ export const EMPTY: ChatStore = {
   from: null,
   rev: 0,
   resetRev: 0,
-  answer: null,
-  thinking: null,
-  outputs: new Map(),
+  live: [],
   state: null,
   mustReload: false,
   gone: false,
@@ -68,7 +59,7 @@ export type ChatAction =
   | { type: "older"; page: EntriesPage }
   | { type: "entry"; entry: ChatEntry }
   | { type: "caught_up"; rev: number }
-  | { type: "volatile"; event: VolatileEvent }
+  | { type: "live"; parts: LivePart[] }
   | { type: "state"; state: ChatStateDoc }
   | { type: "reload" }
   | { type: "gone" };
@@ -98,9 +89,6 @@ function merged(held: ReadonlyMap<string, ChatEntry>, incoming: ChatEntry[]): Re
 const startOf = (page: EntriesPage): Position | null =>
   page.hasMore && page.entries.length > 0 ? positionOf(page.entries[0]) : null;
 
-const newerState = (held: ChatStateDoc | null, next: ChatStateDoc | null | undefined): ChatStateDoc | null =>
-  next && (!held || next.rev >= held.rev) ? next : held;
-
 export function reduce(s: ChatStore, a: ChatAction): ChatStore {
   switch (a.type) {
     case "newest":
@@ -111,7 +99,7 @@ export function reduce(s: ChatStore, a: ChatAction): ChatStore {
         from: startOf(a.page),
         rev: a.page.rev,
         resetRev: a.page.resetRev,
-        state: a.page.state ?? s.state,
+        state: a.page.state === undefined ? s.state : a.page.state,
         mustReload: false,
         gone: false,
       };
@@ -133,11 +121,12 @@ export function reduce(s: ChatStore, a: ChatAction): ChatStore {
     case "caught_up":
       return a.rev > s.rev ? { ...s, rev: a.rev } : s;
 
-    case "volatile":
-      return a.event.kind === "tool_output" ? withOutput(s, a.event) : withPreview(s, a.event);
+    case "live":
+      return { ...s, live: a.parts };
 
     case "state":
-      return { ...s, state: newerState(s.state, a.state) };
+      // Not smaller, because time alone can change it without a new rev.
+      return s.state && a.state.rev < s.state.rev ? s : { ...s, state: a.state };
 
     case "reload":
       return { ...s, mustReload: true };
@@ -147,37 +136,9 @@ export function reduce(s: ChatStore, a: ChatAction): ChatStore {
   }
 }
 
-const time = (ts: string | null | undefined): number => (ts ? Date.parse(ts) : NaN);
-
-function withPreview(s: ChatStore, p: PreviewEvent): ChatStore {
-  const slot = p.block === "thinking" ? "thinking" : "answer";
-  const held = s[slot];
-  if (held && time(held.ts) > time(p.ts)) return s;
-  return { ...s, [slot]: { ts: p.ts, text: p.text, startedAt: p.startedAt ?? null } };
-}
-
-function withOutput(s: ChatStore, o: ToolOutputEvent): ChatStore {
-  const held = s.outputs.get(o.toolUseId);
-  if (held && time(held.ts) > time(o.ts)) return s;
-  return { ...s, outputs: new Map(s.outputs).set(o.toolUseId, { ts: o.ts, text: o.text }) };
-}
-
 /** The loaded part of the chat, in its order. */
 export function visibleEntries(s: ChatStore): ChatEntry[] {
   const { from } = s;
   const list = [...s.entries.values()];
   return (from ? list.filter((e) => comparePosition(e, from) >= 0) : list).sort(comparePosition);
-}
-
-/** The growing text that has no stored entry yet: newer than the newest one of
- *  its kind. An older snapshot is a late frame of text that is stored. */
-export function liveText(s: ChatStore, visible: ChatEntry[]): { answer: LiveText | null; thinking: LiveText | null } {
-  let answered = -Infinity;
-  let thought = -Infinity;
-  for (const e of visible) {
-    if (e.event.kind === "thinking") thought = Math.max(thought, time(e.ts));
-    else if (e.event.kind === "message" && e.event.role === "assistant") answered = Math.max(answered, time(e.ts));
-  }
-  const fresh = (live: LiveText | null, after: number) => (live && live.text && time(live.ts) > after ? live : null);
-  return { answer: fresh(s.answer, answered), thinking: fresh(s.thinking, thought) };
 }

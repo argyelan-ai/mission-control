@@ -3,7 +3,7 @@
  * memory: entries with rev and seq, deletions as `resetRev`, pages, and the
  * stream of what changed since a rev.
  */
-import type { ChatEntry, ChatStateDoc, EntriesPage, EntryEvent } from "../types";
+import type { ChatEntry, ChatStateDoc, EntriesPage, EntryEvent, LivePart, ToolEvent } from "../types";
 import type { StreamFrame, StreamHandlers, Transport } from "../transport";
 import { Refused, Unreachable } from "../transport";
 import { comparePosition } from "../store";
@@ -14,24 +14,27 @@ export class FakeServer {
   resetRev = 0;
   nextSeq = 1;
   state: ChatStateDoc | null = null;
+  live: LivePart[] = [];
   pageSize = 1000;
   reachable = true;
   deleted = false;
   open = new Set<StreamHandlers>();
 
-  write(id: string, event: EntryEvent, at: { ts?: string | null; turnId?: string | null } = {}): ChatEntry {
+  /** `id` is also the entry's key. */
+  write(id: string, event: EntryEvent, at: { ts?: string | null; turn?: string | null } = {}): ChatEntry {
     const old = this.entries.get(id);
-    const entry: ChatEntry = {
-      id,
-      rev: this.nextRev++,
-      seq: old?.seq ?? this.nextSeq++,
-      ts: old ? old.ts : at.ts === undefined ? stamp(this.nextSeq) : at.ts,
-      turnId: old ? old.turnId : (at.turnId ?? null),
-      event,
-    };
+    const seq = old?.seq ?? this.nextSeq++;
+    const ts = old ? old.ts : at.ts === undefined ? stamp(seq) : at.ts;
+    const entry: ChatEntry = { id, key: id, rev: this.nextRev++, seq, ts, turn: old ? old.turn : (at.turn ?? null), event: { ts, ...event } };
     this.entries.set(id, entry);
     this.push({ type: "entry", entry });
     return entry;
+  }
+
+  /** A new state document, as the stream sends it. */
+  say(state: ChatStateDoc) {
+    this.state = state;
+    this.push({ type: "state", state });
   }
 
   remove(id: string) {
@@ -68,7 +71,11 @@ export class FakeServer {
   catchUp(after: number): StreamFrame[] {
     if (after < this.resetRev || after >= this.nextRev) return [{ type: "reload" }];
     const changed = [...this.entries.values()].filter((e) => e.rev > after).sort((a, b) => a.rev - b.rev);
-    return [...changed.map((entry): StreamFrame => ({ type: "entry", entry })), { type: "caught_up", rev: this.nextRev - 1 }];
+    return [
+      ...changed.map((entry): StreamFrame => ({ type: "entry", entry })),
+      ...(this.state ? [{ type: "state", state: this.state } as StreamFrame, { type: "live", parts: this.live } as StreamFrame] : []),
+      { type: "caught_up", rev: this.nextRev - 1 },
+    ];
   }
 
   transport(over: Partial<Transport> = {}): Transport {
@@ -109,11 +116,11 @@ export class FakeServer {
 
 export const stamp = (n: number) => new Date(Date.UTC(2026, 0, 5, 9, 0, n)).toISOString().replace("Z", "000+00:00");
 
-const base = (ts: string) => ({ uuid: "u", ts });
-export const said = (text: string, messageId: string, more: object = {}): EntryEvent => ({ kind: "message", ...base(stamp(0)), role: "user", text, model: null, sidechain: false, messageId, ...more });
-export const answer = (text: string): EntryEvent => ({ kind: "message", ...base(stamp(0)), role: "assistant", text, model: null, sidechain: false });
-export const thought = (text: string): EntryEvent => ({ kind: "thinking", ...base(stamp(0)), text, sidechain: false });
-export const tool = (title: string, status: "running" | "done" | "error", more: object = {}): EntryEvent => ({
-  kind: "tool", ...base(stamp(0)), name: "bash", title, detail: {}, toolUseId: title, result: status === "running" ? null : "ok", status, stats: null, sidechain: false, ...more,
+export const said = (text: string, message: string, more: object = {}): EntryEvent => ({ kind: "message", role: "user", origin: "operator", text, message, ...more });
+export const answer = (text: string): EntryEvent => ({ kind: "message", role: "assistant", text });
+export const thought = (text: string): EntryEvent => ({ kind: "thinking", text });
+export const command = (line: string, status: ToolEvent["status"], more: object = {}): EntryEvent => ({
+  kind: "tool", tool_kind: "execute", name: "bash", title: `$ ${line}`, input: { command: line }, status, result: status === "running" ? null : "ok", ...more,
 });
-export const turn = (turnId: string, status: "running" | "ended", more: object = {}): EntryEvent => ({ kind: "turn", turnId, status, startedAt: stamp(1), endedAt: status === "ended" ? stamp(9) : null, reason: status === "ended" ? "completed" : null, ...more });
+export const turn = (status: "running" | "ended", more: object = {}): EntryEvent => ({ kind: "turn", status, trigger: "message", ts: stamp(1), ...(status === "ended" ? { ended_at: stamp(9), reason: "completed" } : {}), ...more });
+export const state = (rev: number, more: Partial<ChatStateDoc> = {}): ChatStateDoc => ({ rev, working: "no", background: { running: 0, steps: [] }, queue: [], lastStop: null, ...more });

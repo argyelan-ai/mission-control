@@ -1,37 +1,23 @@
 /**
  * What the chat view shows, from the store and nothing else (ADR-117 §2.2,
- * §4.2): whether the agent works, when a chain folds and which message can be
- * tried again are all read from entries.
+ * §4.2). Two sources that never mix: a chain folds by its turn entry; whether
+ * anything works or can be stopped is the state document's word, and only
+ * without a document the turn entries'.
  */
-import type { ElicitationResultEvent, MessageEvent, TodoEvent, ToolDiff } from "@/lib/chatTypes";
-import { comparePosition, liveText, visibleEntries, type ChatStore, type Position } from "./store";
-import { questionStep, toolStep, type Note, type Step } from "./steps";
-import type { ChatEntry, ChatMessageEvent, ElicitationEvent, RequestEvent, SentAttachment, TurnEvent } from "./types";
-
-export interface FileChange {
-  path: string;
-  diffs: ToolDiff[];
-  /** `null` with more than one edit: the sum of edits is not the change. */
-  stats: { additions: number; deletions: number } | null;
-}
-
-/** What waits for the operator. `form` = a question that can be answered here;
- *  other request types get their card in the next stage. */
-export interface OpenRequest {
-  key: string;
-  type: RequestEvent["type"];
-  form: ElicitationEvent | null;
-}
+import { fromOldRecord } from "./oldRecord";
+import { comparePosition, visibleEntries, type ChatStore, type Position } from "./store";
+import { requestStep, toolStep, type FileChange, type Note, type Step } from "./steps";
+import type { ChatEntry, Known, MessageEvent, PlanEvent, RequestEvent, SentAttachment, ToolEvent, TurnEvent } from "./types";
 
 export type SentStatus =
   | { kind: "sent" }
   /** Held back while another turn runs. */
   | { kind: "queued" }
-  /** Accepted, nothing runs, the agent has not taken it yet. */
+  /** Taken, its turn has not begun. */
   | { kind: "starting" }
   | { kind: "lost" }
-  /** The turn broke off. `detail` is an error code or the source's words. */
-  | { kind: "broken"; detail: string | null; steps: number; attempt: number; newest: boolean }
+  /** The turn broke off; `code` says why, `detail` in the source's words. */
+  | { kind: "broken"; code: string | null; detail: string | null; steps: number; attempt: number; newest: boolean }
   /** The turn ran to its end without a word. Trying again is a new message. */
   | { kind: "empty"; newest: boolean };
 
@@ -52,222 +38,239 @@ export interface TurnItem {
   /** `null`: these steps belong to no known turn (a chat from before turns
    *  existed). They are shown open, without a claim about the turn. */
   turn: TurnEvent | null;
+  turnId: string | null;
   steps: Step[];
-  waiting: OpenRequest[];
-  answers: AnswerPart[];
+  /** What waits for the operator. */
+  waiting: { key: string; request: RequestEvent }[];
+  answers: { key: string; text: string; growing: boolean }[];
   files: FileChange[];
-}
-export interface AnswerPart {
-  key: string;
-  text: string;
-  growing: boolean;
 }
 
 export interface NoteItem {
   type: "note";
   key: string;
   at: Position;
-  event: Note;
+  note: Note;
 }
 
 export type TimelineItem = MessageItem | TurnItem | NoteItem;
 
 export interface Timeline {
   items: TimelineItem[];
-  running: TurnEvent | null;
+  /** Does anything of this chat work? `unknown`: something should, and nobody
+   *  has heard of it. */
+  working: Known;
+  /** When the oldest running turn began; `null` = no turn runs. */
+  since: string | null;
   /** The running turn waits for the operator. */
   waiting: boolean;
-  /** No turn runs, but this many helpers of the chat still work. */
-  background: number;
-  /** What a stop would stop: the running turn, the background work, or nothing. */
+  /** No turn runs, but so many helpers of the chat still work. */
+  helpers: number;
+  /** What Stop would end; `null` = nothing. Changes when that has ended. */
   work: string | null;
-  /** The last stop could not be confirmed, and nothing has started since. */
+  /** The last stop could not be confirmed. */
   stopUnconfirmed: boolean;
-  todo: TodoEvent | null;
-  /** The loaded part begins inside a turn: load older entries. */
+  plan: PlanEvent | null;
+  /** Only a part of one turn is loaded: load older entries. */
   cut: boolean;
-  /** Ids of the operator's messages the server has. */
+  /** Ids of the operator's messages the server has, waiting ones too. */
   messageIds: ReadonlySet<string>;
 }
 
-const BACKGROUND = "background";
-
-/** Kinds that carry data for other places and are no line of the chat. */
-const SILENT = new Set(["turn", "usage", "mode", "state", "todo", "elicitation_result", "notification", "session_changed", "preview", "tool_output"]);
+/** Entries that are no line of the chat themselves. */
+const SILENT = new Set(["turn", "plan"]);
 
 /** Counted as "new" after a dead zone: what a reader sees as an entry. */
 export const isReadable = (e: ChatEntry): boolean => !SILENT.has(e.event.kind);
 
-/** Typed by the operator: no other origin is named. */
-const isOperator = (ev: MessageEvent) => ev.role === "user" && !ev.source;
+/** Not said to come from somebody else than the operator. */
+const isOperator = (ev: MessageEvent) => ev.role === "user" && (ev.origin ?? "operator") === "operator";
+
+/** Like the times of the entries, so both sort together. */
+const placeOf = (ts: string): string => {
+  const ms = Date.parse(ts);
+  return Number.isNaN(ms) ? ts : new Date(ms).toISOString().replace("Z", "000+00:00");
+};
+
+type Shown = ChatEntry & { growing?: boolean };
+
+/** The entries, with what is half written in its place: text under the key its
+ *  entry will have, and a running step with its newest output. */
+function withLive(s: ChatStore, entries: ChatEntry[], runs: (turn: string | null) => boolean): Shown[] {
+  if (!s.live.length) return entries;
+  const held = new Set([...s.entries.values()].map((e) => e.key));
+  const steps = new Map(s.live.flatMap((p) => (p.event.kind === "tool" ? [[p.key, p.event] as const] : [])));
+  const shown: Shown[] = entries.map((e) => {
+    const newer = e.event.kind === "tool" && e.event.status === "running" ? steps.get(e.key) : undefined;
+    return newer ? { ...e, event: { ...(e.event as ToolEvent), result: newer.result ?? null } } : e;
+  });
+  for (const p of s.live) {
+    // A late frame of a turn that is over: it is stored, or gone.
+    if (p.event.kind === "tool" || held.has(p.key) || !runs(p.turn)) continue;
+    shown.push({ id: p.key, key: p.key, rev: 0, seq: Number.MAX_SAFE_INTEGER, ts: placeOf(p.ts), turn: p.turn, event: p.event, growing: true });
+  }
+  return shown.sort(comparePosition);
+}
+
+/** A page can begin in the middle of a turn. That part has no header yet, so it
+ *  waits for its page like everything older. `cut`: nothing else is there, the
+ *  page before is needed at once. */
+function wholeTurns(s: ChatStore): { stored: ChatEntry[]; cut: boolean } {
+  const all = fromOldRecord(visibleEntries(s));
+  const first = s.from ? all[0]?.turn : null;
+  if (!first || all.some((e) => e.event.kind === "turn" && e.turn === first)) return { stored: all, cut: false };
+  const rest = all.filter((e) => e.turn !== first);
+  return rest.some((e) => e.event.kind === "turn") ? { stored: rest, cut: false } : { stored: all, cut: true };
+}
 
 export function buildTimeline(s: ChatStore): Timeline {
-  const entries = visibleEntries(s);
-  const live = liveText(s, entries);
+  const { stored, cut } = wholeTurns(s);
 
   const turns = new Map<string, TurnEvent>();
-  const answered = new Map<string, ElicitationResultEvent>();
-  const messageIds = new Set<string>();
-  const newestTurnOf = new Map<string, TurnEvent>();
-  let running: TurnEvent | null = null;
-  let todo: { event: TodoEvent; turnId: string | null } | null = null;
+  const running: TurnEvent[] = [];
+  /** The newest turn of each message, and the turn that brought it. */
+  const turnOfMessage = new Map<string, { id: string; turn: TurnEvent }>();
+  const messages = new Map<string, ChatEntry>();
   let newestMessage: string | null = null;
-  for (const e of entries) {
+  let plan: { event: PlanEvent; turn: string | null } | null = null;
+  for (const e of stored) {
     const ev = e.event;
-    if (ev.kind === "turn") {
-      turns.set(ev.turnId, ev);
-      if (ev.messageId) newestTurnOf.set(ev.messageId, ev);
-      if (ev.status === "running") running = ev;
-    } else if (ev.kind === "elicitation_result") answered.set(ev.elicitationId, ev);
-    else if (ev.kind === "todo") todo = { event: ev, turnId: e.turnId ?? null };
+    if (ev.kind === "turn" && e.turn) {
+      turns.set(e.turn, ev);
+      if (ev.status === "running") running.push(ev);
+      if (ev.message) turnOfMessage.set(ev.message, { id: e.turn, turn: ev });
+    } else if (ev.kind === "plan") plan = { event: ev, turn: e.turn };
     else if (ev.kind === "message" && isOperator(ev)) {
-      const id = (ev as ChatMessageEvent).messageId;
-      if (id) messageIds.add(id);
-      newestMessage = e.id;
+      if (ev.message) messages.set(ev.message, e);
+      newestMessage = e.key;
     }
   }
-
-  const background = running ? 0 : (s.state?.background?.running ?? 0);
-  const alive = new Set(background ? s.state?.background?.toolUseIds : []);
+  const runs = (turn: string | null) => turn !== null && turns.get(turn)?.status === "running";
+  const entries = withLive(s, stored, runs);
+  const alive = new Set(s.state?.background?.steps);
 
   const items: TimelineItem[] = [];
   const turnItems = new Map<string, TurnItem>();
+  const placed = new Set<string>();
   let loose: TurnItem | null = null;
-  let cut = false;
 
   const openTurn = (e: ChatEntry, turn: TurnEvent | null): TurnItem => {
-    const item: TurnItem = { type: "turn", key: turn ? `turn:${turn.turnId}` : `loose:${e.id}`, at: { ts: e.ts, seq: e.seq }, turn, steps: [], waiting: [], answers: [], files: [] };
+    const item: TurnItem = { type: "turn", key: turn ? `turn:${e.turn}` : `loose:${e.key}`, at: { ts: e.ts, seq: e.seq }, turn, turnId: turn ? e.turn : null, steps: [], waiting: [], answers: [], files: [] };
     items.push(item);
     return item;
   };
-  const turnOf = (e: ChatEntry): TurnItem => {
-    const id = e.turnId;
-    if (!id) return (loose ??= openTurn(e, null));
-    let item = turnItems.get(id);
+  const itemOf = (e: ChatEntry): TurnItem => {
+    if (!e.turn) return (loose ??= openTurn(e, null));
+    let item = turnItems.get(e.turn);
     if (!item) {
-      const turn = turns.get(id) ?? null;
-      if (!turn && s.from) cut = true;
-      turnItems.set(id, (item = openTurn(e, turn)));
+      const turn = turns.get(e.turn) ?? null;
+      turnItems.set(e.turn, (item = openTurn(e, turn)));
     }
     return item;
   };
   /** A text followed by another step was said on the way: it joins the chain. */
   const addStep = (item: TurnItem, step: Step) => {
-    for (const a of item.answers) item.steps.push({ key: a.key, ts: null, kind: "say", status: "done", text: a.text });
+    for (const a of item.answers) item.steps.push({ key: a.key, kind: "say", status: "done", began: null, text: a.text });
     item.answers = [];
     item.steps.push(step);
+  };
+  const addMessage = (e: ChatEntry, ev: MessageEvent) => {
+    loose = null;
+    placed.add(e.key);
+    items.push({
+      type: "message",
+      key: e.key,
+      at: { ts: e.ts, seq: e.seq },
+      messageId: ev.message ?? null,
+      text: ev.text,
+      attachments: ev.attachments ?? [],
+      status: statusOf(ev.message ? turnOfMessage.get(ev.message) : undefined, newestMessage === e.key, stored),
+    });
   };
 
   for (const e of entries) {
     const ev = e.event;
     if (ev.kind === "turn") {
       loose = null;
-      if (!turnItems.has(ev.turnId)) turnItems.set(ev.turnId, openTurn(e, ev));
+      // The message stands a moment behind the turn it began: it comes first.
+      const asked = ev.message ? messages.get(ev.message) : undefined;
+      if (asked && !placed.has(asked.key)) addMessage(asked, asked.event as MessageEvent);
+      if (e.turn && !turnItems.has(e.turn)) turnItems.set(e.turn, openTurn(e, ev));
       continue;
     }
-    if (SILENT.has(ev.kind)) continue;
-    const at = { ts: e.ts, seq: e.seq };
+    if (ev.kind === "plan" || placed.has(e.key)) continue;
     if (ev.kind === "message" && isOperator(ev)) {
-      loose = null;
-      const msg = ev as ChatMessageEvent;
-      items.push({
-        type: "message",
-        key: e.id,
-        at,
-        messageId: msg.messageId ?? null,
-        text: msg.text,
-        attachments: msg.attachments ?? [],
-        status: sentStatus(msg, newestTurnOf, running, newestMessage === e.id, entries),
-      });
+      addMessage(e, ev);
       continue;
     }
-    if (ev.kind === "message" && ev.role === "assistant" && !ev.source) {
-      if (ev.text.trim()) turnOf(e).answers.push({ key: e.id, text: ev.text, growing: false });
+    if (ev.kind === "message" && ev.role === "assistant") {
+      if (ev.text.trim()) itemOf(e).answers.push({ key: e.key, text: ev.text, growing: e.growing === true });
       continue;
     }
     if (ev.kind === "thinking") {
-      if (ev.text.trim()) addStep(turnOf(e), { key: e.id, ts: e.ts, kind: "think", status: "done", text: ev.text });
+      if (ev.text.trim()) addStep(itemOf(e), { key: e.key, kind: "think", status: e.growing ? "running" : "done", began: ev.began ?? ev.ts ?? e.ts, text: ev.text, growing: e.growing });
       continue;
     }
     if (ev.kind === "tool") {
-      const item = turnOf(e);
-      const step = toolStep(e, ev, item.turn?.status === "running" || alive.has(ev.toolUseId ?? ""), ev.toolUseId ? s.outputs.get(ev.toolUseId)?.text : undefined);
+      const item = itemOf(e);
+      const step = toolStep(e.key, ev, runs(e.turn), alive.has(e.key));
       addStep(item, step);
-      if (step.status === "done") addFiles(item, step.diffs);
-      continue;
-    }
-    if (ev.kind === "elicitation") {
-      const item = turnOf(e);
-      const step = questionStep(e, ev, answered.get(ev.elicitationId) ?? null, item.turn?.status === "running");
-      addStep(item, step);
-      if (step.status === "waiting") item.waiting.push({ key: e.id, type: "question", form: ev });
+      if (ev.status === "done") for (const d of ev.diffs ?? []) addFile(item, d);
       continue;
     }
     if (ev.kind === "request") {
-      const item = turnOf(e);
-      const open = ev.status === "open" && item.turn?.status === "running";
-      addStep(item, { key: e.id, ts: e.ts, kind: "ask", status: open ? "waiting" : ev.status === "open" ? "open" : "done" });
-      if (open) item.waiting.push({ key: e.id, type: ev.type, form: null });
+      const item = itemOf(e);
+      const step = requestStep(e.key, ev, runs(e.turn));
+      addStep(item, step);
+      if (step.status === "waiting") item.waiting.push({ key: e.key, request: ev });
       continue;
     }
-    const note: Note = ev.kind === "message" || ev.kind === "command" ? ev : { kind: "unknown", name: String(ev.kind) };
     // Inside a turn it is part of what happened there, in its place.
-    if (e.turnId) addStep(turnOf(e), { key: e.id, ts: e.ts, kind: "note", status: "done", note });
-    else items.push({ type: "note", key: e.id, at, event: note });
+    if (e.turn) addStep(itemOf(e), { key: e.key, kind: "note", status: "done", began: null, note: ev });
+    else items.push({ type: "note", key: e.key, at: { ts: e.ts, seq: e.seq }, note: ev });
   }
 
-  if (running) {
-    const item = turnItems.get(running.turnId);
-    if (item) {
-      if (live.thinking) addStep(item, { key: "live:thinking", ts: live.thinking.startedAt ?? live.thinking.ts, kind: "think", status: "running", text: live.thinking.text, growing: true });
-      if (live.answer) item.answers.push({ key: "live:answer", text: live.answer.text, growing: true });
-    }
+  const messageIds = new Set(messages.keys());
+  for (const q of s.state?.queue ?? []) {
+    if (messageIds.has(q.messageId) || (q.origin ?? "operator") !== "operator") continue;
+    messageIds.add(q.messageId);
+    // It has no place yet: behind everything that has one.
+    items.push({ type: "message", key: `msg:${q.messageId}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, attachments: q.attachments ?? [], status: { kind: q.state } });
   }
 
-  const todoOpen = todo && todo.event.items.length > 0 && (todo.event.items.some((i) => i.status !== "completed") || (running !== null && todo.turnId === running.turnId));
+  const working: Known = s.state ? s.state.working : running.length ? "yes" : "no";
+  const canStop = s.state ? (s.state.canStop ?? s.state.working) !== "no" : running.length > 0;
+  const planTurn = plan?.turn ?? null;
+  const planOpen = plan && plan.event.items.length > 0 && (plan.event.items.some((i) => i.status !== "completed") || runs(planTurn));
   return {
     items: items.filter((i) => i.type !== "turn" || i.turn !== null || i.steps.length > 0 || i.answers.length > 0),
-    running,
-    waiting: running !== null && (turnItems.get(running.turnId)?.waiting.length ?? 0) > 0,
-    background,
-    work: running?.turnId ?? (background ? BACKGROUND : null),
-    stopUnconfirmed: !running && s.state?.lastStop?.outcome === "incomplete",
-    todo: todoOpen ? todo!.event : null,
+    working,
+    since: running.length ? (running[0].began ?? running[0].ts ?? null) : null,
+    waiting: [...turnItems.values()].some((t) => t.waiting.length > 0),
+    helpers: running.length ? 0 : (s.state?.background?.running ?? 0),
+    work: canStop ? [...turns].flatMap(([id, t]) => (t.status === "running" ? [id] : [])).join(" ") || "background" : null,
+    stopUnconfirmed: s.state?.lastStop?.outcome === "incomplete",
+    plan: planOpen ? plan!.event : null,
     cut,
     messageIds,
   };
 }
 
-function addFiles(item: TurnItem, diffs: ToolDiff[] | undefined) {
-  for (const d of diffs ?? []) {
-    if (!d.path) continue;
-    const held = item.files.find((f) => f.path === d.path);
-    if (held) {
-      held.diffs.push(d);
-      held.stats = null;
-    } else {
-      // `write`: the content before is unknown, so the lines are no claim.
-      item.files.push({ path: d.path, diffs: [d], stats: d.kind === "write" ? null : { additions: d.additions, deletions: d.deletions } });
-    }
-  }
+function addFile(item: TurnItem, edit: NonNullable<ToolEvent["diffs"]>[number]) {
+  if (!edit.path) return;
+  const held = item.files.find((f) => f.path === edit.path);
+  if (held) held.edits.push(edit);
+  else item.files.push({ path: edit.path, edits: [edit] });
 }
 
-/** Ends that are no trouble (`_DONE_REASONS` of the chat daemon). */
-const FINE = new Set(["answered", "cancelled", "withdrawn"]);
-
-function sentStatus(msg: ChatMessageEvent, turnOf: Map<string, TurnEvent>, running: TurnEvent | null, newest: boolean, entries: ChatEntry[]): SentStatus {
-  const { state, reason, attempt = 1 } = msg.delivery ?? {};
-  if (state === "lost") return { kind: "lost" };
-  if (state === "queued") return { kind: running ? "queued" : "starting" };
-  const turn = msg.messageId ? turnOf.get(msg.messageId) : undefined;
-  if (turn?.status === "running") return { kind: "sent" };
-  const code = state === "ended" ? (reason ?? null) : null;
-  if (code === "empty_turn") return { kind: "empty", newest };
-  if ((code && !FINE.has(code)) || turn?.reason === "error" || turn?.reason === "interrupted") {
-    const steps = turn ? entries.filter((e) => e.turnId === turn.turnId && e.event.kind === "tool").length : 0;
-    return { kind: "broken", detail: turn?.detail ?? code, steps, attempt, newest };
-  }
-  return { kind: "sent" };
+function statusOf(of: { id: string; turn: TurnEvent } | undefined, newest: boolean, entries: ChatEntry[]): SentStatus {
+  const turn = of?.turn;
+  if (!turn || turn.status === "running") return { kind: "sent" };
+  if (turn.code === "empty_turn") return { kind: "empty", newest };
+  // The operator stopped it; that nobody could confirm it is said elsewhere.
+  if (turn.code === "stop_incomplete" || (turn.reason !== "error" && turn.reason !== "interrupted")) return { kind: "sent" };
+  const steps = entries.filter((e) => e.turn === of!.id && e.event.kind === "tool").length;
+  return { kind: "broken", code: turn.code ?? null, detail: turn.detail ?? null, steps, attempt: turn.attempt ?? 1, newest };
 }
 
 /** Local messages stand where they were sent: after everything that was there. */
