@@ -61,6 +61,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import acp_chat_delivery  # noqa: E402
 import acp_chat_events  # noqa: E402
 import acp_client  # noqa: E402
 import acp_model  # noqa: E402
@@ -433,6 +434,11 @@ class ChatSession:
         # previous daemon's mirror at start, so a restart does not hide one
         # from the backend's activity feed (incident 21.10.2026).
         self._resets: list[dict] = []
+        # What became of each message that carries an id (ADR-117 §5.2):
+        # durable, so a repeated id is neither run twice nor swallowed.
+        # Called under `_lock`.
+        self._deliveries = acp_chat_delivery.DeliveryLedger(
+            self._state_dir / acp_chat_delivery.FILENAME)
 
         self._full_text: list[str] = []
         self._throttle: dict = {"chars": -10 ** 9, "at": 0.0, "pending": None}
@@ -1127,7 +1133,7 @@ class ChatSession:
     # ------------------------------------------------------------------
 
     def prompt(self, text: str, mode: str = MODE_NOW, origin: Any = None,
-               context: Any = None) -> dict:
+               context: Any = None, message_id: Any = None) -> dict:
         """Start ONE turn — or, with `mode="queue"` while a turn runs, hold
         the message and run it when that turn ends. Returns immediately; turns
         run in the worker.
@@ -1139,54 +1145,112 @@ class ChatSession:
 
         `context`: MC's run-context block (see CONTEXT_MAX_CHARS) — the model
         reads it in front of `text`, the chat shows `text` alone. Anything
-        that is not a non-empty string is no context."""
+        that is not a non-empty string is no context.
+
+        `message_id`: the sender's id of this message (acp_chat_delivery).
+        The same id again is answered with the state of the first delivery
+        (`duplicate: true`) and not run — unless that one never reached the
+        agent or broke off: then it is the next attempt. Every accepted
+        message with an id is answered with its `delivery`. Without an id
+        nothing is recorded and every call is a message of its own."""
         text = str(text or "")
         mode = mode or MODE_NOW
         origin = _origin_of(origin)
         context = _context_of(context)
         if mode not in _MODES:
             return {"ok": False, "error": "bad_mode", "detail": str(mode)}
+        if message_id is not None and acp_chat_delivery.message_id_of(message_id) is None:
+            return {"ok": False, "error": "bad_message_id"}
         with self._lock:
-            held = self._hold_queue_locked()
-            if self._busy or held:
-                if (mode == MODE_QUEUE or held) and not self._closed:
-                    # A switch MC is about to send holds the chat
-                    # (`_hold_queue_locked`): nothing starts on the old pair,
-                    # every message waits for the new one.
-                    return self._enqueue_locked("prompt", text, origin, context=context)
-                if origin in _QUIET_BUSY_ORIGINS:
-                    # Mission Control's wake-up: its caller (the omp
-                    # bridge's poll) keeps it pending and tries again on its
-                    # next poll — nothing is lost, so no card. A card per retry flooded the chat
-                    # (one every 5 s while a reply ran, up to 206 a day) and
-                    # each one flushed the open thought and text segment,
-                    # cutting the running reply into pieces (22.10.2026).
-                    return {"ok": False, "error": "busy"}
-                # Rejected, and the operator sees why — silently dropping a
-                # typed message is the worst possible failure here.
-                self._emit_error(
-                    "busy", "a turn is already running",
-                    text="A reply is already running — wait or press Stop.",
-                )
-                return {"ok": False, "error": "busy"}
-            if self._closed or self._client is None:
-                return {"ok": False, "error": "not_started"}
-            if self._queue:
-                # Idle with messages still held (a Stop ended the run before
-                # they ran): they were typed first, so they run first, and
-                # this one waits behind them.
-                answer = self._enqueue_locked("prompt", text, origin, context=context)
-                if not answer.get("ok"):
-                    return answer
-                job = self._claim_locked(self._queue.pop(0))
-                answer["position"] = len(self._queue)
-                self._write_state()
-                self._spawn(job)
-                return answer
-            job = self._claim_locked(_job("prompt", text, origin, context=context))
-        self._write_state()
-        self._spawn(job)
-        return {"ok": True, "turn": job["turn"]}
+            repeat = self._repeat_locked(message_id, text)
+            if repeat is not None:
+                return repeat
+            answer, job = self._take_prompt_locked(text, mode, origin, context, message_id)
+            row = self._deliveries.get(message_id) if message_id is not None else None
+            if answer.get("ok") and row is not None:
+                answer.update(messageId=message_id, delivery=acp_chat_delivery.public(row))
+        if job is not None:
+            self._write_state()
+            self._spawn(job)
+        return answer
+
+    def _repeat_locked(self, message_id: Optional[str], text: str) -> Optional[dict]:
+        """The answer to an id this chat already knows and will not deliver
+        again; None for a new message or a new attempt. Caller holds `_lock`."""
+        if message_id is None or self._closed:
+            return None
+        row = self._deliveries.get(message_id)
+        if row is None:
+            return None
+        if row["digest"] != acp_chat_delivery.digest_of(text):
+            # Another text under a used id: answering "already delivered"
+            # would swallow it, running it would break the promise.
+            return {"ok": False, "error": "message_id_conflict"}
+        if acp_chat_delivery.may_deliver_again(row):
+            return None
+        return {"ok": True, "duplicate": True, "messageId": message_id,
+                "delivery": acp_chat_delivery.public(row)}
+
+    def _accept_locked(self, message_id: Optional[str], text: str) -> Optional[dict]:
+        """Record an accepted message as `queued`. A refusal when that cannot
+        be written: a message nobody can account for is not taken. Caller
+        holds `_lock`."""
+        if message_id is None:
+            return None
+        try:
+            self._deliveries.accept(message_id, text)
+        except acp_chat_delivery.NotRecorded as exc:
+            logger.error("message %s refused: %s", message_id, exc)
+            return {"ok": False, "error": "not_recorded", "detail": f"{exc}"}
+        return None
+
+    def _take_prompt_locked(self, text: str, mode: str, origin: Optional[str],
+                            context: Optional[str], message_id: Optional[str],
+                            ) -> tuple[dict, Optional[dict]]:
+        """prompt() body: the answer, and the job to start now (or None).
+        Caller holds `_lock`."""
+        held = self._hold_queue_locked()
+        if self._busy or held:
+            if (mode == MODE_QUEUE or held) and not self._closed:
+                # A switch MC is about to send holds the chat
+                # (`_hold_queue_locked`): nothing starts on the old pair,
+                # every message waits for the new one.
+                return self._enqueue_locked("prompt", text, origin, context=context,
+                                            message_id=message_id), None
+            if origin in _QUIET_BUSY_ORIGINS:
+                # Mission Control's wake-up: its caller (the omp
+                # bridge's poll) keeps it pending and tries again on its
+                # next poll — nothing is lost, so no card. A card per retry flooded the chat
+                # (one every 5 s while a reply ran, up to 206 a day) and
+                # each one flushed the open thought and text segment,
+                # cutting the running reply into pieces (22.10.2026).
+                return {"ok": False, "error": "busy"}, None
+            # Rejected, and the operator sees why — silently dropping a
+            # typed message is the worst possible failure here.
+            self._emit_error(
+                "busy", "a turn is already running",
+                text="A reply is already running — wait or press Stop.",
+            )
+            return {"ok": False, "error": "busy"}, None
+        if self._closed or self._client is None:
+            return {"ok": False, "error": "not_started"}, None
+        if self._queue:
+            # Idle with messages still held (a Stop ended the run before
+            # they ran): they were typed first, so they run first, and
+            # this one waits behind them.
+            answer = self._enqueue_locked("prompt", text, origin, context=context,
+                                          message_id=message_id)
+            if not answer.get("ok"):
+                return answer, None
+            job = self._claim_locked(self._queue.pop(0))
+            answer["position"] = len(self._queue)
+            return answer, job
+        refused = self._accept_locked(message_id, text)
+        if refused is not None:
+            return refused, None
+        job = self._claim_locked(_job("prompt", text, origin, context=context,
+                                      message_id=message_id))
+        return {"ok": True, "turn": job["turn"]}, job
 
     def new_session(self, mode: str = MODE_NOW, request_id: Any = None) -> dict:
         """`/new` and `/clear`: open a fresh ACP session (`session/new`) with
@@ -1250,6 +1314,11 @@ class ChatSession:
         with self._lock:
             dropped, self._queue = self._queue, []
             current = self._session_id
+            for job in dropped:
+                if job.get("messageId") and not self._closed:
+                    # Its text is back in the input: a late repeat of the id
+                    # must not run what the operator took back.
+                    self._deliveries.finish(job["messageId"], acp_chat_delivery.WITHDRAWN)
         for job in dropped:
             if job.get("kind") == "new_session":
                 # It never ran: on record, so whoever asked does not read
@@ -1489,7 +1558,8 @@ class ChatSession:
 
     def _enqueue_locked(self, kind: str, text: str, origin: Optional[str] = None,
                         request_id: Optional[str] = None,
-                        context: Optional[str] = None) -> dict:
+                        context: Optional[str] = None,
+                        message_id: Optional[str] = None) -> dict:
         """Hold one job behind the running turn. Caller holds `_lock`."""
         if len(self._queue) >= MAX_QUEUE:
             self._emit_error(
@@ -1498,7 +1568,11 @@ class ChatSession:
                      "Wait for the reply or take some back.",
             )
             return {"ok": False, "error": "queue_full"}
-        job = {"id": uuid.uuid4().hex[:12], **_job(kind, text, origin, request_id, context),
+        refused = self._accept_locked(message_id, text)
+        if refused is not None:
+            return refused
+        job = {"id": uuid.uuid4().hex[:12],
+               **_job(kind, text, origin, request_id, context, message_id),
                "at": _now_iso()}
         self._queue.append(job)
         position = len(self._queue)
@@ -1535,14 +1609,15 @@ class ChatSession:
         stays set from the first job to the last, so a prompt arriving in
         between queues behind them instead of racing the next turn."""
         while job is not None:
+            outcome: Optional[dict] = None
             try:
                 if job["kind"] == "new_session":
                     self._renew_session(job)
                 elif job["kind"] == "switch":
                     self._run_switch(job)
                 else:
-                    self._run_turn(job["text"], job["turn"], job.get("origin"),
-                                   job.get("context"))
+                    outcome = self._run_turn(job["text"], job["turn"], job.get("origin"),
+                                             job.get("context"), job.get("messageId"))
             except Exception:  # noqa: BLE001 — one broken job must not strand the queue busy
                 logger.exception("chat job %s failed", job.get("kind"))
             try:
@@ -1551,6 +1626,10 @@ class ChatSession:
                 logger.exception("chat: between jobs failed")
             with self._lock:
                 closed = self._closed
+                if job.get("messageId") and not closed:
+                    # A retired session records nothing: the file is the next
+                    # daemon's now, and it reads the open row as broken off.
+                    self._deliveries.finish(job["messageId"], _ended_reason(outcome))
                 # The job is over; the next queued one (if any) is current.
                 self._current = None
                 stopped, self._stop_requested = self._stop_requested, False
@@ -1662,11 +1741,12 @@ class ChatSession:
     # ------------------------------------------------------------------
 
     def _run_turn(self, text: str, turn: int, origin: Optional[str] = None,
-                  context: Optional[str] = None) -> dict:
-        """One turn. Returns its outcome — `{"code", "detail", "usage"}`,
-        `code` None for a turn that answered — for a caller that has to
-        report it (the first prompt of a chat switch); everyone else
-        ignores it, the cards below are the operator's report."""
+                  context: Optional[str] = None, message_id: Optional[str] = None) -> dict:
+        """One turn. Returns its outcome — `{"code", "detail", "usage",
+        "stopReason"}`, `code` None for a turn that answered — for a caller
+        that has to report it (the first prompt of a chat switch, the
+        delivery state of a message with an id); the cards below are the
+        operator's report."""
         result = None
         error_text = ""
         # True once a reload in this turn failed: its `process_exit` card
@@ -1693,12 +1773,11 @@ class ChatSession:
             self._follow_runtime_model()
             # A prompt Mission Control wrote is its event in the chat, not
             # an operator bubble — the same line the task path writes.
-            self._emit_transcript(self._mapper.map_user_prompt(
-                text, origin=origin if origin in _MC_ORIGINS else None))
+            self._emit_user_line(text, origin, message_id)
             # The run context goes to the model only; the line above wrote
             # the operator's own text (t1 MUST-1).
             try:
-                result = self._prompt_once(text, context)
+                result = self._prompt_once(text, context, message_id)
             except Exception as exc:  # noqa: BLE001
                 if not self._session_unknown(exc):
                     raise
@@ -1707,7 +1786,7 @@ class ChatSession:
                 # second miss falls through to the error card below.
                 logger.warning("omp child lost the session (%s) — reloading, one retry", exc)
                 restart_failed = not self._restart_child()
-                result = self._prompt_once(text, context)
+                result = self._prompt_once(text, context, message_id)
         except Exception as exc:  # noqa: BLE001 — a dead turn must still report
             error_text = f"{exc}"
         finally:
@@ -1774,7 +1853,7 @@ class ChatSession:
                 "", stop_reason="error"))
 
         usage = getattr(result, "usage", None) if result is not None else None
-        outcome: dict = {"code": None, "detail": "", "usage": usage}
+        outcome: dict = {"code": None, "detail": "", "usage": usage, "stopReason": stop_reason}
         if not alive and not restart_failed:
             # The card offers the text of the turn that died — the
             # operator's, and only when its reply never came (`result` is
@@ -1809,12 +1888,36 @@ class ChatSession:
             outcome.update(code="process_exit", detail="the omp child could not be restarted")
         return outcome
 
-    def _prompt_once(self, text: str, context: Optional[str]):
+    def _emit_user_line(self, text: str, origin: Optional[str],
+                        message_id: Optional[str]) -> None:
+        """The message in the chat. It carries its id, and a further attempt
+        of a message this conversation already shows adds no second bubble."""
+        if message_id is not None:
+            with self._lock:
+                row, path = self._deliveries.get(message_id), self.transcript_path
+            if row is not None and row["attempt"] > 1 and _shows_message(path, message_id):
+                return
+        entries = self._mapper.map_user_prompt(
+            text, origin=origin if origin in _MC_ORIGINS else None)
+        if message_id is not None:
+            for entry in entries:
+                entry["messageId"] = message_id
+        self._emit_transcript(entries)
+
+    def _prompt_once(self, text: str, context: Optional[str],
+                     message_id: Optional[str] = None):
         with self._lock:
             client, sid = self._client, self._session_id
-        if sid is None:
-            # `_restart_child()` failed and left no session to prompt.
-            raise acp_client.ACPError("no chat session — the omp child could not be restarted")
+            if sid is None:
+                # `_restart_child()` failed and left no session to prompt.
+                raise acp_client.ACPError(
+                    "no chat session — the omp child could not be restarted")
+            if message_id is not None and not self._closed:
+                # BEFORE the text goes out: omp confirms nothing, so a crash
+                # right after this line leaves "not confirmed", never
+                # "not sent" (ADR-117 §5.2). Not writable: the turn fails and
+                # the message stays undelivered.
+                self._deliveries.handed_over(message_id)
         return client.prompt(sid, _model_text(text, context), timeout=self._prompt_timeout)
 
     def _session_unknown(self, exc: BaseException) -> bool:
@@ -2311,10 +2414,38 @@ def _origin_of(value: Any) -> Optional[str]:
     return None
 
 
+def _ended_reason(outcome: Optional[dict]) -> str:
+    """How a turn ended, as its message's delivery state says it. None: the
+    job itself failed."""
+    if outcome is None:
+        return "error"
+    if outcome.get("code"):
+        return str(outcome["code"])
+    return acp_chat_delivery.CANCELLED if outcome.get("stopReason") == "cancelled" \
+        else acp_chat_delivery.ANSWERED
+
+
+def _shows_message(path: Optional[Path], message_id: str) -> bool:
+    """True when the transcript at `path` already holds this message's line."""
+    lines = _read_lines_from(path, 0, limit=None) if path is not None else None
+    for line in lines or []:
+        if message_id not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("messageId") == message_id:
+            return True
+    return False
+
+
 def _job(kind: str, text: str, origin: Optional[str] = None,
-         request_id: Optional[str] = None, context: Optional[str] = None) -> dict:
-    """A job for the worker; `origin`, `requestId` and `context` only when
-    known, so a job of an unknown author looks exactly as it did before."""
+         request_id: Optional[str] = None, context: Optional[str] = None,
+         message_id: Optional[str] = None) -> dict:
+    """A job for the worker; `origin`, `requestId`, `context` and `messageId`
+    only when known, so a job of an unknown author looks exactly as it did
+    before."""
     job = {"kind": kind, "text": text}
     if origin is not None:
         job["origin"] = origin
@@ -2322,6 +2453,8 @@ def _job(kind: str, text: str, origin: Optional[str] = None,
         job["requestId"] = request_id
     if context:
         job["context"] = context
+    if message_id is not None:
+        job["messageId"] = message_id
     return job
 
 
@@ -2448,12 +2581,14 @@ def _current_entry(job: dict) -> dict:
         "startedAt": _now_iso(),
         "origin": job.get("origin"),
         **({"requestId": job["requestId"]} if job.get("requestId") else {}),
+        **({"messageId": job["messageId"]} if job.get("messageId") else {}),
     }
 
 
-def _read_lines_from(path: Path, start: int) -> Optional[list[str]]:
-    """The lines of `path` from byte `start` on (at most the last
-    `_OMP_TURN_READ_BYTES`, without a cut first line), or None when the file
+def _read_lines_from(path: Path, start: int,
+                     limit: Optional[int] = _OMP_TURN_READ_BYTES) -> Optional[list[str]]:
+    """The lines of `path` from byte `start` on (at most the last `limit`
+    bytes, None = all of them, without a cut first line), or None when the file
     is unreadable, no regular file, or shorter than `start` (rewritten: its
     end no longer marks this turn). Never blocks (`open_regular`)."""
     fh = acp_chat_events.open_regular(path)
@@ -2465,7 +2600,7 @@ def _read_lines_from(path: Path, start: int) -> Optional[list[str]]:
             size = os.fstat(raw.fileno()).st_size
             if size < start:
                 return None
-            begin = max(start, size - _OMP_TURN_READ_BYTES)
+            begin = start if limit is None else max(start, size - limit)
             raw.seek(begin)
             data = raw.read(size - begin)
     except (OSError, ValueError):
@@ -2738,7 +2873,10 @@ def dispatch(session: ChatSession, request: dict) -> dict:
         # `origin` (optional): who wrote the text — see ORIGIN_OPERATOR.
         # `context` (optional): MC's run-context block — model only. Passed
         # only when sent, so the call stays as before without it.
+        # `messageId` (optional): the sender's id of the message.
         extra = {"context": request["context"]} if request.get("context") is not None else {}
+        if request.get("messageId") is not None:
+            extra["message_id"] = request["messageId"]
         return session.prompt(request.get("text") or "", request.get("mode") or MODE_NOW,
                               origin=request.get("origin"), **extra)
     if op == "new_session":
