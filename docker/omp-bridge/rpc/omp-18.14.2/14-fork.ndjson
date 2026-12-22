@@ -1,0 +1,3 @@
+{"t": 98.412, "dir": "->", "msg": {"jsonrpc": "2.0", "id": 10, "result": {"content": "<script text removed>"}}}
+{"t": 98.413, "dir": "<-", "msg": {"jsonrpc": "2.0", "id": 11, "method": "fs/read_text_file", "params": {"sessionId": "<uuid-31>", "path": "<home>"}}}
+{"t": 98.413, "dir": "->", "msg": {"jsonrpc": "2.0", "id": 11, "result": {"content": "<script text removed>"}}}
