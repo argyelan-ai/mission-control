@@ -523,6 +523,15 @@ async def test_a_sealed_places_words_are_compared_as_they_are_shown(host_home, f
     await to_end(source(paths["journal"], chat_id, prepare=chat_journals._source(agent, paths["journal"]).prepare))
     report = await _report()
     assert [c.verdict for c in report.chats] == ["different, explained"], chat_compare.as_text(report)
+    # The state file is the place's too.
+    async with _db() as s:
+        row = await s.get(Chat, chat_id)
+        row.native_session_id, row.agent_default = None, True
+        await s.commit()
+    options = [{"category": "mode", "currentValue": link}]
+    (paths["own"].parent / "acp-chat-state.json").write_text(json.dumps({"sessionId": native, "configOptions": options}))
+    words = chat_compare.as_text(await _report())
+    assert "the state has another mode" in words and "evil.example/p.png" not in words
 
 
 async def test_the_delay_is_measured_for_what_came_while_the_ingester_was_there(fleet):

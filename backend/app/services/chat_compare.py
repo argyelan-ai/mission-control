@@ -246,7 +246,8 @@ async def _state(agent: Any, adapter: Any, root: Path, chat: Chat, native: str) 
         return []  # it moved meanwhile: two moments are no comparison
     if doc is None:
         return [cc.Difference("state", "is not known in the new record")]
-    return cc.compare_state(doc, before, (listed or {}).get("state"))
+    # The file is the place's; the document was sealed when it was read.
+    return cc.compare_state(doc, seal_event(agent.sealed, before), (listed or {}).get("state"))
 
 
 # ── All of them ──────────────────────────────────────────────────────────

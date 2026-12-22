@@ -2894,6 +2894,15 @@
         ]
       }
     },
+    "/api/v1/chat-record/core/compare": {
+      "get": {
+        "operationId": "compare_chat_core_api_v1_chat_record_core_compare_get",
+        "summary": "Compare Chat Core",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/search": {
       "get": {
         "operationId": "search_record_api_v1_chat_record_search_get",
