@@ -17,7 +17,6 @@ connection). No input events, ever.
 import asyncio
 import json
 import logging
-import os
 import socket
 import time
 import uuid
@@ -35,23 +34,19 @@ logger = logging.getLogger("mc.browser_live")
 
 router = APIRouter(prefix="/api/v1/browser-live", tags=["browser-live"])
 
-# cdp-browser's in-container socat re-exposes Chromium's 127.0.0.1-only debug
-# port on this host:port inside the docker network. Overridable for tests.
-CDP_BASE_URL = os.environ.get("CDP_BROWSER_URL", "http://cdp-browser:9223")
-
-# cdp-gateway (bauplan.md PR B1) — same container as CDP_BASE_URL, different
-# port. Answers `GET /mc/targets[?agent=<slug>]`: which open pages belong to
+# cdp-gateway (bauplan.md PR B1) — the only way to the agent browser. Answers
+# the shapes of Chromium's debug port, plus `GET /mc/targets[?agent=<slug>]`: which open pages belong to
 # which agent (`agent: null` = not assigned to any agent), figured out from
 # the agent's own CDP connection — see docker/cdp-browser/gateway/cdp_gateway.py
 # (path prefix the omp relay adds; tabs claimed on use). Used ONLY to FILTER the
-# `targets`/`active_id` picture this module already builds from Chromium
-# directly — the screencast itself (attach_and_stream) is unchanged and
-# still a read-only second CDP session straight to Chromium, same as before
-# B1. If the gateway is unreachable, every call here degrades to "no
-# attribution" (None), and callers fall back to showing every tab — a
-# gateway outage must never make the whole live-view panel unusable.
+# `targets`/`active_id` picture this module builds from Chromium's own events —
+# the screencast itself (attach_and_stream) is a read-only second CDP session
+# to the page. If attribution can't be read, every call here degrades to "no
+# attribution" (None), and callers fall back to showing every tab.
 # One definition (env CDP_GATEWAY_URL), shared with the browser-session register.
 from app.services.browser_sessions import GATEWAY_BASE_URL  # noqa: E402
+
+CDP_BASE_URL = GATEWAY_BASE_URL
 
 # A newly-created tab (e.g. Playwright's "page for the next navigation") is
 # briefly about:blank before the agent navigates it. Don't let it steal the
@@ -83,13 +78,12 @@ async def _send_cdp(conn, msg_id: int, method: str, params: Optional[dict] = Non
 
 
 def _resolve_cdp_netloc(base_url: str = None) -> str:
-    """Chromium's debug endpoint rejects any Host header that is not an IP
-    or localhost ("Host header is specified and is not an IP address or
-    localhost", live finding 05.07.). Resolve the service name to its
-    container IP per call — IPs change on container recreate."""
+    """host:port of the browser endpoint, resolved to the container's IP per
+    call — IPs change on container recreate, and a Chromium debug port (a
+    different `CDP_GATEWAY_URL`) takes no host name."""
     parsed = urlparse(base_url or CDP_BASE_URL)
     host = parsed.hostname or "cdp-browser"
-    port = parsed.port or 9223
+    port = parsed.port or 9300
     try:
         host = socket.gethostbyname(host)
     except OSError:

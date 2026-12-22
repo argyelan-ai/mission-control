@@ -471,10 +471,7 @@ jobs:
       # PR #544 review (W1): this image was never built in CI, so the line
       # that could make the container PERMANENTLY unhealthy (installing the
       # healthcheck's tools) had never actually run — a healthcheck failing on
-      # a missing binary is worse than the bug it looks for. Since the Debian
-      # base (ADR-088 images step) websocat is the static release binary,
-      # sha256-checked per arch; runner is ubuntu-latest (x86_64), the arm64
-      # checksum is exercised on the production hardware at rollout.
+      # a missing binary is worse than the bug it looks for.
       # NOTE: this proves the Dockerfile builds, not that this exact image
       # is the one running in production (that's built on arm64 hardware
       # and gets its own runtime/sabotage verification at rollout) — the
@@ -497,10 +494,14 @@ jobs:
           python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
           bash docker/cdp-browser/test_webgl.sh mc-cdp-browser-test docker-compose.yml
 
-      # Sabotage tests for the healthcheck's WS leg against a mock CDP
-      # server — run INSIDE the image built above (its websocat, wget,
-      # timeout and python3), the exact runtime the healthcheck ships in —
-      # see docker/cdp-browser/test_healthcheck.sh.
+      # Chromium listens on no port, other containers reach it through
+      # cdp-gateway, a page rendered in the browser does not.
+      - name: cdp-browser control access test
+        run: bash docker/cdp-browser/test_control_access.sh mc-cdp-browser-test docker-compose.yml
+
+      # Sabotage tests for the healthcheck — run INSIDE the image built above
+      # (its wget, timeout and python3), the exact runtime the healthcheck
+      # ships in — see docker/cdp-browser/test_healthcheck.sh.
       - name: cdp-browser healthcheck sabotage tests
         run: |
           docker run --rm --entrypoint bash \

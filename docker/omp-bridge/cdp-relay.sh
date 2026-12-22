@@ -10,11 +10,10 @@
 # in the operator's live browser panel, which watches `cdp-browser`.
 #
 # omp can attach to an existing browser instead (`browser.cdpUrl`, an HTTP CDP
-# discovery URL). Pointing it at `http://cdp-browser:9223` fails, though:
+# discovery URL). Pointing it at a Chromium by service name fails, though:
 # Chromium's DevTools endpoint rejects every Host header that is not an IP or
 # `localhost` ("Host header is specified and is not an IP address or
-# localhost") — the same wall playwright-mcp and the backend hit (see the
-# `cdpnet` comment in docker-compose.yml and routers/browser_live.py).
+# localhost").
 #
 # So this script runs a tiny local relay: socat listens on 127.0.0.1:<port>
 # INSIDE the agent container and forwards every connection to the service.
@@ -46,9 +45,9 @@
 # ---
 #   OMP_BROWSER_CDP_TARGET  host:port of the shared browser's CDP endpoint.
 #                           Default `cdp-browser:9300` (cdp-gateway, bauplan
-#                           PR B1). Set to `cdp-browser:9223` to bypass the
-#                           gateway: plain Chromium, socat relay, no per-agent
-#                           attribution — the safe rollback.
+#                           PR B1), the only way to the shared browser. A plain
+#                           Chromium debug port elsewhere works too: socat
+#                           relay, no per-agent attribution.
 #   OMP_BROWSER_CDP_ATTRIBUTION  auto (default: on for a :9300 target) | on | off
 #   AGENT_SLUG / AGENT_NAME the agent's slug (compose sets both).
 #   OMP_BROWSER_CDP_PORT    local relay port. Default 9222.

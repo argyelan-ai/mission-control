@@ -17,7 +17,7 @@ const FAKE = path.join(HERE, "fake-playwright-mcp.mjs");
 const TOKEN = "tok_" + "A".repeat(40);
 const OTHER = "tok_" + "B".repeat(40);
 const GATEWAY = "http://cdp-browser:9300";
-const LEGACY = "http://172.30.99.10:9223";
+const LEGACY = "http://cdp-browser:9300";
 
 async function start(options = {}) {
   const lines = [];
@@ -383,4 +383,17 @@ test("a child that exits while starting is started again on a fresh port", async
   assert.equal(r.status, 200);
   assert.ok(fs.existsSync(marker), "the first child really failed");
   assert.ok(lines.some((l) => /retrying/.test(l)), lines.join("\n"));
+});
+
+test("a web page is not a client: any request with an Origin is refused", async (t) => {
+  const { router, base } = await start();
+  t.after(() => router.close());
+  // Same-origin POSTs carry an Origin too, so the page's own host is no way in.
+  for (const origin of ["http://playwright-mcp:8931", "https://example.com", "null", ""]) {
+    for (const [url, method] of [["/mcp", "POST"], [`/s/${TOKEN}/mcp`, "POST"], ["/a/alpha/mcp", "POST"], [`/_router/sessions/${TOKEN}`, "DELETE"]]) {
+      const r = await request(base + url, { method, headers: { origin } });
+      assert.equal(r.status, 403, `${method} ${url} from ${origin}`);
+    }
+  }
+  assert.equal(router.childCount(), 0, "nothing was started for it");
 });

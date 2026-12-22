@@ -23,8 +23,8 @@
 # process INSIDE the container does nothing — Linux ignores stop/kill signals
 # to PID 1 from its own namespace. In the proof of effect of PR #546 the
 # first two sabotage attempts (Playwright, then Chromium via PID 1 signal)
-# therefore came to nothing; only freezing the socat CHILD PROCESS in the
-# cdp-browser container actually turned the healthcheck red. So if you want
+# therefore came to nothing; only freezing a CHILD PROCESS in the cdp-browser
+# container (today: the main chromium process) turned the healthcheck red. So if you want
 # to sabotage live instead of mocked: hit the child process, not
 # PID 1 (paid-for experience, do not learn it from scratch again).
 

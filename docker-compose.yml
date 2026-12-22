@@ -153,11 +153,6 @@ services:
       PROOF_GATE_MODE: ${PROOF_GATE_MODE:-warn}
       PROOF_GATE_ENFORCE_AFTER: ${PROOF_GATE_ENFORCE_AFTER:-}
       PROOF_GATE_ENFORCE_MIN_CHECKS: ${PROOF_GATE_ENFORCE_MIN_CHECKS:-15}
-      # The consumer is backend/app/routers/browser_live.py — a router, so
-      # the API process. It was set on main and was silently replaced instead of
-      # extended in the part-2 rework (review of PR #500, blocker B4):
-      # restored, flag line above extended, not replaced.
-      CDP_BROWSER_URL: http://172.30.99.10:9223
       # Disk space: build preflight and watchdog. As with Telegram, EVERY
       # variable must be listed here individually — there is no env_file directive, so
       # .env alone does not reach the container. The watchdog runs in the
@@ -536,10 +531,6 @@ services:
       MC_SKIP_MIGRATIONS: "1"
       # Identical env to backend (same settings factory, same
       # overrides) — any deviation makes the API and worker views drift apart.
-      # EXCEPTION CDP_BROWSER_URL (review of PR #500, blocker B4): its only
-      # consumer (routers/browser_live.py) runs in the API process; the worker
-      # is only on the default network (no cdpnet), the fixed cdpnet IP
-      # 172.30.99.10 would be unreachable here. Deliberately not copied.
       DATABASE_URL: postgresql+asyncpg://mc:${DB_PASSWORD}@db:5432/mission_control
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       AUTH_MODE: local
@@ -902,33 +893,22 @@ services:
       VOICE_OPENAI_VOICE_ID: ${VOICE_OPENAI_VOICE_ID:-}
       VOICE_XAI_VOICE_ID: ${VOICE_XAI_VOICE_ID:-}
 
-  # Dedicated CDP-exposing Chromium for the agent browser workflow. Replaces
-  # playwright-mcp's internal browser so MC can attach a SECOND CDP session to
-  # the same pages for the live screencast view (the internal browser runs
-  # over --remote-debugging-pipe and is unreachable from outside).
-  # Chromium binds its debug port to 127.0.0.1:9222 only (M113+ ignores
-  # --remote-debugging-address=0.0.0.0), so an in-container socat re-exposes it
-  # on 0.0.0.0:9223 for other containers (playwright-mcp via CDP_BROWSER_URL).
-  # socat lives INSIDE this image (docker/cdp-browser/) — not a standalone
-  # cdp-socat sidecar — so it shares Chromium's exact lifecycle and can never
-  # bind to a stale netns after a browser crash-loop (the old ECONNREFUSED bug).
-  # omp agents (agent compose) are NOT on cdpnet: they reach this service by
-  # name through a socat relay on 127.0.0.1 inside their own container (Host
-  # header = IP, so Chromium accepts it) — see docker/omp-bridge/cdp-relay.sh.
+  # The shared Chromium of the agent browser workflow, separate from
+  # playwright-mcp so MC can attach a SECOND CDP session to the same pages for
+  # the live screencast view.
   #
-  # Port 9300 (same container, bauplan.md PR B1): `cdp-gateway` — an
-  # agent-aware front door in front of Chromium's debug port. It answers the
-  # same /json/* shapes as :9223 (PUT /json/new included) but also works out
-  # which agent a connection belongs to — from the `/a/<slug>/` path prefix
-  # the omp relay puts on every request (docker/omp-bridge/cdp_relay.py;
-  # reverse DNS of the peer IP is only a last resort, it failed live) — and
-  # which tab is whose (created, or claimed on use: omp reuses existing tabs).
-  # `GET /mc/targets[?agent=<slug>]` lets the operator's per-agent browser
-  # panel show only that agent's tabs; `agent: null` = not assigned to any
-  # agent. :9223 (plain socat, no attribution) stays exactly as it is for
-  # the backend's screencast path and playwright-mcp — whose tabs (shared by
-  # every claude agent) therefore always show as "not assigned". No host
-  # port published — internal to the compose network only, same as :9223.
+  # Port 9300 (`cdp-gateway`, docker/cdp-browser/gateway/) is the only way in:
+  # Chromium itself is driven over a pipe and listens on no port. The gateway
+  # answers the shapes of Chromium's debug port (/json/*, /devtools/*, PUT
+  # /json/new included) and works out which agent a connection belongs to —
+  # from the `/a/<slug>/` path prefix the omp relay puts on every request
+  # (docker/omp-bridge/cdp_relay.py; reverse DNS of the peer IP is only a last
+  # resort, it failed live) — and which tab is whose (created, or claimed on
+  # use: omp reuses existing tabs). `GET /mc/targets[?agent=<slug>]` lets the
+  # operator's per-agent browser panel show only that agent's tabs; `agent:
+  # null` = not assigned to any agent, like the tabs of the shared
+  # playwright-mcp child. Connections from this container itself are refused.
+  # No host port published — internal to the compose network only.
   cdp-browser:
     build: ./docker/cdp-browser
     profiles: ["browser"]
@@ -938,11 +918,11 @@ services:
     # eat the shared Docker VM. Idle it needs ~0.25-0.4 GB.
     mem_limit: 2g
     # Reaper as PID 1 (live finding 02.10.: 71 716 zombie `timeout` processes
-    # after 14 days). The healthcheck's `timeout 5 websocat` outlives its shell,
-    # gets re-parented to PID 1 — and Chromium never reaps. Zombies hold PIDs
+    # after 14 days). A process the healthcheck leaves behind is
+    # re-parented to PID 1 — and Chromium never reaped. Zombies hold PIDs
     # from the Docker VM's SHARED pid space (pid_max 99 999), so this was a slow
-    # fork bomb for every container. The entrypoint still execs Chromium, so its
-    # exit still ends the container (restart policy unchanged).
+    # fork bomb for every container. The entrypoint (agent_browser.py) ends with
+    # Chromium, so a dead browser still ends the container.
     init: true
     networks:
       default: {}
@@ -968,19 +948,16 @@ services:
       # 1280x900 gives a 1280x813 page.
       - --window-size=1280,900
       - --disable-dev-shm-usage
-      - --remote-debugging-port=9222
-      - --remote-debugging-address=0.0.0.0
-      - --remote-allow-origins=*
       - about:blank
     healthcheck:
-      # Real CDP roundtrip (HTTP /json/version + a WS Target.getTargets call),
-      # not just HTTP — see docker/cdp-browser/healthcheck.sh for why. Incident
+      # Real roundtrip to Chromium (/mc/health sends Target.getTargets), not
+      # just HTTP — see docker/cdp-browser/healthcheck.sh for why. Incident
       # 2026-09-13: HTTP-only stayed "healthy" for 5 days while the WebSocket
       # path was wedged and every Playwright call hung at its 30s timeout.
-      # timeout: 10s covers the script's own worst case (3s HTTP + 5s WS = 8s)
+      # timeout: 10s covers the script's own worst case (8s)
       # with margin, so Docker's own kill never fires before the script's.
-      # start_period: 30s — the check now does two real round-trips instead
-      # of one HTTP GET, so it's more likely to catch Chromium still coming
+      # start_period: 30s — the check needs the browser itself,
+      # so it's more likely to catch Chromium still coming
       # up right after container start. Cheap insurance against that being
       # mistaken for the wedge this check exists to find.
       test: ["CMD-SHELL", "/usr/local/bin/cdp-healthcheck.sh"]
@@ -1015,17 +992,16 @@ services:
     # The entrypoint is the router (docker/playwright-mcp/router.mjs): one
     # playwright-mcp child per browser session (/s/<token>/mcp -> CDP over the
     # gateway's session address), per agent address (/a/<slug>/mcp) and the
-    # unchanged shared one (/mcp -> the legacy endpoint). Its own flags come
+    # shared one (/mcp -> the gateway without a prefix). Its own flags come
     # first; everything after `--` is passed to every child. Since the
     # live-view feature the browser runs in cdp-browser; playwright-mcp never
     # launches its own.
     command: [
       "--listen", "8931",
-      # Session and agent addresses go through cdp-gateway (it accepts the
-      # service name as Host; Chromium itself only takes an IP — hence the
-      # fixed cdpnet address for the legacy shared child).
+      # Every child goes through cdp-gateway; the shared one without a prefix,
+      # so its tabs belong to no agent.
       "--gateway", "http://cdp-browser:9300",
-      "--legacy-cdp-endpoint", "http://172.30.99.10:9223",
+      "--legacy-cdp-endpoint", "http://cdp-browser:9300",
       "--idle-minutes", "30",
       "--max-children", "16",
       "--",
@@ -1114,10 +1090,8 @@ volumes:
 networks:
   default:
     name: mission-control_default
-  # Dedicated subnet so cdp-browser gets a STATIC IP: Chromium's debug
-  # endpoint rejects hostname Host headers (only IPs/localhost) — both
-  # playwright-mcp and the backend must address it by IP (live finding
-  # 05.07., see routers/browser_live.py).
+  # Browser-only network with a static IP for cdp-browser. Nothing depends on
+  # the fixed address any more (cdp-gateway takes the service name).
   cdpnet:
     driver: bridge
     ipam:
