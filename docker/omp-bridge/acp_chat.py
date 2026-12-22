@@ -64,8 +64,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import acp_chat_delivery  # noqa: E402
 import acp_chat_events  # noqa: E402
+import acp_chat_journal  # noqa: E402
 import acp_client  # noqa: E402
 import acp_model  # noqa: E402
+import chat_journal  # noqa: E402
+import chat_session_lock  # noqa: E402
 import model_alias  # noqa: E402
 import model_errors  # noqa: E402
 import sink_migration  # noqa: E402
@@ -218,6 +221,10 @@ CHAT_SESSION_ROLE = "chat"
 CHAT_CONTEXT_ENV_PATH = "/tmp/mc-chat-context.env"
 _RUN_CONTEXT_KEYS = ("TASK_ID", "BOARD_ID", "X_DISPATCH_ATTEMPT_ID")
 
+#: How long the end of a turn waits for the harness's id of its last message
+#: (it is there within milliseconds, or the extension is not).
+NATIVE_ID_WAIT_S = 0.3
+
 _STATE_FILENAME = "acp-chat-state.json"
 _PERSIST_FILENAME = "acp-chat.json"
 _DEFAULT_SOCKET_NAME = "acp-chat.sock"
@@ -347,6 +354,8 @@ class ChatSession:
         elicitation: bool = False,
         models_dir: Optional[Path | str] = None,
         jobs_command: Optional[str] = None,
+        journal: bool = False,
+        chat_id: Optional[str] = None,
     ):
         self._client_factory = client_factory
         # omp's profile folder (models.yml + model-aliases). Set: a load that
@@ -481,6 +490,21 @@ class ChatSession:
         # Called under `_lock`.
         self._deliveries = acp_chat_delivery.DeliveryLedger(
             self._state_dir / acp_chat_delivery.FILENAME)
+        # The journal (ADR-117 §6), next to the transcript above, which stays
+        # as it is. None unless its switch is on; then a session also has a
+        # lock and is resumed without a replay. `chat_id`: MC's id of a
+        # further chat.
+        self._journal: Optional[acp_chat_journal.SessionJournal] = None
+        self._session_lock: Optional[chat_session_lock.SessionLock] = None
+        # An error inside the journal's own code (`_journal_do`); a disk that
+        # takes no lines is in the journal's status.
+        self._journal_problem: Optional[dict] = None
+        if journal:
+            self._session_lock = chat_session_lock.SessionLock(self._sessions_dir)
+            self._journal = acp_chat_journal.SessionJournal(
+                self._sessions_dir, chat=chat_id, harness=driver,
+                media=self._write_journal_media, lock=self._session_lock,
+                harness_alive=self._client_alive)
 
         self._full_text: list[str] = []
         self._throttle: dict = {"chars": -10 ** 9, "at": 0.0, "pending": None}
@@ -518,9 +542,13 @@ class ChatSession:
         # _connect rewrites the mirror long before that.
         interrupted = self._previous_current()
         resets = self._previous_resets()
+        fill = self._previous_context(persisted.get("sessionId"))
         with self._lock:
             self._unreported = interrupted
             self._resets = resets
+        # Before any session opens: what broke off is closed where it
+        # happened, also when that session cannot be loaded any more.
+        self._journal_do("close_left_open", of_session=False)
         if interrupted is not None and interrupted.get("kind") == "new_session":
             # A `/new` that never ran is one more job the restart dropped —
             # it belongs on the card that lists those, first in line.
@@ -535,6 +563,9 @@ class ChatSession:
                                    previous=persisted.get("sessionId"),
                                    request_id=job.get("requestId"))
         self._connect(persisted)
+        with self._lock:
+            if self._context is None and self._session_id == persisted.get("sessionId"):
+                self._context = fill  # a resume without replay does not say it
         self._write_state()
         if migration_problem:
             # Visible, not only a log line (F7): old copies still sit where
@@ -568,6 +599,72 @@ class ChatSession:
             self._emit_transcript(
                 self._mapper.map_elicitation_result(elicitation_id, "expired")
             )
+
+    # -- the journal --------------------------------------------------------
+
+    def _journal_do(self, method: str, *args: Any, of_session: bool = True, **kwargs: Any) -> Any:
+        """One call to the journal; nothing without one. Never raises: a
+        journal that fails costs the journal, never the chat — the state then
+        says so (`journal` in the mirror)."""
+        journal = self._journal
+        if journal is None:
+            return None
+        before = self._journal_status()["ok"]
+        result = None
+        try:
+            if of_session and method not in ("open", "turn_ended", "wait_for_reports"):
+                result = journal.do(method, *args, **kwargs)
+            else:
+                result = getattr(journal, method)(*args, **kwargs)
+            if method == "open":
+                self._journal_problem = None
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("journal: %s failed", method)
+            # It stays said until a session is opened anew: what this call
+            # should have written is missing for good.
+            self._journal_problem = {
+                "code": "journal_error", "since": _now_iso(),
+                "detail": f"{method}: {type(exc).__name__}: {exc}"[:300]}
+            try:
+                journal.do("gap", "error")
+            except Exception:  # noqa: BLE001
+                logger.exception("journal: the gap could not be noted")
+        if self._journal_status()["ok"] != before and method != "state":
+            self._write_state()
+        return result
+
+    def _write_journal_media(self, name: str, data: bytes) -> bool:
+        sink = self._sink
+        return sink is not None and sink.write_media(name, data)
+
+    def _open_journal(self, via: str, sink: "acp_chat_events.ChatEventSink",
+                      session_id: str, previous: Optional[str] = None) -> None:
+        """The journal of `session_id` from here on. Called when the switch
+        is done and before the first line about it is written anywhere."""
+        client = self._client
+        self._journal_do(
+            "open", session_id, via=via, copy=sink.path, previous=previous,
+            agent=getattr(client, "agent_info", None),
+            native_ids=bool(getattr(client, "_report_hook", None)))
+
+    def _claim(self, client: Any, session_id: str) -> None:
+        """Before `client` opens the session: every other process that had it
+        open is gone. Raises `chat_session_lock.SessionHeld` otherwise."""
+        pid = getattr(getattr(client, "_proc", None), "pid", None)
+        if self._session_lock is not None and pid is not None:
+            self._session_lock.take(session_id, pid)
+
+    def _new_native_session(self, client: Any) -> str:
+        session_id = client.new_session(self._cwd)
+        self._claim(client, session_id)
+        return session_id
+
+    def _previous_context(self, session_id: Any) -> Optional[dict]:
+        """The context reading a previous daemon had of this session."""
+        state = _read_json_object(self.state_file)
+        fill = state.get("context")
+        return dict(fill) if self._journal is not None and isinstance(fill, dict) \
+            and state.get("sessionId") == session_id else None
 
     def _may_replace_unloadable(self, session_id: str) -> bool:
         """May a session whose `session/load` failed be replaced by a new
@@ -609,6 +706,10 @@ class ChatSession:
         client = self._client_factory()
         client.on_event(self._on_event)
         client.on_permission(self._on_permission)
+        if self._journal is not None and hasattr(client, "on_report"):
+            client.on_report(lambda report: self._journal_do("report", report))
+        if hasattr(client, "tap"):
+            client.tap = acp_chat_journal.wire_tap(self._state_dir, self._sessions_dir)
         # P3: only the chat registers an elicitation handler (and with it
         # advertises `elicitation.form`). Task runs (bridge.run_acp_once)
         # never do — an unattended run must not stop on a question.
@@ -681,6 +782,11 @@ class ChatSession:
                             self._client = client = loaded
                     sink = acp_chat_events.ChatEventSink.appending(transcript, stored_id)
                     session_id = stored_id
+                except chat_session_lock.SessionHeld:
+                    # Not a session that cannot be loaded: one that is in use.
+                    # A new conversation in its place would be wrong.
+                    client.close()
+                    raise
                 except Exception as exc:  # noqa: BLE001 — any load failure is a reset
                     previous_copy = transcript
                     model = missing_model(f"{exc}")
@@ -712,7 +818,7 @@ class ChatSession:
             # its context lost for good, its history in the agent's main chat.
             raise SessionLoadRefused(stored_id, reset_detail, reset_text, reset_data)
         if session_id is None or sink is None:
-            session_id = client.new_session(self._cwd)
+            session_id = self._new_native_session(client)
             sink = acp_chat_events.ChatEventSink(self._sessions_dir, session_id)
         # ONE locked step: switch AND pointer. The socket threads write the
         # state mirror under this lock (a `prompt` while the omp child is
@@ -729,6 +835,8 @@ class ChatSession:
             # still sits at the old place; its preview must sit there too.
             self._preview = acp_chat_events.PreviewEventSink.beside(sink.path, session_id)
             self._write_persisted()
+        self._open_journal(self._resume_source if session_id == stored_id else "new_session",
+                           sink, session_id, stored_id if session_id != stored_id else None)
         if reset_detail:
             # First line of the new conversation: it began, and whether the
             # old one is kept (incident 21.10.2026). The red card below says
@@ -1045,6 +1153,11 @@ class ChatSession:
         except Exception as exc:  # noqa: BLE001 — the old child keeps serving
             logger.warning("fresh child for %s failed to start: %s", fresh, exc)
             return
+        if self._session_lock is not None and self._client is not None:
+            # One session, one process: the new child has started, so the old
+            # one goes first. If the load then fails, it is loaded again as
+            # after a crash.
+            self._client.close()
         try:
             client = self._load_session(client, sid)
         except Exception as exc:  # noqa: BLE001 — the old child keeps serving
@@ -1053,6 +1166,8 @@ class ChatSession:
                 client.close()
             except Exception:  # noqa: BLE001
                 pass
+            if self._session_lock is not None:
+                self._restart_child()
             return
         with self._lock:
             old, self._client = self._client, client
@@ -1061,8 +1176,28 @@ class ChatSession:
                 old.close()
             except Exception:  # noqa: BLE001 — the old child goes either way
                 pass
+        if self._sink is not None:
+            self._open_journal("model_change", self._sink, sid)
         self._absorb_session_result(getattr(client, "last_session_result", None))
         self._pin_model()
+
+    def _reopen(self, client: Any, session_id: str) -> None:
+        """Open a stored session in `client`: without a replay where the
+        journal is on and the agent offers it, else (or when that fails)
+        with `session/load`, whose errors the callers know."""
+        self._claim(client, session_id)
+        try:
+            if self._journal is not None and getattr(client, "can_resume", False):
+                try:
+                    client.resume_session(session_id, self._cwd)
+                    return
+                except Exception as exc:  # noqa: BLE001 — the load says what is wrong
+                    logger.info("session/resume of %s failed (%s) — loading it", session_id, exc)
+            client.load_session(session_id, self._cwd)
+        except Exception:
+            if self._session_lock is not None:
+                self._session_lock.give_back(session_id)  # refused: not open here
+            raise
 
     def _load_session(self, client: Any, session_id: str) -> Any:
         """`session/load` (replay muted) — healed once when omp refuses it on
@@ -1071,8 +1206,10 @@ class ChatSession:
         the load's error when it cannot be healed."""
         try:
             with self._muted_replay():
-                client.load_session(session_id, self._cwd)
+                self._reopen(client, session_id)
             return client
+        except chat_session_lock.SessionHeld:
+            raise
         except Exception as exc:  # noqa: BLE001 — the caller decides what a failed load means
             healed = self._heal_gone_model(client, session_id, exc)
             if healed is None:
@@ -1111,7 +1248,7 @@ class ChatSession:
             return None
         try:
             with self._muted_replay():
-                fresh.load_session(session_id, self._cwd)
+                self._reopen(fresh, session_id)
         except Exception as exc:  # noqa: BLE001 — the caller's card says why
             logger.warning("session %s still not loadable with the alias %s: %s",
                            session_id, selector, exc)
@@ -1164,11 +1301,18 @@ class ChatSession:
             pump, self._pump = self._pump, None
         if pump is not None:
             pump.stop()
+        if self._journal is not None:
+            try:
+                self._journal.close()
+            except Exception:  # noqa: BLE001
+                logger.exception("journal: close failed")
         if client is not None:
             try:
                 client.close()
             except Exception:  # noqa: BLE001 — shutdown is best-effort
                 pass
+        if self._session_lock is not None:
+            self._session_lock.close()
 
     # ------------------------------------------------------------------
     # control ops (the socket protocol)
@@ -1246,6 +1390,20 @@ class ChatSession:
             return {"ok": False, "error": "not_recorded", "detail": f"{exc}"}
         return None
 
+    def _journal_accepted(self, job: dict, queued: bool) -> dict:
+        """The accepted prompt in the journal. A message without an id gets
+        one there, so its turn can name it."""
+        if self._journal is None or job["kind"] != "prompt":
+            return job
+        message = job.get("messageId") or f"local-{uuid.uuid4().hex[:12]}"
+        self._journal_do("message_accepted", message, job["text"], queued=queued,
+                         origin=job.get("origin"), attempt=self._attempt(job.get("messageId")))
+        return {**job, "journalId": message}
+
+    def _attempt(self, message_id: Optional[str]) -> int:
+        row = self._deliveries.get(message_id) if message_id is not None else None
+        return row["attempt"] if row else 1
+
     def _take_prompt_locked(self, text: str, mode: str, origin: Optional[str],
                             context: Optional[str], message_id: Optional[str],
                             ) -> tuple[dict, Optional[dict]]:
@@ -1290,8 +1448,8 @@ class ChatSession:
         refused = self._accept_locked(message_id, text)
         if refused is not None:
             return refused, None
-        job = self._claim_locked(_job("prompt", text, origin, context=context,
-                                      message_id=message_id))
+        job = self._claim_locked(self._journal_accepted(
+            _job("prompt", text, origin, context=context, message_id=message_id), False))
         return {"ok": True, "turn": job["turn"]}, job
 
     def new_session(self, mode: str = MODE_NOW, request_id: Any = None) -> dict:
@@ -1361,6 +1519,9 @@ class ChatSession:
                     # Its text is back in the input: a late repeat of the id
                     # must not run what the operator took back.
                     self._deliveries.finish(job["messageId"], acp_chat_delivery.WITHDRAWN)
+                message = job.pop("journalId", None)
+                if message is not None:
+                    self._journal_do("message_dropped", message, "withdrawn")
         for job in dropped:
             if job.get("kind") == "new_session":
                 # It never ran: on record, so whoever asked does not read
@@ -1387,12 +1548,14 @@ class ChatSession:
             client, sid, busy = self._client, self._session_id, self._busy
             if busy:
                 self._stop_requested = True
+                self._journal_do("stop_begins")
             settling = self._stop_settled
             job = None
             if not busy and not self._closed and client is not None and sid \
                     and self._jobs_command is not None:
                 job = self._claim_locked(_job("stop", ""))
                 self._stop_requested = True
+                self._journal_do("stop_begins")
         if job is not None:
             self._write_state()
             self._spawn(job)
@@ -1487,12 +1650,16 @@ class ChatSession:
             self._last_stop = stop
         return stop
 
-    def _finish_stop(self, stop: dict) -> bool:
+    def _finish_stop(self, stop: dict, end_turn: Callable[[], None] = lambda: None) -> bool:
         """What the chat still has to do after `_settle_stop`: say that it is
         not confirmed, and reconnect a process that was ended. False when the
-        reconnect failed (its card is out)."""
-        if stop["outcome"] != "stopped":
+        reconnect failed (its card is out). `end_turn` ends the turn in the
+        journal, before a new process opens the session."""
+        confirmed = stop["outcome"] == "stopped"
+        if not confirmed:
             self._emit_error(STOP_INCOMPLETE, stop["detail"], text=_STOP_INCOMPLETE_TEXT)
+        end_turn()
+        self._journal_do("stop_settled", confirmed, background=stop["via"])
         return self._restart_child() if stop["via"] == STOP_VIA_PROCESS else True
 
     def config(self, option_id: str, value: Any) -> dict:
@@ -1603,6 +1770,7 @@ class ChatSession:
             client.respond(pending["rpcId"], reply)
         except Exception as exc:  # noqa: BLE001 — omp gone: the card is dead
             logger.warning("elicitation reply failed: %s", exc)
+            self._journal_do("request_closed", elicitation_id, "expired", reason="agent_gone")
             self._emit_transcript(
                 self._mapper.map_elicitation_result(elicitation_id, "expired")
             )
@@ -1611,6 +1779,8 @@ class ChatSession:
         self._emit_transcript(self._mapper.map_elicitation_result(
             elicitation_id, status, content if action == "accept" else None,
         ))
+        self._journal_do("request_closed", elicitation_id, status,
+                         answer=content if action == "accept" else None)
         self._write_state()
         if action == "cancel" and pending.get("planApproval"):
             # omp's plan approval knows only "approve" and "everything else":
@@ -1642,6 +1812,7 @@ class ChatSession:
                     if isinstance(entry.get("data"), dict):
                         entry["data"]["reason"] = reason
             self._emit_transcript(entries)
+            self._journal_do("request_closed", item["id"], "expired", reason=reason or "turn_ended")
         if pending:
             self._write_state()
 
@@ -1658,7 +1829,7 @@ class ChatSession:
                 "configOptions": json.loads(json.dumps(self._config_options)),
                 "commands": json.loads(json.dumps(self._commands)),
                 "queue": [
-                    {**{k: v for k, v in job.items() if k != "context"},
+                    {**{k: v for k, v in job.items() if k not in ("context", "journalId")},
                      "text": job["text"][:_QUEUE_PREVIEW_CHARS]}
                     for job in self._queue
                 ],
@@ -1676,7 +1847,14 @@ class ChatSession:
                 "updatedAt": _now_iso(),
                 "lastError": json.loads(json.dumps(self._last_error))
                 if self._last_error else None,
+                **({"journal": self._journal_status()} if self._journal is not None else {}),
             }
+
+    def _journal_status(self) -> dict:
+        status = self._journal.status()
+        if self._journal_problem is not None:
+            status.update(ok=False, problem=dict(self._journal_problem))
+        return status
 
     def wait_idle(self, timeout: float = 30.0) -> bool:
         """Block until no turn is running. True when idle, False on timeout."""
@@ -1722,7 +1900,8 @@ class ChatSession:
         if refused is not None:
             return refused
         job = {"id": uuid.uuid4().hex[:12],
-               **_job(kind, text, origin, request_id, context, message_id),
+               **self._journal_accepted(
+                   _job(kind, text, origin, request_id, context, message_id), True),
                "at": _now_iso()}
         self._queue.append(job)
         position = len(self._queue)
@@ -1771,10 +1950,13 @@ class ChatSession:
                     # A model omp woke by itself; its helpers end below.
                     self._client.cancel(self._session_id)
                 else:
-                    outcome = self._run_turn(job["text"], job["turn"], job.get("origin"),
-                                             job.get("context"), job.get("messageId"))
+                    outcome = self._run_turn(
+                        job["text"], job["turn"], job.get("origin"), job.get("context"),
+                        job.get("messageId"),
+                        **({"journal_id": job["journalId"]} if job.get("journalId") else {}))
             except Exception:  # noqa: BLE001 — one broken job must not strand the queue busy
                 logger.exception("chat job %s failed", job.get("kind"))
+                self._journal_do("turn_ended", "error", code="job_failed", by="adapter")
             try:
                 self._between_jobs()
             except Exception:  # noqa: BLE001 — same rule as a job
@@ -1785,6 +1967,7 @@ class ChatSession:
                 late = self._settle_stop()
                 if late is not None:
                     self._finish_stop(late)
+                self._journal_do("stop_settled", True)  # nothing when it is settled
             with self._lock:
                 closed = self._closed
                 if job.get("messageId") and not closed:
@@ -1837,7 +2020,7 @@ class ChatSession:
             thinking_id = self._thinking_option_id()
             thinking = self._config_value(thinking_id) if thinking_id else None
         try:
-            new_id = client.new_session(self._cwd)
+            new_id = self._new_native_session(client)
         except Exception as exc:  # noqa: BLE001 — the old session keeps serving
             self._record_reset(VIA_NEW_SESSION, RESET_FAILED, previous=previous,
                                request_id=request_id)
@@ -1852,6 +2035,9 @@ class ChatSession:
                 client.close_session(previous)
             except Exception as exc:  # noqa: BLE001 — a leaked session is not a failed reset
                 logger.warning("session/close %s failed: %s", previous, exc)
+            else:
+                if self._session_lock is not None:
+                    self._session_lock.give_back(previous)
         with self._lock:
             self._session_id = new_id
             # A fresh conversation has no fill yet — never report the old one.
@@ -1862,6 +2048,7 @@ class ChatSession:
             # Inside the same locked step, before the pin and the thinking
             # carry-over below write the mirror — see _connect.
             self._write_persisted()
+        self._open_journal("new_session", self._sink, new_id, previous)
         # The first line of the new conversation (incident 21.10.2026: the
         # chat was empty and nothing said why).
         self._note_new_conversation(previous, new_id, VIA_NEW_SESSION,
@@ -1902,7 +2089,8 @@ class ChatSession:
     # ------------------------------------------------------------------
 
     def _run_turn(self, text: str, turn: int, origin: Optional[str] = None,
-                  context: Optional[str] = None, message_id: Optional[str] = None) -> dict:
+                  context: Optional[str] = None, message_id: Optional[str] = None,
+                  journal_id: Optional[str] = None) -> dict:
         """One turn. Returns its outcome — `{"code", "detail", "usage",
         "stopReason"}`, `code` None for a turn that answered — for a caller
         that has to report it (the first prompt of a chat switch, the
@@ -1934,6 +2122,8 @@ class ChatSession:
             self._follow_runtime_model()
             # A prompt Mission Control wrote is its event in the chat, not
             # an operator bubble — the same line the task path writes.
+            sid = self._session_id
+            self._journal_turn(text, origin, message_id, journal_id)
             self._emit_user_line(text, origin, message_id)
             # The run context goes to the model only; the line above wrote
             # the operator's own text (t1 MUST-1).
@@ -1947,6 +2137,9 @@ class ChatSession:
                 # second miss falls through to the error card below.
                 logger.warning("omp child lost the session (%s) — reloading, one retry", exc)
                 restart_failed = not self._restart_child()
+                if self._session_id not in (None, sid):
+                    # Another session: its journal has not seen the message.
+                    self._journal_turn(text, origin, message_id, journal_id)
                 result = self._prompt_once(text, context, message_id)
         except Exception as exc:  # noqa: BLE001 — a dead turn must still report
             error_text = f"{exc}"
@@ -2016,9 +2209,16 @@ class ChatSession:
             self._emit_transcript(self._mapper.flush_on_abort())
             self._emit_transcript(self._mapper.map_final_assistant_message(
                 "", stop_reason="error"))
+        if result is not None and not self._journal_do("wait_for_reports", NATIVE_ID_WAIT_S):
+            self._journal_do("native_ids_missing", "no_report")
+        self._journal_do("reply_done", verdict.cut_forms)
 
         usage = getattr(result, "usage", None) if result is not None else None
         outcome: dict = {"code": None, "detail": "", "usage": usage, "stopReason": stop_reason}
+
+        def end_turn() -> None:
+            self._journal_turn_ended(outcome, result, stop)
+
         if not alive and not restart_failed:
             # The card offers the text of the turn that died — the
             # operator's, and only when its reply never came (`result` is
@@ -2033,6 +2233,7 @@ class ChatSession:
                 data=retry_data(text) if offer else None,
             )
             outcome.update(code="process_exit", detail=error_text or f"child exited during turn {turn}")
+            end_turn()
             self._restart_child()
         else:
             code, detail = _classify_turn(stop_reason, final_text, error_text, verdict)
@@ -2049,11 +2250,42 @@ class ChatSession:
                 )
             elif code and not restart_failed:
                 self._emit_error(code, detail)
-        if stop is not None and not self._finish_stop(stop):
+        if stop is not None and not self._finish_stop(stop, end_turn):
             restart_failed = True
         if restart_failed and outcome["code"] is None:
             outcome.update(code="process_exit", detail="the omp child could not be restarted")
+        end_turn()  # nothing when it has ended above
         return outcome
+
+    def _journal_turn(self, text: str, origin: Optional[str], message_id: Optional[str],
+                      journal_id: Optional[str]) -> None:
+        if self._journal is None:
+            return
+        thinking = self._thinking_option_id()
+        self._journal_do(
+            "turn_started", text, message_id=message_id or journal_id, origin=origin,
+            attempt=self._attempt(message_id), model=self._config_value("model") or self._model,
+            effort=self._config_value(thinking) if thinking else None)
+
+    def _journal_turn_ended(self, outcome: dict, result: Any, stop: Optional[dict]) -> None:
+        """The turn's end. `cancelled` only for a stop that is confirmed."""
+        code, stop_reason = outcome.get("code"), outcome.get("stopReason") or None
+        if stop is not None and stop["outcome"] != "stopped":
+            reason, code = "error", STOP_INCOMPLETE
+        elif stop_reason == "cancelled":
+            reason = "cancelled"
+        elif result is None and code == "process_exit":
+            reason = "interrupted"
+        elif code in (None, acp_chat_delivery.EMPTY_TURN) or result is not None \
+                and code == "process_exit":
+            reason = "completed"
+        else:
+            reason = "error"
+        self._journal_do(
+            "turn_ended", reason, stop_reason=stop_reason, code=code,
+            detail=outcome.get("detail") or None, usage=outcome.get("usage"),
+            by="harness" if result is not None else "adapter",
+            background=stop["via"] if stop is not None else None, copy=self.transcript_path)
 
     def _emit_user_line(self, text: str, origin: Optional[str],
                         message_id: Optional[str]) -> None:
@@ -2085,7 +2317,9 @@ class ChatSession:
                 # "not sent" (ADR-117 §5.2). Not writable: the turn fails and
                 # the message stays undelivered.
                 self._deliveries.handed_over(message_id)
-        return client.prompt(sid, _model_text(text, context), timeout=self._prompt_timeout)
+        result = client.prompt(sid, _model_text(text, context), timeout=self._prompt_timeout)
+        self._journal_do("prompt_answered")
+        return result
 
     def _session_unknown(self, exc: BaseException) -> bool:
         """True when omp answered "Resource not found" for OUR session id —
@@ -2165,6 +2399,7 @@ class ChatSession:
                 if content.get("type") == "text":
                     self._full_text.append(content.get("text") or "")
 
+            self._journal_do("update", params)
             for entry in self._mapper.map_update(params, stream=True):
                 if not acp_chat_events.is_volatile(entry):
                     self._emit_transcript([entry])
@@ -2238,6 +2473,7 @@ class ChatSession:
         chat view stops filling with self-answered permission cards
         between every tool call (task 663f70fb)."""
         auto_approved = self._permission_policy == "yolo"
+        request = self._journal_do("permission_opened", params, auto=auto_approved)
         try:
             self._emit_transcript(
                 self._mapper.map_permission_request(params, auto_approved=auto_approved)
@@ -2255,6 +2491,7 @@ class ChatSession:
             choice = (acp_client.ALLOW_ALWAYS
                       if self._permission_policy == "yolo"
                       else acp_client.REJECT_ONCE)
+        self._journal_do("request_closed", request, "answered", answer=choice)
         try:
             self._emit_transcript(
                 self._mapper.map_permission_outcome(params, choice, auto_approved=auto_approved)
@@ -2376,6 +2613,7 @@ class ChatSession:
         self._emit_transcript(self._mapper.map_elicitation(
             elicitation_id, message, schema, plan_approval=plan_approval,
         ))
+        self._journal_do("question_opened", elicitation_id, message, schema, plan_approval)
         self._write_state()
 
     # ------------------------------------------------------------------
@@ -2426,10 +2664,12 @@ class ChatSession:
             self._last_error = {"code": code, "detail": str(detail)[:2000],
                                 "at": _now_iso()}
         self._emit_transcript(self._mapper.map_chat_error(code, detail, text, data=data))
+        self._journal_do("error", code, text or str(detail) or code, str(detail), data)
         self._write_state()
 
     def _emit_notice(self, code: str, text: str, data: Optional[dict] = None) -> None:
         self._emit_transcript(self._mapper.map_chat_notice(code, text, data))
+        self._journal_do("notice", code, text, data)
 
     def _absorb_session_result(self, result: Optional[dict]) -> None:
         """`session/new`/`session/load` carry the initial configOptions. Live
@@ -2493,6 +2733,13 @@ class ChatSession:
         with self._lock:
             if self._closed:
                 return
+            if self._journal is not None:
+                thinking = self._thinking_option_id()
+                self._journal_do(
+                    "state", model=self._config_value("model"), mode=self._config_value("mode"),
+                    effort=self._config_value(thinking) if thinking else None,
+                    title=self._session_info.get("title"), options=self._config_options,
+                    commands=self._commands)
             payload = self.state()
             tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
             try:
@@ -3215,9 +3462,12 @@ def build_session() -> ChatSession:
     # sessions folder — on the mount, so it survives a recreate. $OMP_HOME
     # is not mounted: every new image used to start the chat over (S1-R4).
     state_dir = sessions_dir
+    journal = chat_journal.enabled()
     return ChatSession(
         # Marked as the chat, with its own task-context file (t1 MUST-1).
-        client_factory=lambda: acp_client.ACPClient(cwd=cwd, env=chat_child_env(os.environ)),
+        client_factory=lambda: acp_client.ACPClient(
+            cwd=cwd, env=chat_child_env(os.environ),
+            **({"report_hook": acp_client.chat_report_hook()} if journal else {})),
         cwd=cwd,
         state_dir=state_dir,
         sessions_dir=sessions_dir,
@@ -3228,6 +3478,7 @@ def build_session() -> ChatSession:
         # omp's profile folder: sessions_dir is <agent dir>/sessions/<cwd>.
         models_dir=sessions_dir.parent.parent,
         jobs_command="jobs",
+        journal=journal,
     )
 
 

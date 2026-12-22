@@ -112,7 +112,8 @@ def test_dockerfile_ships_what_the_place_needs():
         "manifest.json /etc/mc-seal/manifest.json",
         "seal-gate.mjs", "gate-selftest.mjs", "gate-names.json", "place_check.py", "gate_probe.py",
         "acp_probe.py",
-        "acp_client.py acp_chat.py acp_chat_delivery.py model_alias.py /opt/omp-bridge/",
+        "acp_client.py acp_chat.py acp_chat_delivery.py acp_chat_journal.py acp_journal_mapper.py "
+        "chat_journal.py chat_session_lock.py model_alias.py /opt/omp-bridge/",
         'LABEL mc.seal="1"', "USER 10001:10001", 'ENTRYPOINT ["/usr/local/bin/seal-entrypoint"]',
         "OMP_ACP_CHAT_SOCKET=/tmp/acp-chat.sock",
     ):

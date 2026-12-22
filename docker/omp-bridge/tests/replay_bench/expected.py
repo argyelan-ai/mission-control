@@ -18,7 +18,8 @@ def last_state_per_tool(ops: list[Op]) -> dict[str, str]:
     seeded: set[str] = set()
     state: dict[str, str] = {}
     for op in ops:
-        if op.kind == "turn_end" or op.kind == "turn_error":
+        if op.kind in ("turn_end", "turn_error", "process_gone"):
+            seeded.clear()  # what comes later for its steps changes nothing any more
             for tid, st in list(state.items()):
                 if st == "running":
                     state[tid] = "ended"

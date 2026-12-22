@@ -69,6 +69,7 @@ from typing import Any, Callable, Optional
 
 import acp_chat
 import acp_chat_events
+import chat_session_lock
 
 logger = logging.getLogger("acp_chat_pool")
 
@@ -237,7 +238,7 @@ class PinnedChatSession(acp_chat.ChatSession):
     its files sit differ."""
 
     def __init__(self, chat_id: str, mc: McChats, *args: Any, **kwargs: Any):
-        super().__init__(*args, **kwargs)
+        super().__init__(*args, chat_id=chat_id, **kwargs)
         self.chat_id = chat_id
         self._mc = mc
         # The native id MC holds for this chat, once known (plan or pin).
@@ -355,6 +356,7 @@ class PinnedChatSession(acp_chat.ChatSession):
             with self._lock:
                 self._mapper.set_session_id(exc.session_id)
                 self._sink = acp_chat_events.ChatEventSink.appending(path, exc.session_id)
+            self._open_journal("load_failed", self._sink, exc.session_id)
         self._emit_error(CHAT_LOAD_FAILED, exc.detail, text=_CHAT_LOAD_FAILED_TEXT,
                          data=exc.data or None)
         with self._lock:
@@ -525,7 +527,7 @@ class PinnedChatSession(acp_chat.ChatSession):
             sink = acp_chat_events.ChatEventSink.appending(self._copy_of(native), native)
         else:
             try:
-                session_id = client.new_session(self._cwd)
+                session_id = self._new_native_session(client)
             except Exception as exc:  # noqa: BLE001
                 self._switch_failed(event_id, "new_session_failed", exc, client, **restore)
                 return
@@ -541,6 +543,7 @@ class PinnedChatSession(acp_chat.ChatSession):
             # MC learns this id from the switch report, never from the pin
             # route (it refuses a re-pin while the switch is pending).
             self._pinned = session_id
+        self._open_journal("switch", sink, session_id, previous)
         self._absorb_session_result(getattr(client, "last_session_result", None))
         pinned = self._pin_model()
         wanted = req.get("model")
@@ -1025,6 +1028,9 @@ class ChatPool:
             with chat._lock:
                 chat._mapper.set_session_id(chat._pinned)
                 chat._sink = acp_chat_events.ChatEventSink.appending(path, chat._pinned)
+            if not isinstance(error, chat_session_lock.SessionHeld):
+                # Held: the journal is the other process's.
+                chat._open_journal("open_failed", chat._sink, chat._pinned)
             target = chat
         target._emit_error(CHAT_OPEN_FAILED, detail, text=_CHAT_OPEN_FAILED_TEXT, data=data)
 
@@ -1118,6 +1124,7 @@ def build_pool(default: acp_chat.ChatSession, *, mc: Optional[McChats] = None,
             elicitation=default._elicitation_enabled,
             models_dir=default._models_dir,
             jobs_command=default._jobs_command,
+            journal=default._journal is not None,
         )
 
     return ChatPool(default, factory, max_open=max_open)

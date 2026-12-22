@@ -86,10 +86,24 @@ def bench(
     for sc in scenarios:
         for label, plan in plans_for(sc, seeds):
             diffs = diff_views(run_plan(side_a, sc, plan), run_plan(side_b, sc, plan))
-            _, unexplained = explain(diffs, sc.name, known)
+            _, unexplained = explain(diffs, sc.name, known, label)
             report.cases.append(CaseResult(sc.name, label, diffs, unexplained))
     report.seconds = time.monotonic() - started
     return report
+
+
+def vanished(report: BenchReport, known: Iterable[KnownDifference]) -> list[str]:
+    """Explained differences of a recording that its undisturbed run does not show. One
+    that vanishes means that a side changed: either the old one was repaired
+    or the new one fell back into the old mistake."""
+    seen = {(c.recording, d.signature) for c in report.cases if c.case == "clean"
+            for d in c.differences}
+    played = {c.recording for c in report.cases}
+    by_reason: dict[tuple[str, str], list[bool]] = {}
+    for k in known:
+        for name in played & set(k.recordings or ()):
+            by_reason.setdefault((name, k.reason), []).append((name, k.signature) in seen)
+    return [f"{name}: {reason}" for (name, reason), hits in sorted(by_reason.items()) if not any(hits)]
 
 
 def self_check(factory: SideFactory, scenario: Scenario, seeds: Iterable[int] = range(5)) -> list[str]:

@@ -24,6 +24,8 @@ OP_KINDS = (
     "turn_end",            # prompt result; payload {"stopReason": str, "usage": dict | None}
     "turn_error",          # the prompt failed; payload {"message": str}
     "cancel",              # session/cancel sent; payload {}
+    "report",              # a line of the chat extension: a stored message and its entry id
+    "process_gone",        # the daemon was killed; the next op is a new process's
 )
 
 
@@ -108,3 +110,6 @@ class KnownDifference:
     signature: str
     reason: str
     recordings: Optional[tuple[str, ...]] = None
+    #: Only in these cases (the plan's label up to "@" or a blank): "clean",
+    #: "open-turn", "restart", "done-first", "repeat", "late-running", "mix".
+    cases: Optional[tuple[str, ...]] = None

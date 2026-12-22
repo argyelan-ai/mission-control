@@ -3,6 +3,9 @@
 Two formats exist and both load:
   * `rpc/acp-*.ndjson`            one JSON-RPC message per line (both directions mixed,
                                   no direction field, no prompts)
+  * a third direction `ext`: a line of the chat extension (mc-chat-ext.mjs), as the
+    daemon's own recording (acp_chat_journal.wire_tap) writes it. A second `initialize`
+    in one file = the daemon was killed and a new one went on.
   * `rpc/omp-*/NN-*.ndjson`       `{"t": seconds, "dir": "<-"|"->", "msg": {...}}` per line
                                   (`<-` from the agent, `->` from the chat service)
 
@@ -40,6 +43,15 @@ def _direction(obj: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     return "<-", msg
 
 
+def _is_quiet(method: Any, msg: dict[str, Any], ops: list[Op]) -> bool:
+    """`/jobs …` right after the end of a stopped turn: sent by the daemon,
+    kept out of the chat (acp_chat `_ask_quietly`)."""
+    if method != "session/prompt" or not (_prompt_text(msg.get("params") or {}) or "").startswith("/jobs"):
+        return False
+    kinds = [op.kind for op in ops if op.kind in ("user", "cancel")]
+    return bool(kinds) and kinds[-1] == "cancel"
+
+
 def _prompt_text(params: dict[str, Any]) -> Optional[str]:
     parts = []
     for block in params.get("prompt") or []:
@@ -58,6 +70,8 @@ def load_recording(path: Path) -> Scenario:
     pending_elicitation: dict[Any, str] = {}
     load_ids: set[Any] = set()
     replaying = False
+    chat: Optional[str] = None
+    quiet: Any = None
 
     def skip(what: str) -> None:
         skipped[what] = skipped.get(what, 0) + 1
@@ -68,11 +82,24 @@ def load_recording(path: Path) -> Scenario:
         obj = json.loads(raw)
         direction, msg = _direction(obj)
         op_id = f"{name}:{lineno}"
+        if direction == "ext":
+            # The extension runs in every session of the process.
+            ops.append(Op(op_id, "report", {
+                **msg, "session": "chat" if msg.get("session") == chat else "sub-agent"}))
+            continue
+        if direction == "->" and isinstance((msg.get("params") or {}).get("sessionId"), str):
+            chat = msg["params"]["sessionId"]
         method = msg.get("method")
         rpc_id = msg.get("id")
 
         if direction == "->":
-            if method == "session/load":
+            if method == "initialize" and ops:
+                ops.append(Op(op_id, "process_gone", {}))
+                replaying, quiet = False, None
+            elif quiet is None and _is_quiet(method, msg, ops):
+                quiet = rpc_id  # the daemon's own question after a stop
+                skip("quiet-command")
+            elif method == "session/load":
                 load_ids.add(rpc_id)
                 replaying = True
             elif method == "session/prompt":
@@ -97,6 +124,11 @@ def load_recording(path: Path) -> Scenario:
             continue
 
         # from the agent
+        if quiet is not None:
+            skip("quiet-answer")
+            if rpc_id == quiet and method is None:
+                quiet = None
+            continue
         if method == "session/update":
             if replaying:
                 skip("muted-replay-update")
