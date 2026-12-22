@@ -510,6 +510,15 @@
         ]
       }
     },
+    "/api/v1/agent/browser/token": {
+      "get": {
+        "operationId": "agent_get_browser_token_api_v1_agent_browser_token_get",
+        "summary": "Agent Get Browser Token",
+        "tags": [
+          "agent-scoped"
+        ]
+      }
+    },
     "/api/v1/agent/chats": {
       "get": {
         "operationId": "list_chats_api_v1_agent_chats_get",
@@ -2643,6 +2652,15 @@
       "post": {
         "operationId": "open_browser_session_api_v1_browser_sessions_post",
         "summary": "Open Browser Session",
+        "tags": [
+          "browser-sessions"
+        ]
+      }
+    },
+    "/api/v1/browser-sessions/access": {
+      "get": {
+        "operationId": "browser_access_report_api_v1_browser_sessions_access_get",
+        "summary": "Browser Access Report",
         "tags": [
           "browser-sessions"
         ]

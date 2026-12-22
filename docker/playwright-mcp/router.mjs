@@ -30,6 +30,12 @@
 // is refused (403). Browsers send one with every POST and DELETE; MCP clients
 // and MC are plain HTTP clients and send none.
 //
+// A client proves who it is with the `X-MC-Browser-Token` header (ADR-088
+// addendum), on any route. The token goes to that client's own child, which
+// sends it to the gateway; whether a missing or unknown one matters is the
+// gateway's decision (CDP_GATEWAY_AUTH), asked before a child is started. So
+// `/mcp` plus the header is a client of its own, without a name in the address.
+//
 // Tokens are credentials: they never appear in this process's log, and the
 // children's own output is forwarded with every token replaced.
 //
@@ -43,6 +49,7 @@ import { pathToFileURL } from "node:url";
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const TOKEN_HEADER = "x-mc-browser-token";
 const SHARED = "_shared";
 const REDACTED = "<REDACTED>";
 
@@ -72,15 +79,18 @@ function isListening(port) {
   });
 }
 
-// GET <gateway>/s/<token>/json/version: 404 = the gateway knows no such
-// session. Anything else but 2xx is an error (the caller answers 502).
-export async function gatewayKnowsSession(gatewayUrl, token, timeoutMs = 5000) {
-  const res = await fetch(`${gatewayUrl.replace(/\/$/, "")}/s/${token}/json/version`, {
+// GET <cdp endpoint>/json/version, as the child will: 404 = the gateway knows
+// no such session, 401 = it wants a (better) proof. Anything else but 2xx is
+// an error.
+export async function gatewayAccess(cdpUrl, token, timeoutMs = 5000) {
+  const res = await fetch(`${cdpUrl.replace(/\/$/, "")}/json/version`, {
+    headers: token ? { [TOKEN_HEADER]: token } : {},
     signal: AbortSignal.timeout(timeoutMs),
   });
   await res.body?.cancel();
-  if (res.status === 404) return false;
-  if (res.ok) return true;
+  if (res.status === 404) return "unknown";
+  if (res.status === 401) return "refused";
+  if (res.ok) return "ok";
   throw new Error(`gateway answered ${res.status}`);
 }
 
@@ -130,7 +140,7 @@ export function createRouter({
   startAttempts = 3,
   log = (line) => process.stderr.write(line + "\n"),
   allocatePort = freePort,
-  checkSession = (token) => gatewayKnowsSession(gatewayUrl, token),
+  checkAccess = gatewayAccess,
 }) {
   const children = new Map(); // key -> { proc, port, ready, timer, label, active, open, live, stopped }
   const tokens = new Set(); // tokens of sessions with a child (or being checked), for redaction
@@ -144,17 +154,19 @@ export function createRouter({
   };
   const say = (line) => log(redact(line));
 
-  const keyOf = (route) => `${route.kind}:${route.id}`;
+  const hashOf = (token) => createHash("sha256").update(token).digest("hex");
+  // Two tokens never share a child, whatever the address says.
+  const keyOf = (route) => `${route.kind}:${route.id}${route.token ? `#${hashOf(route.token)}` : ""}`;
+  const secretsOf = (route) => [route.kind === "session" ? route.id : null, route.token].filter(Boolean);
   const SHARED_KEY = `shared:${SHARED}`;
   const countedChildren = () => children.size - (children.has(SHARED_KEY) ? 1 : 0);
   const forgetToken = (route) => {
-    if (route.kind === "session" && !children.has(keyOf(route))) tokens.delete(route.id);
+    if (!children.has(keyOf(route))) for (const secret of secretsOf(route)) tokens.delete(secret);
   };
-  // A session is named by a short hash of its token in the log, never the token.
+  // A credential is named by a short hash in the log, never by itself.
   const labelOf = (route) =>
-    route.kind === "session"
-      ? `session #${createHash("sha256").update(route.id).digest("hex").slice(0, 8)}`
-      : `${route.kind} ${route.id}`;
+    (route.kind === "session" ? `session #${hashOf(route.id).slice(0, 8)}` : `${route.kind} ${route.id}`) +
+    (route.token ? ` client #${hashOf(route.token).slice(0, 8)}` : "");
   const cdpOf = (route) => {
     if (route.kind === "shared") return legacyCdpEndpoint;
     const prefix = route.kind === "session" ? "s" : "a";
@@ -207,7 +219,10 @@ export function createRouter({
     }
     const [cmd, ...pre] = childCommand;
     const args = [...pre, "--cdp-endpoint", cdpOf(route), "--port", String(port), "--host", "127.0.0.1", ...childArgs];
-    const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    // In the environment, not in the arguments: those show up in process lists.
+    const env = { ...process.env };
+    if (route.token) env.PLAYWRIGHT_MCP_CDP_HEADERS = `${TOKEN_HEADER}: ${route.token}`;
+    const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], env });
     child.proc = proc;
     child.port = port;
     for (const stream of [proc.stdout, proc.stderr]) {
@@ -293,8 +308,10 @@ export function createRouter({
       child.active -= 1;
       arm(key, child);
     };
+    const headers = { ...req.headers, host: `127.0.0.1:${child.port}` };
+    delete headers[TOKEN_HEADER];
     const upstream = http.request(
-      { host: "127.0.0.1", port: child.port, method: req.method, path: rest, headers: { ...req.headers, host: `127.0.0.1:${child.port}` } },
+      { host: "127.0.0.1", port: child.port, method: req.method, path: rest, headers },
       (up) => {
         res.writeHead(up.statusCode || 502, up.headers);
         up.pipe(res);
@@ -322,16 +339,27 @@ export function createRouter({
     });
   }
 
-  // A session child only for a token the gateway knows; checked once per
-  // child start, not per request.
-  async function sessionKnown(route, res) {
-    if (route.kind !== "session" || children.has(keyOf(route))) return true;
-    tokens.add(route.id);
+  // A child only for a client the gateway lets in; checked once per child
+  // start, not per request.
+  async function admitted(route, res) {
+    if (children.has(keyOf(route))) return true;
+    for (const secret of secretsOf(route)) tokens.add(secret);
     try {
-      if (await checkSession(route.id)) return true;
+      const access = await checkAccess(cdpOf(route), route.token);
+      if (access === "refused") {
+        // Not 401: MCP clients answer that with a sign-in flow.
+        res.writeHead(403, { "content-type": "text/plain" });
+        res.end("router: browser access needs proof - send this client's X-MC-Browser-Token header");
+        forgetToken(route);
+        return false;
+      }
+      if (access === "ok" || route.kind !== "session") return true;
       res.writeHead(404, { "content-type": "text/plain" });
       res.end("router: unknown browser session");
     } catch (err) {
+      // Without a session the child may start: it connects on its first tool
+      // call, and the browser may be back by then.
+      if (route.kind !== "session") return true;
       say(`router: gateway check for ${labelOf(route)} failed: ${err.message}`);
       res.writeHead(502, { "content-type": "text/plain" });
       res.end("router: cdp-gateway unavailable");
@@ -359,7 +387,8 @@ export function createRouter({
         res.writeHead(404).end();
         return;
       }
-      const stopped = stop(`session:${token}`, "session ended");
+      const own = [...children.keys()].filter((key) => key.split("#")[0] === `session:${token}`);
+      const stopped = own.map((key) => stop(key, "session ended")).some(Boolean);
       res.writeHead(stopped ? 200 : 404, { "content-type": "application/json" });
       res.end(JSON.stringify({ stopped }));
       return;
@@ -370,7 +399,9 @@ export function createRouter({
       res.end("router: unknown route");
       return;
     }
-    if (!(await sessionKnown(route, res))) return;
+    const token = req.headers[TOKEN_HEADER];
+    if (typeof token === "string" && TOKEN_RE.test(token)) route.token = token;
+    if (!(await admitted(route, res))) return;
     let child;
     try {
       child = await ensureChild(route);

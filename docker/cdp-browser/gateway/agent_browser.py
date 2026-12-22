@@ -41,9 +41,12 @@ from websockets.frames import Opcode
 from websockets.protocol import State
 from websockets.server import ServerProtocol
 
+from access import Access
 from cdp_gateway import (
     _MAX_HEAD_BYTES,
+    RESTRICTED_HEADER,
     CdpGateway,
+    HttpRequest,
     _close_writer,
     _read_head,
     _respond,
@@ -69,6 +72,11 @@ _MAX_CLIENT_BACKLOG = 256 * 1024 * 1024
 _PARSE_ERROR = -32700
 _INVALID_REQUEST = -32600
 _SESSION_NOT_FOUND = -32001
+_NOT_ALLOWED = -32000
+
+# Refused on a connection the gateway marks as restricted: the first hands a
+# page a control channel of its own, the second wraps any command in a string.
+_RESTRICTED_METHODS = frozenset({"Target.exposeDevToolsProtocol", "Target.sendMessageToTarget"})
 
 
 def chromium_command(flags: list[str], *, binary: Optional[list[str]] = None) -> list[str]:
@@ -109,8 +117,9 @@ class _PipeReader(asyncio.Protocol):
 class _Client:
     """One WebSocket connection: its root session and how to write to it."""
 
-    def __init__(self, writer: asyncio.StreamWriter, protocol: ServerProtocol, root: str):
+    def __init__(self, writer: asyncio.StreamWriter, protocol: ServerProtocol, root: str, restricted: bool = False):
         self.root = root
+        self.restricted = restricted
         self._writer = writer
         self._protocol = protocol
 
@@ -293,6 +302,10 @@ class PipeBrowser:
                 "error": {"code": _SESSION_NOT_FOUND, "message": "Session with given id not found."},
             })
             return
+        if client.restricted and message["method"] in _RESTRICTED_METHODS:
+            refused = {"id": message["id"], "error": {"code": _NOT_ALLOWED, "message": "Not allowed"}}
+            client.send({**refused, "sessionId": session} if session != client.root else refused)
+            return
         msg_id = next(self._ids)
         self._pending[msg_id] = (client, message["id"])
         self._write({**message, "id": msg_id, "sessionId": session})
@@ -306,7 +319,7 @@ class PipeBrowser:
             if request is None:
                 return
             if request.is_websocket_upgrade:
-                await self._serve_websocket(reader, writer, head, request.target)
+                await self._serve_websocket(reader, writer, head, request)
                 return
             host = request.headers.get("Host") or "127.0.0.1"
             try:
@@ -387,17 +400,17 @@ class PipeBrowser:
         return None
 
     async def _serve_websocket(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, head: bytes, path: str,
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, head: bytes, req: HttpRequest,
     ) -> None:
         try:
-            root = await self._open_root_session(path)
+            root = await self._open_root_session(req.target)
         except BrowserError:
             root = None
         if root is None:
             await _respond(writer, 404, "text/plain", b"No such target")
             return
         protocol = ServerProtocol(max_size=None)
-        client = _Client(writer, protocol, root)
+        client = _Client(writer, protocol, root, restricted=req.headers.get(RESTRICTED_HEADER) is not None)
         try:
             protocol.receive_data(head)
             [request] = protocol.events_received()
@@ -432,16 +445,22 @@ class PipeBrowser:
 async def main(flags: list[str]) -> int:
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("websockets").setLevel(logging.WARNING)  # a line per connection otherwise
+    try:
+        access = Access.from_env()
+    except ValueError as e:
+        # Not started half-protected: a typo must not mean "off".
+        logger.error("agent_browser: %s", e)
+        return 2
     stop = asyncio.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(sig, stop.set)
 
     browser = PipeBrowser(chromium_command(flags))
     await browser.start()
-    gateway = CdpGateway(upstream_socket=browser.socket_path, refuse_local_peers=True)
+    gateway = CdpGateway(upstream_socket=browser.socket_path, refuse_local_peers=True, access=access)
     watcher = asyncio.create_task(gateway.run_watcher(asyncio.Event()))
     server = await start_server(gateway)
-    logger.info("agent_browser: Chromium is up, cdp-gateway listening")
+    logger.info("agent_browser: Chromium is up, cdp-gateway listening (proof of access: %s)", access.mode)
 
     # Browser and gateway live and die together: the container ends with
     # either, and its restart policy brings both back.

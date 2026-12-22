@@ -18,6 +18,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.browser_session import BrowserSession
 from app.services import browser_sessions as svc
+from app.services.browser_access import TOKEN_HEADER
 from tests.conftest import test_engine
 
 # The gateway's own token rule (docker/cdp-browser/gateway/cdp_gateway.py `_TOKEN_RE`).
@@ -37,7 +38,8 @@ class FakeGateway:
         if not self.reachable:
             raise httpx.ConnectError("gateway down", request=request)
         self.requests.append(request)
-        token = request.url.path.rsplit("/", 1)[-1]
+        assert request.url.path == "/mc/sessions/-"  # the token is in the header
+        token = request.headers[TOKEN_HEADER]
         if request.method == "PUT":
             created = token not in self.registered
             self.registered[token] = request.url.params["session"]
@@ -105,7 +107,8 @@ async def test_open_for_agent_registers_with_gateway(session: AsyncSession, make
     assert row.owner_kind == "agent" and row.agent_id == agent.id and row.status == "open"
     [req] = gateway.requests
     assert req.method == "PUT"
-    assert req.url.path == f"/mc/sessions/{svc.session_token(row.id)}"
+    assert req.headers[TOKEN_HEADER] == svc.session_token(row.id)
+    assert svc.session_token(row.id) not in str(req.url)
     assert req.url.params["session"] == str(row.id)
     assert req.url.params["agent"] == "alpha"
 
@@ -188,7 +191,7 @@ async def test_end_session_cleans_up_at_gateway_and_is_idempotent(session: Async
     assert row.status == "ended" and row.ended_at is not None and row.end_reason == "run_exited"
     assert result["closedTargets"] == 2
     assert gateway.requests[-1].method == "DELETE"
-    assert gateway.requests[-1].url.path == f"/mc/sessions/{svc.session_token(row.id)}"
+    assert gateway.requests[-1].headers[TOKEN_HEADER] == svc.session_token(row.id)
 
     count = len(gateway.requests)
     assert await svc.end_session(session, row, reason="again") is None

@@ -1,6 +1,6 @@
 # ADR-088 — Browser sessions: one browser area per agent session and head run
 
-**Status:** Accepted · Addendum 2026-10-06 (operator decisions a–c, lifecycle) · Addendum 2026-12-22 (one door to the browser)
+**Status:** Accepted · Addendum 2026-10-06 (operator decisions a–c, lifecycle) · Addenda 2026-12-22 (one door to the browser; proof instead of a name)
 **Datum:** 2026-10-06
 **Scope:** Infra/cdp-browser · Backend/DB · Harness layer
 
@@ -171,11 +171,45 @@ gateway decides can only hold if there is no way around it, so:
 - The pipe belongs to one object per Chromium (`PipeBrowser`, own socket), so
   one Chromium per chat needs no further port and no second mechanism.
 
-Unchanged: on the internal network an agent's name is still a label, not a
-proof. That needs a credential per agent and is the next step.
+On the internal network a name in a path or header stays a label. What proves
+a caller is the next addendum.
 
 Rejected: keeping the port and blocking it with a URL policy or a proxy flag
 (an address has many spellings, and every new consumer reopens the question).
+
+## Addendum 2026-12-22 — proof instead of a name
+
+- **Two proofs, both request headers, never part of an address:** MC's key
+  (`X-MC-Browser-Admin`, needed for `/mc/*`) and one token per registered
+  client (`X-MC-Browser-Token`). A token decides who a caller is; path prefix,
+  name header and IP are labels.
+- **`CDP_GATEWAY_AUTH`** says what a missing proof means: `off` (default,
+  nothing changes), `report` (passes, logged once per caller, listed under
+  `GET /api/v1/browser-sessions/access`), `enforce` (401). A wrong setting
+  stops the container instead of meaning "off".
+- **A client is an opaque id** (`<kind>:<uuid>`) with an optional agent label.
+  Today MC registers `agent:<id>` for every agent and keeps the slug as the
+  label the per-agent panel filters by. A chat with a place of its own
+  (ADR-117 §12) registers `chat:<id>` without a label, its place gets the token
+  when it starts, and the entry goes when the place ends. The gateway needs no
+  change for that; with one browser per chat the same token selects the
+  browser instead of labelling tabs.
+- **Nothing is stored** (ADR-033: no row in `secrets` or `credentials`): key and
+  tokens are derived from the server secret, so MC fills the gateway's register
+  again after a restart, within one lifecycle pass. The gateway holds digests
+  only, because the browser runs in the same container.
+- **An agent fetches its own token** with its MC token
+  (`GET /api/v1/agent/browser/token`); its relay keeps it in memory. The proof is
+  therefore as strong as the agent's MC token, not stronger.
+- In `enforce`, `Target.exposeDevToolsProtocol` and `Target.sendMessageToTarget`
+  are refused for clients: both lead past the gateway.
+
+A proof says who a client is. It does not separate tabs inside the one shared
+browser; that comes with one browser per chat.
+
+Rejected: a key in the gateway's environment (readable where the browser runs),
+tokens in the address (harnesses print their endpoint), a switch per agent
+(two rules at once, and no clear end).
 
 ## Alternatives
 
@@ -201,8 +235,9 @@ Rejected: keeping the port and blocking it with a URL policy or a proxy flag
 - The gateway register is lost on restart until MC re-registers (lifecycle step).
 - Until isolation lands, a session can still see and touch other tabs in the
   shared browser; logins are shared within Chromium's default context.
-- `/mc/*` stays unauthenticated on the internal network; ending a session
-  needs its token, listing does not reveal it.
+- `/mc/*` stays unauthenticated on the internal network until
+  `CDP_GATEWAY_AUTH=enforce` (addendum 2026-12-22); ending a session needs its
+  token, listing does not reveal it.
 - Residual token risks: (a) right after a gateway restart, anyone on the
   internal network could pre-register a known session id (ids are visible in
   `/mc/targets`) with a token of their own, so MC's re-register gets 409 and

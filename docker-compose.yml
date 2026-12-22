@@ -924,6 +924,15 @@ services:
     # fork bomb for every container. The entrypoint (agent_browser.py) ends with
     # Chromium, so a dead browser still ends the container.
     init: true
+    environment:
+      # Who may use the browser (docker/cdp-browser/gateway/access.py):
+      # off = as before · report = everything passes, callers without proof are
+      # logged once · enforce = they get 401. `report` and `enforce` need the
+      # digest printed by
+      #   docker compose exec -u mcuser backend python -m app.services.browser_access
+      # It is a digest, not a key: this container never holds a credential.
+      CDP_GATEWAY_AUTH: ${CDP_GATEWAY_AUTH:-off}
+      CDP_GATEWAY_ADMIN_DIGEST: ${CDP_GATEWAY_ADMIN_DIGEST:-}
     networks:
       default: {}
       cdpnet:

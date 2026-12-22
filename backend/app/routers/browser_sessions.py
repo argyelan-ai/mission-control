@@ -73,6 +73,16 @@ async def list_browser_sessions(
     return [_public(row) for row in (await session.exec(query)).all()]
 
 
+@router.get("/access", dependencies=[Depends(require_role(Role.OPERATOR))])
+async def browser_access_report():
+    """How cdp-gateway checks its callers (`off`, `report`, `enforce`) and who
+    came without proof since it started: what has to move before `enforce`."""
+    report = await svc.access_report()
+    if report is None:
+        raise HTTPException(status_code=502, detail="cdp-gateway is unreachable or does not accept this server's key")
+    return report
+
+
 @router.get("/{session_id}/last-frame", dependencies=[Depends(require_role(Role.VIEWER))])
 async def browser_session_last_frame(session_id: uuid.UUID):
     """The session's last image (JPEG), kept after the browser part ended."""

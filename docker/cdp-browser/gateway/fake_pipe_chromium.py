@@ -13,6 +13,7 @@ import sys
 
 targets = {"P1": {"targetId": "P1", "type": "page", "title": "one", "url": "about:blank"}}
 sessions = {}
+discovering = set()  # parent sessions with Target.setDiscoverTargets (None = root)
 count = 1  # P1 exists
 
 
@@ -33,6 +34,11 @@ def attach(parent, target):
         event["sessionId"] = parent
     send(event)
     return {"sessionId": sid}
+
+
+def announce(tid, to=None):
+    for sid in [s for s in (discovering if to is None else to) if s is None or s in sessions]:
+        send({"method": "Target.targetCreated", "params": {"targetInfo": targets[tid]}, **({"sessionId": sid} if sid else {})})
 
 
 def handle(msg):
@@ -61,8 +67,12 @@ def handle(msg):
         count += 1
         tid = f"P{count}"
         targets[tid] = {"targetId": tid, "type": "page", "title": "", "url": params["url"]}
-        send({"method": "Target.targetCreated", "params": {"targetInfo": targets[tid]}})
+        announce(tid)
         result = {"targetId": tid}
+    elif method == "Target.setDiscoverTargets":
+        discovering.add(sid)
+        for tid in targets:
+            announce(tid, [sid])
     elif method == "Target.closeTarget":
         targets.pop(params["targetId"], None)
         for s in [s for s, t in sessions.items() if t == params["targetId"]]:

@@ -14,7 +14,7 @@ const port = Number(flag("--port"));
 const host = flag("--host") || "127.0.0.1";
 const cdp = flag("--cdp-endpoint");
 // Like the real server, it may mention its CDP endpoint in its own output.
-process.stderr.write(`fake playwright-mcp connecting to ${cdp}\n`);
+process.stderr.write(`fake playwright-mcp connecting to ${cdp} ${process.env.PLAYWRIGHT_MCP_CDP_HEADERS || ""}\n`);
 // --test-fail-once <file>: the first child started with it exits before it
 // listens (a child that dies during start).
 const failOnce = flag("--test-fail-once");
@@ -51,6 +51,8 @@ http
         JSON.stringify({
           cdp,
           args,
+          cdpHeaders: process.env.PLAYWRIGHT_MCP_CDP_HEADERS || null,
+          tokenHeader: req.headers["x-mc-browser-token"] || null,
           pid: process.pid,
           method: req.method,
           path: req.url,

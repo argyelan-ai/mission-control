@@ -5224,6 +5224,18 @@ async def agent_get_operator(
     }
 
 
+@router.get("/browser/token", dependencies=[Depends(require_unsealed)])
+async def agent_get_browser_token(response: Response, agent: Agent = Depends(require_agent)):
+    """The calling agent's own proof for cdp-gateway (ADR-088 addendum). Its
+    browser relay fetches it and sends it as a header; it is not meant for the
+    agent's prompt, environment or files."""
+    from app.services import browser_access
+
+    response.headers["Cache-Control"] = "no-store"
+    token = browser_access.client_token(browser_access.client_id(browser_access.AGENT_KIND, agent.id))
+    return {"header": browser_access.TOKEN_HEADER, "token": token}
+
+
 @router.get("/voice/config", dependencies=[Depends(require_unsealed)])
 async def agent_get_voice_config(
     session: AsyncSession = Depends(get_session),

@@ -22,6 +22,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
 from app.models.browser_session import BrowserSession
+from app.services import browser_access as acc
 from app.services import browser_sessions as svc
 from app.utils import utcnow
 from tests.conftest import test_engine
@@ -40,6 +41,9 @@ class FakeGateway:
         self.orphans: list[dict] = []
         self.health = 200
         self.requests: list[httpx.Request] = []
+        self.clients: dict[str, dict] = {}
+        self.clients_status = 200
+        self.admin_status = 200
 
     def tab(self, tid, *, agent=None, session=None, idle=5.0, url="https://x.example", title="X", creator_session=None):
         self.targets.append({
@@ -53,6 +57,20 @@ class FakeGateway:
             raise httpx.ConnectError("down", request=request)
         self.requests.append(request)
         path = request.url.path
+        assert request.headers[acc.ADMIN_HEADER] == acc.admin_headers()[acc.ADMIN_HEADER]
+        if self.admin_status != 200 and path != "/mc/health":
+            return httpx.Response(self.admin_status)
+        if path.startswith("/mc/clients"):
+            if self.clients_status != 200:
+                return httpx.Response(self.clients_status)
+            if path == "/mc/clients":
+                return httpx.Response(200, json=list(self.clients.values()))
+            cid = path.rsplit("/", 1)[1]
+            if request.method == "PUT":
+                self.clients[cid] = {"id": cid, "agent": request.url.params.get("agent"), "digest": request.headers[acc.DIGEST_HEADER]}
+                return httpx.Response(201, json={})
+            self.clients.pop(cid)
+            return httpx.Response(200, json={})
         if path == "/mc/health":
             return httpx.Response(self.health, text="ok" if self.health == 200 else "watcher not connected")
         if path == "/mc/targets":
@@ -66,7 +84,8 @@ class FakeGateway:
             return httpx.Response(200, json=self.orphans)
         if path == "/mc/orphans/close":
             return httpx.Response(200, json={"closedTargets": 1, "disposedContexts": 0, "errors": []})
-        token = path.split("/")[3]
+        assert path.split("/")[3] == "-", "a session token belongs in the header, not in the address"
+        token = request.headers[acc.TOKEN_HEADER]
         if path.endswith("/snapshot"):
             if self.snapshot_status != 200:
                 return httpx.Response(self.snapshot_status)
@@ -84,7 +103,10 @@ class FakeGateway:
         return httpx.Response(405)
 
     def calls(self, method, suffix=""):
-        return [r for r in self.requests if r.method == method and r.url.path.endswith(suffix)]
+        return [
+            r for r in self.requests
+            if r.method == method and r.url.path.endswith(suffix) and not r.url.path.startswith("/mc/clients")
+        ]
 
 
 @pytest.fixture
@@ -134,7 +156,7 @@ async def test_open_session_the_gateway_forgot_is_registered_again(session: Asyn
     row = await _add(owner_kind="agent", agent_id=agent.id)
     await _tick(session)
     [put] = gw.calls("PUT")
-    assert put.url.path == f"/mc/sessions/{svc.session_token(row.id)}"
+    assert put.headers[acc.TOKEN_HEADER] == svc.session_token(row.id)
     assert put.url.params["agent"] == "alpha"
     await _tick(session)
     assert len(gw.calls("PUT")) == 1  # known now: no second register
@@ -343,7 +365,7 @@ async def test_a_gateway_session_whose_row_ended_is_ended_there_too(session: Asy
     for sid in (ended.id, alive.id, stranger):
         gw.registered[svc.session_token(sid)] = {"session": str(sid), "agent": None}
     report = await _tick(session)
-    deleted = {r.url.path.rsplit("/", 1)[-1] for r in gw.calls("DELETE")}
+    deleted = {r.headers[acc.TOKEN_HEADER] for r in gw.calls("DELETE")}
     assert deleted == {svc.session_token(ended.id), svc.session_token(stranger)}
     assert report["stale_ended"] == 2
     assert (await _get(alive.id)).status == "open"
