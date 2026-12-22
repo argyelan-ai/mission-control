@@ -514,6 +514,12 @@ class Settings(BaseSettings):
     # (chat_sessions.writer = "core"). Needs CHAT_RECORD_ENABLED. Env
     # CHAT_CORE_MODE. Goes 30 days after the switch (ADR-117 §10).
     chat_core_mode: Literal["off", "shadow", "on"] = "off"
+    # Do the omp agents write a chat journal (docs/specs/chat-journal.md)?
+    # Env OMP_ACP_CHAT_JOURNAL. The containers read the same line of .env
+    # themselves (compose_renderer); MC needs the value for sealed places,
+    # whose environment takes no ${...}. What each combination with
+    # chat_core_mode means: docs/setup/chat-core.md.
+    omp_acp_chat_journal: bool = False
 
     # Knowledge in one place, slice 1 (ADR-104). False = no folder under
     # ~/.mc/knowledge is made, the index stays empty and /api/v1/knowledge-root

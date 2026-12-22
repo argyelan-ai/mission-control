@@ -1,0 +1,207 @@
+/**
+ * The network side of an open chat, addressed by chat only (ADR-117 §8).
+ *
+ * Reading exists in the backend: `GET …/entries` and `GET …/events`
+ * (`docs/specs/chat-entries.md`; the frames `state` and `live` come with the
+ * state document). The commands (messages, cancel, answer, mode, attachments) do not exist by chat
+ * yet; the paths here are this client's proposal, answered today by the
+ * development server only (`scripts/chat-dev`).
+ */
+import { BASE_URL, getToken } from "@/lib/authToken";
+import { withStreamTicket } from "@/lib/streamTicket";
+import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, LivePart, SentAttachment } from "./types";
+
+/** The server answered "no". `reason` is a code the view translates. */
+export class Refused extends Error {
+  constructor(readonly status: number, readonly reason: string) {
+    super(`refused: ${status} ${reason}`);
+  }
+}
+/** No answer: the request may or may not have arrived. */
+export class Unreachable extends Error {}
+
+export type StreamFrame =
+  | { type: "entry"; entry: ChatEntry }
+  | { type: "caught_up"; rev: number }
+  | { type: "live"; parts: LivePart[] }
+  | { type: "state"; state: ChatStateDoc }
+  | { type: "reload" }
+  | { type: "gone" }
+  | { type: "ping" };
+
+export interface StreamHandlers {
+  onFrame: (frame: StreamFrame) => void;
+  /** The connection is gone. Called at most once; it does not reconnect. */
+  onClosed: () => void;
+}
+
+export interface OutgoingMessage {
+  messageId: string;
+  text: string;
+  attachments: SentAttachment[];
+}
+
+export interface Transport {
+  newest(): Promise<EntriesPage>;
+  older(before: string): Promise<EntriesPage>;
+  /** May the chat still be read? Refused if not. An `EventSource` only says
+   *  "error", so this tells a deleted chat from a missing connection. */
+  probe(rev: number): Promise<unknown>;
+  stream(afterRev: number, handlers: StreamHandlers): () => void;
+  /** Sending the same id again never makes a second message (§5.2).
+   *  `delivery: null` = accepted, and nobody knows more yet (a chat that is
+   *  just opening): neither an error nor delivered. */
+  send(message: OutgoingMessage): Promise<{ delivery: Delivery | null; duplicate: boolean }>;
+  /** `null` = the server does not know this message. */
+  message(messageId: string): Promise<{ delivery: Delivery | null } | null>;
+  /** Answers a request by the key of its entry (`req:…`). */
+  answer(key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<void>;
+  /** Takes back a message the agent does not have yet; refused otherwise. */
+  retract(messageId: string): Promise<void>;
+  cancel(): Promise<void>;
+  setMode(mode: string): Promise<void>;
+  upload(file: File, signal: AbortSignal): Promise<SentAttachment>;
+}
+
+const PAGE = 200;
+const TIMEOUT_MS = 15_000;
+const UPLOAD_TIMEOUT_MS = 120_000;
+
+/** Codes for answers without a `reason` of their own. */
+const REASON_BY_STATUS: Record<number, string> = {
+  401: "signed_out",
+  403: "not_allowed",
+  404: "chat_gone",
+  409: "conflict",
+  413: "too_large",
+  429: "too_many",
+};
+
+/** How far this device's clock is off the server's, from the last answer. The
+ *  header has whole seconds, so a small difference is none. */
+let clockOffset = 0;
+export const serverNow = (): number => Date.now() + clockOffset;
+function readClock(date: string | null) {
+  const off = date ? Date.parse(date) - Date.now() : NaN;
+  if (Number.isFinite(off)) clockOffset = Math.abs(off) < 2_000 ? 0 : off;
+}
+
+async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_MS): Promise<T> {
+  const limit = AbortSignal.timeout(timeout);
+  let res: Response;
+  let body: string;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, {
+      ...init,
+      cache: "no-store",
+      signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit,
+      headers: { Authorization: `Bearer ${getToken()}`, ...(typeof init.body === "string" ? { "Content-Type": "application/json" } : {}) },
+    });
+    readClock(res.headers.get("Date"));
+    body = await res.text();
+  } catch (e) {
+    throw new Unreachable(String(e));
+  }
+  // A server that broke, or a proxy answering for one: the request may have
+  // been carried out all the same.
+  if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`);
+  if (!res.ok) throw new Refused(res.status, reasonOf(body) ?? REASON_BY_STATUS[res.status] ?? "failed");
+  return (body ? JSON.parse(body) : undefined) as T;
+}
+
+function reasonOf(body: string): string | null {
+  try {
+    const parsed = JSON.parse(body) as { reason?: unknown; detail?: { reason?: unknown } };
+    const reason = parsed.reason ?? parsed.detail?.reason;
+    return typeof reason === "string" ? reason : null;
+  } catch {
+    return null;
+  }
+}
+
+export function httpTransport(chatId: string): Transport {
+  const base = `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`;
+  const post = <T>(path: string, body: unknown) => call<T>(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
+  const messagePath = (id: string) => `${base}/messages/${encodeURIComponent(id)}`;
+  return {
+    newest: () => call(`${base}/entries?limit=${PAGE}`),
+    older: (before) => call(`${base}/entries?limit=${PAGE}&before=${encodeURIComponent(before)}`),
+    probe: (rev) => call(`${base}/entries?limit=1&after_rev=${rev}`),
+    stream: (afterRev, handlers) => openStream(`${BASE_URL}${base}/events?after_rev=${afterRev}`, handlers),
+    send: (message) => post("/messages", message),
+    message: async (id) => {
+      try {
+        return await call(messagePath(id));
+      } catch (e) {
+        if (e instanceof Refused && e.reason === "message_unknown") return null;
+        throw e;
+      }
+    },
+    retract: (id) => call(messagePath(id), { method: "DELETE" }),
+    cancel: () => post("/cancel", {}),
+    answer: (key, action, content) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content }),
+    setMode: (mode) => post("/mode", { mode }),
+    upload: (file, signal) => {
+      const form = new FormData();
+      form.append("file", file);
+      return call(`${base}/attachments`, { method: "POST", body: form, signal }, UPLOAD_TIMEOUT_MS);
+    },
+  };
+}
+
+/** Twice the server's ping interval (15 s) and a bit: silence beyond that is a
+ *  dead connection the browser has not noticed. */
+const SILENCE_MS = 35_000;
+
+/**
+ * One connection to the live stream. Not `useSSE`: a reconnect here has to ask
+ * from the rev held at that moment, so the address changes every time, and the
+ * caller decides when to connect.
+ */
+function openStream(url: string, { onFrame, onClosed }: StreamHandlers): () => void {
+  let source: EventSource | null = null;
+  let done = false;
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    done = true;
+    clearTimeout(silence);
+    source?.close();
+  };
+  const lost = () => {
+    if (done) return;
+    stop();
+    onClosed();
+  };
+  const heard = () => {
+    clearTimeout(silence);
+    silence = setTimeout(lost, SILENCE_MS);
+  };
+  heard();
+  withStreamTicket(url).then((ticketed) => {
+    if (done) return;
+    source = new EventSource(ticketed, { withCredentials: true });
+    // A ticket is good for one connection: the browser's own retry would fail.
+    source.onerror = lost;
+    const on = (name: string, toFrame: (data: never) => StreamFrame) =>
+      source!.addEventListener(name, (e) => {
+        if (done) return;
+        heard();
+        let frame: StreamFrame;
+        try {
+          frame = toFrame(JSON.parse((e as MessageEvent<string>).data) as never);
+        } catch {
+          // Skipping it would leave a gap nobody sees: ask again from the held rev.
+          return lost();
+        }
+        onFrame(frame);
+      });
+    on("entry", (entry: ChatEntry) => ({ type: "entry", entry }));
+    on("caught_up", ({ rev }: { rev: number }) => ({ type: "caught_up", rev }));
+    on("live", ({ parts }: { parts: LivePart[] }) => ({ type: "live", parts }));
+    on("state", (state: ChatStateDoc) => ({ type: "state", state }));
+    on("reload", () => ({ type: "reload" }));
+    on("gone", () => ({ type: "gone" }));
+    on("ping", () => ({ type: "ping" }));
+  }, lost);
+  return stop;
+}
