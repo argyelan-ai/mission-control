@@ -107,7 +107,9 @@ nothing else; a client keeps no flag of its own for anything in it.
  "model":{"confirmed":"mc-openai/x","requested":null},"effort":{"confirmed":"high","requested":null},
  "mode":{"value":"default","options":[{"value":"plan","name":"Plan"}]},"options":[…],
  "context":{"used":9639,"size":1048576,"usedPct":0.9,"at":"…"},
- "adapter":{"alive":"yes","heardAt":"…","version":"18.14.2"},"record":{"complete":true}}
+ "adapter":{"alive":"yes","heardAt":"…","version":"18.14.2"},"record":{"complete":true},
+ "capabilities":{"cancel":"yes","queue":"adapter","messageIds":true,"attachments":["file","image"],
+                 "attachmentLimits":{"bytes":26214400,"count":20}}}
 ```
 
 | Field | Answers |
@@ -124,6 +126,7 @@ nothing else; a client keeps no flag of its own for anything in it.
 | `context` | the reading after the last turn that had one, and when that was |
 | `adapter` | is the program that writes the journal there? `no`: it said that it ended |
 | `record.complete` | `false`: something of this chat is missing, see the `gap` entries |
+| `capabilities` | what this chat can do, declared by its adapter (ADR-117 §9). `cancel`: `yes` (with everything the turn started) · `turn-boundary` · `no`. `queue`: `native` · `adapter` · `no`. `messageIds`: its program confirms a message by its id; only such a chat is for a client of these pages. `attachments`: the kinds of files, `attachmentLimits`: the size of one and the number per message. `null` = not declared. A client follows these words, never `harness` |
 
 **Unknown is an answer, and there are two of them:**
 

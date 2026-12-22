@@ -1,28 +1,50 @@
 # Chat commands — what a client may ask of a chat
 
-The other half of [chat-entries.md](chat-entries.md): there a client reads a
-chat, here it acts on it (ADR-117 §8). Every command names a **chat**, never an
-agent. Written from the client that uses it
-(`frontend-v2/src/lib/chatCore/transport.ts`, `session.ts`); **no route of this
-page exists in the backend yet**, only `frontend-v2/scripts/chat-dev/server.mjs`
-answers them, for development.
+The other half of [chat-entries.md](chat-entries.md): there a client reads a chat, here it acts on it
+(ADR-117 §8). Every command names a **chat**, never an agent.
 
-All paths under `/api/v1/chat-record/chats/{chat}`. Access as for `…/entries`,
-and only for a role that may write.
+Client: `frontend-v2/src/lib/chatCore/transport.ts`, `session.ts`. Backend: `backend/app/routers/chat_commands.py`.
+**In the backend today:** `cancel` (without taking messages back), `requests/{key}/answer`, `mode`, `attachments`.
+**Not yet:** everything under `messages`. For development `frontend-v2/scripts/chat-dev/server.mjs` answers.
 
-## Two rules for every answer
+All paths under `/api/v1/chat-record/chats/{chat}`. Access as for `…/entries` (a chat that is not yours to see, or
+deleted, is `chat_gone`), and on top of it **admins only**. An archived chat can be read but takes no command.
 
-1. **A command says that it was taken, not what became of it.** What became of
-   it comes the usual way: as an entry or in the state document. The client
-   shows no result from the answer of a command.
-2. **An answer below 500 is certain, no answer is not.** A refusal (4xx) means:
-   nothing was done, and `reason` says why. A 5xx, a timeout or a broken
-   connection means: nobody knows. So a server that cannot tell whether
-   something was done answers with 503, never with a 4xx.
+**For which chats:** those whose program confirms message ids, `capabilities.messageIds: true` in the state. All
+others stay with today's view. A client has no second rule for them.
 
-A refusal is `{"detail": {"reason": "<code>"}}` (or `{"reason": "<code>"}`).
+## The rules for every answer
 
-## Sending
+1. **A command says that it was taken, not what became of it.** What became of it comes as an entry or in the state
+   document. The exception are texts that come back (`DELETE`, `cancel`): they are nowhere else any more.
+2. **An answer below 500 is certain, no answer is not.** A 4xx means: nothing was done, and `reason` says why. A 5xx,
+   a timeout or a broken connection means: nobody knows. A server that cannot tell answers 503, never 4xx.
+3. **Unknown stays unknown.** When only the *question* about a message is refused or fails (401, 429, 5xx), the message
+   is "not confirmed", never "not sent".
+4. **Every refusal has a code from the table below**, as `{"detail": {"reason": "<code>"}}`. Length and form are
+   checked by MC, so no 422 comes without one. A client shows "refused" and the code for one it does not know. Only
+   401, 403 and 429 can come without a `reason`: they come from in front of the routes.
+5. **A 404 with a `reason` speaks about the chat or the message. One without means that this server does not know the
+   command** (an older one), never that the chat is gone.
+
+## A message and its words
+
+| Word | Meaning | Take it back |
+|---|---|---|
+| `accepted` | MC has it; nobody knows more yet | the chat's program decides |
+| `queued` | it waits behind a turn | yes |
+| `starting` | its turn is about to begin | the chat's program decides: completely back, or `already_running` |
+| `handed_over` | the agent has it | `already_running` |
+| `ended` | its turn is over; `reason` says how | `already_running` |
+| `lost` | the agent never got it | yes |
+| `withdrawn` | taken back, **for good**: this id never runs | it is; the text comes again |
+
+`delivery` in the answers below is `{"state": <word>, "attempt": 1, "reason"?: "…"}`.
+
+**From the moment a message is accepted it is in `state.queue`**, from MC's own table, and it leaves the queue when it
+is an entry or was taken back. So the state document exists as soon as MC holds a message of the chat; what else is
+not known there is `unknown` ([chat-entries.md](chat-entries.md)). Until the device that sent it sees it there, it shows its own bubble.
+**The text in `state.queue` is a preview** (`chars` = the full length): never send it again, never put it into the field.
 
 ### `POST /messages`
 
@@ -30,117 +52,127 @@ A refusal is `{"detail": {"reason": "<code>"}}` (or `{"reason": "<code>"}`).
 {"messageId": "<uuid>", "text": "…", "attachments": ["<attachment id>"]}
 ```
 
-The client makes the id before anything leaves the device and never uses it for
-another text.
+The client makes the id before anything leaves the device and never uses it for other words: a message with new words
+is a new id. `text` may be empty if there is at least one attachment.
 
-**200** `{"messageId": "…", "duplicate": false, "delivery": {"state": "queued", "attempt": 1}}`
+- **200** `{"messageId": "…", "duplicate": false, "delivery": {…}}`: accepted.
+- **200** with `duplicate: true`: this id is on its way or done, **nothing was sent again**. For a request that is
+  repeated because its answer was lost.
+- **201** `{"messageId": "…", "duplicate": false, "newChat": {…}}`: `/new` or `/clear`. A new chat is open, as in the chat list; the
+  one it was typed in stays as it is. The client goes there and drops its bubble. The same id again names the same chat.
+- **409** `message_id_conflict` · `message_withdrawn` · `queue_full`; **422** `empty` · `too_long` · `bad_text` ·
+  `attachment_unknown` · `install_blocked` · `session_command_blocked`.
 
-| Field | Meaning | What the client does |
-|---|---|---|
-| `duplicate: false` | the message is accepted, or accepted once more (below) | keeps its own bubble until the id appears as an entry or in `state.queue` |
-| `duplicate: true` | this id is on its way or done; **nothing was sent again** | says "already with the agent" if the operator had pressed "try again" |
-| `delivery` | `queued` · `handed_over` · `ended` (with `reason`) · `lost`, as the chat daemon records it | shows nothing from it |
-| `delivery: null` | accepted, and nobody knows more yet: a chat that is just being opened, or an adapter that knows no ids | treats it as accepted: neither an error nor delivered. If the message is nowhere to be seen after a minute, it asks for it |
+### `POST /messages/{id}/again`
 
-**The same id again** is delivered again only when the message was `lost`, or its
-turn broke off (`turn.reason` is `error` or `interrupted`, `stop_incomplete`
-aside). It then keeps its place in the chat and gets the next `attempt`. In every
-other case: `duplicate: true`. After an answer without a word (`empty_turn`) the
-turn is done; the client sends a **new** id then.
+"Try again", without a body: the server uses the words and files it has. For a message that is `lost`, or whose turn
+broke off (`turn.reason` `error` or `interrupted`, `stop_incomplete` aside). It keeps its place in the chat and gets the next
+`attempt`. After an answer without a word (`empty_turn`) the turn is done; asking once more is a new message.
 
-A message is in `state.queue` as soon as it is accepted, and an entry `msg:<id>`
-as soon as its turn begins. Between the two it must not be in neither.
+- **200** like `POST /messages`; `duplicate: true` when it is on its way or done.
+- **404** `message_unknown` · **409** `message_withdrawn` · `queue_full` · **422** `attachment_unknown` (a file is gone).
 
 ### `GET /messages/{id}`
 
-Asked after a send that got no answer, and for an accepted message that shows up
-nowhere.
+Asked after a send without an answer.
 
-- **200** `{"messageId": "…", "delivery": {…} | null}`: the server has it.
-- **404** `message_unknown`: the server is **certain** that it never accepted this
-  id. The client then says "not sent" and offers to try again. A server that
-  cannot ask the adapter answers 503, and the client asks again.
+- **200** `{"messageId": "…", "delivery": {…}}`: the server has it.
+- **404** `message_unknown`: the server is **certain** that it never accepted this id. The client says "not sent".
 
 ### `DELETE /messages/{id}`
 
-Takes back a message that has not reached the agent (`queued` or `lost`).
+Takes a message back that the agent does not have.
 
-- **200** `{}`: it is out of the queue. The client puts the text back into the
-  field.
-- **409** `conflict`: the agent has it.
-- **404** `message_unknown`: it was not there; for the client the same as taken back.
+- **200** `{"messageId": "…", "text": "…", "attachments": […]}` with the **full** text. It can be repeated: the same
+  answer comes again.
+- **200** with an empty text for an id the server does not know: it remembers it as `withdrawn`. So throwing away a
+  message that failed sends this too, and a request that arrives late cannot surprise anybody.
+- **409** `already_running`: the agent has it. **409** `unsupported`: this chat's program cannot take one back.
 
 ### `POST /attachments`
 
 One file as `multipart/form-data`, field `file`, before the message is sent.
 
-- **201** `{"id": "…", "name": "a.png", "size": 1234, "mime": "image/png"}`: it
-  lies where the agent of this chat can read it. The message names the `id`.
-- **413** `too_large` · **415** `unsupported`.
+- **201** `{"id": "…", "name": "a.png", "size": 1234, "mime": "image/png"}`. The message names the `id`.
+- **413** `too_large` · **415** `unsupported_file` · **422** `empty_file`.
 
-For the picture of the chat the entry of the message needs its files too:
-`attachments: [{id, name, size, mime}]` in the message's `event` and in
-`state.queue`. Neither has the field yet.
+`capabilities.attachmentLimits` has the size of one file and the number per message. A file that no message has named
+within 24 hours goes; its id is `attachment_unknown` then. `state.queue` and the message's entry carry
+`attachments: [{id, name, size, mime}]`.
 
 ## While something works
 
 ### `POST /cancel`
 
-Body `{}`. Ends **everything** of the chat that works: the running turn, and
-helpers that work on after the reply (`state.canStop`).
+`{}` or `{"takeBack": true}`. **Stop comes first and is one call.** It ends everything of the chat that works: the
+running turn, and helpers that work on after the reply (`state.canStop`). With `takeBack` it then takes the waiting
+messages back, so that none of them begins the next turn.
 
-- **202** `{}`: the stop is under way. That it is over the client learns from the
-  turn entry and `state.lastStop`; until then it says "stopping".
-- **409** `nothing_running`: no error for the client, its end is on the way.
+- **202** `{"withdrawn": [{"messageId", "text", "attachments"}]}`: the stop is under way. That it is over the client learns
+  from the turn entry and `state.lastStop`; until then it says "stopping". Of two devices that press Stop only
+  one gets the texts, the other an empty list.
+- **409** `nothing_running`: no error for the client. The server says it only when the state **and** the agent say so,
+  and nothing waits that was to be taken back.
+- **No answer:** the texts may be taken back without any device having them. The client sends `DELETE` for each message
+  it saw waiting; that brings the text again, however often.
 
-Waiting messages are not touched. The client takes them back first, one by one,
-so that none of them begins the next turn.
+*Until messages are sent by chat, the server has no texts: `withdrawn` is empty and the waiting ones stay in the queue.*
 
 ### `POST /requests/{key}/answer`
 
-`key` is the key of the request's entry (`req:…`, percent-encoded).
+`key` is the key of the request's entry (`req:…`). It can hold any character, percent-encoded.
 
 ```json
 {"action": "accept", "content": {"colour": "Red"}}
 ```
 
-`action`: `accept` (with the fields of the question's schema in `content`) ·
-`decline` · `cancel` (skipped; at a plan approval it stops the agent).
+`action`: `accept` (with the fields of the question's schema in `content`) · `decline` · `cancel` (skipped; at a plan
+approval it stops the agent).
 
 - **200** `{}`: taken. The card goes when the entry says so.
-- **409** `conflict`: it is not open any more, somebody else was faster or its
-  turn is over. The client says "already answered".
-
-How a permission is answered (choice, reach) belongs to the stage that shows its
-card (ADR-117 §3).
+- **409** `conflict`: it is not open any more, somebody else was faster or its turn is over.
+- **422** `bad_answer`: `content` is missing with `accept`, or does not fit the question. It is still open.
+- **409** `unsupported`: a permission (`req:perm:…`), until the stage that shows its card (ADR-117 §3).
 
 ### `POST /mode`
 
 `{"mode": "plan"}`, one of `state.mode.options`.
 
 - **200** `{}`; the switch follows `state.mode.value`, never this answer.
-- **409** `agent_busy`: not while a turn runs.
+- **409** `agent_busy`: not while a turn runs or a question is open. **409** `unsupported`: this chat does not offer it.
 
 ## Every refusal
 
-Closed list: a surface translates them all; one it does not know is shown as
-"the server refused it".
+A test compares this table with the code (`backend/app/services/chat_place.py`, `REFUSALS`), in both directions.
 
 | Status | `reason` | Where | The client offers |
 |---|---|---|---|
-| 401 | `signed_out` | everywhere | sign in; the message stays on the device |
-| 403 | `not_allowed` | everywhere | try again |
-| 404 | `chat_not_found` | everywhere | the chat is gone for good; no further attempt |
-| 404 | `message_unknown` | messages | see there |
-| 409 | `conflict` | take back, answer | see there |
+| 401 | `signed_out` | in front | sign in; the message stays on the device |
+| 403 | `not_allowed` | in front | try again |
+| 429 | `too_many` | in front | try again |
+| 404 | `chat_gone` | everywhere | the chat is gone for good; no further attempt |
+| 404 | `chat_record_disabled` | everywhere | nothing: this installation keeps no record of its chats |
+| 404 | `message_unknown` | ask, again | see there |
+| 409 | `chat_archived` | everywhere | take it out of the archive; the text stays in the field |
+| 409 | `unsupported` | everywhere | nothing: this chat's agent cannot do that; better not offer it (`capabilities`, `mode`) |
+| 409 | `agent_refused` | everywhere | try again: the agent answered and said no, for a reason no other code has |
+| 409 | `agent_busy` | mode, send | try again in a moment |
 | 409 | `nothing_running` | cancel | nothing |
-| 409 | `agent_busy` | mode | nothing |
-| 409 | `message_id_conflict` | send: this id was used for another text | edit |
-| 409 | `queue_full` | send | try again |
+| 409 | `conflict` | answer | "already answered" |
+| 409 | `already_running` | take back | nothing: the agent has it |
+| 409 | `message_id_conflict` | send: this id was used for other words | send it as a new message |
+| 409 | `message_withdrawn` | send, again | send it as a new message |
+| 409 | `queue_full` | send, again | try again |
 | 413 | `too_large` | attachments | remove the file |
-| 415 | `unsupported` | attachments | remove the file |
-| 422 | `too_long` | send: over 20 000 characters | edit; sending the same again cannot help |
-| 422 | `install_blocked` · `session_command_blocked` | send: such a command does not go through the chat | edit |
-| 429 | `too_many` | everywhere | try again |
-
-401, 403, 404, 413, 415 and 429 need no `reason`: the client then takes the one of this table.
+| 415 | `unsupported_file` | attachments | remove the file |
+| 422 | `bad_request` | everywhere: not the shape described here | nothing: a mistake in the client |
+| 422 | `bad_answer` | answer | correct the answer |
+| 422 | `empty_file` | attachments | remove the file |
+| 422 | `empty` | send: no text and no file | write something |
+| 422 | `bad_text` | send: control characters | edit |
+| 422 | `too_long` | send: over 20 000 characters | edit |
+| 422 | `attachment_unknown` | send, again: no such file, or it has expired | add the file again |
+| 422 | `install_blocked` | send: such a command does not go through the chat | edit |
+| 422 | `session_command_blocked` | send: the same | edit |
+| 503 | `agent_unreachable` | everywhere | like no answer: nobody knows whether it was done |
+| 503 | `not_stored` | send | like no answer; nothing went to the agent |

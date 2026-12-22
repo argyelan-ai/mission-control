@@ -2777,6 +2777,24 @@
         ]
       }
     },
+    "/api/v1/chat-record/chats/{chat_id}/attachments": {
+      "post": {
+        "operationId": "attach_api_v1_chat_record_chats__chat_id__attachments_post",
+        "summary": "Attach",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/cancel": {
+      "post": {
+        "operationId": "cancel_api_v1_chat_record_chats__chat_id__cancel_post",
+        "summary": "Cancel",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/chats/{chat_id}/clear": {
       "post": {
         "operationId": "clear_record_chat_api_v1_chat_record_chats__chat_id__clear_post",
@@ -2813,10 +2831,28 @@
         ]
       }
     },
+    "/api/v1/chat-record/chats/{chat_id}/mode": {
+      "post": {
+        "operationId": "set_mode_api_v1_chat_record_chats__chat_id__mode_post",
+        "summary": "Set Mode",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/chats/{chat_id}/native-session": {
       "put": {
         "operationId": "pin_record_chat_session_api_v1_chat_record_chats__chat_id__native_session_put",
         "summary": "Pin Record Chat Session",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/requests/{key}/answer": {
+      "post": {
+        "operationId": "answer_api_v1_chat_record_chats__chat_id__requests__key__answer_post",
+        "summary": "Answer",
         "tags": [
           "chat-record"
         ]

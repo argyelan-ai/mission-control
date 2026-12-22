@@ -242,7 +242,7 @@ export class ChatSession {
   }
 
   private isGone(e: unknown): boolean {
-    if (!(e instanceof Refused && e.reason === "chat_not_found")) return false;
+    if (!(e instanceof Refused && e.reason === "chat_gone")) return false;
     this.apply({ type: "gone" });
     this.stop();
     return true;

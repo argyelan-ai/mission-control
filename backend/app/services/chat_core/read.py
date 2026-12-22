@@ -25,6 +25,11 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services.chat_core import state
+from app.services.harness_compat import capabilities_for
+from app.services.reference_ingest import MAX_BYTES
+
+#: Files one message can carry.
+MAX_ATTACHMENTS = 20
 
 _REV = re.compile(r"[0-9]{1,18}")
 
@@ -111,6 +116,16 @@ async def page(
     return list(reversed(rows[:limit])), len(rows) > limit
 
 
+def _can(harness: str | None) -> dict[str, Any] | None:
+    can = capabilities_for(harness).chat
+    if can is None:
+        return None
+    return {
+        "cancel": can.cancel, "queue": can.queue, "messageIds": can.message_ids, "attachments": list(can.attachments),
+        "attachmentLimits": {"bytes": MAX_BYTES, "count": MAX_ATTACHMENTS},
+    }
+
+
 async def state_of(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
     """The chat's state document as of now (``state.document``)."""
     if chat.state is None:
@@ -124,6 +139,7 @@ async def state_of(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
         chat.state, rev=chat.state_rev, now=state.now_utc(), harness=chat.harness,
         # MC's own knowledge, not the journal's: the pick, else nothing.
         requested_model=(chat.model or "").strip() or None, complete=broken is None,
+        capabilities=_can(chat.harness),
     )
 
 

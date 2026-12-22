@@ -278,7 +278,7 @@ async def get_chat_entries(
     _require_enabled()
     if after_rev is not None and before is not None:
         raise HTTPException(status_code=422, detail={"reason": "after_rev_or_before"})
-    chat = await _visible_chat(session, current_user, chat_id)
+    chat = await _open_chat(session, current_user, chat_id)
     if after_rev is not None:
         found = await core_read.changes_after(session, chat, core_read.parse_rev(after_rev), limit=limit)
         rows, has_more, rev, reload = found.entries, found.has_more, found.rev, found.reload
@@ -313,7 +313,7 @@ async def stream_chat_events(
     frame. Works for every chat, the agent's own one too. Same access as
     ``…/history``, checked again at every look into the database."""
     _require_enabled()
-    chat = await _visible_chat(session, current_user, chat_id)
+    chat = await _open_chat(session, current_user, chat_id)
     # No DB connection held for the stream's lifetime (pool exhaustion
     # incident 2026-09-14); the stream opens its own for each look.
     await release_session(session, route=request.url.path)
@@ -372,6 +372,15 @@ async def get_record_chat_sessions(
         "chat": {"id": str(chat.id), "title": chat.title, "agentDefault": chat.agent_default},
         "sessions": sessions,
     }
+
+
+async def _open_chat(session: AsyncSession, user, chat_id: uuid.UUID):
+    """The same for the clients of the chat core: their 404 has a code
+    (``docs/specs/chat-commands.md``)."""
+    chat = await chat_record.get_chat(session, user, chat_id)
+    if chat is None:
+        raise HTTPException(status_code=404, detail={"reason": "chat_gone"})
+    return chat
 
 
 async def _visible_chat(session: AsyncSession, user, chat_id: uuid.UUID):
