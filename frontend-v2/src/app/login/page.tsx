@@ -2,24 +2,35 @@
 
 import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { motion } from "framer-motion";
-import { Loader2, Eye, EyeOff } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { AUTH_TOKEN_KEY, api, setStoredUser } from "@/lib/api";
+import { apiErrorStatus } from "@/lib/apiStatus";
 import { postLoginPath } from "@/lib/firstRun";
-import { adoptSavedLocaleAfterLogin } from "@/lib/locale";
-import { AmbientBackground } from "@/components/layout/AmbientBackground";
-import { C, alpha } from "@/lib/colors";
+import { LOCALES } from "@/i18n/locales";
+import { adoptSavedLocaleAfterLogin, chooseUiLocaleBeforeLogin } from "@/lib/locale";
+import { BRAND } from "@/lib/brand";
+import css from "./login.module.css";
 
-const _BRAND = process.env.NEXT_PUBLIC_BRAND || "Mission.Control";
-const _dot = _BRAND.lastIndexOf(".");
-const BRAND_MAIN = _dot > 0 ? _BRAND.slice(0, _dot) : _BRAND;
-const BRAND_ACCENT = _dot > 0 ? _BRAND.slice(_dot) : "";
+const dot = BRAND.lastIndexOf(".");
+const BRAND_MAIN = dot > 0 ? BRAND.slice(0, dot) : BRAND;
+const BRAND_SUFFIX = dot > 0 ? BRAND.slice(dot) : "";
+
+/** Why the server said no, in the language of the page (its own text is not translated). */
+function refusalKey(status: number | null, registering: boolean) {
+  if (status === 401) return "wrongCredentials";
+  if (status === 403) return registering ? "registrationClosed" : "accountDisabled";
+  if (status === 409) return "accountExists";
+  if (status === 429) return "tooManyAttempts";
+  return "connectionFailed";
+}
 
 type Mode = "loading" | "login" | "register";
 
 export default function LoginPage() {
   const t = useTranslations("login");
+  const tLanguage = useTranslations("settingsLanguage");
+  const locale = useLocale();
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("loading");
   const [email, setEmail] = useState("");
@@ -29,6 +40,7 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [refusals, setRefusals] = useState(0);
   const emailRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -93,287 +105,119 @@ export default function LoginPage() {
       }
       router.replace(next);
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : t("connectionFailed");
-      setError(msg.replace(/^"/, "").replace(/"$/, ""));
+      setError(t(refusalKey(apiErrorStatus(err), mode === "register")));
+      setRefusals((n) => n + 1);
       setLoading(false);
     }
   }
 
-  if (mode === "loading") {
-    // The first paint is a page too: a landmark and a title for screen
-    // readers (the audit found /login without <main> and h1 here).
-    return (
-      <main
-        aria-busy="true"
-        className="min-h-dvh flex items-center justify-center"
-        style={{ backgroundColor: "var(--color-bg-deep)" }}
-      >
-        <AmbientBackground />
-        <h1 className="sr-only">
-          {BRAND_MAIN}
-          {BRAND_ACCENT}
-        </h1>
-        <div
-          className="w-5 h-5 border-2 border-t-transparent animate-spin"
-          style={{
-            borderColor: "var(--color-accent)",
-            borderTopColor: "transparent",
-          }}
-        />
-      </main>
-    );
-  }
-
+  const busy = mode === "loading";
   const isRegister = mode === "register";
 
-  const inputClasses =
-    "w-full bg-transparent border rounded-sm px-3 py-2.5 text-sm outline-none transition-all duration-200";
-
-  const inputStyle = {
-    backgroundColor: "var(--color-bg-deep)",
-    borderColor: "var(--color-border)",
-    color: "var(--color-text-primary)",
-  } as const;
+  type Field = {
+    id: string;
+    label: string;
+    type: string;
+    autoComplete: string;
+    value: string;
+    set: (v: string) => void;
+    placeholder?: string;
+    ref?: React.Ref<HTMLInputElement>;
+    reveal?: boolean;
+  };
+  const secretType = showPassword ? "text" : "password";
+  const nameField: Field = { id: "name", label: t("name"), type: "text", autoComplete: "name", value: name, set: setName, ref: nameRef };
+  const confirmField: Field = { id: "confirm", label: t("repeatPassword"), type: secretType, autoComplete: "new-password", value: confirmPassword, set: setConfirmPassword };
+  const fields: Field[] = busy
+    ? []
+    : [
+        ...(isRegister ? [nameField] : []),
+        { id: "email", label: t("email"), type: "email", autoComplete: "email", value: email, set: setEmail, ref: emailRef },
+        {
+          id: "password",
+          label: t("password"),
+          type: secretType,
+          autoComplete: isRegister ? "new-password" : "current-password",
+          value: password,
+          set: setPassword,
+          placeholder: isRegister ? t("min6Chars") : undefined,
+          reveal: true,
+        },
+        ...(isRegister ? [confirmField] : []),
+      ];
 
   return (
-    <main
-      className="min-h-dvh relative flex"
-      style={{ backgroundColor: "var(--color-bg-deep)" }}
-    >
-      <AmbientBackground />
+    <main aria-busy={busy || undefined} className={css.stage}>
+      <form onSubmit={handleSubmit} className={css.form}>
+        <h1 className={css.wordmark}>
+          {BRAND_MAIN}
+          <span className={css.suffix}>{BRAND_SUFFIX}</span>
+        </h1>
+        {isRegister && <p className={css.note}>{t("createFirstAdmin")}</p>}
 
-      {/* ── Brand zone (left, desktop) — asymmetric stage ───────────────── */}
-      <div className="hidden md:flex flex-col justify-between flex-1 p-10 lg:p-14 relative z-10">
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="label-sys label-sys--accent">{t("consoleAccess")}</div>
-          <h1
-            className="display mt-4"
-            style={{
-              color: "var(--color-text-primary)",
-              fontWeight: 600,
-              fontSize: "clamp(2.75rem, 5vw, 4.5rem)",
-              lineHeight: 0.95,
-              letterSpacing: "-0.03em",
-            }}
-          >
-            {BRAND_MAIN}
-            <span style={{ color: C.accent }}>{BRAND_ACCENT}</span>
-          </h1>
-          <p
-            className="mt-5 max-w-sm text-[15px] leading-relaxed"
-            style={{ color: "var(--color-text-secondary)" }}
-          >
-            {t("tagline")}
-          </p>
-        </motion.div>
-      </div>
-
-      {/* ── Form-Zone ───────────────────────────────────────────────────── */}
-      <div className="flex flex-1 md:max-w-[480px] items-center justify-center px-4 py-10 relative z-10">
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-sm"
-        >
-          {/* Mobile-Wordmark (Desktop hat die Brand-Zone links) */}
-          <div className="md:hidden mb-8">
-            <div className="label-sys label-sys--accent mb-3">{t("consoleAccess")}</div>
-            <h1
-              className="display"
-              style={{
-                color: "var(--color-text-primary)",
-                fontWeight: 600,
-                fontSize: "34px",
-                letterSpacing: "-0.03em",
-                lineHeight: 1,
-              }}
-            >
-              {BRAND_MAIN}
-              <span style={{ color: C.accent }}>{BRAND_ACCENT}</span>
-            </h1>
-          </div>
-
-          <p className="label-sys mb-4">
-            {isRegister ? t("createFirstAdmin") : t("signIn")}
-          </p>
-
-          {/* Card */}
-          <motion.form
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.15, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-            onSubmit={handleSubmit}
-            className="p-6 space-y-4 rounded-md corner-ticks"
-            style={{
-              background: "var(--color-bg-surface)",
-              border: "1px solid var(--color-border)",
-            }}
-          >
-            {/* Name (register only) */}
-            {isRegister && (
-              <div className="space-y-1.5">
-                <label htmlFor="name" className="label-sys">
-                  {t("name")}
-                </label>
+        {/* the key restarts the shake for every refused attempt */}
+        <div key={refusals} className={`${css.fields} ${refusals ? css.refused : ""}`}>
+          {fields.map((f) => (
+            <div key={f.id} className={css.field}>
+              <label htmlFor={f.id}>{f.label}</label>
+              <div className={css.line}>
                 <input
-                  ref={nameRef}
-                  id="name"
-                  type="text"
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={t("yourName")}
-                  className={inputClasses}
-                  style={inputStyle}
-                  onFocus={(e) =>
-                    (e.currentTarget.style.borderColor = "var(--color-accent)")
-                  }
-                  onBlur={(e) =>
-                    (e.currentTarget.style.borderColor = "var(--color-border)")
-                  }
+                  ref={f.ref}
+                  id={f.id}
+                  type={f.type}
+                  autoComplete={f.autoComplete}
+                  value={f.value}
+                  placeholder={f.placeholder}
+                  onChange={(e) => f.set(e.target.value)}
+                  className={css.input}
                 />
-              </div>
-            )}
-
-            {/* Email */}
-            <div className="space-y-1.5">
-              <label htmlFor="email" className="label-sys">
-                {t("email")}
-              </label>
-              <input
-                ref={emailRef}
-                id="email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@example.com"
-                className={inputClasses}
-                style={inputStyle}
-                onFocus={(e) =>
-                  (e.currentTarget.style.borderColor = "var(--color-accent)")
-                }
-                onBlur={(e) =>
-                  (e.currentTarget.style.borderColor = "var(--color-border)")
-                }
-              />
-            </div>
-
-            {/* Password */}
-            <div className="space-y-1.5">
-              <label htmlFor="password" className="label-sys">
-                {t("password")}
-              </label>
-              <div className="relative">
-                <input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete={
-                    isRegister ? "new-password" : "current-password"
-                  }
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={isRegister ? t("min6Chars") : t("password")}
-                  className={`${inputClasses} pr-10 font-mono`}
-                  style={inputStyle}
-                  onFocus={(e) =>
-                    (e.currentTarget.style.borderColor = "var(--color-accent)")
-                  }
-                  onBlur={(e) =>
-                    (e.currentTarget.style.borderColor = "var(--color-border)")
-                  }
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
-                  style={{ color: "var(--color-text-muted)" }}
-                  tabIndex={-1}
-                  aria-label={showPassword ? t("hidePassword") : t("showPassword")}
-                >
-                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
+                {f.reveal && (
+                  <button
+                    type="button"
+                    className={css.eye}
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? t("hidePassword") : t("showPassword")}
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                )}
               </div>
             </div>
+          ))}
+        </div>
 
-            {/* Confirm Password (register only) */}
-            {isRegister && (
-              <div className="space-y-1.5">
-                <label htmlFor="confirm" className="label-sys">
-                  {t("repeatPassword")}
-                </label>
-                <input
-                  id="confirm"
-                  type="password"
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder={t("repeatPassword")}
-                  className={`${inputClasses} font-mono`}
-                  style={inputStyle}
-                  onFocus={(e) =>
-                    (e.currentTarget.style.borderColor = "var(--color-accent)")
-                  }
-                  onBlur={(e) =>
-                    (e.currentTarget.style.borderColor = "var(--color-border)")
-                  }
-                />
-              </div>
-            )}
+        {!busy && (
+          <button type="submit" disabled={loading || !email.trim() || !password.trim()} className={css.submit}>
+            {loading && <Loader2 className="animate-spin" size={16} aria-hidden />}
+            {loading ? t("signingIn") : isRegister ? t("createAdmin") : t("signIn")}
+          </button>
+        )}
 
-            {/* Error message */}
-            {error && (
-              <motion.p
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                className="text-xs rounded-sm px-3 py-2"
-                style={{
-                  color: "var(--color-status-error-text)",
-                  backgroundColor: alpha(C.error, 0.1),
-                  border: `1px solid ${alpha(C.error, 0.25)}`,
-                }}
-              >
-                {error}
-              </motion.p>
-            )}
+        {error && (
+          <p role="alert" className="pt-4 text-sm text-[var(--color-status-error-text)]">
+            {error}
+          </p>
+        )}
+        {isRegister && <p className={css.note}>{t("firstUserAdmin")}</p>}
+      </form>
 
-            {/* Submit button — accent surface, dark text (contrast!) */}
-            <button
-              type="submit"
-              disabled={loading || !email.trim() || !password.trim()}
-              className="w-full font-semibold text-sm rounded-sm px-4 py-2.5 flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed hover:brightness-110"
-              style={{
-                background: C.accent,
-                color: C.onAccent,
-              }}
-            >
-              {loading && <Loader2 className="animate-spin" size={14} />}
-              {loading
-                ? t("signingIn")
-                : isRegister
-                  ? t("createAdmin")
-                  : t("signIn")}
-            </button>
-          </motion.form>
-
-          {isRegister && (
-            <motion.p
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.3 }}
-              className="text-center text-xs mt-4"
-              style={{ color: "var(--color-text-muted)" }}
-            >
-              {t("firstUserAdmin")}
-            </motion.p>
-          )}
-        </motion.div>
+      <div role="group" aria-label={t("language")} className={css.languages}>
+        {LOCALES.map((code) => (
+          <button
+            key={code}
+            type="button"
+            lang={code}
+            aria-pressed={code === locale}
+            onClick={() => {
+              if (code === locale) return;
+              chooseUiLocaleBeforeLogin(code);
+              setError(""); // it was worded in the other language
+              router.refresh();
+            }}
+          >
+            {tLanguage(`endonym.${code}`)}
+          </button>
+        ))}
       </div>
     </main>
   );

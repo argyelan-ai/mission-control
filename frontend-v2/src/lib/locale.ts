@@ -6,8 +6,7 @@
  *      to every browser
  *   3. localStorage cache — lets the <head> script (lib/localeScript.ts)
  *      restore the cookie before the first paint, without a request
- * A load without cookie restores the language (saved → cached → browser
- * language) and writes the cookie again. Bug 19.11.2026: before, the choice
+ * A load without cookie restores the language (saved → cached → English) and writes the cookie again. Bug 19.11.2026: before, the choice
  * lived only in the cookie and the UI fell back to English without it.
  */
 import { api } from "@/lib/api";
@@ -19,6 +18,7 @@ import {
   LOCALE_COOKIE_MAX_AGE,
   LOCALE_NONE_KEY,
   LOCALE_PENDING_ATTR,
+  LOCALE_PICKED_KEY,
   LOCALE_RELOAD_KEY,
 } from "./localeScript";
 
@@ -52,19 +52,19 @@ export interface StartupPlan {
   saveToDb: Locale | null;
   /** Write this to the localStorage cache (null = leave as is). */
   cache: Locale | null;
-  /** The cookie is the browser language, not a choice. */
+  /** The cookie is the default, not a choice. */
   markAuto: boolean;
 }
 
 export function planStartupLocale(i: StartupInput): StartupPlan {
   if (isLocale(i.cookie)) {
     // The cookie is this browser's choice — unless we filled it in ourselves
-    // from the browser language. A cookie from before this fix (no marker)
+    // as the default. A cookie from before this fix (no marker)
     // was set by the language selector, so it counts as a choice.
     const isChoice = i.cached === i.cookie || i.auto !== i.cookie;
-    // An automatic cookie is only the browser language: the language saved
+    // An automatic cookie is only the default: the language saved
     // for the user replaces it (critic 19.11.2026 — otherwise one load before
-    // the row existed pinned that browser to the browser language for good).
+    // the row existed pinned that browser to the default for good).
     if (!isChoice && i.saved) {
       return {
         locale: i.saved,
@@ -97,12 +97,12 @@ export function planStartupLocale(i: StartupInput): StartupPlan {
     };
   }
   // The lookup failed: write nothing, so the next load asks again instead of
-  // pinning the browser language (the page shows the browser language now).
+  // pinning the default (the page shows the default now).
   if (i.serverFailed) {
     return { locale: i.current, writeCookie: false, reload: false, saveToDb: null, cache: null, markAuto: false };
   }
-  // Nothing chosen anywhere: keep what the server picked from the browser
-  // language, and remember that this cookie is not a choice.
+  // Nothing chosen anywhere: keep the default the server picked,
+  // and remember that this cookie is not a choice.
   return { locale: i.current, writeCookie: true, reload: false, saveToDb: null, cache: null, markAuto: true };
 }
 
@@ -249,12 +249,30 @@ export async function chooseUiLocale(locale: Locale): Promise<void> {
 }
 
 /**
+ * The user picked a language on the sign-in page. Nobody is signed in yet, so
+ * it is kept in the browser and saved for the user right after the login.
+ */
+export function chooseUiLocaleBeforeLogin(locale: Locale): void {
+  writeLocaleCookie(locale);
+  put("localStorage", LOCALE_CACHE_KEY, locale);
+  put("localStorage", LOCALE_AUTO_KEY, null);
+  put("sessionStorage", LOCALE_PICKED_KEY, locale);
+}
+
+/**
  * Right after login (token stored): take over the user's saved language
  * before the app opens. Returns true when it differs from the page language —
  * the caller then does a full navigation so the server renders it.
  */
 export async function adoptSavedLocaleAfterLogin(): Promise<boolean> {
   put("sessionStorage", LOCALE_NONE_KEY, null); // maybe another user before
+  // Picked a moment ago on the sign-in page: newer than whatever is saved.
+  const picked = get("sessionStorage", LOCALE_PICKED_KEY);
+  put("sessionStorage", LOCALE_PICKED_KEY, null);
+  if (isLocale(picked)) {
+    await saveLocale(picked);
+    return picked !== renderedLocale();
+  }
   const saved = await fetchSavedLocale();
   if (saved && saved !== "failed") {
     writeLocaleCookie(saved);

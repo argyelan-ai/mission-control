@@ -18,6 +18,7 @@ const FONT_SHA256_PREFIX: Record<string, string> = {
   "GeneralSans-400.woff2": "3ec2be771caf168b",
   "GeneralSans-500.woff2": "c30377df1de8444d",
   "GeneralSans-600.woff2": "94a2a0e1ef59728e",
+  "Geist-Variable.woff2": "19f9c92546aa300c",
   "JetBrainsMono-Bold.woff2": "08863c7964612257",
   "JetBrainsMono-Regular.woff2": "f1a7a03672cdd494",
   "SpaceMono-Bold.woff2": "af7cf6d2b897ec45",

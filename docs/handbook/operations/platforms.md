@@ -1,6 +1,6 @@
 # Platforms
 
-Mission Control is a Docker Compose stack of Linux containers. Anything that
+Argyelan is a Docker Compose stack of Linux containers. Anything that
 runs Docker Compose v2 runs MC — but "runs" and "is tested" are different
 things, so here is the honest split.
 
@@ -96,7 +96,7 @@ host launchd runtimes, the CLI-Bridge helper) need the manual install.
 
 | Catalog | How to install | Status |
 |---|---|---|
-| **Runtipi** | Add the custom app store `https://github.com/argyelan-ai/tipi-store` under *Settings → App Stores*, then install Mission Control. | Published as a custom store — the official runtipi-appstore stopped accepting new apps. |
+| **Runtipi** | Add the custom app store `https://github.com/argyelan-ai/tipi-store` under *Settings → App Stores*, then install Argyelan. | Published as a custom store — the official runtipi-appstore stopped accepting new apps. |
 | **Portainer** | Add the raw URL of [`deploy/catalogs/portainer-template.json`](../../../deploy/catalogs/portainer-template.json) as an App Template source (*Settings → App Templates*). | Template shipped in-repo; no central store exists. |
 | **CasaOS** | Manifest prepared: [`deploy/catalogs/casaos-app.yml`](../../../deploy/catalogs/casaos-app.yml). | Submission to the CasaOS AppStore prepared, not merged. |
 | **Umbrel** | Package prepared: [`deploy/catalogs/umbrel/`](../../../deploy/catalogs/umbrel/). | Submission to `getumbrel/umbrel-apps` prepared, not merged. |

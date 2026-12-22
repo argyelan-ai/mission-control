@@ -1,7 +1,7 @@
 # How to: build a vertical module
 
-A **vertical** is an optional feature bundle that lives outside Mission
-Control's core. It is loaded when its package is present and skipped when the
+A **vertical** is an optional feature bundle that lives outside
+Argyelan's core. It is loaded when its package is present and skipped when the
 directory is gone — deleting it removes the feature without touching the core
 boot path.
 

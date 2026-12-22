@@ -1,4 +1,4 @@
-# Mission Control on Windows
+# Argyelan on Windows
 
 **Status: experimental.** The maintainers develop on macOS and CI-test on
 Linux. Everything below *should* work because the whole stack runs in Docker
@@ -66,7 +66,7 @@ standard installer for you is on the roadmap (see the README).
 
 ## Windows Server / company hypervisors
 
-Mission Control is a Linux-container stack, so on server infrastructure the
+Argyelan is a Linux-container stack, so on server infrastructure the
 clean way to run it is a **small Linux VM next to your Windows VMs** — not
 inside Windows Server itself:
 

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="530" viewBox="0 0 860 530" role="img" aria-labelledby="t" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
-  <title id="t">Installing Mission Control with one command</title>
+  <title id="t">Installing Argyelan with one command</title>
   <defs>
     <style>
       .line { font-size: 13.5px; opacity: 0; }
@@ -27,7 +27,7 @@
   </text>
 
   <g>
-    <text x="24" y="112" class="line acc bold">🚀 Mission Control installer
+    <text x="24" y="112" class="line acc bold">🚀 Argyelan installer
       <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.10;0.12;0.97;1" dur="18s" repeatCount="indefinite"/></text>
     <text x="24" y="138" class="line ok">✓ prerequisites ok (git, docker, compose v2, openssl)
       <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.13;0.15;0.97;1" dur="18s" repeatCount="indefinite"/></text>
@@ -45,7 +45,7 @@
       <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.37;0.39;0.97;1" dur="18s" repeatCount="indefinite"/></text>
     <text x="24" y="320" class="line acc">→ waiting for the API (migrations run inside the backend on start) ...
       <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.50;0.52;0.97;1" dur="18s" repeatCount="indefinite"/></text>
-    <text x="24" y="360" class="line ok bold">✅ Mission Control is running!
+    <text x="24" y="360" class="line ok bold">✅ Argyelan is running!
       <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.62;0.64;0.97;1" dur="18s" repeatCount="indefinite"/></text>
     <text x="24" y="396" class="line txt">  1. Open http://localhost and register the first admin user.
       <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.66;0.68;0.97;1" dur="18s" repeatCount="indefinite"/></text>

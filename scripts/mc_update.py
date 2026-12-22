@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mc_update.py — the one update engine for a Mission Control install (ADR-094).
+"""mc_update.py — the one update engine for an Argyelan install (ADR-094).
 
 Terminal (``install.sh --update``) and the Settings button (through the
 cli-bridge) both start exactly this program. It updates the MC stack of the
@@ -1087,7 +1087,7 @@ class Engine:
         if self.setting("MC_UPDATE_MANAGED") == "deploy":
             raise Refused("this install is updated through its deploy procedure (MC_UPDATE_MANAGED=deploy)")
         if not (self.repo / "docker-compose.yml").is_file() or not self.env_path.is_file():
-            add("install", "fail", f"{self.repo} is not an installed Mission Control folder (docker-compose.yml + .env)")
+            add("install", "fail", f"{self.repo} is not an installed Argyelan folder (docker-compose.yml + .env)")
             return result
         add("install", "ok", "install folder found")
 
@@ -1128,7 +1128,7 @@ class Engine:
         proj = self.project()
         foreign = self.foreign_stacks()
         if foreign:
-            add("project", "fail", "another Mission Control stack runs on this machine: " + ", ".join(foreign))
+            add("project", "fail", "another Argyelan stack runs on this machine: " + ", ".join(foreign))
         elif proj != "mission-control":
             add("project", "warn", f"compose project is {proj!r}; the backend's agent control assumes 'mission-control'")
         else:
@@ -1693,7 +1693,7 @@ class Engine:
             j.end("rollback_failed", msg, error=f"{reason} — {msg}")
             self.say(f"✗ Update failed and {msg}")
             backup = (j.data.get("backup") or {}).get("file")
-            self.say("  Mission Control stays in no-new-work mode. On this machine, in the install folder,")
+            self.say("  Argyelan stays in no-new-work mode. On this machine, in the install folder,")
             self.say("  fix the cause above, then run the way back again:")
             self.say("    ./install.sh --rollback")
             if backup:
@@ -1709,9 +1709,9 @@ class Engine:
         else:
             db_note = "the database was not changed."
         if requested:
-            self.say(f"✓ Mission Control was set back to {rb.get('ref')} as requested; {db_note}")
+            self.say(f"✓ Argyelan was set back to {rb.get('ref')} as requested; {db_note}")
             return EXIT_ROLLED_BACK
-        self.say(f"✗ Update failed ({reason}). Mission Control was set back to {rb.get('ref')}; {db_note}")
+        self.say(f"✗ Update failed ({reason}). Argyelan was set back to {rb.get('ref')}; {db_note}")
         return EXIT_FAILED
 
     # ── the run's private copies (.env holds secrets) ──────────────────────
@@ -1901,7 +1901,7 @@ class Engine:
         rolling it back from another folder would switch the wrong code."""
         repo = j.data.get("repo")
         if repo and os.path.realpath(repo) != os.path.realpath(str(self.repo)):
-            raise Refused(f"run {j.run_id} belongs to another Mission Control install — "
+            raise Refused(f"run {j.run_id} belongs to another Argyelan install — "
                           "resume or roll it back from that install's folder")
 
     def resume_after_switch(self) -> int:
@@ -2099,7 +2099,7 @@ def short(image_id: Optional[str]) -> str:
 # ── CLI ─────────────────────────────────────────────────────────────────────
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="mc_update.py", description="Mission Control update engine (ADR-094).")
+    p = argparse.ArgumentParser(prog="mc_update.py", description="Argyelan update engine (ADR-094).")
     p.add_argument("--contract", action="store_true", help=argparse.SUPPRESS)
     sub = p.add_subparsers(dest="cmd")
 

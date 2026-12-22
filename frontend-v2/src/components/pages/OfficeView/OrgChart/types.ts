@@ -1,5 +1,5 @@
 /**
- * Org-Chart Types — describes a single node in the Mission Control hierarchy.
+ * Org-Chart Types — describes a single node in the Argyelan hierarchy.
  *
  * Keep this file dependency-free so a future DB-backed swap (e.g. fetching
  * `/api/v1/agents` + a hierarchy field) drops in without touching consumers.

@@ -1,6 +1,6 @@
 # How to: connect GitHub and use the agent git workflow
 
-Mission Control runs fine without GitHub — agents still code and report back
+Argyelan runs fine without GitHub — agents still code and report back
 through task comments. Connecting it adds version control for agent work: one
 repo per project, one branch per task, automatic pull requests and
 squash-merges, and per-repo rules that agents must follow.

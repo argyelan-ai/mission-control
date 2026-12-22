@@ -10,7 +10,7 @@
  * it is (motif + word) and WHAT it is about (title, otherwise sender); the text
  * only comes on click — as with the tool group.
  *
- * Signal doctrine: blue here is origin ("from Mission Control"), not
+ * Signal doctrine: blue here is origin ("from Argyelan"), not
  * emphasis. The frame stays neutral; only motif and word carry the colour.
  */
 import { useState } from "react";

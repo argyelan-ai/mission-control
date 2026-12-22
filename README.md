@@ -1,6 +1,8 @@
 <div align="center">
 
-# Mission Control
+# Argyelan
+
+<sub>formerly Mission Control — “MC” in the docs is short for it</sub>
 
 **A phone remote for coding agents on your own models —
 self-hosted, with approval gates.**
@@ -17,7 +19,7 @@ with a **one-click model recipe for NVIDIA DGX Spark**.
 [Spark recipe](#one-click-local-ai-on-dgx-spark) · [Install](#install) · [What it does](#what-it-does) · [Maturity](#what-is-stable-and-what-is-not) ·
 [Docs](#docs) · [Roadmap](#where-its-going) · [Community](#community)
 
-<img src="docs/assets/mc-hero.gif" width="100%" alt="Mission Control in 18 seconds: send a task from the phone, the agent asks and you tap, you approve the plan, it builds with live diffs — on your own models">
+<img src="docs/assets/mc-hero.gif" width="100%" alt="Argyelan in 18 seconds: send a task from the phone, the agent asks and you tap, you approve the plan, it builds with live diffs — on your own models">
 
 </div>
 
@@ -234,7 +236,7 @@ Then:
 curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash
 ```
 
-![Installing Mission Control](docs/assets/install-demo.svg)
+![Installing Argyelan](docs/assets/install-demo.svg)
 
 The installer installs the **latest release** — code and prebuilt images of
 the same version (amd64 and arm64), so nothing has to be built. It writes
@@ -289,7 +291,7 @@ need the full install.
 
 ## How it fits together
 
-![How Mission Control works: phone → MC with lead agent and local omp agent, approval gates and insights → local or cloud models → your repo, branch and pull request](docs/assets/how-it-works.svg)
+![How Argyelan works: phone → MC with lead agent and local omp agent, approval gates and insights → local or cloud models → your repo, branch and pull request](docs/assets/how-it-works.svg)
 
 - **Backend:** Python 3.12, FastAPI, SQLModel, PostgreSQL 16, Redis 7,
   Qdrant, Alembic, server-sent events.
@@ -369,7 +371,7 @@ New contributions are English only.
 
 ## Credits
 
-Mission Control's DGX Spark recipe builds on GLM-5.3-Flash by Z.ai, the
+Argyelan's DGX Spark recipe builds on GLM-5.3-Flash by Z.ai, the
 EXL3 quantization format and ExLlamaV3 by turboderp, the TensorFold engine by
 ashhart, the DFlash2 drafter by Inco AI and the recipe work of Mia's AI Lab.
 MC drives the coding harnesses Claude Code, OpenClaude, omp, Hermes Agent,

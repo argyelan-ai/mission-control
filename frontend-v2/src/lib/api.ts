@@ -275,7 +275,7 @@ async function publicRequest<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
-    throw new Error(text);
+    throw new Error(`API ${res.status}: ${text}`);
   }
   return res.json() as Promise<T>;
 }
@@ -1877,7 +1877,7 @@ export const api = {
       }),
     // Semantic Memory Query via Qdrant (Phase 3, 2026-04-11)
     // Note: backend endpoint is agent-scoped (/api/v1/agent/memory/query),
-    // not user-scoped. Frontend call requires a Mission Control user who
+    // not user-scoped. Frontend call requires an Argyelan user who
     // also has agent-bridge token OR we add a parallel user-auth endpoint.
     // For now: no-op on user-auth, query is routed via user-scoped endpoint.
     query: (data: {

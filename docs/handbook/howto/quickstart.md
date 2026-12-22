@@ -64,7 +64,7 @@ python3 -m pip install --user jinja2 websockets && brew install tmux
 sudo apt install -y tmux python3-jinja2 python3-websockets nodejs npm
 curl -fsSL https://claude.ai/install.sh | bash      # Claude Code CLI, if the lead agent runs on Claude
 
-make bridge-install        # run inside your Mission Control folder
+make bridge-install        # run inside your Argyelan folder
 ```
 
 The helper listens on `127.0.0.1` only and accepts requests only with a

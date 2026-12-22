@@ -501,7 +501,7 @@ describe("chat column (desktop)", () => {
   });
 
   // Wordmark without the domain ending (operator 29.11.2026): "argyelan.ai"
-  // reads "argyelan"; a two-part name like the default "Mission.Control"
+  // reads "argyelan"; a two-part name like "Mission.Control"
   // keeps both parts.
   it("the wordmark drops a domain ending but keeps a two-part name", async () => {
     const { wordmarkParts } = await import("@/lib/brand");

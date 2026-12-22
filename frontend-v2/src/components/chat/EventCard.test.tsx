@@ -33,7 +33,7 @@ describe("EventCard", () => {
     render(<EventCard {...mk({ kind: "task", title: "Proof #414: chat preview" })} live={false} />);
     const btn = screen.getByRole("button", { name: /Task/ });
     expect(btn).toHaveAttribute("aria-expanded", "false");
-    expect(btn).toHaveTextContent("Mission Control");
+    expect(btn).toHaveTextContent("Argyelan");
     expect(btn).toHaveTextContent("Proof #414: chat preview");
     expect(screen.queryByTestId("teammate-text")).toBeNull();
     expect(screen.getByTestId("motif")).toHaveAttribute("data-kind", "woge");
@@ -53,11 +53,11 @@ describe("EventCard", () => {
     expect(screen.getByTestId("motif")).toHaveAttribute("data-kind", "strom");
   });
 
-  it("credits a teammate reply to the teammate, not to Mission Control", () => {
+  it("credits a teammate reply to the teammate, not to Argyelan", () => {
     render(<EventCard {...mk({ kind: "teammate", title: null }, { teammate: "qwen-research" })} live={false} />);
     const btn = screen.getByRole("button");
     expect(btn).toHaveTextContent("qwen-research");
-    expect(btn).not.toHaveTextContent("Mission Control");
+    expect(btn).not.toHaveTextContent("Argyelan");
     expect(screen.getByTestId("motif")).toHaveAttribute("data-kind", "iris");
   });
 

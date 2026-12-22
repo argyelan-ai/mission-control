@@ -1,37 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { pickLocale } from "../request";
 
-// First-visit language preselection (PR 1-5): the stored cookie choice
-// always wins; only without a cookie does the browser's Accept-Language
-// header decide; anything unmatched falls back to the English default.
+// English is the default; only the user's own choice (the cookie) changes it.
+// The browser language is deliberately not asked (operator decision 2026-12-22).
 describe("pickLocale", () => {
-  it("uses the saved cookie choice over the browser language", () => {
-    expect(pickLocale("de", "en-US,en;q=0.9")).toBe("de");
+  it("uses the chosen language", () => {
+    expect(pickLocale("de")).toBe("de");
+    expect(pickLocale("en")).toBe("en");
   });
 
-  it("falls back to Accept-Language when there is no saved cookie", () => {
-    expect(pickLocale(undefined, "de-CH,de;q=0.9,en;q=0.8")).toBe("de");
+  it("is English on a first visit", () => {
+    expect(pickLocale(undefined)).toBe("en");
+    expect(pickLocale(null)).toBe("en");
   });
 
-  it("matches a region-qualified tag to its base language", () => {
-    expect(pickLocale(undefined, "de-DE,de;q=0.9")).toBe("de");
-  });
-
-  it("picks the first supported language in a multi-value header", () => {
-    expect(pickLocale(undefined, "fr-FR,fr;q=0.9,de;q=0.8,en;q=0.5")).toBe(
-      "de",
-    );
-  });
-
-  it("defaults to English when nothing matches", () => {
-    expect(pickLocale(undefined, "fr-FR,fr;q=0.9")).toBe("en");
-  });
-
-  it("defaults to English when there is no header at all", () => {
-    expect(pickLocale(undefined, null)).toBe("en");
-  });
-
-  it("ignores an invalid cookie value and falls back to the header", () => {
-    expect(pickLocale("xx", "de-CH,de;q=0.9")).toBe("de");
+  it("is English when the cookie holds something unknown", () => {
+    expect(pickLocale("xx")).toBe("en");
   });
 });

@@ -1,6 +1,6 @@
 # Reverse proxy & remote access
 
-Mission Control ships its own Caddy. Everything — UI, API, SSE streams,
+Argyelan ships its own Caddy. Everything — UI, API, SSE streams,
 terminal WebSockets — enters through it on one port. This page covers how that
 front door works, how to open it to other devices, and how to put your own
 proxy in front of it.
@@ -175,7 +175,7 @@ media uses ports 7881/tcp and 7882/udp directly on the host.
 ## Stream authentication and logs
 
 Browsers cannot send an `Authorization` header on `EventSource` or
-`WebSocket`. Mission Control therefore opens every SSE stream and WebSocket
+`WebSocket`. Argyelan therefore opens every SSE stream and WebSocket
 with a **stream ticket**: right before each (re)connect the UI calls
 `POST /api/v1/auth/stream-ticket` (login token in the header) and puts only
 the returned ticket into the URL as `?ticket=…`. A ticket is random, bound to
@@ -219,7 +219,7 @@ its access log as well. The backend already redacts them from its own logs
 
 ## Security reminder
 
-Do not expose Mission Control to the public internet. The backend can control
+Do not expose Argyelan to the public internet. The backend can control
 Docker containers (through a filtering socket proxy, ADR-047) and agents run
 real shells — run it on hosts you trust, behind a VPN or tailnet. See the
 README's security notes and [SECURITY.md](../../../SECURITY.md).

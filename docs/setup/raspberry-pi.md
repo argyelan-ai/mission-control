@@ -1,6 +1,6 @@
 # Raspberry Pi (and other small Linux boards)
 
-Mission Control runs on a Raspberry Pi 4 or 5 — the published images are
+Argyelan runs on a Raspberry Pi 4 or 5 — the published images are
 built for `linux/arm64` as well as `linux/amd64`. This page covers what is
 different from a normal Linux server. Everything else is the
 [standard install](../handbook/operations/platforms.md#linux-headless-server-the-default).

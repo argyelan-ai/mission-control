@@ -1,6 +1,6 @@
 # Dispatch and Lifecycle
 
-Handing work to an autonomous process is easy. Knowing whether it actually got the work, is still doing it, and will eventually say something — that is the hard part, and it is most of what this subsystem does. Mission Control never assumes a task was picked up because a message was sent. A dispatched task stays in `inbox` until the agent explicitly acknowledges it, and from that moment several background loops watch for the ways an agent can fail quietly: never acknowledging, going idle mid-task, acknowledging and then vanishing, or sitting in review that nobody looks at. This page explains the handshake, the watchdogs behind it, and what reaches you when automation gives up.
+Handing work to an autonomous process is easy. Knowing whether it actually got the work, is still doing it, and will eventually say something — that is the hard part, and it is most of what this subsystem does. Argyelan never assumes a task was picked up because a message was sent. A dispatched task stays in `inbox` until the agent explicitly acknowledges it, and from that moment several background loops watch for the ways an agent can fail quietly: never acknowledging, going idle mid-task, acknowledging and then vanishing, or sitting in review that nobody looks at. This page explains the handshake, the watchdogs behind it, and what reaches you when automation gives up.
 
 ## The dispatch–ACK handshake
 

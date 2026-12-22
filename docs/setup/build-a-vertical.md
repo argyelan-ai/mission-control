@@ -1,6 +1,6 @@
 # Build a vertical
 
-Mission Control verticals are optional feature bundles that live outside the
+Argyelan verticals are optional feature bundles that live outside the
 core app. They are loaded when their package exists and skipped when it is
 absent, which is how private or experimental features can be removed from a
 public release without changing the core boot path.

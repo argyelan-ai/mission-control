@@ -1,6 +1,6 @@
 # Connecting Telegram
 
-Telegram gives Mission Control a direct line to your phone: approval requests
+Telegram gives Argyelan a direct line to your phone: approval requests
 arrive as messages with **Entblocken/Abbrechen buttons**, finished tasks
 deliver their reports (text and files), and — optionally — the whole team
 chat is mirrored into a Telegram group, one topic per conversation. With that

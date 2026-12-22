@@ -3,11 +3,11 @@ id: mission-control
 # NOTE: verify the exact category slug against a current AI app in
 # getumbrel/umbrel-apps before submitting (e.g. ollama's manifest).
 category: ai
-name: Mission Control
+name: Argyelan
 version: "0.3.1"
 tagline: Coding agents on your own models, with approval gates
 description: >-
-  Mission Control is a self-hosted home base for coding agents on your
+  Argyelan is a self-hosted home base for coding agents on your
   own models — task boards, approval gates, a knowledge vault, token and
   cost insights, and runtimes for Claude Code, vLLM, LM Studio and any
   OpenAI-compatible API.

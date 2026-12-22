@@ -1,11 +1,19 @@
 # Changelog
 
-All notable changes to Mission Control are documented here. The format is
+All notable changes to Argyelan are documented here. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/) with a `0.x` "expect movement" caveat.
 
 ## [Unreleased]
 
+- The interface starts in English for everyone; before, a first visit followed
+  the browser language. The sign-in page now has a switch for English and German.
+- New sign-in page: the name, two fields, one button. A refused sign-in now
+  shows a clear sentence in the language of the page instead of the raw server
+  answer.
+- The product is now called **Argyelan** (was Mission Control): app title,
+  installer, UI texts, README and handbook. `NEXT_PUBLIC_BRAND` still overrides
+  the name shown in the app.
 - The repository is now `argyelan-ai/argyelan` (was `argyelan-ai/mission-control`),
   see ADR-116. GitHub redirects old links, clones and the install command.
   Installs on v0.3.1 no longer show the "new version" banner; update them with

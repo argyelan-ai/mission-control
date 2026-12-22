@@ -1,4 +1,4 @@
-# Contributing to Mission Control
+# Contributing to Argyelan
 
 Thanks for your interest! A few ground rules keep this codebase healthy.
 Everyone participating is expected to follow the

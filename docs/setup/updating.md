@@ -1,4 +1,4 @@
-# Updating Mission Control
+# Updating Argyelan
 
 MC never updates on its own — no auto-update, nothing in the background.
 You decide when: today by running the command below; later also with a
@@ -64,15 +64,15 @@ its other prerequisites. `MC_PYTHON=python3.11` picks another python.
 In this order:
 
 1. **checks** — nothing changes yet: an installed folder, channel stable, no
-   other update running or unfinished, Docker answers, no second Mission
-   Control stack, no local changes in tracked files, the latest **published**
+   other update running or unfinished, Docker answers, no second
+   Argyelan stack, no local changes in tracked files, the latest **published**
    release (GitHub API; when it cannot be reached the update stops — pick a
    release yourself with `--version vX.Y.Z`), never backwards, the database
    answers, free disk space,
 2. **waits for running work**: no new work is handed out, tasks already in
    progress finish first (up to 30 minutes, `MC_UPDATE_DRAIN_TIMEOUT`).
    Agents are never cut off — there is no "update anyway",
-3. **downloads** only Mission Control's own images (`backend`, `frontend`);
+3. **downloads** only Argyelan's own images (`backend`, `frontend`);
    qdrant, livekit, Postgres and the other third-party images keep their
    version. A failed download changes nothing,
 4. **backs up** with `./backup.sh preupdate` right before the switch:
@@ -101,7 +101,7 @@ message says from when):
 → going back to v0.3.0 …
 → the database changed (schema 0219, before 0218) — restoring the pre-update backup mc_backup_preupdate_2026-10-17_09-00-00.sql.gz …
 ✓ previous version: healthy, expected images, version 0.3.0, schema 0218
-✗ Update failed (…). Mission Control was set back to v0.3.0; the database was restored from the pre-update backup … — everything written since 2026-10-17T07:00:00Z is lost.
+✗ Update failed (…). Argyelan was set back to v0.3.0; the database was restored from the pre-update backup … — everything written since 2026-10-17T07:00:00Z is lost.
   What failed and why: docker compose logs backend --tail 50 · the run's log: ~/.mc/update/run-<id>/engine.log
 ```
 
@@ -118,7 +118,7 @@ survives a closed terminal or a power cut:
   When a way back itself failed (`rollback failed`, rare), fix the cause the
   message names and run `--rollback` again.
 
-It refuses to start when another Mission Control stack runs on the machine,
+It refuses to start when another Argyelan stack runs on the machine,
 and on an install marked `MC_UPDATE_MANAGED=deploy` (updated through its own
 deploy procedure). `--no-backup` and `--ignore-running-tasks` exist only for
 the edge channel.
@@ -174,7 +174,7 @@ docker compose up -d                   # migrations run automatically on backend
 ## One-time: your agent fleet leaves version control
 
 `docker/docker-compose.agents.yml` describes *your* machine — agent names,
-project references, mount paths — and Mission Control rewrites it while it
+project references, mount paths — and Argyelan rewrites it while it
 runs. It used to sit in the repo anyway, so every commit published its
 author's fleet. From this release on, the repo ships only the agent-free
 template `docker/docker-compose.agents.example.yml`; your copy is yours and

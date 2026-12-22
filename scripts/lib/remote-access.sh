@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Mission Control — "will you open MC from another device?" (install.sh,
+# Argyelan — "will you open MC from another device?" (install.sh,
 # setup.sh, scripts/open-network.sh)
 #
 # Why this exists (fresh install on a headless board, 17.10.2026): MC binds to
@@ -138,7 +138,7 @@ mc_print_tunnel_hint() {
   cat <<EOF
 
   ℹ  This machine has no browser of its own (SSH session / no desktop), and
-     Mission Control only listens on localhost. To open it from your laptop
+     Argyelan only listens on localhost. To open it from your laptop
      without exposing it to the network, use an SSH tunnel:
        ssh -L 8080:localhost:80 ${user}@${addr:-<this-machine>}
      then open http://localhost:8080 on the laptop.
@@ -149,7 +149,7 @@ mc_print_open_command() {
   local host="${1:-<address>}"
   cat <<EOF
 
-  ℹ  To open Mission Control to your network (laptop, phone): first register
+  ℹ  To open Argyelan to your network (laptop, phone): first register
      the admin (via the SSH tunnel above, or with a terminal), then run in
      this directory:
        bash scripts/open-network.sh ${host}
@@ -162,7 +162,7 @@ mc_print_remote_note() {
   local host="$1"
   cat <<EOF
 
-  ⚠  Mission Control is now reachable from every device on this network:
+  ⚠  Argyelan is now reachable from every device on this network:
      http://$host
      - Plain HTTP, no encryption: passwords cross the network readable.
      Better way: Tailscale (private and encrypted, also from outside home).
@@ -220,9 +220,9 @@ mc_remote_decide() {
         default=y
         echo ""
         echo "This machine looks headless (SSH session or no desktop) — you will"
-        echo "probably open Mission Control from another device."
+        echo "probably open Argyelan from another device."
       fi
-      mc_ask "Open Mission Control from another device (laptop, phone)? y/n" "$default"
+      mc_ask "Open Argyelan from another device (laptop, phone)? y/n" "$default"
       choice="$REPLY"
     else
       choice=no

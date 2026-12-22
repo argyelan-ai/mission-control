@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Settings → Appearance (ADR-087). Dark is Mission Control's default and
+ * Settings → Appearance (ADR-087). Dark is Argyelan's default and
  * character; light and "follow the system" are options, saved per browser.
  */
 import { useTranslations } from "next-intl";

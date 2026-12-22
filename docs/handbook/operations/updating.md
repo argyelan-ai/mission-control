@@ -1,6 +1,6 @@
 # Updating
 
-Mission Control never updates itself. The UI hints under **Settings → About**
+Argyelan never updates itself. The UI hints under **Settings → About**
 when a newer release exists (checked once a day against GitHub Releases,
 silent when offline) — applying it is your call.
 
@@ -20,7 +20,7 @@ release that ships this updater.)
 `--update` must run inside an installed checkout (it checks for
 `docker-compose.yml` + `.env`). On the default **stable** channel it hands over
 to the update engine (`scripts/mc_update.py`, needs `python3`): it waits for
-running work, downloads only Mission Control's images, backs up
+running work, downloads only Argyelan's images, backs up
 (`mc_backup_preupdate_*`), switches to exactly the latest release, and proves
 the new version (healthy, right images, version, schema) — or goes back to the
 previous one on its own, with the database from that backup when it had

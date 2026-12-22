@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mission Control — one-line installer
+# Argyelan — one-line installer
 #
 #   curl -fsSL https://raw.githubusercontent.com/argyelan-ai/argyelan/main/install.sh | bash
 #
@@ -253,7 +253,7 @@ mc_compose_project() {
   printf '%s\n' "$p" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]//g'
 }
 
-# Never start a second Mission Control stack next to a running one — above
+# Never start a second Argyelan stack next to a running one — above
 # all not next to the operator's own install. Two cases are refused:
 #   * a stack with the SAME project name runs from ANOTHER directory: `up`
 #     here would recreate its containers with this checkout's code;
@@ -269,9 +269,9 @@ mc_guard_single_stack() {
     case "$image" in *mc-backend*) ;; *) continue ;; esac
     if [ "$p" = "$proj" ] && { [ "$wd" = "$here" ] || [ "$wd" = "$here_p" ]; }; then continue; fi
     if [ "$p" = "$proj" ]; then
-      fail "A Mission Control stack named '$p' is already running from ${wd:-another directory}. Starting here would replace its containers with this checkout. Update that install from its own directory, or set COMPOSE_PROJECT_NAME in this .env to a different name."
+      fail "An Argyelan stack named '$p' is already running from ${wd:-another directory}. Starting here would replace its containers with this checkout. Update that install from its own directory, or set COMPOSE_PROJECT_NAME in this .env to a different name."
     fi
-    fail "Another Mission Control stack ('$p' in ${wd:-an unknown directory}) is already running on this machine. A second stack would fight it for ports 80/8000. Stop it first (docker compose -p $p down) or install on another machine."
+    fail "Another Argyelan stack ('$p' in ${wd:-an unknown directory}) is already running on this machine. A second stack would fight it for ports 80/8000. Stop it first (docker compose -p $p down) or install on another machine."
   done < <(docker ps --filter label=com.docker.compose.service=backend \
              --format '{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}|{{.Image}}' 2>/dev/null || true)
 }
@@ -310,7 +310,7 @@ mc_warn_if_degraded() {
   health=$(curl -sf --max-time 5 "$(_mc_api)/health" 2>/dev/null || true)
   case "$health" in
     *'"status":"degraded"'*)
-      printf '\033[1;33m%s\033[0m\n' "⚠ Mission Control started, but the backend cannot write ~/.mc:" >&2
+      printf '\033[1;33m%s\033[0m\n' "⚠ Argyelan started, but the backend cannot write ~/.mc:" >&2
       printf '%s\n' "$health" | python3 -c 'import json,sys; d=json.load(sys.stdin).get("mc_home") or {}; print("  " + d.get("hint", "see docker compose logs backend"))' 2>/dev/null \
         || echo "  see: curl -s $(_mc_api)/health" >&2
       echo "  Guide: docs/handbook/operations/platforms.md#host-user-id-linux-nas" >&2
@@ -646,9 +646,9 @@ mc_update_rollback_confirm() {
   [ -n "$info" ] || return 0              # the engine says "nothing to go back to"
   read -r run phase state from <<<"$info"
   [ "$phase" = "done" ] || return 0         # a failed or interrupted run: finishing the way back loses nothing more
-  warn "This sets Mission Control back to $from (run $run)."
+  warn "This sets Argyelan back to $from (run $run)."
   warn "  If that update changed the database, it is restored from the backup taken right"
-  warn "  before it — everything written in Mission Control since then is lost."
+  warn "  before it — everything written in Argyelan since then is lost."
   [ "$ASSUME_YES" = 1 ] && return 0
   if [ "$NONINTERACTIVE_FLAG" = 0 ] && mc_confirm "Go back to $from?"; then return 0; fi
   fail "Nothing was changed. To go back, confirm at a terminal or run: ./install.sh --rollback --yes"
@@ -727,7 +727,7 @@ ask() { # ask "Frage" "default" -> REPLY
   fi
 }
 
-say "🚀 Mission Control installer"
+say "🚀 Argyelan installer"
 echo
 
 # ── 1. Prerequisites ─────────────────────────────────────────────────────────
@@ -824,7 +824,7 @@ say "✓ prerequisites ok (git, curl, openssl, docker, compose v2$( [ "$NEED_ENG
 
 if [ "$BRIDGE_ONLY" = 1 ]; then
   [ -f docker-compose.yml ] && [ -f .env ] && [ -x scripts/cli-bridge-service.sh ] \
-    || fail "--bridge expects to run inside an installed Mission Control directory (with scripts/cli-bridge-service.sh)."
+    || fail "--bridge expects to run inside an installed Argyelan directory (with scripts/cli-bridge-service.sh)."
   if [ "$NONINTERACTIVE_FLAG" = 1 ]; then mc_bridge_setup batch; else mc_bridge_setup yes; fi
   exit $?
 fi
@@ -873,7 +873,7 @@ boot_stack() {
       # the backend's start period. The stack is safe to start again.
       warn "The stack did not come up in time — on slow machines the first start can take several minutes."
       say "→ trying once more ..."
-      docker compose up -d || fail "Mission Control did not start. Check: docker compose logs backend --tail 50 — a re-run of this installer is safe and keeps everything done so far."
+      docker compose up -d || fail "Argyelan did not start. Check: docker compose logs backend --tail 50 — a re-run of this installer is safe and keeps everything done so far."
     }
   else
     [ "$channel" = stable ] && warn "Prebuilt images for $(mc_env_get MC_IMAGE_TAG) not pullable — building this release locally instead."
@@ -941,7 +941,7 @@ mc_update_on_exit() {
   rev_after="$(mc_db_value 'select version_num from alembic_version')"
   {
     echo
-    printf '\033[1;31m%s\033[0m\n' "✗ Update failed — Mission Control is not confirmed running on the new version."
+    printf '\033[1;31m%s\033[0m\n' "✗ Update failed — Argyelan is not confirmed running on the new version."
     echo "  Logs:    docker compose logs backend --tail 50"
     if [ -n "$UPDATE_BACKUP" ]; then
       echo "  Backup taken right before the switch: $UPDATE_BACKUP"
@@ -981,7 +981,7 @@ mc_update_check_running_tasks() {
       return 0 ;;
     0) return 0 ;;
   esac
-  warn "$n task(s) are in progress right now — the update restarts Mission Control and interrupts them."
+  warn "$n task(s) are in progress right now — the update restarts Argyelan and interrupts them."
   if [ "$NONINTERACTIVE_FLAG" = 0 ] && [ -e /dev/tty ] && { : </dev/tty; } 2>/dev/null; then
     printf 'Update anyway? y/N: ' >/dev/tty
     IFS= read -r REPLY </dev/tty || REPLY=""
@@ -1038,7 +1038,7 @@ mc_update_prepare_switch() {
 # ── --rollback / --resume: the engine's way back and its way on ────────────
 if [ "$ROLLBACK" = 1 ] || [ "$RESUME" = 1 ]; then
   [ -f docker-compose.yml ] && [ -f .env ] \
-    || fail "--rollback / --resume expect to run inside an installed Mission Control directory."
+    || fail "--rollback / --resume expect to run inside an installed Argyelan directory."
   MC_UPDATE_ENGINE="$(mc_update_engine)" || fail "Could not find or download the update engine (scripts/mc_update.py) — check the network and re-run."
   rc=0
   if [ "$ROLLBACK" = 1 ]; then
@@ -1051,7 +1051,7 @@ if [ "$ROLLBACK" = 1 ] || [ "$RESUME" = 1 ]; then
 fi
 
 if [ "$UPDATE" = 1 ]; then
-  [ -f docker-compose.yml ] && [ -f .env ] || fail "--update expects to run inside an installed Mission Control directory."
+  [ -f docker-compose.yml ] && [ -f .env ] || fail "--update expects to run inside an installed Argyelan directory."
   CHANNEL="${CHANNEL_ARG:-$(mc_env_get MC_CHANNEL)}"
   # Installed before release pinning: no MC_CHANNEL in .env → stable (the
   # engine also moves a main-tracking checkout to the latest release, when
@@ -1119,14 +1119,14 @@ fi
 # ── 2. Get the code ──────────────────────────────────────────────────────────
 TAG=""
 if [ "$HERE" = 1 ]; then
-  [ -f docker-compose.yml ] && [ -f setup.sh ] || fail "--here expects to run inside a Mission Control checkout."
+  [ -f docker-compose.yml ] && [ -f setup.sh ] || fail "--here expects to run inside an Argyelan checkout."
   # CI / developer checkout: always the local build of exactly this code —
   # otherwise CI would test published images instead of the change under test.
   CHANNEL=edge
 else
   ask "Install directory" "$TARGET_DIR"; TARGET_DIR="$REPLY"
   if [ -d "$TARGET_DIR" ]; then
-    [ -f "$TARGET_DIR/docker-compose.yml" ] || fail "Directory '$TARGET_DIR' exists and is not a Mission Control checkout — choose another."
+    [ -f "$TARGET_DIR/docker-compose.yml" ] || fail "Directory '$TARGET_DIR' exists and is not an Argyelan checkout — choose another."
     cd "$TARGET_DIR"
     # This boots the whole stack again — never on top of an update run that
     # did not finish (old containers on new code, or the other way round).
@@ -1218,7 +1218,7 @@ mc_bridge_offer "$([ "$INTERACTIVE" = 1 ] && echo ask || echo quiet)" || true
 
 MC_URL=$(mc_access_url .env)
 echo
-say "✅ Mission Control is running! ($( [ "$CHANNEL" = stable ] && echo "release $TAG" || echo "edge — local build of $(git rev-parse --short HEAD 2>/dev/null || echo 'this checkout')" ))"
+say "✅ Argyelan is running! ($( [ "$CHANNEL" = stable ] && echo "release $TAG" || echo "edge — local build of $(git rev-parse --short HEAD 2>/dev/null || echo 'this checkout')" ))"
 echo
 # Everything after the install happens in the setup wizard (/setup): AI
 # provider key, a starter board or demo crew, the first agent. Without a

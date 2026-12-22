@@ -1808,8 +1808,7 @@
     "resizeSidebarHint": "Ziehen ändert die Breite · Doppelklick setzt zurück"
   },
   "login": {
-    "consoleAccess": "Konsole · Zugang",
-    "tagline": "Die Handy-Fernbedienung für Coding-Agenten auf deinen eigenen Modellen.",
+    "language": "Sprache",
     "createFirstAdmin": "Ersten Admin-Account erstellen",
     "signIn": "Anmelden",
     "signingIn": "Anmeldung…",
@@ -1826,6 +1825,11 @@
     "passwordMin": "Passwort muss mindestens 6 Zeichen haben.",
     "passwordsMismatch": "Passwörter stimmen nicht überein.",
     "connectionFailed": "Verbindung fehlgeschlagen.",
+    "wrongCredentials": "E-Mail oder Passwort ist falsch.",
+    "accountDisabled": "Dieses Konto ist deaktiviert.",
+    "registrationClosed": "Die Registrierung ist geschlossen. Bitte einen Admin um ein Konto.",
+    "accountExists": "Dieses Konto gibt es schon.",
+    "tooManyAttempts": "Zu viele Versuche. Warte 15 Minuten und versuche es nochmals.",
     "firstUserAdmin": "Der erste User wird automatisch Admin."
   },
   "setup": {
@@ -2850,7 +2854,7 @@
         "toggleShow": "Die sieben Schritte anzeigen",
         "intro": "MC läuft auf deiner eigenen Maschine und hat keine öffentliche URL — Slack kann es also nicht aufrufen. Stattdessen öffnet MC die Verbindung selbst, über <hl>Socket Mode</hl>. Darum gibt es nirgends eine Request URL auszufüllen, und darum existiert der zweite Token.",
         "step1Title": "App erstellen",
-        "step1Body": "Gehe auf <link>api.slack.com/apps</link>, wähle <em>Create New App</em>, dann <em>From scratch</em>. Benenne sie (z.B. Mission Control) und wähle deinen Workspace.",
+        "step1Body": "Gehe auf <link>api.slack.com/apps</link>, wähle <em>Create New App</em>, dann <em>From scratch</em>. Benenne sie (z.B. Argyelan) und wähle deinen Workspace.",
         "step2Title": "Socket Mode aktivieren",
         "step2Body": "Öffne <em>Socket Mode</em> in der Sidebar und aktiviere ihn.",
         "step3Title": "App-Level-Token erstellen",
@@ -2997,7 +3001,7 @@
     },
     "aiProviders": {
       "title": "KI-Provider",
-      "intro": "Wer denkt für Mission Control? Diese Seite legt pro Funktion fest, welcher Anbieter die Embeddings für die Gedächtnis-Suche liefert und wer den täglichen Auswertungsbericht schreibt — plus die zugehörigen Schlüssel. Änderungen gelten sofort, kein Neustart. Voreinstellung ist überall der eigene Server; Cloud ist eine bewusste Entscheidung.",
+      "intro": "Wer denkt für Argyelan? Diese Seite legt pro Funktion fest, welcher Anbieter die Embeddings für die Gedächtnis-Suche liefert und wer den täglichen Auswertungsbericht schreibt — plus die zugehörigen Schlüssel. Änderungen gelten sofort, kein Neustart. Voreinstellung ist überall der eigene Server; Cloud ist eine bewusste Entscheidung.",
       "embeddings": "Embeddings",
       "huggingface": "HuggingFace",
       "notTested": "noch nicht getestet",
@@ -3900,13 +3904,13 @@
       "pairingClose": "Schliessen",
       "addDeviceButton": "Gerät hinzufügen",
       "addDeviceTitle": "Gerät hinzufügen",
-      "addDeviceQuestion": "Was trifft auf dich zu? Mission Control wählt dann den passenden Weg.",
+      "addDeviceQuestion": "Was trifft auf dich zu? Argyelan wählt dann den passenden Weg.",
       "routeRecommended": "Empfohlen",
       "routeOnboardTitle": "Ich habe Benutzername und Passwort der Box",
-      "routeOnboardDesc": "Mission Control verbindet sich damit einmal, hinterlegt einen eigenen Schlüssel und richtet die Box ein – du musst nichts auf der Box tun.",
+      "routeOnboardDesc": "Argyelan verbindet sich damit einmal, hinterlegt einen eigenen Schlüssel und richtet die Box ein – du musst nichts auf der Box tun.",
       "routePairingTitle": "Ich kann selbst auf der Box arbeiten",
-      "routePairingDesc": "Du bekommst einen Code und einen Befehl zum Kopieren. Führst du ihn auf der Box aus, meldet sie sich von selbst – Mission Control braucht keinen Zugang.",
-      "routeWizardTitle": "Mission Control erreicht die Box schon mit einem Schlüssel",
+      "routePairingDesc": "Du bekommst einen Code und einen Befehl zum Kopieren. Führst du ihn auf der Box aus, meldet sie sich von selbst – Argyelan braucht keinen Zugang.",
+      "routeWizardTitle": "Argyelan erreicht die Box schon mit einem Schlüssel",
       "routeWizardDesc": "Die Verbindung wird geprüft, fehlende Grundlagen werden nachgeholt, du wählst ein Modell und es startet. Schlägt die Prüfung fehl, fehlt meist der Schlüssel – dann ist der erste Weg der richtige.",
       "routeManualLead": "Sonderfall ohne SSH (Windows-Rechner mit Wake-on-LAN oder dieser Rechner selbst)?",
       "routeManualButton": "Eintrag von Hand anlegen",
@@ -4949,7 +4953,7 @@
       "inbox": "Nachricht",
       "teammate": "Rückmeldung",
       "system": "System",
-      "fromMc": "Mission Control",
+      "fromMc": "Argyelan",
       "expand": "Inhalt anzeigen",
       "collapse": "Inhalt ausblenden"
     },
@@ -4960,11 +4964,11 @@
       "empty_turn": "Keine Antwort",
       "process_exit": "Prozess beendet",
       "chat_load_failed": "Chat konnte nicht geladen werden",
-      "chat_load_failedBody": "Das Gespräch dieses Chats konnte nicht geladen werden, darum wurde nichts gesendet. Mission Control hält den Chat an sein eigenes Gespräch gebunden — starte einen neuen Chat, um weiterzumachen.",
+      "chat_load_failedBody": "Das Gespräch dieses Chats konnte nicht geladen werden, darum wurde nichts gesendet. Argyelan hält den Chat an sein eigenes Gespräch gebunden — starte einen neuen Chat, um weiterzumachen.",
       "chat_open_failed": "Chat konnte nicht geöffnet werden",
       "chat_open_failedBody": "Ein Chat dieses Agenten konnte nicht geöffnet werden — die Nachricht wurde nicht gesendet.",
       "chat_pin_failed": "Chat nicht verbunden",
-      "chat_pin_failedBody": "Dieser Chat konnte in Mission Control nicht an sein eigenes Gespräch gebunden werden — sein Verlauf kann im Hauptchat des Agenten erscheinen.",
+      "chat_pin_failedBody": "Dieser Chat konnte in Argyelan nicht an sein eigenes Gespräch gebunden werden — sein Verlauf kann im Hauptchat des Agenten erscheinen.",
       "busy": "Arbeitet noch",
       "session_reset": "Gespräch nicht fortgesetzt",
       "queue_full": "Warteschlange voll",
@@ -5770,7 +5774,7 @@
     "system": "System",
     "cycleLabel": "Farbschema: {current} — wechseln zu {next}",
     "sectionTitle": "Darstellung",
-    "sectionDescription": "Wie Mission Control in diesem Browser aussieht.",
+    "sectionDescription": "Wie Argyelan in diesem Browser aussieht.",
     "hint": "Dunkel ist Standard. Die Wahl wird nur in diesem Browser gespeichert — andere Browser und Geräte behalten ihre eigene."
   },
   "browserLive": {
@@ -5912,7 +5916,7 @@
   },
   "notFound": {
     "title": "Seite nicht gefunden",
-    "hint": "Diese Adresse gibt es in Mission Control nicht. Vielleicht ist der Link veraltet oder vertippt.",
+    "hint": "Diese Adresse gibt es in Argyelan nicht. Vielleicht ist der Link veraltet oder vertippt.",
     "home": "Zur Startseite"
   },
   "comms": {
@@ -6089,7 +6093,7 @@
       },
       "refused": {
         "generic": "Der Wechsel wurde abgelehnt.",
-        "network": "Mission Control ist gerade nicht erreichbar.",
+        "network": "Argyelan ist gerade nicht erreichbar.",
         "pair_incompatible": "Dieses Harness kann diese Runtime nicht nutzen.",
         "no_change": "Der Chat läuft schon auf diesem Paar.",
         "turn_running": "Die Antwort läuft noch — bitte warten und nochmal versuchen.",

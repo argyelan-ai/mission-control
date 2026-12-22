@@ -11,7 +11,7 @@ tokens pasted into **Settings → Slack**.
 ## Why Socket Mode (read this first)
 
 Slack's default way of delivering messages is to **call your server** at a
-public Request URL. Mission Control is self-hosted: it usually sits on a
+public Request URL. Argyelan is self-hosted: it usually sits on a
 machine at home, behind a router or a Tailscale network, with no public URL.
 Slack cannot reach it.
 
@@ -36,7 +36,7 @@ Two consequences that surprise people:
 ## 1. Create the app
 
 Go to [api.slack.com/apps](https://api.slack.com/apps), choose **Create New
-App**, then **From scratch**. Give it a name (for example `Mission Control`)
+App**, then **From scratch**. Give it a name (for example `Argyelan`)
 and pick the workspace it should live in.
 
 ## 2. Turn on Socket Mode

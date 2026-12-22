@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Mission Control — Quick Setup Script
+# Argyelan — Quick Setup Script
 # Run once to generate .env from .env.example and prepare the environment.
 # Portable: works with both BSD sed (macOS) and GNU sed (Linux).
 set -e
 
-echo "🚀 Mission Control — Setup"
+echo "🚀 Argyelan — Setup"
 echo "================================"
 
 # Portable in-place sed: BSD sed needs `-i ''`, GNU sed plain `-i`.

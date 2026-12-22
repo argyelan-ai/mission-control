@@ -400,5 +400,5 @@ def test_bridge_flag_outside_an_install_changes_nothing(box, tmp_path):
     r = subprocess.run(["bash", str(INSTALL_SH), "--bridge", "--non-interactive"], cwd=empty, env=run_env,
                        capture_output=True, text=True, timeout=60)
     assert r.returncode != 0
-    assert "installed Mission Control directory" in r.stderr
+    assert "installed Argyelan directory" in r.stderr
     assert _lines(state, "service") == []

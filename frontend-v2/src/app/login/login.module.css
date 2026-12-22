@@ -1,0 +1,169 @@
+/* Sign-in page: the name, two fields, one button (operator decision 2026-12-22).
+   Warm near-black and bone; the light theme turns the two around. */
+.stage {
+  --ground: #141312;
+  --ink: #ebe8de;
+  --soft: #a5a198;
+  --faint: #77736b;
+  --line: #35332f;
+
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-height: 100dvh;
+  place-items: center;
+  row-gap: 32px;
+  padding: 32px 24px max(16px, env(safe-area-inset-bottom));
+  background: var(--ground);
+  color: var(--ink);
+  font-family: "Geist", var(--font-sans);
+}
+
+:global([data-theme="light"]) .stage {
+  --ground: #f4f2ea;
+  --ink: #1b1916;
+  --soft: #5d594f;
+  --faint: #8b8678;
+  --line: #cfcbbe;
+}
+
+.form {
+  width: 100%;
+  max-width: 400px;
+}
+
+.wordmark {
+  font-size: clamp(44px, 12vw, 56px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+}
+
+.suffix {
+  color: var(--faint);
+}
+
+.note {
+  padding-top: 16px;
+  color: var(--soft);
+  font-size: var(--text-sm);
+}
+
+.fields {
+  padding-top: 24px;
+}
+
+.field {
+  padding-top: 24px;
+}
+
+.field label {
+  display: block;
+  color: var(--soft);
+  font-size: var(--text-sm);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  transition: border-color 200ms;
+}
+
+.line:focus-within {
+  border-color: var(--ink);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  height: 52px;
+  background: transparent;
+  color: inherit;
+  font-size: 17px; /* 16px or more: phones do not zoom into the field */
+  caret-color: currentColor;
+}
+
+.input::placeholder {
+  color: var(--faint);
+}
+
+/* the line below lights up instead of a ring around the bare field */
+.input:focus,
+.input:focus-visible {
+  outline: none;
+}
+
+.input:-webkit-autofill {
+  -webkit-text-fill-color: var(--ink);
+  transition: background-color 99999s;
+}
+
+.eye {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 52px;
+  margin-right: -12px;
+  color: var(--soft);
+}
+
+.submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 52px;
+  margin-top: 32px;
+  border-radius: var(--radius-full);
+  background: var(--ink);
+  color: var(--ground);
+  font-size: var(--text-base);
+  font-weight: 600;
+  transition: transform 140ms;
+}
+
+.submit:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.submit:focus-visible,
+.eye:focus-visible {
+  outline-color: var(--ink);
+}
+
+.languages {
+  display: flex;
+  gap: 8px;
+}
+
+.languages button {
+  height: 44px;
+  padding: 0 12px;
+  color: var(--soft);
+  font-size: var(--text-sm);
+}
+
+.languages button[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.languages button:focus-visible {
+  outline-color: var(--ink);
+}
+
+.refused {
+  animation: refuse 360ms ease-out;
+}
+
+@keyframes refuse {
+  20% { transform: translateX(-7px); }
+  45% { transform: translateX(6px); }
+  70% { transform: translateX(-3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refused { animation: none; }
+}

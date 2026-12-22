@@ -1,5 +1,5 @@
 /**
- * Static org-chart data for Mission Control — an EXAMPLE crew, not a roster.
+ * Static org-chart data for Argyelan — an EXAMPLE crew, not a roster.
  *
  * This is what `/office` renders on a fresh install, so every node here is a
  * ROLE: "Reviewer", "Writer", "Tester". It used to be the author's actual

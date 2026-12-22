@@ -1,6 +1,6 @@
 # Scopes and Security
 
-Mission Control hands autonomous processes real credentials and lets them run shell commands. That only works if every agent's reach is deliberately bounded, so the permission model is the part of the system you should understand before you expose anything. There are two entirely separate authentication worlds — humans authenticate with JWTs and hold roles, agents authenticate with tokens and hold scopes — and they meet at no point in the routing. On top of that sit two encrypted stores with different audiences, a filtering Docker proxy, and a network posture that assumes you are running on a machine you own. This page covers all of it, including where the boundaries are weaker than they look.
+Argyelan hands autonomous processes real credentials and lets them run shell commands. That only works if every agent's reach is deliberately bounded, so the permission model is the part of the system you should understand before you expose anything. There are two entirely separate authentication worlds — humans authenticate with JWTs and hold roles, agents authenticate with tokens and hold scopes — and they meet at no point in the routing. On top of that sit two encrypted stores with different audiences, a filtering Docker proxy, and a network posture that assumes you are running on a machine you own. This page covers all of it, including where the boundaries are weaker than they look.
 
 ## Two API surfaces
 

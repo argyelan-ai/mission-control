@@ -750,6 +750,8 @@ features:
     api:
       # Login page: setup check decides first-run registration vs login,
       # register creates the first admin, login issues the JWT.
+      # The page words a refusal itself from the status code (401, 403, 409,
+      # 429), so a new refusal status here needs its text in messages/*.json.
       # scripts/demo-seed.py reads setup-required too. The stream ticket
       # mints a short-lived token so EventSource streams can carry auth in
       # the URL (frontend streamTicket helper — the login JWT goes only into

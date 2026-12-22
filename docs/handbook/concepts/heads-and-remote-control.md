@@ -1,6 +1,6 @@
 # Heads and remote control
 
-This is the concept behind where Mission Control is heading since
+This is the concept behind where Argyelan is heading since
 [ADR-085](../../decisions/085-head-per-job.md),
 [ADR-089](../../decisions/089-lead-agent-with-hands.md) and
 [ADR-090](../../decisions/090-chat-as-remote-control.md) (22.09.–12.10.2026).
@@ -10,7 +10,7 @@ not the current direction.
 
 ## What changed
 
-Mission Control used to run a **persistent fleet**: several agents, each with
+Argyelan used to run a **persistent fleet**: several agents, each with
 a fixed role (developer, reviewer, tester, …), waiting for dispatched work.
 Keeping that fleet alive turned out to cost more engineering time than the
 work itself did. The new model has two parts:
@@ -79,7 +79,7 @@ Heads are the part of this direction that is still a preview:
   agent and the local omp agent do — that is explicitly parked unless a
   measured need for it shows up.
 
-If you install Mission Control today and never touch these flags, nothing
+If you install Argyelan today and never touch these flags, nothing
 runs unattended. You still create the lead agent and the local omp agent
 yourself — the [Quickstart](../howto/quickstart.md) shows how; the first-run
 wizard only offers the classic demo board.

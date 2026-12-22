@@ -1,6 +1,6 @@
 # Boards and Tasks
 
-Everything an agent does in Mission Control starts as a **task on a board**. A board is a workspace with its own rules, its own agents and its own pipeline; a task is one unit of work that travels through that pipeline until it is done, blocked or abandoned. If you have used a Kanban tool before, most of this will look familiar — the part that is different is that the cards move themselves, because an agent picks a task up, comments on it, and pushes it to the next status through the API. This page explains what the objects are, what the statuses mean, and which board settings change how autonomously the system behaves.
+Everything an agent does in Argyelan starts as a **task on a board**. A board is a workspace with its own rules, its own agents and its own pipeline; a task is one unit of work that travels through that pipeline until it is done, blocked or abandoned. If you have used a Kanban tool before, most of this will look familiar — the part that is different is that the cards move themselves, because an agent picks a task up, comments on it, and pushes it to the next status through the API. This page explains what the objects are, what the statuses mean, and which board settings change how autonomously the system behaves.
 
 ## Boards
 

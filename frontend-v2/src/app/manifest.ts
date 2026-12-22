@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: process.env.NEXT_PUBLIC_BRAND?.replace(".", "") || "Mission Control",
-    short_name: process.env.NEXT_PUBLIC_BRAND?.replace(".", "") || "Mission Control",
+    name: process.env.NEXT_PUBLIC_BRAND || "Argyelan",
+    short_name: process.env.NEXT_PUBLIC_BRAND || "Argyelan",
     description: "A phone remote for coding agents on your own models.",
     start_url: "/",
     display: "standalone",

@@ -27,10 +27,13 @@ from media import (
 
 # ── LoginSpec defaults match the REAL MC login form ─────────────────────────
 #
-# frontend-v2/src/app/login/page.tsx (read, not assumed):
-#   <input ref={emailRef} id="email" type="email" ... />
-#   <input id="password" type={showPassword ? "text" : "password"} ... />
+# frontend-v2/src/app/login/page.tsx (read, not assumed) lists its fields:
+#   { id: "email", ..., type: "email", ... }
+#   { id: "password", ..., type: secretType, ... }
+# and renders each as <input id={f.id} type={f.type} ... />, then
 #   <button type="submit" ...>
+# That the browser really gets these attributes is proven where the page is
+# rendered: frontend-v2/src/app/login/__tests__/signIn.test.tsx.
 #
 # The password field's `type` toggles to "text" when the user clicks the
 # show/hide-password eye icon — LoginSpec's default password_selector must
@@ -56,21 +59,15 @@ def test_login_spec_defaults_match_mc_login_form():
     )
     src = login_page.read_text()
 
-    # Parse every <input .../> element: id + effective initial type.
-    # `type={showPassword ? "text" : "password"}` is a JSX expression —
-    # showPassword starts false, so the type Playwright sees on page load
-    # (before the eye toggle) is "password".
+    # Every field object: id + effective initial type. `secretType` is
+    # showPassword ? "text" : "password"; showPassword starts false, so the
+    # type Playwright sees on page load (before the eye toggle) is "password".
+    assert re.search(r'secretType = showPassword \? "text" : "password"', src)
+    assert re.search(r"useState\(false\)", re.search(r"\[showPassword,.*", src).group(0))
+    assert re.search(r"<input\b[^>]*\bid=\{f\.id\}[^>]*\btype=\{f\.type\}", src, re.S)
     inputs: dict[str, str] = {}
-    for body in re.findall(r"<input\b(.*?)/>", src, re.S):
-        id_m = re.search(r'\bid="([\w-]+)"', body)
-        type_m = re.search(r'\btype="([\w-]+)"', body)
-        if type_m:
-            ftype = type_m.group(1)
-        else:
-            expr = re.search(r"\btype=\{([^}]*)\}", body)
-            ftype = "password" if expr and "password" in expr.group(1) else None
-        if id_m and ftype:
-            inputs[id_m.group(1)] = ftype
+    for fid, ftype in re.findall(r'\{\s*id: "([\w-]+)".*?\btype: ("[\w-]+"|secretType)', src, re.S):
+        inputs[fid] = "password" if ftype == "secretType" else ftype.strip('"')
 
     spec = LoginSpec(url="http://caddy/login", username="x", password="y")
 

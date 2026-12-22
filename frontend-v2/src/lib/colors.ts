@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Mission Control — Color Tokens (v4 „Signal")
+ * Argyelan — Color Tokens (v4 „Signal")
  * Design-Guideline: Serious. Dark. Achromatic. Colour means status — nothing else.
  * Dark is the default and the character; light exists as a per-browser option
  * (ADR-087). Values live in styles/globals.css; this file holds var() names.
