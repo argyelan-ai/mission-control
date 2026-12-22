@@ -120,11 +120,13 @@ reports the creating session as `creatorSession` for that sweep.
 Trust model: the browser itself is not a client. A connection from this
 container's own address is refused (`is_local_peer`), except the healthcheck's
 `GET /mc/health` — whatever runs in the browser must not be able to drive it.
-For other containers, identification is NOT authentication: the gateway only
-labels their connections for the UI, a prefix or header is taken at its word;
-an accepted limitation until a real per-agent credential exists. A session token is that credential for the
-`/s/` path; `/mc/*` itself stays unauthenticated on the internal network
-(ending a session needs its token).
+For other containers, a prefix or header is only a label. What proves a client
+is its token, what proves MC is its key (access.py); `CDP_GATEWAY_AUTH` says
+whether a request without proof passes (`off`, the default), passes and is
+logged once (`report`) or is refused (`enforce`). A token wins over any label.
+A registered session's `/s/<token>/` address is a proof of its own.
+`/mc/clients` and `/mc/access` need MC's key in every mode. Proof says who a
+client is; it does not wall off tabs inside the one shared browser.
 """
 
 from __future__ import annotations
@@ -145,6 +147,16 @@ from urllib.parse import parse_qs, urlparse
 
 import websockets
 
+from access import (
+    ADMIN_HEADER,
+    DIGEST_HEADER,
+    ENFORCE,
+    OFF,
+    REPORT,
+    TOKEN_HEADER,
+    Access,
+)
+
 logger = logging.getLogger("cdp_gateway")
 
 LISTEN_PORT = int(os.environ.get("CDP_GATEWAY_PORT", "9300"))
@@ -156,6 +168,11 @@ _SHARED = "_shared"
 # Owner key prefix of a browser session (`s/<session-id>`); a slug never
 # contains "/", so the two kinds of owner key cannot collide.
 _SESSION_OWNER_PREFIX = "s/"
+# ... and of a registered client without an agent (access.Client.owner_key).
+_CLIENT_OWNER_PREFIX = "c/"
+# Tells agent_browser.py that this connection must not get a control channel
+# into the browser that bypasses the gateway. Set here only.
+RESTRICTED_HEADER = "X-MC-Restricted"
 _REVERSE_DNS_CACHE_SECONDS = 60.0
 _BLANK_URLS = {"about:blank", ""}
 
@@ -386,6 +403,8 @@ class GatewayState:
         if key and key.startswith(_SESSION_OWNER_PREFIX):
             session_id = key[len(_SESSION_OWNER_PREFIX):]
             return self.session_agent.get(session_id), session_id
+        if key and key.startswith(_CLIENT_OWNER_PREFIX):
+            return None, None
         return key, None
 
     def session_resources(self, session_id: str) -> tuple[list[str], list[str]]:
@@ -658,6 +677,9 @@ class GatewayState:
                 "agent": owner_agent,
                 # The browser session (ADR-088) the tab belongs to, if any.
                 "session": owner_session,
+                # The registered client it belongs to, if that is no agent.
+                "client": t.agent[len(_CLIENT_OWNER_PREFIX):]
+                if t.agent and t.agent.startswith(_CLIENT_OWNER_PREFIX) else None,
                 "browserContextId": t.ctx,
                 # The session that CREATED the tab (not a claim): MC's sweep
                 # closes tabs a session left behind after it ended.
@@ -1045,6 +1067,7 @@ class CdpGateway:
         upstream_host: str = "127.0.0.1",
         upstream_port: int = 9222,
         refuse_local_peers: bool = False,
+        access: Optional[Access] = None,
     ):
         """The browser's DevTools endpoint is `upstream_socket` (the unix
         socket of agent_browser.PipeBrowser); host and port are the TCP
@@ -1053,6 +1076,7 @@ class CdpGateway:
         self.state = GatewayState()
         self._upstream_socket = upstream_socket
         self._refuse_local_peers = refuse_local_peers
+        self.access = access or Access()
         self._upstream_host = upstream_host
         self._upstream_port = upstream_port
         self._dns_cache = _ReverseDnsCache()
@@ -1097,6 +1121,10 @@ class CdpGateway:
             token = token_from_path(path)
             entry = self.state.session_for_token(token) if token else None
             return session_owner_key(entry.session_id) if entry else None
+        if self.access.mode != OFF:
+            client = self.access.client_for(headers)
+            if client is not None:
+                return client.owner_key
         slug, _method = identify_agent_sync(path=path, headers=headers, peer_ip=peer_ip)
         if slug:
             return slug
@@ -1110,6 +1138,24 @@ class CdpGateway:
             if by_dns:
                 return by_dns
         return _SHARED
+
+    def _may_pass(self, target: str, headers, peer_ip: Optional[str]) -> bool:
+        """The one place that weighs proof (access.py), before anything is
+        answered or proxied. Notes what passes, or is refused, without one."""
+        path = strip_agent_prefix(target).split("?", 1)[0]
+        if path == "/mc/health" or self.access.is_admin(headers):
+            return True
+        if path in ("/mc/clients", "/mc/access") or path.startswith("/mc/clients/"):
+            return False
+        if self.access.mode == OFF:
+            return True
+        manages = path.startswith("/mc/")
+        if not manages and (is_session_path(target) or self.access.client_for(headers) is not None):
+            return True  # an unknown /s/ address is refused by identify()
+        slug, _method = identify_agent_sync(path=target, headers=headers, peer_ip=peer_ip)
+        claim = f"{slug or 'nobody'}{' (unknown token)' if headers.get(TOKEN_HEADER) else ''}"
+        self.access.note("manage" if manages else "browser", peer_ip or "?", claim)
+        return self.access.mode == REPORT
 
     # ── upstream (Chromium) HTTP ───────────────────────────────────────────
 
@@ -1287,17 +1333,8 @@ class CdpGateway:
             )
         return {"sessionId": session_id, "closedTargets": closed, "disposedContexts": disposed, "errors": errors}
 
-    async def end_session(self, token: str, *, agent_tabs: bool = False) -> Optional[dict]:
-        """Ends one browser session: unregister the token first (a reconnect
-        is refused from here on), cut the session's open CDP connections,
-        then close its tabs and dispose its contexts in Chromium. None if the
-        token names no session. Chromium being unreachable does not undo the
-        end — the result reports it under `errors`."""
-        entry = self.state.unregister_session(token)
-        if entry is None:
-            return None
-        key = session_owner_key(entry.session_id)
-        conns = list(self._live_conns.pop(key, set()))
+    async def _cut_connections(self, owner_key: str) -> list[asyncio.Task]:
+        conns = list(self._live_conns.pop(owner_key, set()))
         for task in conns:
             # Hard cut: a client that stopped reading would otherwise keep the
             # polite close (and this DELETE) pending forever (re-review N1).
@@ -1307,7 +1344,18 @@ class CdpGateway:
             task.cancel()
         if conns:
             await asyncio.wait(conns, timeout=_CLOSE_GRACE)
+        return conns
 
+    async def end_session(self, token: str, *, agent_tabs: bool = False) -> Optional[dict]:
+        """Ends one browser session: unregister the token first (a reconnect
+        is refused from here on), cut the session's open CDP connections,
+        then close its tabs and dispose its contexts in Chromium. None if the
+        token names no session. Chromium being unreachable does not undo the
+        end — the result reports it under `errors`."""
+        entry = self.state.unregister_session(token)
+        if entry is None:
+            return None
+        conns = await self._cut_connections(session_owner_key(entry.session_id))
         tabs, contexts = self.state.session_resources(entry.session_id)
         if agent_tabs and entry.agent:
             # End of an agent's working phase: its idle `/a/<slug>/` tabs go
@@ -1337,8 +1385,39 @@ class CdpGateway:
             "errors": errors,
         }
 
-    async def _handle_sessions_http(self, method: str, local_path: str) -> tuple[int, str, bytes]:
-        """`/mc/sessions` (GET) and `/mc/sessions/<token>` (PUT, DELETE)."""
+    async def _handle_clients_http(self, method: str, local_path: str, headers) -> tuple[int, str, bytes]:
+        """`/mc/clients` (GET) and `/mc/clients/<id>` (PUT, DELETE). MC only
+        (_may_pass); a token itself never comes here, only its digest."""
+        parsed = urlparse(local_path)
+        route = parsed.path.rstrip("/")
+        if route == "/mc/clients":
+            if method != "GET":
+                return 405, "text/plain", b"cdp-gateway: method not allowed"
+            rows = [{"id": c.id, "agent": c.agent, "digest": c.digest} for c in self.access.clients.values()]
+            return 200, "application/json", json.dumps(rows).encode()
+        client_id = route[len("/mc/clients/"):]
+        if method == "PUT":
+            raw_agent = (parse_qs(parsed.query).get("agent") or [None])[0]
+            agent = normalize_slug(raw_agent) if raw_agent else None
+            if raw_agent and agent is None:
+                return 400, "text/plain", b"cdp-gateway: agent must be a slug"
+            try:
+                outcome = self.access.register(client_id, headers.get(DIGEST_HEADER) or "", agent)
+            except ValueError as e:
+                return 400, "text/plain", f"cdp-gateway: {e}".encode()
+            return (201 if outcome == "created" else 200), "application/json", json.dumps({"result": outcome}).encode()
+        if method == "DELETE":
+            client = self.access.unregister(client_id)
+            if client is None:
+                return 404, "text/plain", b"cdp-gateway: unknown client"
+            cut = [] if self.access.mode == OFF else await self._cut_connections(client.owner_key)
+            return 200, "application/json", json.dumps({"closedConnections": len(cut)}).encode()
+        return 405, "text/plain", b"cdp-gateway: method not allowed"
+
+    async def _handle_sessions_http(self, method: str, local_path: str, headers) -> tuple[int, str, bytes]:
+        """`/mc/sessions` (GET) and `/mc/sessions/<token>` (PUT, DELETE).
+        `-` in place of the token: it is in the X-MC-Browser-Token header, so
+        that it appears in no address."""
         parsed = urlparse(local_path)
         route = parsed.path.rstrip("/")
         if route == "/mc/sessions":
@@ -1349,6 +1428,8 @@ class CdpGateway:
         token = route[len("/mc/sessions/"):]
         if token.endswith("/snapshot"):
             token = token[: -len("/snapshot")]
+            if token == "-":
+                token = headers.get(TOKEN_HEADER) or ""
             if not _TOKEN_RE.match(token):
                 return 400, "text/plain", b"cdp-gateway: malformed session token"
             if method != "GET":
@@ -1357,6 +1438,8 @@ class CdpGateway:
             if status != 200:
                 return status, "text/plain", b""
             return 200, "application/json", json.dumps(snap).encode()
+        if token == "-":
+            token = headers.get(TOKEN_HEADER) or ""
         if not _TOKEN_RE.match(token):
             return 400, "text/plain", b"cdp-gateway: malformed session token"
         if method == "PUT":
@@ -1431,7 +1514,11 @@ class CdpGateway:
                 return 409, "text/plain", b"cdp-gateway: session still registered - end it instead"
             return 200, "application/json", json.dumps(result).encode()
         if local_path == "/mc/sessions" or local_path.startswith(("/mc/sessions/", "/mc/sessions?")):
-            return await self._handle_sessions_http(method, local_path)
+            return await self._handle_sessions_http(method, local_path, headers)
+        if local_path.split("?", 1)[0] == "/mc/clients" or local_path.startswith("/mc/clients/"):
+            return await self._handle_clients_http(method, local_path, headers)
+        if local_path == "/mc/access":
+            return 200, "application/json", json.dumps(self.access.as_json()).encode()
 
         agent = await self.identify(path, headers, peer_ip)
         if agent is None:
@@ -1450,7 +1537,7 @@ class CdpGateway:
         host_header = headers.get("Host") or f"127.0.0.1:{LISTEN_PORT}"
         # Hand back the address the client came in on (`/a/<slug>` or
         # `/s/<token>`); a header/DNS-identified agent gets its `/a/` form.
-        prefix = request_prefix(path) or (f"/a/{agent}" if agent != _SHARED else "")
+        prefix = request_prefix(path) or (f"/a/{agent}" if agent != _SHARED and "/" not in agent else "")
 
         def _rewrite(obj):
             if isinstance(obj, dict):
@@ -1511,6 +1598,10 @@ class CdpGateway:
                 and is_local_peer(peer_ip, sockname[0] if sockname else None)
             ):
                 await _respond(writer, 403, "text/plain", b"cdp-gateway: not available from inside the browser")
+                return
+            if not self._may_pass(req.target, req.headers, peer_ip):
+                await _respond(writer, 401, "text/plain", b"cdp-gateway: access needs proof "
+                               b"(a registered browser token; an older agent image does not send one)")
                 return
             if req.is_websocket_upgrade and "/devtools/" in req.target:
                 await self.proxy_ws(reader, writer, req, peer_ip)
@@ -1668,11 +1759,13 @@ class CdpGateway:
                 # Host: Chromium only accepts an IP/localhost. Extensions:
                 # never let permessage-deflate get negotiated, or the sniffer
                 # would see compressed frames (it then switches itself off —
-                # attribution lost, traffic fine). X-MC-Agent: ours, not
+                # attribution lost, traffic fine). X-MC-*: ours, not
                 # Chromium's.
-                if lname in ("host", "sec-websocket-extensions", "x-mc-agent"):
+                if lname in ("host", "sec-websocket-extensions") or lname.startswith("x-mc-"):
                     continue
                 lines.append(f"{name}: {value}")
+            if self.access.mode == ENFORCE and not self.access.is_admin(req.headers):
+                lines.append(f"{RESTRICTED_HEADER}: 1")
             up_writer.write(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
             await up_writer.drain()
 

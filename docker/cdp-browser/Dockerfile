@@ -51,7 +51,7 @@ RUN apt-get update \
 # Drop the file once Chromium's own root store excludes them.
 COPY policies/emudhra-distrust.json /etc/chromium/policies/managed/emudhra-distrust.json
 COPY healthcheck.sh /usr/local/bin/cdp-healthcheck.sh
-COPY gateway/cdp_gateway.py gateway/agent_browser.py /opt/cdp-gateway/
+COPY gateway/access.py gateway/cdp_gateway.py gateway/agent_browser.py /opt/cdp-gateway/
 RUN chmod +x /usr/local/bin/cdp-healthcheck.sh
 USER chrome
 WORKDIR /home/chrome

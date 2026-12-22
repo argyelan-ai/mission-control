@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createRouter, gatewayKnowsSession } from "../router.mjs";
+import { createRouter, gatewayAccess } from "../router.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE = path.join(HERE, "fake-playwright-mcp.mjs");
@@ -27,7 +27,7 @@ async function start(options = {}) {
     childCommand: [process.execPath, FAKE],
     childArgs: ["--isolated", "--viewport-size", "1280x800", "--output-dir", "/output"],
     log: (line) => lines.push(line),
-    checkSession: async () => true, // the gateway knows every test token unless a test says otherwise
+    checkAccess: async () => "ok", // the gateway lets every test client in unless a test says otherwise
     ...options,
   });
   await router.listen(0, "127.0.0.1");
@@ -257,9 +257,10 @@ test("the shared child does not count against the child limit", async (t) => {
 test("a token the gateway does not know starts no child", async (t) => {
   const asked = [];
   const { router, base, lines } = await start({
-    checkSession: async (token) => {
+    checkAccess: async (url) => {
+      const token = url.split("/s/")[1].slice(0, -1);
       asked.push(token);
-      return token === TOKEN;
+      return token === TOKEN ? "ok" : "unknown";
     },
   });
   t.after(() => router.close());
@@ -274,7 +275,7 @@ test("a token the gateway does not know starts no child", async (t) => {
 
 test("a gateway that cannot answer means 502, no child", async (t) => {
   const { router, base } = await start({
-    checkSession: async () => {
+    checkAccess: async () => {
       throw new Error("connect refused");
     },
   });
@@ -283,20 +284,21 @@ test("a gateway that cannot answer means 502, no child", async (t) => {
   assert.equal(router.childCount(), 0);
 });
 
-test("the gateway check reads 404 as unknown and 200 as known", async (t) => {
+test("the gateway check reads 404 as unknown, 401 as refused and 200 as ok", async (t) => {
   const seen = [];
   const gw = http.createServer((req, res) => {
-    seen.push(req.url);
-    const status = req.url.includes(TOKEN) ? 200 : req.url.includes(OTHER) ? 404 : 500;
+    seen.push([req.url, req.headers["x-mc-browser-token"]]);
+    const status = req.headers["x-mc-browser-token"] === "wrong" ? 401 : req.url.includes(TOKEN) ? 200 : req.url.includes(OTHER) ? 404 : 500;
     res.writeHead(status).end("{}");
   });
   await new Promise((r) => gw.listen(0, "127.0.0.1", r));
   t.after(() => gw.close());
-  const url = `http://127.0.0.1:${gw.address().port}/`;
-  assert.equal(await gatewayKnowsSession(url, TOKEN), true);
-  assert.equal(await gatewayKnowsSession(url, OTHER), false);
-  await assert.rejects(gatewayKnowsSession(url, "tok_" + "C".repeat(40)), /500/);
-  assert.equal(seen[0], `/s/${TOKEN}/json/version`);
+  const url = (token) => `http://127.0.0.1:${gw.address().port}/s/${token}/`;
+  assert.equal(await gatewayAccess(url(TOKEN)), "ok");
+  assert.equal(await gatewayAccess(url(TOKEN), "wrong"), "refused");
+  assert.equal(await gatewayAccess(url(OTHER)), "unknown");
+  await assert.rejects(gatewayAccess(url("tok_" + "C".repeat(40))), /500/);
+  assert.deepEqual(seen.slice(0, 2), [[`/s/${TOKEN}/json/version`, undefined], [`/s/${TOKEN}/json/version`, "wrong"]]);
 });
 
 // ── review R2: a child that goes away never leaves a client hanging ────────
@@ -396,4 +398,48 @@ test("a web page is not a client: any request with an Origin is refused", async 
     }
   }
   assert.equal(router.childCount(), 0, "nothing was started for it");
+});
+
+// ── proof of access (ADR-088 addendum): the X-MC-Browser-Token header ─────
+
+test("a client token goes to a child of its own, by environment, and nowhere else", async (t) => {
+  const { router, base, lines } = await start();
+  t.after(() => router.close());
+  const ask = async (token) => json(await request(`${base}/mcp`, { headers: token ? { "x-mc-browser-token": token } : {} }));
+  const [none, a, a2, b] = [await ask(), await ask(TOKEN), await ask(TOKEN), await ask(OTHER)];
+  assert.equal(none.cdpHeaders, null);
+  assert.equal(a.cdpHeaders, `x-mc-browser-token: ${TOKEN}`);
+  assert.equal(b.cdpHeaders, `x-mc-browser-token: ${OTHER}`);
+  assert.equal(a.pid, a2.pid);
+  assert.equal(new Set([none.pid, a.pid, b.pid]).size, 3, "two clients never share a child");
+  for (const r of [a, b]) {
+    assert.ok(!JSON.stringify(r.args).includes("tok_"), "not in the arguments");
+    assert.equal(r.tokenHeader, null, "not passed on with the MCP request");
+  }
+  assert.ok(!lines.join("\n").includes("tok_"), "not in the log");
+  assert.equal(router.tokenCount(), 2);
+});
+
+test("a client the gateway refuses gets 403 and no child", async (t) => {
+  const asked = [];
+  const { router, base } = await start({ checkAccess: async (url, token) => (asked.push([url, token]), token === TOKEN ? "ok" : "refused") });
+  t.after(() => router.close());
+  for (const headers of [{}, { "x-mc-browser-token": OTHER }]) {
+    for (const url of ["/mcp", "/a/alpha/mcp"]) {
+      const r = await request(base + url, { headers });
+      assert.equal(r.status, 403);
+      assert.ok(!r.text.includes("tok_"));
+    }
+  }
+  assert.equal(router.childCount(), 0);
+  assert.equal(router.tokenCount(), 0);
+  assert.equal((await request(`${base}/mcp`, { headers: { "x-mc-browser-token": TOKEN } })).status, 200);
+  assert.deepEqual(asked.at(-1), [LEGACY, TOKEN]);
+});
+
+test("an agent address still starts while the gateway is away", async (t) => {
+  const { router, base } = await start({ checkAccess: async () => { throw new Error("connect refused"); } });
+  t.after(() => router.close());
+  assert.equal((await request(`${base}/mcp`)).status, 200);
+  assert.equal((await request(`${base}/a/alpha/mcp`)).status, 200);
 });
