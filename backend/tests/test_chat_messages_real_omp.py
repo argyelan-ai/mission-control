@@ -210,6 +210,21 @@ async def test_what_the_old_view_takes_back(chat, daemon, box, monkeypatch):  # 
     assert [(r.text, r.state) for r in await rows()][1:] == [("one", "withdrawn"), ("two", "withdrawn")]
 
 
+async def test_one_tap_that_arrives_three_times_stops_once(chat, daemon, box):  # noqa: F811
+    tap = {"takeBack": True, "stopId": str(uuid.uuid4())}
+    await chat.send("Please say it as long text.")
+    await until(chat, ID, "handed_over")
+    await chat.send("second, precious", LATER)
+    said = await asyncio.gather(*[chat.call("POST", "/cancel", json=tap) for _ in range(2)])
+    assert said[0] == said[1] and [m["text"] for m in said[0][1]["withdrawn"]] == ["second, precious"]
+    await until(chat, ID, "ended")
+    third = str(uuid.uuid4())
+    await chat.send("This is the first message.", third)
+    await until(chat, third, "handed_over")
+    assert await chat.call("POST", "/cancel", json=tap) == said[0]
+    assert (await until(chat, third, "ended"))["reason"] == "answered", "the late repeat did not touch it"
+
+
 async def test_thrown_away_before_it_arrives(chat, daemon, box):  # noqa: F811
     prompt = daemon.prompt
 

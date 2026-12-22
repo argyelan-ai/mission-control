@@ -28,7 +28,7 @@ REFUSALS: dict[str, int] = {
     "too_large": 413, "unsupported_file": 415,
     "bad_request": 422, "bad_answer": 422, "empty_file": 422, "empty": 422, "bad_text": 422, "too_long": 422,
     "attachment_unknown": 422, "install_blocked": 422, "session_command_blocked": 422,
-    "agent_unreachable": 503, "not_stored": 503,
+    "agent_unreachable": 503, "not_stored": 503, "stop_unknown": 503,
 }
 
 

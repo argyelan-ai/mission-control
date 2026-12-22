@@ -26,10 +26,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app import database
 from app.auth import Role, require_role
-from app.database import get_session
+from app.database import get_session, release_session
 from app.services import agent_chat_input as chat_input
-from app.services import chat_messages, chat_record
+from app.services import chat_messages, chat_record, chat_stops
 from app.services.acp_chat_transport import AcpChatUnreachableError, headless_chat_kind, transport_for
 from app.services.chat_core import read
 from app.services.chat_place import Place, Refused, place_of
@@ -194,33 +195,61 @@ async def take_message_back(message_id: uuid.UUID, place: Place = Depends(holdin
         return await chat_messages.take_back(place, str(message_id))
 
 
+@router.post("/messages/{message_id}/dismiss")
+async def dismiss_message(message_id: uuid.UUID, place: Place = Depends(holding_the_words)) -> dict[str, Any]:
+    """The operator has seen that nobody knows what became of this message
+    (``outcome_unknown``): it leaves the queue. Repeatable."""
+    async with _said_as_a_code():
+        await chat_messages.dismiss(place, str(message_id))
+    return {}
+
+
 class CancelBody(BaseModel):
     takeBack: bool = False
+    stopId: uuid.UUID | None = None
 
 
 @router.post("/cancel", status_code=202)
 async def cancel(
-    body: CancelBody | None = None, place: Place = Depends(acting_on), session: AsyncSession = Depends(get_session),
+    request: Request, body: CancelBody | None = None, place: Place = Depends(acting_on),
+    session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     """Ends everything of the chat that works, helpers after the reply
     included. 202: the stop is under way; that it is over says the state's
     ``lastStop``. 409 ``nothing_running``. ``takeBack``: in the same step the
     waiting messages are taken back, and ``withdrawn`` has their texts; ``kept`` names
-    those that could not be taken back and still wait."""
+    those that could not be taken back and still wait. ``stopId``: carried
+    out once; the same id again gets the first answer, or 503
+    ``stop_unknown`` when nobody has it."""
+    body = body or CancelBody()
+    # A repeat waits for the first one: no connection is held meanwhile.
+    await release_session(session, route=request.url.path)
+    if body.stopId is None:
+        return await _stop(place, body.takeBack)
+    async with _said_as_a_code():
+        try:
+            return await chat_stops.once(place.chat.id, body.stopId, lambda: _stop(place, body.takeBack))
+        except SQLAlchemyError as exc:
+            logger.exception("stop %s not stored", body.stopId)
+            raise _no("not_stored") from exc
+
+
+async def _stop(place: Place, take_back: bool) -> dict[str, Any]:
     async with _said_as_a_code():
         if headless_chat_kind(place.agent) is None:
             await chat_input.send_keys(place.agent, ["Escape"], **place.chat_kw)
             return {"withdrawn": [], "kept": []}
         transport = transport_for(place.agent, **place.chat_kw)
-        state = await read.state_of(session, place.chat)
-        if state is not None and state["canStop"] == "no":
+        async with database.async_session_maker() as session:
+            state = await read.state_of(session, place.chat)
+            back = take_back and await chat_messages.anything_waits(session, place.chat.id)
+        if state["canStop"] == "no":
             # The document is a moment behind: a message sent just now may
             # have begun a turn it does not know yet. The daemon knows.
             now = await transport.state()
-            back = body is not None and body.takeBack and await chat_messages.anything_waits(session, place.chat.id)
             if not (now.get("busy") or now.get("queue") or now.get("opening") or back):
                 raise Refused("nothing_running")
-        if body is not None and body.takeBack:
+        if take_back:
             withdrawn, kept = await chat_messages.stop_and_take_back(place)
             return {"withdrawn": withdrawn, "kept": kept}
         await transport.cancel()

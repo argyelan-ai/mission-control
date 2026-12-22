@@ -287,3 +287,16 @@ class ChatWordsKept(SQLModel, table=True):
     journals: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONType, nullable=False))
     ended_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     ended: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
+
+
+class ChatStop(SQLModel, table=True):
+    """A stop that a client gave an id (``services/chat_stops.py``)."""
+
+    __tablename__ = "chat_stops"
+    __table_args__ = (Index("ix_chat_stops_at", "at"),)
+
+    chat_id: uuid.UUID = Field(foreign_key="chats.id", ondelete="CASCADE", primary_key=True)
+    stop_id: uuid.UUID = Field(primary_key=True)
+    at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    #: What the first request was told; ``None`` = not known (yet).
+    answer: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))

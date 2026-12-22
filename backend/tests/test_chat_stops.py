@@ -1,0 +1,229 @@
+"""One tap on Stop is one stop, however often its request arrives
+(``services/chat_stops.py``)."""
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import timedelta
+
+import pytest
+from sqlalchemy.exc import OperationalError
+from sqlmodel import select
+
+from app.models.chat_record import Chat, ChatSentMessage, ChatStop
+from app.services import chat_record, chat_record_import, chat_stops
+from app.services.acp_chat_transport import AcpChatUnreachableError
+from tests.test_chat_core_read import _act
+from tests.test_chat_core_write import _db
+from tests.test_chat_messages import ID, LATER, Died, _no, back, chat, daemon  # noqa: F401 — fixtures used by name
+from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("flag_on", "host_home")]
+
+TAP, NEXT = str(uuid.uuid4()), str(uuid.uuid4())
+UNKNOWN = _no(503, "stop_unknown")
+
+
+@pytest.fixture
+def stop(chat, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(chat_stops, "LOOK_S", 0.01)
+
+    async def _stop(tap: str | None = TAP, take_back: bool = True):
+        body = {"takeBack": take_back} | ({"stopId": tap} if tap else {})
+        return await asyncio.wait_for(chat.call("POST", "/cancel", json=body), 10)
+
+    return _stop
+
+
+async def stops() -> list[ChatStop]:
+    async with _db() as s:
+        return list((await s.exec(select(ChatStop))).all())
+
+
+async def _older(by: timedelta) -> None:
+    async with _db() as s:
+        for row in (await s.exec(select(ChatStop))).all():
+            row.at -= by
+        await s.commit()
+
+
+async def test_a_repeat_gets_the_first_answer_and_stops_nothing(chat, daemon, stop):  # noqa: F811
+    daemon.busy = True
+    long = "x" * 6000 + "END"
+    await chat.send(long)
+    first = await stop()
+    assert first == (202, {"withdrawn": [back(long)], "kept": []})
+    daemon.busy = True  # the next message has begun since
+    for _ in range(2):
+        assert await stop() == first
+    assert len(daemon.stopped) == 1 and daemon.busy, "what began since still runs"
+    assert (await stop(NEXT))[0] == 202 and len(daemon.stopped) == 2, "another tap is another stop"
+    assert long not in str([r.answer for r in await stops()]), "the text stands in the message only"
+
+
+async def test_the_id_is_on_disk_before_the_agent_is_asked(chat, daemon, stop):  # noqa: F811
+    seen, cancel = [], daemon.cancel
+
+    async def look(*a, **k):
+        seen.append([str(r.stop_id) for r in await stops()])
+        return await cancel(*a, **k)
+
+    daemon.cancel = look
+    await stop()
+    assert seen == [[TAP]]
+
+
+@pytest.mark.postgres  # on SQLite all sessions share a connection: a reader's rollback takes the answer along
+async def test_a_repeat_during_the_first_waits_for_its_answer(chat, daemon, stop):  # noqa: F811
+    daemon.busy = True
+    await chat.send("precious")
+    gate, asked, cancel = asyncio.Event(), asyncio.Event(), daemon.cancel
+
+    async def slow(*a, **k):
+        asked.set()
+        await gate.wait()
+        return await cancel(*a, **k)
+
+    daemon.cancel = slow
+    first = asyncio.create_task(stop())
+    await asyncio.wait_for(asked.wait(), 5)
+    repeats = [asyncio.create_task(stop()) for _ in range(3)]
+    await asyncio.sleep(0.1)
+    assert not any(t.done() for t in repeats)
+    gate.set()
+    assert await asyncio.gather(first, *repeats) == [(202, {"withdrawn": [back("precious")], "kept": []})] * 4
+    assert len(daemon.stopped) == 1
+
+
+@pytest.mark.parametrize("dies", ["before the stop", "after the stop"])
+async def test_mc_dies_in_between_and_the_repeat_is_honest(chat, daemon, stop, monkeypatch, dies):  # noqa: F811
+    daemon.busy = True
+    await chat.send("precious")
+
+    async def die(*_a, **_k):
+        raise Died
+
+    with monkeypatch.context() as m:
+        if dies == "before the stop":
+            m.setattr(daemon, "cancel", die)
+        else:
+            m.setattr(chat_stops, "_keep", die)
+        with pytest.raises(Died):
+            await stop()
+    daemon.busy = False
+    await _older(timedelta(minutes=1))
+    count = len(daemon.stopped)
+    assert await stop() == await stop() == UNKNOWN and len(daemon.stopped) == count
+    assert await chat.back() == (200, back("precious")), "the way of the spec from here"
+
+
+async def test_a_repeat_right_after_mc_died_waits_and_then_says_so(chat, daemon, stop, monkeypatch):  # noqa: F811
+    async def die(*_a, **_k):
+        raise Died
+
+    monkeypatch.setattr(chat_stops, "UNDER_WAY", timedelta(seconds=0.3))
+    with monkeypatch.context() as m:
+        m.setattr(daemon, "cancel", die)
+        with pytest.raises(Died):
+            await stop()
+    assert await stop() == UNKNOWN
+
+
+async def test_an_agent_that_does_not_answer_leaves_it_unknown(chat, daemon, stop):  # noqa: F811
+    async def no_answer(*_a, **_k):
+        raise AcpChatUnreachableError("timeout")
+
+    cancel, daemon.cancel = daemon.cancel, no_answer
+    assert await stop() == _no(503, "agent_unreachable")
+    daemon.cancel = cancel
+    await _older(timedelta(minutes=1))
+    assert await stop() == UNKNOWN and daemon.stopped == []
+
+
+async def test_a_certain_no_is_an_answer_too(chat, daemon, stop, monkeypatch):  # noqa: F811
+    from app.services.chat_core import read
+
+    async def idle(*_a, **_k):
+        return {"canStop": "no"}
+
+    monkeypatch.setattr(read, "state_of", idle)
+    assert await stop() == _no(409, "nothing_running")
+    daemon.busy = True
+    assert await stop() == _no(409, "nothing_running") and daemon.stopped == [], "the late repeat stops nothing new"
+
+
+async def test_a_text_that_has_no_other_place_is_kept(chat, daemon, stop):  # noqa: F811
+    async def cancel(take_back=False):
+        daemon.stopped.append(take_back)
+        return {"ok": True, "withdrawn": [{"messageId": None, "text": "typed elsewhere"}, {"messageId": "old", "text": "b"}]}
+
+    daemon.cancel = cancel
+    first = await stop()
+    assert [m["text"] for m in first[1]["withdrawn"]] == ["typed elsewhere", "b"]
+    assert await stop() == first and len(daemon.stopped) == 1
+
+
+async def test_what_was_cleared_since_does_not_come_back(chat, daemon, stop):  # noqa: F811
+    daemon.busy = True
+    for text, message_id in (("one", ID), ("two", LATER)):
+        await chat.send(text, message_id)
+    await stop()
+    async with _db() as s:
+        await s.delete((await s.exec(select(ChatSentMessage).where(ChatSentMessage.message_id == ID))).one())
+        await s.commit()
+    assert await stop() == (202, {"withdrawn": [back("two", LATER)], "kept": []})
+
+
+async def test_nothing_is_stopped_when_the_id_cannot_be_stored(chat, daemon, stop, monkeypatch):  # noqa: F811
+    async def gone(*_a):
+        raise OperationalError("x", {}, Exception("gone"))
+
+    monkeypatch.setattr(chat_stops, "_begin", gone)
+    assert await stop() == _no(503, "not_stored") and daemon.stopped == []
+
+
+async def test_an_answer_that_cannot_be_kept_is_given_all_the_same(chat, daemon, stop, monkeypatch):  # noqa: F811
+    class Gone:
+        def __call__(self):
+            raise OperationalError("x", {}, Exception("gone"))
+
+    keep, session = chat_stops._keep, chat_stops.database.async_session_maker
+
+    async def away(*a):
+        monkeypatch.setattr(chat_stops.database, "async_session_maker", Gone())
+        await keep(*a)
+        monkeypatch.setattr(chat_stops.database, "async_session_maker", session)
+
+    monkeypatch.setattr(chat_stops, "_keep", away)
+    assert (await stop())[0] == 202
+    await _older(timedelta(minutes=1))
+    assert await stop() == UNKNOWN
+
+
+async def test_the_same_id_in_another_chat_is_another_stop(chat, daemon, stop):  # noqa: F811
+    await stop()
+    async with _db() as s:
+        other = Chat(title="b", harness="omp", legacy_agent_id=chat.agent.id, native_session_id="n-2")
+        s.add(other)
+        await s.commit()
+        other_id = other.id
+    assert await chat_stops._begin(other_id, uuid.UUID(TAP)) is True
+
+
+async def test_without_an_id_nothing_is_kept(chat, daemon, stop):  # noqa: F811
+    assert (await stop(None))[0] == 202 and await stops() == []
+    assert await stop("no uuid") == _no(422, "bad_request")
+
+
+async def test_the_ids_go_after_a_day_and_with_the_chat(chat, daemon, stop, monkeypatch):  # noqa: F811
+    await stop()
+    await _older(timedelta(days=2))
+    await stop(NEXT)
+    await chat_record_import.ChatRecordSync().sweep_once()
+    assert [str(r.stop_id) for r in await stops()] == [NEXT]
+    async with _db() as s:
+        (await s.get(Chat, chat.id)).agent_default = False
+        await s.commit()
+    await _act(chat.id, chat_record.delete_chat)
+    await _act(chat.id, chat_record.purge_chat)
+    assert await stops() == []

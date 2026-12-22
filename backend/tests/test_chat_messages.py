@@ -470,8 +470,8 @@ async def test_again_with_a_file_that_is_gone(chat, daemon):
 # ── Take back ────────────────────────────────────────────────────────────
 
 
-def back(text: str, message_id: str = "", attachments=()) -> dict:
-    return {"messageId": message_id or ID, "text": text, "attachments": list(attachments)}
+def back(text: str, message_id: str = "", attachments=(), origin: str | None = "operator") -> dict:
+    return {"messageId": message_id or ID, "text": text, "attachments": list(attachments), "origin": origin}
 
 
 async def test_the_whole_text_comes_back_as_often_as_it_is_asked_for(chat, daemon):
@@ -507,10 +507,10 @@ async def test_a_withdrawal_that_was_not_written_is_none(chat, daemon):
 
 
 async def test_a_request_that_arrives_after_it_was_thrown_away_surprises_nobody(chat, daemon):
-    assert await chat.back() == (200, back("")) and daemon.seen == []
+    assert await chat.back() == (200, back("", origin=None)) and daemon.seen == []
     assert await chat.send() == _no(409, "message_withdrawn")
     assert await chat.again() == _no(409, "message_withdrawn")
-    assert await chat.back() == (200, back("")) and await chat.queue() == []
+    assert await chat.back() == (200, back("", origin=None)) and await chat.queue() == []
     assert (await chat.ask())[1]["delivery"] == words("withdrawn") and daemon.ran == []
 
 
@@ -645,7 +645,7 @@ async def test_a_daemon_that_is_not_open_has_not_said_no(chat, daemon, error):
 async def test_what_came_by_agent_comes_back_with_the_agents_text(chat, daemon):
     daemon.busy = True
     daemon.ledger["old"] = {"text": "typed in the old view", "state": "queued", "attempt": 1}
-    assert (await chat.stop())[1] == {"withdrawn": [back("typed in the old view", "old")], "kept": []}
+    assert (await chat.stop())[1] == {"withdrawn": [back("typed in the old view", "old", origin=None)], "kept": []}
 
 
 # ── /new ─────────────────────────────────────────────────────────────────
@@ -875,7 +875,7 @@ async def test_a_message_only_the_agent_knows_is_really_taken_back(chat, daemon)
     await agent_chat_input.send_text(chat.agent, "precious words", origin="operator", message_id=ID)
     assert await rows() == []
     for _ in range(2):
-        assert await chat.back() == (200, back("precious words"))
+        assert await chat.back() == (200, back("precious words", origin=None))
     assert daemon.ledger[ID]["reason"] == "withdrawn"
     await agent_chat_input.send_text(chat.agent, "running", origin="operator", message_id=LATER)
     daemon.ledger[LATER]["state"] = "handed_over"
@@ -1109,6 +1109,67 @@ async def test_the_text_comes_back_when_no_program_runs_the_chat_any_more(chat, 
     await _set(state="queued")
     await _entry_of(chat.id)
     assert await chat.back() == _no(409, "already_running"), "the chat shows that it has begun"
+
+
+async def _no_program(chat, then: str = "queued") -> None:
+    await _set(state=then)
+    async with _db() as s:
+        (await s.get(Agent, chat.agent.id)).harness = "claude"
+        await s.commit()
+
+
+async def test_what_nobody_can_tell_is_dismissed_by_the_operator(chat, daemon):
+    """He has seen it and has the text: it does not wait for ever."""
+    daemon.busy = True
+    await chat.send("precious")
+    await _no_program(chat)
+    unsure = (409, {"detail": {"reason": "outcome_unknown", **back("precious")}})
+    assert await chat.back() == unsure and [q[0] for q in await chat.queue()] == [ID]
+    for _ in range(2):
+        assert await chat.call("POST", f"/messages/{ID}/dismiss") == (200, {})
+    assert await chat.queue() == [] and await chat.back() == unsure, "the text is still there"
+    async with _db() as s:
+        (await s.get(Agent, chat.agent.id)).harness = "omp"
+        await s.commit()
+    daemon.restart()
+    daemon.ledger.clear()
+    await a_while_later()
+    assert await chat.ask() == (200, {"messageId": ID, "delivery": words("dismissed")})
+    assert (await chat.send("precious"))[1]["duplicate"] is (await chat.again())[1]["duplicate"] is True
+    assert daemon.ran == [], "it never goes to an agent again"
+
+
+async def test_a_dismissed_message_that_shows_up_after_all_has_its_entry(chat, daemon):
+    await chat.send()
+    await _no_program(chat)
+    await chat.call("POST", f"/messages/{ID}/dismiss")
+    await _entry_of(chat.id)
+    assert await chat.queue() == [] and await chat.back() == _no(409, "already_running")
+
+
+@pytest.mark.parametrize("then, program, answer", [
+    ("queued", True, "unsupported"), ("lost", False, "unsupported"), ("handed_over", False, "already_running")])
+async def test_only_what_nobody_can_tell_is_dismissed(chat, daemon, then, program, answer):
+    daemon.busy = True
+    await chat.send()
+    if program:
+        await _set(state=then)
+    else:
+        await _no_program(chat, then)
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == _no(409, answer)
+    assert await chat.call("POST", f"/messages/{LATER}/dismiss") == _no(404, "message_unknown")
+
+
+async def test_what_comes_back_says_who_wrote_it(chat, daemon, monkeypatch):
+    """A view must not put a foreign text into the operator's field."""
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    daemon.busy = True
+    await chat.send("typed")
+    await agent_chat_input.send_text(chat.agent, "said by the voice", written_by="voice", message_id=LATER)
+    daemon.ledger["foreign"] = {"text": "nobody knows", "state": "queued", "attempt": 1}
+    _s, said = await chat.stop()
+    assert [(m["text"], m["origin"]) for m in said["withdrawn"]] == [
+        ("typed", "operator"), ("said by the voice", "voice"), ("nobody knows", None)]
 
 
 async def test_only_what_is_still_lost_is_taken_back_without_the_agent(chat, daemon):

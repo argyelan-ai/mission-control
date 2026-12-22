@@ -59,6 +59,9 @@ _CLOCKS = timedelta(seconds=10)
 # yet; ``TAKEN`` = the agent took it and knows no ids; else the word of the
 # contract. A client is told ``accepted`` for the first two.
 ACCEPTED, TAKEN, WITHDRAWN = "accepted", "taken", "withdrawn"
+#: Nobody will ever know whether the agent had it, and the operator has seen
+#: that (:func:`dismiss`). MC's word, never the daemon's.
+DISMISSED = "dismissed"
 _WORDS = frozenset({"queued", "starting", "handed_over", "ended", "lost", WITHDRAWN})
 #: Ends after which the message is done: asked for once more, it is a
 #: duplicate. Every other end is a turn that broke off.
@@ -78,12 +81,12 @@ class Sent:
 
 
 def delivery_of(row: ChatSentMessage) -> dict[str, Any]:
-    state = row.state if row.state in _WORDS else ACCEPTED
+    state = row.state if row.state in _WORDS or row.state == DISMISSED else ACCEPTED
     return {"state": state, "attempt": row.attempt, **({"reason": row.reason} if row.reason else {})}
 
 
 def given_back(row: ChatSentMessage) -> dict[str, Any]:
-    return {"messageId": row.message_id, "text": row.text, "attachments": row.attachments}
+    return {"messageId": row.message_id, "text": row.text, "attachments": row.attachments, "origin": row.origin}
 
 
 _events = ChatEvent.__table__
@@ -469,7 +472,7 @@ async def look_up(place: Place, message_id: str) -> dict[str, Any]:
         row = await find(db, place.chat.id, message_id)
     if row is None:
         raise Refused("message_unknown")
-    final = row.state in (WITHDRAWN, TAKEN) or row.state == "ended" and row.reason in _DONE
+    final = row.state in (WITHDRAWN, TAKEN, DISMISSED) or row.state == "ended" and row.reason in _DONE
     if final or headless_chat_kind(place.agent) is None:
         return delivery_of(row)
     said = await transport_for(place.agent, **place.chat_kw).delivery(message_id)
@@ -533,10 +536,35 @@ async def _take_back_without_program(place: Place, message_id: str, row: ChatSen
     if row is None or row.state == "lost":
         return await _withdrawn(place.chat.id, message_id, "", as_seen=row)
     async with database.async_session_maker() as db:
-        begun = (await db.exec(select(ChatSentMessage.id).where(ChatSentMessage.id == row.id, has_entry(db)))).first()
-    if begun is not None or row.state in ("handed_over", "ended"):
-        raise Refused("already_running")
+        if await _has_begun(db, row):
+            raise Refused("already_running")
     raise Refused("outcome_unknown", **given_back(row))
+
+
+async def _has_begun(db: AsyncSession, row: ChatSentMessage) -> bool:
+    return row.state in ("handed_over", "ended") or (await db.exec(
+        select(ChatSentMessage.id).where(ChatSentMessage.id == row.id, has_entry(db)))).first() is not None
+
+
+async def dismiss(place: Place, message_id: str) -> None:
+    """The operator has seen ``outcome_unknown`` and has the text: it leaves
+    the queue. It never goes to an agent again. If the journal shows one day
+    that it ran, its entry is there like any other. Repeatable. Only for what
+    nobody can ever tell: else ``unsupported``."""
+    async with database.async_session_maker() as db:
+        row = await find(db, place.chat.id, message_id, lock=True)
+        if row is None:
+            raise Refused("message_unknown")
+        if row.state == DISMISSED:
+            return
+        if place.agent is not None and headless_chat_kind(place.agent) is not None or row.state in ("lost", WITHDRAWN):
+            raise Refused("unsupported")  # it can be asked for, or taken back
+        if await _has_begun(db, row):
+            raise Refused("already_running")
+        row.state, row.reason = DISMISSED, None
+        db.add(row)
+        mark_changed(db, place.chat.id)
+        await db.commit()
 
 
 async def _withdrawn(
@@ -581,7 +609,7 @@ async def stop_and_take_back(place: Place) -> tuple[list[dict[str, Any]], list[s
         async with database.async_session_maker() as db:
             row = await find(db, place.chat.id, one["messageId"]) if one.get("messageId") else None
         if row is None:  # sent by agent, before MC kept the words
-            out.append({"messageId": one.get("messageId"), "text": str(one.get("text") or ""), "attachments": []})
+            out.append({"messageId": one.get("messageId"), "text": str(one.get("text") or ""), "attachments": [], "origin": None})
             continue
         out.append(given_back(row))
         await _note(place.chat.id, row.message_id, {"state": WITHDRAWN})

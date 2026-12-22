@@ -6760,6 +6760,7 @@
       "attachment_unknown": "the file is no longer there, add it again",
       "agent_unreachable": "the agent does not respond",
       "not_stored": "the message could not be stored",
+      "stop_unknown": "nobody can say whether the stop arrived",
       "message_unknown": "the message is not there",
       "conflict": "the chat has moved on",
       "nothing_running": "nothing is running",

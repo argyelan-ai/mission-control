@@ -41,7 +41,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
-from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage, ChatSession
+from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage, ChatSession, ChatStop
 from app.services.chat_core import read as core_read
 from app.services.chat_core import write as core_write
 from app.services.chat_core.read import after_point
@@ -1012,6 +1012,7 @@ async def purge_chat(session: AsyncSession, chat: Chat) -> None:
     await session.execute(delete(ChatSentMessage).where(ChatSentMessage.chat_id == chat.id))
     await chat_attachments.let_go(session, files)
     await session.execute(delete(ChatSentAnswer).where(ChatSentAnswer.chat_id == chat.id))
+    await session.execute(delete(ChatStop).where(ChatStop.chat_id == chat.id))
     sessions = ChatSession.__table__
     has_sessions = (
         await session.execute(sa_select(func.count()).select_from(sessions).where(sessions.c.chat_id == chat.id))
