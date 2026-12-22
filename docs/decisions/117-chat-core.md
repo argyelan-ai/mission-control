@@ -761,12 +761,12 @@ process, no inbox, no token, no container of its own.
    read-only on the operator's installation on 2026-12-22 (23 tables carry
    a foreign key to `tasks`; 1 179 tasks, one of them created in the last
    30 days). The retirement stage settles each line; the right column is a
-   proposal, not a decision:
+   proposal, not a decision, except where it says "decided":
 
    | What | Today | Proposal |
    |---|---|---|
    | Schedules | a job's action is `create_task` or `start_loop` (two jobs, none enabled) | a schedule starts a chat at a place |
-   | Bench Studio | the orchestrator creates one task per run; 34 of 64 bench entries point at one | a run is a chat with one turn; the result stays with the bench entry |
+   | Bench Studio | the orchestrator creates one task per run; 34 of 64 bench entries point at one | **decided (operator, 2026-12-22): not needed any more**, retired with the task core. The prompt library stays (`prompt_templates` with its own router; the bench tables point at it, not the other way round). The old results (64 entries, 57 with a file) are backed up first |
    | Approvals | `approvals` points at a task (247 rows, one in the last 30 days) | requests of the chat (§3) and the one approval registry of ADR-110 |
    | Loops | `loops`, `loop_rounds`, the loop runner (one loop) | open: a chat that continues, or dropped |
    | Cost and usage | `cost_events`, `model_usage_events` point at a task (no cost row does) | counted per chat and turn (§2.1); history rows stay |
