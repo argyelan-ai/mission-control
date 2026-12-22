@@ -14,7 +14,12 @@ session:
 ``new_session``  ``{"mode"?: "queue",``                 ``{"ok":true,"previousSessionId":...}``
                  ``"requestId"?: "…"}``
 ``queue_clear``  —                                       ``{"ok":true,"dropped":[...]}``
-``cancel``       —                                       ``{"ok":true}``
+``withdraw``     ``{"messageId":"…"}``                  ``{"ok":true,"text":…,"delivery":{...}}`` ·
+                                                         ``{"ok":false,"error":"already_running",...}``
+``delivery``     ``{"messageId":"…"}``                  ``{"ok":true,"delivery":{...}}`` ·
+                                                         ``{"ok":false,"error":"message_unknown",``
+                                                         ``"certain":bool}``
+``cancel``       ``{"takeBack"?:true}``                  ``{"ok":true,"withdrawn"?:[...]}``
 ``config``       ``{"id":"thinking","value":"high"}``    ``{"ok":true,"configOptions":[...]}``
 ``state``        —                                       ``{"ok":true, ...state}``
 ``answer``       ``{"id":"el-…","action":"accept",``     ``{"ok":true,"status":"answered"}`` ·
@@ -166,7 +171,11 @@ class ChatTransport(Protocol):
 
     async def queue_clear(self) -> dict: ...
 
-    async def cancel(self) -> dict: ...
+    async def withdraw(self, message_id: str) -> dict: ...
+
+    async def delivery(self, message_id: str) -> dict: ...
+
+    async def cancel(self, take_back: bool = False) -> dict: ...
 
     async def config(self, id: str, value: str) -> dict: ...
 
@@ -350,8 +359,22 @@ class DockerCtlTransport:
     async def queue_clear(self) -> dict:
         return await self._call("queue_clear")
 
-    async def cancel(self) -> dict:
-        return await self._call("cancel")
+    async def withdraw(self, message_id: str) -> dict:
+        """Take ONE message back that waits, was lost or never arrived; the
+        same id never runs afterwards. An image older than the op answers
+        ``unknown_op`` (docs/specs/chat-over-acp.md has every answer)."""
+        return await self._call("withdraw", {"messageId": message_id})
+
+    async def delivery(self, message_id: str) -> dict:
+        """What became of a message, without sending it again."""
+        return await self._call("delivery", {"messageId": message_id})
+
+    async def cancel(self, take_back: bool = False) -> dict:
+        """``take_back``: stop, and in the same step take every waiting
+        message back (``withdrawn`` with the whole texts). An answer WITHOUT
+        ``withdrawn`` comes from an image older than that: it has stopped and
+        taken nothing back."""
+        return await self._call("cancel", {"takeBack": True} if take_back else None)
 
     async def config(self, id: str, value: str) -> dict:
         return await self._call("config", {"id": id, "value": value})
@@ -423,8 +446,22 @@ class HttpCtlTransport:
     async def queue_clear(self) -> dict:
         return await self._call("queue_clear")
 
-    async def cancel(self) -> dict:
-        return await self._call("cancel")
+    async def withdraw(self, message_id: str) -> dict:
+        """Take ONE message back that waits, was lost or never arrived; the
+        same id never runs afterwards. An image older than the op answers
+        ``unknown_op`` (docs/specs/chat-over-acp.md has every answer)."""
+        return await self._call("withdraw", {"messageId": message_id})
+
+    async def delivery(self, message_id: str) -> dict:
+        """What became of a message, without sending it again."""
+        return await self._call("delivery", {"messageId": message_id})
+
+    async def cancel(self, take_back: bool = False) -> dict:
+        """``take_back``: stop, and in the same step take every waiting
+        message back (``withdrawn`` with the whole texts). An answer WITHOUT
+        ``withdrawn`` comes from an image older than that: it has stopped and
+        taken nothing back."""
+        return await self._call("cancel", {"takeBack": True} if take_back else None)
 
     async def config(self, id: str, value: str) -> dict:
         return await self._call("config", {"id": id, "value": value})

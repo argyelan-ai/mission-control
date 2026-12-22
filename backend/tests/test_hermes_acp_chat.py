@@ -101,9 +101,12 @@ class FakeSession:
         self.queue_clears += 1
         return {"ok": True, "dropped": []}
 
-    def cancel(self):
+    def message_op(self, op, message_id):
+        return {"ok": False, "error": "not_waiting", "messageId": message_id, "op": op}
+
+    def cancel(self, take_back=False):
         self.cancelled += 1
-        return {"ok": True}
+        return {"ok": True, **({"withdrawn": []} if take_back else {})}
 
     def config(self, option_id, value):
         self.configs.append((option_id, value))
@@ -263,6 +266,12 @@ def test_chat_queue_and_new_session_ops_reach_the_session(bridge, monkeypatch):
     status, payload = _post(bridge, "/chat/queue_clear")
     assert status == 200 and payload == {"ok": True, "dropped": []}
     assert session.queue_clears == 1
+    for op in ("withdraw", "delivery"):
+        status, payload = _post(bridge, f"/chat/{op}", {"messageId": "m-1"})
+        assert status == 200 and payload["error"] == "not_waiting", "an answer, not a failure"
+        assert (payload["op"], payload["messageId"]) == (op, "m-1")
+    assert _post(bridge, "/chat/cancel", {"takeBack": True})[1] == {"ok": True, "withdrawn": []}
+    assert _post(bridge, "/chat/cancel")[1] == {"ok": True}
 
 
 def test_new_session_hands_the_request_id_to_the_session(bridge, monkeypatch):

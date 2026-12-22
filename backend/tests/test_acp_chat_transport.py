@@ -535,6 +535,57 @@ async def test_old_image_ctl_answers_unknown_op_not_unreachable(tmp_path, monkey
     assert await transport.state() == {"ok": True}  # known ops still answer
 
 
+async def test_one_message_by_its_id_on_both_transports(monkeypatch, acp_slug):
+    from app.services import acp_chat_transport
+
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        acp_chat_transport.asyncio, "create_subprocess_exec",
+        _fake_exec(calls, _FakeProc(2, b'{"ok": false, "error": "not_waiting"}')),
+    )
+    transport = acp_chat_transport.DockerCtlTransport(
+        acp_slug, chat_id="aaaaaaaa-0000-4000-8000-000000000001")
+    assert (await transport.withdraw("m-1"))["error"] == "not_waiting", "an answer, not a failure"
+    await transport.delivery("m-1")
+    await transport.cancel(take_back=True)
+    await transport.cancel()
+    assert [c[-3] for c in calls] == ["withdraw", "delivery", "cancel", "cancel"]
+    assert json.loads(calls[2][-1])["takeBack"] is True and "takeBack" not in calls[3][-1]
+    assert json.loads(calls[0][-1]) == json.loads(calls[1][-1]) == {
+        "messageId": "m-1", "chatId": "aaaaaaaa-0000-4000-8000-000000000001"}
+
+    seen: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    http = acp_chat_transport.HttpCtlTransport(
+        "http://host.example:18794", transport=httpx.MockTransport(_handler))
+    await http.withdraw("m-1")
+    await http.delivery("m-1")
+    await http.cancel(take_back=True)
+    assert [str(r.url).rsplit("/", 1)[1] for r in seen] == ["withdraw", "delivery", "cancel"]
+    assert json.loads(seen[2].content) == {"takeBack": True}
+    assert json.loads(seen[0].content) == {"messageId": "m-1"}
+
+
+async def test_an_agent_that_does_not_know_the_message_ops_yet_says_so(tmp_path, monkeypatch, acp_slug):
+    """An image or a bridge older than the op: "this agent cannot do that
+    yet" (the routes' 409 ``input_not_supported``), on both ways."""
+    from app.services import acp_chat_transport, agent_chat_input
+
+    _run_old_ctl(tmp_path, monkeypatch)
+    old_bridge = acp_chat_transport.HttpCtlTransport(
+        "http://host.example:18794", transport=httpx.MockTransport(lambda request: httpx.Response(
+            404, json={"ok": False, "error": "unknown_op", "detail": "withdraw"})))
+    for transport in (acp_chat_transport.DockerCtlTransport(acp_slug), old_bridge):
+        for answer in (await transport.withdraw("m-1"), await transport.delivery("m-1")):
+            assert answer["ok"] is False and answer["error"] == "unknown_op"
+            with pytest.raises(agent_chat_input.InputNotSupportedError):
+                agent_chat_input._raise_for_acp_refusal(answer["error"], acp_slug)
+
+
 async def test_old_image_queue_clear_is_409_input_not_supported(
     tmp_path, monkeypatch, auth_client, make_agent
 ):

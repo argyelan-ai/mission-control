@@ -320,6 +320,32 @@ def test_a_disk_that_takes_no_line_costs_the_journal_not_the_chat(tmp_path, monk
     sess.close()
 
 
+def test_the_last_words_after_a_stop_belong_to_the_turn_it_stopped(tmp_path):
+    """The agent's last message comes over another pipe than the word that
+    everything has ended; either can be first (measured: 1-2 ms apart)."""
+    client = FakeClient(session_result=SESSION_RESULT)
+    sess = start(tmp_path, client)
+
+    def report(role, id_, **more):
+        sess._journal_do("report", {"type": "message", "session": "sid-1", "run": "r1", "id": id_,
+                                    "role": role, "text": "", **more})
+
+    report("custom", "a1", custom="async-result", text="the helper is done")
+    assert sess._journal.map.own is not None
+    late = threading.Timer(0.1, report, ("assistant", "a2"), {"text": "half a sen", "stop": "aborted"})
+    late.start()
+    sess._journal_do("stop_begins")
+    sess._finish_stop({"turn": 0, "outcome": "stopped", "via": "jobs", "at": "x"})
+    late.join()
+    assert [x["trigger"] for x in lines(tmp_path, "turn_started")] == ["harness"]
+    order = [x["type"] for x in lines(tmp_path) if x["type"] in ("entry", "turn_ended", "stopped")]
+    assert order == ["entry", "turn_ended", "stopped"]
+    began = time.monotonic()
+    sess._finish_stop({"turn": 0, "outcome": "stopped", "via": "jobs", "at": "x"})
+    assert time.monotonic() - began < 0.1, "nothing of the agent's own is open: no wait"
+    sess.close()
+
+
 def shows_a_hole(found: list[dict]) -> bool:
     """What a reader may conclude: something is missing here."""
     ended = {x["turn"] for x in found if x["type"] == "turn_ended"}
@@ -575,7 +601,7 @@ def test_a_message_withdrawn_before_the_start_does_not_run_later(tmp_path):
     assert not list((tmp_path / "state").glob("*deliver*")), "not ours to write yet"
     assert sess.open_until_done(threading.Event())
     for again in (before, sess.prompt("one", message_id="m-1")):
-        assert again["duplicate"] is True and again["delivery"]["reason"] == "withdrawn"
+        assert again["error"] == "message_withdrawn" and again["delivery"]["reason"] == "withdrawn"
     assert sess.wait_idle(5) and sess.state()["turn"] == 0
     sess.close()
 
