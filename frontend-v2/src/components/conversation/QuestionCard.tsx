@@ -11,10 +11,11 @@ import { IconCheck } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { Input } from "@/components/foundation/Input";
 import { Spinner } from "@/components/foundation/Indicators";
+import { plain } from "@/lib/chatCore/steps";
 import type { RequestEvent } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
 import { Prose } from "./Prose";
-import { isRequired, questionFields } from "./question";
+import { choiceLabel, isRequired, questionFields } from "./question";
 
 export type AnswerFn = (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>) => Promise<boolean>;
 type Value = string | boolean | string[];
@@ -57,11 +58,11 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
       <Prose text={request.message ?? ""} />
       {fields.map((f) => {
         const many = f.prop.type === "array";
-        const options = f.prop.type === "boolean" ? [{ const: true, title: t("yes"), description: undefined }, { const: false, title: t("no"), description: undefined }] : f.choices;
+        const options = f.prop.type === "boolean" ? [{ const: true, title: t("yes"), description: undefined }, { const: false, title: t("no"), description: undefined }] : f.choices.map((c) => ({ ...c, title: choiceLabel(f, c.const), description: c.description && plain(c.description) }));
         const value = values[f.key];
         return (
           <fieldset key={f.key} disabled={busy} className="flex min-w-0 flex-col gap-2">
-            {f.prop.title || f.prop.description ? <legend className="pb-2 text-sm text-ui-muted-foreground">{f.prop.title ?? f.prop.description}{many ? ` · ${more("several")}` : isRequired(request, f, fields.length) ? "" : ` · ${more("optional")}`}</legend> : null}
+            {f.prop.title || f.prop.description ? <legend className="pb-2 text-sm text-ui-muted-foreground">{plain(f.prop.title ?? f.prop.description ?? "")}{many ? ` · ${more("several")}` : isRequired(request, f, fields.length) ? "" : ` · ${more("optional")}`}</legend> : null}
             {options.length ? (
               <div className="flex flex-col gap-2 md:flex-row md:flex-wrap">
                 {options.map((o) => {

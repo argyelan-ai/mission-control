@@ -5,6 +5,7 @@
  * below it what became of it. "Try again" stands here and nowhere else.
  */
 import Link from "next/link";
+import { loginHref } from "@/lib/loginReturn";
 import { memo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { IconAlertCircle, IconClock, IconRefresh, IconTrash, IconX } from "@tabler/icons-react";
@@ -26,7 +27,7 @@ const ARTICLE = "flex flex-col items-end gap-1 not-first:pt-4";
 /** Sending the same again cannot help here. */
 const NEEDS_EDIT = new Set(["too_long", "install_blocked", "session_command_blocked", "message_id_conflict", "message_withdrawn", "attachment_unknown", "bad_text", "empty"]);
 
-function Bubble({ text, attachments, tone }: { text: string; attachments: SentAttachment[]; tone?: "pale" | "failed" }) {
+function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean; attachments: SentAttachment[]; tone?: "pale" | "failed" }) {
   const t = useTranslations("conversation.message");
   return (
     <div className={cn("flex max-w-[85%] min-w-0 flex-col gap-2 rounded-xl bg-ui-muted px-3.5 py-2 text-base leading-relaxed", tone === "failed" && "hairline border-ui-destructive/50", tone === "pale" && "text-ui-muted-foreground")}>
@@ -39,7 +40,7 @@ function Bubble({ text, attachments, tone }: { text: string; attachments: SentAt
       ) : null}
       {text ? (
         <Clamp more={t("more")} less={t("less")}>
-          <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
+          <p className="whitespace-pre-wrap wrap-anywhere">{text}{cut ? " …" : ""}</p>
         </Clamp>
       ) : null}
     </div>
@@ -92,7 +93,7 @@ function Accepted({ since }: { since: number }) {
 
 export function SignIn() {
   const t = useTranslations("conversation.message");
-  return <Link href="/login" className="flex items-center rounded-md px-2 text-sm font-medium text-ui-foreground hover:bg-ui-muted touch:min-h-11">{t("signIn")}</Link>;
+  return <Link href={loginHref()} className="flex items-center rounded-md px-2 text-sm font-medium text-ui-foreground hover:bg-ui-muted touch:min-h-11">{t("signIn")}</Link>;
 }
 
 export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscard, onEdit }: { item: OutboxItem; onRetry: (id: string) => void; onDiscard: (id: string) => void; onEdit: (id: string) => void }) {
@@ -100,9 +101,24 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
   const { phase, reason } = item;
   return (
     <article data-message={item.messageId} data-phase={phase} className={ARTICLE}>
-      <Bubble text={item.text} attachments={item.attachments} tone={phase === "failed" || phase === "unconfirmed" ? "failed" : phase === "sending" || phase === "returning" ? "pale" : undefined} />
+      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={["failed", "unconfirmed", "unreturned", "part"].includes(phase) ? "failed" : phase === "sending" || phase === "returning" || phase === "returned" ? "pale" : undefined} />
       {phase === "sending" ? <Line><Sending /></Line> : null}
-      {phase === "returning" ? <Line><span className="flex items-center gap-1.5"><Spinner className="size-3" /> {t("message.returning")}</span></Line> : null}
+      {phase === "returning" || phase === "returned" ? <Line><span className="flex items-center gap-1.5"><Spinner className="size-3" /> {t("message.returning")}</span></Line> : null}
+      {phase === "unreturned" ? (
+        <Line>
+          <Trouble>{t("message.unreturned")}{reason && reason !== "no_connection" ? ` · ${reasonText(t, reason)}` : ""}</Trouble>
+          <Retry onClick={() => onRetry(item.messageId)} />
+        </Line>
+      ) : null}
+      {phase === "part" ? (
+        <Line>
+          <Trouble>{t("message.part")}</Trouble>
+          <Actions>
+            <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+            <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} onClick={() => onDiscard(item.messageId)}><IconTrash aria-hidden stroke={STROKE} /></Button>
+          </Actions>
+        </Line>
+      ) : null}
       {phase === "accepted" ? <Accepted since={item.createdAt} /> : null}
       {phase === "unconfirmed" ? (
         <Line>
@@ -129,7 +145,7 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
   );
 });
 
-export const SentMessage = memo(function SentMessage({ item, retrying, onRetry, onTakeBack }: { item: MessageItem; retrying: boolean; onRetry: (item: MessageItem) => void; onTakeBack: (id: string, to?: "field" | "bin") => Promise<unknown> }) {
+export const SentMessage = memo(function SentMessage({ item, kept, retrying, onRetry, onTakeBack }: { item: MessageItem; kept: boolean; retrying: boolean; onRetry: (item: MessageItem) => void; onTakeBack: (id: string, to?: "field" | "bin") => Promise<unknown> }) {
   const t = useTranslations("conversation");
   const { status } = item;
   const [taking, setTaking] = useState(false);
@@ -145,7 +161,7 @@ export const SentMessage = memo(function SentMessage({ item, retrying, onRetry, 
   else if (status.kind === "queued")
     line = (
       <>
-        <span className="flex items-center gap-1.5"><IconClock aria-hidden className="size-3.5" stroke={STROKE} />{t("message.queued")}</span>
+        <span className="flex items-center gap-1.5"><IconClock aria-hidden className="size-3.5" stroke={STROKE} />{t(kept ? "message.kept" : "message.queued")}</span>
         <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button>
       </>
     );
@@ -190,7 +206,7 @@ export const SentMessage = memo(function SentMessage({ item, retrying, onRetry, 
   }
   return (
     <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
-      <Bubble text={item.text} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />
+      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />
       {line ? <Line>{line}</Line> : null}
     </article>
   );

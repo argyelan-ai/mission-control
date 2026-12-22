@@ -7,6 +7,7 @@ import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { AUTH_TOKEN_KEY, api, setStoredUser } from "@/lib/api";
 import { apiErrorStatus } from "@/lib/apiStatus";
 import { postLoginPath } from "@/lib/firstRun";
+import { nextPath } from "@/lib/loginReturn";
 import { LOCALES } from "@/i18n/locales";
 import { adoptSavedLocaleAfterLogin, chooseUiLocaleBeforeLogin } from "@/lib/locale";
 import { BRAND } from "@/lib/brand";
@@ -96,7 +97,9 @@ export default function LoginPage() {
       setStoredUser(res.user);
       // First registration -> setup wizard; a later login goes there too
       // while the wizard is still pending (lib/firstRun.ts).
-      const next = await postLoginPath(mode === "register" ? "register" : "login");
+      const landing = await postLoginPath(mode === "register" ? "register" : "login");
+      // Sent here from a page: back to it, unless the wizard comes first.
+      const next = (landing === "/" && nextPath(window.location.search, window.location.origin)) || landing;
       // The user's saved UI language (lib/locale.ts): if it differs from the
       // login page's, open the app with a full load so it renders in it.
       if (await adoptSavedLocaleAfterLogin()) {

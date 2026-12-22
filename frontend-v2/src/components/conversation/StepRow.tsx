@@ -129,7 +129,7 @@ export function NoteText({ note }: { note: Note }) {
     case "compaction":
       return <>{t("step.summarised")}</>;
     case "message":
-      return <>{t("step.sentBy")} · {note.text}</>;
+      return <>{t("step.sentBy")} · {plain(note.text)}</>;
     case "error":
     case "notice": {
       const words = wordOf(t, "code", note.code);
@@ -175,7 +175,7 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
     opens = step.kind !== "ask" && (step.kind === "command" || object.length > LONG || diffs.length > 0 || !!step.helpers?.length || (!summed && !!step.output?.trim()));
     // A tool this app does not know: its name is its own word, not the app's.
     const unknown = step.kind === "tool" && (!step.verb || step.verb === "other");
-    const word = step.kind === "ask" ? t("verb.ask") : step.kind === "agent" ? t("verb.agent") : step.verb && step.verb !== "other" ? t(`verb.${step.verb}`) : t("verb.other");
+    const word = step.kind === "ask" ? t(step.request?.type === "permission" ? "verb.permission" : "verb.ask") : step.kind === "agent" ? t("verb.agent") : step.verb && step.verb !== "other" ? t(`verb.${step.verb}`) : t("verb.other");
     const row = (
       <>
         <span className={cn("shrink-0", active ? "text-ui-foreground" : "text-ui-foreground/80")}>{word}</span>

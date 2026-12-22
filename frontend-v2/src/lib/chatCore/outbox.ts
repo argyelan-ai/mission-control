@@ -25,6 +25,10 @@ export type OutboxPhase =
   | "unconfirmed"
   /** Being taken back from the server. Its text here may be a preview. */
   | "returning"
+  /** Nobody answered for a while: `reason` is a code; one tap asks again. */
+  | "unreturned"
+  /** Taken back, but only the beginning of the text is still there. */
+  | "part"
   /** Back, with its full text: `to` says where it goes. */
   | "returned";
 
@@ -42,13 +46,24 @@ export interface OutboxItem {
   unsure?: boolean;
   /** When the last attempt went out. */
   triedAt?: number;
-  /** Of a message being taken back; the bin can still be undone. */
-  to?: "field" | "bin";
+  /** Of a message being taken back: into the field, thrown away (that can be
+   *  undone), or back into the chat as "not sent" (it was undone). */
+  to?: "field" | "bin" | "chat";
+  /** `text` is only its beginning. */
+  cut?: boolean;
+  /** What came back with one stop goes into the field together, in its order. */
+  batch?: string;
+  /** Its words came back already, without their id. */
+  twin?: boolean;
+  /** It never left this device: there is nothing to take back. */
+  unsent?: boolean;
 }
 
 export type Told = "incomplete" | "plan";
 
 export interface Outbox {
+  /** Nobody has signed out on this device since the chat was opened. */
+  valid(): boolean;
   load(): OutboxItem[];
   save(item: OutboxItem): void;
   remove(messageId: string): void;
@@ -101,6 +116,7 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
   const born = attempt((s) => s.getItem(FORGOTTEN), null);
   const write = (fn: (s: Storage) => void) => attempt((s) => (s.getItem(FORGOTTEN) === born ? fn(s) : undefined), undefined);
   return {
+    valid: () => attempt((s) => s.getItem(FORGOTTEN) === born, true),
     load: () =>
       attempt((s) => {
         const items: OutboxItem[] = [];

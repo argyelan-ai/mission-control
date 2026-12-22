@@ -106,7 +106,9 @@ export interface RequestEvent extends Base {
   message?: string;
   schema?: ElicitationSchema | null;
   plan_approval?: boolean;
+  /** Of a permission: what is to be allowed. */
   title?: string | null;
+  input?: Record<string, unknown> | null;
   answer?: unknown;
   reason?: string | null;
 }
@@ -196,6 +198,8 @@ export interface ChatStateDoc {
   effort?: Confirmed<string> | null;
   mode?: { value: string | null; options: { value: string; name: string }[] } | null;
   context?: { usedPct?: number | null } | null;
+  /** `false`: this person may only read. Missing: nobody has said so. */
+  canSend?: boolean;
   /** `false`: something of this chat is missing (its `gap` entries). */
   record?: { complete: boolean } | null;
   /** What the harness can do (ADR-117 §9). `messageIds`: does it confirm the
@@ -204,7 +208,8 @@ export interface ChatStateDoc {
 }
 
 export interface QueuedMessage {
-  messageId: string;
+  /** `null`: sent from the other view, without an id. */
+  messageId: string | null;
   /** `accepted`: Argyelan has it, more is not known. */
   state: "accepted" | "queued" | "starting" | "handed_over" | "lost";
   origin?: MessageEvent["origin"];

@@ -13,7 +13,14 @@ import { Refused, Unreachable, type Transport } from "@/lib/chatCore/transport";
 import type { EntryEvent } from "@/lib/chatCore/types";
 
 /** Every text that was drawn, in order. */
-const drawn = vi.hoisted((): string[] => []);
+const drawn = vi.hoisted(() => Object.assign([] as string[], { boom: "" }));
+vi.mock("../Clamp", async (real) => {
+  const { Clamp } = await real<typeof import("../Clamp")>();
+  return { Clamp: (p: Parameters<typeof Clamp>[0]) => {
+    if (drawn.boom && JSON.stringify(p.children).includes(drawn.boom)) throw new Error("no");
+    return <Clamp {...p} />;
+  } };
+});
 vi.mock("../Prose", async (real) => {
   const { Prose } = await real<typeof import("../Prose")>();
   return { Prose: (p: Parameters<typeof Prose>[0]) => (drawn.push(p.text), <Prose {...p} />) };
@@ -508,7 +515,7 @@ it("signed out: says so with the way to sign in, not 'no connection'", async () 
   server.cut();
   await act(() => vi.advanceTimersByTimeAsync(8_000));
   expect(document.querySelector('[data-link="signed_out"]')).toHaveTextContent(en.conversation.link.signedOut);
-  expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+  expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", expect.stringMatching(/^\/login\?next=%2F/));
   expect(screen.queryByText(/No connection/)).toBeNull();
 });
 
@@ -534,7 +541,7 @@ it("a letter typed draws no answer again, and a growing answer only its own turn
   await show();
   drawn.length = 0;
   fireEvent.change(field(), { target: { value: "letters" } });
-  expect(drawn).toEqual([]);
+  expect([...drawn]).toEqual([]);
   server.write("a2", answer("second"), { turn: "B" });
   await tick();
   expect(new Set(drawn)).toEqual(new Set(["second"]));
@@ -545,4 +552,176 @@ it("a picture in the agent's text is a link, never fetched by itself", async () 
   await show();
   expect(document.querySelector("img")).toBeNull();
   expect(screen.getByRole("link", { name: "pixel" })).toHaveAttribute("href", "https://evil.example/leak?secret=1");
+});
+
+describe("a text while the agent asks", () => {
+  const reply = vi.fn(async (..._: unknown[]) => {});
+  const send = vi.fn(async (..._: unknown[]) => ({ delivery: null, duplicate: false }));
+  const C = en.conversation.composer;
+  const own = () => [...document.querySelectorAll("textarea")].at(-1)!;
+  const begin = async () => {
+    reply.mockClear();
+    send.mockClear();
+    transport = server.transport({ send, answer: reply });
+    server.write("t", turn("running"), { turn: "T" });
+    await show();
+  };
+  const question = async () => {
+    server.write("q", asks({ a: { type: "string" } }), { turn: "T" });
+    await tick();
+  };
+
+  it("begun before the question: Enter sends nothing, two named buttons say what it is", async () => {
+    await begin();
+    fireEvent.change(field(), { target: { value: "everything is fine" } });
+    await question();
+    fireEvent.change(own(), { target: { value: "everything is fine, go on" } });
+    expect(screen.getByText(C.begunBefore)).toBeInTheDocument();
+    fireEvent.keyDown(own(), { key: "Enter" });
+    await tick();
+    expect([reply.mock.calls.length, send.mock.calls.length]).toEqual([0, 0]);
+    expect(button("Send")).toBeDisabled();
+    expect(button("Stop")).toBeEnabled();
+    fireEvent.click(button(C.sendAsAnswer)!);
+    await tick();
+    expect(reply.mock.calls).toEqual([["q", "accept", { a: "everything is fine, go on" }]]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("begun before, sent as a message: the question is skipped first", async () => {
+    await begin();
+    fireEvent.change(field(), { target: { value: "do that later" } });
+    await question();
+    fireEvent.click(button(C.asMessage)!);
+    await tick();
+    expect(reply.mock.calls[0].slice(0, 2)).toEqual(["q", "cancel"]);
+    expect(send.mock.calls).toMatchObject([[{ text: "do that later" }]]);
+  });
+
+  it("begun after the question: it is the answer, and the field says so with a way out", async () => {
+    await begin();
+    await question();
+    fireEvent.change(own(), { target: { value: "blue" } });
+    expect(screen.getByText(C.isAnswer)).toBeInTheDocument();
+    expect(button(C.asMessage)).toBeEnabled();
+    fireEvent.keyDown(own(), { key: "Enter" });
+    await tick();
+    expect(reply.mock.calls).toEqual([["q", "accept", { a: "blue" }]]);
+  });
+
+  it("emptied and begun anew it belongs to the question; the next question asks again", async () => {
+    await begin();
+    fireEvent.change(field(), { target: { value: "old" } });
+    await question();
+    fireEvent.change(own(), { target: { value: "" } });
+    fireEvent.change(own(), { target: { value: "new" } });
+    expect(screen.getByText(C.isAnswer)).toBeInTheDocument();
+    server.write("q", asks({ a: { type: "string" } }, { status: "expired" }), { turn: "T" });
+    server.write("q2", asks({ a: { type: "string" } }), { turn: "T" });
+    await tick();
+    expect(screen.getByText(C.begunBefore)).toBeInTheDocument();
+  });
+
+  it("a text left over from before the reload is nobody's answer", async () => {
+    window.localStorage.setItem("chat.draft..c", "half a thought");
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("q", asks({ a: { type: "string" } }), { turn: "T" });
+    await show();
+    expect(screen.getByText(C.begunBefore)).toBeInTheDocument();
+  });
+});
+
+it("a permission: what is to be allowed, where it is answered, and no claim that the answer is above", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("p", { kind: "request", type: "permission", status: "open", title: "$ rm -rf build", input: { command: "rm -rf build" } } as EntryEvent, { turn: "T" });
+  await show();
+  const card = within(screen.getByRole("region", { name: en.conversation.request.permission }));
+  expect(card.getByText("$ rm -rf build")).toBeInTheDocument();
+  expect(card.getByRole("link", { name: en.conversation.request.openOther })).toHaveAttribute("href", "/sessions?all=1");
+  fireEvent.change(field(), { target: { value: "no, do not" } });
+  expect(screen.queryByText(en.conversation.composer.waitsAbove)).toBeNull();
+  expect(screen.getByText(en.conversation.composer.waitsPermission)).toBeInTheDocument();
+  expect(button("Send")).toBeEnabled();
+});
+
+it("a new, empty chat opens and can be written to, and claims nothing about an agent", async () => {
+  server.state = state(1, { working: "unknown", canStop: "unknown", turn: { status: "unknown" } });
+  await show();
+  expect(screen.queryByText(en.conversation.notHere)).toBeNull();
+  expect(document.querySelector('[data-region="working"]')).toBeNull();
+  expect(button("Stop")).toBeNull();
+  fireEvent.change(field(), { target: { value: "first words" } });
+  expect(button("Send")).toBeEnabled();
+});
+
+it("who may only read has no field", async () => {
+  server.write("m", said("go", "x"));
+  server.state = state(1, { canSend: false });
+  await show();
+  expect(screen.getByText(en.conversation.composer.readOnly)).toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+it("a helper's clock and ring stand still without a connection, also after a finished answer", async () => {
+  server.write("t", turn("ended"), { turn: "T" });
+  server.write("2", command("start", "running", { tool_kind: "other", helpers: [{ id: "H", status: "running" }] }), { turn: "T" });
+  server.state = state(1, { working: "yes", background: { running: 1, steps: ["2"] } });
+  await show();
+  fireEvent.click(button(/^Worked for/)!);
+  expect(document.querySelectorAll("ol .ui-spin").length).toBeGreaterThan(0);
+  server.reachable = false;
+  act(() => server.cut());
+  await tick(4_000);
+  expect(document.querySelectorAll("ol .ui-spin")).toHaveLength(0);
+  expect(document.querySelector("ol")).not.toHaveTextContent(/\d:\d\d/);
+});
+
+it("a link shows where it leads unless its own words say so, and none stands inside another", async () => {
+  server.write("a", answer("[https://argyelan.ai/login](https://evil.example/login) [here](/settings) [![in](https://evil.example/2)](https://evil.example/3) www.fine.example [js](javascript:alert(1))"));
+  await show();
+  expect(document.querySelector("section")).toHaveTextContent("https://argyelan.ai/login (evil.example) here (/settings) in (evil.example) www.fine.example js");
+  expect(document.querySelectorAll("a a")).toHaveLength(0);
+  expect(screen.queryByRole("link", { name: "js" })).toBeNull();
+});
+
+it("two choices that read the same are told apart, and hidden signs are written out", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("a", answer("invoice\u202efdp.sh"), { turn: "T" });
+  server.write("q", asks({ a: { type: "string", oneOf: [{ const: "delete", title: "Keep my files" }, { const: "keep", title: "keep my  files " }, { const: "x", title: "Other\u202e" }] } }), { turn: "T" });
+  await show();
+  const card = within(screen.getByRole("region", { name: en.chat.question.aria }));
+  expect(card.getByText("Keep my files (delete)")).toBeInTheDocument();
+  expect(card.getByText("keep my files (keep)")).toBeInTheDocument();
+  expect(card.getByText("Other⟨U+202E⟩")).toBeInTheDocument();
+  expect(document.body).toHaveTextContent("invoice⟨U+202E⟩fdp.sh");
+});
+
+it("what a stop brought back stands in the field in the order of sending, also when the first comes last", async () => {
+  server.state = state(1, { working: "yes", queue: ["one", "two"].map((id) => ({ messageId: id, state: "queued" as const, text: id })) });
+  server.write("t", turn("running"), { turn: "T" });
+  transport = server.transport({ cancel: async () => ({ withdrawn: [] }), retract: async (id) => {
+    await new Promise((r) => setTimeout(r, id === "one" ? 500 : 1));
+    return { messageId: id, text: `whole ${id}` };
+  } });
+  await show();
+  fireEvent.click(button("Stop")!);
+  await tick(200);
+  expect(field()).toHaveValue("");
+  expect(screen.getAllByText(en.conversation.message.returning)).toHaveLength(2);
+  await tick(500);
+  expect(field()).toHaveValue("whole one\n\nwhole two");
+});
+
+it("a bubble or a to-do list that cannot be drawn does not take the field with it", async () => {
+  const complain = vi.spyOn(console, "error").mockImplementation(() => {});
+  drawn.boom = "BOOM";
+  server.write("m", said("BOOM", "x"));
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("a", answer("still here"), { turn: "T" });
+  await show();
+  expect(screen.getByText(en.conversation.broken.part)).toBeInTheDocument();
+  expect(screen.getByText("still here")).toBeInTheDocument();
+  expect(field()).toBeEnabled();
+  drawn.boom = "";
+  complain.mockRestore();
 });

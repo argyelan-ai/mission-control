@@ -6646,7 +6646,9 @@
       "backReloaded": "Reconnected · history loaded again",
       "close": "Close",
       "backNew": "Reconnected · everything loaded",
-      "signedOut": "Signed out · as shown before"
+      "signedOut": "Signed out · as shown before",
+      "changed": "The sign-in changed in another tab",
+      "reload": "Load again"
     },
     "away": "While you were away · {count, plural, one {# new entry} other {# new entries}}",
     "turn": {
@@ -6679,7 +6681,8 @@
       "fetch": "Web",
       "agent": "Helper",
       "ask": "Question",
-      "other": "Tool"
+      "other": "Tool",
+      "permission": "Permission"
     },
     "step": {
       "running": "running · {clock}",
@@ -6744,7 +6747,11 @@
       "empty": "No answer came",
       "accepted": "Accepted · no word from the agent yet",
       "unconfirmedHint": "Trying again never sends it twice.",
-      "returning": "Taking back …"
+      "returning": "Taking back …",
+      "unreturned": "Not taken back yet, nobody answers",
+      "part": "Only the beginning is still there",
+      "kept": "Still waits, it could not be taken back",
+      "toField": "Put into the field"
     },
     "reason": {
       "no_connection": "no connection",
@@ -6788,7 +6795,8 @@
       "already_arrived": "Already with the agent.",
       "already_answered": "Already answered.",
       "other": "That did not work: {reason}.",
-      "stop_unanswered": "Nobody has answered the stop yet. You can stop again."
+      "stop_unanswered": "Nobody has answered the stop yet. You can stop again.",
+      "kept": "Stopped. What still waits could not be taken back."
     },
     "composer": {
       "placeholder": "Message the agent …",
@@ -6814,7 +6822,13 @@
       "stopAndSend": "Stop the agent and send this",
       "fixFiles": "Remove the red file to send",
       "retryUpload": "Upload {name} again",
-      "unheard": "Handed in. Nothing heard from the agent yet."
+      "unheard": "Handed in. Nothing heard from the agent yet.",
+      "isAnswer": "This goes out as your answer",
+      "begunBefore": "The agent asked something while you were typing",
+      "sendAsAnswer": "Send as answer",
+      "asMessage": "Skip the question and send as a message",
+      "waitsPermission": "The agent waits for something you answer in the other view",
+      "readOnly": "You can read this chat, but not write in it."
     },
     "todo": {
       "progress": "{done} of {total} done",
@@ -6825,7 +6839,11 @@
       "open": "open"
     },
     "request": {
-      "later": "This request can’t be answered here yet."
+      "permission": "The agent asks for a permission",
+      "question": "The agent asks something",
+      "unnamed": "It did not say for what.",
+      "answeredThere": "It cannot be answered here yet, only in the other view.",
+      "openOther": "Open the other view"
     },
     "code": {
       "busy": "the agent was still busy",

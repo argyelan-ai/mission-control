@@ -12,11 +12,13 @@ import { Button } from "@/components/foundation/Button";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { plain } from "@/lib/chatCore/steps";
 import { useChat } from "@/lib/chatCore/useChat";
+import { ALL_CHATS_HREF } from "@/lib/chatLinks";
 import { formatClockTime } from "@/lib/clockTime";
 import { Composer } from "./Composer";
 import { Announcer } from "./Announcer";
 import { Guard } from "./Guard";
 import { SignIn } from "./OperatorMessage";
+import { OtherView } from "./PermissionCard";
 import { Thread } from "./Thread";
 import { ChatId } from "./Picture";
 import { TodoStrip } from "./TodoStrip";
@@ -33,6 +35,13 @@ function LinkStrip({ chat, onClose }: { chat: ChatSnapshot; onClose: () => void 
   const { link } = chat;
   // Before the chat is loaded its place says why it is not there.
   if (link.kind === "ok" || !chat.store.loaded) return null;
+  if (link.kind === "changed")
+    return (
+      <div role="status" data-link="changed" className="flex min-h-9 shrink-0 items-center justify-center gap-1 hairline-b bg-ui-sidebar px-4 text-sm touch:min-h-11">
+        <span className="min-w-0 text-ui-warn">{t("changed")}</span>
+        <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => window.location.reload()}>{t("reload")}</Button>
+      </div>
+    );
   if (link.kind === "signed_out")
     return (
       <div role="status" data-link="signed_out" className="flex h-9 shrink-0 items-center justify-center gap-1 hairline-b bg-ui-sidebar text-sm touch:h-11">
@@ -93,6 +102,8 @@ export interface ConversationViewProps {
   onBack?: () => void;
   /** Opens another chat (`/new` and `/clear` make one). */
   onOpenChat?: (chatId: string) => void;
+  /** This chat in the other view, where a permission is answered today. */
+  otherViewHref?: string;
   /** Header buttons of later stages (computer, settings, more). */
   actions?: ReactNode;
 }
@@ -137,7 +148,7 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
       <ChatId.Provider value={chatId}><Thread session={session} chat={chat} /></ChatId.Provider>
       <Announcer chat={chat} />
       <Messages session={session} chat={chat} />
-      {chat.timeline.plan ? <TodoStrip todo={chat.timeline.plan} /> : null}
+      {chat.timeline.plan ? <Guard of={chat.timeline.plan} instead={<p className="px-4 text-center text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><TodoStrip todo={chat.timeline.plan} /></Guard> : null}
       <Composer session={session} chat={chat} draft={draft} />
       {over ? <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ui-foreground/30 bg-ui-background/90 text-sm">{t("composer.drop")}</div> : null}
     </main>
@@ -160,7 +171,7 @@ export function ConversationView(props: ConversationViewProps) {
   const [tries, setTries] = useState(0);
   return (
     <Guard of={`${props.chatId} ${tries}`} instead={<Broken onAgain={() => setTries(tries + 1)} />}>
-      <Conversation key={`${props.chatId} ${tries}`} {...props} />
+      <OtherView.Provider value={props.otherViewHref ?? ALL_CHATS_HREF}><Conversation key={`${props.chatId} ${tries}`} {...props} /></OtherView.Provider>
     </Guard>
   );
 }

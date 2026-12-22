@@ -30,6 +30,8 @@ export interface MessageItem {
   at: Position;
   messageId: string | null;
   text: string;
+  /** Only the beginning of the text is here (the queue carries previews). */
+  cut?: boolean;
   attachments: SentAttachment[];
   status: SentStatus;
 }
@@ -157,7 +159,7 @@ function sameItem(a: TimelineItem, b: TimelineItem): boolean {
   if (a.type === "note") return a.note === (b as NoteItem).note;
   if (a.type === "message") {
     const o = b as MessageItem;
-    return a.text === o.text && a.messageId === o.messageId && same(a.status, o.status) && sameList(a.attachments, o.attachments);
+    return a.text === o.text && a.cut === o.cut && a.messageId === o.messageId && same(a.status, o.status) && sameList(a.attachments, o.attachments);
   }
   const o = b as TurnItem;
   // The files come from the steps: equal steps, equal files.
@@ -276,16 +278,18 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   }
 
   const messageIds = new Set(messages.keys());
-  for (const q of s.state?.queue ?? []) {
-    if (messageIds.has(q.messageId) || (q.origin ?? "operator") !== "operator") continue;
-    messageIds.add(q.messageId);
+  for (const [n, q] of (s.state?.queue ?? []).entries()) {
+    if ((q.messageId && messageIds.has(q.messageId)) || (q.origin ?? "operator") !== "operator") continue;
+    if (q.messageId) messageIds.add(q.messageId);
     // It has no place yet: behind everything that has one.
-    items.push({ type: "message", key: `msg:${q.messageId}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: (q.chars ?? 0) > q.text.length ? `${q.text} …` : q.text, attachments: q.attachments ?? [], status: { kind: q.state === "handed_over" ? "starting" : q.state } });
+    items.push({ type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: { kind: q.state === "handed_over" ? "starting" : q.state } });
   }
 
   const unheard = s.state?.turn?.status === "unknown";
-  const working: Known = s.state ? (unheard && s.state.working === "no" ? "unknown" : s.state.working) : running.length ? "yes" : "no";
-  const canStop = s.state ? (s.state.canStop ?? s.state.working) !== "no" : running.length > 0;
+  // A chat nothing was ever sent to: nobody was heard, and nobody should be.
+  const untouched = unheard && !stored.length && !s.state?.queue?.length;
+  const working: Known = !s.state ? (running.length ? "yes" : "no") : untouched ? "no" : unheard && s.state.working === "no" ? "unknown" : s.state.working;
+  const canStop = untouched ? false : s.state ? (s.state.canStop ?? s.state.working) !== "no" : running.length > 0;
   const planTurn = plan?.turn ?? null;
   const planOpen = plan && plan.event.items.length > 0 && (plan.event.items.some((i) => i.status !== "completed") || runs(planTurn));
   const old = new Map(before?.items.map((i) => [i.key, i]));
@@ -295,7 +299,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
       return was && sameItem(was, i) ? was : i;
     }),
     working,
-    unheard,
+    unheard: unheard && !untouched,
     since: running.length ? (running[0].began ?? running[0].ts ?? null) : null,
     waiting: [...turnItems.values()].some((t) => t.waiting.length > 0),
     helpers: running.length ? 0 : (s.state?.background?.running ?? 0),

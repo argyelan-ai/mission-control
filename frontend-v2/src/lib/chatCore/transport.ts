@@ -50,7 +50,8 @@ export interface Taken {
 
 /** A message that will never reach the agent any more, as it was typed. */
 export interface Withdrawn {
-  messageId: string;
+  /** `null`: it was sent from the other view, without an id. */
+  messageId: string | null;
   text?: string | null;
   attachments?: SentAttachment[] | null;
 }
@@ -76,8 +77,10 @@ export interface Transport {
    *  be asked again: the same answer, with the full text. An id the server does
    *  not know is withdrawn from then on (no text). */
   retract(messageId: string): Promise<Withdrawn | undefined>;
-  /** Stops first, then takes back what waits. */
-  cancel(): Promise<{ withdrawn?: Withdrawn[] } | undefined>;
+  /** Stops first, then takes back what waits. `stopId`: one per tap; the same
+   *  id again gives the same answer and stops nothing a second time (a server
+   *  that does not know it yet ignores it). */
+  cancel(stopId: string): Promise<{ withdrawn?: Withdrawn[]; kept?: string[] } | undefined>;
   setMode(mode: string): Promise<void>;
   upload(file: File, signal: AbortSignal): Promise<SentAttachment>;
 }
@@ -163,7 +166,7 @@ export function httpTransport(chatId: string): Transport {
     },
     again: (id) => call(`${messagePath(id)}/again`, { method: "POST" }),
     retract: (id) => call(messagePath(id), { method: "DELETE" }),
-    cancel: () => post("/cancel", { takeBack: true }),
+    cancel: (stopId) => post("/cancel", { takeBack: true, stopId }),
     answer: (key, action, content) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content }),
     setMode: (mode) => post("/mode", { mode }),
     upload: (file, signal) => {

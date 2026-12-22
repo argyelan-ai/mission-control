@@ -52,9 +52,13 @@ class Chat {
   get state() {
     const turns = [...this.entries.values()].filter((e) => e.event.kind === "turn" && e.event.status === "running");
     const working = this.silent || (this.known.lastStop?.outcome === "incomplete" && !turns.length) ? "unknown" : turns.length || this.helpers.length ? "yes" : "no";
+    // As the core does it: before the first message everything is unknown but
+    // what the program can do.
+    const untouched = !this.entries.size && !this.queue.length;
     return {
-      working,
-      canStop: working,
+      working: untouched ? "unknown" : working,
+      canStop: untouched ? "unknown" : working,
+      turn: { status: untouched ? "unknown" : turns.length ? "running" : "idle" },
       background: { running: this.helpers.length, steps: this.helpers },
       queue: this.queue.map((id) => ({ messageId: id, origin: "operator", state: this.sent.get(id).state === "lost" ? "lost" : this.turn ? "queued" : "starting", ...preview(this.sent.get(id).text), attachments: this.sent.get(id).attachments })),
       ...this.known,
@@ -174,10 +178,16 @@ async function runTurn(chat, messageId, act) {
     while (!turn.answers.has(key)) await wait(50);
     return turn.answers.get(key);
   };
+  const permission = async (event) => {
+    const key = `req:perm:${randomUUID().slice(0, 8)}`;
+    chat.put(key, { kind: "request", type: "permission", status: "open", ...event }, at);
+    turn.open = key;
+    while (!turn.answers.has(key)) await wait(50);
+  };
   let reason = "completed";
   let code = null;
   try {
-    await act({ chat, at, wait, grow, step, ask });
+    await act({ chat, at, wait, grow, step, ask, permission });
   } catch (e) {
     if (e instanceof Empty) code = "empty_turn";
     else if (e instanceof Stopped) [reason, code] = turn.lost ? ["interrupted", "restarted"] : turn.unsure ? ["error", "stop_incomplete"] : ["cancelled", null];
@@ -206,6 +216,10 @@ const PLAY = {
   ask: async (a) => {
     const got = await a.ask("Which colour do you prefer?", { type: "object", properties: { colour: { type: "string", oneOf: [{ const: "Red", title: "Red", description: "Warm" }, { const: "Blue", title: "Blue" }], default: "Red" } } });
     await a.grow(`You chose **${got?.colour ?? "nothing"}**.`);
+  },
+  permit: async (a) => {
+    await a.permission({ title: "$ rm -rf build", tool_kind: "execute", input: { command: "rm -rf build" }, choices: [{ id: "once", name: "Allow once" }] });
+    await a.grow("Done.");
   },
   word: async (a) => {
     const got = await a.ask("What shall the file be called?", { type: "object", properties: { name: { type: "string" } }, required: ["name"] });

@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { Counts, Diff } from "./Diff";
 import { Guard } from "./Guard";
 import { Prose } from "./Prose";
+import { PermissionCard, isAnswerable } from "./PermissionCard";
 import { QuestionCard, type AnswerFn } from "./QuestionCard";
 import { STEP_ICON, StepRow } from "./StepRow";
 import { between, duration } from "./format";
@@ -188,10 +189,10 @@ export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, i
           ) : null}
         </div>
       ) : null}
-      {item.waiting.map((w) => (w.request.type === "question" && w.request.schema ? <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><QuestionCard id={w.key} request={w.request} onAnswer={onAnswer} /></Guard> : <p key={w.key} className="rounded-xl hairline bg-ui-card px-4 py-3 text-sm text-ui-muted-foreground">{t("request.later")}</p>))}
+      {item.waiting.map((w) => (isAnswerable(w.request) ? <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><QuestionCard id={w.key} request={w.request} onAnswer={onAnswer} /></Guard> : <PermissionCard key={w.key} request={w.request} />))}
       {away && newAnswer >= 0 ? <Divider>{away.label}</Divider> : null}
       {/* The growing text has the key of its entry, so the stored one takes over in place. */}
-      {item.answers.map((a) => <Prose key={a.key} text={a.text} growing={a.growing} />)}
+      {item.answers.map((a) => <Guard key={a.key} of={a.text} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><Prose text={a.text} growing={a.growing} /></Guard>)}
       {!running && item.files.length ? <FilesCard files={item.files} /> : null}
     </section>
   );

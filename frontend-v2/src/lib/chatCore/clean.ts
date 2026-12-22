@@ -107,7 +107,7 @@ function cleaned(raw: unknown): EntryEvent {
         ...(raw.beginning === "unknown" ? { beginning: "unknown" as const } : {}),
       } satisfies TurnEvent;
     case "request":
-      return { ...base, kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? "", schema: schema(raw.schema), plan_approval: raw.plan_approval === true, title: str(raw.title), answer: raw.answer, reason: str(raw.reason) };
+      return { ...base, kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, answer: raw.answer, reason: str(raw.reason) };
     case "compaction":
       return { ...base, kind, text };
     case "gap":
@@ -152,12 +152,13 @@ export function cleanState(raw: unknown): ChatStateDoc | null {
     ...(raw.canStop === undefined ? {} : { canStop: oneOf(raw.canStop, KNOWN, "unknown") }),
     turn: isObject(turn) ? { status: str(turn.status) } : null,
     background: isObject(background) ? { running: num(background.running) ?? 0, steps: strings(background.steps) } : null,
-    queue: objects(raw.queue).flatMap((q): QueuedMessage[] => (str(q.messageId) ? [{ messageId: q.messageId as string, state: oneOf(q.state, QUEUE_STATE, "accepted"), origin: q.origin == null ? null : oneOf(q.origin, ["operator", "task", "nudge", "handoff"] as const, "nudge"), at: str(q.at), text: str(q.text) ?? "", chars: num(q.chars), attachments: attachments(q.attachments) }] : [])),
+    queue: objects(raw.queue).flatMap((q): QueuedMessage[] => [{ messageId: str(q.messageId), state: oneOf(q.state, QUEUE_STATE, "accepted"), origin: q.origin == null ? null : oneOf(q.origin, ["operator", "task", "nudge", "handoff"] as const, "nudge"), at: str(q.at), text: str(q.text) ?? "", chars: num(q.chars), attachments: attachments(q.attachments) }]),
     lastStop: isObject(lastStop) ? { turn: str(lastStop.turn), outcome: oneOf(lastStop.outcome, ["stopped", "incomplete", "unknown"] as const, "unknown"), at: str(lastStop.at) } : null,
     model: confirmed(raw.model),
     effort: confirmed(raw.effort),
     mode: isObject(mode) ? { value: str(mode.value), options: objects(mode.options).flatMap((o) => (str(o.value) ? [{ value: o.value as string, name: str(o.name) ?? (o.value as string) }] : [])) } : null,
     context: isObject(context) ? { usedPct: num(context.usedPct) } : null,
+    ...(typeof raw.canSend === "boolean" ? { canSend: raw.canSend } : {}),
     record: isObject(record) ? { complete: record.complete !== false } : null,
     capabilities: isObject(capabilities)
       ? {

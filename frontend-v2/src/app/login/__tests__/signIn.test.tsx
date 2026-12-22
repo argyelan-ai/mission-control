@@ -55,4 +55,24 @@ describe("sign in", () => {
     expect(await screen.findByLabelText(/^name$/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/repeat password/i)).toBeInTheDocument();
   });
+
+  it.each([
+    ["a page of this app", "/conversation?chat=a%26b", "/conversation?chat=a%26b"],
+    ["another host", "//evil.example/x", "/"],
+    ["another host, disguised", "/\\evil.example", "/"],
+    ["a script", "javascript:alert(1)", "/"],
+    ["the login page itself", "/login?next=/x", "/"],
+  ])("leads back to where it was asked from: %s", async (_, next, goes) => {
+    window.history.replaceState(null, "", `/login?next=${encodeURIComponent(next)}`);
+    vi.spyOn(api.auth, "login").mockResolvedValue({ access_token: "t", user: { id: "1", email: "e", name: "n", role: "admin" } } as never);
+    vi.spyOn(api.auth, "firstRun").mockResolvedValue({ wizard_pending: false } as never);
+    render(<LoginPage />);
+    const button = await screen.findByRole("button", { name: /^sign in$/i });
+    type(/email/i, "you@example.com");
+    type(/^password$/i, "secret");
+    replace.mockClear();
+    fireEvent.click(button);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(goes));
+    window.history.replaceState(null, "", "/");
+  });
 });

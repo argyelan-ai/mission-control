@@ -10,8 +10,10 @@ import { isForThisView, placeAfter } from "@/lib/chatCore/timeline";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { Guard } from "./Guard";
 import { LocalMessage, SentMessage, SignIn } from "./OperatorMessage";
+import { OtherViewLink } from "./PermissionCard";
 import { NoteText } from "./StepRow";
 import { Turn } from "./Turn";
+import { waitsForRest } from "./useDraft";
 import { useFollow } from "./useFollow";
 import { reasonText } from "./format";
 
@@ -38,7 +40,8 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
   const { store, timeline, outbox } = chat;
   // On the way back into the field: this device's own bubble says so.
   const back = new Set(outbox.filter((i) => i.phase === "returning" || i.phase === "returned").map((i) => i.messageId));
-  const items = placeAfter(back.size ? timeline.items.filter((i) => i.type !== "message" || !i.messageId || !back.has(i.messageId)) : timeline.items, outbox.filter((i) => i.phase !== "returned"));
+  const shown = outbox.filter((i) => (i.phase === "returned" ? waitsForRest(i, outbox) : i.phase !== "unreturned" || !timeline.messageIds.has(i.messageId)));
+  const items = placeAfter(back.size ? timeline.items.filter((i) => i.type !== "message" || !i.messageId || !back.has(i.messageId)) : timeline.items, shown);
   const [first] = items;
   const { box, content, atEnd, toEnd, isReading, anchor } = useFollow(first ? ("type" in first ? first.key : first.messageId) : null);
 
@@ -54,7 +57,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
   }
 
   const silent = timeline.working === "unknown";
-  const frozen = silent || chat.link.kind === "lost" || chat.link.kind === "signed_out";
+  const frozen = silent || chat.link.kind !== "ok" && chat.link.kind !== "back";
   const missed = chat.away;
   const away = useMemo(() => (missed ? { firstKey: missed.firstKey, label: t("away", { count: missed.count }) } : null), [missed, t]);
   const part = <p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>;
@@ -78,20 +81,22 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
     ) : (
       <Loading label={t("loading")} />
     );
-  else if (!isForThisView(store.state)) body = <Centered>{t("notHere")}</Centered>;
+  else if (!isForThisView(store.state)) body = <Centered><p>{t("notHere")}</p><OtherViewLink /></Centered>;
   else if (!items.length) body = <Centered>{t("empty")}</Centered>;
   else
     body = items.map((item) => {
-      if (!("type" in item)) return <LocalMessage key={item.messageId} item={item} onRetry={session.retryLocal} onDiscard={session.discard} onEdit={session.edit} />;
+      if (!("type" in item)) return <Guard key={item.messageId} of={item} instead={part}><LocalMessage item={item} onRetry={item.phase === "unreturned" ? session.returnAgain : session.retryLocal} onDiscard={session.discard} onEdit={session.edit} /></Guard>;
       if (item.type === "turn") {
         const mine = away && (item.steps.some((s) => s.key === away.firstKey) || item.answers.some((a) => a.key === away.firstKey));
         const runs = item.turn?.status === "running";
-        return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={runs && frozen} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} /></Guard>;
+        // A helper can work on after its turn: its clock must stand still as well.
+        const moves = runs || item.steps.some((s) => s.status === "running" || s.helpers?.some((h) => h.status === "running"));
+        return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} /></Guard>;
       }
       const divider = away?.firstKey === item.key ? <Divider key="away">{away.label}</Divider> : null;
       if (item.type === "note") return [divider, <Guard key={item.key} of={item} instead={part}><p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p></Guard>];
       // The same key as on the way out: the bubble stays where it is.
-      return [divider, <SentMessage key={item.messageId ?? item.key} item={item} retrying={!!item.messageId && chat.retrying.has(item.messageId)} onRetry={session.tryAgain} onTakeBack={session.retract} />];
+      return [divider, <Guard key={item.messageId ?? item.key} of={item} instead={part}><SentMessage item={item} kept={!!item.messageId && chat.kept.has(item.messageId)} retrying={!!item.messageId && chat.retrying.has(item.messageId)} onRetry={session.tryAgain} onTakeBack={session.retract} /></Guard>];
     });
 
   return (

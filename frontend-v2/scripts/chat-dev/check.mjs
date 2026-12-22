@@ -115,11 +115,43 @@ const CHECKS = {
     await p.say("one word");
     await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
     await p.field.fill("report.md");
+    assert((await line.innerText()).includes(T.composer.isAnswer), "the field says that it is the answer");
     await p.shot("04i-question-free-text");
     await p.btn(T.composer.send).last().click();
     await p.ended(3);
     assert((await p.text()).includes("It is called report.md now."), "the text was the answer");
     same(userEntries(await p.look()).length, 3, "and no message of its own");
+  },
+  "text begun before the question GES-16 EIN-07": async () => {
+    const p = await open("weather-running");
+    const line = p.page.locator('[data-region="working"]');
+    await p.field.fill("everything is fine, go on");
+    await dev("put", { chat: "weather-running", key: "req:late", turn: "weather", event: { kind: "request", type: "question", status: "open", message: "Which folder may I delete?", schema: { type: "object", properties: { a: { type: "string" } } } } });
+    await until(async () => (await line.innerText()).includes(T.composer.begunBefore), "says that the agent asked meanwhile");
+    await p.field.press("Enter");
+    await sleep(300);
+    same(await p.field.inputValue(), "everything is fine, go on", "Enter sends neither");
+    for (const name of [T.composer.sendAsAnswer, T.composer.asMessage, T.composer.stop]) assert(await p.btn(name, line).isEnabled(), `offers "${name}"`);
+    await p.shot("04k-text-begun-before");
+  },
+  "permission GES-16": async () => {
+    const p = await open("playground");
+    await p.say("permit this");
+    const card = p.page.getByRole("region", { name: T.request.permission });
+    await card.waitFor();
+    assert((await card.innerText()).includes("$ rm -rf build"), "names what is to be allowed");
+    same(await card.getByRole("link").getAttribute("href"), "/sessions?all=1", "the way to the other view");
+    await p.field.fill("no, do not");
+    const line = await p.page.locator('[data-region="working"]').innerText();
+    assert(line.includes(T.composer.waitsPermission) && !line.includes(T.composer.waitsAbove), `claims no answer above (${line})`);
+    await p.shot("04l-permission");
+  },
+  "a new chat takes the first words EIN-01 ALL-04": async () => {
+    const p = await open("empty");
+    same(await p.page.locator('[data-region="working"]').count(), 0, "nobody is waited for");
+    same(await p.btn(T.composer.stop).count(), 0, "nothing to stop");
+    await p.say("hello there");
+    await p.ended(1);
   },
   "stop while typing EIN-06": async () => {
     const p = await open("playground");
@@ -224,6 +256,30 @@ const CHECKS = {
     await p.say("/new");
     await until(async () => /chat=new-/.test(p.page.url()), "goes to the new chat");
     await until(async () => (await p.text()).includes(T.newChat), "which is empty");
+  },
+  "very large font with a question open ALL-12": async () => {
+    for (const [width, pct] of PHONE ? [[390, 200], [320, 200], [320, 130]] : [[1440, 200]]) {
+      await dev("reset");
+      const p = await open("playground");
+      await p.page.setViewportSize({ width, height: PHONE ? 700 : 900 });
+      await p.page.evaluate((x) => (document.documentElement.style.fontSize = `${x}%`), pct);
+      await p.say("ask me");
+      await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
+      await p.field.fill("something typed");
+      await sleep(300);
+      await p.shot(`16-question-${width}-${pct}`);
+      const line = p.page.locator('[data-region="working"]');
+      const out = await p.page.evaluate(() => [...document.querySelectorAll("main button, main textarea, main input")].filter((e) => e.checkVisibility()).map((e) => [e.getAttribute("aria-label") || e.innerText, e.getBoundingClientRect()]).filter(([, r]) => r.left < 0 || r.right > innerWidth + 0.5).map(([n]) => n));
+      same(out, [], `${width} px, ${pct} %: nothing leaves the screen`);
+      const box = await p.page.locator("[data-composer]").boundingBox();
+      const send = await p.btn(T.composer.send).boundingBox();
+      assert(send.x + send.width <= box.x + box.width, `${width} px, ${pct} %: send stays inside the field`);
+      for (const b of [p.btn(T.composer.stop, line), p.btn(T.composer.skipAndSend, line), p.btn(T.composer.send)]) {
+        const r = await b.boundingBox();
+        assert(r.y >= 0 && r.y + r.height <= (PHONE ? 700 : 900), `${width} px, ${pct} %: a button is out of the picture`);
+      }
+      await p.page.close();
+    }
   },
   "cursor in the field EIN-01": async () => {
     const p = await open("weather-done");

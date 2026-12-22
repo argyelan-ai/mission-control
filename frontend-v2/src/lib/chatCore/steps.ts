@@ -48,10 +48,16 @@ export interface Step {
 
 const STEP_KIND: Record<ToolKind, StepKind> = { read: "read", edit: "edit", delete: "edit", move: "edit", search: "search", execute: "command", think: "tool", fetch: "web", other: "tool" };
 
-/** Characters that turn the direction of the text around them. In a name or a
- *  command they make it look like another one, so they are shown, not obeyed. */
-const TURNING = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-export const plain = (s: string): string => s.replace(TURNING, (c) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
+/** Characters that turn the direction of the text around them, or cannot be
+ *  seen at all. In a name or a command they make it look like another one, so
+ *  they are shown, not obeyed. */
+const HIDDEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
+/** In running text the light marks of right-to-left languages have their place;
+ *  what turns whole stretches around has none. */
+const TURNING = /[\u202a-\u202e\u2066-\u2069]/g;
+const written = (c: string) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
+export const plain = (s: string): string => s.replace(HIDDEN, written);
+export const plainProse = (s: string): string => s.replace(TURNING, written);
 
 const fileName = (path: string) => path.split("/").pop() || path;
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -85,7 +91,7 @@ function objectOf(ev: ToolEvent, sort: ToolKind): string {
  */
 export function toolStep(key: string, ev: ToolEvent, turnRuns: boolean, works: boolean): Step {
   const sort = ev.tool_kind ?? "other";
-  const helpers = ev.helpers?.map((h): HelperView => (h.status === "running" && !turnRuns && !works ? { ...h, status: "silent" } : h));
+  const helpers = ev.helpers?.map((h): HelperView => ({ ...h, id: h.id && plain(h.id), agent: h.agent && plain(h.agent), task: h.task && plain(h.task), status: h.status === "running" && !turnRuns && !works ? "silent" : h.status }));
   const over = ev.status === "running" ? "unfinished" : ev.status;
   return {
     key,
@@ -113,7 +119,7 @@ export function requestStep(key: string, ev: RequestEvent, turnRuns: boolean): S
     kind: "ask",
     status: ev.status !== "open" ? "done" : turnRuns ? "waiting" : "unfinished",
     began: ev.began ?? ev.ts ?? null,
-    text: ev.message ?? ev.title ?? "",
+    text: plain(ev.message || ev.title || ""),
     request: ev,
   };
 }

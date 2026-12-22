@@ -3,6 +3,7 @@
 /** What stands in the message field: text (kept over a reload) and files. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
+import type { OutboxItem } from "@/lib/chatCore/outbox";
 import { Refused } from "@/lib/chatCore/transport";
 import type { SentAttachment } from "@/lib/chatCore/types";
 
@@ -19,6 +20,9 @@ export interface DraftFile {
 }
 
 let nextKey = 0;
+
+/** Others of the same stop are still on their way back. */
+export const waitsForRest = (i: OutboxItem, all: OutboxItem[]): boolean => !!i.batch && all.some((o) => o.batch === i.batch && o.phase === "returning");
 
 export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   const [text, setTextState] = useState(() => session.draft());
@@ -80,7 +84,9 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   const { outbox } = chat;
   useEffect(() => {
     if (!outbox.some((i) => i.phase === "returned")) return;
-    for (const i of session.getSnapshot().outbox.filter((o) => o.phase === "returned").reverse()) {
+    // What came back with one stop waits for the rest of it: one order.
+    const now = session.getSnapshot().outbox;
+    for (const i of now.filter((o) => o.phase === "returned" && !waitsForRest(o, now)).reverse()) {
       putBack(i.text, i.attachments);
       session.taken(i.messageId);
     }

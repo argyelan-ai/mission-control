@@ -26,6 +26,8 @@ const QUIET_MS = 17_000;
 const ASK_BASE_MS = 2_000;
 const ASK_MAX_MS = 60_000;
 const ASK_TRIES = 15;
+/** Taking back says after this many (half a minute) that nobody answers. */
+const RETURN_TRIES = 4;
 /** After this long without its entry the server is asked what became of an
  *  accepted message, then after twice as long, and so on. */
 const ACCEPTED_KEPT_MS = 60_000;
@@ -44,6 +46,9 @@ export type Link =
   | { kind: "lost"; since: number }
   /** The sign-in ran out or was ended. Not tried again by itself. */
   | { kind: "signed_out" }
+  /** Somebody signed out and in again in another tab, perhaps as another
+   *  person: this page belongs to nobody any more and must be loaded again. */
+  | { kind: "changed" }
   /** Everything since the interruption is here. `reloaded`: the chat had to be
    *  loaded again, so nothing can be said about what was missed. */
   | { kind: "back"; reloaded: boolean };
@@ -73,6 +78,8 @@ export interface ChatSnapshot {
   discarded: OutboxItem | null;
   /** Server messages this device is sending again right now. */
   retrying: ReadonlySet<string>;
+  /** Messages a stop could not take back: they still wait. */
+  kept: ReadonlySet<string>;
   /** What this device asked to stop (`Timeline.work`), until its end arrives. */
   stopping: string | null;
   /** What was said once and read on this device. */
@@ -86,6 +93,8 @@ export interface ChatSnapshot {
 export interface SessionOptions {
   /** Who is signed in: unsent messages belong to a person. */
   userId?: string;
+  /** Who is signed in on this device right now; `null` = nobody. */
+  person?: () => string | null;
   storage?: Storage | null;
   online?: () => boolean;
   now?: () => number;
@@ -97,7 +106,11 @@ const reasonOf = (e: unknown): string => (e instanceof Refused ? e.reason : "no_
 const isSignedOut = (e: unknown): boolean => e instanceof Refused && e.status === 401;
 const askDelay = (tries: number) => Math.min(ASK_BASE_MS * 2 ** tries, ASK_MAX_MS);
 /** On their way from the server to the field: not shown as sent any more. */
-const isReturning = (i: OutboxItem) => i.phase === "returning" || i.phase === "returned";
+const RETURNING = new Set<OutboxItem["phase"]>(["returning", "returned", "unreturned", "part"]);
+const isReturning = (i: OutboxItem) => RETURNING.has(i.phase);
+
+/** What is known of a message that waits: enough to ask for the rest. */
+type Waiting = Pick<OutboxItem, "messageId" | "text" | "cut" | "attachments">;
 
 export class ChatSession {
   private snap: ChatSnapshot;
@@ -126,11 +139,17 @@ export class ChatSession {
   private readonly asking = new Map<string, symbol>();
   private readonly watching = new Map<string, ReturnType<typeof setTimeout>>();
   private stopTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Ids the server has withdrawn for good: a new message may take their place. */
+  private readonly withdrawn = new Set<string>();
+  private readonly person: () => string | null;
+  private readonly transport: Transport;
 
-  constructor(chatId: string, private readonly transport: Transport, options: SessionOptions = {}) {
+  constructor(chatId: string, transport: Transport, private readonly options: SessionOptions = {}) {
     const storage = options.storage !== undefined ? options.storage : typeof window === "undefined" ? null : window.localStorage;
     this.outboxStore = createOutbox(chatId, storage, options.userId ?? "");
     this.online = options.online ?? (() => typeof navigator === "undefined" || navigator.onLine);
+    this.person = options.person ?? (() => options.userId ?? "");
+    this.transport = this.guarded(transport);
     this.now = options.now ?? Date.now;
     this.newId = options.newId ?? (() => crypto.randomUUID());
     this.snap = {
@@ -145,12 +164,45 @@ export class ChatSession {
       outbox: this.outboxStore.load().map((i) => (i.phase === "sending" ? { ...i, phase: "unconfirmed" } : i.reason === "signed_out" ? { ...i, reason: undefined } : i)),
       discarded: null,
       retrying: new Set(),
+      kept: new Set(),
       stopping: null,
       told: { incomplete: this.outboxStore.told("incomplete"), plan: this.outboxStore.told("plan") },
       notice: null,
       newChat: null,
     };
   }
+
+  /** Is this still the page of the person it was opened for? */
+  private mine(): boolean {
+    const now = this.person();
+    return this.outboxStore.valid() && (now === null || now === (this.options.userId ?? ""));
+  }
+
+  /** The token belongs to the device, not to this page: nothing of this page
+   *  may go out in the name of somebody else. */
+  private guarded(t: Transport): Transport {
+    const check = <A extends unknown[], T>(fn: (...a: A) => Promise<T>) => (...a: A): Promise<T> => (this.mine() ? fn(...a) : Promise.reject(new Refused(401, "signed_out")));
+    return {
+      newest: check(() => t.newest()),
+      older: check((before: string) => t.older(before)),
+      probe: check((rev: number) => t.probe(rev)),
+      stream: (rev, handlers) => t.stream(rev, handlers),
+      send: check((m: Parameters<Transport["send"]>[0]) => t.send(m)),
+      message: check((id: string) => t.message(id)),
+      answer: check((...a: Parameters<Transport["answer"]>) => t.answer(...a)),
+      again: check((id: string) => t.again(id)),
+      retract: check((id: string) => t.retract(id)),
+      cancel: check((stopId: string) => t.cancel(stopId)),
+      setMode: check((mode: string) => t.setMode(mode)),
+      upload: check((file: File, signal: AbortSignal) => t.upload(file, signal)),
+    };
+  }
+
+  /** Something about the sign-in changed in another tab. */
+  readonly checkPerson = () => {
+    if (!this.mine() || (this.options.userId && this.person() === null)) this.signedOut();
+    else if (this.snap.link.kind === "signed_out") this.wake();
+  };
 
   readonly getSnapshot = (): ChatSnapshot => this.snap;
   readonly subscribe = (fn: () => void): (() => void) => {
@@ -187,6 +239,11 @@ export class ChatSession {
     if (arrived.length) {
       for (const i of arrived) this.outboxStore.remove(i.messageId);
       patch.outbox = this.snap.outbox.filter((i) => !arrived.includes(i));
+    }
+    if (this.snap.kept.size) {
+      const waits = new Set(store.state?.queue?.map((q) => q.messageId));
+      const kept = [...this.snap.kept].filter((id) => waits.has(id));
+      if (kept.length !== this.snap.kept.size) patch.kept = new Set(kept);
     }
     // Over when nothing of it works any more, or when a new word about a stop
     // came: it can also say that nobody could confirm it, once more.
@@ -278,7 +335,8 @@ export class ChatSession {
   /** Asking again cannot help: only signing in does. Coming back to the page
    *  (`wake`) tries once more, in case it happened in another tab. */
   private signedOut() {
-    if (!this.running || this.snap.link.kind === "signed_out") return;
+    const kind = this.mine() || this.person() === null ? "signed_out" : "changed";
+    if (!this.running || this.snap.link.kind === kind) return;
     this.flush();
     this.generation++;
     this.closeStream?.();
@@ -287,7 +345,7 @@ export class ChatSession {
     clearTimeout(this.graceTimer);
     clearTimeout(this.backTimer);
     this.knownAtLoss ??= this.snap.store.loaded ? new Set(this.snap.store.entries.keys()) : null;
-    this.set({ link: { kind: "signed_out" }, away: null, ...(this.snap.store.loaded ? {} : { loadFailed: "signed_out" }) });
+    this.set({ link: { kind }, away: null, ...(this.snap.store.loaded ? {} : { loadFailed: "signed_out" }) });
   }
 
   /** The server took or refused something for another reason: signed in again. */
@@ -346,8 +404,10 @@ export class ChatSession {
     else if (this.snap.link.kind === "signed_out") this.set({ link: { kind: "ok" } });
     this.reloaded = false;
     for (const i of this.snap.outbox) {
+      // Signed in again: it can go out now.
+      if (i.reason === "signed_out") this.setItem(i.messageId, { reason: undefined });
       if (i.phase === "unconfirmed") void this.clarify(i.messageId);
-      else if (i.phase === "returning") void this.bringBack(i.messageId);
+      else if (i.phase === "returning" || i.phase === "unreturned") this.returnAgain(i.messageId);
       // Accepted long ago and still no entry: on an older page, or nobody has it.
       else if (i.phase === "accepted") this.watch(i.messageId, this.now() - i.createdAt > ACCEPTED_KEPT_MS ? 0 : ACCEPTED_KEPT_MS);
     }
@@ -428,7 +488,7 @@ export class ChatSession {
   private async post(item: OutboxItem) {
     const id = item.messageId;
     // Without a network nothing leaves the device: certain, no need to ask.
-    if (!this.online()) return this.setItem(id, item.unsure ? { phase: "unconfirmed" } : { phase: "failed", reason: "no_connection" });
+    if (!this.online()) return this.setItem(id, item.unsure ? { phase: "unconfirmed" } : { phase: "failed", reason: "no_connection", unsent: true });
     try {
       const { newChat } = await this.transport.send({ messageId: id, text: item.text, attachments: item.attachments });
       this.signedIn();
@@ -518,17 +578,17 @@ export class ChatSession {
     const item = this.snap.outbox.find((i) => i.messageId === messageId);
     if (!item || (item.phase !== "failed" && item.phase !== "unconfirmed")) return;
     this.asking.delete(messageId);
-    this.setItem(messageId, { phase: "sending", reason: undefined, triedAt: this.now() });
+    this.setItem(messageId, { phase: "sending", reason: undefined, triedAt: this.now(), unsent: false });
     void this.post(item);
   };
 
   readonly discard = (messageId: string): void => {
-    const item = this.snap.outbox.find((i) => i.messageId === messageId);
+    const item = this.itemOf(messageId);
     // Unconfirmed: it may have arrived, so there is nothing to promise yet.
-    if (!item || item.phase !== "failed") return;
+    if (!item || (item.phase !== "failed" && item.phase !== "part")) return;
     this.forget(messageId);
     this.toBin(item);
-    void this.withdraw(messageId);
+    if (item.phase === "failed") void this.withdraw(item);
   };
 
   private toBin(item: OutboxItem) {
@@ -537,30 +597,39 @@ export class ChatSession {
     this.set({ discarded: item });
   }
 
-  /** Back as a new message: the old id is withdrawn for good. */
+  /** Back as a new message, once it is certain that the old one never runs. */
   readonly undoDiscard = (): void => {
     const old = this.snap.discarded;
     if (!old) return;
     clearTimeout(this.undoTimer);
-    const item: OutboxItem = { ...old, messageId: this.newId(), phase: "failed", to: undefined, unsure: false };
-    this.outboxStore.save(item);
-    this.set({ outbox: [...this.snap.outbox, item].sort((a, b) => a.createdAt - b.createdAt), discarded: null });
+    this.set({ discarded: null });
+    if (old.phase === "part") return this.keep(old);
+    if (old.unsent || this.withdrawn.has(old.messageId)) return this.asNew(old);
+    this.keep({ ...old, phase: "returning", to: "chat" });
+    void this.bringBack(old.messageId);
   };
 
-  /** Puts a failed message into the field to change it. */
+  /** The old id is withdrawn for good; the words go on under a new one. */
+  private asNew(old: OutboxItem) {
+    this.forget(old.messageId);
+    this.keep({ ...old, messageId: this.newId(), phase: "failed", to: undefined, unsure: false });
+  }
+
+  /** Puts a failed message, or the rest of one, into the field to change it. */
   readonly edit = (messageId: string): void => {
     const item = this.itemOf(messageId);
-    if (!item || item.phase !== "failed") return;
+    if (!item || (item.phase !== "failed" && item.phase !== "part")) return;
     // Files the server does not know any more cannot go out again.
-    this.setItem(messageId, { phase: "returned", to: "field", ...(item.reason === "attachment_unknown" ? { attachments: [] } : {}) });
-    void this.withdraw(messageId);
+    this.setItem(messageId, { phase: "returned", to: "field", batch: undefined, ...(item.reason === "attachment_unknown" ? { attachments: [] } : {}) });
+    if (item.phase === "failed") void this.withdraw(item);
   };
 
   /** Nothing of this id may arrive any more, also not a late request. */
-  private async withdraw(messageId: string) {
-    for (let tries = 0; tries < 4 && this.running; tries++) {
+  private async withdraw({ messageId, unsent }: OutboxItem) {
+    for (let tries = 0; !unsent && tries < RETURN_TRIES && this.running; tries++) {
       try {
         await this.transport.retract(messageId);
+        this.withdrawn.add(messageId);
         return;
       } catch (e) {
         if (e instanceof Refused) {
@@ -605,19 +674,31 @@ export class ChatSession {
    */
   readonly retract = async (messageId: string, to: "field" | "bin" = "field"): Promise<void> => {
     const shown = this.snap.timeline.items.find((i): i is MessageItem => i.type === "message" && i.messageId === messageId);
-    if (!shown || this.itemOf(messageId)) return;
-    this.keep({ messageId, text: shown.text, attachments: shown.attachments, after: this.end(), createdAt: this.now(), phase: "returning", to });
+    if (!shown || (this.itemOf(messageId) && this.itemOf(messageId)?.phase !== "unreturned")) return;
+    this.takeBack({ messageId, text: shown.text, cut: shown.cut, attachments: shown.attachments }, { to });
     await this.bringBack(messageId);
   };
 
+  /** From here on this device holds the message, whatever the server says. */
+  private takeBack(m: Waiting, more: Partial<OutboxItem>) {
+    this.keep({ ...m, after: this.end(), createdAt: this.now(), phase: "returning", ...more });
+  }
+
   private keep(item: OutboxItem) {
     this.outboxStore.save(item);
-    this.set({ outbox: [...this.snap.outbox.filter((i) => i.messageId !== item.messageId), item] });
+    const outbox = [...this.snap.outbox.filter((i) => i.messageId !== item.messageId), item];
+    this.set({ outbox: outbox.sort((a, b) => a.createdAt - b.createdAt) });
   }
   private end(): Position | null {
     const last = visibleEntries(this.snap.store).at(-1);
     return last ? { ts: last.ts, seq: last.seq } : null;
   }
+
+  /** Asks once more for a message nobody gave back. */
+  readonly returnAgain = (messageId: string): void => {
+    this.setItem(messageId, { phase: "returning", reason: undefined });
+    void this.bringBack(messageId);
+  };
 
   /** The first try is waited for, further ones go on by themselves. */
   private async bringBack(messageId: string, tries = 0): Promise<void> {
@@ -626,24 +707,41 @@ export class ChatSession {
       const back = await this.transport.retract(messageId);
       if (current()) this.cameBack(messageId, back);
     } catch (e) {
-      if (!current()) return;
+      const item = this.itemOf(messageId);
+      if (!current() || !item) return;
       if (isSignedOut(e)) return this.signedOut();
       if (e instanceof Refused && e.status !== 429) {
-        this.forget(messageId);
-        if (e.reason !== "nothing_running") this.notify(e.reason === "already_running" ? "already_arrived" : e.reason);
-        return;
+        if (e.reason === "already_running") {
+          this.forget(messageId);
+          // Stopping, it was one that had just begun: that is no news.
+          return item.batch ? undefined : this.notify("already_arrived");
+        }
+        return this.notReturned(item, e.reason);
       }
-      if (tries < ASK_TRIES) setTimeout(() => current() && void this.bringBack(messageId, tries + 1), askDelay(tries));
+      if (tries >= RETURN_TRIES) return this.notReturned(item, reasonOf(e));
+      setTimeout(() => current() && void this.bringBack(messageId, tries + 1), askDelay(tries));
     }
+  }
+
+  private notReturned(item: OutboxItem, reason: string) {
+    // One that was thrown away and wanted back: it may have arrived.
+    this.setItem(item.messageId, item.to === "chat" ? { phase: "unconfirmed", unsure: true, to: undefined } : { phase: "unreturned", reason });
   }
 
   private cameBack(messageId: string, back: Withdrawn | undefined) {
     const item = this.itemOf(messageId);
     if (!item) return;
-    const whole: OutboxItem = { ...item, text: back?.text || item.text, attachments: back?.attachments?.length ? back.attachments : item.attachments, phase: "returned" };
-    if (item.to !== "bin") return this.setItem(messageId, whole);
-    this.forget(messageId);
-    this.toBin(whole);
+    this.withdrawn.add(messageId);
+    if (item.to === "chat") return this.asNew(item);
+    if (item.twin) return this.forget(messageId);
+    const whole: OutboxItem = { ...item, text: back?.text || item.text, attachments: back?.attachments?.length ? back.attachments : item.attachments, cut: item.cut && !back?.text, phase: "returned" };
+    if (item.to === "bin") {
+      this.forget(messageId);
+      return this.toBin(whole.cut ? { ...whole, phase: "part" } : whole);
+    }
+    // The server had no words, and here is only their beginning: that is said,
+    // it does not pass for the whole.
+    this.setItem(messageId, whole.cut ? { ...whole, phase: "part" } : whole);
   }
 
   /** The field has it now. */
@@ -651,9 +749,13 @@ export class ChatSession {
 
   // ── the other commands ────────────────────────────────────────────────────
 
-  /** Stops everything of this chat that works, a helper without a turn too;
-   *  first of all the stop, then what waits comes back into the field, so that
-   *  it does not begin the next turn. */
+  /**
+   * Stops everything of this chat that works, a helper without a turn too.
+   * First of all the stop; then every message that waited is accounted for:
+   * the answer brings it back, or names it as kept, or it is asked for by its
+   * id. The answer alone cannot be trusted with that: a browser repeats a
+   * request whose connection broke, and only the first one gets the texts.
+   */
   readonly cancel = async (): Promise<void> => {
     const { work, items } = this.snap.timeline;
     if (!work || this.snap.stopping === work) return;
@@ -664,11 +766,16 @@ export class ChatSession {
       this.set({ stopping: null });
       this.notify("stop_unanswered");
     }, STOP_PATIENCE_MS);
-    const waiting = items.flatMap((i) => (i.type === "message" && i.messageId && ["queued", "accepted", "starting"].includes(i.status.kind) ? [i.messageId] : []));
+    const waits = new Set(["queued", "accepted", "starting"]);
+    const waiting: Waiting[] = [
+      ...items.flatMap((i): Waiting[] => (i.type === "message" && i.messageId && waits.has(i.status.kind) ? [{ messageId: i.messageId, text: i.text, cut: i.cut, attachments: i.attachments }] : [])),
+      ...this.snap.outbox.filter((i) => i.phase === "accepted"),
+    ];
+    /** Of this tap: names the stop, and what comes back with it. */
+    const batch = this.newId();
+    let answer: Awaited<ReturnType<Transport["cancel"]>>;
     try {
-      const { withdrawn = [] } = (await this.transport.cancel()) ?? {};
-      const [after, now] = [this.end(), this.now()];
-      withdrawn.forEach((m, n) => this.keep({ messageId: m.messageId, text: m.text ?? "", attachments: m.attachments ?? [], after, createdAt: now + n, phase: "returned", to: "field" }));
+      answer = await this.transport.cancel(batch);
     } catch (e) {
       // "Nothing runs" is what was asked for: the end is on its way.
       const fine = e instanceof Refused && e.reason === "nothing_running";
@@ -676,10 +783,32 @@ export class ChatSession {
       this.set({ stopping: null });
       if (isSignedOut(e)) this.signedOut();
       else if (!fine) this.notify(reasonOf(e));
-      // The answer got lost: they may be withdrawn, and only their ids bring
-      // the words back.
-      if (!(e instanceof Refused)) for (const id of waiting) void this.retract(id);
+      // Refused for another reason: nothing was stopped, and nothing taken.
+      if (e instanceof Refused && !fine) return;
     }
+    const { withdrawn = [], kept = [] } = answer ?? {};
+    if (kept.length) {
+      this.set({ kept: new Set([...this.snap.kept, ...kept]) });
+      this.notify("kept");
+    }
+    // In the order they were sent; one without an id came from the other view.
+    const [after, now] = [this.end(), this.now()];
+    const order = [...waiting.map((m) => m.messageId), ...withdrawn.flatMap((m) => (m.messageId ? [m.messageId] : []))];
+    const place = (id: string) => now + order.indexOf(id);
+    let last = now + order.length;
+    for (const m of withdrawn) this.keep({ messageId: m.messageId ?? this.newId(), text: m.text ?? "", attachments: m.attachments ?? [], after, createdAt: m.messageId ? place(m.messageId) : last++, phase: "returned", to: "field", batch });
+    const named = new Set([...withdrawn.map((m) => m.messageId), ...kept]);
+    const missing = waiting.filter((m) => !named.has(m.messageId));
+    // Words that came without their id may be those of a message that is named
+    // in the queue. It is withdrawn all the same, but its words stand there once.
+    const nameless = withdrawn.filter((m) => !m.messageId).map((m) => m.text ?? "");
+    const isTwin = (m: Waiting) => {
+      const at = nameless.findIndex((text) => (m.cut ? text.startsWith(m.text) : text === m.text));
+      if (at >= 0) nameless.splice(at, 1);
+      return at >= 0;
+    };
+    for (const m of missing) this.takeBack({ messageId: m.messageId, text: m.text, cut: m.cut, attachments: m.attachments }, { to: "field", batch, createdAt: place(m.messageId), twin: isTwin(m) });
+    for (const m of missing) void this.bringBack(m.messageId);
   };
 
   readonly answer = async (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<boolean> => {
