@@ -1120,6 +1120,14 @@ async def purge_cleared(session: AsyncSession, *, now: datetime | None = None, d
             events.c.chat_id == chat_id,
             or_(events.c.ts <= point, and_(events.c.ts.is_(None), events.c.created_at <= point)),
         )
+        # The words MC sent go with their entries. One that was sent before
+        # the clear and whose turn began after it keeps both.
+        sent = ChatSentMessage.__table__
+        await session.execute(delete(sent).where(
+            sent.c.chat_id == chat_id, sent.c.accepted_at <= point,
+            ~sa_select(events.c.id).where(
+                events.c.chat_id == chat_id, events.c.source_key == "msg:" + sent.c.message_id).exists(),
+        ))
         # One commit per chat: never hold the locks of several chats.
         await session.commit()
     return deleted

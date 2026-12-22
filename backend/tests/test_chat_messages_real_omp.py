@@ -116,6 +116,11 @@ def daemon(monkeypatch, box):
     for module in (agent_chat_input, chat_messages, chat_commands):
         monkeypatch.setattr(module, "transport_for", lambda _a, **_k: way)
     monkeypatch.setattr(agent_chat_input, "read_acp_chat_state", lambda _a: {"commands": []})
+
+    async def confirms(_agent) -> bool:  # what MC reads in the state file, asked for directly
+        return (await way.state()).get("messageIds") is True
+
+    monkeypatch.setattr(chat_messages, "confirms_ids", confirms)
     return way
 
 

@@ -314,7 +314,8 @@ async def test_files_that_are_refused(ask, wire, place, tmp_path, monkeypatch):
 # ── What a chat can do ───────────────────────────────────────────────────
 
 
-async def test_the_state_says_what_the_chat_can_do(client, place):
+async def test_the_state_says_what_the_chat_can_do(client, place, monkeypatch):
+    monkeypatch.setattr("app.services.acp_chat_transport.read_acp_chat_state", lambda _a: {"messageIds": True})
     await _knows(place.own)
     _u, auth = await _user()
 

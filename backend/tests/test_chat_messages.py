@@ -19,12 +19,22 @@ from sqlmodel import select
 from app import database
 from app.config import settings
 from app.models.activity import ActivityEvent
+from app.models.agent import Agent
 from app.models.chat_record import Chat, ChatEvent, ChatSentMessage, ChatSession
 from app.models.reference_file import ReferenceFile
 from app.routers import chat_commands
-from app.services import acp_chat_chats, agent_chat_input, chat_messages, chat_record, reference_cleanup
+from app.services import (
+    acp_chat_chats,
+    acp_chat_transport,
+    agent_chat_input,
+    chat_messages,
+    chat_place,
+    chat_record,
+    reference_cleanup,
+)
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.services.chat_core import state
+from app.services.reference_ingest import lock_file
 from tests.test_chat_core_read import BASE, _act, _user
 from tests.test_chat_core_write import _db
 from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
@@ -88,7 +98,8 @@ class Daemon:
             raise AcpChatUnreachableError("timeout")
         if not self.busy:
             self.ran.append(text)
-        return {"ok": True, "messageId": message_id, "delivery": self._said(message_id)}
+        # Like the real one: the answer is given before the turn begins.
+        return {"ok": True, "messageId": message_id, "delivery": self._said(message_id) | {"state": "queued"}}
 
     def _said(self, message_id):
         return {k: v for k, v in self.ledger[message_id].items() if k != "text"}
@@ -137,6 +148,7 @@ def daemon(monkeypatch) -> Daemon:
         monkeypatch.setattr(module, "transport_for", lambda _a, **_k: d)
     commands = {"commands": []}
     monkeypatch.setattr(agent_chat_input, "read_acp_chat_state", lambda _a: commands)
+    monkeypatch.setattr(acp_chat_transport, "read_acp_chat_state", lambda _a: {"messageIds": True} if d.knows_ids else {})
     return d
 
 
@@ -223,10 +235,10 @@ async def test_mc_has_the_words_before_anything_leaves(chat, daemon, monkeypatch
 
     daemon.prompt = look
     said = await chat.send("  hello\nthere ")
-    assert said == (200, {"messageId": ID, "duplicate": False, "delivery": {"state": "handed_over", "attempt": 1}})
+    assert said == (200, {"messageId": ID, "duplicate": False, "delivery": words("queued")})
     assert [(r.text, r.origin, r.user_id, r.state) for r in there] == [("  hello\nthere ", "operator", chat.user.id, None)]
-    assert daemon.seen == [{"text": "hello\nthere", "origin": "operator", "id": ID}]
-    assert [(r.state, r.attempt) for r in await rows()] == [("handed_over", 1)]
+    assert daemon.seen == [{"text": "  hello\nthere ", "origin": "operator", "id": ID}], "the same bytes every time"
+    assert [(r.state, r.attempt) for r in await rows()] == [("queued", 1)]
 
 
 async def test_one_id_is_one_message(chat, daemon):
@@ -282,6 +294,7 @@ async def test_a_no_to_the_second_attempt_does_not_undo_the_first(chat, daemon):
     daemon.refuses = "queue_full"
     assert await chat.again() == _no(409, "queue_full") and len(await rows()) == 1
     daemon.refuses = None
+    assert (await rows())[0].state == "lost" and (await rows())[0].attempt == 1
     assert (await chat.ask())[1]["delivery"]["state"] == "lost"
 
 
@@ -363,7 +376,7 @@ async def test_the_database_dies_before_the_answer_is_noted(chat, daemon, monkey
 
     monkeypatch.setattr(database, "async_session_maker", broken_after_the_first)
     status, said = await chat.send()
-    assert (status, said["delivery"]["state"]) == (200, "handed_over"), "it was sent, so that is the answer"
+    assert (status, said["delivery"]["state"]) == (200, "queued"), "it was sent, so that is the answer"
     monkeypatch.setattr(database, "async_session_maker", maker)
     assert (await chat.ask())[1]["delivery"]["state"] == "handed_over"
 
@@ -407,7 +420,7 @@ async def test_again_uses_mcs_words_whatever_the_client_still_has(chat, daemon):
     await chat.send(long)
     daemon.restart()
     daemon.busy = False
-    assert (await chat.again())[1] == {"messageId": ID, "duplicate": False, "delivery": words("handed_over", 2)}
+    assert (await chat.again())[1] == {"messageId": ID, "duplicate": False, "delivery": words("queued", 2)}
     assert daemon.ran == [long]
     assert (await chat.again())[1]["duplicate"] is True and daemon.ran == [long]
     assert await chat.again(LATER) == _no(404, "message_unknown")
@@ -728,7 +741,7 @@ async def test_with_the_core_on_the_old_ways_leave_mcs_words_too(chat, daemon, m
     said = await agent_chat_input.send_text(chat.agent, "with id", origin="odd", message_id=ID)
     assert said.message_id == ID
     kept = await rows()
-    assert [(r.text, r.origin, r.state) for r in kept] == [("typed", "operator", "handed_over"), ("with id", None, "handed_over")]
+    assert [(r.text, r.origin, r.state) for r in kept] == [("typed", "operator", "queued"), ("with id", None, "queued")]
     assert [s["id"] for s in daemon.seen] == [r.message_id for r in kept]
     daemon.refuses = "busy"
     with pytest.raises(agent_chat_input.AgentBusyError):
@@ -745,6 +758,381 @@ async def test_the_old_way_does_not_fail_over_the_new_record(chat, daemon, monke
     monkeypatch.setattr(chat_messages.database, "async_session_maker", gone)
     await agent_chat_input.send_text(chat.agent, "typed", origin="operator")
     assert daemon.ran == ["typed"]
+
+
+# ── After the independent review ─────────────────────────────────────────
+
+
+async def _entry_of(chat_id, message_id: str = ID, days: float = 0) -> None:
+    """The message's turn has begun: its entry is in the chat."""
+    async with _db() as s:
+        sess = ChatSession(chat_id=chat_id, native_session_id=f"n-{uuid.uuid4()}")
+        s.add(sess)
+        await s.flush()
+        n = len((await s.exec(select(ChatEvent).where(ChatEvent.chat_id == chat_id))).all()) + 1
+        at = chat_messages.utcnow() - timedelta(days=days)
+        s.add(ChatEvent(chat_id=chat_id, session_id=sess.id, seq=n, rev=n, source_key=f"msg:{message_id}", kind="message",
+                        payload={"kind": "message", "role": "user", "text": "hello"}, ts=at, created_at=at))
+        await s.commit()
+
+
+async def _set(**values) -> None:
+    async with _db() as s:
+        for row in (await s.exec(select(ChatSentMessage))).all():
+            for name, value in values.items():
+                setattr(row, name, value)
+        await s.commit()
+
+
+@pytest.fixture
+def unnoted(monkeypatch):
+    """MC dies before it notes the answer of a send."""
+    async def _send(chat, *a, **k):
+        async def die(*_a, **_k):
+            raise Died
+
+        with monkeypatch.context() as m:
+            m.setattr(chat_messages, "_note", die)
+            with pytest.raises(Died):
+                await chat.send(*a, **k)
+
+    return _send
+
+
+@pytest.mark.parametrize("other", ["today's view", "added again"])
+async def test_a_file_that_two_uploads_share_stays_while_one_of_them_needs_it(chat, client, tmp_path, monkeypatch, other):
+    """The name on disk is made from the content."""
+    monkeypatch.setattr(settings, "home_host", str(tmp_path))
+    file = {"file": ("shot.png", b"same bytes", "image/png")}
+    unsent = (await chat.call("POST", "/attachments", files=file))[1]
+    if other == "today's view":
+        _u, auth = await _user(role="admin")
+        assert (await client.post(f"/api/v1/agents/{chat.agent.id}/chat/attachment", headers=auth, files=file)).status_code == 201
+    else:
+        sent = (await chat.call("POST", "/attachments", files=file))[1]
+        assert sent["id"] != unsent["id"] and (await chat.send("see", attachments=[sent["id"]]))[0] == 200
+
+    def on_disk():
+        return [p.name for p in tmp_path.rglob("*shot.png")]
+
+    async def clean() -> int:
+        async with _db() as s:
+            return await reference_cleanup.delete_unsent_chat_files(s, before=chat_messages.utcnow() + timedelta(hours=1))
+
+    assert len(on_disk()) == 1
+    assert await clean() == 1 and len(on_disk()) == 1, "the sent file is still there"
+    async with _db() as s:
+        (left,) = (await s.exec(select(ReferenceFile))).all()
+        assert await reference_cleanup.delete_references_for(s, agent_id=chat.agent.id) == 1
+        await s.commit()
+    assert on_disk() == [], f"it goes with the last row that names it ({left.uploaded_by})"
+
+
+@pytest.mark.postgres
+async def test_the_same_file_uploaded_at_the_moment_it_is_removed(chat, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "home_host", str(tmp_path))
+    unsent = (await chat.call("POST", "/attachments", files={"file": ("a.txt", b"same", "text/plain")}))[1]
+    async with _db() as uploading, _db() as cleaning:
+        row = await uploading.get(ReferenceFile, uuid.UUID(unsent["id"]))
+        await lock_file(uploading, row.rel_path)
+        uploading.add(ReferenceFile(agent_id=chat.agent.id, rel_path=row.rel_path, original_name="a.txt", size=4,
+                                    mime="text/plain", uploaded_by="operator"))
+        await uploading.flush()
+        removal = asyncio.create_task(reference_cleanup.delete_unsent_chat_files(
+            cleaning, before=chat_messages.utcnow() + timedelta(hours=1)))
+        await asyncio.sleep(0.3)
+        assert not removal.done(), "it waits for the upload"
+        await uploading.commit()
+        assert await asyncio.wait_for(removal, 5) == 1
+    assert [p.read_bytes() for p in tmp_path.rglob("*a.txt")] == [b"same"]
+
+
+async def test_a_message_only_the_agent_knows_is_really_taken_back(chat, daemon):
+    """Sent by agent before MC kept the words: "withdrawn" is said when it is."""
+    daemon.busy = True
+    await agent_chat_input.send_text(chat.agent, "precious words", origin="operator", message_id=ID)
+    assert await rows() == []
+    for _ in range(2):
+        assert await chat.back() == (200, back("precious words"))
+    assert daemon.ledger[ID]["reason"] == "withdrawn"
+    await agent_chat_input.send_text(chat.agent, "running", origin="operator", message_id=LATER)
+    daemon.ledger[LATER]["state"] = "handed_over"
+    assert await chat.back(LATER) == _no(409, "already_running") and len(await rows()) == 1
+    daemon.down = True
+    third = str(uuid.uuid4())
+    assert await chat.back(third) == _no(503, "agent_unreachable") and await chat.ask(third) == _no(404, "message_unknown")
+
+
+async def test_a_daemon_that_cannot_write_its_book_still_takes_a_message_by_agent(chat, daemon, monkeypatch):
+    monkeypatch.setattr(settings, "chat_core_mode", "shadow")
+    prompt = daemon.prompt
+
+    async def no_book(text, mode=None, origin=None, context=None, message_id=None):
+        if message_id:
+            daemon.seen.append({"id": message_id})
+            return {"ok": False, "error": "not_recorded"}
+        return await prompt(text, mode, origin, context, None)
+
+    daemon.prompt = no_book
+    assert await agent_chat_input.send_text(chat.agent, "typed", origin="operator") is None
+    assert daemon.ran == ["typed"] and [(r.text, r.state) for r in await rows()] == [("typed", "taken")]
+    assert await chat.send("by chat") == _no(409, "agent_refused"), "by chat the id is the sender's promise"
+    with pytest.raises(agent_chat_input.AcpChatRefusedError):
+        await agent_chat_input.send_text(chat.agent, "with its own id", message_id=LATER)
+    assert daemon.ran == ["typed"]
+
+
+async def test_no_second_time_without_an_id_when_nobody_knows(chat, daemon, monkeypatch):
+    monkeypatch.setattr(settings, "chat_core_mode", "shadow")
+    daemon.dies = "after"
+    with pytest.raises(AcpChatUnreachableError):
+        await agent_chat_input.send_text(chat.agent, "typed", origin="operator")
+    assert len(daemon.seen) == 1
+
+
+async def test_what_the_old_view_takes_back_leaves_the_queue(chat, daemon, monkeypatch):
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    daemon.busy = True
+    await agent_chat_input.send_text(chat.agent, "typed", origin="operator")
+
+    async def queue_clear():
+        dropped = [r for r in daemon.ledger.values() if r["state"] == "queued"]
+        for row in dropped:
+            row.update(state="ended", reason="withdrawn")
+        return {"ok": True, "dropped": [{"kind": "prompt", "text": r["text"]} for r in dropped]}
+
+    daemon.queue_clear = queue_clear
+    assert await agent_chat_input.clear_queue(chat.agent) == ["typed"]
+    assert await chat.queue() == [] and (await rows())[0].state == "withdrawn"
+
+
+async def test_a_message_whose_turn_has_begun_waits_nowhere(chat, daemon, unnoted):
+    """The daemon answers ``queued`` to every message, and nobody notes more."""
+    await chat.send()
+    await _entry_of(chat.id)
+    daemon.ledger[ID] |= {"state": "ended", "reason": "answered"}
+    assert await chat.queue() == [] and (await rows())[0].state == "queued"
+    assert await chat.stop() == _no(409, "nothing_running")
+    daemon.knows_ids, daemon.busy = False, True
+    assert (await chat.stop())[1] == {"withdrawn": [], "kept": []}
+
+
+async def test_kept_names_only_what_really_waits(chat, daemon, unnoted):
+    await unnoted(chat)
+    daemon.ledger[ID] |= {"state": "ended", "reason": "answered"}
+    daemon.busy = True
+    await chat.send("two", LATER)
+    assert (await chat.stop())[1] == {"withdrawn": [back("two", LATER)], "kept": []}
+    assert (await rows())[0].state == "ended"
+
+
+async def test_a_second_attempt_waits_although_the_entry_is_there(chat, daemon, monkeypatch):
+    await chat.send()
+    await _entry_of(chat.id)
+    daemon.ledger[ID] |= {"state": "ended", "reason": "interrupted"}
+
+    async def die(*_a, **_k):
+        raise Died
+
+    monkeypatch.setattr(chat_messages, "_hand_over", die)
+    with pytest.raises(Died):
+        await chat.again()
+    assert await chat.queue() == [(ID, "accepted", "hello")]
+    assert (await chat.stop())[1]["withdrawn"] == [] and (await rows())[0].state == "ended"
+
+
+async def test_clearing_takes_the_words_on_the_same_terms_as_the_entries(chat, daemon):
+    daemon.busy = True
+    for text, message_id in (("my secret", ID), ("begun after the clear", LATER)):
+        await chat.send(text, message_id)
+    now = chat_messages.utcnow()
+    await _set(accepted_at=now - timedelta(days=60))
+    await _entry_of(chat.id, ID, days=60)
+    await _entry_of(chat.id, LATER, days=1)
+    async with _db() as s:
+        row = await s.get(Chat, chat.id)
+        await chat_record.clear_chat(s, row)
+        row.cleared_at = now - timedelta(days=40)
+        await s.commit()
+    async with _db() as s:
+        assert await chat_record.purge_cleared(s) == 1
+    assert [r.text for r in await rows()] == ["begun after the clear"] and await chat.queue() == []
+
+
+async def test_with_an_old_image_nothing_ever_runs_twice(chat, daemon, unnoted):
+    daemon.knows_ids = False
+    await unnoted(chat)
+    assert (await chat.send())[1]["duplicate"] is True
+    await a_while_later()
+    assert await chat.ask() == ACCEPTED, "it cannot say, so nobody says lost"
+    assert (await chat.again())[1] == {"messageId": ID, "duplicate": True, "delivery": words("accepted")}
+    assert daemon.ran == ["hello"]
+
+
+async def test_nor_when_the_image_was_replaced_before_anybody_asked(chat, daemon, unnoted):
+    """The new program does not know the id, and is certain of it."""
+    daemon.knows_ids = False
+    await unnoted(chat)
+    daemon.knows_ids = True
+    await a_while_later()
+    assert await chat.ask() == ACCEPTED
+    assert (await chat.again())[1]["duplicate"] is True and daemon.ran == ["hello"]
+
+
+async def test_whether_ids_are_confirmed_says_the_program_that_runs(chat, daemon, monkeypatch):
+    async def can():
+        chat_place._said.clear()
+        return (await chat.call("GET", "/entries"))[1]["state"]["capabilities"]["messageIds"]
+
+    await chat.queue()
+    assert await can() is True
+    daemon.knows_ids = False
+    assert await can() is False, "an older image says nothing"
+
+
+async def test_the_real_daemon_says_it():
+    from pathlib import Path
+
+    source = (Path(__file__).parents[2] / "docker" / "omp-bridge" / "acp_chat.py").read_text()
+    assert '"messageIds": True' in source[source.index("    def state(self)"):][:900]
+
+
+async def test_only_the_request_that_made_the_row_takes_it_away(chat, daemon):
+    """Two at once with one id; the first is refused."""
+    gate, asked = asyncio.Event(), asyncio.Event()
+
+    async def full(*_a, **_k):
+        asked.set()
+        await gate.wait()
+        return {"ok": False, "error": "queue_full"}
+
+    prompt, daemon.prompt = daemon.prompt, full
+    first = asyncio.create_task(chat.send())
+    await asyncio.wait_for(asked.wait(), 5)
+    assert await chat.send() == (200, {"messageId": ID, "duplicate": True, "delivery": words("accepted")})
+    gate.set()
+    assert await asyncio.wait_for(first, 5) == _no(409, "queue_full")
+    daemon.prompt = prompt
+    assert (await chat.ask())[1]["delivery"] == words("lost", reason="refused"), "it was told that MC has it"
+    assert (await chat.again())[1]["duplicate"] is False and daemon.ran == ["hello"]
+
+
+async def test_sent_and_taken_back_at_once_gives_the_text_back(chat, daemon):
+    """The agent has thrown it away before MC notes it, and refuses the send."""
+    withdraw, gate = daemon.withdraw, asyncio.Event()
+
+    async def slow(message_id):
+        said = await withdraw(message_id)
+        gate.set()
+        await sent
+        return said
+
+    prompt, daemon.withdraw = daemon.prompt, slow
+
+    async def late(*a, **k):
+        await gate.wait()
+        return await prompt(*a, **k)
+
+    daemon.prompt = late
+    sent = asyncio.create_task(chat.send("precious"))
+    while not await rows():
+        await asyncio.sleep(0.01)
+    assert await asyncio.wait_for(chat.back(), 5) == (200, back("precious"))
+    assert await sent == _no(409, "message_withdrawn") and daemon.ran == []
+
+
+@pytest.mark.parametrize("then", ["lost", "queued"])
+@pytest.mark.parametrize("change", ["harness", "agent"])
+async def test_the_text_comes_back_when_no_program_runs_the_chat_any_more(chat, daemon, then, change):
+    daemon.busy = True
+    long = "x" * 6000 + "END"
+    await chat.send(long)
+    await _set(state=then)
+    async with _db() as s:
+        agent = await s.get(Agent, chat.agent.id)
+        if change == "harness":
+            agent.harness = "claude"
+        else:
+            (await s.get(Chat, chat.id)).legacy_agent_id = None
+        await s.commit()
+    daemon.down = True
+    assert await chat.back() == (200, back(long)) and await chat.back() == (200, back(long))
+    await _set(state="handed_over")
+    assert await chat.back() == _no(409, "already_running")
+
+
+async def test_a_lost_message_comes_back_while_the_agent_is_away(chat, daemon):
+    daemon.busy = True
+    await chat.send("precious")
+    daemon.restart()
+    await chat.ask()
+    daemon.down = True
+    assert await chat.back() == (200, back("precious"))
+
+
+async def test_not_lost_when_the_chat_shows_it(chat, daemon, unnoted):
+    """The agent was made anew and its book of ids is empty."""
+    await unnoted(chat)
+    await _entry_of(chat.id)
+    daemon.ledger.clear()
+    await a_while_later()
+    assert (await chat.ask())[1]["delivery"]["state"] == "handed_over"
+    assert (await chat.again())[1]["duplicate"] is True and daemon.ran == ["hello"]
+
+
+async def test_again_with_white_space_at_the_edges(chat, daemon, monkeypatch):
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    daemon.busy = True
+    await agent_chat_input.send_text(chat.agent, "typed\n", origin="operator", message_id=ID)
+    await chat.send("  by chat ", LATER)
+    daemon.restart()
+    daemon.busy = False
+    for message_id in (ID, LATER):
+        assert (await chat.again(message_id))[0] == 200
+    assert daemon.ran == ["typed\n", "  by chat "]
+
+
+async def test_a_repeated_send_never_starts_a_new_attempt(chat, daemon):
+    daemon.dies = "after"
+    await chat.send()
+    daemon.restart()
+    for _ in range(2):
+        status, said = await chat.send()
+        assert (status, said["duplicate"]) == (200, True)
+        await chat.ask()
+    assert daemon.ran == [] and len(daemon.seen) == 1
+    assert (await chat.again())[1]["duplicate"] is False and daemon.ran == ["hello"]
+
+
+async def test_again_on_two_devices_is_one_attempt(chat, daemon):
+    daemon.busy = True
+    await chat.send()
+    daemon.restart()
+    daemon.busy = False
+    said = await asyncio.gather(*[chat.again() for _ in range(4)])
+    assert sorted(s[1]["duplicate"] for s in said) == [False, True, True, True] and daemon.ran == ["hello"]
+
+
+async def test_again_when_the_other_device_was_faster_by_a_moment(chat, daemon, monkeypatch):
+    """Both have heard ``lost``; only one may make a new attempt of it."""
+    daemon.busy = True
+    await chat.send()
+    daemon.restart()
+    daemon.busy = False
+    await chat.ask()
+    confirms, first = chat_messages.confirms_ids, []
+
+    async def meanwhile(agent):
+        if not first:
+            first.append(1)
+            first.append(await chat.again())
+        return await confirms(agent)
+
+    monkeypatch.setattr(chat_messages, "confirms_ids", meanwhile)
+    second = await chat.again()
+    assert (first[1][1]["duplicate"], second[1]["duplicate"]) == (False, True)
+    assert daemon.ran == ["hello"] and (await rows())[0].attempt == 2
+    assert len(daemon.seen) == 2, "the agent was not even asked a third time"
 
 
 # ── Gone for good ────────────────────────────────────────────────────────

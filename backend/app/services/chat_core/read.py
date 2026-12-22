@@ -113,12 +113,15 @@ async def page(
     return list(reversed(rows[:limit])), len(rows) > limit
 
 
-def _can(harness: str | None) -> dict[str, Any] | None:
-    can = capabilities_for(harness).chat
+async def _can(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
+    from app.services.chat_place import shows_ids
+
+    can = capabilities_for(chat.harness).chat
     if can is None:
         return None
     return {
-        "cancel": can.cancel, "queue": can.queue, "messageIds": can.message_ids, "attachments": list(can.attachments),
+        "cancel": can.cancel, "queue": can.queue, "messageIds": can.message_ids and await shows_ids(session, chat),
+        "attachments": list(can.attachments),
         "attachmentLimits": {"bytes": MAX_BYTES, "count": state.MAX_ATTACHMENTS},
     }
 
@@ -136,7 +139,7 @@ async def state_of(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
         )
     ).first()
     known = {
-        "now": state.now_utc(), "harness": chat.harness, "complete": broken is None, "capabilities": _can(chat.harness),
+        "now": state.now_utc(), "harness": chat.harness, "complete": broken is None, "capabilities": await _can(session, chat),
         # MC's own knowledge, not the journal's: the pick, else nothing.
         "requested_model": (chat.model or "").strip() or None,
     }

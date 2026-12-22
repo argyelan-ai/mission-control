@@ -2389,6 +2389,9 @@ class ChatSession:
         with self._lock:
             return {
                 "version": _STATE_VERSION,
+                # This daemon delivers one message id once and can say what
+                # became of it (ADR-117 §5.2). An older one says nothing.
+                "messageIds": True,
                 "driver": self._driver,
                 "sessionId": self._session_id,
                 "busy": self._busy,

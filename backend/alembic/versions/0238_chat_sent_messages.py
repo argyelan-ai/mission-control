@@ -35,6 +35,7 @@ def upgrade() -> None:
         sa.Column("state", sa.String(20), nullable=True),
         sa.Column("reason", sa.String(40), nullable=True),
         sa.Column("attempt", sa.Integer(), nullable=False, server_default="1"),
+        sa.Column("ids_confirmed", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.Column("new_chat_id", sa.Uuid(), sa.ForeignKey("chats.id", ondelete="SET NULL"), nullable=True),
         sa.Column("accepted_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("asked_at", sa.DateTime(timezone=True), nullable=False),

@@ -112,6 +112,19 @@ async def acting_on(
         return await place_of(session, current_user, chat_id)
 
 
+async def holding_the_words(
+    chat_id: uuid.UUID,
+    current_user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+) -> Place:
+    """The same, also when no program can run the chat any more: MC gives back
+    what it has."""
+    if not chat_record.enabled():
+        raise _no("chat_record_disabled")
+    async with _said_as_a_code():
+        return await place_of(session, current_user, chat_id, program=False)
+
+
 class MessageBody(BaseModel):
     messageId: uuid.UUID
     text: str = ""
@@ -174,7 +187,7 @@ async def get_message(message_id: uuid.UUID, place: Place = Depends(acting_on)) 
 
 
 @router.delete("/messages/{message_id}")
-async def take_message_back(message_id: uuid.UUID, place: Place = Depends(acting_on)) -> dict[str, Any]:
+async def take_message_back(message_id: uuid.UUID, place: Place = Depends(holding_the_words)) -> dict[str, Any]:
     """Takes back a message the agent does not have, for good, and gives the
     whole text back, as often as it is asked. 409 ``already_running``."""
     async with _said_as_a_code():

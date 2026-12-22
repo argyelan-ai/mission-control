@@ -238,6 +238,9 @@ class ChatSentMessage(SQLModel, table=True):
     state: str | None = Field(default=None, max_length=20)
     reason: str | None = Field(default=None, max_length=40)
     attempt: int = Field(default=1, sa_column=Column(Integer, nullable=False, server_default="1"))
+    #: The program it was last given to confirms a message by its id. Without
+    #: that nobody can say later that it never arrived.
+    ids_confirmed: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
     #: ``/new``: the chat it opened.
     new_chat_id: uuid.UUID | None = Field(default=None, foreign_key="chats.id", nullable=True, ondelete="SET NULL")
     accepted_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))

@@ -1077,7 +1077,14 @@ async def send_text(agent, text: str, *, origin: str | None = None,
         if message_id or kept:
             extra["message_id"] = message_id or kept[1]
         answer = await transport.prompt(text, mode="queue", origin=origin, **extra)
-        if kept:
+        if kept and answer.get("error") == "not_recorded" and not message_id:
+            # Its book of ids cannot be written, so nothing was done, for
+            # certain. The id was MC's idea, not the sender's: without it the
+            # message goes out as it does with the chat core off.
+            extra.pop("message_id")
+            answer = await transport.prompt(text, mode="queue", origin=origin, **extra)
+            await chat_messages.taken_without_id(kept, answer)
+        elif kept:
             await chat_messages.noted_for_agent(kept, answer)
         if not answer.get("ok"):
             # The only thing that comes back here is a refusal the daemon already shows
@@ -1221,6 +1228,9 @@ async def clear_queue(agent, *, chat_id: str | None = None) -> list[str]:
             getattr(agent, "slug", None), answer.get("error"),
         )
         return []
+    from app.services import chat_messages
+
+    await chat_messages.noted_queue_cleared(agent, chat_id)
     texts: list[str] = []
     for job in answer.get("dropped") or []:
         if not isinstance(job, dict):
