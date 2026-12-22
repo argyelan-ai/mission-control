@@ -35,6 +35,30 @@ not know is shown as its `text`, or not at all.
 
 A result is cut at 32 Ki characters (`resultTruncated`), a text at 128 Ki (`textTruncated`).
 
+## Every value has its form
+
+The words come from the place, but not their form. Each field has **one** check on the way in
+(`backend/app/services/chat_core/values.py`), and a client can rely on it without checking again. What does not fit
+becomes the nearest harmless form **with its words kept**: an object where a text belongs is written out as text, a single
+thing where a list belongs is a list of one. A field that is not listed is not stored. The same holds for `live` and
+for the state document.
+
+| Kind | Always there | Fields and their form |
+|---|---|---|
+| `message` | `role`, `text` | text: `text`, `message` · `role`: `user` `assistant` · `origin`: `operator` `task` `nudge` `handoff` or null · number: `chars` · yes/no: `incomplete` |
+| `thinking` | `text` | text: `text` · number: `duration_ms`, `chars` · yes/no: `incomplete` |
+| `tool` | `status` | `status`: `running` `done` `failed` `stopped` `unfinished`, any other word is `unfinished` · `tool_kind` (in the journal `kind`): the nine words of [chat-journal.md](chat-journal.md), any other is `other` · text or null: `name`, `title`, `call`, `result` · number or null: `result_chars`, `exit_code` · yes/no: `details_cut` · time or null: `ended_at` · `found`: `{matches, files}`, numbers · `input`, `details`: an object; in `input` a `command`, `path`, `url` or `pattern` is a text · `locations`: texts · `diffs`: `{path, oldText, newText}`, texts or null, `truncated` · `images`: only with a real `sha256` · `helpers`: `{id, status}` always, `status` one of `running` `done` `failed` `stopped` `interrupted`, any other is `interrupted` |
+| `plan` | `items` | `items`: `{content, status}`, `content` a text, `status`: `pending` `in_progress` `completed`, any other is `pending` |
+| `error` | `code`, `text`, `data` | `code`: `a-z0-9_` or null · text: `text` · number: `chars` · yes/no: `incomplete` · `data`: texts, numbers and yes/no only |
+| `notice` | `code`, `text`, `data` | the same: `code`, `text`, `chars`, `incomplete`, `data` |
+| `request`, a question | `message`, `schema` | `message`: a text · `schema`: an object with at least one property of a known type, or **null**: then the question is shown and cannot be filled in · `plan_approval`: yes/no |
+| `request`, a permission | `choices` | `title`, `call`: text or null · `tool_kind`, `input`: as in `tool` · `choices`: `{id, name}`, texts; one without a real `id` is left out, never a button |
+| `turn` | | `trigger`: `message` `harness` or null · `cause`: `{kind, text, native_ref}`, texts · `reason`: `completed` `cancelled` `error` `interrupted`, else missing · `code`: as in `error` · text or null: `message`, `model`, `effort`, `stop_reason`, `detail`, `by`, `background` · numbers: `attempt`, and inside `usage` and `context` · `cost`: texts and numbers |
+
+**Names that read differently than they are.** In names, titles, paths, commands, file contents and the words of a permission,
+signs that change the reading direction or cannot be seen are written out: `invoice⟨U+202E⟩fdp.sh`. What somebody *says*
+(`text`, `result`, a thought) keeps them, because Arabic and Hebrew need them.
+
 ## What a place cannot say
 
 The journal lies in a folder the agent can write to. So an entry has only the kinds and fields of the

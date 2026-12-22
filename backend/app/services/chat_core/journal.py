@@ -22,6 +22,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from app.services.chat_core import values
+
 logger = logging.getLogger(__name__)
 
 FORMAT = 1
@@ -76,6 +78,11 @@ class Piece:
     more: bool = False
 
 
+#: A number no journal reaches; above it the database and a client's language
+#: count wrong.
+MAX_N = 2**53
+
+
 def _tail(data: bytes) -> str:
     return hashlib.sha256(data[-_TAIL_BYTES:]).hexdigest()
 
@@ -103,7 +110,7 @@ def _parse(raw: bytes) -> dict[str, Any] | None:
     if not isinstance(line, dict) or not isinstance(line.get("type"), str):
         return None
     n = line.get("n")
-    return line if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
+    return line if isinstance(n, int) and not isinstance(n, bool) and 0 < n < MAX_N else None
 
 
 def read_piece(path: Path, start: Position, *, session: str, lines: int = PIECE_LINES) -> Piece | None:
@@ -164,9 +171,9 @@ def read_piece(path: Path, start: Position, *, session: str, lines: int = PIECE_
         if line["type"] == "gap":
             lost, since = line.get("lost"), line.get("since")
             items.append(Gap(
-                f"gap:{session}:{n}", str(line.get("reason") or "error")[:40],
-                lost=lost if isinstance(lost, int) else None,
-                since=since if isinstance(since, str) else None, at=line.get("at"),
+                f"gap:{session}:{n}", values.code(line.get("reason")) or "error",
+                lost=lost if isinstance(lost, int) and not isinstance(lost, bool) and 0 <= lost < MAX_N else None,
+                since=values.when(since), at=line.get("at"),
             ))
         else:
             items.append(line)
@@ -193,28 +200,6 @@ _KEYS = {"entry": ("msg:", "e:", "tool:", "card:"), "compaction": ("compaction:"
 _MAX_KEY = 300
 
 
-#: What an entry may be and what it may say, by kind (the table of the spec).
-#: An allowlist: the words come from the place, and a client takes some kinds
-#: and fields for MC's or the operator's own — a card, ``source``, an
-#: ``answer``. What is not here is not stored.
-_TEXT = frozenset({"text", "chars", "incomplete"})
-_FIELDS: dict[str, frozenset[str]] = {
-    "message": _TEXT | {"role", "origin", "message"},
-    "thinking": _TEXT | {"duration_ms"},
-    "tool": frozenset({
-        "status", "kind", "name", "title", "call", "input", "result", "result_chars", "exit_code", "found",
-        "details", "details_cut", "locations", "ended_at", "diffs", "images", "helpers",
-    }),
-    "plan": frozenset({"items"}),
-    "error": _TEXT | {"code", "data"},
-    "notice": _TEXT | {"code", "data"},
-}
-_ROLES = ("user", "assistant")
-_ORIGINS = ("operator", "task", "nudge", "handoff")
-_ASKED = {
-    "question": frozenset({"message", "schema", "plan_approval"}),
-    "permission": frozenset({"title", "tool_kind", "call", "input", "choices"}),
-}
 _CLOSED = ("answered", "declined", "cancelled", "expired")
 
 #: Codes of the notice that stands for something this code does not take as
@@ -224,46 +209,35 @@ UNKNOWN_ROLE = "unknown_role"
 UNKNOWN_REQUEST = "unknown_request"
 
 
-def _only(value: Any, names: Iterable[str]) -> dict[str, Any]:
-    return {k: v for k, v in value.items() if k in names} if isinstance(value, dict) else {}
-
-
-def _listed(value: Any, names: Iterable[str]) -> list[dict[str, Any]]:
-    return [_only(v, names) for v in value if isinstance(v, dict)] if isinstance(value, list) else []
-
-
 def _notice(code: str, was: Any, data: Any) -> dict[str, Any]:
     """Not refused, because nothing the harness says is dropped; not taken at
     its word either. Its text stays readable."""
     said = data if isinstance(data, dict) else {}
-    text = next((said[k] for k in ("text", "message", "title") if isinstance(said.get(k), str) and said[k]), "")
-    return {"kind": "notice", "code": code, "text": text, "data": {"kind": str(was)[:40]}}
+    text = next((t for k in ("text", "message", "title") if (t := values.said(said.get(k)))), "")
+    return {"kind": "notice", "code": code, "text": text, "data": {"kind": values.shown(str(was))[:40]}}
 
 
 def _said(kind: Any, data: Any) -> dict[str, Any]:
-    """The payload of an ``entry`` line."""
-    if not isinstance(kind, str) or kind not in _FIELDS:
+    """The payload of an ``entry`` line: only the fields its kind has, each in
+    its one form (``values``). The words come from the place, and a client
+    takes some kinds and fields for MC's or the operator's own — a card,
+    ``source``, an ``answer``; those are not in the table."""
+    if not isinstance(kind, str) or kind not in values.ENTRY:
         return _notice(UNKNOWN_KIND, kind, data)
-    out = _only(data, _FIELDS[kind])
+    out = values.entry(kind, data)
     if kind == "message":
-        if out.get("role") not in _ROLES:
-            return _notice(UNKNOWN_ROLE, out.get("role"), data)
-        if out.get("origin") not in _ORIGINS:
+        if out["role"] is None:
+            return _notice(UNKNOWN_ROLE, data.get("role") if isinstance(data, dict) else None, data)
+        if out.get("origin") is None:
             out.pop("origin", None)
             if out["role"] == "user":
                 out["origin"] = None  # unknown
-    elif kind == "tool":
-        if "kind" in out:
-            out["tool_kind"] = out.pop("kind")
-        if "images" in out:
-            out["images"] = _listed(out["images"], ("sha256", "mime", "bytes", "file", "missing"))
+    elif kind == "tool" and "kind" in out:
+        out["tool_kind"] = out.pop("kind")
     elif kind in ("error", "notice"):
         # Values for the sentence of a card, nothing that acts: a client sends
         # the turn's message again by its id, not a text that stands here.
-        out["data"] = {
-            k: v for k, v in (out["data"] if isinstance(out.get("data"), dict) else {}).items()
-            if k != "retryText" and isinstance(v, (str, int, float, bool))
-        }
+        out["data"].pop("retryText", None)
     out["kind"] = kind
     return out
 
@@ -286,20 +260,24 @@ def _key_ok(kind: str, key: Any) -> bool:
 
 def keys_of(items: Iterable[dict[str, Any] | Gap]) -> set[str]:
     """The entries these lines touch: what a :class:`Fold` must be given."""
-    keys: set[str] = set()
+    keys: list[Any] = []
     for item in items:
         if isinstance(item, Gap):
-            keys.add(item.key)
-            continue
-        if item["type"] in ("turn_started", "turn_ended"):
-            keys.add(_turn_key(item) or "")
+            keys.append(item.key)
+        elif item["type"] in ("turn_started", "turn_ended"):
+            keys.append(_turn_key(item))
         elif _kind_of(item):
-            keys.add(item.get("key"))
+            keys.append(item.get("key"))
         elif item["type"] == "ref":
-            keys.update(k for k in item.get("keys") or [] if isinstance(k, str))
+            keys += _ref_keys(item)
         elif item["type"] == "helper":
-            keys.add(item.get("step"))
-    return {k for k in keys if isinstance(k, str) and k and len(k) <= _MAX_KEY}
+            keys.append(item.get("step"))
+    return {k for k in keys if isinstance(k, str) and 0 < len(k) <= _MAX_KEY}
+
+
+def _ref_keys(item: dict[str, Any]) -> list[str]:
+    keys = item.get("keys")
+    return [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []
 
 
 def parse_ts(value: Any) -> datetime | None:
@@ -312,10 +290,11 @@ def parse_ts(value: Any) -> datetime | None:
     return ts if ts.tzinfo is not None else ts.replace(tzinfo=timezone.utc)
 
 
-def _ended_at(item: dict[str, Any]) -> Any:
-    return item.get("began") or item.get("ts")
+def _ended_at(item: dict[str, Any]) -> str | None:
+    return values.when(item.get("began")) or values.when(item.get("ts"))
 
 
+_TURN_START = ("trigger", "message", "attempt", "cause", "model", "effort")
 _TURN_END = ("reason", "stop_reason", "code", "detail", "by", "background", "usage", "context", "cost")
 
 
@@ -362,9 +341,8 @@ class Fold:
         # its own (see ``_ended_at``), the beginning keeps the first.
         began = entry.payload.get("began") or (
             item.get("began") if entry.payload == {} or item["type"] in ("entry", "compaction") else None)
-        for name, value in (("began", began), ("cut", item.get("cut")), ("replaced", item.get("replaced"))):
-            if value is not None:
-                payload[name] = value
+        beside = values.shaped(values.BESIDE, {"began": began, "cut": item.get("cut"), "replaced": item.get("replaced")})
+        payload |= {k: v for k, v in beside.items() if v}
         # The place never changes, so neither does the time written beside it.
         payload["ts"] = _iso(entry.ts)
         entry.payload = payload
@@ -390,22 +368,24 @@ class Fold:
                 known["kind"] = stored.payload["tool_kind"]
             kind = kind or stored.payload.get("kind")
             data = {**known, **(data if isinstance(data, dict) else {})}
-        if item.get("replaced") and kind == "message" and "role" not in (data or {}):
+        if item.get("replaced") and not isinstance(data, dict):
+            data = {}
+        if item.get("replaced") and kind == "message" and "role" not in data:
             # The key still says who spoke (the table of the spec).
-            data = {**(data or {}), "role": "user" if item["key"].startswith("msg:") else "assistant"}
+            data = {**data, "role": "user" if item["key"].startswith("msg:") else "assistant"}
         self._put(item["key"], item, _said(kind, data))
 
     def _compaction(self, item: dict[str, Any]) -> None:
-        names = ("text", "method", "first_kept", "tokens_before", "tokens_after")
-        self._put(item["key"], item, {"kind": "compaction", **{k: item.get(k) for k in names}})
+        said = values.shaped(values.COMPACTION, item, tuple(values.COMPACTION))
+        self._put(item["key"], item, {"kind": "compaction", **said})
 
     # -- turns ---------------------------------------------------------------
 
     def _turn_started(self, item: dict[str, Any]) -> None:
         key = _turn_key(item)
         if key:
-            names = ("trigger", "message", "attempt", "cause", "model", "effort")
-            self._put(key, item, {"kind": "turn", "status": "running", **{k: item.get(k) for k in names}})
+            begun = values.shaped({k: values.TURN[k] for k in _TURN_START}, item, _TURN_START)
+            self._put(key, item, {"kind": "turn", "status": "running", **begun})
 
     def _turn_ended(self, item: dict[str, Any]) -> None:
         key = _turn_key(item)
@@ -415,21 +395,18 @@ class Fold:
         begun = dict(stored.payload) if stored else {"kind": "turn", "beginning": "unknown"}
         self._put(key, item, {
             **begun, "status": "ended", "ended_at": _ended_at(item),
-            **{k: item[k] for k in _TURN_END if item.get(k) is not None},
+            **{k: v for k in _TURN_END if (v := values.TURN[k](item.get(k))) is not None},
         })
 
     # -- requests --------------------------------------------------------------
 
     def _request_opened(self, item: dict[str, Any]) -> None:
         sort, data = item.get("request"), item.get("data")
-        if not isinstance(sort, str) or sort not in _ASKED:
+        if not isinstance(sort, str) or sort not in values.ASKED:
             self._put(item["key"], item, _notice(UNKNOWN_REQUEST, sort, data))
             return
-        asked = _only(data, _ASKED[sort])
-        if "plan_approval" in asked:
-            asked["plan_approval"] = asked["plan_approval"] is True
-        if "choices" in asked:
-            asked["choices"] = _listed(asked["choices"], ("id", "name", "kind"))
+        always = ("message", "schema") if sort == "question" else ("choices",)
+        asked = values.shaped(values.ASKED[sort], data, always)
         self._put(item["key"], item, {**asked, "kind": "request", "type": sort, "status": "open"})
 
     def _request_closed(self, item: dict[str, Any]) -> None:
@@ -439,8 +416,8 @@ class Fold:
         asked = dict(stored.payload) if stored else {"kind": "request", "type": None}
         status = item.get("status")
         self._put(item["key"], item, {
-            **asked, "status": status if status in _CLOSED else "cancelled", "answer": item.get("answer"),
-            "reason": item.get("reason"), "ended_at": _ended_at(item),
+            **asked, "status": status if isinstance(status, str) and status in _CLOSED else "cancelled",
+            "answer": values.free(item.get("answer")), "reason": values.name(item.get("reason")), "ended_at": _ended_at(item),
         })
 
     # -- what is said about an entry later -----------------------------------
@@ -448,8 +425,8 @@ class Fold:
     def _ref(self, item: dict[str, Any]) -> None:
         if item.get("role") == "toolResult":
             return  # the step keeps the id of the message that called it
-        for key in item.get("keys") or []:
-            entry = self.entries.get(key) if isinstance(key, str) else None
+        for key in _ref_keys(item):
+            entry = self.entries.get(key)
             if entry is None:
                 logger.warning("chat journal: line %s names %.80r, which is no entry yet", item["n"], key)
             else:
@@ -461,7 +438,7 @@ class Fold:
         if entry is None or entry.payload.get("kind") != "tool":
             logger.warning("chat journal: helper %.60r ended, its step is not known", item.get("id"))
             return
-        news = {k: item[k] for k in ("id", "status", "duration_ms") if item.get(k) is not None}
+        news = {k: v for k, v in (values.helper(item) or {}).items() if k in ("id", "status", "duration_ms") and v is not None}
         helpers = [h for h in entry.payload.get("helpers") or [] if isinstance(h, dict)]
         if any(h.get("id") == item.get("id") for h in helpers):
             helpers = [{**h, **news} if h.get("id") == item.get("id") else h for h in helpers]

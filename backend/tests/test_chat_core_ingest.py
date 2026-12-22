@@ -436,7 +436,7 @@ async def test_a_question_cannot_bring_its_own_answer(tmp_path):
     await to_end(source(j, chat.id))
     one, two, three = [e["event"] for e in await entries(chat.id)]
     assert {k: v for k, v in one.items() if k != "ts"} == {
-        "kind": "request", "type": "question", "status": "open", "message": "?", "schema": {}, "plan_approval": False}
+        "kind": "request", "type": "question", "status": "open", "message": "?", "schema": None, "plan_approval": False}
     assert (two["type"], two["status"], two["choices"]) == (
         "permission", "open", [{"id": "a", "name": "Yes", "kind": "allow_once"}])
     # A type the spec does not have (a login asks for a secret) is no request.
