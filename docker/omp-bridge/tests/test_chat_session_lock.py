@@ -161,9 +161,11 @@ def test_another_container_holds_it_as_long_as_it_touches_the_file(tmp_path, chi
 def test_a_frozen_child_is_ended_by_the_next_daemon(tmp_path, child):
     """The daemon died while a new process tried the session."""
     old, new, lock = child(), child(), SessionLock(tmp_path)
-    os.kill(old.pid, signal.SIGSTOP)
     deadline = time.time() + 5
     while not csl.is_frozen(old.pid) and time.time() < deadline:
+        # Again and again: macOS loses a stop that hits a process while it
+        # still starts (measured, 6 of 200 under load).
+        os.kill(old.pid, signal.SIGSTOP)
         time.sleep(0.01)
     assert csl.is_frozen(old.pid) and not csl.is_frozen(new.pid)
     lock.take("s1", new.pid, frozen=old.pid)

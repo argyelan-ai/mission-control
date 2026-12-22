@@ -527,10 +527,9 @@ class ChatSession:
         # Messages that came before the first session was open (`open_later`);
         # None: it is open, or nobody asked for that way of starting.
         self._early: Optional[list[dict]] = None
-        # Of those, taken back before they ran: id -> text. The delivery
-        # states are on a file the last process may still write, so they are
-        # recorded only once the session is open.
-        self._early_withdrawn: dict[str, str] = {}
+        # The same on disk, with those that were taken back. The delivery
+        # states are on a file the last process may still write, so they get
+        # both only once the session is open.
         self._early_kept = acp_chat_delivery.EarlyMessages(self._state_dir)
         # A model change that is running: the process it tries, and why it was
         # given up (`_give_up_move`).
@@ -574,7 +573,7 @@ class ChatSession:
         persisted = self._read_persisted()
         # Read BEFORE anything rewrites the mirror: the queue lives in memory,
         # so whatever a previous daemon still held is gone after a restart.
-        lost = self._previous_queue()
+        lost = [j for j in self._previous_queue() if not self._was_withdrawn(j.get("messageId"))]
         lost_questions = self._previous_elicitations()
         # The same for the job it was running: its reply never came (S1-R5).
         # It stays in the mirror (`interrupted`) until its card is written —
@@ -653,7 +652,7 @@ class ChatSession:
         before = self._journal_status()["ok"]
         result = None
         try:
-            if of_session and method not in ("open", "turn_ended", "wait_for_reports"):
+            if of_session and method not in ("open", "turn_ended", "wait_for_reports", "wait_for_own_end"):
                 result = journal.do(method, *args, **kwargs)
             else:
                 result = getattr(journal, method)(*args, **kwargs)
@@ -746,14 +745,15 @@ class ChatSession:
         never writes them. Caller holds `_lock`."""
         if message_id is None:
             return None
-        if message_id in self._early_withdrawn:
-            digest = acp_chat_delivery.digest_of(self._early_withdrawn[message_id])
-            delivery = {"state": acp_chat_delivery.ENDED, "attempt": 1,
-                        "reason": acp_chat_delivery.WITHDRAWN}
-        elif (kept := self._early_kept.get(message_id)) is not None:
+        kept = self._early_kept.get(message_id)
+        if kept is not None and kept.get("withdrawn"):
+            return _withdrawn(message_id, _early_delivery(kept))
+        if kept is not None:
             digest = acp_chat_delivery.digest_of(kept["text"])
-            delivery = {"state": acp_chat_delivery.QUEUED, "attempt": kept["attempt"]}
+            delivery = _early_delivery(kept)
         elif (row := self._ledger_on_disk().get(message_id)) is not None:
+            if row.get("reason") == acp_chat_delivery.WITHDRAWN:
+                return _withdrawn(message_id, acp_chat_delivery.public(row))
             digest = row["digest"]
             delivery = None if acp_chat_delivery.may_deliver_again(row) else acp_chat_delivery.public(row)
         else:
@@ -787,49 +787,253 @@ class ChatSession:
         lost = []
         with self._lock:
             for row in self._early_kept.left_by_others():
+                if row.get("withdrawn"):
+                    self._record_withdrawn(row)
+                    continue
                 if row["id"] is not None:
                     known = self._deliveries.get(row["id"])
                     if known is not None and known["attempt"] >= row["attempt"]:
                         continue  # it got further: that is reported as it is
-                    try:
-                        self._deliveries.accept(row["id"], row["text"])
-                        self._deliveries.finish(row["id"], acp_chat_delivery.RESTARTED)
-                    except acp_chat_delivery.NotRecorded as exc:
-                        logger.error("message %s is lost, which could not be recorded: %s", row["id"], exc)
+                    self._record_lost(row["id"], row["text"])
                 lost.append(_job("prompt", row["text"]))
         return lost
 
+    def _record_lost(self, message_id: str, text: str) -> None:
+        """Accepted, and it will not run: the same id is a new attempt.
+        Caller holds `_lock`."""
+        try:
+            self._deliveries.accept(message_id, text)
+            self._deliveries.finish(message_id, acp_chat_delivery.RESTARTED)
+        except acp_chat_delivery.NotRecorded as exc:
+            logger.error("message %s is lost, which could not be recorded: %s", message_id, exc)
+
+    def _record_withdrawn(self, row: dict) -> bool:
+        """What was taken back while the session was not open. Caller holds
+        `_lock`."""
+        try:
+            self._deliveries.withdraw(row["id"], row["digest"], row["attempt"])
+        except acp_chat_delivery.NotRecorded as exc:
+            logger.error("message %s was taken back, which could not be recorded: %s", row["id"], exc)
+            return False
+        self._journal_do("message_withdrawn", row["id"])
+        return True
+
+    def settle_early(self) -> None:
+        """Every message taken before the session was open is on record; now
+        those that were taken back are too. Caller holds `_lock`."""
+        for row in [r for r in self._early_kept.rows if r.get("withdrawn")]:
+            if self._record_withdrawn(row):
+                self._early_kept.forget(row["id"])
+
+    def early_failed(self) -> None:
+        """The session did not open and the chat has said so: its messages are
+        lost, not forgotten."""
+        with self._lock:
+            for row in self._early_kept.waiting():
+                if row["id"] is not None:
+                    self._record_lost(row["id"], row["text"])
+            for row in self._early_kept.rows:
+                if row.get("withdrawn"):
+                    self._record_withdrawn(row)
+            self._early_kept.clear()
+
+    # -- one message by its id (ADR-117 §5.2) ------------------------------------
+
+    def message_op(self, op: str, message_id: Any) -> dict:
+        """`delivery`: what became of a message. `withdraw`: take it back,
+        which works while it waits, when it was lost, and before it arrived,
+        and is final: the same id never runs. Everything under one lock with
+        the start of a turn, so it is taken back or it runs, never both."""
+        if acp_chat_delivery.message_id_of(message_id) is None:
+            return {"ok": False, "error": "bad_message_id"}
+        with self._lock:
+            if self._closed:
+                return {"ok": False, "error": "not_started"}
+            if self._early is not None:
+                if self._early_kept.taken_over():
+                    self._early = []
+                answer = self.early_message_op(op, message_id)
+                if op == "withdraw" and answer["ok"]:
+                    self._early = [e for e in self._early if e["message_id"] != message_id]
+                return answer
+            row = self._deliveries.get(message_id)
+            if row is None and op == "delivery":
+                return {"ok": False, "error": "message_unknown", "messageId": message_id,
+                        "certain": self._deliveries.complete}
+            job = next((j for j in self._queue if j.get("messageId") == message_id), None)
+            if row is not None:
+                delivery = acp_chat_delivery.public(row)
+                if row["state"] == acp_chat_delivery.QUEUED and job is None:
+                    delivery["state"] = "starting"  # its turn has begun, its text is not out yet
+                if op == "delivery":
+                    return _delivery_answer(message_id, delivery)
+                if job is None and row["state"] != acp_chat_delivery.LOST \
+                        and row.get("reason") != acp_chat_delivery.WITHDRAWN:
+                    return _not_waiting(message_id, delivery)
+            if row is None or row.get("reason") != acp_chat_delivery.WITHDRAWN:
+                try:
+                    row = self._withdraw_locked(
+                        message_id, job, row["digest"] if row else acp_chat_delivery.NO_DIGEST)
+                except acp_chat_delivery.NotRecorded as exc:
+                    logger.error("message %s was not taken back: %s", message_id, exc)
+                    return {"ok": False, "error": "not_recorded", "messageId": message_id,
+                            "detail": f"{exc}"}
+        if job is not None:
+            self._write_state()
+        return self._given_back(message_id, acp_chat_delivery.public(row), job["text"] if job else None)
+
+    def _withdraw_locked(self, message_id: str, job: Optional[dict], digest: str) -> dict:
+        """On record first, then out of the queue. Raises NotRecorded, and
+        then nothing has changed. Caller holds `_lock`."""
+        row = self._deliveries.withdraw(message_id, digest)
+        if job is not None:
+            acp_chat_delivery.taken_back.keep(self._state_dir, message_id, job["text"])
+            self._queue.remove(job)
+        self._journal_do("message_withdrawn", message_id)
+        return row
+
+    def _given_back(self, message_id: str, delivery: dict, text: Optional[str] = None) -> dict:
+        """`text`: when it is at hand; else what this process still keeps."""
+        return _delivery_answer(message_id, delivery, text=text if text is not None else
+                                acp_chat_delivery.taken_back.text(self._state_dir, message_id))
+
+    def _take_back_locked(self) -> tuple[list[dict], list[dict]]:
+        """Every waiting job, oldest first: (taken back, those that could not
+        be recorded and still wait). Caller holds `_lock`."""
+        if self._early is not None:
+            taken, kept = self.take_back_early(
+                [_job("prompt", str(e["text"] or ""), message_id=e["message_id"]) for e in self._early])
+            still = {j["messageId"] for j in kept}
+            self._early = [e for e in self._early if e["message_id"] in still]
+            return taken, kept
+        taken, kept = [], []
+        for job in list(self._queue):
+            message_id = job.get("messageId")
+            if message_id is None:
+                self._queue.remove(job)
+            else:
+                try:
+                    self._withdraw_locked(message_id, job, acp_chat_delivery.digest_of(job["text"]))
+                except acp_chat_delivery.NotRecorded as exc:
+                    logger.error("message %s was not taken back: %s", message_id, exc)
+                    kept.append(job)
+                    continue
+            local = job.pop("journalId", None)
+            if local is not None:
+                self._journal_do("message_dropped", local, "withdrawn")
+            if job.get("kind") == "new_session":
+                # It never ran: on record, so whoever asked does not read
+                # "runs when the reply ends" for ever.
+                self._record_reset(VIA_NEW_SESSION, RESET_WITHDRAWN, previous=self._session_id,
+                                   request_id=job.get("requestId"))
+            taken.append(job)
+        return taken, kept
+
+    def take_back_early(self, jobs: list[dict]) -> tuple[list[dict], list[dict]]:
+        """The same for messages that wait for the session to open. The caller
+        takes the first ones out of its line, and holds `_lock`."""
+        taken, kept = [], []
+        for job in jobs:
+            message_id = job.get("messageId")
+            if message_id is None:
+                self._early_kept.forget_text(job["text"])
+            else:
+                try:
+                    self._early_kept.withdraw(message_id)
+                except acp_chat_delivery.NotRecorded as exc:
+                    logger.error("message %s was not taken back: %s", message_id, exc)
+                    kept.append(job)
+                    continue
+                acp_chat_delivery.taken_back.keep(self._state_dir, message_id, job["text"])
+            taken.append(job)
+        return taken, kept
+
+    def early_message_op(self, op: str, message_id: str) -> dict:
+        """The same while the session is not open. What is not among the
+        messages of this process nobody can tell for sure: the last process
+        may still be at work. Caller holds `_lock`."""
+        kept = self._early_kept.get(message_id)
+        if kept is None:
+            row = self._ledger_on_disk().get(message_id)
+            if row is not None and row.get("reason") == acp_chat_delivery.WITHDRAWN:
+                return self._given_back(message_id, acp_chat_delivery.public(row))
+            if row is not None and not acp_chat_delivery.may_deliver_again(row):
+                delivery = acp_chat_delivery.public(row)
+                return _delivery_answer(message_id, delivery) if op == "delivery" \
+                    else _not_waiting(message_id, delivery)
+            if op == "delivery" or row is not None \
+                    or self._early_kept.find_left(message_id) is not None:
+                return {"ok": False, "error": "chat_opening", "messageId": message_id}
+        if op == "delivery":
+            return self._given_back(message_id, _early_delivery(kept)) if kept.get("withdrawn") \
+                else _delivery_answer(message_id, _early_delivery(kept))
+        if kept is None or not kept.get("withdrawn"):
+            try:
+                self._early_kept.withdraw(message_id)
+            except acp_chat_delivery.NotRecorded as exc:
+                logger.error("message %s was not taken back: %s", message_id, exc)
+                return {"ok": False, "error": "not_recorded", "messageId": message_id, "detail": f"{exc}"}
+            acp_chat_delivery.taken_back.keep(
+                self._state_dir, message_id, kept["text"] if kept else None)
+        return self._given_back(message_id, _early_delivery(self._early_kept.get(message_id)),
+                                (kept or {}).get("text"))
+
+    def closed_message_op(self, op: str, message_id: str) -> dict:
+        """The same for a chat nobody has open, from what is on disk. The
+        caller sees to it that nobody opens it meanwhile."""
+        left = self._early_kept.find_left(message_id)
+        if left is not None and op == "delivery":
+            delivery = _early_delivery(left)
+            return _delivery_answer(message_id, delivery if left.get("withdrawn") else {
+                **delivery, "state": acp_chat_delivery.LOST, "reason": acp_chat_delivery.RESTARTED})
+        with self._lock:
+            row = self._deliveries.get(message_id)
+            if left is not None and not left.get("withdrawn"):
+                try:
+                    self._early_kept.withdraw_left(message_id, "", 1)
+                    self._deliveries.withdraw(
+                        message_id, acp_chat_delivery.digest_of(left["text"]), left["attempt"])
+                except acp_chat_delivery.NotRecorded as exc:
+                    return {"ok": False, "error": "not_recorded", "messageId": message_id, "detail": f"{exc}"}
+                acp_chat_delivery.taken_back.keep(self._state_dir, message_id, left["text"])
+                return self._given_back(
+                    message_id, acp_chat_delivery.public(self._deliveries.get(message_id)), left["text"])
+            answer = self.message_op(op, message_id)
+            if op == "withdraw" and answer["ok"] and row is not None \
+                    and row["state"] == acp_chat_delivery.LOST:
+                # Its journal is not open: the next start writes the line.
+                try:
+                    self._early_kept.withdraw_left(message_id, row["digest"], row["attempt"])
+                except acp_chat_delivery.NotRecorded as exc:
+                    logger.warning("the journal will not say that %s was taken back: %s", message_id, exc)
+            return answer
+
     def _run_early(self) -> None:
+        """What came before the session was open enters the queue, in one
+        step: nobody finds some of it here and some of it there."""
         refused: list[dict] = []
         with self._lock:
             if self._early_kept.taken_over():
                 logger.warning("%d early message(s) were reported as not sent by another daemon",
                                len(self._early or []))
                 self._early = []
-        while True:
-            with self._lock:
-                withdrawn, self._early_withdrawn = self._early_withdrawn, {}
-                for message_id, text in withdrawn.items():
-                    if self._deliveries.get(message_id) is None:
-                        try:
-                            self._deliveries.accept(message_id, text)
-                        except acp_chat_delivery.NotRecorded:
-                            logger.error("message %s was taken back, which could not be recorded",
-                                         message_id)
-                            continue
-                        self._deliveries.finish(message_id, acp_chat_delivery.WITHDRAWN)
-                if not self._early:
-                    self._early = None
-                    break
-                request = self._early.pop(0)
-                # Inside the lock: a message that comes now is behind these.
+            self.settle_early()
+            early, self._early = self._early or [], None
+            for request in early:
                 answer = self._prompt_now(**{**request, "mode": MODE_QUEUE})
                 self._early_kept.done()
-            if not answer.get("ok"):
-                logger.warning("a message taken before the start was refused: %s", answer.get("error"))
-                refused.append(_job("prompt", request["text"]))
+                if not answer.get("ok"):
+                    refused.append(self.early_refused(request["message_id"], request["text"], answer))
         if refused:
             self._report_lost_queue(refused)
+
+    def early_refused(self, message_id: Optional[str], text: str, answer: dict) -> dict:
+        """Its sender was told that it is taken, and now it cannot be: a job
+        for the card, and on record as lost. Caller holds `_lock`."""
+        logger.warning("a message taken before the start was refused: %s", answer.get("error"))
+        if message_id is not None and self._deliveries.get(message_id) is None:
+            self._record_lost(message_id, text)
+        return _job("prompt", text)
 
     def _say_held(self, exc: Exception) -> None:
         """One card in the conversation the operator looks at. It is the only
@@ -1119,6 +1323,13 @@ class ChatSession:
         Never blocks (a FIFO in its place on the mount), never raises."""
         queue = _read_json_object(self.state_file).get("queue")
         return [j for j in queue if isinstance(j, dict)] if isinstance(queue, list) else []
+
+    def _was_withdrawn(self, message_id: Any) -> bool:
+        """Taken back while nobody had the chat open: nothing is lost."""
+        if acp_chat_delivery.message_id_of(message_id) is None:
+            return False
+        row = self._ledger_on_disk().get(message_id)
+        return row is not None and row.get("reason") == acp_chat_delivery.WITHDRAWN
 
     def _previous_current(self) -> Optional[dict]:
         """The job a previous daemon was running when it stopped: the state
@@ -1668,12 +1879,14 @@ class ChatSession:
                     return refused
                 self._early.append({"text": text, "origin": origin, "context": context,
                                     "message_id": message_id})
-                return {"ok": True, "opening": True, "queued": True, **(
-                    {"messageId": message_id, "delivery": {
-                        "state": acp_chat_delivery.QUEUED,
-                        "attempt": self._early_kept.get(message_id)["attempt"]}}
-                    if message_id is not None else {})}
+                return self.early_accepted(message_id)
         return self._prompt_now(text, mode, origin, context, message_id)
+
+    def early_accepted(self, message_id: Optional[str]) -> dict:
+        """The answer to a message that runs once the session is open."""
+        kept = self._early_kept.get(message_id)
+        return {"ok": True, "opening": True, "queued": True, **(
+            {"messageId": message_id, "delivery": _early_delivery(kept)} if kept else {})}
 
     def _prompt_now(self, text: str, mode: str = MODE_NOW, origin: Any = None,
                     context: Any = None, message_id: Any = None) -> dict:
@@ -1706,6 +1919,8 @@ class ChatSession:
         row = self._deliveries.get(message_id)
         if row is None:
             return None
+        if row.get("reason") == acp_chat_delivery.WITHDRAWN:
+            return _withdrawn(message_id, acp_chat_delivery.public(row))
         if row["digest"] != acp_chat_delivery.digest_of(text):
             # Another text under a used id: answering "already delivered"
             # would swallow it, running it would break the promise.
@@ -1850,35 +2065,19 @@ class ChatSession:
         and Stop put the texts back into the input — nothing held is lost
         without the operator seeing it."""
         with self._lock:
-            dropped, self._queue = self._queue, []
-            if self._early:
-                early, self._early = self._early, []
-                self._early_kept.clear()
-                dropped = [_job("prompt", str(e["text"] or "")) for e in early]
-                self._early_withdrawn.update(
-                    (e["message_id"], str(e["text"] or "")) for e in early if e["message_id"] is not None)
-            current = self._session_id
-            for job in dropped:
-                if job.get("messageId") and not self._closed:
-                    # Its text is back in the input: a late repeat of the id
-                    # must not run what the operator took back.
-                    self._deliveries.finish(job["messageId"], acp_chat_delivery.WITHDRAWN)
-                message = job.pop("journalId", None)
-                if message is not None:
-                    self._journal_do("message_dropped", message, "withdrawn")
-        for job in dropped:
-            if job.get("kind") == "new_session":
-                # It never ran: on record, so whoever asked does not read
-                # "runs when the reply ends" for ever.
-                self._record_reset(VIA_NEW_SESSION, RESET_WITHDRAWN, previous=current,
-                                   request_id=job.get("requestId"))
+            dropped, _ = self._take_back_locked()
         if dropped:
             self._write_state()
         return {"ok": True, "dropped": [dict(job) for job in dropped]}
 
-    def cancel(self) -> dict:
+    def cancel(self, take_back: bool = False) -> dict:
         """`session/cancel`, then the end of the background work
         (`_settle_stop`). Never an error.
+
+        `take_back`: in the same moment every waiting message is taken back
+        and answered (`withdrawn`, with its whole text; `kept`: ids that could
+        not be recorded and still wait). One lock: nothing that waits can
+        begin between the two, and of two callers one gets the messages.
 
         Idle, it ends the background work alone: a turn can end while a
         sub-agent it started works on, and omp then wakes the model by
@@ -1893,6 +2092,10 @@ class ChatSession:
             if busy:
                 self._stop_requested = True
                 self._journal_do("stop_begins")
+            answer: dict = {"ok": True}
+            if take_back:
+                taken, kept = self._take_back_locked()
+                answer.update(taken_back(taken, kept))
             settling, moving = self._stop_settled, self._moving
             job = None
             if not busy and not self._closed and client is not None and sid \
@@ -1900,10 +2103,11 @@ class ChatSession:
                 job = self._claim_locked(_job("stop", ""))
                 self._stop_requested = True
                 self._journal_do("stop_begins")
-        if job is not None:
+        if job is not None or answer.get("withdrawn"):
             self._write_state()
+        if job is not None:
             self._spawn(job)
-            return {"ok": True}
+            return answer
         if moving is not None:
             # Nothing was sent yet: end the wait for the new process.
             self._give_up_move(moving, _MOVE_STOPPED)
@@ -1912,7 +2116,7 @@ class ChatSession:
                 client.cancel(sid)
             except Exception as exc:  # noqa: BLE001 — cancel is best-effort
                 logger.warning("cancel failed: %s", exc)
-        return {"ok": True}
+        return answer
 
     def _ask_quietly(self, client: Any, sid: str, command: str) -> str:
         """Run one of the agent's own commands between two turns; its reply
@@ -2020,6 +2224,9 @@ class ChatSession:
         if not confirmed:
             self._emit_error(STOP_INCOMPLETE, stop["detail"], text=_STOP_INCOMPLETE_TEXT)
         end_turn()
+        # The last words of a turn the agent began itself come over another
+        # pipe than the word that everything has ended.
+        self._journal_do("wait_for_own_end", NATIVE_ID_WAIT_S)
         self._journal_do("stop_settled", confirmed, background=stop["via"])
         return self._restart_child() if stop["via"] == STOP_VIA_PROCESS else True
 
@@ -3682,6 +3889,39 @@ def validate_content(schema: dict, content: Any) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
+#: Ops about one message, named by its id.
+MESSAGE_OPS = ("withdraw", "delivery")
+
+
+def _early_delivery(kept: dict) -> dict:
+    if kept.get("withdrawn"):
+        return {"state": acp_chat_delivery.ENDED, "attempt": kept["attempt"],
+                "reason": acp_chat_delivery.WITHDRAWN}
+    return {"state": acp_chat_delivery.QUEUED, "attempt": kept["attempt"]}
+
+
+def _delivery_answer(message_id: str, delivery: dict, **more: Any) -> dict:
+    return {"ok": True, "messageId": message_id, **more, "delivery": delivery}
+
+
+def _not_waiting(message_id: str, delivery: dict) -> dict:
+    """Too late to take it back: its turn runs (or begins), or is over."""
+    return {"ok": False, "messageId": message_id, "delivery": delivery,
+            "error": "not_waiting" if delivery["state"] == acp_chat_delivery.ENDED else "already_running"}
+
+
+def _withdrawn(message_id: str, delivery: dict) -> dict:
+    """Sent again after it was taken back, or for the first time after that."""
+    return {"ok": False, "error": "message_withdrawn", "messageId": message_id, "delivery": delivery}
+
+
+def taken_back(taken: list[dict], kept: list[dict]) -> dict:
+    """What `cancel` with `takeBack` answers beside `ok`."""
+    return {"withdrawn": [{"messageId": j.get("messageId"),
+                           "text": "/new" if j.get("kind") == "new_session" else j["text"]} for j in taken],
+            **({"kept": [j["messageId"] for j in kept]} if kept else {})}
+
+
 def dispatch(session: ChatSession, request: dict) -> dict:
     """One control request -> one response (spec's op table)."""
     op = request.get("op")
@@ -3701,8 +3941,10 @@ def dispatch(session: ChatSession, request: dict) -> dict:
                                    request_id=request.get("requestId"))
     if op == "queue_clear":
         return session.queue_clear()
+    if op in MESSAGE_OPS:
+        return session.message_op(op, request.get("messageId"))
     if op == "cancel":
-        return session.cancel()
+        return session.cancel(take_back=True) if request.get("takeBack") is True else session.cancel()
     if op == "config":
         if request.get("id") == "model":
             return session.pick_model(request.get("value"))

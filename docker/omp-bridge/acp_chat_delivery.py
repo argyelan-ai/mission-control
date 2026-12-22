@@ -41,8 +41,10 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Optional
 
@@ -80,6 +82,12 @@ RESTARTED = "restarted"
 #: How many messages are remembered. Only finished ones are forgotten, oldest
 #: first; one that is still on its way never is.
 KEEP = 500
+
+#: The digest of a message nobody has seen: taken back before it arrived.
+NO_DIGEST = "0" * 16
+#: How much text of messages that were taken back stays in memory, so that
+#: whoever asks again gets it again. Always whole texts, oldest go first.
+KEEP_TEXT_CHARS = 2_000_000
 
 MESSAGE_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _REASON_RE = re.compile(r"[a-z_]{1,40}")
@@ -135,6 +143,30 @@ def _clean(raw: Any) -> Optional[dict]:
     return row
 
 
+class _TakenBack:
+    """The texts of messages that were taken back, for this process. The
+    files hold none; MC keeps its own."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._texts: "OrderedDict[tuple[str, str], str]" = OrderedDict()
+
+    def keep(self, folder: Path, message_id: Optional[str], text: Optional[str]) -> None:
+        if message_id is None or text is None:
+            return
+        with self._lock:
+            self._texts[(str(folder), message_id)] = text
+            while self._texts and sum(map(len, self._texts.values())) > KEEP_TEXT_CHARS:
+                self._texts.popitem(last=False)
+
+    def text(self, folder: Path, message_id: str) -> Optional[str]:
+        with self._lock:
+            return self._texts.get((str(folder), message_id))
+
+
+taken_back = _TakenBack()
+
+
 class DeliveryLedger:
     """The delivery states of one chat. Not locked: its session calls it
     under its own lock."""
@@ -145,6 +177,13 @@ class DeliveryLedger:
         #: read yet: the first message reads the file, when the session that
         #: wrote it before is closed for sure.
         self._loaded: Optional[dict[str, dict]] = None
+        self._unreadable = False
+
+    @property
+    def complete(self) -> bool:
+        """True while an id that is not here was certainly never accepted:
+        nothing was forgotten and the file could be read."""
+        return len(self._rows) < KEEP and not self._unreadable
 
     @property
     def _rows(self) -> dict[str, dict]:
@@ -165,6 +204,7 @@ class DeliveryLedger:
         except (OSError, ValueError):
             logger.error("delivery states unreadable: %s — a repeated message of the "
                          "previous run would be delivered again", self._path)
+            self._unreadable = True
             return found
         rows = data.get("messages") if isinstance(data, dict) else None
         for raw in rows if isinstance(rows, list) else []:
@@ -209,6 +249,13 @@ class DeliveryLedger:
             self._put(done)
         except NotRecorded:
             self._rows[message_id] = {**done, "at": _now_iso()}
+
+    def withdraw(self, message_id: str, digest: str, attempt: int = 1) -> dict:
+        """Taken back: this id never runs again. Raises NotRecorded, and then
+        it is not taken back. Only for a message that waits or was lost."""
+        known = self._rows.get(message_id)
+        return self._put({"id": message_id, "state": ENDED, "reason": WITHDRAWN, "digest": digest,
+                          "attempt": max(attempt, known["attempt"] if known else 1)})
 
     def _put(self, row: dict) -> dict:
         """Store one row, on disk first: raises NotRecorded and changes
@@ -256,7 +303,10 @@ class EarlyMessages:
     others over (by rename, so one of them gets it) and says that their
     messages were not sent. A daemon whose file was taken over must not run
     them any more (:meth:`taken_over`). Not locked: its session calls it
-    under its own lock."""
+    under its own lock.
+
+    A message that was taken back stays here without its text
+    (``withdrawn``), until the delivery states have it."""
 
     PREFIX = "acp-chat-early."
 
@@ -281,17 +331,67 @@ class EarlyMessages:
             raise NotRecorded(f"message not kept: {exc}") from exc
         self.rows = rows
 
+    def waiting(self) -> list[dict]:
+        return [r for r in self.rows if not r.get("withdrawn")]
+
     def done(self) -> None:
-        """The first one is on record elsewhere."""
-        self.rows = self.rows[1:]
-        try:
-            self._write(self.rows)
-        except OSError as exc:
-            logger.warning("a message that ran may be reported as lost: %s", exc)
+        """The first one that waits is on record elsewhere, or taken back
+        without an id."""
+        first = next(iter(self.waiting()), None)
+        self._keep([r for r in self.rows if r is not first])
 
     def clear(self) -> None:
-        self.rows = []
-        self.done()
+        self._keep([])
+
+    def withdraw(self, message_id: str) -> None:
+        """Raises NotRecorded, and then the message still waits. An id that is
+        not here is remembered: it was taken back before it arrived."""
+        rows = [self._back(r) if r["id"] == message_id else r for r in self.rows]
+        if self.get(message_id) is None:
+            rows.append({"id": message_id, "digest": NO_DIGEST, "attempt": 1, "withdrawn": True})
+        try:
+            self._write(rows)
+        except OSError as exc:
+            raise NotRecorded(f"not taken back: {exc}") from exc
+        self.rows = rows
+
+    def forget_text(self, text: str) -> None:
+        """A message without an id was taken back."""
+        first = next((r for r in self.rows if r["id"] is None and r.get("text") == text), None)
+        self._keep([r for r in self.rows if r is not first])
+
+    def forget(self, message_id: str) -> None:
+        self._keep([r for r in self.rows if r["id"] != message_id])
+
+    @staticmethod
+    def _back(row: dict) -> dict:
+        return row if row.get("withdrawn") else {
+            "id": row["id"], "digest": digest_of(row["text"]), "attempt": row["attempt"], "withdrawn": True}
+
+    def _keep(self, rows: list[dict]) -> None:
+        self.rows = rows
+        try:
+            self._write(rows)
+        except OSError as exc:
+            logger.warning("a message that ran or was taken back may be reported as lost: %s", exc)
+
+    def find_left(self, message_id: str) -> Optional[dict]:
+        """The row of a message another daemon left behind. Only looks."""
+        return next((r for p in self._others() for r in self._rows_of(p) if r["id"] == message_id), None)
+
+    def withdraw_left(self, message_id: str, digest: str, attempt: int) -> None:
+        """Leave word for the next start that a message was taken back; it
+        must not be reported as lost. Raises NotRecorded."""
+        try:
+            for path in self._others():
+                rows = self._rows_of(path)
+                if any(r["id"] == message_id for r in rows):
+                    self._write([self._back(r) if r["id"] == message_id else r for r in rows], path)
+                    return
+            self._write([{"id": message_id, "digest": digest, "attempt": attempt, "withdrawn": True}],
+                        self._new_path())
+        except OSError as exc:
+            raise NotRecorded(f"not taken back: {exc}") from exc
 
     def taken_over(self) -> bool:
         """True (once) when another daemon has reported these messages."""
@@ -301,32 +401,46 @@ class EarlyMessages:
         return True
 
     def left_by_others(self) -> list[dict]:
-        """What daemons before this one took and never ran, oldest first."""
+        """What daemons before this one took and never ran, oldest first,
+        and what was taken back since."""
         found: list[dict] = []
-        try:
-            files = sorted((p for p in self._folder.glob(f"{self.PREFIX}*.json") if p != self._path),
-                           key=lambda p: p.stat().st_mtime_ns)
-        except OSError:
-            return found
-        for path in files:
+        for path in self._others():
             mine = self._new_path()
             try:
                 os.rename(path, mine)
             except OSError:
                 continue  # somebody else took it
             self._claimed.append(mine)
-            fh = acp_chat_events.open_regular(mine)
-            try:
-                with fh:
-                    rows = json.load(fh)["messages"]
-            except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                logger.error("messages of an earlier start are unreadable: %s", mine)
+            found += self._rows_of(mine)
+        return found
+
+    def _others(self) -> list[Path]:
+        try:
+            return sorted((p for p in self._folder.glob(f"{self.PREFIX}*.json") if p != self._path),
+                          key=lambda p: p.stat().st_mtime_ns)
+        except OSError:
+            return []
+
+    @staticmethod
+    def _rows_of(path: Path) -> list[dict]:
+        fh = acp_chat_events.open_regular(path)
+        try:
+            with fh:
+                rows = json.load(fh)["messages"]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            logger.error("messages of an earlier start are unreadable: %s", path)
+            return []
+        found = []
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
                 continue
-            for row in rows if isinstance(rows, list) else []:
-                if isinstance(row, dict) and isinstance(row.get("text"), str):
-                    attempt = row.get("attempt")
-                    found.append({"id": message_id_of(row.get("id")), "text": row["text"],
-                                  "attempt": attempt if isinstance(attempt, int) else 1})
+            message_id, attempt = message_id_of(row.get("id")), row.get("attempt")
+            head = {"id": message_id, "attempt": attempt if isinstance(attempt, int) else 1}
+            if row.get("withdrawn") is True:
+                if message_id is not None and _DIGEST_RE.fullmatch(str(row.get("digest"))):
+                    found.append({**head, "digest": row["digest"], "withdrawn": True})
+            elif isinstance(row.get("text"), str):
+                found.append({**head, "text": row["text"]})
         return found
 
     def reported(self) -> None:
@@ -336,11 +450,12 @@ class EarlyMessages:
             path.unlink(missing_ok=True)
         self._claimed = []
 
-    def _write(self, rows: list[dict]) -> None:
+    def _write(self, rows: list[dict], path: Optional[Path] = None) -> None:
+        path = path or self._path
         if not rows:
-            self._path.unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
             return
-        tmp = self._path.with_suffix(".tmp")
+        tmp = path.with_suffix(".tmp")
         self._folder.mkdir(parents=True, exist_ok=True)
         try:
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -349,7 +464,7 @@ class EarlyMessages:
                 os.fsync(fd)
             finally:
                 os.close(fd)
-            os.replace(tmp, self._path)
+            os.replace(tmp, path)
         except OSError:
             tmp.unlink(missing_ok=True)
             raise

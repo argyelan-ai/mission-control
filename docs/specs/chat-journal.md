@@ -99,7 +99,9 @@ place is the `ts` of its **first** line (`chat_events.ts` never changes).
 
 `accepted` — the daemon has it; with `queued` it waits behind a running turn. Then
 either a `turn_started` names it, or it ends as `withdrawn`, `lost` (a restart
-dropped it) or `moved` (accepted again in the next session's journal). It is **no
+dropped it) or `moved` (accepted again in the next session's journal). A lost one can be taken back
+later: then `withdrawn` follows `lost`. `withdrawn` can come for an id you never saw accepted (taken back
+before the session was open), and more than once. It is **no
 entry yet**: that comes when its turn starts, because that is its place in the
 chat. A message sent without an id gets one that begins with `local-`.
 

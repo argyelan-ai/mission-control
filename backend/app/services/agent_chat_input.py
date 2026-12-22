@@ -1515,8 +1515,9 @@ async def set_mode(agent, mode: str, *, chat_id: str | None = None) -> None:
     mode there is no switch -> ``InputNotSupportedError`` (409)."""
     if headless_chat_kind(agent) is None:
         raise InputNotSupportedError()
-    state = await asyncio.to_thread(read_acp_chat_state, agent)
-    options, _current = _acp_config_option(state, "mode")
+    # A further chat's own offer; the agent's chat's while it has none yet.
+    state = await _acp_state(agent, chat_id) if chat_id else None
+    options, _current = _acp_config_option(state or await _acp_state(agent), "mode")
     values = [o["value"] for o in options]
     if len(values) < 2:
         raise InputNotSupportedError()

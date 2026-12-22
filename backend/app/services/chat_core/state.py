@@ -20,11 +20,11 @@ import copy
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from app.services.chat_core import values
 from app.services.chat_core.journal import (
     FILE_REPLACED,
     FILE_SHORTENED,
     Gap,
-    _listed,
     parse_ts,
 )
 
@@ -46,7 +46,18 @@ def empty() -> dict[str, Any]:
 
 
 def _text(value: Any, limit: int = 200) -> str | None:
+    """A name or an id: only a text is one."""
     return value[:limit] if isinstance(value, str) and value else None
+
+
+def _label(value: Any) -> str | None:
+    """A name that is shown (``values.shown``)."""
+    text = _text(value)
+    return values.shown(text) if text else None
+
+
+def _began(line: dict[str, Any]) -> str | None:
+    return values.when(line.get("began")) or values.when(line.get("ts"))
 
 
 def _count(value: Any) -> int | None:
@@ -77,7 +88,7 @@ def fold(facts: dict[str, Any] | None, items: list[dict[str, Any] | Gap]) -> dic
 def _opened(f: dict[str, Any], line: dict[str, Any]) -> None:
     # A session has one process: with a new one, what a Stop could not confirm
     # is over. The helpers of the last one have had their lines.
-    f.update(opened=line.get("at"), closed=None, unsure=False)
+    f.update(opened=values.when(line.get("at")), closed=None, unsure=False)
     harness = line.get("harness")
     f["version"] = _text(harness.get("version"), 80) if isinstance(harness, dict) else None
 
@@ -102,8 +113,8 @@ def _message(f: dict[str, Any], line: dict[str, Any]) -> None:
     f["queue"].append({
         "messageId": mid, "state": "queued" if line.get("queued") is True else "starting",
         "attempt": _count(line.get("attempt")) or 1,
-        "origin": origin if origin in ("operator", "task", "nudge", "handoff") else None,
-        "at": line.get("at"), "text": said[:TEXT_CHARS],
+        "origin": origin if isinstance(origin, str) and origin in ("operator", "task", "nudge", "handoff") else None,
+        "at": values.when(line.get("at")), "text": said[:TEXT_CHARS],
         **({"chars": len(said)} if len(said) > TEXT_CHARS else {}),
     })
 
@@ -125,9 +136,9 @@ def _turn_started(f: dict[str, Any], line: dict[str, Any]) -> None:
     if turn is None or len(f["turns"]) >= _MAX:
         return
     mid = _text(line.get("message"))
-    trigger = line.get("trigger") if line.get("trigger") in ("message", "harness") else None
+    trigger = values.TURN["trigger"](line.get("trigger"))
     f["turns"][turn] = {
-        "trigger": trigger, "message": mid, "at": line.get("began") or line.get("ts"),
+        "trigger": trigger, "message": mid, "at": _began(line),
     }
     f["queue"] = [m for m in f["queue"] if m["messageId"] != mid]
     if trigger == "message":
@@ -143,7 +154,7 @@ def _turn_ended(f: dict[str, Any], line: dict[str, Any]) -> None:
     f["requests"] = {k: r for k, r in f["requests"].items() if r["turn"] != turn}
     context = line.get("context")
     if isinstance(context, dict) and _count(context.get("used")) is not None:
-        f["context"] = {"used": context["used"], "size": _count(context.get("size")), "at": line.get("ts")}
+        f["context"] = {"used": context["used"], "size": _count(context.get("size")), "at": values.when(line.get("ts"))}
 
 
 def _entry(f: dict[str, Any], line: dict[str, Any]) -> None:
@@ -151,7 +162,7 @@ def _entry(f: dict[str, Any], line: dict[str, Any]) -> None:
     data = line.get("data")
     if line.get("kind") != "tool" or not isinstance(data, dict):
         return
-    for helper in _listed(data.get("helpers"), ("id", "status")):
+    for helper in values.listed(values.helper)(data.get("helpers")):
         name = _text(helper.get("id"))
         if name is None:
             continue
@@ -173,16 +184,16 @@ def _helper(f: dict[str, Any], line: dict[str, Any]) -> None:
 
 
 def _stopped(f: dict[str, Any], line: dict[str, Any]) -> None:
-    outcome = {True: "stopped", False: "incomplete"}.get(line.get("confirmed"), "unknown")
+    outcome = "stopped" if line.get("confirmed") is True else "incomplete" if line.get("confirmed") is False else "unknown"
     f["unsure"] = outcome == "incomplete"
-    f["lastStop"] = {"turn": _turn(f, line), "outcome": outcome, "at": line.get("at")}
+    f["lastStop"] = {"turn": _turn(f, line), "outcome": outcome, "at": values.when(line.get("at"))}
 
 
 def _request_opened(f: dict[str, Any], line: dict[str, Any]) -> None:
     _still_open(f, line)
     key = _text(line.get("key"), 300)
     if key and line.get("request") in ("question", "permission") and len(f["requests"]) < _MAX:
-        f["requests"][key] = {"type": line["request"], "turn": _turn(f, line), "at": line.get("began") or line.get("ts")}
+        f["requests"][key] = {"type": line["request"], "turn": _turn(f, line), "at": _began(line)}
 
 
 def _request_closed(f: dict[str, Any], line: dict[str, Any]) -> None:
@@ -193,7 +204,7 @@ def _state(f: dict[str, Any], line: dict[str, Any]) -> None:
     held = f["settings"]
     for name in ("model", "effort", "mode", "title"):
         if name in line:
-            held[name] = _text(line[name])
+            held[name] = _label(line[name]) if name == "title" else _text(line[name])
     if isinstance(line.get("options"), list):
         held["options"] = _settings_of(line["options"])
 
@@ -204,12 +215,12 @@ def _settings_of(options: list[Any]) -> list[dict[str, Any]]:
         if not isinstance(option, dict) or _text(option.get("id")) is None:
             continue
         choices = [
-            {"value": c["value"][:200], "name": _text(c.get("name")) or c["value"][:200]}
+            {"value": c["value"][:200], "name": _label(c.get("name")) or values.shown(c["value"][:200])}
             for c in (option.get("options") if isinstance(option.get("options"), list) else [])[:200]
             if isinstance(c, dict) and _text(c.get("value"))
         ]
         out.append({
-            "id": option["id"][:200], "name": _text(option.get("name")), "category": _text(option.get("category"), 40),
+            "id": option["id"][:200], "name": _label(option.get("name")), "category": _text(option.get("category"), 40),
             "value": _text(option.get("currentValue")), "choices": choices,
         })
     return out
@@ -265,7 +276,7 @@ def _without_time(value: Any) -> Any:
 
 def document(
     state: dict[str, Any] | None, *, rev: int | None, now: datetime, harness: str | None,
-    requested_model: str | None, complete: bool,
+    requested_model: str | None, complete: bool, capabilities: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """The state document; ``None`` = nothing is known about this chat."""
     if state is None:
@@ -319,6 +330,7 @@ def document(
         "context": {**context, "usedPct": round(100 * context["used"] / size, 1) if size else None} if context else None,
         "adapter": {"alive": alive, "heardAt": state["heard"], "version": state["version"]},
         "record": {"complete": complete},
+        "capabilities": capabilities,
     }
 
 

@@ -3,8 +3,9 @@
  *
  * Reading exists in the backend: `GET …/entries` and `GET …/events`
  * (`docs/specs/chat-entries.md`; the frames `state` and `live` come with the
- * state document). The commands are written down in `docs/specs/chat-commands.md`;
- * no backend answers them yet, only the development server (`scripts/chat-dev`).
+ * state document). The commands are written down in `docs/specs/chat-commands.md`,
+ * which says too what the backend answers today; the development server
+ * (`scripts/chat-dev`) answers all of it.
  */
 import { BASE_URL, getToken } from "@/lib/authToken";
 import { withStreamTicket } from "@/lib/streamTicket";

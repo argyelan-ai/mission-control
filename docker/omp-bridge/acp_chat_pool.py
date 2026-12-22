@@ -813,6 +813,9 @@ class ChatPool:
         self._lock = threading.Lock()
         self._closed = False
         self._stopping = threading.Event()
+        #: Chats that are open while the messages from their opening are still
+        #: handed over: chat id -> the requests that wait.
+        self._handing_over: dict[str, list[dict]] = {}
 
     def open_chats(self) -> list[dict]:
         with self._lock:
@@ -859,6 +862,7 @@ class ChatPool:
                 if chat is not None:
                     chat.inflight += 1
                     chat.last_used = time.monotonic()
+                rest = self._handing_over.get(chat_id)
                 opening = self._opening.get(chat_id) if chat is None else None
                 waiting = opening is not None and not opening.planned.is_set()
                 if chat is None and opening is None and op in _STARTING_OPS:
@@ -883,20 +887,29 @@ class ChatPool:
                             refused.setdefault("chatId", chat_id)
                             return refused
                         opening.pending.append(inner)
+                    elif op in acp_chat.MESSAGE_OPS or _takes_back(inner):
+                        return {**self._waiting_message(opening.chat, opening.pending, inner),
+                                "chatId": chat_id}
+                closed_answer = self._closed_message(chat_id, inner) \
+                    if op in acp_chat.MESSAGE_OPS and chat is None and opening is None else None
             if stale is not None:
                 stale.close()
             if chat is not None:
                 try:
-                    answer = acp_chat.dispatch(chat, inner)
+                    answer = self._waiting_message(chat, rest, inner) \
+                        if rest is not None and (op in acp_chat.MESSAGE_OPS or _takes_back(inner)) \
+                        else acp_chat.dispatch(chat, inner)
                 finally:
                     with self._lock:
                         chat.inflight -= 1
                 answer.setdefault("chatId", chat_id)
                 return answer
+            if closed_answer is not None:
+                return {**closed_answer, "chatId": chat_id}
             if owner:
                 return self._begin(chat_id, opening)
             if opening is None:
-                return _not_open(op, chat_id)
+                return {**_not_open(op, chat_id), **({"withdrawn": []} if _takes_back(inner) else {})}
             if waiting:
                 opening.planned.wait(_PLAN_WAIT_SECONDS)
                 continue  # its plan is in: the same answer as the first
@@ -905,9 +918,49 @@ class ChatPool:
             if opening.refusal is not None:
                 return dict(opening.refusal)
             if op in _STARTING_OPS:
-                return _accepted(chat_id)
+                return _accepted(chat_id, opening.chat, inner)
             return _not_open(op, chat_id, opening=True)
         return {"ok": False, "error": "chat_opening"}
+
+    @staticmethod
+    def _waiting_message(chat: PinnedChatSession, waiting: list[dict], request: dict) -> dict:
+        """`withdraw`, `delivery` and the `cancel` that takes back, while
+        messages from the opening still wait here. One lock with their
+        hand-over (`_hand_over`): a message is here or in the chat, never in
+        neither."""
+        op, message_id = request["op"], request.get("messageId")
+        if op == "cancel":
+            with chat._lock:
+                answer = chat.cancel(take_back=True) if chat._session_id is not None \
+                    else {"ok": True, **acp_chat.taken_back([], [])}
+                taken, kept = chat.take_back_early([j for j in waiting if j.get("op") == "prompt"])
+                waiting[:] = [j for j in waiting if j not in taken]
+                more = acp_chat.taken_back(taken, kept)
+                return {**answer, **{k: answer.get(k, []) + more[k] for k in more}}
+        if acp_chat_delivery.message_id_of(message_id) is None:
+            return {"ok": False, "error": "bad_message_id"}
+        with chat._lock:
+            if chat._session_id is not None and chat._early_kept.get(message_id) is None:
+                return chat.message_op(op, message_id)
+            answer = chat.early_message_op(op, message_id)
+            if op == "withdraw" and answer["ok"]:
+                waiting[:] = [j for j in waiting if j.get("messageId") != message_id]
+            return answer
+
+    def _closed_message(self, chat_id: str, request: dict) -> dict:
+        """The same for a chat that is not open; asking opens nothing. Caller
+        holds `_lock`, so nobody opens it meanwhile."""
+        op, message_id = request["op"], request.get("messageId")
+        if acp_chat_delivery.message_id_of(message_id) is None:
+            return {"ok": False, "error": "bad_message_id"}
+        chat = self._factory(chat_id)
+        if chat.closed_message_op("delivery", message_id).get("error") == "message_unknown":
+            # The agent's own chat has a chat id too, and which one it is only
+            # MC knows. An id nobody has seen is remembered in both.
+            own = self.default.message_op(op, message_id)
+            if op == "delivery" or not own["ok"]:
+                return own
+        return chat.closed_message_op(op, message_id)
 
     def _switch(self, chat_id: str, inner: dict) -> dict:
         """`switch` on an open chat runs in its session; on a chat without a
@@ -979,7 +1032,8 @@ class ChatPool:
             if opening.follow_agent:
                 return acp_chat.dispatch(self.default, first[0]) if first else {"ok": True}
             return dict(opening.refusal)
-        refused = _keep(chat, opening.pending[0]) if opening.pending else None
+        first = opening.pending[0] if opening.pending else {}
+        refused = _keep(chat, first)
         if refused is not None:
             with self._lock:
                 opening.pending.clear()
@@ -988,7 +1042,7 @@ class ChatPool:
                          name=f"acp-chat-open-{chat_id[:8]}", daemon=True).start()
         if refused is not None:
             return {**refused, "chatId": chat_id}
-        return _accepted(chat_id)
+        return _accepted(chat_id, chat, first)
 
     def _open(self, chat_id: str, opening: _Opening) -> None:
         chat = opening.chat
@@ -1012,6 +1066,7 @@ class ChatPool:
             closed = self._closed
             if error is None and not closed:
                 self._chats[chat_id] = chat
+                self._handing_over[chat_id] = pending
                 chat.inflight += 1
         try:
             if error is not None or closed:
@@ -1019,25 +1074,47 @@ class ChatPool:
                     logger.error("chat %s did not open: %s: %s", chat_id,
                                  type(error).__name__, error)
                     self._report_open_failed(chat, error, pending)
-                    if not closed:
-                        chat._early_kept.clear()  # the card names them
+                if error is not None and not closed:
+                    chat.early_failed()  # a card has said it
                 chat.close()
                 return
-            for i, job in enumerate(pending):
-                if job.get("op") == "prompt" and i > 0:
-                    # Accepted while the chat opened: they wait their turn.
-                    job = {**job, "mode": acp_chat.MODE_QUEUE}
-                answer = acp_chat.dispatch(chat, job)
-                if job.get("op") == "prompt" and chat._journal is not None:
-                    chat._early_kept.done()
-                if not answer.get("ok"):
-                    logger.warning("chat %s: held %s refused: %s", chat_id,
-                                   job.get("op"), answer.get("error"))
+            self._hand_over(chat, pending)
         finally:
             if error is None and not closed:
                 with self._lock:
+                    self._handing_over.pop(chat_id, None)
                     chat.inflight -= 1
             opening.done.set()
+
+    @staticmethod
+    def _hand_over(chat: PinnedChatSession, waiting: list[dict]) -> None:
+        """What came while the chat opened, in order. A message leaves the
+        line and enters the chat under the chat's lock (`_waiting_message`)."""
+        first, refused = True, []
+        while True:
+            with chat._lock:
+                if not waiting:
+                    chat.settle_early()
+                    break
+                job = waiting[0]
+                if job.get("op") == "prompt":
+                    # Behind another one it waits its turn.
+                    answer = acp_chat.dispatch(chat, job if first else {**job, "mode": acp_chat.MODE_QUEUE})
+                    waiting.pop(0)
+                    chat._early_kept.done()
+                    if not answer.get("ok"):
+                        refused.append(chat.early_refused(
+                            job.get("messageId"), str(job.get("text") or ""), answer))
+                else:
+                    waiting.pop(0)
+            if job.get("op") != "prompt":  # asks the agent: not under the lock
+                answer = acp_chat.dispatch(chat, job)
+                if not answer.get("ok"):
+                    logger.warning("chat %s: held %s refused: %s", chat.chat_id,
+                                   job.get("op"), answer.get("error"))
+            first = False
+        if refused:
+            chat._report_lost_queue(refused)
 
     def _report_open_failed(self, chat: PinnedChatSession, error: BaseException,
                             pending: list[dict]) -> None:
@@ -1084,9 +1161,9 @@ _STARTING_OPS = ("prompt", "config")
 
 
 def _keep(chat: Any, job: dict) -> Optional[dict]:
-    """A message for a chat that is still opening goes on disk (with the
-    journal). None: taken; else the answer, and it is not taken."""
-    if chat._journal is None or job.get("op") != "prompt":
+    """A message for a chat that is still opening goes on disk. None: taken;
+    else the answer, and it is not taken."""
+    if job.get("op") != "prompt":
         return None
     message_id = job.get("messageId")
     if message_id is not None and acp_chat_delivery.message_id_of(message_id) is None:
@@ -1094,9 +1171,14 @@ def _keep(chat: Any, job: dict) -> Optional[dict]:
     return chat.keep_early(str(job.get("text") or ""), message_id)
 
 
-def _accepted(chat_id: str) -> dict:
+def _takes_back(request: dict) -> bool:
+    return request.get("op") == "cancel" and request.get("takeBack") is True
+
+
+def _accepted(chat_id: str, chat: Any, job: dict) -> dict:
     """A message for a chat that is opening: it runs once the session is open."""
-    return {"ok": True, "chatId": chat_id, "opening": True, "queued": True}
+    with chat._lock:
+        return {**chat.early_accepted(job.get("messageId")), "chatId": chat_id}
 
 
 def _not_open(op: Any, chat_id: str, *, opening: bool = False) -> dict:
