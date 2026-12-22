@@ -4,6 +4,12 @@
 **Date:** 2026-08-23
 **Scope:** Frontend/Design-System
 
+> **Note (2026-12-22) — [ADR-118](118-style-a.md).** The rule stays: round for what
+> you touch or what floats, angular in the grid. On screens that have moved
+> to the look "Style A" the pixel values below are replaced by its scale
+> (control 9.6, row and card 12, dialog and popover 16.8, sheet 21.6 px).
+> Screens that have not moved keep the values of this document.
+
 _Translated from German 2026-12; content unchanged._
 
 ## Context

@@ -90,7 +90,10 @@ from app.services.decision_docs import (
 # +1 on 2026-12-22: ADR-117 (one chat core: entries with an order and `rev`,
 #   turns, requests, server-side state, one adapter contract) — Accepted,
 #   operator go-ahead for the target picture of the chat and its build.
-EXPECTED_DECISION_DOCS = 115
+# +1 on 2026-12-22: ADR-118 (the look "Style A": Geist, one bone accent,
+#   Tabler icons, Base UI, two token sets for a limited time) — Accepted,
+#   operator acceptance of the dark theme.
+EXPECTED_DECISION_DOCS = 116
 
 
 def _repo_root() -> Path:

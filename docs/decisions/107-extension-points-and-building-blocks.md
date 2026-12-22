@@ -71,6 +71,9 @@ motivating ADR for the PRINCIPLES edits in the same PR.
    stripped vertical leaves no entry and no dead button.
 4. Labels are i18n keys that exist in `en.json` and `de.json`; a test walks
    every registry. Icons are lucide components; no colour per building block.
+   *(Amended 2026-12-22 by [ADR-118](118-style-a.md) §4: on a screen that
+   has moved to the look "Style A" the icon is a Tabler component; still no
+   colour per building block.)*
 5. Gates are data: the building block's `enabled` (build flag), `adminOnly`
    where the extension point defines it, `chatKinds` for panels. Nothing else
    in stage 1: no `when` callback, no permissions field. Built-in code is
