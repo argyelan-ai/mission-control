@@ -245,6 +245,14 @@ async def token_env_clash(session: AsyncSession, agent: Agent) -> bool:
     return any(sw.env_suffix(slug) == suffix for slug in rows.all())
 
 
+def journal_environment() -> dict[str, str]:
+    """The chat journal's switch (ADR-117 §6). The value itself: a sealed
+    service takes no ``${...}``. Nothing while it is off."""
+    from app.config import settings
+
+    return {"OMP_ACP_CHAT_JOURNAL": "1"} if settings.omp_acp_chat_journal else {}
+
+
 async def workload_for(session: AsyncSession, agent: Agent) -> sw.SealedWorkload:
     """The ADR-114 declaration of ``agent``'s sealed place."""
     problems = await place_problems(session, agent)
@@ -266,6 +274,7 @@ async def workload_for(session: AsyncSession, agent: Agent) -> sw.SealedWorkload
         "OMP_PROFILE": "mc-agent",
         "AGENT_NAME": agent.slug,
         "MC_MCP_TOOL_CATALOG": SEALED_OMP_CATALOG,
+        **journal_environment(),
     })
     return sw.SealedWorkload(
         slug=agent.slug,

@@ -27,7 +27,8 @@ them: on Linux the reader is another user than the writer. The recording cannot 
 
 Off by default. `OMP_ACP_CHAT_JOURNAL=1` in the environment of the chat
 daemon switches on the journal, the message-id extension, the session lock and
-resuming without a replay, together.
+resuming without a replay, together. How it gets there, and what it does together with the
+backend's switch: `docs/setup/chat-core.md`.
 
 ## Lines
 

@@ -288,6 +288,11 @@ services:
       # .env key never reaches the backend container (same trap as
       # STT_BASE_URL above).
       OMP_DRIVER_DEFAULT: ${OMP_DRIVER_DEFAULT:-acp}
+      # Chat record (ADR-103) and chat core (ADR-117): docs/setup/chat-core.md.
+      # The API process and the worker need the same values.
+      CHAT_RECORD_ENABLED: ${CHAT_RECORD_ENABLED:-false}
+      CHAT_CORE_MODE: ${CHAT_CORE_MODE:-off}
+      OMP_ACP_CHAT_JOURNAL: ${OMP_ACP_CHAT_JOURNAL:-0}
       RECOVERY_TIER2_SKIP_AGENT_SLUGS: ${RECOVERY_TIER2_SKIP_AGENT_SLUGS:-}
       # Driver of the hermes-bridge on the host (native | acp). Same trap:
       # without passthrough the .env key would never reach the container, and
@@ -600,6 +605,11 @@ services:
       PUBLIC_HOST: ${PUBLIC_HOST:-}
       EXTRA_CORS_ORIGINS: ${EXTRA_CORS_ORIGINS:-}
       OMP_DRIVER_DEFAULT: ${OMP_DRIVER_DEFAULT:-acp}
+      # Chat record (ADR-103) and chat core (ADR-117): docs/setup/chat-core.md.
+      # The API process and the worker need the same values.
+      CHAT_RECORD_ENABLED: ${CHAT_RECORD_ENABLED:-false}
+      CHAT_CORE_MODE: ${CHAT_CORE_MODE:-off}
+      OMP_ACP_CHAT_JOURNAL: ${OMP_ACP_CHAT_JOURNAL:-0}
       RECOVERY_TIER2_SKIP_AGENT_SLUGS: ${RECOVERY_TIER2_SKIP_AGENT_SLUGS:-}
       # Driver of the hermes-bridge on the host (native | acp). Same trap:
       # without passthrough the .env key would never reach the container, and

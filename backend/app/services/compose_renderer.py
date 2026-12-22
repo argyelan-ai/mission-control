@@ -744,6 +744,9 @@ def _agent_env_overrides(harness: str | None) -> dict[str, str]:
     return {
         "OMP_DRIVER": "acp",
         "OMP_ACP_PERMISSIONS": "yolo",
+        # The chat journal (ADR-117 §6). Not the value but where it stands:
+        # .env stays the one place, and "off" there is off again.
+        "OMP_ACP_CHAT_JOURNAL": "${OMP_ACP_CHAT_JOURNAL:-0}",
         **OMP_STREAM_IDLE_TIMEOUT_ENV,
     }
 

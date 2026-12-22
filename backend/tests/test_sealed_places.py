@@ -19,6 +19,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import generate_agent_token
+from app.config import settings
 from app.models.agent import Agent
 from app.models.chat_record import Chat, ChatEvent
 from app.models.runtime import Runtime
@@ -121,7 +122,7 @@ def _env(path: Path) -> dict[str, str]:
 
 @pytest.mark.asyncio
 async def test_provision_renders_the_sealed_place_and_keeps_the_token_guard_side(
-        auth_client, make_board, make_agent, fleet):
+        auth_client, make_board, make_agent, fleet, monkeypatch):
     agent = await _place(make_board, make_agent)
     resp = await auth_client.post(f"/api/v1/agents/{agent.id}/provision")
     assert resp.status_code == 200, resp.text
@@ -141,6 +142,11 @@ async def test_provision_renders_the_sealed_place_and_keeps_the_token_guard_side
     assert svc["environment"]["MC_MCP_TOOL_CATALOG"] == sealed_places.SEALED_OMP_CATALOG
     assert svc["environment"]["OPENAI_MODEL"] == MODEL_ID
     assert svc["environment"]["OPENAI_BASE_URL"] == "http://127.0.0.1:18080/model/v1"
+    assert "OMP_ACP_CHAT_JOURNAL" not in svc["environment"], "off = no word of it"
+    monkeypatch.setattr(settings, "omp_acp_chat_journal", True)
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        on = sw.sealed_service(await sealed_places.workload_for(s, await s.get(Agent, agent.id)))
+    assert on["environment"]["OMP_ACP_CHAT_JOURNAL"] == "1"
     assert "egress-guard" in doc["services"]
 
     token = _env(fleet.env)[sw.mc_token_env(agent.slug)]
