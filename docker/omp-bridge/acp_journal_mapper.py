@@ -56,7 +56,7 @@ _MAX_RUNS = 64
 
 COMPLETED, CANCELLED, ERROR, INTERRUPTED = "completed", "cancelled", "error", "interrupted"
 #: A step without an end of its own when its turn ended.
-UNFINISHED = "unfinished"
+UNFINISHED, RUNNING, STOPPED = "unfinished", "running", "stopped"
 _TOOL_ENDS = {"completed": "done", "failed": "failed", "error": "failed", "cancelled": "stopped"}
 _HELPER_ENDS = {**_TOOL_ENDS, "aborted": "stopped"}
 
@@ -123,10 +123,12 @@ def _helpers(update: dict) -> Optional[list]:
               ("doing", "currentToolIntent"))
     out = []
     for row in progress[:20]:
-        if isinstance(row, dict):
+        if isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"]:
             out.append({name: (row[key][:500] if isinstance(row[key], str) else row[key])
                         for name, key in fields
                         if isinstance(row.get(key), (str, int, float)) and row[key] != ""})
+            # One set of words for the end, here and in the `helper` line.
+            out[-1]["status"] = _HELPER_ENDS.get(str(row.get("status") or "").lower(), RUNNING)
     return out or None
 
 
@@ -164,7 +166,10 @@ class JournalMapper:
         self.own: Optional[_Turn] = None     # one the harness began by itself
         self._ended: Optional[_Turn] = None  # the last of a prompt, for a late report
         self._stored: "deque[str]" = deque(maxlen=300)  # native ids already told
-        self._helpers: dict[str, Any] = {}  # helper -> its step's key; False: has ended
+        #: helper -> {"step": key of the step that started it, "status", "told":
+        #: a ``helper`` line said it}. The journal alone has all of it.
+        self._helpers: dict[str, dict] = {}
+        self._stopped_turn: Optional[str] = None  # the one the Stop at hand ended
         self._own_end: Optional[tuple] = None
         self._own_failed: Optional[tuple] = None  # (error text, when it is final)
         self._holding_own_end = False
@@ -211,6 +216,10 @@ class JournalMapper:
     def alive(self) -> None:
         for turn in self._turns():
             self.journal.write({"type": "alive", "turn": turn["id"]})
+        # Without the extension nobody would hear of their end: then nothing is
+        # said, and a reader does not know after a while. That is the truth.
+        if not self._turns() and self.open_helpers() and self._state.get("native_ids") != "missing":
+            self.journal.write({"type": "alive", "turn": None, "helpers": self.open_helpers()})
 
     # -- messages of the operator (or of MC) -------------------------------
 
@@ -279,6 +288,8 @@ class JournalMapper:
         if self.prompt is None:
             return
         turn, self.prompt = self.prompt, None
+        if self._holding_own_end:
+            self._stopped_turn = turn["id"]
         self._end(turn, reason, stop_reason=stop_reason, code=code, detail=detail,
                   usage=usage, by=by, background=background, copy_bytes=copy_bytes)
 
@@ -312,6 +323,7 @@ class JournalMapper:
         self._holding_own_end = False
         for turn in turns:
             self._end(turn, INTERRUPTED, by=by, code=code, incomplete=True)
+        self.helpers_gone(INTERRUPTED)
         for request_id in list(self._requests):
             self.request_closed(request_id, "expired", reason=code)
         for message_id in list(self.accepted):
@@ -476,7 +488,10 @@ class JournalMapper:
         if helpers is not None:
             data["helpers"] = helpers
             for helper in helpers:
-                self._helpers.setdefault(str(helper.get("id")), step["key"])
+                known = self._helpers.setdefault(helper["id"], {"step": step["key"], "told": False})
+                if known["told"]:
+                    helper["status"] = known["status"]  # a late word of the step
+                known["status"] = helper["status"]
         end = _TOOL_ENDS.get(str(update.get("status") or "").lower())
         if end is None:
             data["status"] = "running"
@@ -501,6 +516,7 @@ class JournalMapper:
         self._write_tool(turn, step)
         if isinstance(details, dict):
             self._helper_jobs(turn, details.get("jobs"), None)
+        self._helpers_woken(turn, details)
 
     @staticmethod
     def _facts(data: dict, details: Any) -> None:
@@ -868,13 +884,42 @@ class JournalMapper:
                 continue
             helper = job.get("agentId") or job.get("jobId") or job.get("id")
             status = _HELPER_ENDS.get(str(job.get("status") or "").lower())
-            if not isinstance(helper, str) or status is None or self._helpers.get(helper) is False:
+            known = self._helpers.get(helper) if isinstance(helper, str) else None
+            if not isinstance(helper, str) or status is None \
+                    or known is not None and known["told"] and known["status"] != RUNNING:
                 continue
-            self.journal.write({
-                "type": "helper", "turn": turn["id"] if turn else None, "id": helper,
-                "step": self._helpers.get(helper), "status": status,
-                "duration_ms": job.get("durationMs"), "native_ref": native})
-            self._helpers[helper] = False
+            self._helper(helper, status, turn, duration_ms=job.get("durationMs"), native_ref=native)
+
+    def _helpers_woken(self, turn: Optional[_Turn], details: Any) -> None:
+        """A helper that had ended got a message and works again (measured on
+        omp 18.14.2: the step that sent it says "woken")."""
+        message = details.get("message") if isinstance(details, dict) else None
+        for receipt in (message.get("receipts") if isinstance(message, dict) else None) or []:
+            if isinstance(receipt, dict) and receipt.get("outcome") == "woken" and isinstance(receipt.get("to"), str):
+                self._helper(receipt["to"], RUNNING, turn)
+
+    def _helper(self, helper: str, status: str, turn: Optional[_Turn], **facts: Any) -> None:
+        known = self._helpers.setdefault(helper, {"step": None})
+        known.update(status=status, told=True)
+        for open_turn in self._turns():
+            for step in open_turn["tools"].values():
+                # Its step is written again at the turn's end at the latest,
+                # and must not say something older then.
+                for row in step["data"].get("helpers") or []:
+                    if row.get("id") == helper:
+                        row["status"] = status
+        self.journal.write({"type": "helper", "turn": turn["id"] if turn else None, "id": helper,
+                            "step": known["step"], "status": status, **facts})
+        self._touch(True)
+
+    def open_helpers(self) -> list:
+        return [name for name, known in self._helpers.items() if known["status"] == RUNNING]
+
+    def helpers_gone(self, status: str) -> None:
+        """All of them have ended without a word of their own: ``stopped`` by
+        Stop, ``interrupted`` with the process they ran in."""
+        for helper in self.open_helpers():
+            self._helper(helper, status, None)
 
     # -- a turn the harness began by itself ---------------------------------------
 
@@ -928,6 +973,7 @@ class JournalMapper:
         self._result(data, wire.strip_ansi(str(report.get("text") or "")))
         self._facts(data, report.get("details"))
         self._write_tool(turn, step)
+        self._helpers_woken(turn, report.get("details"))
 
     def settle_own(self) -> None:
         """Called by the clock: a failure nobody tried to repair is the end."""
@@ -956,15 +1002,27 @@ class JournalMapper:
         """Stop was pressed: a turn the harness began itself is over only
         when its helpers are too."""
         self._holding_own_end = True
+        self._stopped_turn = None
 
-    def stop_settled(self, confirmed: bool, background: Optional[str] = None) -> None:
+    def stop_settled(self, confirmed: Optional[bool], background: Optional[str] = None) -> None:
+        """What became of a Stop. ``background``: how the work beside the turn
+        was ended, None when nobody ended any. ``confirmed`` None: this
+        harness has no way to tell."""
+        ended = confirmed and background is not None
         if not self._holding_own_end:
+            if ended:  # the time limit ends the helpers too, without a Stop
+                self.helpers_gone(STOPPED)
             return
         self._holding_own_end = False
         if self.own is not None:
             self._own_end = self._own_end or (CANCELLED, None)
+            self._stopped_turn = self.own["id"]
             self._finish_own(background=background,
-                             **({} if confirmed else {"reason": ERROR, "code": "stop_incomplete"}))
+                             **({} if confirmed is not False else {"reason": ERROR, "code": "stop_incomplete"}))
+        if ended:
+            self.helpers_gone(STOPPED)
+        self.journal.write({"type": "stopped", "turn": self._stopped_turn, "confirmed": confirmed,
+                            "background": background}, sync=True)
 
     # -- small things ------------------------------------------------------------
 
@@ -1013,9 +1071,9 @@ class JournalMapper:
             "chat": self.chat, "prompt": _unfinished(self.prompt), "own": _unfinished(self.own),
             "own_end": self._own_end,
             "runs": dict(self._runs), "requests": self._requests,
-            "stored": list(self._stored)[-50:], "helpers": self._helpers,
+            "stored": list(self._stored)[-50:],
             "usage_window": self._usage_window, "cost": self._cost,
-        } if turns or self._requests or self.accepted else None)
+        } if turns or self._requests or self.accepted or self.open_helpers() else None)
 
     @staticmethod
     def _steps_of(left: chat_journal.OpenWork, turn_id: str) -> dict:
@@ -1055,7 +1113,7 @@ class JournalMapper:
         if self.own is not None and isinstance(state.get("own_end"), list):
             self._own_end = tuple(state["own_end"])
         self._stored.extend(state.get("stored") or [])
-        self._helpers.update(state.get("helpers") or {})
+        self._helpers.update(left.helpers)
         if isinstance(state.get("runs"), dict):
             self._runs = OrderedDict(state["runs"])
         self._requests = {key[4:]: {"turn": line.get("turn")}

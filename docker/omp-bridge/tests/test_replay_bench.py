@@ -47,11 +47,11 @@ def _ops(plan):
 
 
 def test_every_recording_is_found(scenarios):
-    """11 plain fixtures + 30 omp 18.14.2 samples (16 and 20 are request-body and
+    """11 plain fixtures + 33 omp 18.14.2 samples (16 and 20 are request-body and
     effort measurements, not ACP streams). A recording that vanishes is noticed."""
     assert sum(1 for n in scenarios if n.startswith("acp-")) == 11
-    assert len([p for p in SAMPLES.glob("*.ndjson")]) == 30
-    assert len(scenarios) == 41
+    assert len([p for p in SAMPLES.glob("*.ndjson")]) == 33
+    assert len(scenarios) == 44
 
 
 def test_ops_only_use_known_kinds(scenarios):

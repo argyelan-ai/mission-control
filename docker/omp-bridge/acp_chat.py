@@ -1456,6 +1456,8 @@ class ChatSession:
         if problem is not None:
             logger.warning("the session stays where it is: %s", problem)
             return False
+        if self._jobs_command is not None:
+            self._journal_do("helpers_gone", "stopped")
         try:
             os.kill(pid, signal.SIGSTOP)
             deadline = time.monotonic() + 1.0
@@ -2328,7 +2330,9 @@ class ChatSession:
                 late = self._settle_stop()
                 if late is not None:
                     self._finish_stop(late)
-                self._journal_do("stop_settled", True)  # nothing when it is settled
+                # Nothing when it is settled. Without a jobs command nobody
+                # knows about the work beside the turn.
+                self._journal_do("stop_settled", None if self._jobs_command is None else True)
             with self._lock:
                 closed = self._closed
                 if job.get("messageId") and not closed:

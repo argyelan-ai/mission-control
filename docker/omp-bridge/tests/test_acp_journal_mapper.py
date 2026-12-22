@@ -663,3 +663,170 @@ def test_more_words_than_the_ended_turn_had_are_not_lost(m):
     last = written(m, "entry")[-1]
     assert (last["turn"], last["data"]["text"], last["native_ref"]) == (None, "one two three four", "a1")
     assert len(written(m, "turn_started")) == 1
+
+
+# ---- helpers: the open ones are always known from the journal alone ----------
+
+
+def open_helpers(lines):
+    """The rule of the spec, "Helpers": the newest word about each counts."""
+    word = {}
+    for line in lines:
+        if line["type"] == "entry":
+            word.update({h["id"]: h["status"] for h in (line["data"] or {}).get("helpers") or []})
+        elif line["type"] == "helper":
+            word[line["id"]] = line["status"]
+    return sorted(name for name, status in word.items() if status == "running")
+
+
+def helpers_over_time(lines):
+    seen = []
+    for n in range(1, len(lines) + 1):
+        now = open_helpers(lines[:n])
+        if not seen or seen[-1] != now:
+            seen.append(now)
+    return seen
+
+
+@pytest.mark.parametrize("name, course", [
+    ("27-wake-up-after-the-reply", [[], ["LateHelper"], []]),
+    ("29-two-helpers-one-after-the-other", [[], ["HelpOne", "HelpTwo"], ["HelpTwo"], []]),
+    # Two that end together come in ONE cause, and each has its line.
+    ("33-four-helpers-two-end-together", [
+        [], ["HelpA", "HelpB", "HelpC", "HelpD"], ["HelpB", "HelpC", "HelpD"], ["HelpC", "HelpD"], ["HelpD"], []]),
+    # omp ends the outer one only after the inner one: it stands for both.
+    ("34-helper-of-a-helper", [[], ["OuterOne"], []]),
+    # One that had ended gets a message and works again.
+    ("35-helper-woken-again", [[], ["LateHelper"], [], ["LateHelper"], []]),
+])
+def test_the_open_helpers_of_a_recording(scenarios, name, course, tmp_path):
+    _, lines = lines_of(scenarios[name], scenarios[name].ops, tmp_path)
+    assert helpers_over_time(lines) == course
+    for k in range(0, len(scenarios[name].ops), 7):
+        plan = [*scenarios[name].ops[:k], Restart("x"), *scenarios[name].ops[k:]]
+        _, lines = lines_of(scenarios[name], plan, tmp_path / str(k))
+        assert open_helpers(lines) == [], k
+
+
+def start_helper(m, name="Sub", end_turn=True):
+    m.turn_started("go")
+    m.update({"update": {"sessionUpdate": "tool_call", "toolCallId": f"c-{name}", "title": "task", "kind": "other"}})
+    m.update({"update": {"sessionUpdate": "tool_call_update", "toolCallId": f"c-{name}", "status": "in_progress",
+                         "rawOutput": {"details": {"progress": [{"id": name, "status": "pending"}]}}}})
+    m.update({"update": {"sessionUpdate": "tool_call_update", "toolCallId": f"c-{name}", "status": "completed",
+                         "rawOutput": {"details": {"progress": [{"id": name, "status": "running"}]}}}})
+    if end_turn:
+        m.turn_ended("completed")
+
+
+def test_a_helper_that_works_on_after_the_reply_says_that_it_lives(m):
+    m.alive()
+    assert written(m, "alive") == []  # a quiet chat writes nothing
+    start_helper(m, end_turn=False)
+    m.alive()
+    m.turn_ended("completed")
+    m.alive()
+    assert [(a["turn"] is None, a.get("helpers")) for a in written(m, "alive")] == [(False, None), (True, ["Sub"])]
+
+
+def test_stop_ends_the_helpers_with_a_line_each_and_says_what_became_of_it(m):
+    start_helper(m)
+    m.stop_begins()
+    m.stop_settled(True, "jobs")
+    assert [(x["type"], x.get("status"), x.get("confirmed"), x["turn"]) for x in written(m)[-2:]] == [
+        ("helper", "stopped", None, None), ("stopped", None, True, None)]
+    assert open_helpers(written(m)) == []
+
+
+def test_a_stop_that_is_not_confirmed_leaves_the_helper_open(m):
+    start_helper(m)
+    m.stop_begins()
+    m.stop_settled(False, "process")
+    assert (written(m)[-1]["type"], written(m)[-1]["confirmed"]) == ("stopped", False)
+    assert open_helpers(written(m)) == ["Sub"]
+
+
+def test_a_stop_nobody_can_check_says_so(m):
+    m.turn_started("go")
+    m.stop_begins()
+    m.turn_ended("cancelled")
+    m.stop_settled(None)
+    turn = written(m, "turn_started")[0]["turn"]
+    assert [(x["confirmed"], x["turn"]) for x in written(m, "stopped")] == [(None, turn)]
+
+
+def test_every_stop_has_one_line_and_nothing_else_has_one(m):
+    m.turn_started("go")
+    m.turn_ended("completed")
+    m.stop_settled(True)  # the daemon says it after every job
+    assert written(m, "stopped") == []
+
+
+def test_the_next_start_says_that_the_helpers_are_gone(m):
+    """After the reply no turn is open; the helper alone keeps the open state,
+    so the next daemon looks at this journal at all."""
+    start_helper(m)
+    folder = m.journal.path.parent
+    assert m.journal.open_path.exists()
+    m.journal.close()
+    assert chat_journal.left_open_sessions(folder) == [m.journal.session_id]
+    after = JournalMapper(chat_journal.ChatJournal(folder, m.journal.session_id, clock=lambda: m.now[0]))
+    after.restore()
+    after.interrupt("next_start")
+    line = written(after)[-1]
+    assert (line["type"], line["id"], line["status"], line["step"]) == (
+        "helper", "Sub", "interrupted", written(m, "entry")[-1]["key"])
+    assert not after.journal.open_path.exists()
+
+
+def test_a_late_word_of_the_step_does_not_open_a_helper_again(m):
+    """The step is written once more at the turn's end; the helper's own line
+    came before that."""
+    start_helper(m, end_turn=False)
+    m._helper_jobs(m.prompt, [{"type": "task", "agentId": "Sub", "status": "completed"}], None)
+    m.update({"update": {"sessionUpdate": "tool_call_update", "toolCallId": "c-Sub", "status": "in_progress",
+                         "rawOutput": {"details": {"progress": [{"id": "Sub", "status": "running"}]}}}})
+    m.turn_ended("completed")
+    assert open_helpers(written(m)) == []
+
+
+def test_the_words_for_a_helper_are_the_ones_of_the_spec(m):
+    for word, want in (("pending", "running"), ("running", "running"), ("completed", "done"), ("failed", "failed"),
+                       ("aborted", "stopped"), ("something new", "running"), (None, "running")):
+        assert acp_journal_mapper._helpers(
+            {"rawOutput": {"details": {"progress": [{"id": "a", "status": word}]}}}) == [{"id": "a", "status": want}]
+
+
+def test_the_last_line_of_the_step_knows_that_its_helper_has_ended(m):
+    """Nothing more comes on the wire for the step; it is written at the
+    turn's end from what was known, behind the helper's own line."""
+    start_helper(m, end_turn=False)
+    m.update({"update": {"sessionUpdate": "tool_call_update", "toolCallId": "c-Sub", "status": "in_progress"}})
+    m._helper_jobs(m.prompt, [{"type": "task", "agentId": "Sub", "status": "completed"}], None)
+    m.turn_ended("completed")
+    step = [x for x in written(m, "entry") if x["kind"] == "tool"][-1]["data"]
+    assert (step["status"], step["helpers"][0]["status"]) == ("unfinished", "done")
+    assert open_helpers(written(m)) == []
+
+
+def test_a_helper_that_ended_before_a_restart_is_not_ended_again(m):
+    start_helper(m)
+    m._helper_jobs(None, [{"type": "task", "agentId": "Sub", "status": "completed"}], None)
+    after = JournalMapper(chat_journal.ChatJournal(m.journal.path.parent, "s1", clock=lambda: m.now[0]))
+    after.restore()
+    after.interrupt("next_start")
+    assert [x["status"] for x in written(after, "helper")] == ["done"]
+
+
+def test_without_the_extension_nobody_claims_that_a_helper_still_works(m):
+    """Its end after the reply would come from the extension only."""
+    m.native_ids_missing("not_loaded")
+    start_helper(m)
+    m.alive()
+    assert written(m, "alive") == [] and open_helpers(written(m)) == ["Sub"]
+
+
+def test_a_helper_without_a_name_is_none():
+    rows = [{"status": "running"}, {"id": "", "status": "running"}, {"id": 7, "status": "running"}, {"id": "a"}]
+    assert acp_journal_mapper._helpers({"rawOutput": {"details": {"progress": rows}}}) == [
+        {"id": "a", "status": "running"}]

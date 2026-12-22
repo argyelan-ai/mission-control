@@ -66,7 +66,8 @@ KNOWN_DIFFERENCES: list[KnownDifference] = [
           "the last state of a step counts: the sub-agent said \"completed\" at its start and worked "
           "on; the old sink keeps the first \"done\"",
           recordings=("10-subagent", "26-stop-with-nested-subagent", "27-wake-up-after-the-reply",
-                      "29-two-helpers-one-after-the-other")),
+                      "29-two-helpers-one-after-the-other", "33-four-helpers-two-end-together",
+                      "34-helper-of-a-helper", "35-helper-woken-again")),
     *_all(("usage:extra",),
           "a turn that ended without a text still used tokens; the old sink writes no line for it",
           recordings=("10-subagent",)),
@@ -82,7 +83,8 @@ KNOWN_DIFFERENCES: list[KnownDifference] = [
           "omp began a turn by itself after the reply; nothing of it is on the wire, so today's chat "
           "never shows that answer. The journal has it from the extension",
           recordings=("27-wake-up-after-the-reply", "28-wake-up-with-tool",
-                      "29-two-helpers-one-after-the-other")),
+                      "29-two-helpers-one-after-the-other", "33-four-helpers-two-end-together",
+                      "34-helper-of-a-helper", "35-helper-woken-again")),
     *_all(("message:extra",),
           "the result of a helper that ended while the reply was written: only the extension tells it",
           recordings=("30-helper-ends-during-the-reply",)),
