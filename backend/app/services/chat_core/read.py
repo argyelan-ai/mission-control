@@ -23,7 +23,8 @@ from sqlalchemy import and_, or_
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.models.chat_record import Chat, ChatEvent
+from app.models.chat_record import Chat, ChatEvent, ChatSession
+from app.services.chat_core import state
 
 _REV = re.compile(r"[0-9]{1,18}")
 
@@ -108,6 +109,22 @@ async def page(
     q = q.order_by(ChatEvent.ts.desc().nulls_first(), ChatEvent.seq.desc()).limit(limit + 1)
     rows = list((await session.exec(q)).all())
     return list(reversed(rows[:limit])), len(rows) > limit
+
+
+async def state_of(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
+    """The chat's state document as of now (``state.document``)."""
+    if chat.state is None:
+        return None
+    broken = (
+        await session.exec(
+            select(ChatSession.id).where(ChatSession.chat_id == chat.id, ChatSession.last_error.isnot(None)).limit(1)
+        )
+    ).first()
+    return state.document(
+        chat.state, rev=chat.state_rev, now=state.now_utc(), harness=chat.harness,
+        # MC's own knowledge, not the journal's: the pick, else nothing.
+        requested_model=(chat.model or "").strip() or None, complete=broken is None,
+    )
 
 
 @dataclass(frozen=True)

@@ -22,6 +22,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app import database
 from app.services import chat_media, chat_record
 from app.services.chat_core.ingest import Source
+from app.services.chat_core.live import OpenFile
 from app.services.chat_record_import import agent_snapshot
 from app.services.neutralise import seal_event
 from app.services.transcript_adapters import adapter_for
@@ -88,6 +89,23 @@ def _journals_of(agent: Any) -> list[Source]:
         for path in adapter.journal_files(root)
         if re.fullmatch(chat_record.NATIVE_ID_PATTERN, path.stem) and adapter.transcript_allowed(agent, path)
     ]
+
+
+async def open_file_of(chat_id: uuid.UUID, native_session_id: str) -> OpenFile | None:
+    """Where the half-written answer of a chat's session lies."""
+    from app.models.agent import Agent
+    from app.models.chat_record import Chat
+
+    async with database.async_session_maker() as db:
+        chat = await db.get(Chat, chat_id)
+        row = await db.get(Agent, chat.legacy_agent_id) if chat is not None and chat.legacy_agent_id else None
+        if row is None:
+            return None
+        agent = agent_snapshot(row)
+    for source in await asyncio.to_thread(_journals_of, agent):
+        if source.native_session_id == native_session_id:
+            return OpenFile(source.path.with_name(f"{native_session_id}.open.json"), source.prepare)
+    return None
 
 
 async def sources() -> list[Source]:

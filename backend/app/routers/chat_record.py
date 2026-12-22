@@ -283,12 +283,15 @@ async def get_chat_entries(
     else:
         rows, has_more = await core_read.page(session, chat.id, chat.cleared_at, limit=limit, before=before)
         rev, reload = core_read.current_rev(chat), False
+    state = await core_read.state_of(session, chat)
     return {
         "entries": [core_read.entry_out(e) for e in rows],
         "rev": rev,
         "resetRev": chat.reset_rev,
         "hasMore": has_more,
         "reload": reload,
+        # ``None``: no journal of this chat was read, nothing is known.
+        "state": state,
     }
 
 

@@ -1,0 +1,520 @@
+"""The state of a chat (ADR-117 §4): from the journal alone, and unknown is
+said as unknown."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from sqlmodel import select
+
+from app import database
+from app.config import settings
+from app.models.chat_record import Chat, ChatSession
+from app.services import chat_journals, chat_record
+from app.services.chat_core import ingest, live, state, stream
+from tests.chat_journal_kit import BRIDGE, Journal, bench, core_chat, entries, source, to_end
+from tests.test_chat_core_read import BASE, Open, _act, _row, _user, wired  # noqa: F401 — fixture used by name
+from tests.test_chat_core_write import _db
+from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("flag_on")]
+
+B = bench()
+
+
+@pytest.fixture(autouse=True)
+def mode_on(monkeypatch):
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    monkeypatch.setattr(database, "async_session_maker", _db)
+
+
+class Told:
+    """The facts of one session after some lines, and the document."""
+
+    def __init__(self, folder: Path):
+        self.j = Journal(folder)
+        self.facts: dict | None = None
+        self.say("opened", format=1, session=self.j.native, harness={"id": "x", "version": "18.14.2"})
+
+    def say(self, type_: str, **fields) -> "Told":
+        self.facts = state.fold(self.facts, [self.j.line(type_, **fields)])
+        return self
+
+    def doc(self, *others: "Told", after: float = 1, **kw) -> dict:
+        now = state.parse_ts(self.j.ts(self.j.clock)) + timedelta(seconds=after)
+        args = {"rev": 1, "now": now, "harness": "omp", "requested_model": None, "complete": True} | kw
+        merged = state.merge([(t.j.native, t.facts) for t in (self, *others)])
+        return state.document(merged, **args)
+
+    def turn(self, turn: str = "t1", message: str | None = "m1", **kw) -> "Told":
+        return self.say("turn_started", turn=turn, trigger="message" if message else "harness", message=message, **kw)
+
+    def helper_step(self, *helpers: tuple[str, str], turn: str = "t1") -> "Told":
+        return self.say("entry", turn=turn, key=f"tool:{turn}:c1", kind="tool", data={
+            "status": "running", "helpers": [{"id": i, "status": s} for i, s in helpers]})
+
+
+@pytest.fixture
+def told(tmp_path):
+    return Told(tmp_path)
+
+
+def _short(doc: dict) -> tuple:
+    return doc["working"], doc["turn"]["status"], doc["background"]["running"]
+
+
+# ── Does anything work? ──────────────────────────────────────────────────
+
+
+async def test_a_turn_runs_waits_and_ends(told):
+    assert _short(told.doc()) == ("no", "idle", 0)
+    told.turn()
+    assert _short(told.doc()) == ("yes", "running", 0) and told.doc()["canStop"] == "yes"
+    told.say("request_opened", key="req:1", turn="t1", request="question", data={})
+    doc = told.doc()
+    assert doc["turn"]["status"] == "waiting"
+    assert [(r["key"], r["type"], r["turn"]) for r in doc["requests"]] == [("req:1", "question", "t1")]
+    told.say("request_closed", key="req:1", turn="t1", status="answered")
+    assert told.doc()["turn"]["status"] == "running" and told.doc()["requests"] == []
+    told.say("turn_ended", turn="t1", reason="completed")
+    assert _short(told.doc()) == ("no", "idle", 0) and told.doc()["canStop"] == "no"
+
+
+async def test_a_request_never_outlives_its_turn_and_only_two_sorts_are_one(told):
+    told.turn("t1").turn("t2", "m2")
+    for key, turn, sort in (("req:1", "t1", "question"), ("req:2", "t2", "permission"), ("req:3", "t2", "login")):
+        told.say("request_opened", key=key, turn=turn, request=sort, data={})
+    assert [r["key"] for r in told.doc()["requests"]] == ["req:1", "req:2"]
+    told.say("turn_ended", turn="t1", reason="interrupted")
+    assert [r["key"] for r in told.doc()["requests"]] == ["req:2"]
+
+
+async def test_a_helper_works_on_after_the_reply(told):
+    told.turn().helper_step(("H", "running")).say("turn_ended", turn="t1", reason="completed")
+    doc = told.doc()
+    assert _short(doc) == ("yes", "idle", 1) and doc["background"]["steps"] == ["tool:t1:c1"]
+    assert doc["canStop"] == "yes"
+    told.say("helper", id="H", step="tool:t1:c1", status="done", turn=None)
+    assert _short(told.doc()) == ("no", "idle", 0)
+    told.say("helper", id="H", step="tool:t1:c1", status="running", turn=None)  # woken by a message
+    assert _short(told.doc()) == ("yes", "idle", 1)
+
+
+async def test_a_turn_the_harness_began_itself_and_one_beside_it(told):
+    told.turn("t1", None, cause={"kind": "async-result"}).turn("t2", "m2")
+    doc = told.doc()
+    assert [(t["id"], t["trigger"], t["messageId"]) for t in doc["turn"]["turns"]] == [
+        ("t1", "harness", None), ("t2", "message", "m2")]
+    told.say("turn_ended", turn="t2", reason="completed")
+    assert _short(told.doc()) == ("yes", "running", 0)
+
+
+async def test_silence_while_something_should_work_is_unknown_never_working(told):
+    told.turn()
+    assert _short(told.doc(after=99))[:2] == ("yes", "running")
+    late = told.doc(after=101)
+    assert (late["working"], late["canStop"], late["turn"]["status"], late["adapter"]["alive"]) == (
+        "unknown", "unknown", "stale", "unknown")
+    told.say("alive", turn="t1")
+    assert _short(told.doc())[:2] == ("yes", "running")
+
+
+async def test_silence_of_a_quiet_chat_is_normal(told):
+    told.turn().say("turn_ended", turn="t1", reason="completed")
+    doc = told.doc(after=86_400)
+    assert _short(doc) == ("no", "idle", 0)
+    assert doc["adapter"]["alive"] == "unknown" and doc["adapter"]["heardAt"] == told.j.ts(told.j.clock)
+    told.say("closed", reason="shutdown")
+    assert told.doc()["adapter"]["alive"] == "no"
+
+
+async def test_a_turn_whose_beginning_was_lost_is_open_all_the_same(told):
+    told.say("alive", turn="t7")
+    assert told.doc()["turn"]["turns"] == [{"id": "t7", "trigger": None, "messageId": None, "startedAt": None}]
+    told.say("turn_ended", turn="t7", reason="completed").say("alive", turn="t7")
+    assert _short(told.doc()) == ("no", "idle", 0), "a turn that has ended does not open again"
+
+
+# ── Stop ─────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("confirmed, outcome, working", [
+    (True, "stopped", "no"), (False, "incomplete", "unknown"), (None, "unknown", "no")])
+async def test_the_last_stop_and_what_it_leaves(told, confirmed, outcome, working):
+    told.turn().say("turn_ended", turn="t1", reason="cancelled").say("stopped", turn="t1", confirmed=confirmed)
+    doc = told.doc()
+    assert (doc["lastStop"]["turn"], doc["lastStop"]["outcome"], doc["working"]) == ("t1", outcome, working)
+    told.turn("t2", "m2")
+    assert told.doc()["lastStop"] is None, "something new has begun"
+    told.say("turn_ended", turn="t2", reason="completed")
+    assert told.doc()["working"] == working, "what may work on is not forgotten over a new turn"
+    told.say("opened", format=1, session=told.j.native)
+    assert told.doc()["working"] == "no", "the process it could have worked in is gone"
+
+
+async def test_a_stop_while_only_a_helper_works(told):
+    told.turn().helper_step(("H", "running")).say("turn_ended", turn="t1", reason="completed")
+    told.say("helper", id="H", step=None, status="stopped", turn=None).say("stopped", turn=None, confirmed=True)
+    assert _short(told.doc()) == ("no", "idle", 0) and told.doc()["lastStop"]["turn"] is None
+
+
+# ── The queue ────────────────────────────────────────────────────────────
+
+
+async def test_messages_wait_start_and_get_lost(told):
+    def queue(*others):
+        return [(m["messageId"], m["state"], m["attempt"]) for m in told.doc(*others)["queue"]]
+
+    told.say("message", id="m1", status="accepted", attempt=1, origin="operator", queued=False, text="one")
+    told.say("message", id="m2", status="accepted", attempt=1, origin="nobody", queued=True, text="x" * 5000)
+    assert queue() == [("m1", "starting", 1), ("m2", "queued", 1)]
+    long = told.doc()["queue"][1]
+    assert (len(long["text"]), long["chars"], long["origin"]) == (state.TEXT_CHARS, 5000, None)
+    told.turn("t1", "m1")
+    assert queue() == [("m2", "queued", 1)]
+    told.say("message", id="m2", status="lost")
+    assert queue() == [("m2", "lost", 1)], "a lost message is said, it does not just go"
+    told.say("message", id="m2", status="accepted", attempt=2, queued=True, text="again")
+    assert queue() == [("m2", "queued", 2)]
+    told.say("message", id="m2", status="withdrawn")
+    assert queue() == []
+
+
+async def test_a_message_that_moves_to_the_next_session_is_there_once(told, tmp_path):
+    told.say("message", id="m1", status="accepted", attempt=1, queued=True, text="t")
+    told.say("message", id="m1", status="moved").say("closed", reason="new_session", next="n2")
+    then = Told(tmp_path)
+    then.j.clock = told.j.clock
+    then.say("opened", format=1, session=then.j.native, harness={"version": "19"})
+    then.say("message", id="m1", status="accepted", attempt=1, queued=True, text="t")
+    doc = then.doc(told)
+    assert [m["messageId"] for m in doc["queue"]] == ["m1"]
+    assert (doc["adapter"]["version"], doc["adapter"]["alive"]) == ("19", "yes"), "the newest session speaks"
+
+
+async def test_what_an_old_session_left_open_still_counts(told, tmp_path):
+    told.turn()
+    then = Told(tmp_path)
+    then.j.clock = told.j.clock
+    then.say("opened", format=1, session=then.j.native)
+    assert [t["id"] for t in then.doc(told)["turn"]["turns"]] == ["t1"]
+
+
+# ── Settings, context ────────────────────────────────────────────────────
+
+
+async def test_confirmed_is_what_the_harness_said_and_requested_what_mc_knows(told):
+    told.turn("t1", "m1", model="asked/for", effort="max")
+    doc = told.doc(requested_model="asked/for")
+    assert doc["model"] == {"confirmed": None, "requested": "asked/for"} and doc["effort"]["confirmed"] is None
+    options = [{"id": "mode", "category": "mode", "currentValue": "default", "options": [
+        {"value": "default", "name": "Default"}, {"value": "plan", "name": "Plan"}]},
+        {"id": "x"}, {"no": "id"}, "junk"]
+    told.say("state", model="a/b", effort="low", options=options, title="T").say("state", effort="high")
+    doc = told.doc()
+    assert (doc["model"]["confirmed"], doc["effort"], doc["title"]) == (
+        "a/b", {"confirmed": "high", "requested": None}, "T")
+    assert doc["mode"] == {"value": "default", "options": [
+        {"value": "default", "name": "Default"}, {"value": "plan", "name": "Plan"}]}
+    assert [o["id"] for o in doc["options"]] == ["mode", "x"]
+    told.say("state", mode="plan")
+    assert told.doc()["mode"]["value"] == "plan"
+
+
+async def test_the_context_is_the_last_reading_with_its_time(told):
+    assert told.doc()["context"] is None
+    told.turn().say("turn_ended", turn="t1", reason="completed", context={"used": 50, "size": 200})
+    at = told.j.ts(told.j.clock)
+    told.turn("t2").say("turn_ended", turn="t2", reason="error", context=None)
+    assert told.doc()["context"] == {"used": 50, "size": 200, "at": at, "usedPct": 25.0}
+    told.turn("t3").say("turn_ended", turn="t3", reason="completed", context={"used": 5, "size": None})
+    assert told.doc()["context"]["usedPct"] is None
+
+
+async def test_nothing_read_means_nothing_known():
+    assert state.merge([]) is None and state.merge([("s", None)]) is None
+    assert state.document(None, rev=None, now=state.now_utc(), harness="omp", requested_model=None, complete=True) is None
+
+
+# ── Every line of every recording ────────────────────────────────────────
+
+
+@pytest.mark.parametrize("name", [p.stem for p in B.recording.discover(BRIDGE / "rpc")])
+async def test_at_every_line_of_every_recording_the_state_is_what_the_lines_say(name, tmp_path):
+    """Counted again from the raw lines by the words of the spec."""
+    path = next(p for p in B.recording.discover(BRIDGE / "rpc") if p.stem == name)
+    side = B.side.JournalSide(tmp_path, B.recording.load_recording(path))
+    for op in B.recording.load_recording(path).ops:
+        side.apply(op)
+    lines, facts = side.lines(), None
+    side.close()
+    for n, line in enumerate(lines, 1):
+        facts = state.fold(facts, [line])
+        now = state.parse_ts(line["at"]) + timedelta(seconds=1)
+        doc = state.document(state.merge([("s", facts)]), rev=1, now=now, harness=None, requested_model=None, complete=True)
+        so_far = lines[:n]
+        turns = {x["turn"] for x in so_far if x["type"] == "turn_started"} \
+            - {x["turn"] for x in so_far if x["type"] == "turn_ended"}
+        word, asked = {}, {}
+        for x in so_far:
+            if x["type"] == "entry":
+                word |= {h["id"]: h["status"] for h in x["data"].get("helpers") or []}
+            elif x["type"] == "helper":
+                word[x["id"]] = x["status"]
+            elif x["type"].startswith("request_"):
+                asked[x["key"]] = x["type"]
+        helpers = [i for i, s in word.items() if s == "running"]
+        assert {t["id"] for t in doc["turn"]["turns"]} == turns, n
+        assert doc["background"]["running"] == len(helpers), n
+        assert {r["key"] for r in doc["requests"]} == {k for k, t in asked.items() if t == "request_opened"}, n
+        assert doc["working"] == ("yes" if turns or helpers else "no"), n
+    # In one go, and in two at any place, it is the same.
+    assert state.fold(None, lines) == facts
+    assert state.fold(state.fold(None, lines[: len(lines) // 2]), lines[len(lines) // 2:]) == facts
+
+
+# ── Stored with the entries, delivered by the read path ──────────────────
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+class Live(Journal):
+    """A journal of right now."""
+
+    def ts(self, at: int) -> str:
+        return _now_iso()
+
+
+async def _start(folder: Path, **chat) -> tuple[Live, object]:
+    j = Live(folder)
+    j.open()
+    c = await core_chat(j.native, **chat)
+    await to_end(source(j, c.id))
+    return j, c
+
+
+async def test_the_state_comes_with_the_page_and_has_its_own_rev(client, tmp_path):
+    j, chat = await _start(tmp_path, model="picked/one", harness="omp")
+    _u, auth = await _user()
+
+    async def page(**params):
+        return (await client.get(f"{BASE}/{chat.id}/entries", params=params, headers=auth)).json()
+
+    first = (await page())["state"]
+    assert (first["working"], first["harness"], first["model"]["requested"]) == ("no", "omp", "picked/one")
+    j.write(j.line("turn_started", turn="t1", trigger="message", message="m1"))
+    await to_end(source(j, chat.id))
+    body = await page()
+    assert body["state"]["working"] == "yes" and first["rev"] < body["state"]["rev"] <= body["rev"]
+    before = (await _row(chat.id)).next_rev
+    j.write(j.line("alive", turn="t1"))
+    await to_end(source(j, chat.id))
+    row = await _row(chat.id)
+    assert row.next_rev == before, "a sign of life is no change of the chat"
+    assert row.state["heard"] > body["state"]["adapter"]["heardAt"]
+    assert (await page(after_rev=body["rev"]))["state"]["turn"]["status"] == "running"
+
+
+async def test_a_gap_says_that_the_record_is_not_complete(client, tmp_path):
+    j, chat = await _start(tmp_path)
+    _u, auth = await _user()
+
+    async def record():
+        body = (await client.get(f"{BASE}/{chat.id}/entries", headers=auth)).json()
+        return body["state"]["record"]
+
+    assert await record() == {"complete": True}
+    j.write(b"{broken\n")
+    await to_end(source(j, chat.id))
+    assert await record() == {"complete": False}
+
+
+async def test_a_chat_without_a_journal_has_no_state(client):
+    chat = await core_chat("x", writer=None)
+    _u, auth = await _user()
+    assert (await client.get(f"{BASE}/{chat.id}/entries", headers=auth)).json()["state"] is None
+
+
+async def test_a_journal_read_before_there_was_a_state_is_read_once_more(tmp_path):
+    j, chat = await _start(tmp_path)
+    j.write(j.line("turn_started", turn="t1", trigger="message", message="m1"), j.say("e:t1:1", "a"))
+    await to_end(source(j, chat.id))
+    shown = [(e["id"], e["rev"]) for e in await entries(chat.id)]
+    async with _db() as s:
+        row = (await s.exec(select(ChatSession).where(ChatSession.id == chat.session))).one()
+        row.journal_state = None
+        (await s.get(Chat, chat.id)).state = None
+        await s.commit()
+    await to_end(source(j, chat.id))
+    assert [t["id"] for t in (await _row(chat.id)).state["turns"]] == ["t1"]
+    assert [(e["id"], e["rev"]) for e in await entries(chat.id)] == shown
+
+
+async def test_a_file_that_got_shorter_starts_the_facts_again(tmp_path):
+    j, chat = await _start(tmp_path)
+    size, n = j.path.stat().st_size, j.n
+    j.write(j.line("turn_started", turn="t1", trigger="message", message="m1"))
+    await to_end(source(j, chat.id))
+    os.truncate(j.path, size)
+    j.n = n
+    j.write(j.line("message", id="m9", status="accepted", attempt=1, queued=True, text="t"))
+    await to_end(source(j, chat.id))
+    held = (await _row(chat.id)).state
+    assert held["turns"] == [] and [m["messageId"] for m in held["queue"]] == ["m9"]
+
+
+async def test_a_purged_chat_keeps_no_words_in_its_state(tmp_path):
+    j, chat = await _start(tmp_path)
+    j.write(j.line("message", id="m1", status="accepted", attempt=1, queued=True, text="secret words"))
+    await to_end(source(j, chat.id))
+    await _act(chat.id, chat_record.delete_chat)
+    await _act(chat.id, chat_record.purge_chat)
+    async with _db() as s:
+        rows = (await s.exec(select(ChatSession))).all()
+        assert (await s.get(Chat, chat.id)).state is None and [r.journal_state for r in rows] == [None]
+
+
+async def test_the_stream_sends_the_state_first_and_when_it_changes(wired, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(settings, "sse_ping_interval", 0.2)
+    j, chat = await _start(tmp_path)
+    user, _ = await _user()
+    row = await _row(chat.id)
+    async with Open(user, row, row.next_rev - 1) as s:
+        first = await s.next()
+        assert (first["event"], first["data"]["working"]) == ("state", "no") and "id" not in first
+        assert (await s.next())["event"] == "caught_up"
+        j.write(j.line("turn_started", turn="t1", trigger="message", message="m1"))
+        await to_end(source(j, chat.id))
+        assert (await s.next())["event"] == "entry"
+        assert (await s.next())["data"]["turn"]["status"] == "running"
+        # Nobody writes a line about it: it follows from the silence.
+        monkeypatch.setattr(state, "STALE_AFTER", timedelta(0))
+        stale = await s.next()
+        assert (stale["event"], stale["data"]["turn"]["status"], stale["data"]["working"]) == ("state", "stale", "unknown")
+
+
+# ── The half-written answer ──────────────────────────────────────────────
+
+
+def _open_state(j: Journal, *, text: str | None = None, tools: dict | None = None, thought: str | None = None, n=None):
+    part = {"ts": 1_797_940_000_000}
+    body = {"format": 1, "session": j.native, "n": j.n if n is None else n, "at": _now_iso(), "chat": None, "own": None,
+            "prompt": {"id": "t1", "text": {**part, "key": "e:t1:2", "text": text} if text else None,
+                       "thought": {**part, "key": "e:t1:1", "text": thought} if thought else None, "tools": tools or {}}}
+    tmp = j.path.with_name(f"{j.native}.tmp")
+    tmp.write_text(json.dumps(body))
+    os.replace(tmp, j.path.with_name(f"{j.native}.open.json"))
+
+
+@pytest.fixture
+async def growing(host_home, wired, make_agent):  # noqa: F811
+    agent = await make_agent(name="Omp", slug="omp-a", harness="omp", sealed=False)
+    folder = host_home / ".mc" / "agents" / "omp-a" / "omp-sessions" / "--workspace--" / ".mc" / "journal"
+    j, chat = await _start(folder, legacy_agent_id=agent.id)
+    j.write(j.line("turn_started", turn="t1", trigger="message", message="m1"))
+    await to_end(source(j, chat.id))
+    return j, chat
+
+
+async def _next(s: Open, event: str) -> dict:
+    while (frame := await s.next())["event"] != event:
+        pass
+    return frame
+
+
+async def test_who_joins_in_the_middle_sees_the_half_written_answer_at_once(growing):
+    j, chat = growing
+    _open_state(j, text="Half of the ans", thought="hm", tools={"c1": {
+        "key": "tool:t1:c1", "ts": 1_797_940_000_001, "data": {"status": "running", "kind": "execute", "name": "bash",
+                                                              "result": "so far", "source": {"kind": "system"}}}})
+    user, _ = await _user()
+    row = await _row(chat.id)
+    async with Open(user, row, row.next_rev - 1) as s:
+        frames = [await s.next(), await s.next(), await s.next()]
+        assert [f["event"] for f in frames] == ["state", "live", "caught_up"]
+        parts = {p["key"]: p for p in frames[1]["data"]["parts"]}
+        assert "id" not in frames[1]
+        assert (parts["e:t1:2"]["event"]["text"], parts["e:t1:2"]["event"]["role"], parts["e:t1:2"]["turn"]) == (
+            "Half of the ans", "assistant", "t1")
+        assert parts["e:t1:1"]["event"]["kind"] == "thinking"
+        step = parts["tool:t1:c1"]["event"]
+        assert (step["kind"], step["tool_kind"], step["result"]) == ("tool", "execute", "so far") and "source" not in step
+        _open_state(j, text="Half of the answer")
+        assert [p["event"]["text"] for p in (await _next(s, "live"))["data"]["parts"]] == ["Half of the answer"]
+        # It gives way to its entry, under the same key, and to nothing before.
+        j.write(j.say("e:t1:2", "Half of the answer."), j.line("turn_ended", turn="t1", reason="completed"))
+        os.unlink(j.path.with_name(f"{j.native}.open.json"))
+        await asyncio.sleep(0.4)
+        await to_end(source(j, chat.id))
+        seen = [await s.next() for _ in range(4)]
+        assert [f["event"] for f in seen] == ["entry", "entry", "state", "live"]
+        assert "e:t1:2" in {f["data"].get("key") for f in seen} and seen[-1]["data"]["parts"] == []
+    async with _db() as db:
+        held = json.dumps((await db.get(Chat, chat.id)).state)
+    assert "Half of" not in held, "never stored"
+
+
+async def test_text_that_has_become_an_entry_does_not_vanish_before_it_is_there(growing, monkeypatch):
+    j, chat = growing
+    monkeypatch.setattr(stream, "WAIT_FOR_ENTRY_S", 0.5)
+    _open_state(j, text="first")
+    user, _ = await _user()
+    row = await _row(chat.id)
+    async with Open(user, row, row.next_rev - 1) as s:
+        await _next(s, "live")
+        # The writer is ahead of the ingester by one line.
+        _open_state(j, n=j.n + 1)
+        with pytest.raises(asyncio.TimeoutError):
+            await _next_within(s, 0.4)
+        await s.__aexit__()
+    async with Open(user, row, row.next_rev - 1) as s:
+        await _next(s, "caught_up")
+
+
+async def _next_within(s: Open, seconds: float) -> dict:
+    return await asyncio.wait_for(_next(s, "live"), seconds)
+
+
+async def test_a_sealed_places_half_words_are_neutralised_and_broken_files_are_nothing(tmp_path):
+    j = Live(tmp_path).open()
+    prepare = chat_journals._source(type("A", (), {"id": None, "sealed": True})(), j.path).prepare
+    file = live.OpenFile(j.path.with_name(f"{j.native}.open.json"), prepare)
+    assert live.stamp(file) is None and live.read(file) is None
+    _open_state(j, text="look ![x](https://evil.example/p.png)")
+    assert "evil.example/p.png" not in json.dumps(live.read(file).parts)
+    for bad in ("{", "[]", '{"format": 2}', '{"format": 1, "prompt": [1], "own": {"text": 1, "tools": [2]}}'):
+        file.path.write_text(bad)
+        found = live.read(file)
+        assert found is None or found.parts == []
+    file.path.unlink()
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text('{"format": 1, "n": 1}')
+    file.path.symlink_to(elsewhere)
+    assert live.read(file) is None
+
+
+async def test_the_core_and_todays_readers_do_not_both_send_the_growing_text(growing):
+    from app.redis_client import RedisKeys
+    from app.services import sse
+
+    j, chat = growing
+    user, _ = await _user()
+    row = await _row(chat.id)
+    async with Open(user, row, row.next_rev - 1) as s:
+        await _next(s, "caught_up")
+        await sse.broadcast(RedisKeys.chat_live_channel(str(chat.id)), "chat_event", {"kind": "preview", "text": "old"})
+        with pytest.raises(asyncio.TimeoutError):
+            await s.next(timeout=0.4)
+
+
+async def test_the_ingester_never_takes_the_open_file_for_a_journal(growing):
+    j, _chat = growing
+    _open_state(j, text="x")
+    assert [s.path for s in await chat_journals.sources()] == [j.path]
+    assert ingest.JournalIngester is not None

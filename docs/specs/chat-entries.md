@@ -64,7 +64,67 @@ The writer's own (`not_written` · `error` · `changed_outside`), and what the i
 The session's row says `journal_incomplete` too (`chat_sessions.last_error`), which the chat list
 counts like a failed import. It stays: what is missing does not come back.
 
-## Not entries
+## The state of the chat
 
-`message` (a queue), `state`, `alive`, `opened`, `closed` are the material of the chat's state
-document (ADR-117 §4) and are not stored here.
+`state` in every answer of `…/entries`, and a frame `state` on `…/events`: first of all when the stream
+begins, then whenever it changes. The whole document each time. It comes from the chat's journals and from
+nothing else; a client keeps no flag of its own for anything in it.
+
+`null` = no journal of this chat was read. **Nothing is known then**: show nothing, not "idle".
+
+```json
+{"rev":57,"title":"…","harness":"omp","working":"yes","canStop":"yes",
+ "turn":{"status":"running","turns":[{"id":"t-9c…","trigger":"message","messageId":"m-17","startedAt":"…"}]},
+ "background":{"running":1,"steps":["tool:t-9c…:call_1"]},
+ "queue":[{"messageId":"m-18","state":"queued","attempt":1,"origin":"operator","at":"…","text":"…"}],
+ "requests":[{"key":"req:el-3f…","type":"question","turn":"t-9c…","at":"…"}],
+ "lastStop":{"turn":"t-8b…","outcome":"stopped","at":"…"},
+ "model":{"confirmed":"mc-openai/x","requested":null},"effort":{"confirmed":"high","requested":null},
+ "mode":{"value":"default","options":[{"value":"plan","name":"Plan"}]},"options":[…],
+ "context":{"used":9639,"size":1048576,"usedPct":0.9,"at":"…"},
+ "adapter":{"alive":"yes","heardAt":"…","version":"18.14.2"},"record":{"complete":true}}
+```
+
+| Field | Answers |
+|---|---|
+| `working` | **Does anything of this chat still work?** A turn, one the harness began itself, or a helper after the reply. `yes` · `no` · `unknown` |
+| `canStop` | is there something Stop would end: the same three words |
+| `turn.status` | `idle` · `running` · `waiting` (a request is open) · `stale` (a turn is open, and nothing was heard for 100 s). `turn.turns`: the open ones, oldest first; there can be several |
+| `background` | helpers at work, also while a turn runs, and the `key` of the steps that started them |
+| `queue` | messages that are no entry yet. `starting`: taken, its turn has not begun · `queued`: waits behind a turn · `lost`: the agent never got it, a restart dropped it; it stays until it is sent again or taken back. `text` is cut at 4 000 characters (`chars` = its length) |
+| `requests` | the open ones, by the `key` of their entry |
+| `lastStop` | the last Stop. `stopped`: confirmed, nothing works on · `incomplete`: not confirmed, something may work on · `unknown`: this harness cannot tell. `turn: null`: only helpers were stopped. `null` once a new message has begun a turn |
+| `model`, `effort` | `confirmed`: what the harness reported, the only one to show as the state. `requested`: what MC knows was asked for, `null` where MC keeps nothing (effort, today) |
+| `mode`, `options` | the harness's settings with their choices, as it named them. What is not there is not offered |
+| `context` | the reading after the last turn that had one, and when that was |
+| `adapter` | is the program that writes the journal there? `no`: it said that it ended |
+| `record.complete` | `false`: something of this chat is missing, see the `gap` entries |
+
+**Unknown is an answer, and there are two of them:**
+
+- **Unknown while nothing is open is normal.** A quiet chat writes nothing, so after 100 s `adapter.alive` is
+  `unknown`. That is no fault: show nothing about it.
+- **Unknown while something should be working is worth a word.** `turn.status: "stale"`, or `working: "unknown"`:
+  a turn or a helper was at work and has not been heard of for 100 s, or a Stop could not be confirmed. Say
+  that it is not known, neither "working" nor "done". In a sealed place this also comes when a helper has long
+  ended after the reply: nobody there reports it.
+
+`rev` grows with every real change of the document, out of the chat's one counter. A sign of life does not
+raise it, and neither does time: `stale` can come with the `rev` you have. **Take every document whose `rev` is
+not smaller than the one you hold.**
+
+## The half-written answer
+
+A frame `live` on `…/events`, for a chat that has a state: before the first `caught_up` if a turn is open, then
+about four times a second while it changes. Everything that is not finished, each time:
+
+```json
+{"parts":[{"key":"e:t-9c…:2","turn":"t-9c…","ts":"…","event":{"kind":"message","role":"assistant","text":"Half of the ans"}}]}
+```
+
+- `event` looks like that of the entry it will become, and `key` is that entry's key.
+- `message` and `thinking`: show the part as long as there is no entry with its key. `tool`: its entry is there
+  since the step began; the part has the newer output while the entry says `running`.
+- A frame replaces the one before it. An empty list: nothing is growing any more.
+- It has no id and is never stored. After a reconnect it comes again.
+- A chat without a state gets the events of today's chat streams instead (`chat_event`), never both.

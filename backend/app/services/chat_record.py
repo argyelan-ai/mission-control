@@ -717,6 +717,10 @@ async def _move_session(session: AsyncSession, row: ChatSession, target: Chat) -
         .where(ChatSession.__table__.c.id == row.id)
         .values(chat_id=target.id, imported_bytes=0)
     )
+    if row.writer == core_write.CORE:
+        # What is open there goes with it.
+        for chat_id in (row.chat_id, target.id):
+            await core_write.refresh_state(session, chat_id)
     row.chat_id = target.id
     row.imported_bytes = 0
     return moved
@@ -777,7 +781,7 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
         await core_write.remove_entries(session, table.c.session_id == row.id)
         if row.writer is not None and own.writer is None:
             # The place in the journal goes with the rows.
-            for column in ("writer", "journal_offset", "journal_n", "journal_tail"):
+            for column in ("writer", "journal_offset", "journal_n", "journal_tail", "journal_state"):
                 setattr(own, column, getattr(row, column))
         await session.execute(delete(ChatSession.__table__).where(ChatSession.__table__.c.id == row.id))
         own.imported_bytes = 0
@@ -789,6 +793,8 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
         touched += own_strays
     if touched:
         await session.flush()
+        if own is not None and own.writer == core_write.CORE:
+            await core_write.refresh_state(session, chat.id)
     return moved, touched
 
 
@@ -1003,9 +1009,10 @@ async def purge_chat(session: AsyncSession, chat: Chat) -> None:
     await session.execute(
         update(sessions)
         .where(sessions.c.chat_id == chat.id)
-        .values(transcript_path=None, cwd=None, last_error=None)
+        .values(transcript_path=None, cwd=None, last_error=None, journal_state=None)
     )
     chat.title = ""
+    chat.state = None  # it holds the words of waiting messages
     chat.purged_at = utcnow()
     session.add(chat)
     await session.flush()
