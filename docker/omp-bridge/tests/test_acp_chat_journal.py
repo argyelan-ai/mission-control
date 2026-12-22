@@ -210,6 +210,29 @@ def test_a_turn_cut_off_by_a_kill_is_closed_where_it_happened(tmp_path, loads):
     again.close()
 
 
+@pytest.mark.parametrize("known", [True, False])
+def test_the_next_session_of_a_chat_goes_on_behind_the_last_one(tmp_path, monkeypatch, known):
+    """The chat orders over all its sessions; the clock may have been set back."""
+    ahead = chat_journal.now_ms() + 3_600_000
+    monkeypatch.setattr(chat_journal, "now_ms", lambda: ahead)
+    monkeypatch.setattr(chat_journal.ChatJournal.__init__, "__kwdefaults__", {"clock": lambda: ahead})
+    sess = start(tmp_path)
+    run(sess)
+    sess.close()
+    monkeypatch.undo()
+    if not known:
+        (tmp_path / "state" / "acp-chat.json").unlink()
+        (tmp_path / "sessions" / "acp-chat-state.json").unlink()
+    client = FakeClient(session_result={**SESSION_RESULT, "sessionId": "sid-2"},
+                        load_raises=acp_client.ACPError("no such session"))
+    again = start(tmp_path, client)
+    run(again, "next")
+    old, new = lines(tmp_path), lines(tmp_path, session="sid-2")
+    assert min(x["ts"] for x in new if "ts" in x) > max(x["ts"] for x in old if "ts" in x)
+    assert all(x["began"] < x["ts"] for x in new if x["type"] == "turn_started")
+    again.close()
+
+
 def test_the_start_closes_a_further_chats_turn_too(tmp_path):
     """It opens only with its next message, which may never come."""
     in_a_turn(tmp_path, chat_id=CHAT)
@@ -267,6 +290,7 @@ def test_a_new_conversation_closes_one_journal_and_opens_the_next(tmp_path):
     assert [(x["id"], x["status"]) for x in old if x["type"] == "message"] == [
         ("m-1", "accepted"), ("m-2", "accepted"), ("m-2", "moved")]
     assert new[0]["previous"] == "sid-1"
+    assert min(x["ts"] for x in new if "ts" in x) > max(x["ts"] for x in old if "ts" in x)
     assert [(x["id"], x["status"]) for x in new if x["type"] == "message"] == [("m-2", "accepted")]
     assert [x["message"] for x in new if x["type"] == "turn_started"] == ["m-2"]
     sess.close()

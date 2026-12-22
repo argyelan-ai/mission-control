@@ -159,13 +159,19 @@ class ChatJournal:
         self.session_id = session_id
         self.path = Path(folder) / f"{session_id}.jsonl"
         self.open_path = Path(folder) / f"{session_id}.open.json"
+        # There while lines wait for the disk. An empty file: it can be made
+        # when no byte can be written any more.
+        self.missing_path = Path(folder) / f"{session_id}.missing"
         self._clock = clock
         self._lock = threading.RLock()
         self.n = 0
         self._size: Optional[int] = None  # None: not read yet
         self._last_ms = 0
+        self._places: set[int] = set()
+        self._began: dict[str, str] = {}  # place -> the real time, where they differ
         self._waiting: "deque[tuple[dict, bool]]" = deque()
         self._dropped = 0
+        self._missing_since: Optional[str] = None  # a last process lost lines
         self._problem: Optional[dict] = None
         self._closed = False
         self.left_open = OpenWork()
@@ -201,6 +207,8 @@ class ChatJournal:
                         logger.error("journal %s: a damaged line after n=%d", self.path.name, n)
                         continue
                     n = max(n, number)
+                    if line.get("ts"):
+                        self._places.add(_ms_of(line["ts"]))
                     last = max(last, _ms_of(line.get("at")), _ms_of(line.get("ts")))
             if good < size:
                 os.ftruncate(fd, good)
@@ -211,6 +219,9 @@ class ChatJournal:
         # Never a number twice, also when the file lost lines since.
         self.n, self._size, self.left_open = max(self.n, n), good, work
         self._last_ms = max(self._last_ms, last)
+        if self._problem is None and self.missing_path.exists():
+            # The last process ended while lines of it were waiting.
+            self._missing_since = iso(self.missing_path.stat().st_mtime_ns // 1_000_000)
 
     def _open(self, flags: int) -> int:
         fd = os.open(str(self.path), flags | getattr(os, "O_NOFOLLOW", 0)
@@ -223,12 +234,44 @@ class ChatJournal:
     # -- time ------------------------------------------------------------
 
     def tick(self) -> int:
-        """The time now in ms, but never the same or an earlier one twice in
-        this journal, also not after a restart or when the clock was set
-        back: the order by time is the order in which things began."""
+        """The place (ms) of something that begins now: the time, but never
+        the same or an earlier one twice in this chat, also not after a
+        restart or when the clock was set back. The order by place is the
+        order in which things began."""
         with self._lock:
-            self._last_ms = max(self._clock(), self._last_ms + 1)
-            return self._last_ms
+            now = self._clock()
+            self._last_ms = max(now, self._last_ms + 1)
+            return self._taken(self._last_ms, now)
+
+    def place(self, began: int, after: int) -> int:
+        """The place of something that began at ``began`` and is only heard of
+        now, behind place ``after``. While the places run ahead of the clock
+        (it was wrong once) it is simply the next one."""
+        with self._lock:
+            now = self._clock()
+            if self._last_ms > now or began > now:
+                return self.tick()
+            place = max(began, after + 1)
+            while place in self._places:
+                place += 1
+            self._last_ms = max(self._last_ms, place)
+            return self._taken(place, began)
+
+    def _taken(self, place: int, began: int) -> int:
+        self._places.add(place)
+        if abs(place - began) > 1000:
+            self._began[iso(place)] = iso(began)
+        return place
+
+    def start_after(self, place: int) -> None:
+        """Every place from here on is behind ``place`` (the last one of the
+        chat's journal before this one)."""
+        with self._lock:
+            self._last_ms = max(self._last_ms, place)
+
+    @property
+    def last_place(self) -> int:
+        return self._last_ms
 
     # -- writing ---------------------------------------------------------
 
@@ -239,6 +282,8 @@ class ChatJournal:
             if self._closed:
                 return False
             event = {"at": iso(self._clock()), **event}
+            if event.get("ts") in self._began:
+                event["began"] = self._began[event["ts"]]
             self._waiting.append((event, sync))
             while len(self._waiting) > MAX_WAITING:
                 self._waiting.popleft()
@@ -260,6 +305,11 @@ class ChatJournal:
                 self._load()
                 self._append({"at": iso(self._clock()), "type": "gap",
                               "reason": "changed_outside"}, True)
+            if self._missing_since:
+                self._append({"at": iso(self._clock()), "type": "gap", "reason": "not_written",
+                              "lost": None, "since": self._missing_since}, True)
+                self._missing_since = None
+                self._mark(False)
             if self._dropped:
                 self._append({"at": iso(self._clock()), "type": "gap",
                               "reason": "not_written", "lost": self._dropped}, True)
@@ -273,6 +323,7 @@ class ChatJournal:
         if self._problem is not None:
             logger.info("journal %s takes writes again", self.path.name)
             self._problem = None
+            self._mark(False)
         return True
 
     def _size_now(self) -> int:
@@ -307,7 +358,18 @@ class ChatJournal:
         if self._problem is None:
             logger.error("journal %s: %s: %s", self.path.name, code, exc)
             self._problem = {"code": code, "since": iso(self._clock())}
+            if code == "not_written":
+                self._mark(True)
         self._problem["detail"] = f"{type(exc).__name__}: {exc}"[:300]
+
+    def _mark(self, missing: bool) -> None:
+        try:
+            if missing:
+                self.missing_path.touch(mode=0o600)
+            else:
+                self.missing_path.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.error("journal %s: %s", self.path.name, exc)
 
     # -- the open state ----------------------------------------------------
 
@@ -393,6 +455,29 @@ def _texts(node: Any, path: str) -> Iterator[tuple]:
             yield node, key, here
         else:
             yield from _texts(value, here)
+
+
+def last_place_of(folder: Path, chat: Optional[str], *, but: str = "") -> int:
+    """The last place in the newest journal of a chat (0: it has none), so
+    its next journal can go on behind it."""
+    newest = []
+    for path in Path(folder).glob("*.jsonl"):
+        try:
+            first = next(read_lines(path), {})
+            if path.stem != but and first.get("type") == "opened" and first.get("chat") == chat:
+                newest.append((path.stat().st_mtime_ns, path))
+        except (OSError, ValueError):
+            continue
+    if not newest:
+        return 0
+    last = 0
+    for raw in max(newest)[1].read_bytes().split(b"\n"):
+        try:
+            line = json.loads(raw)
+            last = max(last, _ms_of(line.get("ts")))
+        except (ValueError, AttributeError):
+            continue
+    return last
 
 
 def left_open_sessions(folder: Path) -> list[str]:

@@ -26,9 +26,10 @@ Not thread-safe by itself: ``acp_chat_journal`` calls it under one lock.
 """
 from __future__ import annotations
 
+import difflib
 import json
 import uuid
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from typing import Any, Callable, Optional
 
 import acp_chat_events as wire
@@ -38,6 +39,12 @@ import chat_journal
 #: the whole one was.
 MAX_TEXT_CHARS = 128 * 1024
 MAX_RESULT_CHARS = 64 * 1024
+#: The text of a cause, a background result, a summary.
+MAX_CAUSE_CHARS = 8000
+#: What a tool says about itself (``details``), as JSON.
+MAX_DETAILS_CHARS = 16 * 1024
+#: The extension cuts a text here (mc-chat-ext.mjs, LIMIT).
+REPORT_CHARS = 128 * 1024
 #: How often the growing part is written to the open-state file.
 OPEN_STATE_INTERVAL_MS = 250
 #: omp tries again by itself when the model does not answer (measured: 10
@@ -51,6 +58,7 @@ COMPLETED, CANCELLED, ERROR, INTERRUPTED = "completed", "cancelled", "error", "i
 #: A step without an end of its own when its turn ended.
 UNFINISHED = "unfinished"
 _TOOL_ENDS = {"completed": "done", "failed": "failed", "error": "failed", "cancelled": "stopped"}
+_HELPER_ENDS = {**_TOOL_ENDS, "aborted": "stopped"}
 
 
 def _short_id() -> str:
@@ -68,6 +76,30 @@ def _squeeze(text: Any) -> str:
     """For comparing the wire's text with the stored one: they may differ in
     blanks at the seams, never in words."""
     return "".join(str(text or "").split())
+
+
+def _has_content(report: dict) -> bool:
+    return bool(_squeeze(report.get("text")) or _squeeze(report.get("thought")) or report.get("calls"))
+
+
+def _limited(value: Any, chars: int, items: int) -> Any:
+    if isinstance(value, str):
+        return value if len(value) <= chars else value[:chars] + "…"
+    if isinstance(value, list):
+        return [_limited(v, chars, items) for v in value[:items]]
+    if isinstance(value, dict):
+        return {k: _limited(v, chars, items) for k, v in list(value.items())[:items]}
+    return value
+
+
+def _small(details: dict) -> tuple:
+    """``details`` within MAX_DETAILS_CHARS, and whether something is gone."""
+    small = details
+    for chars, items in ((2000, 200), (500, 50), (100, 20), (40, 5)):
+        if len(json.dumps(small, ensure_ascii=False)) <= MAX_DETAILS_CHARS:
+            return small, small is not details
+        small = _limited(details, chars, items)
+    return (small, True) if len(json.dumps(small, ensure_ascii=False)) <= MAX_DETAILS_CHARS else ({}, True)
 
 
 def _helpers(update: dict) -> Optional[list]:
@@ -95,13 +127,15 @@ class _Turn(dict):
     ``id``, ``k`` (entries begun), ``text`` / ``thought`` (the open segments),
     ``tools`` (call id -> step), ``said`` (assistant messages of the wire
     waiting for their entry id), ``reports`` (reports waiting for the wire),
-    ``ids`` (native ids already reported), ``answered`` (the prompt has its result, the turn is being finished)."""
+    ``answered`` (the prompt has its result, the turn is being finished),
+    ``user_seen`` (the harness has our message), ``replied`` (a reply of a
+    turn of its own has ended), ``last`` (the last place given in it)."""
 
     @classmethod
     def new(cls, turn_id: str, message: Optional[str] = None) -> "_Turn":
         return cls(id=turn_id, message=message, k=0, text=None, thought=None, tools={},
-                   said=[], reports=[], ids=[], reported=False, answered=False,
-                   usage={})
+                   said=[], reports=[], reported=False, answered=False,
+                   user_seen=False, replied=False, last=0, usage={})
 
 
 class JournalMapper:
@@ -120,7 +154,9 @@ class JournalMapper:
         self._open_dirty = False
         self.prompt: Optional[_Turn] = None  # the turn of a prompt of ours
         self.own: Optional[_Turn] = None     # one the harness began by itself
-        self._ended: Optional[_Turn] = None  # the last one, for a late report
+        self._ended: Optional[_Turn] = None  # the last of a prompt, for a late report
+        self._stored: "deque[str]" = deque(maxlen=300)  # native ids already told
+        self._helpers: dict[str, Any] = {}  # helper -> its step's key; False: has ended
         self._own_end: Optional[tuple] = None
         self._own_failed: Optional[tuple] = None  # (error text, when it is final)
         self._holding_own_end = False
@@ -194,10 +230,11 @@ class JournalMapper:
         message_id = message_id or f"local-{self._new_id()}"
         turn = self.prompt = _Turn.new(f"t-{self._new_id()}", message_id)
         self.accepted.pop(message_id, None)
+        turn["last"] = self.journal.tick()
         self.journal.write({"type": "turn_started", "turn": turn["id"], "trigger": "message",
                             "message": message_id, "attempt": attempt,
                             "model": model, "effort": effort,
-                            "ts": chat_journal.iso(self.journal.tick())}, sync=True)
+                            "ts": chat_journal.iso(turn["last"])}, sync=True)
         if text is not None and text.strip():
             self._entry(turn, f"msg:{message_id}", "message", {
                 "role": "user", "origin": origin, "message": message_id,
@@ -236,13 +273,14 @@ class JournalMapper:
 
     def _end(self, turn: _Turn, reason: str, *, usage: Optional[dict] = None,
              incomplete: bool = False, **facts: Any) -> None:
-        self._ended = turn
+        if turn["message"] is not None:
+            self._ended = turn
         self._end_segments(turn, incomplete=incomplete)
+        self._settle_reports(turn, last=True)
         for step in turn["tools"].values():
             if step["data"]["status"] == "running":
-                step["data"].update(status=UNFINISHED, ended_at=chat_journal.iso(self.journal.tick()))
+                step["data"].update(status=UNFINISHED, ended_at=chat_journal.iso(self.journal._clock()))
                 self._write_tool(turn, step)
-        self._settle_reports(turn, last=True)
         for request_id, request in list(self._requests.items()):
             if request.get("turn") == turn["id"]:
                 self.request_closed(request_id, "expired", reason="turn_ended")
@@ -331,8 +369,10 @@ class JournalMapper:
         segment["text"] += text
         said = turn["said"]
         if not said or said[-1]["wire"] != wire_id:
-            said.append({"wire": wire_id, "text": "", "thought": "", "keys": []})
+            said.append({"wire": wire_id, "text": "", "thought": "", "keys": [], "text_key": None})
         said[-1][mine] += text
+        if not thought:
+            said[-1]["text_key"] = segment["key"]
         if segment["key"] not in said[-1]["keys"]:
             said[-1]["keys"].append(segment["key"])
         self._touch(False)
@@ -370,21 +410,24 @@ class JournalMapper:
         if not isinstance(name, str) or not wire._TOOL_NAME_RE.match(name):
             name = wire._KIND_TO_NAME.get(kind, kind)
         raw = update.get("rawInput")
-        self._begin_step(turn, call, name, raw if isinstance(raw, dict) else {},
+        self._begin_step(turn, call, name, raw if isinstance(raw, dict) else {}, kind=update.get("kind"),
                          title=wire.ACPEventMapper._tool_title_of(update),
                          locations=wire._clean_locations(update.get("locations")))
 
     def _begin_step(self, turn: _Turn, call: str, name: str, given: dict, *,
                     title: Optional[str] = None, locations: Optional[list] = None,
-                    native_ref: Optional[str] = None) -> None:
-        ts = self.journal.tick()
+                    kind: Any = None, ts: Optional[int] = None,
+                    native_ref: Optional[str] = None) -> dict:
+        ts = self.journal.tick() if ts is None else ts
         # The key names the turn too: some engines count their call ids from
         # zero in every request.
         step = turn["tools"][call] = {
             "key": f"tool:{turn['id']}:{call}"[:200], "ts": ts, "native_ref": native_ref,
-            "data": {"status": "running", "name": name, "title": title, "call": call,
-                     "input": given, "result": None, "locations": locations or []}}
+            "data": {"status": "running", "kind": kind if isinstance(kind, str) else "other",
+                     "name": name, "title": title, "call": call, "input": given, "result": None,
+                     "locations": locations or []}}
         self._write_tool(turn, step)
+        return step
 
     def _tool_goes_on(self, turn: _Turn, update: dict) -> None:
         step = turn["tools"].get(update.get("toolCallId"))
@@ -402,6 +445,8 @@ class JournalMapper:
         helpers = _helpers(update)
         if helpers is not None:
             data["helpers"] = helpers
+            for helper in helpers:
+                self._helpers.setdefault(str(helper.get("id")), step["key"])
         end = _TOOL_ENDS.get(str(update.get("status") or "").lower())
         if end is None:
             data["status"] = "running"
@@ -411,7 +456,9 @@ class JournalMapper:
             else:
                 self._touch(False)
             return
-        data.update(status=end, ended_at=chat_journal.iso(self.journal.tick()))
+        data.update(status=end, ended_at=chat_journal.iso(self.journal._clock()))
+        details = raw.get("details") if isinstance(raw, dict) else None
+        self._facts(data, details)
         diffs = wire._clean_diffs(update.get("content"))
         if diffs:
             data["diffs"] = diffs
@@ -422,6 +469,27 @@ class JournalMapper:
         if images:
             data["images"] = images
         self._write_tool(turn, step)
+        if isinstance(details, dict):
+            self._helper_jobs(turn, details.get("jobs"), None)
+
+    @staticmethod
+    def _facts(data: dict, details: Any) -> None:
+        """What the harness says about a step beside its text: as it gave it,
+        within limits, and the few facts every harness has under one name."""
+        if not isinstance(details, dict):
+            return
+        rest = {k: v for k, v in details.items() if k != "progress"}  # that is `helpers`
+        if rest:
+            data["details"], cut = _small(rest)
+            if cut:
+                data["details_cut"] = True
+        code = details.get("exitCode")
+        if isinstance(code, int) and not isinstance(code, bool):
+            data["exit_code"] = code
+        found = {name: details[key] for name, key in (("matches", "matchCount"), ("files", "fileCount"))
+                 if isinstance(details.get(key), int) and not isinstance(details.get(key), bool)}
+        if found:
+            data["found"] = found
 
     @staticmethod
     def _result(data: dict, text: str) -> None:
@@ -448,8 +516,11 @@ class JournalMapper:
 
     # -- requests --------------------------------------------------------------
 
-    def permission_opened(self, params: dict, *, auto: bool) -> str:
-        """``auto``: a rule answers, nobody is asked."""
+    def permission_opened(self, params: dict, *, auto: bool) -> Optional[str]:
+        """``auto``: a rule answers and nobody is asked, so there is no
+        request (the approvals stage writes what a rule decided)."""
+        if auto:
+            return None
         tool = params.get("toolCall") or {}
         options = [{"id": o.get("optionId"), "name": o.get("name"), "kind": o.get("kind")}
                    for o in params.get("options") or [] if isinstance(o, dict)]
@@ -459,7 +530,7 @@ class JournalMapper:
         return self._request_opened(request_id, "permission", {
             "title": wire.ACPEventMapper._tool_title_of(tool), "tool_kind": tool.get("kind"),
             "call": tool.get("toolCallId"), "input": tool.get("rawInput"),
-            "choices": options, "auto": auto})
+            "choices": options})
 
     def question_opened(self, request_id: str, message: str, schema: dict,
                         plan_approval: bool = False) -> str:
@@ -497,8 +568,9 @@ class JournalMapper:
     def notice(self, code: str, text: str, data: Optional[dict] = None) -> None:
         self._card("notice", code, text, data or {})
 
-    def _card(self, kind: str, code: str, text: str, data: dict) -> None:
-        turn = self.prompt or self.own
+    def _card(self, kind: str, code: str, text: str, data: dict,
+              turn: Optional[_Turn] = None) -> None:
+        turn = turn or self.prompt or self.own
         if turn is not None:
             self._end_segments(turn)
         key = self._key(turn) if turn else f"card:{self._new_id()}"
@@ -506,44 +578,79 @@ class JournalMapper:
                                       "data": {k: v for k, v in data.items() if v is not None}})
 
     # -- reports of the chat extension -----------------------------------------
+    #
+    # A report belongs to an agent run, and omp works on one run at a time. A
+    # run of our prompt begins with the operator's message (measured); one that
+    # begins with anything else before that message was reported is omp's own.
 
     def report(self, report: dict) -> None:
-        """A message is in the harness's session under ``report["id"]``."""
-        run, native = report.get("run"), report.get("id")
-        if report.get("session") != self.journal.session_id or not isinstance(native, str):
-            return  # a sub-agent's session, or nothing we could name
+        """Something is in the harness's session under ``report["id"]``."""
+        native = report.get("id")
+        if report.get("session") != self.journal.session_id or not isinstance(native, str) \
+                or native in self._stored:
+            return  # a sub-agent's session, nothing we could name, or told twice
+        self._stored.append(native)
         self.state(native_ids="ok")
-        turn = self._turn_of(run)
-        if turn is None and run in self._runs:
-            # Its turn has ended; the id still belongs to it.
-            ended = self._ended if self._ended and self._ended["id"] == self._runs[run] else None
-            keys = self._keys_of(ended, report) if ended else None
-            self._ref(self._runs[run], keys or [], report)
+        if report.get("type") == "compaction":
+            self._compaction(report)
             return
+        run, began = report.get("run"), len(self._runs)
+        turn = self._owner(run, report)
         if turn is None:
-            # A new run: of our prompt while that is out, else its own.
-            turn = self.prompt if self.prompt and not self.prompt["answered"] else self.own
-            begins = turn is None
-            if turn is not None and turn is self.prompt:
-                # One run at a time: the harness is done with its own.
-                self.interrupt_own("no_end_seen")
-            if begins:
-                turn = self._own_begins(report)
-            self._run_belongs(run, turn)
-            if begins and report.get("role") == "custom":
-                turn["ids"].append(native)
-                self._touch(True)
-                return  # the turn's `cause` says it
-        turn["reported"] = True
-        if native in turn["ids"]:
+            self._ref(None, self._unplaced(None, report), report)
             return
-        turn["ids"].append(native)
+        if isinstance(run, str):
+            self._runs[run] = turn["id"]
+            while len(self._runs) > max(began, _MAX_RUNS):
+                self._runs.popitem(last=False)
+        turn["reported"] = True
         if turn is self.own:
             self._own_message(turn, report)
-        else:
+        elif turn is self.prompt:
             turn["reports"].append(report)
             self._settle_reports(turn)
+        else:  # its turn has ended; only the id is late
+            keys = self._keys_of(turn, report)
+            if keys is None:
+                near = self._near(turn, report)
+                more = near is None or len(_squeeze(near["text"])) < len(_squeeze(report.get("text")))
+                keys = self._unplaced(None, report) if more else near["keys"]
+            self._ref(turn["id"], keys, report)
         self._touch(True)
+
+    def _owner(self, run: Any, report: dict) -> Optional[_Turn]:
+        """The turn a report belongs to; begins one where omp did."""
+        role, prompt, own, ended = report.get("role"), self.prompt, self.own, self._ended
+        asked = prompt is not None and not prompt["answered"]  # our prompt is out
+        known = self._runs.get(run)
+        if known is not None:
+            if own is not None and own["id"] == known:
+                if role != "custom" or not own["replied"]:
+                    return own
+            elif prompt is not None and prompt["id"] == known and (asked or role != "custom"):
+                return prompt
+            elif role != "custom" and ended is not None and ended["id"] == known \
+                    and (self._fits(ended, report) or self._near(ended, report)
+                         or not _has_content(report)):
+                return ended
+            # The run went on after its reply had ended: the next cause, or
+            # words nobody asked for.
+            return self._own_begins(report)
+        if role == "user":
+            self._own_is_over("no_end_seen")
+            for turn in (prompt, ended):
+                if turn is not None and not turn["user_seen"]:
+                    turn["user_seen"] = True
+                    return turn
+            return None
+        if role == "custom":
+            return prompt if asked and prompt["user_seen"] else self._own_begins(report)
+        for turn in (prompt, ended):
+            if turn is not None and self._fits(turn, report):
+                return turn
+        if asked and prompt["user_seen"]:
+            return prompt
+        return own or self._own_begins(report)
 
     def missing_reports(self) -> int:
         """How many messages of the open turn nobody has reported yet."""
@@ -554,49 +661,71 @@ class JournalMapper:
             return  # one message without an id is no broken extension
         self.state(native_ids="missing", native_ids_reason=reason)
 
-    def _turn_of(self, run: Any) -> Optional[_Turn]:
-        return next((t for t in self._turns() if t["id"] == self._runs.get(run)), None)
-
-    def _run_belongs(self, run: Any, turn: _Turn) -> None:
-        if isinstance(run, str):
-            self._runs[run] = turn["id"]
-            while len(self._runs) > _MAX_RUNS:
-                self._runs.popitem(last=False)
-
     def _settle_reports(self, turn: _Turn, last: bool = False) -> None:
         """Join reports and wire. The two come through different pipes, so a
-        report can be earlier than the words it is about: it waits."""
+        report can be earlier than the words it is about: it waits. At the
+        end of the turn what is still not found is written from the report."""
         waiting = []
         for report in turn["reports"]:
             keys = self._keys_of(turn, report)
-            if keys is None and not last:
+            if keys is None and not last and report.get("role") != "custom":  # never on the wire
                 waiting.append(report)
-            else:
-                self._ref(turn["id"], keys or [], report)
+                continue
+            if keys is None:
+                keys = self._unplaced(turn, report)
+            self._ref(turn["id"], keys, report)
         if len(waiting) != len(turn["reports"]):
             turn["reports"] = waiting
             self._touch(True)
 
+    @staticmethod
+    def _said(turn: _Turn, report: dict) -> Optional[dict]:
+        """The message on the wire that a report is about."""
+        name = "text" if _squeeze(report.get("text")) else "thought"
+        text = _squeeze(report.get(name))
+        cut = len(str(report.get(name) or "")) >= REPORT_CHARS
+        return next((s for s in turn["said"] if text and (
+            _squeeze(s[name]).startswith(text) if cut else _squeeze(s[name]) == text)), None)
+
+    @staticmethod
+    def _near(turn: _Turn, report: dict) -> Optional[dict]:
+        """A message on the wire that is the report's up to where it broke
+        off, or all but the same."""
+        name = "text" if _squeeze(report.get("text")) else "thought"
+        text = _squeeze(report.get(name))
+        for said in turn["said"]:
+            other = _squeeze(said[name])
+            if text and other and (text.startswith(other) or other.startswith(text) or difflib.SequenceMatcher(
+                    None, text[:4000], other[:4000], autojunk=False).ratio() > 0.6):
+                return said
+        return None
+
+    def _fits(self, turn: _Turn, report: dict) -> bool:
+        if report.get("role") == "toolResult":
+            return report.get("call") in turn["tools"]
+        calls = [c.get("id") for c in report.get("calls") or []]
+        return bool(calls) and all(c in turn["tools"] for c in calls) \
+            or self._said(turn, report) is not None
+
     def _keys_of(self, turn: _Turn, report: dict) -> Optional[list]:
-        """The entries a report is about; None: not (all) seen yet. A segment
-        it completes is written at once, with the id in it."""
+        """The entries a report is about; None: not (all) seen on the wire. A
+        text it completes is written at once, with the id in it."""
         role = report.get("role")
         if role == "user":
             return [f"msg:{turn['message']}"] if turn["message"] else []
         if role == "toolResult":
             step = turn["tools"].get(report.get("call"))
+            if step is not None and step.get("told"):
+                self._ends_by_report(turn, step, report)  # the wire knows nothing of it
             return [step["key"]] if step else None
         if role != "assistant":
-            return []
+            return None
         native, keys = report["id"], []
         steps = [turn["tools"].get(c.get("id")) for c in report.get("calls") or []]
         if None in steps:
             return None
-        text, thought = _squeeze(report.get("text")), _squeeze(report.get("thought"))
-        if text or thought:
-            said = next((s for s in turn["said"] if
-                         (_squeeze(s["text"]) == text if text
-                          else _squeeze(s["thought"]) == thought)), None)
+        if _squeeze(report.get("text")) or _squeeze(report.get("thought")):
+            said = self._said(turn, report)
             if said is None:
                 return None
             turn["said"].remove(said)
@@ -611,64 +740,149 @@ class JournalMapper:
             keys.append(step["key"])
         return keys
 
-    def _ref(self, turn_id: str, keys: list, report: dict) -> None:
+    def _unplaced(self, turn: Optional[_Turn], report: dict) -> list:
+        """The report as entries: nothing it says is on the wire (or not all
+        of it). Returns their keys; none for a message without content."""
+        role, native = report.get("role"), report["id"]
+        text = str(report.get("text") or "")
+        if role == "toolResult":
+            if turn is None or not isinstance(report.get("call"), str):
+                return self._told(turn, "notice", {"code": "tool_result", **self._text(text, MAX_RESULT_CHARS),
+                                                   "data": {"name": report.get("tool")}}, report) \
+                    if text.strip() else []
+            step = self._begin_step(turn, report["call"], str(report.get("tool") or "tool"), {},
+                                    native_ref=native, ts=self._place(turn, report))
+            self._ends_by_report(turn, step, report)
+            return [step["key"]]
+        if role == "assistant":
+            keys = []
+            near = self._near(turn, report) if turn else None
+            if near is not None:
+                turn["said"].remove(near)
+                if near["text_key"] and len(_squeeze(text)) > len(_squeeze(near["text"])):
+                    # The turn ended before the wire had all of it.
+                    self._entry(turn, near["text_key"], "message", {"role": "assistant", **self._text(text)},
+                                ts=self._place(turn, report), native_ref=native)
+                return near["keys"] + [turn["tools"][c["id"]]["key"] for c in report.get("calls") or []
+                                       if c.get("id") in turn["tools"]]
+            for name, kind in (("thought", "thinking"), ("text", "message")):
+                said = str(report.get(name) or "")
+                if said.strip():
+                    keys += self._told(turn, kind, {**({"role": "assistant"} if kind == "message" else {}),
+                                                    **self._text(said)}, report)
+            for call in (report.get("calls") or []) if turn else []:
+                if isinstance(call, dict) and isinstance(call.get("id"), str) \
+                        and call["id"] not in turn["tools"]:
+                    given = call.get("input")
+                    given, name = given if isinstance(given, dict) else {}, str(call.get("name") or "tool")
+                    step = self._begin_step(
+                        turn, call["id"], name, given, native_ref=native, kind=call.get("kind"),
+                        ts=self._place(turn, report),
+                        title=wire.ACPEventMapper._tool_title_of({"rawInput": given, "kind": name}))
+                    step["told"] = True
+                    keys.append(step["key"])
+            return keys
+        if not text.strip():
+            return []
+        if role == "user":
+            return self._told(turn, "message", {"role": "user", "origin": None, "message": None,
+                                                **self._text(text)}, report)
+        self._helpers_ended(turn, report)
+        return self._told(turn, "notice", {"code": "background_result", **self._text(text, MAX_CAUSE_CHARS),
+                                           "data": {"kind": report.get("custom")}}, report)
+
+    def _told(self, turn: Optional[_Turn], kind: str, data: dict, report: dict) -> list:
+        key = self._key(turn) if turn is not None else f"card:{self._new_id()}"
+        self._entry(turn, key, kind, data, ts=self._place(turn, report), native_ref=report["id"])
+        return [key]
+
+    def _place(self, turn: Optional[_Turn], report: dict) -> int:
+        """When the message began, by the harness's clock (the same machine)."""
+        at = report.get("at")
+        if not isinstance(at, int) or isinstance(at, bool):
+            return self.journal.tick()
+        place = self.journal.place(at, turn["last"] if turn is not None else 0)
+        if turn is not None:
+            turn["last"] = place
+        return place
+
+    def _ref(self, turn_id: Optional[str], keys: list, report: dict) -> None:
+        """One line per stored message: its id, and what only the harness
+        knows about it."""
+        facts = {k: report.get(k) for k in ("usage", "model", "duration_ms", "stop", "error")}
         self.journal.write({"type": "ref", "turn": turn_id, "keys": keys,
                             "native_ref": report["id"], "native_parent": report.get("parent"),
-                            "role": report.get("role")})
+                            "role": report.get("role"),
+                            **{k: v for k, v in facts.items() if v is not None}})
+
+    def _compaction(self, report: dict) -> None:
+        turn = self.own or (self.prompt if self.prompt and not self.prompt["answered"] else None)
+        self.journal.write({
+            "type": "compaction", "key": f"compaction:{report['id']}", "turn": turn["id"] if turn else None,
+            "ts": chat_journal.iso(self._place(None, report)), "native_ref": report["id"],
+            "native_parent": report.get("parent"), "first_kept": report.get("first_kept"),
+            "tokens_before": report.get("tokens_before"), "tokens_after": report.get("tokens_after"),
+            "method": report.get("method"), **self._text(str(report.get("summary") or ""), MAX_CAUSE_CHARS)})
+
+    # -- helpers (sub-agents) -----------------------------------------------------
+
+    def _helpers_ended(self, turn: Optional[_Turn], report: dict) -> None:
+        details = report.get("details")
+        self._helper_jobs(turn, details.get("jobs") if isinstance(details, dict) else None, report["id"])
+
+    def _helper_jobs(self, turn: Optional[_Turn], jobs: Any, native: Optional[str]) -> None:
+        """The end of a helper: known from the notice omp gives the model, or
+        from a step that asked for it. Its own step may be over long since."""
+        for job in jobs if isinstance(jobs, list) else []:
+            if not isinstance(job, dict) or job.get("type") != "task":
+                continue
+            helper = job.get("agentId") or job.get("jobId") or job.get("id")
+            status = _HELPER_ENDS.get(str(job.get("status") or "").lower())
+            if not isinstance(helper, str) or status is None or self._helpers.get(helper) is False:
+                continue
+            self.journal.write({
+                "type": "helper", "turn": turn["id"] if turn else None, "id": helper,
+                "step": self._helpers.get(helper), "status": status,
+                "duration_ms": job.get("durationMs"), "native_ref": native})
+            self._helpers[helper] = False
 
     # -- a turn the harness began by itself ---------------------------------------
 
     def _own_begins(self, report: dict) -> _Turn:
-        self.own = _Turn.new(f"t-{self._new_id()}")
+        self._own_is_over("no_end_seen")
+        own = self.own = _Turn.new(f"t-{self._new_id()}")
         cause = None
         if report.get("role") == "custom":
             cause = {"kind": report.get("custom"), "native_ref": report["id"],
-                     **self._text(str(report.get("text") or ""), 8000)}
-        self.journal.write({"type": "turn_started", "turn": self.own["id"], "trigger": "harness",
+                     **self._text(str(report.get("text") or ""), MAX_CAUSE_CHARS)}
+        self.journal.write({"type": "turn_started", "turn": own["id"], "trigger": "harness",
                             "message": None, "cause": cause,
                             "model": self._state.get("model"), "effort": self._state.get("effort"),
-                            "ts": chat_journal.iso(self.journal.tick())}, sync=True)
-        return self.own
+                            "ts": chat_journal.iso(self._place(own, report))}, sync=True)
+        return own
 
     def _own_message(self, turn: _Turn, report: dict) -> None:
         """The wire is silent, so the report is the message."""
-        role, native = report.get("role"), report["id"]
+        role = report.get("role")
         self._own_failed = None
-        if role == "toolResult":
-            step = turn["tools"].get(report.get("call"))
-            if step is not None:
-                step["data"].update(status="failed" if report.get("failed") else "done",
-                                    ended_at=chat_journal.iso(self.journal.tick()))
-                self._result(step["data"], wire.strip_ansi(str(report.get("text") or "")))
-                self._write_tool(turn, step)
-                self._ref(turn["id"], [step["key"]], report)
+        if role == "custom" and turn["k"] == 0 and not turn["tools"]:
+            self._helpers_ended(turn, report)
+            return  # the turn's `cause`
+        step = turn["tools"].get(report.get("call")) if role == "toolResult" else None
+        if step is not None:
+            self._ends_by_report(turn, step, report)
+            self._ref(turn["id"], [step["key"]], report)
             return
+        self._ref(turn["id"], self._unplaced(turn, report), report)
         if role != "assistant":
-            text = str(report.get("text") or "")
-            if text.strip():
-                self._entry(turn, self._key(turn), "notice",
-                            {"code": "harness_message", **self._text(text, 8000), "data": {}},
-                            native_ref=native)
             return
-        for name, kind in (("thought", "thinking"), ("text", "message")):
-            text = str(report.get(name) or "")
-            if text.strip():
-                self._entry(turn, self._key(turn), kind,
-                            {**({"role": "assistant"} if kind == "message" else {}),
-                             **self._text(text)}, native_ref=native)
-        for call in report.get("calls") or []:
-            if isinstance(call, dict) and isinstance(call.get("id"), str):
-                given = call.get("input")
-                given, name = given if isinstance(given, dict) else {}, str(call.get("name") or "tool")
-                self._begin_step(turn, call["id"], name, given, native_ref=native,
-                                 title=wire.ACPEventMapper._tool_title_of(
-                                     {"rawInput": given, "kind": name}))
         for key, value in (report.get("usage") or {}).items():
             if isinstance(value, int) and not isinstance(value, bool):
                 turn["usage"][key] = turn["usage"].get(key, 0) + value
         stop = report.get("stop")
         if stop == "toolUse":
             return
+        turn["replied"] = True
         if stop == "error":
             self._own_failed = (str(report.get("error") or "error"),
                                 self.journal._clock() + OWN_RETRY_MS)
@@ -677,13 +891,30 @@ class JournalMapper:
         if not self._holding_own_end:
             self._finish_own()
 
+    def _ends_by_report(self, turn: _Turn, step: dict, report: dict) -> None:
+        data, at = step["data"], report.get("at")
+        data.update(status="failed" if report.get("failed") else "done",
+                    ended_at=chat_journal.iso(at if isinstance(at, int) else self.journal._clock()))
+        self._result(data, wire.strip_ansi(str(report.get("text") or "")))
+        self._facts(data, report.get("details"))
+        self._write_tool(turn, step)
+
     def settle_own(self) -> None:
         """Called by the clock: a failure nobody tried to repair is the end."""
-        if self.own is not None and self._own_failed is not None \
-                and self.journal._clock() >= self._own_failed[1]:
-            self.error("harness_error", self._own_failed[0])
+        if self._own_failed is not None and self.journal._clock() >= self._own_failed[1]:
+            self._own_is_over("no_end_seen")
+
+    def _own_is_over(self, code: str) -> None:
+        """Nothing more can come for the turn the harness began itself."""
+        if self.own is None:
+            return
+        if self._own_failed is not None:
+            self._card("error", "harness_error", self._own_failed[0], {}, self.own)
             self._own_end = (ERROR, "error")
+        if self._own_end is not None:
             self._finish_own()
+        else:
+            self.interrupt_own(code)
 
     def _finish_own(self, **facts: Any) -> None:
         if self.own is not None and self._own_end is not None:
@@ -751,6 +982,7 @@ class JournalMapper:
         self.journal.write_open({
             "chat": self.chat, "prompt": self.prompt, "own": self.own, "own_end": self._own_end,
             "runs": dict(self._runs), "requests": self._requests,
+            "stored": list(self._stored)[-50:], "helpers": self._helpers,
             "usage_window": self._usage_window, "cost": self._cost,
         } if turns or self._requests or self.accepted else None)
 
@@ -786,6 +1018,8 @@ class JournalMapper:
             setattr(self, "own" if line.get("trigger") == "harness" else "prompt", turn)
         if self.own is not None and isinstance(state.get("own_end"), list):
             self._own_end = tuple(state["own_end"])
+        self._stored.extend(state.get("stored") or [])
+        self._helpers.update(state.get("helpers") or {})
         if isinstance(state.get("runs"), dict):
             self._runs = OrderedDict(state["runs"])
         self._requests = {key[4:]: {"turn": line.get("turn")}

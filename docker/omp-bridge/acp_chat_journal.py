@@ -110,8 +110,13 @@ class SessionJournal:
                     current.interrupt("adapter", "session_replaced")
                     current.closed(via, next=session)
                     current.journal.close()
+                folder = chat_journal.journal_dir(self._folder)
+                # The chat goes on in another file: its places go on too.
+                place = current.journal.last_place if current is not None \
+                    else chat_journal.last_place_of(folder, self._chat, but=session)
                 self.map = self._mapper(session)
                 self.map.restore()
+                self.map.journal.start_after(place)
                 self.map.interrupt("next_start")
             else:
                 # A new process: the old one's own work went with it, and all

@@ -7,6 +7,7 @@ in every case, or the difference is in the reviewed list; and the journal
 keeps its own promises whatever the interruption."""
 from __future__ import annotations
 
+import ast
 import json
 import random
 import re
@@ -98,15 +99,29 @@ class _LosesTheEnd(JournalSide):
             super().apply(op)
 
 
+class _EndsAtTheFirstReply(JournalSide):
+    """What the first version did with two helpers: the second reply came
+    after the end of the turn and was gone without a word."""
+
+    def apply(self, op):
+        if op.kind == "report" and op.payload.get("run") in getattr(self, "_done", set()):
+            return
+        super().apply(op)
+        if op.kind == "report" and op.payload.get("stop") == "stop" and self._map.prompt is None:
+            self._done = getattr(self, "_done", set()) | {op.payload.get("run")}
+
+
 class _DropsThoughts(JournalSide):
     def apply(self, op):
         if (op.payload.get("update") or {}).get("sessionUpdate") != "agent_thought_chunk":
             super().apply(op)
 
 
-@pytest.mark.parametrize("wrong", [_FirstDoneWins, _ForgetsTheOpenText, _LosesTheEnd, _DropsThoughts])
+@pytest.mark.parametrize("wrong", [_FirstDoneWins, _ForgetsTheOpenText, _LosesTheEnd, _DropsThoughts,
+                                   _EndsAtTheFirstReply])
 def test_the_gate_notices_a_journal_that_is_wrong(scenarios, wrong):
-    some = [scenarios[n] for n in ("10-subagent", "acp-cancel-mid-turn", "25-queued-message")]
+    some = [scenarios[n] for n in ("10-subagent", "acp-cancel-mid-turn", "25-queued-message",
+                                      "29-two-helpers-one-after-the-other")]
     report = runner.bench(TodaySide, wrong, some, KNOWN_DIFFERENCES, range(2))
     found = report.unexplained or runner.vanished(report, KNOWN_DIFFERENCES)
     broken = [p for s in some for p in runner.self_check(wrong, s, range(2))]
@@ -131,6 +146,8 @@ def test_the_file_keeps_the_rules_of_its_format(scenarios, name, tmp_path):
     open_turns, ended, places = set(), set(), {}
     for line in lines:
         assert re.search(rf'"type":"{line["type"]}"|`{line["type"]}`', spec), line["type"]
+        if line["type"] == "ref" and not line["keys"]:
+            assert line["role"] == "assistant" and line["stop"] in ("error", "aborted")
         if line["type"] == "turn_started":
             open_turns.add(line["turn"])
         elif line["type"] == "turn_ended":
@@ -188,7 +205,7 @@ def test_a_cut_at_any_line_leaves_nothing_open(scenarios, name, tmp_path):
 
 
 def test_every_message_of_a_recording_with_reports_has_its_native_id(scenarios, tmp_path):
-    for name in [n for n in RECORDINGS if n[:2] in ("24", "25", "26", "27", "28")]:
+    for name in [n for n in RECORDINGS if n[:2] in ("24", "25", "26", "27", "28", "29", "30", "31", "32")]:
         _, lines = lines_of(scenarios[name], scenarios[name].ops, tmp_path / name)
         named = {k for x in lines if x["type"] == "ref" for k in x["keys"]} \
             | {x["key"] for x in lines if x["type"] == "entry" and x["native_ref"]}
@@ -253,6 +270,7 @@ def test_a_report_before_its_words_waits_for_them(m):
     chunk(m, "Hello ")
     chunk(m, "you")
     assert [x["keys"] for x in written(m, "ref")] == [["msg:m1"]]
+    assert not [x for x in written(m, "entry") if x["native_ref"]]
     tool(m, name="bash", rawInput={"command": "ls"})
     text, step = [x for x in written(m, "entry") if x["kind"] in ("message", "tool")][-2:]
     ref = written(m, "ref")[-1]
@@ -292,6 +310,9 @@ def test_a_run_nobody_asked_for_is_a_turn_of_its_own(m):
     report(m, "assistant", "a3", run="r2", thought="so", text="Done", stop="stop", usage={"input": 6, "output": 3})
     own = written(m, "turn_started")[1]
     assert own["trigger"] == "harness" and own["message"] is None
+    refs = [x for x in written(m, "ref") if x["turn"] == own["turn"]]
+    assert [(x["native_ref"], x["usage"]) for x in refs if x["role"] == "assistant"] == [
+        ("a2", {"input": 5, "output": 2}), ("a3", {"input": 6, "output": 3})]
     assert own["cause"] == {"kind": "async-result", "native_ref": "n1", "text": "job X has completed"}
     mine = [x for x in written(m, "entry") if x["turn"] == own["turn"]]
     assert [(x["kind"], x["native_ref"], x["data"].get("status") or x["data"]["text"]) for x in mine] == [
@@ -396,3 +417,220 @@ def test_the_reading_rules_put_lines_in_the_order_of_the_chat(m):
     order = [x["type"] + (":" + x["message"]["content"][0]["type"] if x["type"] == "message"
              and x["message"]["content"] else "") for x in as_transcript(written(m))]
     assert order.index("message:thinking") < order.index("custom_message") < order.index("message:toolCall")
+
+
+def ways(m):
+    """turn -> (trigger, how it ended, what the assistant said in it)"""
+    out = {}
+    for x in written(m):
+        if x["type"] == "turn_started":
+            out[x["turn"]] = [x["trigger"], None, []]
+        elif x["type"] == "turn_ended":
+            out[x["turn"]][1] = x["reason"]
+        elif x["type"] == "entry" and x["data"].get("role") == "assistant":
+            out[x["turn"]][2].append(x["data"]["text"])
+    return list(out.values())
+
+
+def test_every_further_cause_in_a_run_is_a_turn_of_its_own(m):
+    """omp appends the reply on the second helper to the same run."""
+    for n in (1, 2, 3):
+        report(m, "custom", f"n{n}", custom="async-result", text=f"helper {n} is done", details={
+            "jobs": [{"jobId": f"H{n}", "agentId": f"H{n}", "type": "task", "status": "completed", "durationMs": n}]})
+        report(m, "assistant", f"a{n}", text=f"reply {n}", stop="stop")
+    assert ways(m) == [["harness", "completed", [f"reply {n}"]] for n in (1, 2, 3)]
+    assert [x["cause"]["text"] for x in written(m, "turn_started")] == [f"helper {n} is done" for n in (1, 2, 3)]
+    assert [(x["id"], x["status"], x["duration_ms"]) for x in written(m, "helper")] == [
+        ("H1", "done", 1), ("H2", "done", 2), ("H3", "done", 3)]
+
+
+def test_a_try_again_of_its_own_turn_does_not_become_the_operators(m):
+    report(m, "custom", "n1", custom="async-result", text="done")
+    report(m, "assistant", "a1", stop="error", error="502")
+    m.turn_started("mine")
+    report(m, "assistant", "a2", run="r2", text="about the helper", stop="stop")
+    m.turn_ended("error", code="rpc_error")
+    assert ways(m) == [["harness", "completed", ["about the helper"]], ["message", "error", []]]
+
+
+def test_its_own_run_reported_after_our_prompt_went_out_stays_its_own(m):
+    m.turn_started("mine")
+    report(m, "custom", "n1", custom="async-result", text="done")
+    report(m, "assistant", "a1", text="about the helper", stop="stop")
+    report(m, "user", "u1", run="r2")
+    chunk(m, "about yours")
+    report(m, "assistant", "a2", run="r2", text="about yours", stop="stop")
+    m.turn_ended("completed")
+    assert ways(m) == [["message", "completed", ["about yours"]], ["harness", "completed", ["about the helper"]]]
+
+
+def test_the_operators_message_never_begins_a_turn_of_the_harness(m):
+    m.turn_started("mine", message_id="m1")
+    chunk(m, "hi")
+    m.prompt_answered()
+    m.turn_ended("completed")
+    report(m, "user", "u1")  # all reports of the turn are late
+    report(m, "assistant", "a1", text="hi", stop="stop")
+    assert len(written(m, "turn_started")) == 1
+    assert [x["keys"] for x in written(m, "ref")] == [["msg:m1"], [written(m, "entry")[-1]["key"]]]
+    report(m, "user", "u2", run="r2", text="typed somewhere else")
+    last = written(m, "entry")[-1]
+    assert (last["turn"], last["data"]["text"], last["data"]["origin"]) == (None, "typed somewhere else", None)
+    assert len(written(m, "turn_started")) == 1
+
+
+@pytest.mark.parametrize("when", ["open", "ended"])
+def test_words_only_a_report_has_are_written_from_it(m, when):
+    m.turn_started("go")
+    report(m, "user", "u1")
+    if when == "ended":
+        m.turn_ended("completed")
+    report(m, "assistant", "a1", text="never on the wire", calls=[{"id": "c9", "name": "bash", "input": {}}])
+    report(m, "toolResult", "t1", call="c9", tool="bash", text="out of nowhere")
+    if when == "open":
+        m.turn_ended("completed")
+    texts = [x["data"].get("text") or x["data"].get("result") for x in written(m, "entry")]
+    assert "never on the wire" in texts and "out of nowhere" in texts
+    assert not [x for x in written(m, "ref") if not x["keys"]]
+
+
+def test_a_message_the_wire_broke_off_gets_the_whole_text_under_its_key(m):
+    m.turn_started("go")
+    report(m, "user", "u1")
+    chunk(m, "one two")
+    report(m, "assistant", "a1", text="one two three four", stop="aborted")
+    m.turn_ended("cancelled")
+    said = [x for x in written(m, "entry") if x["data"].get("role") == "assistant"]
+    assert len({x["key"] for x in said}) == 1
+    assert (said[-1]["data"]["text"], said[-1]["native_ref"]) == ("one two three four", "a1")
+
+
+def test_a_very_long_reply_keeps_its_native_id(m):
+    text = "word " * 40_000
+    m.turn_started("go")
+    report(m, "user", "u1")
+    chunk(m, text)
+    report(m, "assistant", "a1", text=text[:acp_journal_mapper.REPORT_CHARS], chars=len(text))
+    m.turn_ended("completed")
+    entry, = [x for x in written(m, "entry") if x["data"].get("role") == "assistant"]
+    assert entry["native_ref"] == "a1" and entry["data"]["chars"] == len(text)
+    assert written(m, "ref")[-1]["keys"] == [entry["key"]]
+
+
+def test_what_a_tool_says_about_itself(m):
+    m.turn_started("go")
+    tool(m, name="mcp__x__find", kind="search", title="find", rawInput={})
+    tool(m, status="failed", rawOutput={"content": [], "details": {
+        "exitCode": 3, "matchCount": 6, "fileCount": 2, "files": ["a", "b"], "huge": ["x" * 3000] * 300,
+        "progress": []}})
+    data = written(m, "entry")[-1]["data"]
+    assert (data["kind"], data["exit_code"], data["found"]) == ("search", 3, {"matches": 6, "files": 2})
+    assert data["details"]["files"] == ["a", "b"] and data["details_cut"] is True
+    assert len(json.dumps(data["details"])) <= acp_journal_mapper.MAX_DETAILS_CHARS
+    tool(m, "c2", name="bash", rawInput={})
+    tool(m, "c2", status="completed", rawOutput={"content": [], "details": {"wallTimeMs": 2}})
+    data = written(m, "entry")[-1]["data"]
+    assert "exit_code" not in data and data["kind"] == "other" and data["details"] == {"wallTimeMs": 2}
+
+
+def test_a_message_of_its_own_turn_stands_where_it_began(m):
+    now = m.now[0]
+    report(m, "custom", "n1", custom="async-result", text="done", at=now)
+    m.now[0] += 60_000
+    report(m, "assistant", "a1", text="slowly", thought="hm", at=now + 50, stop="stop")
+    places = [x["ts"] for x in written(m) if x["type"] in ("turn_started", "entry")]
+    assert places == [chat_journal.iso(now), chat_journal.iso(now + 50), chat_journal.iso(now + 51)]
+    assert written(m, "turn_ended")[0]["ts"] == chat_journal.iso(now + 60_000)
+
+
+def test_a_compaction_is_a_line_of_its_own(m):
+    m.turn_started("go")
+    m.report({"type": "compaction", "session": "s1", "id": "k1", "parent": "a1", "at": m.now[0] + 5,
+              "first_kept": "a0", "tokens_before": 900, "tokens_after": 90, "method": "x", "summary": "short"})
+    m.report({"type": "compaction", "session": "sub", "id": "k2", "at": m.now[0]})
+    line, = written(m, "compaction")
+    assert (line["key"], line["first_kept"], line["tokens_before"], line["tokens_after"], line["text"]) == (
+        "compaction:k1", "a0", 900, 90, "short")
+
+
+def test_a_rule_that_answers_is_no_request(m):
+    m.turn_started("go")
+    assert m.permission_opened({"toolCall": {"toolCallId": "c1"}}, auto=True) is None
+    m.request_closed(None, "answered", answer="allow_always")
+    assert written(m, "request_opened") == written(m, "request_closed") == []
+
+
+# ---- the closed lists of the format --------------------------------------------------
+
+
+def listed(where: str) -> set:
+    row = next(x for x in SPEC.read_text(encoding="utf-8").splitlines() if x.startswith(f"| `{where}` |"))
+    return set(re.findall(r"`([a-z_]+)`", re.sub(r"\([^)]*\)", "", row.split("|")[2]))) - {"null"}
+
+
+def used_in_code(callees: dict, constants: dict) -> set:
+    """String values at a position (or keyword) of the calls named."""
+    found = set()
+    for name in ("acp_chat.py", "acp_chat_pool.py", "acp_chat_journal.py", "acp_journal_mapper.py", "chat_journal.py"):
+        for node in ast.walk(ast.parse((HERE.parent / name).read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or getattr(getattr(node.func, "value", None), "id", "") in (
+                    "logger", "parser"):
+                continue
+            callee = getattr(node.func, "attr", getattr(node.func, "id", None))
+            args = list(node.args)
+            if callee == "_journal_do" and args and isinstance(args[0], ast.Constant):
+                callee, args = args[0].value, args[1:]
+            for where in callees.get(callee, ()):
+                value = next((k.value for k in node.keywords if k.arg == where), None) if isinstance(where, str) \
+                    else args[where] if where < len(args) else None
+                for part in [value.body, value.orelse] if isinstance(value, ast.IfExp) else [value]:
+                    if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                        found.add(part.value)
+                    elif isinstance(part, (ast.Name, ast.Attribute)):
+                        key = getattr(part, "id", getattr(part, "attr", None))
+                        found |= {constants[key]} if key in constants else set()
+    return found
+
+
+def test_the_format_lists_every_code_the_daemon_can_write():
+    import acp_chat
+    import acp_chat_pool
+    import acp_model
+
+    names = {k: v for mod in (acp_chat, acp_chat_pool, acp_model, acp_journal_mapper)
+             for k, v in vars(mod).items() if k.isupper() and isinstance(v, str)}
+    errors = used_in_code({"_emit_error": (0,), "error": (0,)}, names) | {
+        # what `_classify_turn` and the clock of a turn of its own add
+        "empty_turn", "model_unreachable", "provider_error", "rpc_error", "harness_error"}
+    assert errors == listed("error.code")
+    notices = used_in_code({"_emit_notice": (0,), "notice": (0,)}, names) | {"background_result", "tool_result"}
+    assert notices == listed("notice.code")
+    assert used_in_code({"turn_ended": (0,), "interrupt_own": ()}, names) <= listed("turn_ended.reason")
+    codes = used_in_code({"turn_ended": ("code",), "_finish_own": ("code",), "interrupt_own": (0,),
+                          "_own_is_over": (0,), "interrupt": (1,)}, names) | {
+        "restarted", "stop_incomplete", "empty_turn", "model_unreachable", "provider_error", "rpc_error",
+        "process_exit"}
+    assert codes == listed("turn_ended.code")
+    assert used_in_code({"request_closed": ("reason",)}, names) - {"turn_ended"} <= listed("request_closed.reason")
+    assert used_in_code({"_open_journal": (0,)}, names) <= listed("opened.via")
+    assert used_in_code({"native_ids_missing": (0,)}, names) == listed("state.native_ids_reason")
+    assert {"not_written", "changed_outside", "error"} == listed("gap.reason")
+
+
+def test_a_new_cause_after_a_failure_is_a_new_turn_too(m):
+    report(m, "custom", "n1", custom="async-result", text="helper 1 is done")
+    report(m, "assistant", "a1", stop="error", error="502")
+    report(m, "custom", "n2", custom="async-result", text="helper 2 is done")
+    report(m, "assistant", "a2", text="on the second", stop="stop")
+    assert ways(m) == [["harness", "error", []], ["harness", "completed", ["on the second"]]]
+
+
+def test_more_words_than_the_ended_turn_had_are_not_lost(m):
+    m.turn_started("go")
+    report(m, "user", "u1")
+    chunk(m, "one two")
+    m.turn_ended("cancelled")
+    report(m, "assistant", "a1", text="one two three four", stop="aborted")
+    last = written(m, "entry")[-1]
+    assert (last["turn"], last["data"]["text"], last["native_ref"]) == (None, "one two three four", "a1")
+    assert len(written(m, "turn_started")) == 1

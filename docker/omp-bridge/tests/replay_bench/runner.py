@@ -110,7 +110,7 @@ def self_check(factory: SideFactory, scenario: Scenario, seeds: Iterable[int] = 
     """What a side promises about ITSELF, checked on one recording. Returns
     the broken promises as readable lines (empty = all kept). A promise a side
     does not make is not checked."""
-    from .expected import last_state_violations
+    from .expected import last_state_violations, lost_texts
     probe = factory(Path(tempfile.mkdtemp(prefix="replay-bench-claims-")), scenario)
     claims = probe.claims
     probe.close()
@@ -118,6 +118,15 @@ def self_check(factory: SideFactory, scenario: Scenario, seeds: Iterable[int] = 
     clean = run_plan(factory, scenario, chaos.clean_plan(scenario.ops))
     for label, plan in plans_for(scenario, seeds):
         view = run_plan(factory, scenario, plan)
+        if "keeps_every_text" in claims and not label.startswith(("repeat", "mix")):
+            with tempfile.TemporaryDirectory(prefix="replay-bench-") as tmp:
+                side = factory(Path(tmp), scenario)
+                for item in plan:
+                    side.restart() if isinstance(item, Restart) else side.apply(item)
+                # What waits for the end of an open turn is in the open state.
+                side.end()
+                for text in lost_texts([i for i in plan if isinstance(i, Op)], side.lines()):
+                    problems.append(f"{scenario.name} [{label}] lost: {text}")
         if "survives_restart" in claims and label.startswith("restart@") or \
                 "dedups" in claims and label.startswith("repeat"):
             for d in diff_views(clean, view):

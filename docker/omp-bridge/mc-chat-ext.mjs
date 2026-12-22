@@ -5,7 +5,8 @@
 // is new after every load), and it does not travel on the wire. The report is
 // also the proof that omp has the operator's message.
 //
-// ONE function: after every message, one JSON line to the file descriptor
+// ONE function: for everything omp stores in the conversation (a message, a
+// compaction of the context), one JSON line to the file descriptor
 // MC_CHAT_REPORT_FD (a pipe of acp_client.py). The line holds the message
 // itself too. Measured on omp 18.14.2: when a helper finishes after the reply
 // has ended, omp starts the model again, and nothing of that turn reaches the
@@ -32,6 +33,17 @@ function send(line) {
 
 const cut = (text) => (text.length > LIMIT ? text.slice(0, LIMIT) : text);
 
+// omp's own table (18.14.2, the one behind `kind` on the ACP wire): a run that
+// is not on the wire has only the name.
+const KINDS = { read: "read", write: "edit", edit: "edit", delete: "delete", move: "move", bash: "execute",
+  shell: "execute", exec: "execute", eval: "execute", grep: "search", glob: "search", ast_grep: "search",
+  web_search: "fetch", todo: "think" };
+
+// What a tool or a job says about itself, when it is not huge.
+function small(details) {
+  try { const s = JSON.stringify(details); return s && s.length <= LIMIT ? details : undefined; } catch (_e) { return undefined; }
+}
+
 function textOf(content, type, field) {
   if (typeof content === "string") return type === "text" ? content : "";
   return (Array.isArray(content) ? content : [])
@@ -57,15 +69,24 @@ function report(session, run, message, entry) {
   send({
     type: "message", session: session.getSessionId(), run, id: entry.id, parent: entry.parentId ?? null,
     at: m.timestamp, role: m.role, text: cut(textOf(c, "text", "text")),
+    chars: textOf(c, "text", "text").length,
     ...(m.role === "assistant" && {
       thought: cut(textOf(c, "thinking", "thinking")), stop: m.stopReason, error: m.errorMessage,
       calls: (Array.isArray(c) ? c : []).filter((b) => b && b.type === "toolCall")
-        .map((b) => ({ id: b.id, name: b.name, input: b.arguments })),
+        .map((b) => ({ id: b.id, name: b.name, kind: KINDS[b.name] || "other", input: b.arguments })),
+      model: m.provider && m.model ? `${m.provider}/${m.model}` : m.model, duration_ms: m.duration && Math.round(m.duration),
       usage: u && { input: u.input, output: u.output, cache_read: u.cacheRead, cache_write: u.cacheWrite },
     }),
-    ...(m.role === "toolResult" && { call: m.toolCallId, tool: m.toolName, failed: Boolean(m.isError) }),
-    ...(m.role === "custom" && { custom: m.customType }),
+    ...(m.role === "toolResult" && { call: m.toolCallId, tool: m.toolName, failed: Boolean(m.isError),
+      details: small(m.details) }),
+    ...(m.role === "custom" && { custom: m.customType, details: small(m.details) }),
   });
+}
+
+function reportCompaction(session, e) {
+  send({ type: "compaction", session: session.getSessionId(), id: e.id, parent: e.parentId ?? null,
+    at: Date.parse(e.timestamp), first_kept: e.firstKeptEntryId, tokens_before: e.tokensBefore,
+    tokens_after: e.tokensAfter, method: e.method, summary: cut(e.shortSummary || "") });
 }
 
 export default function mcChatExtension(api) {
@@ -86,6 +107,11 @@ export default function mcChatExtension(api) {
       } catch (_e) { /* never the chat's problem */ }
       return undefined;
     });
+    return undefined;
+  });
+  api.on("session_compact", (event, ctx) => {
+    const entry = event && event.compactionEntry, session = ctx && ctx.sessionManager;
+    if (entry && session) queue = queue.then(() => { try { reportCompaction(session, entry); } catch (_e) { /* as above */ } });
     return undefined;
   });
 }

@@ -76,6 +76,9 @@ class ReplaySide(Protocol):
     #:   "dedups"             an op delivered twice (same op_id) changes nothing
     #:   "survives_restart"   a restart anywhere leaves the same end picture
     #:   "last_state_counts"  a step's last state wins (see expected.py)
+    #:   "keeps_every_text"   no text of the wire or a report is missing (see
+    #:                        expected.lost_texts); the side has `end()`, which closes
+    #:                        an open turn, and `lines()`
     claims: frozenset
 
     def apply(self, op: Op) -> None:

@@ -20,14 +20,14 @@ const ctx = { sessionManager: { getSessionId: () => "s1", getEntries: () => entr
 const store = (id, message, parentId = null, wait = 0) =>
   setTimeout(() => entries.push({ type: "message", id, parentId, message: { ...message } }), wait);
 
-check("listens to nothing but runs and messages",
-  Object.keys(handlers).sort().join() === "agent_start,message_end");
+check("listens to nothing but what omp stores",
+  Object.keys(handlers).sort().join() === "agent_start,message_end,session_compact");
 handlers.agent_start({}, ctx);
 const user = { role: "user", timestamp: 1, content: "hi" };
 const reply = { role: "assistant", timestamp: 2, stopReason: "toolUse", usage: { input: 3, output: 4 },
   content: [{ type: "thinking", thinking: "hm" }, { type: "text", text: "a" }, { type: "text", text: "b" },
     { type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }] };
-const result = { role: "toolResult", timestamp: 3, toolCallId: "c1", toolName: "bash", isError: true,
+const result = { role: "toolResult", timestamp: 3, toolCallId: "c1", toolName: "bash", isError: true, details: { exitCode: 3 },
   content: [{ type: "text", text: "no" }, { type: "image", data: "AAAA" }] };
 check("a handler answers nothing, so omp changes nothing", handlers.message_end({ message: user }, ctx) === undefined);
 store("u1", user, null, 60); // stored later than the next one: the order stays
@@ -40,8 +40,8 @@ const [u, a, t] = reports();
 check("one report per message, in the order of the messages", reports().map((r) => r.id).join() === "u1,a1,t1");
 check("the user's message", u.role === "user" && u.text === "hi" && u.session === "s1" && u.parent === null);
 check("the reply", a.text === "ab" && a.thought === "hm" && a.stop === "toolUse" && a.parent === "u1"
-  && a.calls[0].id === "c1" && a.calls[0].input.command === "ls" && a.usage.output === 4);
-check("the result, without the picture", t.call === "c1" && t.failed === true && t.text === "no"
+  && a.calls[0].id === "c1" && a.calls[0].input.command === "ls" && a.usage.output === 4 && a.calls[0].kind === "execute" && a.at === 2);
+check("the result, without the picture", t.call === "c1" && t.failed === true && t.text === "no" && t.details.exitCode === 3
   && !JSON.stringify(t).includes("AAAA"));
 check("all of one run", new Set([u.run, a.run, t.run]).size === 1);
 
@@ -55,7 +55,18 @@ const n = reports()[3];
 check("a job's notice names itself and its new run", n.id === "n1" && n.custom === "async-result"
   && n.text === "job done" && n.run !== u.run);
 
+handlers.session_compact({ compactionEntry: { type: "compaction", id: "k1", parentId: "t1", timestamp: new Date(2000).toISOString(),
+  firstKeptEntryId: "a1", tokensBefore: 900, tokensAfter: 100, method: "snapcompact", shortSummary: "short",
+  summary: "THE WHOLE", preserveData: { frames: ["AAAA"] } } }, ctx);
+await sleep(20);
+const k = reports()[4];
+check("a compaction, without its pictures and the whole summary", k.type === "compaction" && k.id === "k1" && k.at === 2000
+  && k.first_kept === "a1" && k.tokens_before === 900 && k.tokens_after === 100 && k.summary === "short"
+  && !JSON.stringify(k).includes("AAAA") && !JSON.stringify(k).includes("THE WHOLE"));
+
 const count = reports().length;
+handlers.session_compact(undefined, ctx);
+handlers.session_compact({ compactionEntry: { id: "k2", timestamp: "x" } }, {});
 handlers.message_end({}, ctx);
 handlers.message_end(undefined, undefined);
 handlers.message_end({ message: user }, { sessionManager: { getEntries() { throw new Error("gone"); } } });

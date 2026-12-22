@@ -33,7 +33,7 @@ class JournalSide:
     #: Not "dedups": the wire delivers once and gives a chunk no number, so
     #: "ha" twice is "haha". A repeated LINE of the journal is the reader's
     #: to skip (`n`), a repeated step is the same key.
-    claims = frozenset({"survives_restart", "last_state_counts"})
+    claims = frozenset({"survives_restart", "last_state_counts", "keeps_every_text"})
 
     def __init__(self, workdir: Path, scenario: Scenario):
         self._root = Path(workdir) / "omp-sessions" / "--workspace--"
@@ -88,6 +88,8 @@ class JournalSide:
             m.update(p)
         elif op.kind == "report":
             self._runs.add(p.get("run"))
+            if p.get("role") == "custom":
+                self._over.discard(p.get("run"))  # it goes on with something new
             if p.get("run") in self._over:
                 return
             m.report({**p, "session": SESSION_ID if p.get("session") == "chat" else "sub-agent"})
@@ -120,6 +122,9 @@ class JournalSide:
                 held = self._held.pop(0)
                 self._once.discard(held.op_id)
                 self.apply(held)
+
+    def end(self) -> None:
+        self._map.interrupt("adapter")
 
     def lines(self) -> list[dict]:
         return list(chat_journal.read_lines(self._map.journal.path))

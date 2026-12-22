@@ -175,3 +175,59 @@ def test_no_line_after_close(folder):
                                       ("off", False), ("shadow", False), (None, False)])
 def test_the_switch_is_off_unless_it_says_on(value, on):
     assert chat_journal.enabled({} if value is None else {chat_journal.SWITCH_ENV: value}) is on
+
+
+def test_lines_that_died_with_the_daemon_leave_a_gap_at_the_next_start(folder, monkeypatch):
+    journal, real = ChatJournal(folder, "s1"), os.write
+    fill(journal, 2)
+
+    def full(fd, data):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(chat_journal.os, "write", full)
+    fill(journal, 3)
+    assert journal.missing_path.exists()
+    monkeypatch.setattr(chat_journal.os, "write", real)
+    again = ChatJournal(folder, "s1")  # the first one never got to write them
+    fill(again, 1)
+    fill(again, 1)
+    lines = list(read_lines(again.path))
+    assert [x["n"] for x in lines] == [1, 2, 3, 4, 5]
+    assert (lines[2]["type"], lines[2]["reason"], lines[2]["lost"]) == ("gap", "not_written", None)
+    assert lines[2]["since"] and not again.missing_path.exists()
+
+
+def test_a_disk_that_recovered_in_time_leaves_no_gap(folder, monkeypatch):
+    journal, real = ChatJournal(folder, "s1"), os.write
+    monkeypatch.setattr(chat_journal.os, "write", lambda fd, data: (_ for _ in ()).throw(OSError(28, "full")))
+    fill(journal, 2)
+    monkeypatch.setattr(chat_journal.os, "write", real)
+    fill(journal, 1)
+    assert not journal.missing_path.exists()
+    fill(ChatJournal(folder, "s1"), 1)
+    assert "gap" not in [x["type"] for x in read_lines(journal.path)]
+
+
+def test_after_a_wrong_clock_the_order_stays_and_the_real_time_is_said(folder):
+    now = [2_000_000_000_000]  # years ahead
+    journal = ChatJournal(folder, "s1", clock=lambda: now[0])
+    ahead = journal.tick()
+    journal.write({"type": "entry", "key": "a", "ts": chat_journal.iso(ahead)})
+    now[0] = 1_800_000_000_000
+    for key in "bc":
+        journal.write({"type": "entry", "key": key, "ts": chat_journal.iso(journal.tick())})
+    first, *rest = read_lines(journal.path)
+    assert "began" not in first
+    assert [x["ts"] for x in rest] == [chat_journal.iso(ahead + 1), chat_journal.iso(ahead + 2)]
+    assert {x["began"] for x in rest} == {chat_journal.iso(now[0])}
+
+
+def test_something_heard_of_late_stands_where_it_began(folder):
+    now = [1_800_000_000_000]
+    journal = ChatJournal(folder, "s1", clock=lambda: now[0])
+    first = journal.tick()
+    now[0] += 9000
+    assert journal.place(first + 4000, first) == first + 4000
+    assert journal.place(first + 4000, first) == first + 4001, "no place twice"
+    assert journal.place(first - 50, first) == first + 1, "not before what it belongs behind"
+    assert journal.tick() == now[0]

@@ -29,14 +29,15 @@ _KEPT = ("message:extra", "message:text", "thinking:extra", "thinking:text", "to
          "tool:missing", "tool:diffs", "tool:result", "tool:stats", "tool:status", "turn_state",
          "usage:extra", "usage:components", "usage:contextWindow",
          "usage:inputTokens", "usage:source", "usage:usedPct", "usage:sessionCost")
-_DOUBLED = ("message:missing", "tool:missing", "usage:missing", "elicitation:missing",
+_DOUBLED = ("message:missing", "tool:missing", "tool:extra", "tool:result", "tool:status", "tool:diffs",
+            "tool:stats", "thinking:text", "usage:missing", "elicitation:missing",
             "elicitation_result:missing", )
 
 KNOWN_DIFFERENCES: list[KnownDifference] = [
     *_all(("tool:name", "tool:title"),
           "omp's own tool name is on the wire; the old mapper guesses it from the ACP kind and "
-          "calls `write` \"edit\"",
-          recordings=("03-approval-write-as-form",)),
+          "calls `write` \"edit\" and `glob` \"grep\"",
+          recordings=("03-approval-write-as-form", "31-what-tools-say-about-themselves")),
     *_all(("thinking:extra", "thinking:missing"),
           "the model thought before it asked; the old sink writes a thought when it ends, so it "
           "stands behind the question asked meanwhile",
@@ -55,7 +56,8 @@ KNOWN_DIFFERENCES: list[KnownDifference] = [
     *_all(("message:text", "message:extra"),
           "two messages of the harness (two ids on the wire); the old sink glues them into one "
           "bubble without a blank, and only one of them could carry its native id",
-          recordings=("acp-long-reasoning", "21-model-gone-in-turn")),
+          recordings=("acp-long-reasoning", "21-model-gone-in-turn",
+                      "30-helper-ends-during-the-reply")),
     *_all(("usage:extra", "usage:missing", "turn_state"),
           "a second prompt inside a turn (the daemon never sends one): its message belongs behind "
           "the end of the turn it cut off, and the chat works until the second one has ended",
@@ -63,7 +65,8 @@ KNOWN_DIFFERENCES: list[KnownDifference] = [
     *_all(("tool:result", "tool:status"),
           "the last state of a step counts: the sub-agent said \"completed\" at its start and worked "
           "on; the old sink keeps the first \"done\"",
-          recordings=("10-subagent", "26-stop-with-nested-subagent", "27-wake-up-after-the-reply")),
+          recordings=("10-subagent", "26-stop-with-nested-subagent", "27-wake-up-after-the-reply",
+                      "29-two-helpers-one-after-the-other")),
     *_all(("usage:extra",),
           "a turn that ended without a text still used tokens; the old sink writes no line for it",
           recordings=("10-subagent",)),
@@ -78,7 +81,11 @@ KNOWN_DIFFERENCES: list[KnownDifference] = [
            "usage:outputTokens"),
           "omp began a turn by itself after the reply; nothing of it is on the wire, so today's chat "
           "never shows that answer. The journal has it from the extension",
-          recordings=("27-wake-up-after-the-reply", "28-wake-up-with-tool")),
+          recordings=("27-wake-up-after-the-reply", "28-wake-up-with-tool",
+                      "29-two-helpers-one-after-the-other")),
+    *_all(("message:extra",),
+          "the result of a helper that ended while the reply was written: only the extension tells it",
+          recordings=("30-helper-ends-during-the-reply",)),
     *_all(_KEPT, "a restart: the old sink forgets the open text, the open steps and the reading; the "
           "journal has them", cases=("restart", "mix")),
     *_all(("message:extra", "message:text"), "the open text of a turn that has not ended is only in the "
