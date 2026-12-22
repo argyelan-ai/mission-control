@@ -1682,6 +1682,13 @@ All ADRs in `docs/decisions/`:
 
 ## Change history (high-level)
 
+- **2026-12-22** — **Proof of access to the agent browser (ADR-088 addendum), off by default.** cdp-gateway knows
+  MC by a key and every client by a token, both headers (`gateway/access.py`). `CDP_GATEWAY_AUTH=off|report|enforce`
+  decides what a missing proof means; `CDP_GATEWAY_ADMIN_DIGEST` comes from `python -m app.services.browser_access`.
+  `services/browser_access.py` derives key and tokens and keeps the gateway's client register in line with the
+  agents (part of the browser-session loop). The omp relay fetches its own token
+  (`GET /api/v1/agent/browser/token`); the playwright-mcp router gives each token its own child. Report:
+  `GET /api/v1/browser-sessions/access`.
 - **2026-12-22** — **The agent browser listens on no debug port (ADR-088 addendum 2026-12-22).** The
   `cdp-browser` entrypoint is `gateway/agent_browser.py`: it starts Chromium with `--remote-debugging-pipe`,
   offers the DevTools shapes on a private unix socket (`PipeBrowser`, one object per Chromium) and runs
