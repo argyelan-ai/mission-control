@@ -644,7 +644,8 @@ and a harness (§13); the profile is a choice, not a running agent.
    stage of its own, because today's agents carry more than a chat
    (measured: 31 foreign keys to the agent table in 20 model files). That
    stage delivers, before any deletion, a list for the operator: what hangs
-   on an agent today — task delivery and its watchdogs, one-job runs,
+   on an agent today — tasks and everything that hangs on them (§14), task
+   delivery and its watchdogs, one-job runs,
    inbound channels, the voice's agent mode, workspaces and containers,
    memory and instruction cards, tokens and scopes, the comms directory and
    groups, the runtime binding, usage history — and for each: replaced by
@@ -740,6 +741,50 @@ process, no inbox, no token, no container of its own.
    every part of the profile can arrive at chat start — assumed until the
    gate of §12.3 is measured.
 
+### 14. No tasks in the target chat (operator decision 2026-12-22)
+
+1. **[O]** Tasks and the task card are no longer needed: single chats cover
+   the work. This reverses the operator's decision of 2026-12-05/07 for the
+   task part of ADR-109: the table `goals`, `chats.goal_id`, the task
+   overview and build step V4 with what builds on it are **not built**. The
+   profile part of ADR-109 stays (§13).
+2. **[T]** The target chat has no task card and no task section. The
+   agent's own to-do list inside a chat stays: it is a view of the
+   harness's list, not a task.
+3. **[T]** Removing the old task core is **not** part of the chat stages.
+   It belongs to the late retirement stage of §12.5, under the same order:
+   the list → backup → build what replaces → pause → two weeks of measured
+   non-use → the operator's separate yes → delete. Until then tasks keep
+   working as built, and PRINCIPLES §8 rule 4 (the task core is frozen)
+   holds without its exception.
+4. **[T]** What hangs on tasks today, read in the code and counted
+   read-only on the operator's installation on 2026-12-22 (23 tables carry
+   a foreign key to `tasks`; 1 179 tasks, one of them created in the last
+   30 days). The retirement stage settles each line; the right column is a
+   proposal, not a decision:
+
+   | What | Today | Proposal |
+   |---|---|---|
+   | Schedules | a job's action is `create_task` or `start_loop` (two jobs, none enabled) | a schedule starts a chat at a place |
+   | Bench Studio | the orchestrator creates one task per run; 34 of 64 bench entries point at one | a run is a chat with one turn; the result stays with the bench entry |
+   | Approvals | `approvals` points at a task (247 rows, one in the last 30 days) | requests of the chat (§3) and the one approval registry of ADR-110 |
+   | Loops | `loops`, `loop_rounds`, the loop runner (one loop) | open: a chat that continues, or dropped |
+   | Cost and usage | `cost_events`, `model_usage_events` point at a task (no cost row does) | counted per chat and turn (§2.1); history rows stay |
+   | Deliverables and files | `task_deliverables` (1 640 rows, one in the last 30 days), `reference_files`, `file_index`, `review_evidence` | files of the chat's place; old rows stay readable as an archive |
+   | The task's own record | comments, events, checklist, checkpoints, dependencies, attempt audit, tags, threads, the activity feed, the comment cursor | dropped with the task; history kept in the backup |
+   | Delivery and watchers | the delivery loop into terminal harnesses (§10), the task queue and runner, the task and session watchers | dropped; a chat needs no delivery |
+   | The agent's current task | `agents` points at a task | goes with the fixed agents (§12) |
+
+5. **[G] "A goal in the chat" is not decided as the replacement.** Read:
+   the ACP harness has a goal mode, and its own help calls it "interactive
+   only". Whether it can be started and followed over the wire, and
+   whether Claude Code's print mode has anything like it, is **not
+   measured**. Holds if a measurement on both harnesses shows: a goal can
+   be set from MC, its progress and its end arrive as events, and stop
+   ends it. That measurement comes before the stage that shows a goal in
+   the chat; without it that stage shows no goal, and a long piece of work
+   is simply a chat.
+
 ## Alternatives
 
 - **Keep the harness file as the source and repair the copy** (add `rev`,
@@ -820,7 +865,8 @@ journal positions) and can stay unused. Harness files are never touched.
    here; the rule stays.
 4. Which fallback of §9 applies if a guard can no longer be met.
 
-Still to be measured, and written above as gates: whether the stop of §2.4
+Still to be measured, and written above as gates: whether a goal can be
+set and followed from MC on either harness (§14.5); whether the stop of §2.4
 ends sub-agents of sub-agents; a fork in the middle of a running answer on
 Claude Code; start time and memory of a whole place per chat, and of long
 chats; the delay from journal to record and the mirror's delay with eight
@@ -830,7 +876,8 @@ places; a request that waits longer than the measured minutes.
 
 Worked into the text above, after the measurement of the ACP harness
 (pinned version 18.14.2) and the first build step (the write function).
-No direction changes; one sentence was wrong and is corrected.
+One sentence was wrong and is corrected. One direction changes, by a new
+operator decision of the same day: tasks (§14).
 
 | Where | Before | Now | Why |
 |---|---|---|---|
@@ -842,6 +889,7 @@ No direction changes; one sentence was wrong and is corrected.
 | §2.4 (new) | — | "stopped" only when everything the turn started has ended, with a check | measured: a sub-agent worked on after the cancel |
 | §5.7 | gate open for the ACP harness | `rewind_files: no` | measured: the harness has no such function |
 | §3.7, §3.8, §5.4, §12.3, §9 | gates open | closed or narrowed with the measured values | see each place |
+| §14 (new), §12.5 | — | no tasks in the target chat; the `goals` part of ADR-109 is not built; removing tasks belongs to the retirement stage; "a goal in the chat" is a gate | operator decision 2026-12-22, reversing 2026-12-05/07 for the task part |
 
 ## References
 

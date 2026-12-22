@@ -11,6 +11,14 @@
 > §4) takes its rights from the place (§2), never from a profile, and never
 > gets the self-saved skills of §5. Nothing in this ADR changes.
 
+> **Note (2026-12-22) — [ADR-117](117-chat-core.md) §14: the task part is
+> not built.** Operator decision of 2026-12-22, reversing 2026-12-05/07:
+> tasks and the task card are no longer needed. The table `goals`,
+> `chats.goal_id`, the task overview, `mc task show` / `mc task report` and
+> build step V4 with what builds on it are **not built**. The profile part
+> (§2), `mc reload` and self-saved skills stay. The old task core stays
+> frozen and is removed in the late retirement stage (ADR-117 §12.5, §14).
+
 > **Note (2026-12-22) — [ADR-117](117-chat-core.md) §12–§13.** The profile
 > stays as decided here: a new chat is created from a profile, a model and a
 > harness; "every chat = one place + one profile version" and "rights come
