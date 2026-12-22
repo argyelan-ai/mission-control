@@ -4976,6 +4976,8 @@
       "new_session_failed": "Neue Sitzung fehlgeschlagen",
       "queue_lost": "Warteschlange verloren",
       "turn_interrupted": "Unterbrochen",
+      "stop_incomplete": "Stopp nicht bestätigt",
+      "stop_incompleteBody": "Die Antwort ist beendet, aber im Hintergrund arbeitet vielleicht noch etwas und ändert Dateien. Starte den Agenten neu, um sicher zu sein.",
       "model_unreachable": "Modell antwortet nicht",
       "turn_interruptedBody": "Der Chat wurde neu gestartet, während eine Antwort lief. Nichts wurde automatisch neu gesendet.",
       "busyBody": "Der Agent war noch mit einer Antwort beschäftigt und hat diese Nachricht nicht angenommen.",

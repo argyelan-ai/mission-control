@@ -678,12 +678,33 @@ An accepted message is answered with `messageId` and `delivery: {"state",
   `delivery: null` = an agent image that does not know ids.
 
 The queue lives in the daemon's memory only. A daemon restart (container recreate, bridge reload) drops held jobs; the restarted daemon reads the old `queue` from the state mirror and posts one `queue_lost` card listing them. The composer shows held messages from its own optimistic echo, so after a page reload or on another device they are not shown until they run (follow-up: render them from the state file's `queue`).
-| `cancel` | `{"op":"cancel"}` | `{"ok":true}` (no-op when idle). Stop ends the run, not only the turn: messages held behind the cancelled turn do NOT start when it ends — they stay in the queue (state mirror `queue`, never dropped) and run, oldest first, ahead of the next prompt sent. The cancelled turn ends in the transcript with an assistant line `stopReason: "aborted"` (`content: []` when nothing else was written — no bubble) |
+| `cancel` | `{"op":"cancel"}` | `{"ok":true}` at once. Stop also ends the background work, see "Stop ends the sub-agents too". Stop ends the run, not only the turn: messages held behind the cancelled turn do NOT start when it ends — they stay in the queue (state mirror `queue`, never dropped) and run, oldest first, ahead of the next prompt sent. The cancelled turn ends in the transcript with an assistant line `stopReason: "aborted"` (`content: []` when nothing else was written — no bubble) |
 | `config` | `{"op":"config","id":"thinking","value":"high"}` | `{"ok":true,"configOptions":[...]}` / `{"ok":false,"error":"rpc_error","detail":"..."}` |
 | `state` | `{"op":"state"}` | `{"ok":true, ...state}` |
 | `answer` (P3) | `{"op":"answer","id":"el-…","action":"accept"\|"decline"\|"cancel","content"?:{…}}` | `{"ok":true,"status":"answered"\|"declined"\|"cancelled"}` · `{"ok":false,"error":"not_pending"}` (answered elsewhere, turn over, daemon restarted) · `{"ok":false,"error":"bad_content"\|"bad_action","detail":"…"}` (checked against the question's schema before omp sees it) |
 | `stop_for_switch` (S3 item C) | `{"op":"stop_for_switch","chatId":"…"}` — a further chat only | `{"ok":true,"handedOver":[],"held":n,"stopped":bool,"idle":bool}` — the queue stays in the daemon and is HELD (it and every message that arrives now wait for the `switch`; without one the hold ends after `SWITCH_HOLD_SECONDS` = 30 s and the queue runs on the current session), open question cards end `expired` with `reason: "expired_by_switch"`, a running turn is cancelled and waited for at most `STOP_WAIT_SECONDS` = 3 s (well inside the backend's 10 s ctl timeout; `idle:false` if it did not end). `handedOver` stays empty; the backend still sends back what an older daemon handed over. A chat without a child: `{"ok":true,"handedOver":[],"stopped":false}`. The agent's own chat: `{"ok":false,"error":"switch_unsupported"}` |
 | `switch` (S3 item C) | `{"op":"switch","chatId":"…","switchEventId":"<switch row uuid>","action":"resume"\|"start","nativeSessionId"?:"…","tryNativeLoad"?:bool,"package"?:"…","model"?:"<selector>","handoffText"?:"…"}` | `{"ok":true,"switching":true,"switchEventId":"…","handedOver":[]}` at once (sent over stdin: `--json -`, see the shim); the switch runs in the worker and its outcome goes to MC (below). `{"ok":false,"error":"busy"}` while a turn runs (F1, nothing changes) · `bad_switch` (+`detail`) · `runtime_env_unsupported` · `switch_unsupported` (the agent's own chat) |
+
+**Stop ends the sub-agents too (ADR-117 §2.4).** `session/cancel` ends the
+turn; a sub-agent it started works on without an event (measured, omp
+18.14.2). So after the turn has ended, and before the chat says so, the daemon
+runs `/jobs kill all` and then `/jobs` until it counts `Running: 0` — omp
+commands without a model call, kept out of the chat. The count covers the whole
+tree: sub-agents of sub-agents end with their parent (measured). `busy` stays
+true until then.
+
+| | end of the turn | `lastStop` |
+|---|---|---|
+| `/jobs` counts 0 | `aborted` | `stopped`, `via: "jobs"` |
+| not confirmed within 5 s, an unknown answer, or `/jobs` not offered (never sent then: the model would get it as a question): the omp process is ended, the session loaded in a new one | `aborted` | `stopped`, `via: "process"` |
+| omp had to be killed hard — what it had started can live on | `error`, plus the card `stop_incomplete` | `incomplete` with `detail` |
+
+- Stop while idle does the same: a turn can end while its sub-agent works on,
+  and omp then wakes the model by itself when that one is done (measured).
+- omp counts a job as ended when it has told it to stop. A process that ignores
+  the signal lived about 1.2 s longer until omp killed it (measured).
+- Only where the harness has such a command (`ChatSession(jobs_command=)`, set
+  in `build_session`). Hermes has none: there Stop is `session/cancel` alone.
 
 **Question cards and plan mode (chat package P3).** Only the omp container's
 chat daemon advertises `clientCapabilities.elicitation.form` (`ChatSession(...,
@@ -723,6 +744,7 @@ least two).
   "queue": [{"id":"…","kind":"prompt" | "new_session","text":"…","at":"…"}, …],
   "current": null | {"kind":"prompt" | "new_session","turn":12 | null,"text":"…" | null,"truncated":false,"startedAt":"…"},
   "resets": [{"id":"…","at":"…","via":"new_session" | "start" | "child_restart","outcome":"done" | "failed" | "withdrawn" | "lost","previousSessionId"?:"…","sessionId"?:"…","reason"?:"…","requestId"?:"…","kept"?:true}, …],
+  "lastStop": null | {"turn":12,"outcome":"stopped" | "incomplete","via":"jobs" | "process","at":"…","detail"?:"…"},
   "updatedAt": "2026-09-13T12:00:00Z",
   "lastError": null | {"code":"…","detail":"…","at":"…"}
 }

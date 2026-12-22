@@ -201,6 +201,7 @@ const ERROR_CODES = [
   "queue_lost",
   // S1-Rest (bauplan §7/§8): a restart during a reply, a model that does not answer.
   "turn_interrupted",
+  "stop_incomplete",
   "model_unreachable",
   "generic",
 ];
@@ -213,6 +214,7 @@ const ERROR_TEXT_KEYS = [
   "modelUnreachableHint",
   "runtimesLink",
   "turn_interruptedBody",
+  "stop_incompleteBody",
   "process_exitBody",
   "process_exit_restart_failedBody",
   "resendQuoteLabel",
