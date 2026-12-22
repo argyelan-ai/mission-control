@@ -106,8 +106,11 @@ const reasonOf = (e: unknown): string => (e instanceof Refused ? e.reason : "no_
 const isSignedOut = (e: unknown): boolean => e instanceof Refused && e.status === 401;
 const askDelay = (tries: number) => Math.min(ASK_BASE_MS * 2 ** tries, ASK_MAX_MS);
 /** On their way from the server to the field: not shown as sent any more. */
-const RETURNING = new Set<OutboxItem["phase"]>(["returning", "returned", "unreturned", "part"]);
+const RETURNING = new Set<OutboxItem["phase"]>(["returning", "returned", "unreturned", "part", "doubtful"]);
 const isReturning = (i: OutboxItem) => RETURNING.has(i.phase);
+
+/** Its turn has begun after all. */
+const hasEntry = (s: ChatStore, messageId: string) => [...s.entries.values()].some((e) => e.key === `msg:${messageId}`);
 
 /** What is known of a message that waits: enough to ask for the rest. */
 type Waiting = Pick<OutboxItem, "messageId" | "text" | "cut" | "attachments">;
@@ -235,7 +238,7 @@ export class ChatSession {
     if (store === this.snap.store) return;
     const timeline = buildTimeline(store, this.snap.timeline);
     const patch: Partial<ChatSnapshot> = { store, timeline };
-    const arrived = this.snap.outbox.filter((i) => !isReturning(i) && timeline.messageIds.has(i.messageId));
+    const arrived = this.snap.outbox.filter((i) => (isReturning(i) ? i.phase === "doubtful" && hasEntry(store, i.messageId) : timeline.messageIds.has(i.messageId)));
     if (arrived.length) {
       for (const i of arrived) this.outboxStore.remove(i.messageId);
       patch.outbox = this.snap.outbox.filter((i) => !arrived.includes(i));
@@ -618,7 +621,7 @@ export class ChatSession {
   /** Puts a failed message, or the rest of one, into the field to change it. */
   readonly edit = (messageId: string): void => {
     const item = this.itemOf(messageId);
-    if (!item || (item.phase !== "failed" && item.phase !== "part")) return;
+    if (!item || !["failed", "part", "doubtful"].includes(item.phase)) return;
     // Files the server does not know any more cannot go out again.
     this.setItem(messageId, { phase: "returned", to: "field", batch: undefined, ...(item.reason === "attachment_unknown" ? { attachments: [] } : {}) });
     if (item.phase === "failed") void this.withdraw(item);
@@ -716,6 +719,8 @@ export class ChatSession {
           // Stopping, it was one that had just begun: that is no news.
           return item.batch ? undefined : this.notify("already_arrived");
         }
+        if (e.reason === "outcome_unknown" && item.to !== "chat")
+          return this.setItem(messageId, { phase: "doubtful", text: e.beside.text || item.text, cut: item.cut && !e.beside.text, attachments: e.beside.attachments?.length ? e.beside.attachments : item.attachments });
         return this.notReturned(item, e.reason);
       }
       if (tries >= RETURN_TRIES) return this.notReturned(item, reasonOf(e));

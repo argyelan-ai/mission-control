@@ -3,6 +3,7 @@
 /** What stands in the message field: text (kept over a reload) and files. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
+import { remember } from "./Picture";
 import type { OutboxItem } from "@/lib/chatCore/outbox";
 import { Refused } from "@/lib/chatCore/transport";
 import type { SentAttachment } from "@/lib/chatCore/types";
@@ -45,7 +46,10 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
     uploads.current.set(key, abort);
     patch({ error: null });
     session.upload(file, abort.signal).then(
-      (sent) => patch({ sent: { ...sent, mime: sent.mime ?? file.type } }),
+      (sent) => {
+        remember(sent.id, file);
+        patch({ sent: { ...sent, mime: sent.mime ?? file.type } });
+      },
       (e) => patch({ error: e instanceof Refused ? e.reason : "no_connection" }),
     ).finally(() => uploads.current.delete(key));
   }, [session]);

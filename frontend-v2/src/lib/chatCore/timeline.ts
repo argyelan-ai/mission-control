@@ -8,7 +8,7 @@ import { cleanEntry, cleanEvent } from "./clean";
 import { fromOldRecord } from "./oldRecord";
 import { comparePosition, visibleEntries, type ChatStore, type Position } from "./store";
 import { requestStep, toolStep, type FileChange, type Note, type Step } from "./steps";
-import type { ChatEntry, ChatStateDoc, Known, MessageEvent, PlanEvent, RequestEvent, SentAttachment, ToolEvent, TurnEvent } from "./types";
+import type { ChatEntry, ChatStateDoc, Known, MessageEvent, NoteEvent, PlanEvent, RequestEvent, SentAttachment, ToolEvent, TurnEvent } from "./types";
 
 export type SentStatus =
   | { kind: "sent" }
@@ -33,6 +33,10 @@ export interface MessageItem {
   /** Only the beginning of the text is here (the queue carries previews). */
   cut?: boolean;
   attachments: SentAttachment[];
+  /** The agent's own record has other words for it. */
+  differs?: boolean;
+  /** Nobody knows how it came: not shown as the operator's own. */
+  unrecorded?: boolean;
   status: SentStatus;
 }
 
@@ -91,6 +95,10 @@ const SILENT = new Set(["turn", "plan"]);
 
 /** Counted as "new" after a dead zone: what a reader sees as an entry. */
 export const isReadable = (e: ChatEntry): boolean => !SILENT.has(e.event.kind);
+
+/** A message there is no record of. It stands where a message would, not in the
+ *  chain: it may well be the operator's own. */
+const isUnrecorded = (e: ChatEntry) => e.event.kind === "notice" && e.event.code === "no_record";
 
 /** Not said to come from somebody else than the operator. */
 const isOperator = (ev: MessageEvent) => ev.role === "user" && (ev.origin ?? "operator") === "operator";
@@ -159,7 +167,7 @@ function sameItem(a: TimelineItem, b: TimelineItem): boolean {
   if (a.type === "note") return a.note === (b as NoteItem).note;
   if (a.type === "message") {
     const o = b as MessageItem;
-    return a.text === o.text && a.cut === o.cut && a.messageId === o.messageId && same(a.status, o.status) && sameList(a.attachments, o.attachments);
+    return a.text === o.text && a.cut === o.cut && a.differs === o.differs && a.unrecorded === o.unrecorded && a.messageId === o.messageId && same(a.status, o.status) && sameList(a.attachments, o.attachments);
   }
   const o = b as TurnItem;
   // The files come from the steps: equal steps, equal files.
@@ -176,6 +184,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   /** The newest turn of each message, and the turn that brought it. */
   const turnOfMessage = new Map<string, { id: string; turn: TurnEvent }>();
   const messages = new Map<string, ChatEntry>();
+  const unrecorded = new Map<string, ChatEntry>();
   let newestMessage: string | null = null;
   let plan: { event: PlanEvent; turn: string | null } | null = null;
   for (const e of stored) {
@@ -185,6 +194,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
       if (ev.status === "running") running.push(ev);
       if (ev.message) turnOfMessage.set(ev.message, { id: e.turn, turn: ev });
     } else if (ev.kind === "plan") plan = { event: ev, turn: e.turn };
+    else if (isUnrecorded(e)) unrecorded.set(e.key, e);
     else if (ev.kind === "message" && isOperator(ev)) {
       if (ev.message) messages.set(ev.message, e);
       newestMessage = e.key;
@@ -229,8 +239,15 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
       messageId: ev.message ?? null,
       text: ev.text,
       attachments: ev.attachments ?? [],
+      differs: ev.differs,
       status: statusOf(ev.message ? turnOfMessage.get(ev.message) : undefined, newestMessage === e.key, stored),
     });
+  };
+
+  const addUnrecorded = (e: ChatEntry) => {
+    loose = null;
+    placed.add(e.key);
+    items.push({ type: "note", key: e.key, at: { ts: e.ts, seq: e.seq }, note: e.event as NoteEvent });
   };
 
   for (const e of entries) {
@@ -240,10 +257,16 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
       // The message stands a moment behind the turn it began: it comes first.
       const asked = ev.message ? messages.get(ev.message) : undefined;
       if (asked && !placed.has(asked.key)) addMessage(asked, asked.event as MessageEvent);
+      const nameless = ev.message ? unrecorded.get(`msg:${ev.message}`) : undefined;
+      if (nameless && !placed.has(nameless.key)) addUnrecorded(nameless);
       if (e.turn && !turnItems.has(e.turn)) turnItems.set(e.turn, openTurn(e, ev));
       continue;
     }
     if (ev.kind === "plan" || placed.has(e.key)) continue;
+    if (isUnrecorded(e)) {
+      addUnrecorded(e);
+      continue;
+    }
     if (ev.kind === "message" && isOperator(ev)) {
       addMessage(e, ev);
       continue;
@@ -277,12 +300,12 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     else items.push({ type: "note", key: e.key, at: { ts: e.ts, seq: e.seq }, note: ev });
   }
 
-  const messageIds = new Set(messages.keys());
+  const messageIds = new Set([...messages.keys(), ...[...unrecorded.keys()].flatMap((k) => (k.startsWith("msg:") ? [k.slice(4)] : []))]);
   for (const [n, q] of (s.state?.queue ?? []).entries()) {
     if ((q.messageId && messageIds.has(q.messageId)) || (q.origin ?? "operator") !== "operator") continue;
     if (q.messageId) messageIds.add(q.messageId);
     // It has no place yet: behind everything that has one.
-    items.push({ type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: { kind: q.state === "handed_over" ? "starting" : q.state } });
+    items.push({ type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, unrecorded: q.record === "none", attachments: q.attachments ?? [], status: { kind: q.state === "handed_over" ? "starting" : q.state } });
   }
 
   const unheard = s.state?.turn?.status === "unknown";

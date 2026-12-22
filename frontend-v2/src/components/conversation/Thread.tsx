@@ -9,7 +9,7 @@ import { ScrollAnchorContext } from "@/components/chat/useScrollAnchor";
 import { isForThisView, placeAfter } from "@/lib/chatCore/timeline";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { Guard } from "./Guard";
-import { LocalMessage, SentMessage, SignIn } from "./OperatorMessage";
+import { LocalMessage, SentMessage, SignIn, Unrecorded } from "./OperatorMessage";
 import { OtherViewLink } from "./PermissionCard";
 import { NoteText } from "./StepRow";
 import { Turn } from "./Turn";
@@ -39,7 +39,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
   const t = useTranslations("conversation");
   const { store, timeline, outbox } = chat;
   // On the way back into the field: this device's own bubble says so.
-  const back = new Set(outbox.filter((i) => i.phase === "returning" || i.phase === "returned").map((i) => i.messageId));
+  const back = new Set(outbox.filter((i) => i.phase === "returning" || i.phase === "returned" || i.phase === "doubtful").map((i) => i.messageId));
   const shown = outbox.filter((i) => (i.phase === "returned" ? waitsForRest(i, outbox) : i.phase !== "unreturned" || !timeline.messageIds.has(i.messageId)));
   const items = placeAfter(back.size ? timeline.items.filter((i) => i.type !== "message" || !i.messageId || !back.has(i.messageId)) : timeline.items, shown);
   const [first] = items;
@@ -94,7 +94,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
         return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} /></Guard>;
       }
       const divider = away?.firstKey === item.key ? <Divider key="away">{away.label}</Divider> : null;
-      if (item.type === "note") return [divider, <Guard key={item.key} of={item} instead={part}><p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p></Guard>];
+      if (item.type === "note") return [divider, <Guard key={item.key} of={item} instead={part}>{"code" in item.note && item.note.code === "no_record" ? <Unrecorded text={item.note.text} /> : <p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>}</Guard>];
       // The same key as on the way out: the bubble stays where it is.
       return [divider, <Guard key={item.messageId ?? item.key} of={item} instead={part}><SentMessage item={item} kept={!!item.messageId && chat.kept.has(item.messageId)} retrying={!!item.messageId && chat.retrying.has(item.messageId)} onRetry={session.tryAgain} onTakeBack={session.retract} /></Guard>];
     });

@@ -16,7 +16,16 @@ interface Base {
   replaced?: string | null;
 }
 
-export interface MessageEvent extends Base {
+/** Whose words an entry has. `mc`: written down here when it was sent;
+ *  `none`: nobody knows how it came; `before`: from before that was kept. */
+export type Written = "mc" | "place" | "before" | "none";
+interface Recorded {
+  record?: Written | null;
+  /** The agent's own record has other words. */
+  differs?: boolean;
+}
+
+export interface MessageEvent extends Base, Recorded {
   kind: "message";
   role: "user" | "assistant";
   text: string;
@@ -98,7 +107,7 @@ export interface TurnEvent extends Base {
   beginning?: "unknown";
 }
 
-export interface RequestEvent extends Base {
+export interface RequestEvent extends Base, Recorded {
   kind: "request";
   type: "question" | "permission" | null;
   /** It can open again. */
@@ -213,6 +222,7 @@ export interface QueuedMessage {
   /** `accepted`: Argyelan has it, more is not known. */
   state: "accepted" | "queued" | "starting" | "handed_over" | "lost";
   origin?: MessageEvent["origin"];
+  record?: Written | null;
   at?: string | null;
   /** A preview: never sent again, never put into the field. */
   text: string;

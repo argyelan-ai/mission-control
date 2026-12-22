@@ -6705,7 +6705,9 @@
       "replaced": "ein Teil dieses Schritts ging verloren",
       "summarised": "Das bisherige Gespräch wurde für das Modell zusammengefasst",
       "sentBy": "Von Argyelan gesendet",
-      "fromAgent": "Vom Agenten:"
+      "fromAgent": "Vom Agenten:",
+      "differs": "In den Aufzeichnungen des Agenten steht eine andere Antwort. Gezeigt ist, was gesendet wurde.",
+      "noRecord": "Kein Nachweis, dass diese Antwort hier gegeben wurde"
     },
     "helper": {
       "running": "arbeitet",
@@ -6751,7 +6753,9 @@
       "unreturned": "Noch nicht zurückgenommen, niemand antwortet",
       "part": "Nur der Anfang ist noch da",
       "kept": "Wartet noch, liess sich nicht zurücknehmen",
-      "toField": "Ins Feld übernehmen"
+      "toField": "Ins Feld übernehmen",
+      "differs": "In den Aufzeichnungen des Agenten steht ein anderer Text. Gezeigt ist, was gesendet wurde.",
+      "doubtful": "Niemand kann sagen, ob der Agent sie bekommen hat. Vielleicht hat er sie schon."
     },
     "reason": {
       "no_connection": "keine Verbindung",
@@ -6789,7 +6793,8 @@
       "empty": "es gibt nichts zu senden",
       "bad_text": "der Text enthält Zeichen, die sich nicht senden lassen",
       "agent_unreachable": "der Agent antwortet nicht",
-      "not_stored": "die Nachricht konnte nicht gespeichert werden"
+      "not_stored": "die Nachricht konnte nicht gespeichert werden",
+      "outcome_unknown": "niemand kann sagen, ob der Agent sie bekommen hat"
     },
     "notice": {
       "already_arrived": "Schon beim Agenten angekommen.",
@@ -6880,7 +6885,8 @@
       "tool_result": "Ergebnis eines früheren Schritts",
       "unknown_kind": "Ein Eintrag unbekannter Art",
       "unknown_role": "Eine Nachricht von unbekanntem Absender",
-      "unknown_request": "Eine Anfrage unbekannter Art"
+      "unknown_request": "Eine Anfrage unbekannter Art",
+      "no_record": "Kein Nachweis, dass diese Nachricht von hier gesendet wurde"
     },
     "gap": {
       "title": "Hier fehlt etwas",

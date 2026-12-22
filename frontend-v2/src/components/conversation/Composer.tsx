@@ -65,18 +65,19 @@ interface StatusProps {
   skipStops: boolean;
   /** Stop has no place in the field right now. */
   stopHere: boolean;
+  mayStop?: boolean;
   onStop: () => void;
 }
 
 /** Above the field while anything of the chat works, also when the answer is
  *  finished and only a helper works on. Silent while the connection is gone:
  *  the strip under the header says what is known then. */
-function Status({ chat, text, elsewhere, onAnswer, onSkip, skipStops, stopHere, onStop }: StatusProps) {
+function Status({ chat, text, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, onStop }: StatusProps) {
   const t = useTranslations("conversation");
   const { since, waiting, helpers, work, working, stopUnconfirmed } = chat.timeline;
   if (chat.link.kind !== "ok" && chat.link.kind !== "back") return null;
   if (working === "no" && !stopUnconfirmed) return null;
-  const stop = stopHere || stopUnconfirmed ? (
+  const stop = mayStop && (stopHere || stopUnconfirmed) ? (
     <span className="sticky top-0 z-10 ml-auto shrink-0 bg-ui-background @max-[16rem]:-order-1">
       <LineButton disabled={chat.stopping !== null || !work} onClick={onStop}>{chat.stopping ? <Spinner /> : <IconPlayerStopFilled aria-hidden className="size-3" />}{t(chat.stopping ? "composer.stopping" : stopUnconfirmed ? "composer.stopAgain" : "composer.stop")}</LineButton>
     </span>
@@ -278,7 +279,13 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     draft.attach(files);
   };
 
-  if (chat.store.state?.canSend === false) return <p className="mx-auto w-full max-w-[728px] px-4 py-4 text-center text-sm text-ui-muted-foreground pb-safe">{t("composer.readOnly")}</p>;
+  if (chat.store.state?.canSend === false) 
+    return (
+      <div className="mx-auto w-full max-w-[728px] px-2 pb-safe md:px-6">
+        <Status chat={chat} text={null} elsewhere={false} onAnswer={() => {}} onSkip={null} skipStops={false} stopHere={false} mayStop={false} onStop={() => {}} />
+        <p className="px-2 py-4 text-center text-sm text-ui-muted-foreground">{t("composer.readOnly")}</p>
+      </div>
+    );
 
   return (
     <div className="mx-auto w-full max-w-[728px] px-2 pb-safe md:mb-3 md:px-6">

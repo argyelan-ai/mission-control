@@ -949,3 +949,43 @@ it("a chat nothing was sent to: nothing works, nothing can be stopped, and nobod
   await tick();
   expect(s.getSnapshot().timeline).toMatchObject({ working: "unknown", unheard: true });
 });
+
+describe("nobody can say whether the agent got it", () => {
+  const doubt = async () => { throw new Refused(409, "outcome_unknown", { text: "the whole text", attachments: [] }); };
+
+  it("it is not called taken back, and the whole text is here to be used again", async () => {
+    server.state = state(1, { queue: [{ messageId: "m", state: "accepted", text: "the", chars: 14 }] });
+    const s = await open({ retract: doubt });
+    await s.retract("m");
+    expect(s.getSnapshot().outbox).toMatchObject([{ phase: "doubtful", text: "the whole text", cut: false }]);
+    s.edit("m");
+    expect(phases(s)).toEqual([["the whole text", "returned", undefined]]);
+    s.taken("m");
+    expect(texts(s)).toEqual(["the"]); // it still stands in the queue
+  });
+
+  it("its turn has begun after all: the entry takes its place", async () => {
+    server.state = state(1, { queue: [{ messageId: "m", state: "accepted", text: "x" }] });
+    const s = await open({ retract: doubt });
+    await s.retract("m");
+    server.write("msg:m", said("x", "m"));
+    await tick();
+    expect(s.getSnapshot().outbox).toEqual([]);
+  });
+
+  it("the words beside the code are read from the answer", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ detail: { reason: "outcome_unknown", messageId: "m", text: "all", attachments: [{ id: "f", name: "a.png" }] } }), { status: 409 }));
+    await expect(httpTransport("c").retract("m")).rejects.toMatchObject({ reason: "outcome_unknown", beside: { text: "all", attachments: [{ id: "f" }] } });
+    vi.unstubAllGlobals();
+  });
+});
+
+it("a message without a record stands where a message stands, before its turn, and takes the place of the bubble of this device", async () => {
+  const s = await open({ send: async () => ({ delivery: null, duplicate: false }) });
+  s.send("typed here");
+  await tick();
+  server.write("t", turn("running", { message: "id1" }), { turn: "T" });
+  server.write("msg:id1", { kind: "notice", code: "no_record", text: "typed here" }, { turn: "T" });
+  await tick();
+  expect(s.getSnapshot()).toMatchObject({ outbox: [], timeline: { items: [{ type: "note" }, { type: "turn", steps: [] }] } });
+});

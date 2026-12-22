@@ -146,6 +146,27 @@ const CHECKS = {
     assert(line.includes(T.composer.waitsPermission) && !line.includes(T.composer.waitsAbove), `claims no answer above (${line})`);
     await p.shot("04l-permission");
   },
+  "whose words SEN-04": async () => {
+    const p = await open("playground");
+    const at = Date.now() - 60_000;
+    const put = (key, event, n, turn = null) => dev("put", { chat: "playground", key, event, turn, ts: new Date(at + n * 1000).toISOString().replace("Z", "000+00:00") });
+    await put("msg:a", { kind: "message", role: "user", origin: "operator", text: "What was sent", message: "a", record: "mc", differs: true }, 1);
+    await put("msg:b", { kind: "notice", code: "no_record", text: "Nobody knows how this came" }, 2);
+    await p.say("sleep");
+    await p.btn(T.composer.stop).waitFor();
+    await p.say("waiting one");
+    await until(async () => (await p.phase("waiting one")) === "queued", "waits");
+    await dev("doubt", { on: true });
+    await p.btn(T.message.takeBack).click();
+    await until(async () => (await p.text()).includes(T.message.doubtful), "says that nobody knows");
+    await until(async () => (await p.text()).includes(T.message.differs) && (await p.text()).includes(T.code.no_record), "both hints");
+    await p.page.locator("[data-scroller]").evaluate((e) => (e.scrollTop = 0));
+    await sleep(200);
+    await p.shot("05v-whose-words");
+    await p.btn(T.message.toField).click();
+    await until(async () => (await p.field.inputValue()) === "waiting one", "the text can be used again");
+    await dev("doubt", { on: false });
+  },
   "a new chat takes the first words EIN-01 ALL-04": async () => {
     const p = await open("empty");
     same(await p.page.locator('[data-region="working"]').count(), 0, "nobody is waited for");

@@ -9,11 +9,14 @@
  */
 import { BASE_URL, getToken } from "@/lib/authToken";
 import { withStreamTicket } from "@/lib/streamTicket";
+import { attachments } from "./clean";
 import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, LivePart, SentAttachment } from "./types";
 
 /** The server answered "no". `reason` is a code the view translates. */
 export class Refused extends Error {
-  constructor(readonly status: number, readonly reason: string) {
+  /** `beside`: what stands beside the code (the words of a message, with
+   *  `outcome_unknown`). */
+  constructor(readonly status: number, readonly reason: string, readonly beside: Partial<Withdrawn> = {}) {
     super(`refused: ${status} ${reason}`);
   }
 }
@@ -129,16 +132,19 @@ async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_M
   // A server that broke, or a proxy answering for one: the request may have
   // been carried out all the same.
   if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`);
-  if (!res.ok) throw new Refused(res.status, reasonOf(body) ?? REASON_BY_STATUS[res.status] ?? "failed");
+  if (!res.ok) {
+    const said = detailOf(body);
+    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments) });
+  }
   return (body ? JSON.parse(body) : undefined) as T;
 }
 
-function reasonOf(body: string): string | null {
+function detailOf(body: string): Record<string, unknown> {
   try {
-    const { detail } = JSON.parse(body) as { detail?: { reason?: unknown } };
-    return typeof detail?.reason === "string" ? detail.reason : null;
+    const { detail } = JSON.parse(body) as { detail?: unknown };
+    return detail && typeof detail === "object" ? (detail as Record<string, unknown>) : {};
   } catch {
-    return null;
+    return {};
   }
 }
 

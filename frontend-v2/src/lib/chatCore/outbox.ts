@@ -27,6 +27,9 @@ export type OutboxPhase =
   | "returning"
   /** Nobody answered for a while: `reason` is a code; one tap asks again. */
   | "unreturned"
+  /** Nobody can say whether the agent got it, so it is not taken back. The
+   *  whole text is here. */
+  | "doubtful"
   /** Taken back, but only the beginning of the text is still there. */
   | "part"
   /** Back, with its full text: `to` says where it goes. */

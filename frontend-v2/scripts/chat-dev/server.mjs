@@ -112,7 +112,7 @@ const say = (text) => ({ kind: "message", role: "assistant", text });
 const think = (text) => ({ kind: "thinking", text });
 /** `title` like the real one: "$ make", "read: a.ts", "grep: src". */
 const tool = (tool_kind, title, more = {}) => ({ kind: "tool", tool_kind, name: { execute: "bash", read: "read", search: "grep", edit: "edit", fetch: "web", other: "task" }[tool_kind], title, input: tool_kind === "execute" ? { command: title.replace(/^\$ /, "") } : {}, status: "running", result: null, ...more });
-const userMessage = (id, text, attachments) => ({ kind: "message", role: "user", origin: "operator", text, message: id, attachments });
+const userMessage = (id, text, attachments) => ({ record: "mc", kind: "message", role: "user", origin: "operator", text, message: id, attachments });
 
 class Stopped extends Error {}
 class Empty extends Error {}
@@ -409,7 +409,7 @@ const trouble = { down: false, faults: [], delay: 0 };
 
 const dev = {
   reset: () => {
-    Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, opening: false });
+    Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, opening: false, doubt: false });
     reset();
   },
   /** Nobody answers, and every open connection breaks. */
@@ -422,6 +422,7 @@ const dev = {
   opening: () => void (trouble.opening = true),
   delay: ({ ms }) => void (trouble.delay = ms),
   /** {match, times, status, reason} refuses; {match, dropAnswer} does the work and cuts the answer. */
+  doubt: ({ on }) => void (trouble.doubt = on),
   fault: (f) => void trouble.faults.push({ times: 1, ...f }),
   put: ({ chat, key, event, turn, ts }) => {
     chats.get(chat).put(key, event, { turn, ts });
@@ -528,6 +529,7 @@ function take(chat, { messageId, text, attachments }) {
 function withdraw(chat, id) {
   const sent = chat.sent.get(id);
   if (sent && !["queued", "lost", "withdrawn"].includes(sent.state)) return [409, { reason: "already_running" }];
+  if (sent && trouble.doubt) return [409, { reason: "outcome_unknown", messageId: id, text: sent.text, attachments: sent.attachments }];
   if (!sent) chat.sent.set(id, { text: "", attachments: [], state: "withdrawn" });
   else if (sent.state !== "withdrawn") {
     sent.state = "withdrawn";

@@ -6,7 +6,7 @@
  */
 import Link from "next/link";
 import { loginHref } from "@/lib/loginReturn";
-import { memo, useState } from "react";
+import { memo, useContext, useState } from "react";
 import { useTranslations } from "next-intl";
 import { IconAlertCircle, IconClock, IconRefresh, IconTrash, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
@@ -17,8 +17,9 @@ import type { MessageItem } from "@/lib/chatCore/timeline";
 import type { SentAttachment } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
 import { Clamp } from "./Clamp";
-import { plain } from "@/lib/chatCore/steps";
+import { plain, plainProse } from "@/lib/chatCore/steps";
 import { reasonText, wordOf } from "./format";
+import { MayWrite } from "./PermissionCard";
 import { SentFile } from "./Picture";
 
 const STROKE = 1.75;
@@ -43,6 +44,18 @@ function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean;
           <p className="whitespace-pre-wrap wrap-anywhere">{text}{cut ? " …" : ""}</p>
         </Clamp>
       ) : null}
+    </div>
+  );
+}
+
+/** A message nobody has a record of. That can have a harmless reason, so it is
+ *  said plainly; but it is not shown as the operator's own words either. */
+export function Unrecorded({ text }: { text: string }) {
+  const t = useTranslations("conversation");
+  return (
+    <div data-unrecorded className="flex max-w-[85%] min-w-0 flex-col gap-1 self-end rounded-xl hairline px-3.5 py-2 not-first:mt-4">
+      <p className="text-xs text-ui-muted-foreground">{t("code.no_record")}</p>
+      <Clamp more={t("message.more")} less={t("message.less")}><p className="text-base leading-relaxed whitespace-pre-wrap wrap-anywhere">{plainProse(text)}</p></Clamp>
     </div>
   );
 }
@@ -101,13 +114,19 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
   const { phase, reason } = item;
   return (
     <article data-message={item.messageId} data-phase={phase} className={ARTICLE}>
-      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={["failed", "unconfirmed", "unreturned", "part"].includes(phase) ? "failed" : phase === "sending" || phase === "returning" || phase === "returned" ? "pale" : undefined} />
+      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={["failed", "unconfirmed", "unreturned", "part", "doubtful"].includes(phase) ? "failed" : phase === "sending" || phase === "returning" || phase === "returned" ? "pale" : undefined} />
       {phase === "sending" ? <Line><Sending /></Line> : null}
       {phase === "returning" || phase === "returned" ? <Line><span className="flex items-center gap-1.5"><Spinner className="size-3" /> {t("message.returning")}</span></Line> : null}
       {phase === "unreturned" ? (
         <Line>
           <Trouble>{t("message.unreturned")}{reason && reason !== "no_connection" ? ` · ${reasonText(t, reason)}` : ""}</Trouble>
           <Retry onClick={() => onRetry(item.messageId)} />
+        </Line>
+      ) : null}
+      {phase === "doubtful" ? (
+        <Line>
+          <span className="pr-1 text-right">{t("message.doubtful")}</span>
+          <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
         </Line>
       ) : null}
       {phase === "part" ? (
@@ -148,6 +167,7 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
 export const SentMessage = memo(function SentMessage({ item, kept, retrying, onRetry, onTakeBack }: { item: MessageItem; kept: boolean; retrying: boolean; onRetry: (item: MessageItem) => void; onTakeBack: (id: string, to?: "field" | "bin") => Promise<unknown> }) {
   const t = useTranslations("conversation");
   const { status } = item;
+  const may = useContext(MayWrite);
   const [taking, setTaking] = useState(false);
   const [closed, setClosed] = useState<number | null>(null);
   const back = (to: "field" | "bin") => {
@@ -162,7 +182,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
     line = (
       <>
         <span className="flex items-center gap-1.5"><IconClock aria-hidden className="size-3.5" stroke={STROKE} />{t(kept ? "message.kept" : "message.queued")}</span>
-        <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button>
+        {may ? <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button> : null}
       </>
     );
   else if (status.kind === "starting" || status.kind === "accepted")
@@ -170,24 +190,24 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
     line = (
       <>
         {status.kind === "accepted" ? <span>{t("message.accepted")}</span> : <span className="flex items-center gap-1.5"><Spinner className="size-3" /> {t("message.starting")}</span>}
-        <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button>
+        {may ? <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button> : null}
       </>
     );
   else if (status.kind === "lost")
     line = (
       <>
         <Trouble>{t("message.lost")}</Trouble>
-        <Actions>
+        {may ? <Actions>
           <Retry onClick={() => onRetry(item)} />
           <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} disabled={taking} onClick={() => back("bin")}><IconTrash aria-hidden stroke={STROKE} /></Button>
-        </Actions>
+        </Actions> : null}
       </>
     );
   else if (status.kind === "empty")
     line = (
       <>
         <span className="pr-1">{t("message.empty")}</span>
-        {status.newest ? <Retry onClick={() => onRetry(item)} /> : null}
+        {status.newest && may ? <Retry onClick={() => onRetry(item)} /> : null}
       </>
     );
   else if (status.kind === "broken" && closed !== status.attempt) {
@@ -197,7 +217,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
         <Trouble><span className="wrap-anywhere">{t("message.broken")}{why ? ` · ${why}` : ""}</span></Trouble>
         {!why && status.detail ? <span className="wrap-anywhere">{t("step.fromAgent")} <q className="italic">{plain(status.detail)}</q></span> : null}
         <Actions>
-          {status.newest ? <Retry onClick={() => onRetry(item)} /> : null}
+          {status.newest && may ? <Retry onClick={() => onRetry(item)} /> : null}
           <Button variant="ghost" size="icon-sm" aria-label={t("message.dismiss")} title={t("message.dismiss")} onClick={() => setClosed(status.attempt)}><IconX aria-hidden stroke={STROKE} /></Button>
         </Actions>
         {status.newest && status.steps ? <span className="w-full text-right">{t("message.brokenSteps", { count: status.steps })}</span> : null}
@@ -206,7 +226,8 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   }
   return (
     <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
-      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />
+      {item.unrecorded ? <Unrecorded text={item.cut ? `${item.text} …` : item.text} /> : <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />}
+      {item.differs ? <p className="text-right text-xs text-ui-muted-foreground">{t("message.differs")}</p> : null}
       {line ? <Line>{line}</Line> : null}
     </article>
   );

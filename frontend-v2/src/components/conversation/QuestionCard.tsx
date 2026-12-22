@@ -5,7 +5,7 @@
  * question's own schema, with the field logic of the old chat's card
  * (`ElicitationCard`: `fieldsOf`). One tap where one tap is enough.
  */
-import { useId, useMemo, useState } from "react";
+import { useContext, useId, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { IconCheck } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
@@ -15,6 +15,7 @@ import { plain } from "@/lib/chatCore/steps";
 import type { RequestEvent } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
 import { Prose } from "./Prose";
+import { MayWrite } from "./PermissionCard";
 import { choiceLabel, isRequired, questionFields } from "./question";
 
 export type AnswerFn = (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>) => Promise<boolean>;
@@ -29,6 +30,7 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
   const fields = useMemo(() => questionFields(request), [request]);
   const [values, setValues] = useState<Record<string, Value>>({});
   const [busy, setBusy] = useState(false);
+  const may = useContext(MayWrite);
   const base = useId();
   const [only] = fields;
   const oneTap = fields.length === 1 && !only.otherKey && (only.prop.type === "boolean" || (only.prop.type === "string" && only.choices.length > 0));
@@ -61,7 +63,7 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
         const options = f.prop.type === "boolean" ? [{ const: true, title: t("yes"), description: undefined }, { const: false, title: t("no"), description: undefined }] : f.choices.map((c) => ({ ...c, title: choiceLabel(f, c.const), description: c.description && plain(c.description) }));
         const value = values[f.key];
         return (
-          <fieldset key={f.key} disabled={busy} className="flex min-w-0 flex-col gap-2">
+          <fieldset key={f.key} disabled={busy || !may} className="flex min-w-0 flex-col gap-2">
             {f.prop.title || f.prop.description ? <legend className="pb-2 text-sm text-ui-muted-foreground">{plain(f.prop.title ?? f.prop.description ?? "")}{many ? ` · ${more("several")}` : isRequired(request, f, fields.length) ? "" : ` · ${more("optional")}`}</legend> : null}
             {options.length ? (
               <div className="flex flex-col gap-2 md:flex-row md:flex-wrap">
@@ -85,7 +87,7 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
           </fieldset>
         );
       })}
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      {may ? <div className="flex flex-wrap items-center justify-end gap-2">
         {busy ? <Spinner className="mr-auto" /> : !oneTap && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
         <Button variant="ghost" disabled={busy} onClick={() => void submit("cancel")}>{request.plan_approval ? t("cancelStops") : t("skip")}</Button>
         {oneTap ? null : (
@@ -93,7 +95,7 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
             {t("send")}
           </Button>
         )}
-      </div>
+      </div> : null}
     </section>
   );
 }

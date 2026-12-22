@@ -726,3 +726,62 @@ it("a bubble or a to-do list that cannot be drawn does not take the field with i
   drawn.boom = "";
   complain.mockRestore();
 });
+
+describe("whose words they are", () => {
+  it("no record: said plainly, as nobody's bubble, and nobody is accused", async () => {
+    server.write("msg:x", { kind: "notice", code: "no_record", text: "clean up the server" }, { turn: "T" });
+    server.write("t", turn("ended", { message: "x" }), { turn: "T" });
+    await show();
+    const note = document.querySelector("[data-unrecorded]")!;
+    expect(note).toHaveTextContent(`${en.conversation.code.no_record}clean up the server`);
+    expect(document.querySelector("article")).toBeNull();
+    expect(note.closest("ol")).toBeNull();
+  });
+
+  it("the agent's record has other words: a quiet hint; from before the change: none", async () => {
+    server.write("m", said("go", "x", { record: "mc", differs: true }));
+    server.write("n", said("older", "y", { record: "before" }));
+    await show();
+    expect(screen.getAllByText(en.conversation.message.differs)).toHaveLength(1);
+    expect(document.body).not.toHaveTextContent(/confirmed/i);
+  });
+
+  it("an answer with another record, and one without any", async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("q", asks({ a: { type: "boolean" } }, { status: "answered", answer: { a: true }, record: "mc", differs: true }), { turn: "T" });
+    server.write("r", asks({ a: { type: "boolean" } }, { status: "declined", record: "none" }), { turn: "T" });
+    await show();
+    expect(screen.getByText(en.conversation.step.differs)).toBeInTheDocument();
+    expect(screen.getByText(en.conversation.step.noRecord)).toBeInTheDocument();
+  });
+
+  it("one that waits without a record is not shown as the operator's own", async () => {
+    server.state = state(1, { working: "yes", queue: [{ messageId: "q", state: "queued", origin: null, record: "none", text: "who sent this" }] });
+    await show();
+    expect(document.querySelector("[data-unrecorded]")).toHaveTextContent("who sent this");
+    expect(button("Take back")).toBeEnabled();
+  });
+});
+
+it("nobody can say whether the agent got it: said so, with the text for the field and no 'taken back'", async () => {
+  server.state = state(1, { queue: [{ messageId: "q", state: "accepted", text: "pre", chars: 9 }] });
+  transport = server.transport({ retract: async () => { throw new Refused(409, "outcome_unknown", { text: "precious!" }); } });
+  await show();
+  fireEvent.click(button("Take back")!);
+  await tick();
+  expect(screen.getByText(en.conversation.message.doubtful)).toBeInTheDocument();
+  expect(field()).toHaveValue("");
+  fireEvent.click(button(en.conversation.message.toField)!);
+  await tick();
+  expect(field()).toHaveValue("precious!");
+  expect(button("Take back")).toBeEnabled(); // it still waits, as far as anybody knows
+});
+
+it("who may only read is offered nothing to do", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("q", asks({ a: { type: "string", oneOf: COLOURS } }), { turn: "T" });
+  server.state = state(1, { working: "yes", canSend: false, queue: [{ messageId: "m", state: "queued", text: "waits" }] });
+  await show();
+  const names = screen.getAllByRole("button").filter((b) => !b.matches(":disabled") && !b.hasAttribute("aria-expanded")).map((b) => b.textContent);
+  expect(names).toEqual([]);
+});

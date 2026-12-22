@@ -12,6 +12,9 @@ import { ALL_CHATS_HREF } from "@/lib/chatLinks";
 import { plain } from "@/lib/chatCore/steps";
 import type { RequestEvent } from "@/lib/chatCore/types";
 
+/** `false`: this person may only read the chat, so nothing offers to act. */
+export const MayWrite = createContext(true);
+
 /** Where this chat stands in today's view. */
 export const OtherView = createContext(ALL_CHATS_HREF);
 

@@ -6705,7 +6705,9 @@
       "replaced": "part of this step was lost",
       "summarised": "The conversation so far was summarised for the model",
       "sentBy": "Sent by Argyelan",
-      "fromAgent": "From the agent:"
+      "fromAgent": "From the agent:",
+      "differs": "The agent’s record has another answer. Shown is what was sent.",
+      "noRecord": "No record of this answer being given here"
     },
     "helper": {
       "running": "working",
@@ -6751,7 +6753,9 @@
       "unreturned": "Not taken back yet, nobody answers",
       "part": "Only the beginning is still there",
       "kept": "Still waits, it could not be taken back",
-      "toField": "Put into the field"
+      "toField": "Put into the field",
+      "differs": "The agent’s record has different words. Shown is what was sent.",
+      "doubtful": "Nobody can say whether the agent got it. It may have it already."
     },
     "reason": {
       "no_connection": "no connection",
@@ -6789,7 +6793,8 @@
       "empty": "there is nothing to send",
       "bad_text": "the text contains characters that cannot be sent",
       "agent_unreachable": "the agent does not respond",
-      "not_stored": "the message could not be stored"
+      "not_stored": "the message could not be stored",
+      "outcome_unknown": "nobody can say whether the agent got it"
     },
     "notice": {
       "already_arrived": "Already with the agent.",
@@ -6880,7 +6885,8 @@
       "tool_result": "Result of an earlier step",
       "unknown_kind": "An entry of an unknown kind",
       "unknown_role": "A message from an unknown sender",
-      "unknown_request": "A request of an unknown kind"
+      "unknown_request": "A request of an unknown kind",
+      "no_record": "No record of this message being sent from here"
     },
     "gap": {
       "title": "Something is missing here",

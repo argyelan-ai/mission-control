@@ -18,7 +18,7 @@ import { Composer } from "./Composer";
 import { Announcer } from "./Announcer";
 import { Guard } from "./Guard";
 import { SignIn } from "./OperatorMessage";
-import { OtherView } from "./PermissionCard";
+import { MayWrite, OtherView } from "./PermissionCard";
 import { Thread } from "./Thread";
 import { ChatId } from "./Picture";
 import { TodoStrip } from "./TodoStrip";
@@ -145,7 +145,7 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
       </header>
       <LinkStrip chat={chat} onClose={session.dismissLink} />
       <Incomplete session={session} chat={chat} />
-      <ChatId.Provider value={chatId}><Thread session={session} chat={chat} /></ChatId.Provider>
+      <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Thread session={session} chat={chat} /></MayWrite.Provider></ChatId.Provider>
       <Announcer chat={chat} />
       <Messages session={session} chat={chat} />
       {chat.timeline.plan ? <Guard of={chat.timeline.plan} instead={<p className="px-4 text-center text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><TodoStrip todo={chat.timeline.plan} /></Guard> : null}
