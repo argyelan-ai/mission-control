@@ -4,6 +4,17 @@
 **Datum:** 2026-11-29
 **Scope:** Architecture/Direction · Backend/API · Frontend/Chat · Docs
 
+> **Note (2026-12-22) — [ADR-117](117-chat-core.md) §12.** Operator decision:
+> there are no fixed agents any more; a chat is the bot, and every chat gets
+> its own isolated place. This overrules §1 (an agent stays as who a chat
+> starts with), §3 (the inbox as the agent's main chat), §4 / §4a (the
+> lead's sessions and parallel lead chats) and §5 (the notebook per agent),
+> and returns to the wording of ADR-102 principle 2. Nothing is removed by
+> that decision alone: the agents keep running as built until a late stage
+> of its own retires them — the list, a backup and a separate yes of the
+> operator come before any deletion (PRINCIPLES §8 rule 7). That stage
+> writes the ADR that replaces these sections in detail.
+
 ## Kontext
 
 ADR-102 principle 2 says: "There are no named, long-running agents any more.

@@ -129,6 +129,17 @@ route allowlist and probe) → 5 (the sealed place on ADR-114) → 2 (chat read 
 (stage 2: cards), next to stages 1–2; the old voice worker is retired two weeks after the new
 place starts.
 
+**One chat core ([ADR-117](decisions/117-chat-core.md), operator go-ahead 2026-12-22):**
+the accepted target picture of the chat is built on one core instead of five input paths and four
+writers: entries with `rev`, turns and requests as entries, server-side state, one journal per
+adapter, one ingester, one read path with catch-up. Order: the core for the ACP harness first,
+invisible and in shadow next to the old path, switched over by cases (replayed recordings, random
+interruptions, a scripted run, two days of real use) → the new chat view on the core → requests →
+a chat without an agent (own place, profile, model window) → message actions → Claude Code as a
+second adapter (only while the subscription alone pays) → the computer panel → retiring the fixed
+agents as a stage of its own (the list, a backup and a separate yes before any deletion) → the
+deletion list. Every stage is accepted on the phone against the prototype.
+
 ---
 
 ## How to update this file
