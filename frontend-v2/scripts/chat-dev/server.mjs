@@ -47,7 +47,7 @@ class Chat {
   /** The state document: what works and what waits, from what is there. */
   get state() {
     const turns = [...this.entries.values()].filter((e) => e.event.kind === "turn" && e.event.status === "running");
-    const working = this.silent ? "unknown" : turns.length || this.helpers.length ? "yes" : "no";
+    const working = this.silent || (this.known.lastStop?.outcome === "incomplete" && !turns.length) ? "unknown" : turns.length || this.helpers.length ? "yes" : "no";
     return {
       working,
       canStop: working,
@@ -373,7 +373,9 @@ function reset() {
   weather("weather-running", { done: false });
   weather("weather-done", { done: true });
   add("playground", "Playground").setState({ mode: { value: "default", options: [{ value: "default", name: "Standard" }, { value: "plan", name: "Plan" }] } });
-  add("empty", "New chat");
+  add("empty", null);
+  add("gaps", "Something is missing");
+  chats.get("gaps").setState({ record: { complete: false } });
   long("long");
   for (const f of readdirSync(RECORDED)) recorded(f.replace(/\.json$/, ""));
 }
@@ -394,7 +396,7 @@ const dev = {
     if (on) for (const c of chats.values()) for (const s of [...c.streams]) s.cut();
   },
   /** From now on a stop cannot be confirmed. */
-  stopFails: () => void (trouble.stopFails = true),
+  stopFails: ({ on = true }) => void (trouble.stopFails = on),
   opening: () => void (trouble.opening = true),
   delay: ({ ms }) => void (trouble.delay = ms),
   /** {match, times, status, reason} refuses; {match, dropAnswer} does the work and cuts the answer. */
@@ -523,6 +525,11 @@ async function command(req, chat, rest, raw) {
       const { id: turn } = chat.turn;
       while (chat.turn?.id === turn) await sleep(20);
       chat.setState({ lastStop: { turn, outcome, at: stamp() } });
+      return [202, {}];
+    }
+    if (!chat.helpers.length && chat.known.lastStop?.outcome === "incomplete") {
+      await sleep(400);
+      chat.setState({ lastStop: { turn: chat.known.lastStop.turn, outcome, at: stamp() } });
       return [202, {}];
     }
     if (!chat.helpers.length) return [409, { reason: "nothing_running" }];

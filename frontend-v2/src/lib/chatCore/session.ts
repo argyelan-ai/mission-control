@@ -29,7 +29,8 @@ const RETRY_MAX_MS = 15_000;
 
 export type Link =
   | { kind: "ok" }
-  | { kind: "lost" }
+  /** `since`: what is on screen is as of then. */
+  | { kind: "lost"; since: number }
   /** Everything since the interruption is here. `reloaded`: the chat had to be
    *  loaded again, so nothing can be said about what was missed. */
   | { kind: "back"; reloaded: boolean };
@@ -61,6 +62,8 @@ export interface ChatSnapshot {
   retrying: ReadonlySet<string>;
   /** What this device asked to stop (`Timeline.work`), until its end arrives. */
   stopping: string | null;
+  /** The word that something is missing was read on this device. */
+  toldIncomplete: boolean;
   /** A command that failed, as a code. */
   notice: Notice | null;
 }
@@ -74,6 +77,7 @@ export interface SessionOptions {
   newId?: () => string;
 }
 
+const lastStopOf = (s: ChatStore): string | null => s.state?.lastStop?.at ?? null;
 const reasonOf = (e: unknown): string => (e instanceof Refused ? e.reason : "no_connection");
 
 export class ChatSession {
@@ -88,6 +92,7 @@ export class ChatSession {
   private running = false;
   private closeStream: (() => void) | null = null;
   private heardAt = 0;
+  private stopSeen: string | null = null;
   private attempt = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private graceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -118,6 +123,7 @@ export class ChatSession {
       discarded: null,
       retrying: new Set(),
       stopping: null,
+      toldIncomplete: this.outboxStore.toldIncomplete(),
       notice: null,
     };
   }
@@ -158,7 +164,9 @@ export class ChatSession {
       for (const i of arrived) this.outboxStore.remove(i.messageId);
       patch.outbox = this.snap.outbox.filter((i) => !timeline.messageIds.has(i.messageId));
     }
-    if (this.snap.stopping && timeline.work !== this.snap.stopping) patch.stopping = null;
+    // Over when nothing of it works any more, or when a new word about a stop
+    // came: it can also say that nobody could confirm it, once more.
+    if (this.snap.stopping && (timeline.work !== this.snap.stopping || lastStopOf(store) !== this.stopSeen)) patch.stopping = null;
     this.set(patch);
   }
 
@@ -259,7 +267,8 @@ export class ChatSession {
     if (!this.running) return;
     if (!this.knownAtLoss && this.snap.store.loaded) {
       this.knownAtLoss = new Set(this.snap.store.entries.keys());
-      this.graceTimer = setTimeout(() => this.set({ link: { kind: "lost" }, away: null }), LOST_GRACE_MS);
+      const since = this.now();
+      this.graceTimer = setTimeout(() => this.set({ link: { kind: "lost", since }, away: null }), LOST_GRACE_MS);
     }
     const delay = Math.min(RETRY_BASE_MS * 2 ** this.attempt++, RETRY_MAX_MS);
     this.retryTimer = setTimeout(() => void this.connect(), delay);
@@ -455,6 +464,7 @@ export class ChatSession {
   readonly cancel = async (): Promise<MessageItem[]> => {
     const { work, items } = this.snap.timeline;
     if (!work || this.snap.stopping === work) return [];
+    this.stopSeen = lastStopOf(this.snap.store);
     this.set({ stopping: work });
     const taken: MessageItem[] = [];
     for (const i of items) {
@@ -489,6 +499,11 @@ export class ChatSession {
   };
 
   readonly upload = (file: File, signal: AbortSignal) => this.transport.upload(file, signal);
+
+  readonly dismissIncomplete = () => {
+    this.outboxStore.setToldIncomplete();
+    this.set({ toldIncomplete: true });
+  };
 
   readonly draft = (): string => this.outboxStore.draft();
   readonly saveDraft = (text: string): void => this.outboxStore.saveDraft(text);

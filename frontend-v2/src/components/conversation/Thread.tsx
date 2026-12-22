@@ -83,7 +83,7 @@ export function Thread({ session, chat, onEdit }: { session: ChatSession; chat: 
     });
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div ref={box} data-scroller className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 [overflow-anchor:none] [scrollbar-width:none] md:px-6">
         <div ref={content} className="mx-auto flex max-w-[680px] flex-col gap-4 pt-4 pb-6 md:pt-8 md:pb-12">
           {store.loaded && store.from ? (
@@ -96,10 +96,14 @@ export function Thread({ session, chat, onEdit }: { session: ChatSession; chat: 
         </div>
       </div>
       {atEnd ? null : (
-        <Button variant="outline" onClick={toEnd} className="absolute bottom-2 left-1/2 z-20 -translate-x-1/2 rounded-full bg-ui-popover">
-          <IconArrowDown aria-hidden stroke={1.75} />
-          {fresh ? t("toEndNew", { count: fresh }) : t("toEnd")}
-        </Button>
+        // Its own row under the conversation, not on top of it: it can never
+        // cover a button or a field.
+        <div className="flex shrink-0 justify-center py-1">
+          <Button variant="outline" onClick={toEnd} className="rounded-full bg-ui-popover">
+            <IconArrowDown aria-hidden stroke={1.75} />
+            {fresh ? t("toEndNew", { count: fresh }) : t("toEnd")}
+          </Button>
+        </div>
       )}
     </div>
   );

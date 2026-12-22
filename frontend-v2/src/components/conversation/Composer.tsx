@@ -31,10 +31,17 @@ function WorkingFor({ since }: { since: string }) {
 /** Above the field while anything of the chat works, also when the answer is
  *  finished and only a helper works on. Silent while the connection is gone:
  *  the strip under the header says what is known then. */
-function Status({ chat }: { chat: ChatSnapshot }) {
+function Status({ chat, onStop }: { chat: ChatSnapshot; onStop: () => void }) {
   const t = useTranslations("conversation");
-  const { since, waiting, helpers, working, stopUnconfirmed } = chat.timeline;
-  if (stopUnconfirmed) return <div role="status" className="flex min-h-8 items-center gap-2 px-2 text-xs text-ui-warn md:px-1"><IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} />{t("turn.stopUnconfirmed")}</div>;
+  const { since, waiting, helpers, work, working, stopUnconfirmed } = chat.timeline;
+  if (stopUnconfirmed && chat.link.kind !== "lost")
+    return (
+      <div role="status" className="flex min-h-8 flex-wrap items-center gap-x-2 px-2 text-xs text-ui-warn md:px-1">
+        <IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} />
+        <span className="min-w-0 flex-1">{t("turn.stopUnconfirmed")}</span>
+        {work ? <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={chat.stopping !== null} onClick={onStop}>{chat.stopping ? <Spinner /> : null}{t(chat.stopping ? "composer.stopping" : "composer.stopAgain")}</Button> : null}
+      </div>
+    );
   if (chat.link.kind === "lost" || working === "no") return null;
   if (working === "unknown") return <div data-region="working" className="flex min-h-8 items-center px-2 text-xs text-ui-muted-foreground md:px-1">{t("composer.silent")}</div>;
   return (
@@ -147,7 +154,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
 
   return (
     <div className="mx-auto w-full max-w-[728px] px-2 pb-safe md:mb-3 md:px-6">
-      <Status chat={chat} />
+      <Status chat={chat} onStop={() => void stop()} />
       <div className="ui-focus-within rounded-xl hairline bg-ui-card">
         <Files draft={draft} />
         <textarea

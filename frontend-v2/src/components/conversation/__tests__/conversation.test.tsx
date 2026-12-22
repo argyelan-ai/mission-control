@@ -105,7 +105,8 @@ describe("the chain", () => {
     act(() => server.cut());
     await tick(4_000);
     expect(document.querySelectorAll(".ui-spin")).toHaveLength(0);
-    expect(screen.getByText(en.conversation.link.lostRunning)).toBeInTheDocument();
+    expect(screen.getByText(/^No connection · as of \d\d:\d\d$/)).toBeInTheDocument();
+    expect(screen.queryByText(/keeps working/)).toBeNull();
     expect(screen.queryByText(/Working ·/)).toBeNull();
   });
 });
@@ -152,6 +153,26 @@ describe("the field", () => {
     expect(screen.queryByText(en.common.effortLevel.max)).toBeNull();
     expect(screen.queryByText(/%/)).toBeNull();
   });
+});
+
+it("a chat without a title: the translated word, and nothing before it is loaded", async () => {
+  await show();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("New chat");
+  server.write("m", said("go", "x"));
+  await tick();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Chat$/);
+});
+
+it("a stop nobody could confirm can be tried again on the spot, also with text in the field", async () => {
+  const cancel = vi.fn(async () => {});
+  transport = server.transport({ cancel });
+  server.state = state(1, { working: "unknown", canStop: "unknown", lastStop: { turn: "T", outcome: "incomplete", at: "a" } });
+  await show();
+  fireEvent.change(field(), { target: { value: "typed" } });
+  fireEvent.click(button("Stop again")!);
+  await tick();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(button("Stopping …")).toBeDisabled();
 });
 
 describe("try again", () => {

@@ -6641,8 +6641,7 @@
     "toEnd": "Nach unten",
     "toEndNew": "Nach unten · {count} neu",
     "link": {
-      "lost": "Keine Verbindung",
-      "lostRunning": "Keine Verbindung · der Agent arbeitet weiter",
+      "lost": "Keine Verbindung · Stand {time}",
       "back": "Wieder verbunden · nichts verpasst",
       "backReloaded": "Wieder verbunden · Verlauf neu geladen",
       "close": "Schliessen"
@@ -6782,7 +6781,8 @@
       "context": "Kontext {pct} % voll",
       "drop": "Dateien hier ablegen, um sie anzuhängen",
       "background": "Antwort fertig · {count, plural, one {# Helfer arbeitet noch} other {# Helfer arbeiten noch}}",
-      "silent": "Vom Agenten kam seit einer Weile nichts. Ob er noch arbeitet, ist nicht bekannt."
+      "silent": "Vom Agenten kam seit einer Weile nichts. Ob er noch arbeitet, ist nicht bekannt.",
+      "stopAgain": "Nochmals stoppen"
     },
     "todo": {
       "progress": "{done} von {total} erledigt",
@@ -6843,7 +6843,9 @@
       "file_shortened": "das Protokoll wurde kürzer",
       "file_replaced": "das Protokoll wurde ersetzt",
       "file_gone": "das Protokoll ist weg",
-      "beginning_missing": "der Anfang fehlt"
-    }
+      "beginning_missing": "der Anfang fehlt",
+      "incomplete": "Ein Teil dieses Chats konnte nicht festgehalten werden"
+    },
+    "newChat": "Neuer Chat"
   }
 }

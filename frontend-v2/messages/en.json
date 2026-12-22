@@ -6641,8 +6641,7 @@
     "toEnd": "To the end",
     "toEndNew": "To the end · {count} new",
     "link": {
-      "lost": "No connection",
-      "lostRunning": "No connection · the agent keeps working",
+      "lost": "No connection · as of {time}",
       "back": "Reconnected · nothing missed",
       "backReloaded": "Reconnected · history loaded again",
       "close": "Close"
@@ -6782,7 +6781,8 @@
       "context": "Context {pct} % full",
       "drop": "Drop files to attach them",
       "background": "Answer finished · {count, plural, one {# helper still working} other {# helpers still working}}",
-      "silent": "Nobody has heard from the agent for a while. It is not known whether it still works."
+      "silent": "Nobody has heard from the agent for a while. It is not known whether it still works.",
+      "stopAgain": "Stop again"
     },
     "todo": {
       "progress": "{done} of {total} done",
@@ -6843,7 +6843,9 @@
       "file_shortened": "the record got shorter",
       "file_replaced": "the record was replaced",
       "file_gone": "the record is gone",
-      "beginning_missing": "the beginning is missing"
-    }
+      "beginning_missing": "the beginning is missing",
+      "incomplete": "Part of this chat could not be recorded"
+    },
+    "newChat": "New chat"
   }
 }

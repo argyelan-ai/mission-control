@@ -268,8 +268,12 @@ const CHECKS = {
     assert(text.includes(T.turn.stopUnconfirmed) && text.includes(T.turn.stopOpen), "says that nobody could confirm it");
     assert(!text.includes(T.turn.stopped.split(" {")[0]), "does not say stopped");
     await p.shot("05t-stop-not-confirmed");
-    await p.say("go on");
-    await until(async () => !(await p.text()).includes(T.turn.stopUnconfirmed), "gone with the next turn");
+    const again = p.btn(T.composer.stopAgain);
+    await again.click();
+    await until(async () => (await again.count()) === 1 && (await again.isEnabled()), "still not confirmed: it can be tried once more");
+    await dev("stopFails", { on: false });
+    await again.click();
+    await until(async () => !(await p.text()).includes(T.turn.stopUnconfirmed), "confirmed now: the word is gone");
   },
   "empty answer SEN-05": async () => {
     const p = await open("playground");
@@ -421,6 +425,16 @@ const CHECKS = {
     await p.btn(label).waitFor();
     same(await box.evaluate((e) => e.scrollTop), y, "stands still while reading");
     await p.shot("05i-to-the-end");
+    const covered = await p.btn(label).evaluate((e) => {
+      const a = e.getBoundingClientRect();
+      return [...document.querySelectorAll("main button, main a, main textarea, main article")].filter((x) => {
+        const b = x.getBoundingClientRect();
+        const box = x.closest("[data-scroller]")?.getBoundingClientRect();
+        const bottom = Math.min(b.bottom, box?.bottom ?? Infinity);
+        return x !== e && b.width && b.left < a.right && b.right > a.left && b.top < a.bottom - 1 && bottom > a.top + 1;
+      }).length;
+    });
+    same(covered, 0, "the button covers no button, no field and no message");
     await p.btn(label).click();
     await until(async () => (await gap()) <= 1, "back at the end");
     await box.evaluate((e) => (e.scrollTop = 0));
@@ -641,7 +655,9 @@ const CHECKS = {
     const p = await open("weather-running");
     await dev("down", { on: true });
     await p.page.locator('[data-link="lost"]').waitFor();
-    assert((await p.text()).includes(T.link.lostRunning), "the agent keeps working");
+    const strip = await p.page.locator('[data-link="lost"]').innerText();
+    assert(new RegExp(`^${T.link.lost.replace("{time}", "\\d\\d:\\d\\d")}$`).test(strip.trim()), `says as of when, claims nothing more (${strip})`);
+    same(await p.page.locator('[data-region="working"]').count(), 0, "no clock runs");
     const y = await p.page.locator("article").first().boundingBox();
     assert(y.y > 40, "covers nothing");
     same(await p.page.locator("[data-status=running] .ui-spin").count(), 0, "nothing spins without a connection");
@@ -700,7 +716,20 @@ const CHECKS = {
     await p.shot("01-loading");
     await dev("delay", { ms: 0 });
     await p.page.locator("article").first().waitFor();
+    const g = await open("gaps", { wait: false });
+    await until(async () => (await g.text()).includes(T.gap.incomplete), "says once that something is missing");
+    await g.shot("02c-something-missing");
+    await g.btn(T.link.close).click();
+    await g.page.reload();
+    await g.field.waitFor();
+    await sleep(500);
+    assert(!(await g.text()).includes(T.gap.incomplete), "read once, not said again");
+    await dev("put", { chat: "gaps", key: "m", event: { kind: "message", role: "assistant", text: "Before the gap." } });
+    await dev("put", { chat: "gaps", key: "gap:1", event: { kind: "gap", reason: "not_written", lost: null } });
+    await until(async () => (await g.page.locator("[data-scroller]").innerText()).trim().endsWith(T.gap.not_written), "a gap at the very end stands at the end");
+    await g.shot("02d-gap-at-the-end");
     const e = await open("empty");
+    same(await e.page.getByRole("heading", { level: 1 }).innerText(), T.newChat, "a chat without a title has the translated word");
     await until(async () => (await e.text()).includes(T.empty), "one sentence for an empty chat");
     await e.shot("02-empty");
     await dev("down", { on: true });

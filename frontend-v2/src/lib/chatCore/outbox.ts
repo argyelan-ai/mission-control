@@ -40,14 +40,18 @@ export interface Outbox {
   remove(messageId: string): void;
   draft(): string;
   saveDraft(text: string): void;
+  /** The word that something is missing was read here. */
+  toldIncomplete(): boolean;
+  setToldIncomplete(): void;
 }
 
 const OUTBOX = "chat.outbox.";
 const DRAFT = "chat.draft.";
+const TOLD = "chat.told.";
 
 /** Signing out: no unsent word of anybody stays on this device. */
 export function forgetUnsent(storage: Storage): void {
-  for (const key of Object.keys(storage)) if (key.startsWith(OUTBOX) || key.startsWith(DRAFT)) storage.removeItem(key);
+  for (const key of Object.keys(storage)) if ([OUTBOX, DRAFT, TOLD].some((p) => key.startsWith(p))) storage.removeItem(key);
 }
 
 /** `storage` may be full or forbidden (private window): then the chat works
@@ -55,6 +59,7 @@ export function forgetUnsent(storage: Storage): void {
 export function createOutbox(chatId: string, storage: Storage | null, userId: string): Outbox {
   const prefix = `${OUTBOX}${userId}.${chatId}.`;
   const draftKey = `${DRAFT}${userId}.${chatId}`;
+  const toldKey = `${TOLD}${userId}.${chatId}`;
   const attempt = <T>(fn: (s: Storage) => T, fallback: T): T => {
     try {
       return storage ? fn(storage) : fallback;
@@ -74,6 +79,8 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
       }, []),
     save: (item) => attempt((s) => s.setItem(prefix + item.messageId, JSON.stringify(item)), undefined),
     remove: (id) => attempt((s) => s.removeItem(prefix + id), undefined),
+    toldIncomplete: () => attempt((s) => s.getItem(toldKey) !== null, false),
+    setToldIncomplete: () => attempt((s) => s.setItem(toldKey, "1"), undefined),
     draft: () => attempt((s) => s.getItem(draftKey) ?? "", ""),
     saveDraft: (text) => attempt((s) => (text ? s.setItem(draftKey, text) : s.removeItem(draftKey)), undefined),
   };

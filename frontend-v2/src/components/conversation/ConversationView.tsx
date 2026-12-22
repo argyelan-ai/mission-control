@@ -6,11 +6,12 @@
  * Reachable only through the development page `/conversation` for now.
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { IconChevronLeft, IconWifi, IconWifiOff, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { useChat } from "@/lib/chatCore/useChat";
+import { formatClockTime } from "@/lib/clockTime";
 import { Composer } from "./Composer";
 import { Thread } from "./Thread";
 import { TodoStrip } from "./TodoStrip";
@@ -23,6 +24,7 @@ const NOTICE_MS = 6_000;
 /** Under the header, in the flow: it pushes the chat down, it covers nothing. */
 function LinkStrip({ chat, onClose }: { chat: ChatSnapshot; onClose: () => void }) {
   const t = useTranslations("conversation.link");
+  const locale = useLocale();
   const { link } = chat;
   if (link.kind === "ok") return null;
   const back = link.kind === "back";
@@ -30,8 +32,21 @@ function LinkStrip({ chat, onClose }: { chat: ChatSnapshot; onClose: () => void 
   return (
     <div role="status" data-link={link.kind} className="flex h-9 shrink-0 items-center justify-center gap-2 hairline-b bg-ui-sidebar text-sm touch:h-11">
       <Sign aria-hidden className={back ? "size-4 text-ui-ok" : "size-4 text-ui-muted-foreground"} stroke={STROKE} />
-      <span className="truncate">{back ? t(link.reloaded ? "backReloaded" : "back") : t(chat.timeline.working === "yes" ? "lostRunning" : "lost")}</span>
+      <span className="truncate">{back ? t(link.reloaded ? "backReloaded" : "back") : t("lost", { time: formatClockTime(new Date(link.since).toISOString(), locale) ?? "" })}</span>
       {back ? <Button variant="ghost" size="icon-sm" aria-label={t("close")} onClick={onClose}><IconX aria-hidden stroke={STROKE} /></Button> : null}
+    </div>
+  );
+}
+
+/** Said once, until it is read: nothing is lost silently. Where a gap entry is
+ *  loaded it says so itself, in its place. */
+function Incomplete({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
+  const t = useTranslations("conversation");
+  if (!chat.timeline.incomplete || chat.toldIncomplete) return null;
+  return (
+    <div role="status" data-region="incomplete" className="flex min-h-9 shrink-0 items-center justify-center gap-2 hairline-b bg-ui-sidebar pl-4 text-sm text-ui-muted-foreground touch:min-h-11">
+      <span className="min-w-0">{t("gap.incomplete")}</span>
+      <Button variant="ghost" size="icon-sm" aria-label={t("link.close")} onClick={session.dismissIncomplete}><IconX aria-hidden stroke={STROKE} /></Button>
     </div>
   );
 }
@@ -72,7 +87,8 @@ function Conversation({ chatId, onBack, actions }: ConversationViewProps) {
   const { session, chat } = useChat(chatId);
   const draft = useDraft(session);
   const [over, setOver] = useState(false);
-  const title = chat.store.state?.title || t("untitled");
+  // Nothing is claimed before the chat is here; an empty one is a new one.
+  const title = chat.store.state?.title || (!chat.store.loaded ? "" : chat.timeline.items.length || chat.outbox.length ? t("untitled") : t("newChat"));
   const files = (e: React.DragEvent) => [...e.dataTransfer.types].includes("Files");
 
   return (
@@ -98,6 +114,7 @@ function Conversation({ chatId, onBack, actions }: ConversationViewProps) {
         {actions}
       </header>
       <LinkStrip chat={chat} onClose={session.dismissLink} />
+      <Incomplete session={session} chat={chat} />
       <Thread session={session} chat={chat} onEdit={draft.putBack} />
       <Messages session={session} chat={chat} />
       {chat.timeline.plan ? <TodoStrip todo={chat.timeline.plan} /> : null}
