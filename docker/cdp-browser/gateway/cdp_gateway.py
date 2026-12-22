@@ -205,6 +205,13 @@ _SPARE_PAGE_DEADLINE = 5.0
 _HEALTH_DEADLINE = 5.0
 _ALREADY_GONE = re.compile(r"Failed to find context|No target with given id", re.I)
 
+# All that is ever passed on to the browser; any other path is answered 404
+# here. An allowlist, because the browser side reads paths more loosely than
+# the rules below do (`//json/list` is its tab list too, but unfiltered). One
+# trailing slash is a known shape: Playwright asks for `/json/version/`.
+_BROWSER_HTTP_RE = re.compile(r"/json(?:/(?:version|list|new)|/(?:activate|close)/[A-Za-z0-9-]+)?/?")
+_BROWSER_WS_RE = re.compile(r"/devtools/(?:browser|page)/[A-Za-z0-9-]+")
+
 # Commands that mean "the sending agent is working in this tab now".
 _CLAIM_METHODS = frozenset({
     "OMP.claimTarget",
@@ -1520,6 +1527,8 @@ class CdpGateway:
         if local_path == "/mc/access":
             return 200, "application/json", json.dumps(self.access.as_json()).encode()
 
+        if not _BROWSER_HTTP_RE.fullmatch(local_path.split("?", 1)[0]):
+            return 404, "text/plain", b"cdp-gateway: unknown path"
         agent = await self.identify(path, headers, peer_ip)
         if agent is None:
             return 404, "text/plain", b"cdp-gateway: unknown browser session"
@@ -1723,11 +1732,14 @@ class CdpGateway:
     ) -> None:
         """Pass one agent's CDP WebSocket through to Chromium unchanged,
         reading a copy of both directions to keep `GatewayState` current."""
+        upstream_path = strip_agent_prefix(req.target)
+        if not _BROWSER_WS_RE.fullmatch(upstream_path.split("?", 1)[0]):
+            await _respond(client_writer, 404, "text/plain", b"cdp-gateway: unknown path")
+            return
         agent = await self.identify(req.target, req.headers, peer_ip)
         if agent is None:
             await _respond(client_writer, 404, "text/plain", b"cdp-gateway: unknown browser session")
             return
-        upstream_path = strip_agent_prefix(req.target)
         me = asyncio.current_task()
         if me is not None:
             self._live_conns.setdefault(agent, set()).add(me)

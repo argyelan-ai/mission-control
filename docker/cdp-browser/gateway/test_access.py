@@ -59,6 +59,16 @@ async def call(port, path, method="GET", headers=None):
     return r.status_code, (r.json() if "json" in r.headers.get("content-type", "") else r.text)
 
 
+async def raw(port, target, headers=None):
+    """A GET with exactly this target; an HTTP client would tidy it up."""
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    lines = [f"GET {target} HTTP/1.1", f"Host: 127.0.0.1:{port}", *(f"{k}: {v}" for k, v in (headers or {}).items())]
+    writer.write(("\r\n".join(lines) + "\r\n\r\n").encode())
+    head, _, body = (await asyncio.wait_for(reader.read(), 5)).partition(b"\r\n\r\n")
+    writer.close()
+    return int(head.split(b" ")[1]), body.decode()
+
+
 async def register(port, client_id, token, agent=None, headers=None):
     return await call(port, f"/mc/clients/{client_id}" + (f"?agent={agent}" if agent else ""), "PUT",
                       {DIGEST_HEADER: digest_of(token), **(ADMIN if headers is None else headers)})
@@ -198,6 +208,51 @@ async def test_without_a_key_the_gateway_is_as_it_was_and_registers_nobody():
     assert (await register(port, A_ID, ALPHA, "alpha"))[0] == 503
     assert gateway.access.clients == {}
     server.close()
+
+
+# ── only the shapes the gateway knows ──────────────────────────────────────
+
+# Each of these must be answered by the gateway's own rule (filtered, or 404),
+# never handed to the browser as it came.
+ODD_SPELLINGS = [
+    "//json/list", "///json/list", "/json//list", "//json", "/json//", "/json/list//", "/./json/list",
+    "/x/../json/list", "/json/./list", "/json/%6cist", "/%6ason/list", "/JSON/list", "/json/List", "/json/list;x",
+    "/json/list/x", "/json/protocol", "/json/anything", "/json/close", "/json/close/", "/json/close/a/b",
+    "/json/activate/P1%2f", "/jsonx", "/", "/devtools/page/P1", "/mc", "/mc/unknown", "//mc/targets",
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["off", "report", "enforce"])
+async def test_unknown_shapes_are_not_passed_on(mode):
+    async with running(mode) as port:
+        assert (await call(port, "/a/beta/json/new?about:blank", "PUT", tok(BETA)))[0] == 200
+        for prefix in ("", "/a/alpha"):
+            for path in ODD_SPELLINGS:
+                status, body = await raw(port, prefix + path, tok(ALPHA))
+                refused = 401 if mode == "enforce" and path.startswith("/mc/") else 404
+                assert status == refused, (prefix + path, status, body[:200])
+
+
+@pytest.mark.asyncio
+async def test_known_shapes_still_pass():
+    async with running("enforce") as port:
+        _s, tab = await call(port, "/a/alpha/json/new?about:blank", "PUT", tok(ALPHA))
+        for path in ("/json", "/json/", "/json/list", "/json/list/", "/json/list?t=1"):
+            status, body = await raw(port, "/a/alpha" + path, tok(ALPHA))
+            assert status == 200 and [t["id"] for t in json.loads(body)] == [tab["id"]], path
+        # Playwright asks with the trailing slash.
+        for path in ("/json/version", "/json/version/", f"/json/activate/{tab['id']}", f"/json/close/{tab['id']}"):
+            assert (await raw(port, "/a/alpha" + path, tok(ALPHA)))[0] == 200, path
+
+
+@pytest.mark.asyncio
+async def test_a_websocket_opens_only_on_a_devtools_address():
+    async with running("enforce") as port:
+        for path in ("//devtools/page/P1", "/devtools//page/P1", "/devtools/page//P1", "/devtools/page/P1/x",
+                     "/x/devtools/page/P1", "/devtools/page/", "/devtools/other/P1", "/a/alpha//devtools/page/P1"):
+            assert await ws_status(port, path, tok(ALPHA)) == 404, path
+        assert await ws_status(port, "/devtools/page/P1", tok(ALPHA)) == 101
 
 
 # ── the register ───────────────────────────────────────────────────────────
