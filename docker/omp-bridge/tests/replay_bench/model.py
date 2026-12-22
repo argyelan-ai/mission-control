@@ -24,6 +24,8 @@ OP_KINDS = (
     "turn_end",            # prompt result; payload {"stopReason": str, "usage": dict | None}
     "turn_error",          # the prompt failed; payload {"message": str}
     "cancel",              # session/cancel sent; payload {}
+    "report",              # a line of the chat extension: a stored message and its entry id
+    "process_gone",        # the daemon was killed; the next op is a new process's
 )
 
 
@@ -74,6 +76,9 @@ class ReplaySide(Protocol):
     #:   "dedups"             an op delivered twice (same op_id) changes nothing
     #:   "survives_restart"   a restart anywhere leaves the same end picture
     #:   "last_state_counts"  a step's last state wins (see expected.py)
+    #:   "keeps_every_text"   no text of the wire or a report is missing (see
+    #:                        expected.lost_texts); the side has `end()`, which closes
+    #:                        an open turn, and `lines()`
     claims: frozenset
 
     def apply(self, op: Op) -> None:
@@ -108,3 +113,6 @@ class KnownDifference:
     signature: str
     reason: str
     recordings: Optional[tuple[str, ...]] = None
+    #: Only in these cases (the plan's label up to "@" or a blank): "clean",
+    #: "open-turn", "restart", "done-first", "repeat", "late-running", "mix".
+    cases: Optional[tuple[str, ...]] = None

@@ -1,0 +1,482 @@
+#!/usr/bin/env python3
+"""The journal in the chat daemon (ADR-117 §6): next to today's transcript,
+off by default, and never at the chat's expense."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
+
+import acp_chat  # noqa: E402
+import acp_chat_journal  # noqa: E402
+import acp_chat_pool  # noqa: E402
+import acp_client  # noqa: E402
+import chat_journal  # noqa: E402
+from test_acp_chat import FakeClient, SESSION_RESULT, make_session, read_lines, user_texts  # noqa: E402
+from test_acp_chat_interrupted import wait_for  # noqa: E402
+
+CHAT = "aaaaaaaa-0000-4000-8000-000000000001"
+
+
+def journal_file(tmp: Path, session="sid-1") -> Path:
+    return tmp / "sessions" / ".mc" / "journal" / f"{session}.jsonl"
+
+
+def lines(tmp: Path, type_=None, session="sid-1") -> list[dict]:
+    found = list(chat_journal.read_lines(journal_file(tmp, session)))
+    assert [x["n"] for x in found] == list(range(1, len(found) + 1))
+    return [x for x in found if type_ in (None, x["type"])]
+
+
+def start(tmp, client=None, **kw):
+    client = client or FakeClient(session_result=SESSION_RESULT)
+    sess = make_session(tmp, client, **{"journal": True, **kw})
+    sess.start()
+    return sess
+
+
+def run(sess, text="hi", **kw):
+    answer = sess.prompt(text, **kw)
+    assert answer["ok"], answer
+    assert sess.wait_idle(5)
+
+
+def kill(sess):
+    """The daemon is gone from one moment to the next: nothing is closed."""
+    with sess._lock:
+        sess._closed = True
+        sess._journal._stop.set()
+        sess._journal.map.journal.close()
+
+
+def in_a_turn(tmp, text="hi", **kw):
+    """A daemon killed after the first words of a reply."""
+    client = FakeClient(session_result=SESSION_RESULT, turns=[{"chunks": ["half ", "an answer"], "block": True}])
+    sess = start(tmp, client, **kw)
+    sess.prompt(text, origin="operator", message_id="m-1")
+    assert wait_for(lambda: "".join(sess._full_text) == "half an answer")
+    sess.prompt("held", mode="queue", message_id="m-2")
+    sess._journal.do("write_open")
+    kill(sess)
+    client._cancelled.set()
+    return sess
+
+
+# ---- the switch ------------------------------------------------------------------
+
+
+def test_off_by_default_nothing_is_written_and_nothing_else_changes(tmp_path):
+    sess = start(tmp_path, journal=False)
+    run(sess)
+    assert sorted(p.name for p in (tmp_path / "sessions" / ".mc").iterdir()) \
+        == sorted([sess.transcript_path.name, "previews"])
+    assert "journal" not in sess.state()
+    sess.close()
+
+
+def test_the_container_switches_it_on_by_its_environment_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(acp_chat.acp_model, "current_selector", lambda *a, **k: "p/m")
+    monkeypatch.setattr(acp_chat.acp_chat_events, "session_dir", lambda **k: tmp_path / "a" / "b" / "c")
+    hook = tmp_path / "ext.mjs"
+    hook.write_text("")
+    monkeypatch.setenv("OMP_CHAT_EXT_FILE", str(hook))
+    monkeypatch.delenv("MC_SEAL_PROFILE", raising=False)
+    monkeypatch.delenv(chat_journal.SWITCH_ENV, raising=False)
+    off = acp_chat.build_session()
+    assert off._journal is None and off._session_lock is None
+    assert off._client_factory()._report_hook is None
+    monkeypatch.setenv(chat_journal.SWITCH_ENV, "1")
+    on = acp_chat.build_session()
+    assert on._journal is not None and on._client_factory()._report_hook == str(hook)
+    further = acp_chat_pool.build_pool(on, mc=object())._factory(CHAT)
+    assert further._journal is not None and further._journal._chat == CHAT
+
+
+def test_a_sealed_place_keeps_its_gate_as_the_only_hook(monkeypatch):
+    monkeypatch.setenv("MC_SEAL_PROFILE", "sealed.reader")
+    monkeypatch.setenv("OMP_CHAT_EXT_FILE", __file__)
+    assert acp_client.chat_report_hook() is None
+
+
+# ---- a chat -----------------------------------------------------------------------
+
+
+def test_a_turn_stands_in_both_records_and_the_first_line_names_the_cut(tmp_path):
+    client = FakeClient(session_result=SESSION_RESULT, turns=[
+        {"chunks": ["Hello ", "you"], "usage": {"inputTokens": 5, "outputTokens": 2}}])
+    sess = start(tmp_path, client)
+    first = lines(tmp_path)[0]
+    copy = sess.transcript_path
+    assert (first["type"], first["copy"]["file"], first["via"]) == ("opened", copy.name, "new_session")
+    assert first["copy"]["bytes"] == len(copy.read_bytes().splitlines(True)[0]), "behind the header"
+    run(sess, "hi", origin="operator", message_id="m-1")
+    begin, = lines(tmp_path, "turn_started")
+    assert (begin["message"], begin["model"], begin["effort"]) == ("m-1", "model-a", "medium")
+    assert [(x["kind"], x["data"].get("role"), x["data"]["text"]) for x in lines(tmp_path, "entry")] == [
+        ("message", "user", "hi"), ("message", "assistant", "Hello you")]
+    end, = lines(tmp_path, "turn_ended")
+    assert (end["reason"], end["usage"]["output"], end["turn"]) == ("completed", 2, begin["turn"])
+    assert end["copy_bytes"] <= copy.stat().st_size
+    assert user_texts(read_lines(copy)) == ["hi"]
+    assert sess.state()["journal"]["ok"] is True
+    sess.close()
+    assert lines(tmp_path)[-1]["reason"] == "shutdown"
+
+
+def test_a_restart_goes_on_in_the_same_journal_and_writes_nothing_old_twice(tmp_path):
+    sess = start(tmp_path)
+    run(sess, "one", message_id="m-1")
+    sess.close()
+    replay = FakeClient(session_result=SESSION_RESULT, turns=[{"chunks": ["two"]}])
+    load = replay.load_session
+
+    def loads(*args, **kw):
+        replay.fire({"update": {"sessionUpdate": "agent_message_chunk", "messageId": "new",
+                                "content": {"type": "text", "text": "old words"}}})
+        return load(*args, **kw)
+
+    replay.load_session = loads
+    again = start(tmp_path, replay)
+    run(again, "two", message_id="m-2")
+    assert [x["via"] for x in lines(tmp_path, "opened")] == ["new_session", "pointer"]
+    assert "old words" not in journal_file(tmp_path).read_text()
+    assert again.transcript_path.name == lines(tmp_path, "opened")[1]["copy"]["file"]
+    again.close()
+
+
+def test_resumed_without_a_replay_where_the_agent_offers_it(tmp_path):
+    sess = start(tmp_path)
+    sess._apply_context_fill({"used": 10, "size": 100})
+    sess._write_state()
+    sess.close()
+    calls = []
+
+    class Resumes(FakeClient):
+        can_resume = True
+
+        def resume_session(self, sid, cwd):
+            calls.append(sid)
+            if self._load_raises is not None:
+                raise self._load_raises
+            self.last_session_result = dict(self._session_result)
+
+    client = Resumes(session_result=SESSION_RESULT)
+    again = start(tmp_path, client)
+    assert calls == ["sid-1"] and not [c for c in client.calls if c[0] == "load_session"]
+    assert again.state()["context"]["used"] == 10, "the replay used to say it"
+    again.close()
+    off = Resumes(session_result=SESSION_RESULT)
+    start(tmp_path, off, journal=False).close()
+    assert calls == ["sid-1"] and [c for c in off.calls if c[0] == "load_session"]
+
+
+# ---- what a kill leaves ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("loads", [True, False])
+def test_a_turn_cut_off_by_a_kill_is_closed_where_it_happened(tmp_path, loads):
+    """Kritik G6: also when the old session can no longer be loaded."""
+    in_a_turn(tmp_path)
+    client = FakeClient(session_result={**SESSION_RESULT, "sessionId": "sid-2"},
+                        load_raises=None if loads else acp_client.ACPError("no such session"))
+    again = start(tmp_path, client)
+    old = lines(tmp_path)
+    end, = [x for x in old if x["type"] == "turn_ended"]
+    assert (end["reason"], end["by"]) == ("interrupted", "next_start")
+    half = [x for x in old if x["type"] == "entry" and x["data"].get("role") == "assistant"]
+    assert [(x["data"]["text"], x["data"]["incomplete"]) for x in half] == [("half an answer", True)]
+    assert [(x["id"], x["status"]) for x in old if x["type"] == "message"][-1] == ("m-2", "lost")
+    assert not list(journal_file(tmp_path).parent.glob("*.open.json"))
+    if loads:
+        assert old[-1]["n"] > end["n"] and not journal_file(tmp_path, "sid-2").exists()
+    else:
+        new = lines(tmp_path, session="sid-2")
+        assert (new[0]["type"], new[0]["previous"]) == ("opened", "sid-1")
+        assert not [x for x in new if x["type"] == "turn_ended"]
+    cards = [x["data"]["code"] for x in lines(tmp_path, "entry", "sid-1" if loads else "sid-2")
+             if x["kind"] == "error"]
+    assert "turn_interrupted" in cards and "queue_lost" in cards
+    again.close()
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_the_next_session_of_a_chat_goes_on_behind_the_last_one(tmp_path, monkeypatch, known):
+    """The chat orders over all its sessions; the clock may have been set back."""
+    ahead = chat_journal.now_ms() + 3_600_000
+    monkeypatch.setattr(chat_journal, "now_ms", lambda: ahead)
+    monkeypatch.setattr(chat_journal.ChatJournal.__init__, "__kwdefaults__", {"clock": lambda: ahead})
+    sess = start(tmp_path)
+    run(sess)
+    sess.close()
+    monkeypatch.undo()
+    if not known:
+        (tmp_path / "state" / "acp-chat.json").unlink()
+        (tmp_path / "sessions" / "acp-chat-state.json").unlink()
+    client = FakeClient(session_result={**SESSION_RESULT, "sessionId": "sid-2"},
+                        load_raises=acp_client.ACPError("no such session"))
+    again = start(tmp_path, client)
+    run(again, "next")
+    old, new = lines(tmp_path), lines(tmp_path, session="sid-2")
+    assert min(x["ts"] for x in new if "ts" in x) > max(x["ts"] for x in old if "ts" in x)
+    assert all(x["began"] < x["ts"] for x in new if x["type"] == "turn_started")
+    again.close()
+
+
+def test_the_start_closes_a_further_chats_turn_too(tmp_path):
+    """It opens only with its next message, which may never come."""
+    in_a_turn(tmp_path, chat_id=CHAT)
+    (tmp_path / "state" / "acp-chat.json").unlink()
+    (tmp_path / "sessions" / "acp-chat-state.json").unlink()
+    main = start(tmp_path, FakeClient(session_result={**SESSION_RESULT, "sessionId": "sid-main"}))
+    assert [x["reason"] for x in lines(tmp_path, "turn_ended")] == ["interrupted"]
+    main.close()
+
+
+def test_a_further_chat_leaves_the_turns_of_others_alone(tmp_path):
+    in_a_turn(tmp_path)
+    (tmp_path / "state" / "acp-chat.json").unlink()
+    (tmp_path / "sessions" / "acp-chat-state.json").unlink()
+    other = start(tmp_path, FakeClient(session_result={**SESSION_RESULT, "sessionId": "sid-x"}), chat_id=CHAT)
+    assert lines(tmp_path, "turn_ended") == []
+    other.close()
+
+
+# ---- the other ends of a turn -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("turn,reason,code", [
+    ({"chunks": ["a"], "stopReason": "cancelled"}, "cancelled", None),
+    ({"raise": acp_client.ACPError("boom")}, "error", "rpc_error"),
+    ({"chunks": []}, "completed", "empty_turn"),
+    ({"chunks": ["ECONNREFUSED: Unable to connect. Is the computer able to access the url?"]},
+     "error", "model_unreachable"),
+])
+def test_every_turn_ends_and_says_how(tmp_path, turn, reason, code):
+    sess = start(tmp_path, FakeClient(session_result=SESSION_RESULT, turns=[turn]))
+    run(sess)
+    found = lines(tmp_path)
+    end = found[-1] if found[-1]["type"] == "turn_ended" else [x for x in found if x["type"] == "turn_ended"][-1]
+    assert (end["reason"], end.get("code")) == (reason, code)
+    last = [x for x in found if x["type"] == "entry"][-1]
+    if code:
+        assert (last["kind"], last["data"]["code"], last["turn"]) == ("error", code, end["turn"])
+        assert last["n"] < end["n"]
+    assert not [x for x in found if x["type"] == "entry" and "ECONNREFUSED" in x["data"].get("text", "")]
+    sess.close()
+
+
+def test_a_new_conversation_closes_one_journal_and_opens_the_next(tmp_path):
+    client = FakeClient(session_result=SESSION_RESULT, new_ids=["sid-1", "sid-2"],
+                        turns=[{"chunks": ["a"], "gate": (gate := threading.Event())}])
+    sess = start(tmp_path, client)
+    sess.prompt("one", message_id="m-1")
+    sess.new_session(mode="queue")
+    sess.prompt("two", mode="queue", message_id="m-2")
+    gate.set()
+    assert sess.wait_idle(5)
+    old, new = lines(tmp_path), lines(tmp_path, session="sid-2")
+    assert (old[-1]["type"], old[-1]["next"]) == ("closed", "sid-2")
+    assert [(x["id"], x["status"]) for x in old if x["type"] == "message"] == [
+        ("m-1", "accepted"), ("m-2", "accepted"), ("m-2", "moved")]
+    assert new[0]["previous"] == "sid-1"
+    assert min(x["ts"] for x in new if "ts" in x) > max(x["ts"] for x in old if "ts" in x)
+    assert [(x["id"], x["status"]) for x in new if x["type"] == "message"] == [("m-2", "accepted")]
+    assert [x["message"] for x in new if x["type"] == "turn_started"] == ["m-2"]
+    sess.close()
+
+
+# ---- when it fails -------------------------------------------------------------------------
+
+
+def test_a_disk_that_takes_no_line_costs_the_journal_not_the_chat(tmp_path, monkeypatch):
+    sess = start(tmp_path)
+    real = os.write
+
+    def full(fd, data):
+        if data.startswith(b'{"n":'):
+            raise OSError(28, "No space left on device")
+        return real(fd, data)
+
+    monkeypatch.setattr(chat_journal.os, "write", full)
+    run(sess, "one")
+    assert user_texts(read_lines(sess.transcript_path)) == ["one"]
+    mirror = json.loads(sess.state_file.read_text())["journal"]
+    assert mirror["ok"] is False and "No space" in mirror["problem"]["detail"] and mirror["waiting"] > 0
+    monkeypatch.setattr(chat_journal.os, "write", real)
+    run(sess, "two")
+    assert json.loads(sess.state_file.read_text())["journal"]["ok"] is True
+    assert [x["data"]["text"] for x in lines(tmp_path, "entry") if x["data"].get("role") == "user"] == ["one", "two"]
+    sess.close()
+
+
+@pytest.mark.parametrize("method", ["update", "turn_started", "turn_ended", "reply_done", "opened", "restore"])
+def test_an_error_inside_the_journal_never_reaches_the_chat(tmp_path, monkeypatch, method):
+    def broken(*a, **k):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(acp_chat_journal.acp_journal_mapper.JournalMapper, method, broken)
+    seen = []
+    write = acp_chat.ChatSession._write_state
+
+    def watch(self):
+        write(self)
+        seen.append(self.state()["journal"]["ok"])
+
+    monkeypatch.setattr(acp_chat.ChatSession, "_write_state", watch)
+    sess = start(tmp_path, FakeClient(session_result=SESSION_RESULT, turns=[{"chunks": ["fine"]}]))
+    run(sess, "one")
+    texts = [m for m in read_lines(sess.transcript_path) if m.get("message", {}).get("role") == "assistant"]
+    assert texts[-1]["message"]["content"][0]["text"] == "fine"
+    assert False in seen, "the state said so"
+    sess.close()
+
+
+def test_a_folder_that_cannot_be_made_costs_the_journal_not_the_chat(tmp_path):
+    (tmp_path / "sessions" / ".mc").mkdir(parents=True)
+    (tmp_path / "sessions" / ".mc" / "journal").write_text("a file")
+    sess = start(tmp_path)
+    run(sess, "one")
+    assert user_texts(read_lines(sess.transcript_path)) == ["one"]
+    assert sess.state()["journal"]["ok"] is False
+    sess.close()
+
+
+def test_without_the_extension_the_chat_goes_on_and_the_journal_says_so(tmp_path):
+    class NoReports(FakeClient):
+        _report_hook = "/x/mc-chat-ext.mjs"  # loaded, but silent
+
+    turns = [{"chunks": ["a"]}, {"chunks": ["b"]}]
+    sess = start(tmp_path, NoReports(session_result=SESSION_RESULT, turns=turns))
+    run(sess, "one")
+    began = time.monotonic()
+    run(sess, "two")
+    assert time.monotonic() - began < acp_chat.NATIVE_ID_WAIT_S, "waited for once, not every time"
+    said = [x for x in lines(tmp_path, "state") if "native_ids" in x]
+    assert [(x["native_ids"], x["native_ids_reason"]) for x in said] == [("missing", "no_report")]
+    assert sess.state()["journal"]["nativeIds"] == "missing"
+    sess.close()
+
+
+# ---- real processes ----------------------------------------------------------------------------
+
+
+def real(tmp, store="store", **kw):
+    env = {"PATH": "/usr/bin:/bin", "FAKE_OMP_STORE": str(tmp / store)}
+    (tmp / "work").mkdir(exist_ok=True)
+    (tmp / "state").mkdir(exist_ok=True)
+    return acp_chat.ChatSession(
+        client_factory=lambda: acp_client.ACPClient(
+            command=[sys.executable, str(HERE / "fake_omp_memory.py")], cwd=str(tmp / "work"), env=env),
+        cwd=str(tmp / "work"), state_dir=tmp / "state", sessions_dir=tmp / "sessions", journal=True, **kw)
+
+
+def test_two_daemons_one_session_the_second_is_refused_and_changes_nothing(tmp_path):
+    first = real(tmp_path)
+    first.start()
+    run(first, "one", message_id="m-1")
+    sid = first.state()["sessionId"]
+    pointer = (tmp_path / "state" / "acp-chat.json").read_text()
+    second = real(tmp_path)
+    with pytest.raises(acp_chat.chat_session_lock.SessionHeld):
+        second.start()
+    assert (tmp_path / "state" / "acp-chat.json").read_text() == pointer, "no new conversation in its place"
+    assert second._client is None or second._client._proc is None, "its process is gone"
+    run(first, "two", message_id="m-2")
+    assert json.loads((tmp_path / "store" / f"{sid}.json").read_text()) == ["one", "two"]
+    first.close()
+    third = real(tmp_path)
+    third.start()
+    run(third, "three", message_id="m-3")
+    assert json.loads((tmp_path / "store" / f"{sid}.json").read_text()) == ["one", "two", "three"]
+    third.close()
+
+
+def test_a_lock_that_cannot_be_written_costs_neither_the_chat_nor_the_conversation(tmp_path, monkeypatch):
+    first = real(tmp_path)
+    first.start()
+    run(first, "one", message_id="m-1")
+    sid = first.state()["sessionId"]
+    first.close()
+
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(acp_chat.chat_session_lock.os, "link", full)
+    second = real(tmp_path)
+    second.start()
+    run(second, "two", message_id="m-2")
+    assert second.state()["sessionId"] == sid, "no new conversation in its place"
+    said = second.state()["journal"]
+    assert said["ok"] is False and said["problem"]["code"] == "lock_not_written"
+    second.close()
+
+
+def test_a_child_that_died_makes_way_for_the_next_one(tmp_path):
+    sess = real(tmp_path)
+    sess.start()
+    run(sess, "one")
+    sess._client._proc.kill()
+    sess._client._proc.wait()
+    run(sess, "two")
+    found = lines(tmp_path, session=sess.state()["sessionId"])
+    assert [x["via"] for x in found if x["type"] == "opened"] == ["new_session", "restart"]
+    assert [x["reason"] for x in found if x["type"] == "turn_ended"] == ["completed", "completed"]
+    sess.close()
+
+
+def test_the_raw_recording_is_off_and_one_file_switches_it_on(tmp_path):
+    from replay_bench import recording
+
+    sess = real(tmp_path)
+    sess.start()
+    run(sess, "one")
+    sess.close()
+    wire = tmp_path / "sessions" / ".mc" / "wire"
+    assert not wire.exists()
+    (tmp_path / "state" / acp_chat_journal.RECORD_FLAG).touch()
+    sess = real(tmp_path)
+    sess.start()
+    run(sess, "two")
+    sess.close()
+    made, = wire.iterdir()
+    assert made.stat().st_mode & 0o077 == 0, "readable by its owner only"
+    assert [(o.kind, o.payload.get("text")) for o in recording.load_recording(made).ops if o.kind == "user"] \
+        == [("user", "two")]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_the_extension():
+    r = subprocess.run(["node", str(HERE / "test_mc_chat_ext.mjs")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "ALL PASS" in r.stdout, r.stdout + r.stderr
+
+
+def test_reports_reach_the_client_and_a_leftover_child_does_not_hold_it(tmp_path):
+    """The pipe's other end is inherited by whatever the agent starts."""
+    code = ("import os,sys,subprocess,json\n"
+            "fd=int(os.environ['MC_CHAT_REPORT_FD'])\n"
+            "subprocess.Popen(['sleep','20'],pass_fds=(fd,))\n"
+            "os.write(fd,b'{\"type\":\"message\",\"id\":\"a1\"}\\nnot json\\n{\"id\":\"a2\"}\\n')\n"
+            "sys.stdin.read()\n")
+    got, client = [], acp_client.ACPClient(command=[sys.executable, "-c", code], cwd=str(tmp_path),
+                                           report_hook="ignored.mjs")
+    client.on_report(got.append)
+    client._ensure_process()
+    assert wait_for(lambda: len(got) == 2)
+    assert [r["id"] for r in got] == ["a1", "a2"]
+    client.close()
+    assert wait_for(lambda: not [t for t in threading.enumerate() if t.name == "acp-reports"])
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main([__file__, "-q"]))

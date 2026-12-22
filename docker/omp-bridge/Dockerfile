@@ -163,6 +163,14 @@ COPY acp_chat_events.py   /opt/omp-bridge/acp_chat_events.py
 COPY acp_chat.py          /opt/omp-bridge/acp_chat.py
 COPY acp_chat_pool.py     /opt/omp-bridge/acp_chat_pool.py
 COPY acp_chat_delivery.py /opt/omp-bridge/acp_chat_delivery.py
+# The chat journal (ADR-117 §6): off unless OMP_ACP_CHAT_JOURNAL is on, but
+# acp_chat.py imports the modules at start either way. mc-chat-ext.mjs is the
+# omp extension that reports omp's own entry ids; loaded with the journal only.
+COPY acp_chat_journal.py  /opt/omp-bridge/acp_chat_journal.py
+COPY acp_journal_mapper.py /opt/omp-bridge/acp_journal_mapper.py
+COPY chat_journal.py      /opt/omp-bridge/chat_journal.py
+COPY chat_session_lock.py /opt/omp-bridge/chat_session_lock.py
+COPY mc-chat-ext.mjs      /opt/omp-bridge/mc-chat-ext.mjs
 # sink_migration.py (S1-R3): acp_chat.py imports it at start — moves MC's old
 # display copies into <folder>/.mc/. Without this line the chat daemon does not
 # start (tests/test_dockerfile_copies_modules.py guards every such import).

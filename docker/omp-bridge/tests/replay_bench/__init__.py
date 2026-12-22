@@ -12,6 +12,9 @@ Layout:
   compare.py           reader views -> differences -> explained / unexplained
   expected.py          the rule "the last state of a step counts", as a check
   sink_side.py         TODAY's side: ACPEventMapper + ChatEventSink + the real reader
+  journal_side.py      the chat journal: JournalMapper + ChatJournal, read by the rules of
+                       docs/specs/chat-journal.md
+  clean_recording.py   makes a recording of the daemon fit for the repo
   wrong_sides.py       deliberately wrong sides that prove the comparison bites
   known_differences.py the list of differences that were explained (reviewed)
   runner.py            run a plan through a side; the whole bench over many cases

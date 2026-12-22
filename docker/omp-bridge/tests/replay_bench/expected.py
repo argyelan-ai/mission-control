@@ -18,7 +18,8 @@ def last_state_per_tool(ops: list[Op]) -> dict[str, str]:
     seeded: set[str] = set()
     state: dict[str, str] = {}
     for op in ops:
-        if op.kind == "turn_end" or op.kind == "turn_error":
+        if op.kind in ("turn_end", "turn_error", "process_gone"):
+            seeded.clear()  # what comes later for its steps changes nothing any more
             for tid, st in list(state.items()):
                 if st == "running":
                     state[tid] = "ended"
@@ -84,3 +85,37 @@ def last_state_violations(entries: list[dict], ops: list[Op]) -> list[str]:
         if (want == "running") != (got == "running"):
             bad.append(f"{tid}: wire {want}, reader {got}")
     return bad
+
+
+def _squeezed(value) -> str:
+    return "".join(str(value or "").split())
+
+
+def lost_texts(ops: list[Op], lines: list[dict]) -> list[str]:
+    """Texts that came on the wire or in a report of the chat's own session
+    and stand nowhere in the journal. Nothing the harness said may be lost
+    without a word: not a chunk, not the reply of a turn nobody asked for,
+    not the result of a helper. ``lines``: the journal; only the last line of
+    a key counts, as for a reader."""
+    last: dict[str, dict] = {}
+    for line in lines:
+        last[line.get("key") or f"n{line['n']}"] = line
+    kept = []
+    # A result is replaced when the step goes on; an earlier line still has it.
+    kept += [(line.get("data") or {}).get("result") for line in lines]
+    for line in sorted(last.values(), key=lambda x: (x.get("ts") or "", x["n"])):
+        data = line.get("data") or {}
+        kept += [data.get("text"), (line.get("cause") or {}).get("text"), line.get("text")]
+    journal = _squeezed("".join(str(t) for t in kept if t))
+    pieces: list[tuple[str, str]] = []
+    for op in ops:
+        update = (op.payload.get("update") or {}) if op.kind == "update" else {}
+        if update.get("sessionUpdate") in ("agent_message_chunk", "agent_thought_chunk"):
+            pieces.append((op.op_id, (update.get("content") or {}).get("text")))
+        elif op.kind == "report" and op.payload.get("session") == "chat":
+            pieces += [(op.op_id, op.payload.get(k)) for k in ("text", "thought", "summary")]
+        elif op.kind == "user":
+            pieces.append((op.op_id, op.payload.get("text")))
+    # Colour codes of a tool's output and what was cut for length are no loss.
+    return [f"{op_id}: {str(text)[:80]!r}" for op_id, text in pieces
+            if text and _squeezed(text)[:2000] not in journal]

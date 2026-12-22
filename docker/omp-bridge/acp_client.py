@@ -32,6 +32,7 @@ import errno
 import json
 import logging
 import os
+import select
 import stat
 import subprocess
 import threading
@@ -235,6 +236,15 @@ def default_command() -> list[str]:
     return cmd + card_prompt_args()
 
 
+def chat_report_hook() -> Optional[str]:
+    """The chat extension of the image (mc-chat-ext.mjs), or None: an image
+    without it, or a sealed place, whose tool gate is the only hook there is."""
+    if os.environ.get("MC_SEAL_PROFILE"):
+        return None
+    hook = os.environ.get("OMP_CHAT_EXT_FILE", "/opt/omp-bridge/mc-chat-ext.mjs")
+    return hook if os.path.isfile(hook) else None
+
+
 def operating_card_path() -> str:
     """Where docker_agent_sync writes the agent's Operating Card:
     `$HOME/.claude/CARD.md` (the claude-config bind mount). The file exists
@@ -379,8 +389,18 @@ class ACPClient:
         command: Optional[list[str]] = None,
         cwd: Optional[str] = None,
         env: Optional[dict] = None,
+        report_hook: Optional[str] = None,
     ):
+        """``report_hook``: an extension file that reports every stored
+        message on a pipe of its own (:meth:`on_report`)."""
         self._command = command or default_command()
+        self._report_hook = report_hook
+        self._report_cb: Optional[Callable[[dict], None]] = None
+        # Sees every message in both directions (`acp_chat_journal.wire_tap`).
+        self.tap: Optional[Callable[[str, Any], None]] = None
+        # What `initialize` answered: who runs, and what it can do.
+        self.agent_info: dict = {}
+        self.can_resume = False
         self._cwd = cwd
         self._fs_jail: Optional[str] = None  # realpath(cwd) — fs/* restricted here (Review #464 Major)
         # Served too once a session exists: the deliverables root(s) and,
@@ -427,16 +447,37 @@ class ACPClient:
             return self._proc
         if self._closed:
             raise ACPError("client is closed")
-        self._proc = subprocess.Popen(
-            self._command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
-            cwd=self._cwd,
-            env=self._env,
-        )
+        command, options, report_pipe = self._command, {}, None
+        if self._report_hook and self._report_cb is not None:
+            report_pipe = os.pipe()
+            command = [*command, "--hook", self._report_hook]
+            options = {"pass_fds": (report_pipe[1],)}
+            env = dict(os.environ if self._env is None else self._env)
+            env["MC_CHAT_REPORT_FD"] = str(report_pipe[1])
+        else:
+            env = self._env
+        try:
+            self._proc = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+                cwd=self._cwd,
+                env=env,
+                **options,
+            )
+        except BaseException:
+            if report_pipe is not None:
+                os.close(report_pipe[0])
+            raise
+        finally:
+            if report_pipe is not None:
+                os.close(report_pipe[1])
+        if report_pipe is not None:
+            threading.Thread(target=self._read_reports, args=(report_pipe[0], self._proc),
+                             name="acp-reports", daemon=True).start()
         self._start_error = None
         self._reader = threading.Thread(
             target=self._read_loop, name="acp-reader", daemon=True
@@ -448,6 +489,38 @@ class ACPClient:
         self._stderr_drain.start()
         atexit.register(self.close)
         return self._proc
+
+    def _read_reports(self, fd: int, proc: subprocess.Popen) -> None:
+        """The extension's lines, until the child is gone. Not until the pipe
+        ends: a server the agent started holds the other end open."""
+        rest = b""
+        try:
+            while True:
+                if not select.select([fd], [], [], 1.0)[0]:
+                    if proc.poll() is not None:
+                        return
+                    continue
+                data = os.read(fd, 65536)
+                if not data:
+                    return
+                *lines, rest = (rest + data).split(b"\n")
+                for raw in lines:
+                    try:
+                        report = json.loads(raw)
+                        if isinstance(report, dict):
+                            self._tapped("ext", report)
+                            self._report_cb(report)
+                    except Exception:  # noqa: BLE001 — a bad report costs an id, not the chat
+                        logger.exception("chat extension report failed")
+        finally:
+            os.close(fd)
+
+    def _tapped(self, direction: str, message: Any) -> None:
+        if self.tap is not None:
+            try:
+                self.tap(direction, message)
+            except Exception:  # noqa: BLE001 — a recording never costs the chat
+                logger.exception("wire tap failed")
 
     def _drain_stderr(self) -> None:
         proc = self._proc
@@ -468,6 +541,7 @@ class ACPClient:
                 except json.JSONDecodeError:
                     logger.warning("non-JSON stdout line: %.200s", line)
                     continue
+                self._tapped("<-", msg)
                 try:
                     self._dispatch(msg)
                 except Exception:  # noqa: BLE001 — callback isolation
@@ -677,6 +751,7 @@ class ACPClient:
         assert proc.stdin
         data = json.dumps(obj)
         with self._writer_lock:
+            self._tapped("->", obj)
             try:
                 proc.stdin.write(data + "\n")
                 proc.stdin.flush()
@@ -738,6 +813,10 @@ class ACPClient:
             "protocolVersion": 1,
             "clientCapabilities": capabilities,
         }, timeout=timeout)
+        info = result.get("agentInfo")
+        self.agent_info = dict(info) if isinstance(info, dict) else {}
+        offered = (result.get("agentCapabilities") or {}).get("sessionCapabilities")
+        self.can_resume = isinstance(offered, dict) and "resume" in offered
         return result
 
     @staticmethod
@@ -792,7 +871,18 @@ class ACPClient:
         the server does not know the id — the caller falls back to
         session/new and reports `session_reset`.
         """
-        result = self._request("session/load", {
+        return self._reopen("session/load", session_id, cwd, mcp_servers, timeout)
+
+    def resume_session(self, session_id: str, cwd: str,
+                       mcp_servers: Optional[list] = None,
+                       timeout: float = 60.0) -> dict:
+        """`session/resume`: like `load_session`, but the agent does not
+        replay the conversation. Only when it offers that (`can_resume`)."""
+        return self._reopen("session/resume", session_id, cwd, mcp_servers, timeout)
+
+    def _reopen(self, method: str, session_id: str, cwd: str,
+                mcp_servers: Optional[list], timeout: float) -> dict:
+        result = self._request(method, {
             "sessionId": session_id,
             "cwd": cwd,
             "mcpServers": self._session_mcp_servers(mcp_servers),
@@ -869,6 +959,11 @@ class ACPClient:
         config_option_update, session_info_update.
         """
         self._event_cbs.append(cb)
+
+    def on_report(self, cb: Callable[[dict], None]) -> None:
+        """Register the callback of the message reports (``report_hook``).
+        Before the child starts; without it the extension is not loaded."""
+        self._report_cb = cb
 
     def on_permission(self, cb: Callable[[dict], str]) -> None:
         """Register the permission decision callback.

@@ -47,11 +47,11 @@ def _ops(plan):
 
 
 def test_every_recording_is_found(scenarios):
-    """11 plain fixtures + 18 omp 18.14.2 samples (16 and 20 are request-body and
+    """11 plain fixtures + 30 omp 18.14.2 samples (16 and 20 are request-body and
     effort measurements, not ACP streams). A recording that vanishes is noticed."""
     assert sum(1 for n in scenarios if n.startswith("acp-")) == 11
-    assert len([p for p in SAMPLES.glob("*.ndjson")]) == 18
-    assert len(scenarios) == 29
+    assert len([p for p in SAMPLES.glob("*.ndjson")]) == 30
+    assert len(scenarios) == 41
 
 
 def test_ops_only_use_known_kinds(scenarios):
@@ -114,7 +114,7 @@ def test_whole_default_bench_runs_well_under_a_minute(scenarios):
 
 @pytest.mark.parametrize("wrong", ALL_WRONG_SIDES, ids=lambda c: c.flaw)
 def test_each_deliberately_wrong_side_is_caught(scenarios, wrong):
-    report = runner.bench(TodaySide, wrong, scenarios.values(), KNOWN_DIFFERENCES, range(2))
+    report = runner.bench(TodaySide, wrong, scenarios.values(), [], range(2))
     assert report.unexplained, f"the comparison did not notice the flaw {wrong.flaw!r}"
 
 
@@ -144,7 +144,16 @@ def test_a_difference_is_explained_only_by_its_exact_signature_and_recording():
     assert explain([d], "10-subagent", known)[1] == []
     assert explain([d], "08-live-output", known)[1] == [d]          # other recording: still unexplained
     assert explain([d], "10-subagent", [KnownDifference("tool:result", "x")])[1] == [d]  # other field
-    assert KNOWN_DIFFERENCES == [], "an explained difference needs a reviewed entry AND a reason; none exist yet"
+    only_restart = [KnownDifference("tool:status", "x", cases=("restart",))]
+    assert explain([d], "10-subagent", only_restart, "restart@7")[1] == []
+    assert explain([d], "10-subagent", only_restart, "repeat seed=7")[1] == [d]  # other interruption
+
+
+def test_every_known_difference_has_a_reason_and_a_limit():
+    for known in KNOWN_DIFFERENCES:
+        assert len(known.reason) > 40, known
+        assert known.recordings or known.cases, f"no wildcard: {known}"
+        assert not known.recordings or set(known.recordings) <= {p.stem for p in recording.discover(RPC)}, known
 
 
 # ---- the interruptions -------------------------------------------------------

@@ -858,3 +858,8 @@ When `OMP_DRIVER=acp`, `start_native` additionally opens tmux window 3 `win3`: `
 ## Rollout
 
 PR A (bridge daemon + ctl + entrypoint + tests) → PR B (backend) → PR C (frontend) → PR D (Hermes). Container recreate of the ACP agent only after Boss reports the #148 follow-up task finished; hermes-bridge reload only after Hermes' task G5 — both announced to Boss first.
+
+## The journal beside it (ADR-117)
+
+The chat core does not read this transcript but a journal the daemon writes next to it, off by
+default: [chat-journal.md](chat-journal.md).

@@ -56,11 +56,16 @@ class TodaySide:
         self._tool_names = dict(scenario.tool_names)
         self._sink = acp_chat_events.ChatEventSink(self._root, SESSION_ID)
         self._path: Optional[Path] = self._sink.path
+        self._starts = 0
         self._new_process_state()
 
     # ---- the daemon's in-memory state; lost on restart --------------------
     def _new_process_state(self) -> None:
         self._mapper = acp_chat_events.ACPEventMapper()
+        # As the daemon: a new process never gives out an entry id again (the
+        # reader drops a second line with the same id).
+        self._mapper.seq = self._starts << 20
+        self._starts += 1
         self._mapper.tool_name_resolver = self._tool_names.get
         self._mapper.set_session_id(SESSION_ID)
         self._full_text: list[str] = []
@@ -116,7 +121,12 @@ class TodaySide:
             self._emit(m.flush_on_abort())
             self._emit(m.map_final_assistant_message("", stop_reason="error"))
             self._emit(m.map_chat_error("rpc_error", p.get("message", "")))
-        # "cancel": the wire request has no line of its own; the turn_end
+        elif op.kind == "process_gone":
+            # The next daemon's card (acp_chat `_report_interrupted_turn`).
+            self.restart()
+            self._emit(self._mapper.map_chat_error(
+                acp_chat.TURN_INTERRUPTED, "turn unknown", acp_chat._TURN_INTERRUPTED_NEUTRAL_TEXT))
+        # "report": today's side never learns of it. "cancel": the wire request has no line of its own; the turn_end
         # that follows ("cancelled") is what the transcript records.
 
     # ---- the reader -------------------------------------------------------
