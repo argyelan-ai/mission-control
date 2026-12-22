@@ -78,10 +78,14 @@ class Chat(SQLModel, table=True):
     #: ``session/new`` returned it. ``None`` on default chats and on chats
     #: whose first session has not started yet.
     native_session_id: str | None = Field(default=None, max_length=200)
-    #: Next free ``chat_events.seq`` — bumped atomically by the writer
-    #: (``UPDATE … SET next_seq = next_seq + n RETURNING``) so the live sink
-    #: and the importer never hand out the same number.
+    #: Next free ``chat_events.seq`` and ``chat_events.rev``. Both move only
+    #: in ``services/chat_core/write.py``, under this row's lock.
     next_seq: int = Field(default=1, sa_column=Column(BigInteger, nullable=False, server_default="1"))
+    next_rev: int = Field(default=1, sa_column=Column(BigInteger, nullable=False, server_default="1"))
+    #: The rev of the last change that no entry carries: entries deleted,
+    #: moved away, hidden or shown again by a clear. A reader that holds an
+    #: older rev must load the history again (0 = never happened).
+    reset_rev: int = Field(default=0, sa_column=Column(BigInteger, nullable=False, server_default="0"))
     last_activity_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
@@ -161,6 +165,7 @@ class ChatEvent(SQLModel, table=True):
     __tablename__ = "chat_events"
     __table_args__ = (
         UniqueConstraint("chat_id", "seq", name="uq_chat_events_seq"),
+        UniqueConstraint("chat_id", "rev", name="uq_chat_events_rev"),
         # The dedupe key: the importer and the live tailer derive the same
         # key for the same event, so a re-run or an overlap never doubles it.
         UniqueConstraint("chat_id", "source_key", name="uq_chat_events_source"),
@@ -170,7 +175,12 @@ class ChatEvent(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     chat_id: uuid.UUID = Field(foreign_key="chats.id", ondelete="CASCADE")
     session_id: uuid.UUID = Field(foreign_key="chat_sessions.id", index=True, ondelete="CASCADE")
+    #: Import order, given once. The place in the chat is ``(ts, seq)``.
     seq: int = Field(sa_column=Column(BigInteger, nullable=False))
+    #: The chat's change counter at this row's last write (insert or update):
+    #: "what changed since rev N", never a position. Given only by
+    #: ``services/chat_core/write.py``.
+    rev: int = Field(sa_column=Column(BigInteger, nullable=False))
     source_key: str = Field(max_length=300)
     ts: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     kind: str = Field(max_length=40)

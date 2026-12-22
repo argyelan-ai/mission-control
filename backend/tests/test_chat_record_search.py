@@ -40,7 +40,7 @@ async def _chat(title: str, events: list[tuple], *, agent_id=None, owner=None, a
         await s.flush()
         for seq, (kind, role, text, minute) in enumerate(events, start=1):
             ev = ChatEvent(
-                chat_id=chat.id, session_id=sess.id, seq=seq, source_key=f"k{seq}",
+                chat_id=chat.id, session_id=sess.id, seq=seq, rev=seq, source_key=f"k{seq}",
                 ts=T0 + timedelta(minutes=minute), kind=kind, role=role,
                 payload={"kind": kind, "role": role, "text": text}, search_text=text,
             )
@@ -304,7 +304,7 @@ async def test_subagent_traffic_is_not_searched():
         await s.flush()
         for seq, (role, side) in enumerate([("user", True), ("assistant", True)], start=1):
             s.add(ChatEvent(
-                chat_id=chat.id, session_id=sess.id, seq=seq, source_key=f"k{seq}",
+                chat_id=chat.id, session_id=sess.id, seq=seq, rev=seq, source_key=f"k{seq}",
                 ts=T0, kind="message", role=role,
                 payload={"kind": "message", "role": role, "text": "walrus", "sidechain": side},
                 search_text="walrus",

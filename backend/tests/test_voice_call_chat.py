@@ -106,7 +106,7 @@ async def _card_rows(chat, n: int, kind: str = "card"):
         base = uuid.uuid4().int % 10**9
         for i in range(n):
             s.add(ChatEvent(
-                chat_id=chat.id, session_id=sess.id, seq=base + i, source_key=f"card:{uuid.uuid4()}",
+                chat_id=chat.id, session_id=sess.id, seq=base + i, rev=base + i, source_key=f"card:{uuid.uuid4()}",
                 kind=kind, payload={"kind": kind},
             ))
         await s.commit()

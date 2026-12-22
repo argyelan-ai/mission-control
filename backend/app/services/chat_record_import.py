@@ -38,11 +38,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from sqlalchemy import delete
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.services import chat_record
+from app.services.chat_core import write as core_write
 from app.utils import utcnow
 
 logger = logging.getLogger(__name__)
@@ -280,8 +280,8 @@ async def import_session_file(
         # this session itself (switch, install request, card) are in no
         # transcript and would be lost for good.
         table = ChatEvent.__table__
-        await db.execute(
-            delete(table).where(table.c.session_id == row.id, chat_record.transcript_rows(table.c.source_key))
+        await core_write.remove_entries(
+            db, table.c.session_id == row.id, chat_record.transcript_rows(table.c.source_key)
         )
         row.transcript_path = str(path)
         row.imported_bytes = 0
