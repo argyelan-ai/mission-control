@@ -1,0 +1,7 @@
+{"name": "19-reload-after-kill", "frames": [
+{"entry": {"id": "f3658c60-d115-56ba-998c-9fa05ab2c58e", "rev": 1, "seq": 1, "ts": "2026-01-05T09:00:00.000000+00:00", "sessionId": "recorded", "turnId": null, "event": {"kind": "message", "role": "user", "text": "Codeword? Did the last command finish? No tools, one sentence.", "ts": "2026-01-05T09:00:00.000000+00:00", "model": null, "sidechain": false, "messageId": "5c078ac6-607a-5554-932e-02785baf33a5", "delivery": {"state": "handed_over", "attempt": 1}}}},
+{"entry": {"id": "127f5330-20c9-5452-8d80-6f9d3688a533", "rev": 2, "seq": 2, "ts": "2026-01-05T09:00:00.000000+00:00", "sessionId": "recorded", "turnId": "t1", "event": {"kind": "turn", "turnId": "t1", "status": "running", "startedAt": "2026-01-05T09:00:00.000000+00:00", "messageId": "5c078ac6-607a-5554-932e-02785baf33a5"}}},
+{"volatile": {"kind": "preview", "uuid": null, "ts": "2026-01-05T09:00:02.000000+00:00", "text": "The", "source": "acp", "block": "thinking", "chars": 3}},
+{"volatile": {"kind": "preview", "uuid": null, "ts": "2026-01-05T09:00:03.000000+00:00", "text": "The user asks", "source": "acp", "block": "thinking", "chars": 13}},
+{"volatile": {"kind": "preview", "uuid": null, "ts": "2026-01-05T09:00:04.000000+00:00", "text": "The user asks:", "source": "acp", "block": "thinking", "chars": 14}}
+]}

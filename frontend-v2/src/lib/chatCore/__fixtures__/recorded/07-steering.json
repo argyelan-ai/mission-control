@@ -1,0 +1,9 @@
+{"name": "07-steering", "frames": [
+{"entry": {"id": "1019db7a-8f8d-5b02-abf3-51dfc87649c0", "rev": 1, "seq": 1, "ts": "2026-01-05T09:00:00.000000+00:00", "sessionId": "recorded", "turnId": "t1", "event": {"kind": "turn", "turnId": "t1", "status": "running", "startedAt": "2026-01-05T09:00:00.000000+00:00", "messageId": "0dc076bc-432e-51ea-9fb9-7617cf38830e"}}},
+{"volatile": {"kind": "preview", "uuid": null, "ts": "2026-01-05T09:00:04.000000+00:00", "text": "The", "source": "acp", "block": "thinking", "chars": 3}},
+{"volatile": {"kind": "preview", "uuid": null, "ts": "2026-01-05T09:00:05.000000+00:00", "text": "The command was background", "source": "acp", "block": "thinking", "chars": 26}},
+{"volatile": {"kind": "preview", "uuid": null, "ts": "2026-01-05T09:00:06.000000+00:00", "text": "The command was backgrounded as", "source": "acp", "block": "thinking", "chars": 31}},
+{"volatile": {"kind": "preview", "uuid": null, "ts": "2026-01-05T09:00:08.000000+00:00", "text": "The command was backgrounded as1. It will", "source": "acp", "block": "thinking", "chars": 41}},
+{"volatile": {"kind": "preview", "uuid": null, "ts": "2026-01-05T09:00:09.000000+00:00", "text": "The command was backgrounded as1. It will finish and deliver", "source": "acp", "block": "thinking", "chars": 60}},
+{"volatile": {"kind": "preview", "uuid": null, "ts": "2026-01-05T09:00:10.000000+00:00", "text": "The command was backgrounded as1. It will finish and deliver output", "source": "acp", "block": "thinking", "chars": 67}}
+]}

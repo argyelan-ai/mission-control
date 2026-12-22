@@ -1,0 +1,4 @@
+{"name": "acp-silent-cancel", "frames": [
+{"entry": {"id": "4d064b26-e24d-5d35-90b6-13c82802cd1a", "rev": 1, "seq": 1, "ts": "2026-01-05T09:00:00.000000+00:00", "sessionId": "recorded", "turnId": "t1", "event": {"kind": "turn", "turnId": "t1", "status": "running", "startedAt": "2026-01-05T09:00:00.000000+00:00", "messageId": "a7e1bf29-4902-5888-a2cc-e7c31ec71b24"}}},
+{"entry": {"id": "4d064b26-e24d-5d35-90b6-13c82802cd1a", "rev": 2, "seq": 1, "ts": "2026-01-05T09:00:00.000000+00:00", "sessionId": "recorded", "turnId": "t1", "event": {"kind": "turn", "turnId": "t1", "status": "ended", "startedAt": "2026-01-05T09:00:00.000000+00:00", "messageId": "a7e1bf29-4902-5888-a2cc-e7c31ec71b24", "endedAt": "2026-01-05T09:00:04.000000+00:00", "reason": "cancelled", "detail": null}}}
+]}

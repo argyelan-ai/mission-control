@@ -1,0 +1,6 @@
+{"name": "acp-model-econnrefused", "frames": [
+{"entry": {"id": "1a644f0a-372c-5938-9521-47be5822345f", "rev": 1, "seq": 1, "ts": "2026-01-05T09:00:00.000000+00:00", "sessionId": "recorded", "turnId": "t1", "event": {"kind": "turn", "turnId": "t1", "status": "running", "startedAt": "2026-01-05T09:00:00.000000+00:00", "messageId": "2091946d-3ada-5d31-937f-6c6d432a967b"}}},
+{"volatile": {"kind": "preview", "uuid": null, "ts": "2026-01-05T09:00:04.000000+00:00", "text": "ECONNREFUSED: Unable to connect. Is the computer able to access the url?", "source": "acp"}},
+{"entry": {"id": "94908fbc-0c9c-5b03-af54-0611f45b5107", "rev": 2, "seq": 2, "ts": "2026-01-05T09:00:05.000000+00:00", "sessionId": "recorded", "turnId": "t1", "event": {"kind": "message", "role": "assistant", "text": "ECONNREFUSED: Unable to connect. Is the computer able to access the url?", "model": null, "sidechain": false, "ts": "2026-01-05T09:00:05.000000+00:00"}}},
+{"entry": {"id": "1a644f0a-372c-5938-9521-47be5822345f", "rev": 3, "seq": 1, "ts": "2026-01-05T09:00:00.000000+00:00", "sessionId": "recorded", "turnId": "t1", "event": {"kind": "turn", "turnId": "t1", "status": "ended", "startedAt": "2026-01-05T09:00:00.000000+00:00", "messageId": "2091946d-3ada-5d31-937f-6c6d432a967b", "endedAt": "2026-01-05T09:00:05.000000+00:00", "reason": "completed", "detail": null}}}
+]}

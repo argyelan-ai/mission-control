@@ -1,0 +1,4 @@
+{"name": "13-reload-replay", "frames": [
+{"entry": {"id": "bbd69a76-22eb-58e5-a4f5-8f373740b320", "rev": 1, "seq": 1, "ts": "2026-01-05T09:00:00.000000+00:00", "sessionId": "recorded", "turnId": null, "event": {"kind": "message", "role": "user", "text": "What is the codeword? And what was the last thing you were doing, did it finish? Short, no tools.", "ts": "2026-01-05T09:00:00.000000+00:00", "model": null, "sidechain": false, "messageId": "5bf20091-2c6d-5da5-b7ca-f1ce51003efa", "delivery": {"state": "handed_over", "attempt": 1}}}},
+{"entry": {"id": "bf3ecbd6-1d24-5c14-9004-a4b30a5251b1", "rev": 2, "seq": 2, "ts": "2026-01-05T09:00:00.000000+00:00", "sessionId": "recorded", "turnId": "t1", "event": {"kind": "turn", "turnId": "t1", "status": "running", "startedAt": "2026-01-05T09:00:00.000000+00:00", "messageId": "5bf20091-2c6d-5da5-b7ca-f1ce51003efa"}}}
+]}
