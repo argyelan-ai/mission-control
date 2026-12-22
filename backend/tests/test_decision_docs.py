@@ -87,7 +87,10 @@ from app.services.decision_docs import (
 #   decision of 2026-12-19; supersedes ADR-110 in part.
 # +1 on 2026-12-22: ADR-116 (product and repository named Argyelan) — Accepted,
 # operator decision.
-EXPECTED_DECISION_DOCS = 114
+# +1 on 2026-12-22: ADR-117 (one chat core: entries with an order and `rev`,
+#   turns, requests, server-side state, one adapter contract) — Accepted,
+#   operator go-ahead for the target picture of the chat and its build.
+EXPECTED_DECISION_DOCS = 115
 
 
 def _repo_root() -> Path:

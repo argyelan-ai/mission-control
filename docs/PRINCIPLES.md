@@ -323,7 +323,10 @@ the rules every UI change is checked against. Visual rules:
    while the engine reports running requests) stays on every switch path.
 7. No deletes without two weeks of measured non-use, evidence and a way
    back; agents are paused, never deleted, until stage 1 decides what
-   becomes of them.
+   becomes of them. Decided by ADR-117 §12: the fixed agents are retired in
+   a late stage of its own, in this order — the list of what hangs on them,
+   a backup, what replaces it, pause, two weeks of measured non-use, a
+   separate yes of the operator, then deletion.
 8. No dollar cap as a steering tool — usage share and operator minutes are
    the currency; cost is shown honestly (§1 principle 10).
 9. No second toast system, no new design language; third-party parts follow
@@ -331,7 +334,10 @@ the rules every UI change is checked against. Visual rules:
 10. No headless print-mode or SDK scripting for automatic Claude heads —
     they use the coding CLI's official interactive or background modes. Other
     harnesses use their own official non-interactive mode, which may be a
-    print mode (ADR-086).
+    print mode (ADR-086). One exception, for chats only (ADR-117 §9): the
+    unmodified Claude Code may run in its structured non-interactive mode
+    under the operator's condition that only the normal subscription pays;
+    a chat that cannot prove that does not start.
 11. No long-range plan as a decision — the operator decides at the stop
     points in [ROADMAP.md](ROADMAP.md).
 

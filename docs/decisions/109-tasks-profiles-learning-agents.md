@@ -11,6 +11,17 @@
 > §4) takes its rights from the place (§2), never from a profile, and never
 > gets the self-saved skills of §5. Nothing in this ADR changes.
 
+> **Note (2026-12-22) — [ADR-117](117-chat-core.md) §12–§13.** The profile
+> stays as decided here: a new chat is created from a profile, a model and a
+> harness; "every chat = one place + one profile version" and "rights come
+> only from the place" hold, and a profile's tool list can only narrow what
+> its place allows. Three narrow parts no longer fit, because there are no
+> fixed agents any more and every chat gets its own place: "every place has
+> a default profile; its main chat runs with it" (§2.3), the host chat's one
+> profile per start (E11), and "profile (with its place)" as one chip (E8).
+> The default for a new chat is one built-in profile, then the last one
+> used. The build steps V5, V6 and S3 are unchanged.
+
 ## Context
 
 ADR-106 made every conversation a chat that starts from an agent. Four

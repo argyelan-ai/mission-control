@@ -7,6 +7,15 @@
 
 _Translated from German 2026-12; content unchanged._
 
+> **Note (2026-12-22) — [ADR-117](117-chat-core.md) §9.** One exception to
+> the fleet-wide rule below: for **chats**, the unmodified Claude Code may
+> run in its structured non-interactive mode, under the operator's condition
+> that only the normal subscription pays — enforced by four guards (start
+> check, clean environment, stop instead of paid extra usage, re-check at
+> every update). The cost reason of this ADR is what the condition protects.
+> Everything else stays: task delivery, the other harnesses of this ADR and
+> automatic heads (PRINCIPLES §8 rule 10) are unchanged.
+
 > **067** is reserved by the wizard session for the launchctl host helper; this
 > ADR is **068**.
 
