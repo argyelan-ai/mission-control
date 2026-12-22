@@ -5,6 +5,7 @@ title / url / snippet, so agents need no network route to the engine and
 the operator changes the engine in one place. The stub engine below is an
 ``httpx.MockTransport`` — no network.
 """
+import types
 import uuid
 
 import httpx
@@ -45,6 +46,9 @@ def engine(monkeypatch):
 
     monkeypatch.setattr(settings, "search_url", ENGINE)
     monkeypatch.setattr(search_router, "_TRANSPORT", httpx.MockTransport(_handle))
+    # The limit counts per calendar minute: a test that ran across the turn of
+    # a minute got a fresh budget and failed. Here the minute never turns.
+    monkeypatch.setattr(search_router, "time", types.SimpleNamespace(time=lambda: 1_000_000_010.0))
     return seen, state
 
 
