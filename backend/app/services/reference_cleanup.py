@@ -6,6 +6,7 @@ Deletes rows + files together; errors never block the entity delete.
 import logging
 import os
 import uuid
+from datetime import datetime
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -14,6 +15,22 @@ from app.models.reference_file import ReferenceFile
 from app.services.fs_roots import mc_home
 
 logger = logging.getLogger("mc.references")
+
+#: ``uploaded_by`` of a file of a chat message (today's view, and every file
+#: a message has named), and of one that was put there for a message that was
+#: not sent yet (``routers/chat_commands.py``). Only the second kind is ever
+#: cleaned up by age: today's view keeps no list of what it has sent.
+CHAT_FILE, CHAT_DRAFT = "chat", "chat-draft"
+
+
+async def delete_unsent_chat_files(session: AsyncSession, *, before: datetime) -> int:
+    """Files uploaded for a message that no message has named since. Commits."""
+    refs = (await session.exec(select(ReferenceFile).where(
+        ReferenceFile.uploaded_by == CHAT_DRAFT, ReferenceFile.created_at < before,
+    ).with_for_update(skip_locked=True))).all()
+    gone = await _delete_rows(session, refs)
+    await session.commit()
+    return gone
 
 
 async def delete_references_for(

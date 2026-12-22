@@ -3,9 +3,8 @@
 The other half of [chat-entries.md](chat-entries.md): there a client reads a chat, here it acts on it
 (ADR-117 §8). Every command names a **chat**, never an agent.
 
-Client: `frontend-v2/src/lib/chatCore/transport.ts`, `session.ts`. Backend: `backend/app/routers/chat_commands.py`.
-**In the backend today:** `cancel` (without taking messages back), `requests/{key}/answer`, `mode`, `attachments`.
-**Not yet:** everything under `messages`. For development `frontend-v2/scripts/chat-dev/server.mjs` answers.
+Client: `frontend-v2/src/lib/chatCore/transport.ts`, `session.ts`. Backend: `backend/app/routers/chat_commands.py`,
+`backend/app/services/chat_messages.py`. For development `frontend-v2/scripts/chat-dev/server.mjs` answers too.
 
 All paths under `/api/v1/chat-record/chats/{chat}`. Access as for `…/entries` (a chat that is not yours to see, or
 deleted, is `chat_gone`), and on top of it **admins only**. An archived chat can be read but takes no command.
@@ -44,6 +43,8 @@ others stay with today's view. A client has no second rule for them.
 **From the moment a message is accepted it is in `state.queue`**, from MC's own table, and it leaves the queue when it
 is an entry or was taken back. So the state document exists as soon as MC holds a message of the chat; what else is
 not known there is `unknown` ([chat-entries.md](chat-entries.md)). Until the device that sent it sees it there, it shows its own bubble.
+A message that stays `accepted` for a minute: the client asks for it (`GET`). Only then the server asks the chat's
+program, and what it hears stands in the queue afterwards.
 **The text in `state.queue` is a preview** (`chars` = the full length): never send it again, never put it into the field.
 
 ### `POST /messages`
@@ -97,8 +98,26 @@ One file as `multipart/form-data`, field `file`, before the message is sent.
 - **413** `too_large` · **415** `unsupported_file` · **422** `empty_file`.
 
 `capabilities.attachmentLimits` has the size of one file and the number per message. A file that no message has named
-within 24 hours goes; its id is `attachment_unknown` then. `state.queue` and the message's entry carry
-`attachments: [{id, name, size, mime}]`.
+within 24 hours goes; its id is `attachment_unknown` then. `state.queue` carries
+`attachments: [{id, name, size, mime}]`; the message's entry will too.
+
+### When something dies in between
+
+The server keeps this order: **1** the message is on its disk → **2** it goes to the chat's program → **3** that has
+it on its disk → **4** the answer → **5** the server notes it. **Nothing is ever sent again on its own.**
+
+| What dies | What the client gets | What `GET /messages/{id}` says afterwards | Did the agent get it? |
+|---|---|---|---|
+| the server before 1 | no answer | 404 `message_unknown` | no |
+| the database during 1 | 503 `not_stored` | 404, or the message if it was stored after all | no |
+| the server between 1 and 2 | no answer | `accepted` for a minute, then `lost` | no |
+| the chat's program before 3 | 503 `agent_unreachable` | 503 while it is gone, then `lost` | no |
+| the chat's program after 3, before the turn | 503 | `lost` | no |
+| the chat's program after it handed it over | 503, or 200 before | `ended`, `interrupted` | yes, perhaps in part |
+| the server between 3 and 5 | no answer | what the program says | yes |
+| the database at 5 | 200 | what the program says | yes |
+
+After `lost` and `interrupted`, "try again" is a new attempt. In every other case it is a `duplicate`.
 
 ## While something works
 
@@ -108,15 +127,16 @@ within 24 hours goes; its id is `attachment_unknown` then. `state.queue` and the
 running turn, and helpers that work on after the reply (`state.canStop`). With `takeBack` it then takes the waiting
 messages back, so that none of them begins the next turn.
 
-- **202** `{"withdrawn": [{"messageId", "text", "attachments"}]}`: the stop is under way. That it is over the client learns
+- **202** `{"withdrawn": [{"messageId", "text", "attachments"}], "kept": ["<id>"]}`: the stop is under way. That it is over the client learns
   from the turn entry and `state.lastStop`; until then it says "stopping". Of two devices that press Stop only
   one gets the texts, the other an empty list.
 - **409** `nothing_running`: no error for the client. The server says it only when the state **and** the agent say so,
   and nothing waits that was to be taken back.
 - **No answer:** the texts may be taken back without any device having them. The client sends `DELETE` for each message
   it saw waiting; that brings the text again, however often.
-
-*Until messages are sent by chat, the server has no texts: `withdrawn` is empty and the waiting ones stay in the queue.*
+- `kept`: these could **not** be taken back and still wait, held by the stop: its program is too old for that, or it
+  could not write it down. They stay in `state.queue`; the client says so and never drops them.
+- A `messageId` can be `null`: that message was sent from today's view without one.
 
 ### `POST /requests/{key}/answer`
 

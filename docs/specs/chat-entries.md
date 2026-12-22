@@ -95,7 +95,9 @@ counts like a failed import. It stays: what is missing does not come back.
 begins, then whenever it changes. The whole document each time. It comes from the chat's journals and from
 nothing else; a client keeps no flag of its own for anything in it.
 
-`null` = no journal of this chat was read. **Nothing is known then**: show nothing, not "idle".
+`null` = no journal of this chat was read, and MC holds no message for it. **Nothing is known then**: show nothing,
+not "idle". Once MC holds a message there is a document, and what it does not know says so: `working`, `canStop` and
+`turn.status` are `unknown`, `background` is `null`.
 
 ```json
 {"rev":57,"title":"…","harness":"omp","working":"yes","canStop":"yes",
@@ -116,9 +118,9 @@ nothing else; a client keeps no flag of its own for anything in it.
 |---|---|
 | `working` | **Does anything of this chat still work?** A turn, one the harness began itself, or a helper after the reply. `yes` · `no` · `unknown` |
 | `canStop` | is there something Stop would end: the same three words |
-| `turn.status` | `idle` · `running` · `waiting` (a request is open) · `stale` (a turn is open, and nothing was heard for 100 s). `turn.turns`: the open ones, oldest first; there can be several |
+| `turn.status` | `unknown` (no journal was read yet; **never shown as idle**) · `idle` · `running` · `waiting` (a request is open) · `stale` (a turn is open, and nothing was heard for 100 s). `turn.turns`: the open ones, oldest first; there can be several |
 | `background` | helpers at work, also while a turn runs, and the `key` of the steps that started them |
-| `queue` | messages that are no entry yet. `starting`: taken, its turn has not begun · `queued`: waits behind a turn · `lost`: the agent never got it, a restart dropped it; it stays until it is sent again or taken back. `text` is cut at 4 000 characters (`chars` = its length) |
+| `queue` | messages that are no entry yet, from the moment MC accepts one, with its `attachments`. `accepted`: nobody knows more yet · `starting`: taken, its turn has not begun · `queued`: waits behind a turn · `lost`: the agent never got it, a restart dropped it; it stays until it is sent again or taken back. `text` is a preview, cut at 4 000 characters (`chars` = its length): never send it again ([chat-commands.md](chat-commands.md)) |
 | `requests` | the open ones, by the `key` of their entry |
 | `lastStop` | the last Stop. `stopped`: confirmed, nothing works on · `incomplete`: not confirmed, something may work on · `unknown`: this harness cannot tell. `turn: null`: only helpers were stopped. `null` once a new message has begun a turn |
 | `model`, `effort` | `confirmed`: what the harness reported, the only one to show as the state. `requested`: what MC knows was asked for, `null` where MC keeps nothing (effort, today) |

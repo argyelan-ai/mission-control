@@ -23,16 +23,19 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, 
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import Role, require_role
 from app.database import get_session
 from app.services import agent_chat_input as chat_input
-from app.services import chat_record
+from app.services import chat_messages, chat_record
 from app.services.acp_chat_transport import AcpChatUnreachableError, headless_chat_kind, transport_for
 from app.services.chat_core import read
 from app.services.chat_place import Place, Refused, place_of
+from app.services.chat_reset_audit import CHAT_SESSION_RESET_EVENT, actor_label, actor_of
 from app.services.claude_chat_runner import ClaudeChatRunnerError
+from app.services.reference_cleanup import CHAT_DRAFT
 from app.services.reference_ingest import ReferenceIngestError, ReferenceTooLargeError, store_reference
 
 logger = logging.getLogger(__name__)
@@ -76,11 +79,19 @@ async def _said_as_a_code() -> AsyncIterator[None]:
         raise _no(exc.reason) from exc
     except (chat_input.AgentBusyError, chat_input.QuestionOpenError) as exc:
         raise _no("agent_busy") from exc
+    except chat_input.AgentStartingError as exc:
+        raise _no("agent_busy") from exc
+    except chat_input.InstallCommandBlockedError as exc:
+        raise _no("install_blocked") from exc
+    except chat_input.SessionCommandBlockedError as exc:
+        raise _no("session_command_blocked") from exc
     except chat_input.InputNotSupportedError as exc:
         raise _no("unsupported") from exc
     except chat_input.ElicitationNotPendingError as exc:
         raise _no("conflict") from exc
     except chat_input.AcpChatRefusedError as exc:
+        if chat_messages.not_open(exc):
+            raise _no("agent_unreachable") from exc
         logger.info("chat command refused by the agent: %s", exc.code)
         raise _no("agent_refused") from exc
     except (AcpChatUnreachableError, chat_input.BossDeliveryError, ClaudeChatRunnerError) as exc:
@@ -101,6 +112,75 @@ async def acting_on(
         return await place_of(session, current_user, chat_id)
 
 
+class MessageBody(BaseModel):
+    messageId: uuid.UUID
+    text: str = ""
+    attachments: list[uuid.UUID] = Field(default_factory=list, max_length=200)
+
+
+@router.post("/messages")
+async def send_message(
+    body: MessageBody, request: Request, response: Response, place: Place = Depends(acting_on),
+    current_user=Depends(require_role(Role.ADMIN)), session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    """Sends a message. MC has it on disk before anything leaves
+    (``services/chat_messages.py``), and the same id again never makes a
+    second one. ``/new`` and ``/clear`` answer 201 with the new chat."""
+    message_id = str(body.messageId)
+    async with _said_as_a_code():
+        try:
+            sent = await chat_messages.send(place, current_user, message_id, body.text, body.attachments)
+        except SQLAlchemyError as exc:
+            # The commit may have gone through; nothing was sent.
+            logger.exception("message %s not stored", message_id)
+            raise _no("not_stored") from exc
+    if sent.new_chat is None:
+        return {"messageId": message_id, "duplicate": sent.duplicate, "delivery": sent.delivery}
+    response.status_code = 201
+    if not sent.duplicate:
+        await _record_new_chat(session, place, sent, actor_of(current_user, request))
+    return {"messageId": message_id, "duplicate": sent.duplicate, "newChat": sent.new_chat}
+
+
+async def _record_new_chat(session: AsyncSession, place: Place, sent: chat_messages.Sent, who: dict[str, Any]) -> None:
+    """On record like every ``/new``: who, and what became of it."""
+    from app.services.activity import emit_event
+
+    detail = {**who, "command": sent.command, "outcome": "new_chat", "new_chat_id": sent.new_chat["id"],
+              "chat_id": str(place.chat.id)}
+    try:
+        await emit_event(session, CHAT_SESSION_RESET_EVENT,
+                         f"{sent.command} by {actor_label(detail)} opened a new chat — the conversation it was "
+                         "typed in stays as it is", agent_id=place.agent.id, detail=detail)
+    except Exception:  # noqa: BLE001 — it has happened already
+        logger.warning("a new chat is not on record", exc_info=True)
+
+
+@router.post("/messages/{message_id}/again")
+async def send_again(message_id: uuid.UUID, place: Place = Depends(acting_on)) -> dict[str, Any]:
+    """Once more, with the words and files MC has: for a message that was
+    lost or whose turn broke off. ``duplicate``: it is on its way or done."""
+    async with _said_as_a_code():
+        sent = await chat_messages.again(place, str(message_id))
+    return {"messageId": str(message_id), "duplicate": sent.duplicate, "delivery": sent.delivery}
+
+
+@router.get("/messages/{message_id}")
+async def get_message(message_id: uuid.UUID, place: Place = Depends(acting_on)) -> dict[str, Any]:
+    """What became of a message. 404 ``message_unknown``: it was never
+    accepted, for certain."""
+    async with _said_as_a_code():
+        return {"messageId": str(message_id), "delivery": await chat_messages.look_up(place, str(message_id))}
+
+
+@router.delete("/messages/{message_id}")
+async def take_message_back(message_id: uuid.UUID, place: Place = Depends(acting_on)) -> dict[str, Any]:
+    """Takes back a message the agent does not have, for good, and gives the
+    whole text back, as often as it is asked. 409 ``already_running``."""
+    async with _said_as_a_code():
+        return await chat_messages.take_back(place, str(message_id))
+
+
 class CancelBody(BaseModel):
     takeBack: bool = False
 
@@ -111,23 +191,27 @@ async def cancel(
 ) -> dict[str, Any]:
     """Ends everything of the chat that works, helpers after the reply
     included. 202: the stop is under way; that it is over says the state's
-    ``lastStop``. 409 ``nothing_running``. ``takeBack``: the waiting messages
-    come back in ``withdrawn``. MC holds no texts yet, so they stay in the
-    queue for now and the list is empty; the stop never waits for that."""
+    ``lastStop``. 409 ``nothing_running``. ``takeBack``: in the same step the
+    waiting messages are taken back, and ``withdrawn`` has their texts; ``kept`` names
+    those that could not be taken back and still wait."""
     async with _said_as_a_code():
         if headless_chat_kind(place.agent) is None:
             await chat_input.send_keys(place.agent, ["Escape"], **place.chat_kw)
-            return {"withdrawn": []}
+            return {"withdrawn": [], "kept": []}
         transport = transport_for(place.agent, **place.chat_kw)
         state = await read.state_of(session, place.chat)
         if state is not None and state["canStop"] == "no":
             # The document is a moment behind: a message sent just now may
             # have begun a turn it does not know yet. The daemon knows.
             now = await transport.state()
-            if not (now.get("busy") or now.get("queue") or now.get("opening")):
+            back = body is not None and body.takeBack and await chat_messages.anything_waits(session, place.chat.id)
+            if not (now.get("busy") or now.get("queue") or now.get("opening") or back):
                 raise Refused("nothing_running")
+        if body is not None and body.takeBack:
+            withdrawn, kept = await chat_messages.stop_and_take_back(place)
+            return {"withdrawn": withdrawn, "kept": kept}
         await transport.cancel()
-    return {"withdrawn": []}
+    return {"withdrawn": [], "kept": []}
 
 
 class AnswerBody(BaseModel):
@@ -190,7 +274,7 @@ async def attach(
     try:
         ref = await store_reference(
             session, contents=contents, filename=file.filename or "", mime=file.content_type,
-            agent_id=place.agent.id, uploaded_by="chat", allowed_mimes=None, max_files=None,
+            agent_id=place.agent.id, uploaded_by=CHAT_DRAFT, allowed_mimes=None, max_files=None,
         )
     except ReferenceTooLargeError as exc:
         raise _no("too_large") from exc

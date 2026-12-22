@@ -216,3 +216,30 @@ class ChatEvent(SQLModel, table=True):
         default_factory=utcnow,
         sa_column=Column(DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP")),
     )
+
+
+class ChatSentMessage(SQLModel, table=True):
+    """What MC sent to a chat (ADR-117 §5.1, ``services/chat_messages.py``)."""
+
+    __tablename__ = "chat_sent_messages"
+    __table_args__ = (UniqueConstraint("chat_id", "message_id", name="uq_chat_sent_messages_id"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    chat_id: uuid.UUID = Field(foreign_key="chats.id", ondelete="CASCADE")
+    #: The sender's id: one id is one message.
+    message_id: str = Field(max_length=64)
+    #: The words as they were typed, without the lines MC adds for files.
+    text: str = Field(sa_column=Column(Text, nullable=False))
+    #: ``[{id, name, size, mime}]``
+    attachments: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    origin: str | None = Field(default=None, max_length=20)
+    user_id: uuid.UUID | None = Field(default=None, foreign_key="users.id", nullable=True, ondelete="SET NULL")
+    #: What became of it; ``None`` = stored, nobody has said anything yet.
+    state: str | None = Field(default=None, max_length=20)
+    reason: str | None = Field(default=None, max_length=40)
+    attempt: int = Field(default=1, sa_column=Column(Integer, nullable=False, server_default="1"))
+    #: ``/new``: the chat it opened.
+    new_chat_id: uuid.UUID | None = Field(default=None, foreign_key="chats.id", nullable=True, ondelete="SET NULL")
+    accepted_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    #: When it was last given to the agent.
+    asked_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))

@@ -233,7 +233,9 @@ async def follow_viewed_chat(session: AsyncSession, chat: Any) -> None:
         logger.warning("chat record: could not follow viewed chat %s", getattr(chat, "id", None), exc_info=True)
 
 
-async def new_chat_for_reset(session: AsyncSession, user: Any, agent: Any, text: str) -> tuple[dict, str] | None:
+async def new_chat_for_reset(
+    session: AsyncSession, user: Any, agent: Any, text: str, *, always: bool = False, commit: bool = True,
+) -> tuple[dict, str] | None:
     """``/new`` or ``/clear`` with the record AND ``chat_record_new_as_chat``
     on: a further chat of the agent (committed), as ``chat_record.chat_view``,
     and the command (``"/new"``). None when the text is no reset MC handles
@@ -241,8 +243,9 @@ async def new_chat_for_reset(session: AsyncSession, user: Any, agent: Any, text:
     the harness as text, as before), or an agent / flag state that keeps
     today's reset. The sub-flag stays off until the chat view follows
     ``newChat``: before that the new chat could not be reached and ``/new``
-    would do less than today."""
-    if not getattr(settings, "chat_record_new_as_chat", False):
+    would do less than today. ``always``: the caller's view follows it (the
+    way by chat); ``commit=False``: the caller commits."""
+    if not always and not getattr(settings, "chat_record_new_as_chat", False):
         return None
     if not further_chats_supported(agent):
         return None
@@ -252,7 +255,8 @@ async def new_chat_for_reset(session: AsyncSession, user: Any, agent: Any, text:
     if reset is None or reset[2]:
         return None
     chat = await chat_record.create_chat(session, user, agent)
-    await session.commit()
+    if commit:
+        await session.commit()
     return await chat_record.chat_view(session, chat), f"/{reset[0]}"
 
 

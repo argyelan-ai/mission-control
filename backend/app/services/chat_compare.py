@@ -244,7 +244,7 @@ async def _state(agent: Any, adapter: Any, root: Path, chat: Chat, native: str) 
         listed = (await chat_turn_state.turn_states(db, [chat])).get(chat.id)
     if await asyncio.to_thread(adapter.todays_state, root, further) != before:
         return []  # it moved meanwhile: two moments are no comparison
-    if doc is None:
+    if doc is None or doc["turn"]["status"] == "unknown":
         return [cc.Difference("state", "is not known in the new record")]
     # The file is the place's; the document was sealed when it was read.
     return cc.compare_state(doc, seal_event(agent.sealed, before), (listed or {}).get("state"))

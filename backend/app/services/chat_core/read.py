@@ -28,9 +28,6 @@ from app.services.chat_core import state
 from app.services.harness_compat import capabilities_for
 from app.services.reference_ingest import MAX_BYTES
 
-#: Files one message can carry.
-MAX_ATTACHMENTS = 20
-
 _REV = re.compile(r"[0-9]{1,18}")
 
 
@@ -122,25 +119,30 @@ def _can(harness: str | None) -> dict[str, Any] | None:
         return None
     return {
         "cancel": can.cancel, "queue": can.queue, "messageIds": can.message_ids, "attachments": list(can.attachments),
-        "attachmentLimits": {"bytes": MAX_BYTES, "count": MAX_ATTACHMENTS},
+        "attachmentLimits": {"bytes": MAX_BYTES, "count": state.MAX_ATTACHMENTS},
     }
 
 
 async def state_of(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
     """The chat's state document as of now (``state.document``)."""
-    if chat.state is None:
+    from app.services import chat_messages
+
+    queue = await chat_messages.waiting(session, chat.id, chat.state["queue"] if chat.state else [])
+    if chat.state is None and not queue:
         return None
     broken = (
         await session.exec(
             select(ChatSession.id).where(ChatSession.chat_id == chat.id, ChatSession.last_error.isnot(None)).limit(1)
         )
     ).first()
-    return state.document(
-        chat.state, rev=chat.state_rev, now=state.now_utc(), harness=chat.harness,
+    known = {
+        "now": state.now_utc(), "harness": chat.harness, "complete": broken is None, "capabilities": _can(chat.harness),
         # MC's own knowledge, not the journal's: the pick, else nothing.
-        requested_model=(chat.model or "").strip() or None, complete=broken is None,
-        capabilities=_can(chat.harness),
-    )
+        "requested_model": (chat.model or "").strip() or None,
+    }
+    if chat.state is None:
+        return state.unknown_document(queue, **known)
+    return state.document({**chat.state, "queue": queue}, rev=chat.state_rev, **known)
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,203 @@
+"""The send path against the real thing: MC's routes, the chat daemon of this
+checkout, the real omp with a scripted model, and ``kill -9``.
+
+Only by hand, because it needs the omp image and Docker::
+
+    MC_REAL_OMP=1 pytest -q tests/test_chat_messages_real_omp.py
+
+Each test starts its own container without a network and removes it. What
+happens at each point where something can die is played through, without
+omp, in ``test_chat_messages.py``.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import time
+import uuid
+from pathlib import Path
+
+import pytest
+
+from app import database
+from app.routers import chat_commands
+from app.services import agent_chat_input, chat_messages
+from app.services.acp_chat_transport import DockerCtlTransport
+from tests.test_chat_core_write import _db
+from tests.test_chat_messages import ID, LATER, Died, _no, a_while_later, chat  # noqa: F401 — fixture used by name
+from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
+
+pytestmark = [
+    pytest.mark.asyncio, pytest.mark.throwaway_docker, pytest.mark.usefixtures("flag_on", "host_home"),
+    pytest.mark.skipif(not os.environ.get("MC_REAL_OMP"), reason="by hand: MC_REAL_OMP=1, needs the omp image"),
+]
+
+IMAGE = os.environ.get("MC_REAL_OMP_IMAGE", "mc-omp-agent:latest")
+BRIDGE = Path(__file__).resolve().parents[2] / "docker" / "omp-bridge"
+FILES = Path(__file__).parent / "fixtures" / "real_omp"
+
+
+class Box:
+    """One container of this test's own."""
+
+    def __init__(self) -> None:
+        self.name = f"mc-test-real-omp-{uuid.uuid4().hex[:10]}"
+        subprocess.run([
+            "docker", "run", "-d", "--name", self.name, "--network", "none", "--memory", "2g", "--pids-limit", "300",
+            "--read-only", "--tmpfs", "/tmp:size=128m,exec", "--tmpfs", "/workspace:size=32m,mode=1777",
+            "-v", f"{FILES}:/box:ro", "-v", f"{BRIDGE}:/src:ro", "--entrypoint", "sleep", IMAGE, "300",
+        ], check=True, capture_output=True)
+        self.run("setup")
+        self._background("python3 /box/model.py")
+        time.sleep(1)
+        self.up()
+
+    def _exec(self, command: str, *flags: str) -> str:
+        return subprocess.run(["docker", "exec", *flags, "-u", "agent", self.name, "sh", "-c", command],
+                              capture_output=True, text=True).stdout.strip()
+
+    def _background(self, command: str) -> None:
+        self._exec(command, "-d")
+
+    def run(self, what: str) -> str:
+        return self._exec(f"sh /box/box.sh {what}")
+
+    def up(self) -> None:
+        self._background("sh /box/box.sh daemon")
+        ask = "OMP_ACP_CHAT_SOCKET=/tmp/chat.sock python3 /src/acp_chat_ctl.py state"
+        for _ in range(100):
+            said = self._exec(ask)
+            if '"ok": true' in said and '"opening": true' not in said:
+                return
+            time.sleep(0.2)
+        raise AssertionError(self._exec("tail -5 /tmp/daemon.log"))
+
+    def kill(self) -> None:
+        self.run("kill")
+
+    def heard(self) -> int:
+        """How many messages omp itself wrote down."""
+        return int(self.run("heard") or 0)
+
+    def remove(self) -> None:
+        subprocess.run(["docker", "rm", "-f", "-v", self.name], capture_output=True)
+
+
+class ToBox(DockerCtlTransport):
+    """MC's own way into a container, to this one."""
+
+    def __init__(self, box: Box) -> None:
+        super().__init__("unused")
+        self._container = box.name
+
+    def _request(self, op, payload):
+        argv, stdin = super()._request(op, payload)
+        user = argv.index("-u")
+        argv[user:user] = ["-e", "OMP_ACP_CHAT_SOCKET=/tmp/chat.sock"]
+        argv[argv.index("python3") + 1] = "/src/acp_chat_ctl.py"
+        return argv, stdin
+
+
+@pytest.fixture
+def box():
+    made = Box()
+    try:
+        yield made
+    finally:
+        made.remove()
+
+
+@pytest.fixture
+def daemon(monkeypatch, box):
+    """Takes the place of the stand-in of ``test_chat_messages``."""
+    way = ToBox(box)
+    monkeypatch.setattr(database, "async_session_maker", _db)
+    for module in (agent_chat_input, chat_messages, chat_commands):
+        monkeypatch.setattr(module, "transport_for", lambda _a, **_k: way)
+    monkeypatch.setattr(agent_chat_input, "read_acp_chat_state", lambda _a: {"commands": []})
+    return way
+
+
+async def until(chat, message_id: str, word: str) -> dict:  # noqa: F811
+    said = None
+    for _ in range(150):
+        said = await chat.ask(message_id)
+        if said[0] == 200 and said[1]["delivery"]["state"] == word:
+            return said[1]["delivery"]
+        await asyncio.sleep(0.2)
+    raise AssertionError(said)
+
+
+async def test_one_waits_comes_back_whole_and_never_runs(chat, daemon, box):  # noqa: F811
+    long = "This is the second message. " + "x" * 6000 + "END"
+    await chat.send("This is the first message.")
+    assert (await chat.send(long, LATER))[1]["delivery"]["state"] == "queued"
+    assert await chat.back() == _no(409, "already_running")
+    for _ in range(2):
+        status, said = await chat.back(LATER)
+        assert (status, said["text"]) == (200, long)
+    assert (await until(chat, ID, "ended"))["reason"] == "answered"
+    assert await chat.send(long, LATER) == await chat.again(LATER) == _no(409, "message_withdrawn")
+    assert (await chat.send("This is the first message."))[1]["duplicate"] is True
+    assert await chat.send("Other words.") == _no(409, "message_id_conflict")
+    await asyncio.sleep(1)
+    assert box.heard() == 1
+
+
+async def test_everything_is_killed_while_one_runs_and_one_waits(chat, daemon, box):  # noqa: F811
+    await chat.send("This is the first message.")
+    await until(chat, ID, "handed_over")
+    await chat.send("This is the second message.", LATER)
+    box.kill()
+    assert await chat.ask(LATER) == await chat.again(LATER) == _no(503, "agent_unreachable")
+    box.up()
+    assert await until(chat, ID, "ended") == {"state": "ended", "attempt": 1, "reason": "interrupted"}
+    assert (await until(chat, LATER, "lost"))["attempt"] == 1
+    status, said = await chat.again(LATER)
+    assert (status, said["duplicate"], said["delivery"]["attempt"]) == (200, False, 2)
+    await until(chat, LATER, "ended")
+    assert box.heard() == 2
+
+
+async def test_mc_dies_before_it_hands_over_and_before_it_notes_the_answer(chat, daemon, box, monkeypatch):  # noqa: F811
+    async def die(*_a, **_k):
+        raise Died
+
+    real = {name: getattr(chat_messages, name) for name in ("_hand_over", "_note")}
+    monkeypatch.setattr(chat_messages, "_hand_over", die)
+    with pytest.raises(Died):
+        await chat.send("This is the second message.")
+    monkeypatch.setattr(chat_messages, "_hand_over", real["_hand_over"])
+    await a_while_later()
+    assert (await chat.ask())[1]["delivery"]["state"] == "lost" and box.heard() == 0
+    monkeypatch.setattr(chat_messages, "_note", die)
+    with pytest.raises(Died):
+        await chat.again()
+    monkeypatch.setattr(chat_messages, "_note", real["_note"])
+    await until(chat, ID, "ended")
+    assert (await chat.again())[1]["duplicate"] is True and box.heard() == 1
+
+
+async def test_stop_and_take_back(chat, daemon, box):  # noqa: F811
+    await chat.send("Please say it as long text.")
+    await until(chat, ID, "handed_over")
+    await chat.send("second, precious", LATER)
+    status, said = await chat.stop()
+    assert (status, [m["text"] for m in said["withdrawn"]], said["kept"]) == (202, ["second, precious"], [])
+    assert (await until(chat, ID, "ended"))["reason"] == "cancelled"
+    await asyncio.sleep(2)
+    assert (await chat.back(LATER))[1]["text"] == "second, precious" and box.heard() == 1
+
+
+async def test_thrown_away_before_it_arrives(chat, daemon, box):  # noqa: F811
+    prompt = daemon.prompt
+
+    async def slow(*a, **k):
+        assert (await chat.back())[1]["text"] == "This is the second message."
+        return await prompt(*a, **k)
+
+    daemon.prompt = slow
+    assert await chat.send("This is the second message.") == _no(409, "message_withdrawn")
+    await asyncio.sleep(2)
+    assert box.heard() == 0

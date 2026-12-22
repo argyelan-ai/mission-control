@@ -34,6 +34,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -41,13 +42,15 @@ from typing import Any
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.services import chat_record
+from app.services import chat_record, reference_cleanup
 from app.services.chat_core import write as core_write
 from app.utils import utcnow
 
 logger = logging.getLogger(__name__)
 
 _READ_ALL = 10**9
+#: A file put into a message that was never sent.
+UNSENT_FILES_KEPT = timedelta(hours=24)
 
 #: ``import_session_file`` results that are not an event count.
 SKIPPED_GATE = -1
@@ -453,6 +456,7 @@ class ChatRecordSync:
             # their record (the tombstone row stays, see purge_chat).
             async with database.async_session_maker() as db:
                 purged = await chat_record.purge_expired(db)
+                await reference_cleanup.delete_unsent_chat_files(db, before=utcnow() - UNSENT_FILES_KEPT)
             if purged:
                 logger.info("chat record sweep: purged %d deleted chat(s)", purged)
             # Cleared chats lose the events before their clear point after

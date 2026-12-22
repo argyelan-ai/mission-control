@@ -118,6 +118,34 @@ class ChatReset:
 # ── titles ───────────────────────────────────────────────────────────────────
 
 
+def actor_of(user: Any, request: Any = None) -> dict[str, Any]:
+    """Who sent a chat request — the ONE actor shape of every ``chat.*``
+    activity event (committed, PR opened, reverted, refused, session reset).
+
+    ``actor``: ``"operator"`` for a logged-in user; ``"token"`` for
+    ``LOCAL_AUTH_TOKEN`` and ``"service"`` for the host MCP service's JWT —
+    both act as the first admin, and a script must never read as the
+    operator typing (incident 21.10.2026). ``userId`` the account it acts
+    as, ``actorName`` the user's name or the credential's, ``actingAs`` the
+    account's name for a token, ``auth`` the credential kind
+    (``app.auth.AUTH_*``; with ``request``). Senders that are no request —
+    the chat daemon itself, a reset from outside MC — are written by
+    ``services/chat_reset_audit`` with the same ``actor`` key."""
+    from app.auth import AUTH_LOCAL_TOKEN, AUTH_SERVICE_JWT, auth_method
+
+    method = auth_method(request) if request is not None else None
+    user_id = str(getattr(user, "id", "") or "") or None
+    name = getattr(user, "name", None) or None
+    if method == AUTH_LOCAL_TOKEN:
+        who = {"actor": "token", "actorName": "LOCAL_AUTH_TOKEN", "actingAs": name}
+    elif method == AUTH_SERVICE_JWT:
+        who = {"actor": "service", "actorName": "service token", "actingAs": name}
+    else:
+        who = {"actor": "operator", "actorName": name}
+    return {**who, "userId": user_id,
+            **({"auth": method} if method else {})}
+
+
 def actor_label(detail: dict) -> str:
     """Who, in words, from the chat.* actor fields of an event's detail."""
     kind = detail.get("actor")

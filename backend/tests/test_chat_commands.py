@@ -17,7 +17,7 @@ from app.config import settings
 from app.models.chat_record import Chat
 from app.models.reference_file import ReferenceFile
 from app.routers import chat_commands
-from app.services import agent_chat_input, chat_record
+from app.services import agent_chat_input, chat_messages, chat_record
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.services.chat_core import state
 from app.services.chat_place import REFUSALS
@@ -47,7 +47,7 @@ class Wire:
 
     def transport(self, _agent, chat_id=None):
         def op(name: str, usual: dict):
-            async def call(*args):
+            async def call(*args, **_kw):
                 self.calls.append((name, chat_id, *args))
                 said = self.says.get(name, usual)
                 if isinstance(said, Exception):
@@ -63,7 +63,7 @@ class Wire:
 def wire(monkeypatch) -> Wire:
     w = Wire()
     monkeypatch.setattr(database, "async_session_maker", _db)
-    for module in (agent_chat_input, chat_commands):
+    for module in (agent_chat_input, chat_commands, chat_messages):
         monkeypatch.setattr(module, "transport_for", w.transport)
     monkeypatch.setattr(agent_chat_input, "read_acp_chat_state", lambda _a: w.states[None])
     monkeypatch.setattr(agent_chat_input, "read_further_chat_state", lambda _a, c: w.states.get(c))
@@ -183,25 +183,25 @@ async def test_stop_says_nothing_running_only_when_both_are_sure(ask, wire, plac
     for busy in ({"busy": True}, {"busy": False, "queue": [{}]}, {"busy": False, "opening": True}):
         wire.calls.clear()
         wire.says["state"] = {"ok": True, **busy}
-        assert await ask(place.own, "/cancel", {}) == (202, {"withdrawn": []})
+        assert await ask(place.own, "/cancel", {}) == (202, {"withdrawn": [], "kept": []})
         assert [c[0] for c in wire.calls] == ["state", "cancel"]
 
 
 async def test_stop_comes_first_whatever_else_was_asked(ask, wire, place):
-    """Until MC holds the texts nothing is taken back, and that is said."""
-    assert await ask(place.own, "/cancel", {"takeBack": True}) == (202, {"withdrawn": []})
-    assert await ask(place.own, "/cancel") == (202, {"withdrawn": []}), "no body is fine too"
+    """With an agent that cannot take back, too."""
+    assert await ask(place.own, "/cancel", {"takeBack": True}) == (202, {"withdrawn": [], "kept": []})
+    assert await ask(place.own, "/cancel") == (202, {"withdrawn": [], "kept": []}), "no body is fine too"
     assert [c[0] for c in wire.calls] == ["cancel", "cancel"]
 
 
 async def test_stop_ends_a_helper_after_the_reply(ask, wire, place):
     await _knows(place.own, helpers={"H": {"step": None}})
-    assert await ask(place.own, "/cancel", {}) == (202, {"withdrawn": []})
+    assert await ask(place.own, "/cancel", {}) == (202, {"withdrawn": [], "kept": []})
     assert [c[0] for c in wire.calls] == ["cancel"], "the daemon would call this chat idle"
 
 
 async def test_stop_where_nothing_is_known_just_stops(ask, wire, place):
-    assert await ask(place.own, "/cancel", {}) == (202, {"withdrawn": []})
+    assert await ask(place.own, "/cancel", {}) == (202, {"withdrawn": [], "kept": []})
     assert [c[0] for c in wire.calls] == ["cancel"]
 
 
@@ -218,7 +218,7 @@ async def test_stop_in_a_terminal_chat_is_the_key_it_always_was(ask, wire, make_
         keys.append((pressed, kw))
 
     monkeypatch.setattr(agent_chat_input, "send_keys", send_keys)
-    assert await ask(chat_id, "/cancel", {}) == (202, {"withdrawn": []}) and keys == [(["Escape"], {})]
+    assert await ask(chat_id, "/cancel", {}) == (202, {"withdrawn": [], "kept": []}) and keys == [(["Escape"], {})]
 
 
 # ── Answers ──────────────────────────────────────────────────────────────
@@ -273,6 +273,9 @@ async def test_not_while_something_runs_and_not_where_there_is_no_choice(ask, wi
     for error in ("busy", "question_open"):
         wire.says["config"] = {"ok": False, "error": error}
         assert await ask(place.own, "/mode", {"mode": "plan"}) == _no(409, "agent_busy")
+    for error in ("not_started", "chat_opening"):
+        wire.says["config"] = {"ok": False, "error": error}
+        assert await ask(place.own, "/mode", {"mode": "plan"}) == _no(503, "agent_unreachable"), "nobody knows"
     wire.says["config"] = {"ok": False, "error": "other"}
     assert await ask(place.own, "/mode", {"mode": "plan"}) == _no(409, "agent_refused")
     wire.states[None] = _modes("default")
@@ -350,9 +353,6 @@ APP = Path(chat_commands.__file__).parents[1]
 SPEC = (APP.parents[1] / "docs" / "specs" / "chat-commands.md").read_text()
 #: Said in front of the routes, by status.
 IN_FRONT = {"signed_out", "not_allowed", "too_many"}
-#: Their routes come with sending by chat. That job empties this set.
-NOT_YET = {"message_unknown", "already_running", "message_id_conflict", "message_withdrawn", "queue_full", "empty",
-           "bad_text", "too_long", "attachment_unknown", "install_blocked", "session_command_blocked", "not_stored"}
 
 
 async def test_the_codes_are_the_ones_of_the_spec_in_both_directions():
@@ -367,11 +367,11 @@ async def test_the_codes_are_the_ones_of_the_spec_in_both_directions():
 
 async def test_every_code_is_used_and_none_is_made_up():
     used = set()
-    for name in ("routers/chat_commands.py", "services/chat_place.py"):
+    for name in ("routers/chat_commands.py", "services/chat_place.py", "services/chat_messages.py"):
         text = (APP / name).read_text()
         used |= set(re.findall(r'(?:Refused|_no)\("([a-z_]+)"\)', text))
         assert not re.search(r'HTTPException\(\d', text), "a status without a code of the table"
-    assert used <= REFUSALS.keys() and REFUSALS.keys() - used == NOT_YET
+    assert used == REFUSALS.keys()
 
 
 async def test_no_route_here_takes_an_agent():
