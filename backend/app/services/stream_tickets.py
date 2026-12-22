@@ -42,12 +42,15 @@ _KEY_PREFIX = "mc:stream-ticket:"
 
 # Paths a ticket may be minted for: every long-lived stream the browser opens
 # (SSE endpoints end in /stream, WebSockets in /ws, /terminal,
-# /voice-highlight or /voice-display). Anything else is refused at issue
+# /voice-highlight or /voice-display; the chat core's stream is
+# /chat-record/chats/{id}/events, spelled out because other /events routes
+# are plain REST). Anything else is refused at issue
 # time so a ticket can never become a general-purpose credential for a
 # regular REST route.
 _STREAM_PATH_RE = re.compile(
-    r"^/api/v1/(?:[A-Za-z0-9_.:\-]+/)*"
-    r"(?:stream|ws|terminal|voice-highlight|voice-display)$"
+    r"^/api/v1/(?:(?:[A-Za-z0-9_.:\-]+/)*"
+    r"(?:stream|ws|terminal|voice-highlight|voice-display)"
+    r"|chat-record/chats/[0-9a-fA-F\-]+/events)$"
 )
 
 

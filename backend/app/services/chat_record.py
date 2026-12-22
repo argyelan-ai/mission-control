@@ -42,7 +42,10 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
 from app.models.chat_record import Chat, ChatEvent, ChatSession
+from app.services.chat_core import read as core_read
 from app.services.chat_core import write as core_write
+from app.services.chat_core.read import after_point
+from app.services.chat_core.signal import mark_changed
 from app.utils import utcnow
 
 logger = logging.getLogger(__name__)
@@ -925,6 +928,7 @@ async def delete_chat(session: AsyncSession, chat: Chat) -> Chat:
         chat.archived_at = now
     session.add(chat)
     await session.flush()
+    mark_changed(session, chat.id)  # open streams end now
     _bump_now_and_after_commit(session)
     return chat
 
@@ -1008,19 +1012,10 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=timezone.utc)
 
 
-def _after_point(point: Any):
-    """Events after ``point`` (a datetime or the ``chats.cleared_at``
-    column). An event without its own time is placed by when it was stored."""
-    return or_(
-        ChatEvent.ts > point,
-        and_(ChatEvent.ts.is_(None), ChatEvent.created_at > point),
-    )
-
-
 def after_clear():
     """SQL filter for a query that joins ``Chat``: only events after the
     chat's clear point (all of them when it was never cleared)."""
-    return or_(Chat.cleared_at.is_(None), _after_point(Chat.cleared_at))
+    return or_(Chat.cleared_at.is_(None), after_point(Chat.cleared_at))
 
 
 async def clear_chat(session: AsyncSession, chat: Chat) -> datetime | None:
@@ -1370,36 +1365,12 @@ async def chat_history(
     ``session_id`` = only the events of that session of the chat (an earlier
     lead session read on its own, ADR-106); the caller checks it belongs to
     the chat."""
-    q = select(ChatEvent).where(ChatEvent.chat_id == chat_id)
-    if session_id is not None:
-        q = q.where(ChatEvent.session_id == session_id)
     cleared = (
         await session.execute(sa_select(Chat.__table__.c.cleared_at).where(Chat.__table__.c.id == chat_id))
     ).scalar_one_or_none()
-    if cleared is not None:
-        q = q.where(_after_point(cleared))
-    kind_list = sorted(set(kinds or ()))
-    if kind_list:
-        q = q.where(ChatEvent.kind.in_(kind_list))
-    if before is not None:
-        anchor = (await session.exec(
-            select(ChatEvent).where(ChatEvent.chat_id == chat_id, ChatEvent.id == before)
-        )).first()
-        if anchor is None:
-            return {"events": [], "hasMore": False, "sessions": []}
-        if anchor.ts is None:
-            q = q.where(and_(ChatEvent.ts.is_(None), ChatEvent.seq < anchor.seq) | ChatEvent.ts.isnot(None))
-        else:
-            q = q.where(
-                or_(
-                    ChatEvent.ts < anchor.ts,
-                    and_(ChatEvent.ts == anchor.ts, ChatEvent.seq < anchor.seq),
-                )
-            )
-    q = q.order_by(ChatEvent.ts.desc().nulls_first(), ChatEvent.seq.desc()).limit(limit + 1)
-    rows = list((await session.exec(q)).all())
-    has_more = len(rows) > limit
-    rows = list(reversed(rows[:limit]))
+    rows, has_more = await core_read.page(
+        session, chat_id, cleared, limit=limit, before=before, kinds=kinds or (), session_id=session_id
+    )
     sessions = (await session.exec(
         select(ChatSession)
         .where(ChatSession.chat_id == chat_id)
@@ -1457,7 +1428,7 @@ async def session_summaries(session: AsyncSession, chat: Chat, *, limit: int = 1
     never written, so the end is the last event's time."""
     visible = [ChatEvent.chat_id == chat.id]
     if chat.cleared_at is not None:
-        visible.append(_after_point(chat.cleared_at))
+        visible.append(after_point(chat.cleared_at))
     stats = (await session.exec(
         select(
             ChatEvent.session_id,

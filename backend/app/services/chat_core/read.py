@@ -1,0 +1,135 @@
+"""Reading a chat's entries: pages of its history, and what changed since.
+
+The two orders never mix: a chat is shown and paged by ``(ts, seq)``, and
+caught up by ``rev``. The contract behind :func:`changes_after` is written in
+``write``. Callers check access first (``chat_record.get_chat``) and pass the
+chat row they got, freshly loaded: its counters and its clear point come from
+one statement and are older than the entries read here. That order matters:
+
+* no entry newer than the counters is handed out as caught up, so a reader's
+  rev never runs past a ``reset_rev`` it has not seen;
+* what changes in between has a higher rev and comes with the next read.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import and_, or_
+from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from app.models.chat_record import Chat, ChatEvent
+
+_REV = re.compile(r"[0-9]{1,18}")
+
+
+def parse_rev(value: str | None) -> int | None:
+    """The rev a client says it holds; ``None`` for anything that is none."""
+    return int(value) if value is not None and _REV.fullmatch(value) else None
+
+
+def current_rev(chat: Chat) -> int:
+    """The rev of the chat's last change (0 = nothing written yet)."""
+    return chat.next_rev - 1
+
+
+def after_point(point: Any):
+    """Events after ``point`` (a datetime or the ``chats.cleared_at``
+    column). An event without its own time is placed by when it was stored."""
+    return or_(
+        ChatEvent.ts > point,
+        and_(ChatEvent.ts.is_(None), ChatEvent.created_at > point),
+    )
+
+
+def entry_out(ev: ChatEvent) -> dict[str, Any]:
+    """One entry on the wire. ``ts`` has a fixed width in UTC, so clients can
+    sort by ``(ts, seq)`` as text; without a ``ts`` an entry sorts last."""
+    ts = ev.ts
+    if ts is not None:
+        ts = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
+    return {
+        "id": str(ev.id),
+        "rev": ev.rev,
+        "seq": ev.seq,
+        "ts": _ts_text(ts),
+        "sessionId": str(ev.session_id),
+        "event": ev.payload,
+    }
+
+
+def _ts_text(ts: datetime | None) -> str | None:
+    return ts.isoformat(timespec="microseconds") if ts is not None else None
+
+
+async def page(
+    session: AsyncSession,
+    chat_id: uuid.UUID,
+    cleared_at: datetime | None,
+    *,
+    limit: int,
+    before: uuid.UUID | None = None,
+    kinds: Iterable[str] = (),
+    session_id: uuid.UUID | None = None,
+) -> tuple[list[ChatEvent], bool]:
+    """The newest ``limit`` visible entries (oldest first), or the page right
+    before entry ``before``, by ``(ts, seq)`` across all sessions; and whether
+    older ones exist. An unknown ``before`` gives an empty page."""
+    q = select(ChatEvent).where(ChatEvent.chat_id == chat_id)
+    if session_id is not None:
+        q = q.where(ChatEvent.session_id == session_id)
+    if cleared_at is not None:
+        q = q.where(after_point(cleared_at))
+    kind_list = sorted(set(kinds))
+    if kind_list:
+        q = q.where(ChatEvent.kind.in_(kind_list))
+    if before is not None:
+        anchor = (
+            await session.exec(select(ChatEvent).where(ChatEvent.chat_id == chat_id, ChatEvent.id == before))
+        ).first()
+        if anchor is None:
+            return [], False
+        if anchor.ts is None:
+            q = q.where(and_(ChatEvent.ts.is_(None), ChatEvent.seq < anchor.seq) | ChatEvent.ts.isnot(None))
+        else:
+            q = q.where(
+                or_(ChatEvent.ts < anchor.ts, and_(ChatEvent.ts == anchor.ts, ChatEvent.seq < anchor.seq))
+            )
+    q = q.order_by(ChatEvent.ts.desc().nulls_first(), ChatEvent.seq.desc()).limit(limit + 1)
+    rows = list((await session.exec(q)).all())
+    return list(reversed(rows[:limit])), len(rows) > limit
+
+
+@dataclass(frozen=True)
+class Changes:
+    #: The reader cannot catch up from its rev: load the history again.
+    reload: bool
+    #: What the reader holds once it has taken ``entries``.
+    rev: int
+    entries: list[ChatEvent] = field(default_factory=list)
+    #: More changes wait after ``rev``.
+    has_more: bool = False
+
+
+async def changes_after(session: AsyncSession, chat: Chat, rev: int | None, *, limit: int) -> Changes:
+    """The visible entries changed after ``rev``, in ``rev`` order."""
+    current = current_rev(chat)
+    if rev is None or rev < chat.reset_rev or rev > current:
+        return Changes(reload=True, rev=current)
+    if rev == current:
+        return Changes(reload=False, rev=current)
+    q = select(ChatEvent).where(
+        ChatEvent.chat_id == chat.id, ChatEvent.rev > rev, ChatEvent.rev <= current
+    )
+    if chat.cleared_at is not None:
+        q = q.where(after_point(chat.cleared_at))
+    rows = list((await session.exec(q.order_by(ChatEvent.rev).limit(limit + 1))).all())
+    if len(rows) > limit:
+        rows = rows[:limit]
+        return Changes(reload=False, rev=rows[-1].rev, entries=rows, has_more=True)
+    return Changes(reload=False, rev=current, entries=rows)
