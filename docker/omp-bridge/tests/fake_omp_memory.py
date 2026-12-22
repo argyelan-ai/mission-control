@@ -32,7 +32,10 @@ def _history(sid):
 
 
 def _store(sid, said):
-    (STORE / f"{sid}.json").write_text(json.dumps(said))
+    # By rename: the tests read this file while the fake runs.
+    tmp = STORE / f"{sid}.tmp"
+    tmp.write_text(json.dumps(said))
+    os.replace(tmp, STORE / f"{sid}.json")
 
 
 def main():
