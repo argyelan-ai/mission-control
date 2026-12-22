@@ -25,6 +25,9 @@ APP = Path(__file__).resolve().parents[1] / "app"
 #: Files that write transcript rows (importer, live tailer) — their keys
 #: come from ``KeyCounter``.
 TRANSCRIPT_WRITERS = {"services/chat_record.py", "services/chat_record_import.py"}
+#: Stores what the writers hand over (``test_chat_events_writers_ratchet.py``);
+#: builds no key of its own.
+STORE = {"services/chat_core/write.py"}
 #: Every other writer of chat events, with the prefix constant it uses.
 MC_WRITERS = {
     "services/chat_switch.py": "MC_KEY_SWITCH",
@@ -64,7 +67,7 @@ def test_every_chat_event_writer_is_known():
     """A new writer of chat events must take a prefix from
     ``chat_record.MC_KEY_PREFIXES`` and be listed here — otherwise the bridge
     move (and any later re-import cleanup) would wipe its rows."""
-    assert _event_writers() == TRANSCRIPT_WRITERS | set(MC_WRITERS)
+    assert _event_writers() == TRANSCRIPT_WRITERS | STORE | set(MC_WRITERS)
 
 
 def test_every_mc_writer_builds_its_key_from_the_one_prefix_list():

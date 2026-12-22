@@ -396,7 +396,7 @@ async def test_chat_read_routes_golden(client, make_board, make_agent, monkeypat
         ("message", "user", "thanks", {}),
     ], start=1):
         payload = {"kind": kind, "role": role, "text": text, **extra}
-        events.append(ChatEvent(chat_id=chat.id, session_id=sess.id, seq=seq, source_key=f"k{seq}",
+        events.append(ChatEvent(chat_id=chat.id, session_id=sess.id, seq=seq, rev=seq, source_key=f"k{seq}",
                                 ts=T0 + timedelta(minutes=seq), kind=kind, role=role, payload=payload,
                                 search_text=text))
     await _add(*events)

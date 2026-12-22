@@ -42,6 +42,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
 from app.models.chat_record import Chat, ChatEvent, ChatSession
+from app.services.chat_core import write as core_write
 from app.utils import utcnow
 
 logger = logging.getLogger(__name__)
@@ -59,8 +60,6 @@ MAX_RESULT_CHARS = 32 * 1024
 MAX_TEXT_CHARS = 128 * 1024
 #: How much text of one event goes into the search column.
 MAX_SEARCH_CHARS = 8 * 1024
-
-_UPSERT_CHUNK = 500
 
 #: ``source_key`` prefixes of the rows MC itself writes into a chat — rows
 #: that come from no transcript and that no re-import can bring back. The
@@ -278,6 +277,8 @@ async def ensure_session(
     row = (await session.exec(_q())).first()
     if row is not None:
         return row
+    # A new session row: the chat row first, as everywhere (chat_core.write).
+    await core_write.lock_chat(session, chat.id)
     insert = _insert_for(session)
     stmt = (
         insert(ChatSession.__table__)
@@ -301,26 +302,6 @@ async def ensure_session(
     return (await session.exec(_q())).one()
 
 
-async def _reserve_seq(session: AsyncSession, chat_id: uuid.UUID, n: int) -> int:
-    """Reserves ``n`` sequence numbers for ``chat_id`` and returns the first.
-
-    One UPDATE: Postgres holds the row lock until commit, so two writers
-    never get the same range."""
-    await session.execute(
-        update(Chat.__table__)
-        .where(Chat.__table__.c.id == chat_id)
-        .values(next_seq=Chat.__table__.c.next_seq + n)
-    )
-    value = (
-        await session.execute(sa_select(Chat.__table__.c.next_seq).where(Chat.__table__.c.id == chat_id))
-    ).scalar_one()
-    return int(value) - n
-
-
-def _has_result(ev: dict[str, Any]) -> bool:
-    return ev.get("result") is not None
-
-
 def _dedupe(items: Iterable[tuple[str, dict[str, Any]]]) -> list[tuple[str, dict[str, Any]]]:
     """One item per key, at the place the key first showed up.
 
@@ -336,7 +317,7 @@ def _dedupe(items: Iterable[tuple[str, dict[str, Any]]]) -> list[tuple[str, dict
         if prev is None:
             order.append(key)
             chosen[key] = ev
-        elif _has_result(ev) or not _has_result(prev):
+        elif core_write.has_result(ev) or not core_write.has_result(prev):
             chosen[key] = ev
     return [(key, chosen[key]) for key in order]
 
@@ -347,43 +328,25 @@ async def upsert_events(
     session_row_id: uuid.UUID,
     items: Iterable[tuple[str, dict[str, Any]]],
 ) -> int:
-    """Writes ``(source_key, event)`` pairs. New keys get new rows in order;
-    a known key gets the newer payload (a tool card with its result).
+    """Writes ``(source_key, event)`` pairs of one session of a chat.
 
-    Only rows that really change are written: a known key whose payload hash
-    is unchanged is left alone (no rewrite, no new seq), and a tool card that
-    already has its result is never replaced by one without. Sequence numbers
-    are reserved for new keys only. Returns the number of rows written
+    Prepares the rows (caps, search text, hash) and hands them to
+    ``chat_core.write.put_entries``, which decides under the chat's row lock
+    what is new, changed or unchanged. Returns the number of rows written
     (inserted or changed). Does not commit."""
+    events = _dedupe(items)
+    if not events:
+        return 0
     rows: list[dict[str, Any]] = []
-    last_ts: datetime | None = None
-    cleared = _aware(
-        (
-            await session.execute(sa_select(Chat.__table__.c.cleared_at).where(Chat.__table__.c.id == chat_id))
-        ).scalar_one_or_none()
-    )
-    # Inside the undo window an event from before the clear point is stored
-    # (hidden on read): a line written just before the clear and imported
-    # during the undo toast must come back with the undo (critic F2). Once
-    # the window is over (undo answers 410, the purge has run or will) it is
-    # never written again: a re-import after the purge (dedupe keys gone) or
-    # a replayed live line must not bring the cleared history back.
-    if cleared is not None and cleared >= utcnow() - timedelta(days=PURGE_AFTER_DAYS):
-        cleared = None
-    for key, ev in _dedupe(items):
-        ts = parse_ts(ev.get("ts"))
-        if cleared is not None and ts is not None and _aware(ts) <= cleared:
-            continue
+    for key, ev in events:
         payload = capped_payload(ev)
         # U+0000 shows up in real tool output; Postgres text and JSONB refuse
         # it (measurement run 2026-11-18). Dropped from the JSON escape form.
         encoded = json.dumps(_strip_nul(payload), ensure_ascii=False, default=str, sort_keys=True)
-        if ts is not None and (last_ts is None or ts > last_ts):
-            last_ts = ts
         rows.append(
             {
                 "source_key": key,
-                "ts": ts,
+                "ts": parse_ts(ev.get("ts")),
                 "kind": str(ev.get("kind"))[:40],
                 "role": (ev.get("role") or None) and str(ev.get("role"))[:20],
                 "payload": json.loads(encoded),
@@ -392,88 +355,23 @@ async def upsert_events(
                 "payload_hash": hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
             }
         )
+    # Locked only now: preparing a whole session file takes a while.
+    chat = await core_write.lock_chat(session, chat_id)
+    cleared = _aware(chat.cleared_at)
+    # Inside the undo window an event from before the clear point is stored
+    # (hidden on read): a line written just before the clear and imported
+    # during the undo toast must come back with the undo (critic F2). Once
+    # the window is over (undo answers 410, the purge has run or will) it is
+    # never written again: a re-import after the purge (dedupe keys gone) or
+    # a replayed live line must not bring the cleared history back.
+    if cleared is not None and cleared >= utcnow() - timedelta(days=PURGE_AFTER_DAYS):
+        cleared = None
+    if cleared is not None:
+        rows = [r for r in rows if r["ts"] is None or _aware(r["ts"]) > cleared]
     if not rows:
         return 0
-    insert = _insert_for(session)
-    table = ChatEvent.__table__
-    written = 0
-    for start in range(0, len(rows), _UPSERT_CHUNK):
-        chunk = rows[start : start + _UPSERT_CHUNK]
-        existing = {
-            key: digest
-            for key, digest in (
-                await session.execute(
-                    sa_select(table.c.source_key, table.c.payload_hash).where(
-                        table.c.chat_id == chat_id,
-                        table.c.source_key.in_([r["source_key"] for r in chunk]),
-                    )
-                )
-            ).all()
-        }
-        new_rows = [r for r in chunk if r["source_key"] not in existing]
-        changed = [
-            r for r in chunk
-            if r["source_key"] in existing and existing[r["source_key"]] != r["payload_hash"]
-        ]
-        # A card that already carries its result keeps it.
-        bare_tools = [r["source_key"] for r in changed if r["kind"] == "tool" and not _has_result(r["payload"])]
-        if bare_tools:
-            kept = {
-                key
-                for key, payload in (
-                    await session.execute(
-                        sa_select(table.c.source_key, table.c.payload).where(
-                            table.c.chat_id == chat_id, table.c.source_key.in_(bare_tools)
-                        )
-                    )
-                ).all()
-                if isinstance(payload, dict) and _has_result(payload)
-            }
-            changed = [r for r in changed if r["source_key"] not in kept]
-        for r in changed:
-            await session.execute(
-                update(table)
-                .where(table.c.chat_id == chat_id, table.c.source_key == r["source_key"])
-                .values(
-                    payload=r["payload"],
-                    search_text=r["search_text"],
-                    payload_bytes=r["payload_bytes"],
-                    payload_hash=r["payload_hash"],
-                )
-            )
-        written += len(changed)
-        if not new_rows:
-            continue
-        first = await _reserve_seq(session, chat_id, len(new_rows))
-        now = utcnow()
-        values = [
-            {
-                "id": uuid.uuid4(),
-                "chat_id": chat_id,
-                "session_id": session_row_id,
-                "seq": first + i,
-                "created_at": now,
-                **row,
-            }
-            for i, row in enumerate(new_rows)
-        ]
-        stmt = insert(table).values(values)
-        # Another writer can insert the same key between the SELECT above
-        # and this INSERT (importer and live sink at once): then the newer
-        # payload wins, but only when it differs.
-        stmt = stmt.on_conflict_do_update(
-            index_elements=["chat_id", "source_key"],
-            set_={
-                "payload": stmt.excluded.payload,
-                "search_text": stmt.excluded.search_text,
-                "payload_bytes": stmt.excluded.payload_bytes,
-                "payload_hash": stmt.excluded.payload_hash,
-            },
-            where=table.c.payload_hash.is_distinct_from(stmt.excluded.payload_hash),
-        )
-        result = await session.execute(stmt)
-        rowcount = getattr(result, "rowcount", -1)
-        written += rowcount if isinstance(rowcount, int) and rowcount >= 0 else len(new_rows)
+    written = await core_write.put_entries(session, chat, session_row_id, rows)
+    last_ts = max((r["ts"] for r in rows if r["ts"] is not None), default=None)
     if last_ts is not None:
         await session.execute(
             update(Chat.__table__)
@@ -784,53 +682,10 @@ async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: st
     return chat
 
 
-async def _move_events(
-    session: AsyncSession, from_session_id: uuid.UUID, target: Chat, to_session_id: uuid.UUID
-) -> int:
-    """Moves the events of session row ``from_session_id`` that sit outside
-    ``target`` into ``target`` under session row ``to_session_id``; they get
-    fresh sequence numbers of the target chat. A key the target already
-    holds wins, the copy goes. Returns the events moved."""
-    table = ChatEvent.__table__
-    events = (
-        await session.execute(
-            sa_select(table.c.id, table.c.source_key)
-            # Rows already in the target stay as they are.
-            .where(table.c.session_id == from_session_id, table.c.chat_id != target.id)
-            .order_by(table.c.ts.asc().nulls_first(), table.c.seq.asc())
-        )
-    ).all()
-    if not events:
-        return 0
-    taken = {
-        k for (k,) in (
-            await session.execute(
-                sa_select(table.c.source_key).where(
-                    table.c.chat_id == target.id,
-                    table.c.source_key.in_([e.source_key for e in events]),
-                )
-            )
-        ).all()
-    }
-    stale = [e.id for e in events if e.source_key in taken]
-    if stale:
-        await session.execute(delete(table).where(table.c.id.in_(stale)))
-    movers = [e for e in events if e.source_key not in taken]
-    if movers:
-        first = await _reserve_seq(session, target.id, len(movers))
-        for i, ev in enumerate(movers):
-            await session.execute(
-                update(table)
-                .where(table.c.id == ev.id)
-                .values(chat_id=target.id, session_id=to_session_id, seq=first + i)
-            )
-    return len(movers)
-
-
 async def _move_session(session: AsyncSession, row: ChatSession, target: Chat) -> int:
     """Moves one session row and its events into ``target``. Returns the
     events moved."""
-    moved = await _move_events(session, row.id, target, row.id)
+    moved = await core_write.move_entries(session, row.id, target.id, row.id)
     await session.execute(
         update(ChatSession.__table__)
         .where(ChatSession.__table__.c.id == row.id)
@@ -873,6 +728,9 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
     ).all()
     moved = touched = 0
     table = ChatEvent.__table__
+    if strays:
+        # The receiving chat first, then the ones that give (chat_core.write).
+        await core_write.lock_chat(session, chat.id)
     for row in strays:
         touched += 1
         if own is None:
@@ -885,18 +743,18 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
             # every turn. Drop the copy's transcript rows, re-read the
             # chat's own file; the rows MC wrote itself are in no file and
             # move over below.
-            await session.execute(
-                delete(table).where(table.c.session_id == row.id, transcript_rows(table.c.source_key))
+            await core_write.remove_entries(
+                session, table.c.session_id == row.id, transcript_rows(table.c.source_key)
             )
-        moved += await _move_events(session, row.id, chat, own.id)
+        moved += await core_write.move_entries(session, row.id, chat.id, own.id)
         # Anything left under the stray row is a key the chat already has.
-        await session.execute(delete(table).where(table.c.session_id == row.id))
+        await core_write.remove_entries(session, table.c.session_id == row.id)
         await session.execute(delete(ChatSession.__table__).where(ChatSession.__table__.c.id == row.id))
         own.imported_bytes = 0
         session.add(own)
     if own is not None:
         # A writer that cached the row before a pin moved it.
-        own_strays = await _move_events(session, own.id, chat, own.id)
+        own_strays = await core_write.move_entries(session, own.id, chat.id, own.id)
         moved += own_strays
         touched += own_strays
     if touched:
@@ -1101,7 +959,8 @@ async def purge_chat(session: AsyncSession, chat: Chat) -> None:
         raise ChatRecordConflict("not_deleted")
     if chat.purged_at is not None:
         return
-    await session.execute(delete(ChatEvent.__table__).where(ChatEvent.__table__.c.chat_id == chat.id))
+    await core_write.lock_chat(session, chat.id)
+    await core_write.remove_entries(session, ChatEvent.__table__.c.chat_id == chat.id)
     sessions = ChatSession.__table__
     has_sessions = (
         await session.execute(sa_select(func.count()).select_from(sessions).where(sessions.c.chat_id == chat.id))
@@ -1133,8 +992,8 @@ async def purge_expired(session: AsyncSession, *, now: datetime | None = None, d
         )
     ).all()
     for chat in rows:
+        # One commit per chat: never hold the locks of several chats.
         await purge_chat(session, chat)
-    if rows:
         await session.commit()
     return len(rows)
 
@@ -1177,6 +1036,7 @@ async def clear_chat(session: AsyncSession, chat: Chat) -> datetime | None:
     chat.cleared_at = utcnow()
     session.add(chat)
     await session.flush()
+    await core_write.mark_reset(session, chat.id)
     return previous
 
 
@@ -1206,6 +1066,7 @@ async def unclear_chat(
     chat.cleared_at = previous
     session.add(chat)
     await session.flush()
+    await core_write.mark_reset(session, chat.id)
     return chat
 
 
@@ -1224,15 +1085,12 @@ async def purge_cleared(session: AsyncSession, *, now: datetime | None = None, d
     deleted = 0
     events = ChatEvent.__table__
     for chat_id, point in rows:
-        result = await session.execute(
-            delete(events).where(
-                events.c.chat_id == chat_id,
-                or_(events.c.ts <= point, and_(events.c.ts.is_(None), events.c.created_at <= point)),
-            )
+        deleted += await core_write.remove_entries(
+            session,
+            events.c.chat_id == chat_id,
+            or_(events.c.ts <= point, and_(events.c.ts.is_(None), events.c.created_at <= point)),
         )
-        count = getattr(result, "rowcount", 0)
-        deleted += count if isinstance(count, int) and count > 0 else 0
-    if rows:
+        # One commit per chat: never hold the locks of several chats.
         await session.commit()
     return deleted
 

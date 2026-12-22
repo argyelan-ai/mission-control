@@ -39,6 +39,7 @@ from typing import Any, Protocol
 
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -254,7 +255,8 @@ async def _write(session: AsyncSession, chat_id: uuid.UUID, session_row_id: uuid
 async def _set_payload(session: AsyncSession, row: ChatEvent, **changes: Any) -> dict[str, Any]:
     payload = {**(row.payload or {}), **changes}
     await _write(session, row.chat_id, row.session_id, row.source_key, payload)
-    row.payload = payload
+    # Already stored above: no second UPDATE from the ORM at flush.
+    set_committed_value(row, "payload", payload)
     return payload
 
 
@@ -409,8 +411,8 @@ async def sweep_orphans(session: AsyncSession, *, now: datetime | None = None) -
         chat = await session.get(Chat, cid)
         if chat is not None and await _upkeep(session, chat, now=now):
             touched += 1
-    if touched:
-        await session.commit()
+            # One commit per chat: never hold the locks of several chats.
+            await session.commit()
     return touched
 
 
@@ -860,6 +862,8 @@ async def report_result(
     old = (await session.get(ChatSession, row.session_id))
     now = utcnow()
     runtime_id = uuid.UUID(to["runtimeId"]) if to.get("runtimeId") else None
+    # Before any chat_sessions row (lock order of chat_core.write).
+    await _lock_chat_row(session, chat)
     new = await chat_record.ensure_session(
         session, chat, native_session_id=native, harness=to.get("harness"), runtime_id=runtime_id,
         model=to.get("model"), place=old.place if old else None, transcript_path=None,

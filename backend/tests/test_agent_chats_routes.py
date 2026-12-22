@@ -61,7 +61,7 @@ async def _chat(title, events, *, agent_id=None, owner=None, archived=False, del
             payload = {"kind": kind, "role": role}
             payload.update(body if isinstance(body, dict) else {"text": body})
             ev = ChatEvent(
-                chat_id=chat.id, session_id=sess.id, seq=seq, source_key=f"k{seq}",
+                chat_id=chat.id, session_id=sess.id, seq=seq, rev=seq, source_key=f"k{seq}",
                 ts=T0 + timedelta(minutes=minute0 + seq), kind=kind, role=role,
                 payload=payload, search_text=payload.get("text") if isinstance(payload.get("text"), str) else None,
             )

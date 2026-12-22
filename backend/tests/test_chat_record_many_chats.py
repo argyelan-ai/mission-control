@@ -195,9 +195,9 @@ async def test_moved_rows_get_fresh_unique_seqs_in_the_target_chat(host_home, fl
     second = await _new_chat(agent)
     async with AsyncSession(test_engine) as s:
         s.add(ChatEvent(chat_id=second.id, session_id=(await s.exec(select(ChatSession))).one().id,
-                        seq=1, source_key="placeholder", kind="notice", payload={"kind": "notice"}))
+                        seq=1, rev=1, source_key="placeholder", kind="notice", payload={"kind": "notice"}))
         chat = (await s.exec(select(Chat).where(Chat.id == second.id))).one()
-        chat.next_seq = 2
+        chat.next_seq = chat.next_rev = 2
         s.add(chat)
         await s.commit()
     await _pin(second.id, "s-acp")

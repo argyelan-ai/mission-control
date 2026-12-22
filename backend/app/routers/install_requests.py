@@ -431,7 +431,8 @@ async def notify_requester_chat(
         outcome, error = _outcome_of(status_, install_result, install_exception)
         key = f"{chat_record.MC_KEY_INSTALL_REQUEST}{approval.id}:{outcome}"
         written = False
-        for chat_id_str in chat_ids:
+        # Sorted: one transaction locks several chats, always in the same order.
+        for chat_id_str in sorted(set(chat_ids)):
             chat = await session.get(Chat, uuid.UUID(chat_id_str))
             if chat is None:
                 continue
