@@ -173,6 +173,7 @@ class ChatJournal:
         self._waiting: "deque[tuple[dict, bool]]" = deque()
         self._dropped = 0
         self._missing_since: Optional[str] = None  # a last process lost lines
+        self._marked = False  # the marker is of this process, for lines it still has
         self._problem: Optional[dict] = None
         self._closed = False
         self.left_open = OpenWork()
@@ -223,7 +224,7 @@ class ChatJournal:
         # Never a number twice, also when the file lost lines since.
         self.n, self._size, self.left_open = max(self.n, n), good, work
         self._last_ms = max(self._last_ms, last)
-        if self._problem is None and self.missing_path.exists():
+        if not self._marked and self.missing_path.exists():
             # The last process ended while lines of it were waiting.
             self._missing_since = iso(self.missing_path.stat().st_mtime_ns // 1_000_000)
 
@@ -297,7 +298,8 @@ class ChatJournal:
     def retry(self) -> bool:
         """Try again to write what waits."""
         with self._lock:
-            return self._closed or not (self._waiting or self._dropped) or self._flush()
+            return self._closed or not (
+                self._waiting or self._dropped or self._missing_since) or self._flush()
 
     def _flush(self) -> bool:
         try:
@@ -359,19 +361,27 @@ class ChatJournal:
         self._size += len(data)
 
     def _failed(self, code: str, exc: BaseException) -> None:
-        if self._problem is None:
+        # Lines that wait outweigh every other problem.
+        if self._problem is None or code == "not_written" != self._problem["code"]:
             logger.error("journal %s: %s: %s", self.path.name, code, exc)
             self._problem = {"code": code, "since": iso(self._clock())}
-            if code == "not_written":
-                self._mark(True)
+        if code == "not_written":
+            self._mark(True)
         self._problem["detail"] = f"{type(exc).__name__}: {exc}"[:300]
 
     def _mark(self, missing: bool) -> None:
         try:
             if missing:
-                self.missing_path.touch()
+                # Its age is the beginning of the hole: one that is there
+                # stays as it is, also that of an earlier process.
+                if not self._marked:
+                    os.close(os.open(self.missing_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE))
+                    self._marked = True
             else:
                 self.missing_path.unlink(missing_ok=True)
+                self._marked = False
+        except FileExistsError:
+            pass
         except OSError as exc:
             logger.error("journal %s: %s", self.path.name, exc)
 
@@ -388,10 +398,16 @@ class ChatJournal:
                     if self.open_path.exists():
                         os.unlink(self.open_path)
                     return
-                with open(tmp, "w", encoding="utf-8") as fh:
-                    os.fchmod(fh.fileno(), FILE_MODE)
-                    json.dump({"format": FORMAT, "session": self.session_id, "n": self.n,
-                               "at": iso(self._clock()), **state}, fh, ensure_ascii=False)
+                data = json.dumps({"format": FORMAT, "session": self.session_id, "n": self.n,
+                                   "at": iso(self._clock()), **state},
+                                  ensure_ascii=False).encode("utf-8", "replace")
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, FILE_MODE)
+                try:
+                    os.fchmod(fd, FILE_MODE)
+                    if os.write(fd, data) != len(data):
+                        raise OSError("the open state was only written in part")
+                finally:
+                    os.close(fd)
                 os.replace(tmp, self.open_path)
             except (OSError, ValueError) as exc:
                 self._failed("open_state_not_written", exc)
@@ -418,8 +434,10 @@ class ChatJournal:
 
     def close(self) -> None:
         """No line after this, from any thread: the file may be the next
-        process's now."""
+        process's now. Lines that still wait are lost, and marked."""
         with self._lock:
+            if not self._closed:
+                self.retry()
             self._closed = True
 
 
@@ -504,11 +522,18 @@ def last_place_of(folder: Path, chat: Optional[str], *, but: str = "") -> int:
 
 def left_open_sessions(folder: Path) -> list[str]:
     """Sessions whose journal has work that never ended, by their open-state
-    files."""
+    files, or lines that were never written, by their marker."""
     try:
         names = sorted(p.name for p in Path(folder).iterdir())
     except OSError:
         return []
-    return [n[: -len(".open.json")] for n in names
-            if n.endswith(".open.json") and _SESSION_RE.fullmatch(n[: -len(".open.json")])
-            and not n.startswith(".")]
+    found = {n[: -len(end)] for n in names for end in (".open.json", ".missing") if n.endswith(end)}
+    return sorted(s for s in found if _SESSION_RE.fullmatch(s) and not s.startswith("."))
+
+
+def chat_of(path: Path) -> Optional[str]:
+    """The chat a journal belongs to, by its first line."""
+    try:
+        return next(read_lines(path), {}).get("chat")
+    except (OSError, ValueError):
+        return None

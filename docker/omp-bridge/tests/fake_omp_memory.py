@@ -47,7 +47,9 @@ def main():
         if "method" not in msg or "id" not in msg:
             continue
         rid, method, params = msg["id"], msg["method"], msg.get("params") or {}
-        if method == "initialize":
+        if method == os.environ.get("FAKE_OMP_HANGS_AT"):
+            continue  # alive, and never an answer
+        elif method == "initialize":
             _send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
         elif method == "session/new":
             sid = "fake-" + uuid.uuid4().hex[:12]

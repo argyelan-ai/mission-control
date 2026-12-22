@@ -61,10 +61,17 @@ export const CONVERSATION_START_CODES: ReadonlySet<string> = new Set([
  *  catalogs). */
 /** Notices that change what runs: the one place a notice keeps a status
  *  colour (a small warning dot). Everything else is a quiet divider. */
-export const WARNING_CODES: ReadonlySet<string> = new Set(["model_fallback", "sink_migration_skipped"]);
+export const WARNING_CODES: ReadonlySet<string> = new Set([
+  "model_fallback",
+  "model_change_failed",
+  "model_change_timeout",
+  "sink_migration_skipped",
+]);
 
 export const NOTICE_VALUES: Record<string, readonly ("previous" | "current")[]> = {
   model_fallback: ["previous", "current"],
+  model_change_failed: ["previous", "current"],
+  model_change_timeout: ["previous", "current"],
 };
 
 export function ChatNoticeCard({ ev, action }: ChatNoticeCardProps) {

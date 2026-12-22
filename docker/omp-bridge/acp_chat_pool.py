@@ -68,6 +68,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 import acp_chat
+import acp_chat_delivery
 import acp_chat_events
 import chat_session_lock
 
@@ -877,6 +878,10 @@ class ChatPool:
                         and opening.refusal is None and not opening.follow_agent:
                     # Planned, still opening: the request waits in line.
                     if op in _STARTING_OPS:
+                        refused = _keep(opening.chat, inner)
+                        if refused is not None:
+                            refused.setdefault("chatId", chat_id)
+                            return refused
                         opening.pending.append(inner)
             if stale is not None:
                 stale.close()
@@ -974,9 +979,15 @@ class ChatPool:
             if opening.follow_agent:
                 return acp_chat.dispatch(self.default, first[0]) if first else {"ok": True}
             return dict(opening.refusal)
+        refused = _keep(chat, opening.pending[0]) if opening.pending else None
+        if refused is not None:
+            with self._lock:
+                opening.pending.clear()
         opening.planned.set()
         threading.Thread(target=self._open, args=(chat_id, opening),
                          name=f"acp-chat-open-{chat_id[:8]}", daemon=True).start()
+        if refused is not None:
+            return {**refused, "chatId": chat_id}
         return _accepted(chat_id)
 
     def _open(self, chat_id: str, opening: _Opening) -> None:
@@ -1008,6 +1019,8 @@ class ChatPool:
                     logger.error("chat %s did not open: %s: %s", chat_id,
                                  type(error).__name__, error)
                     self._report_open_failed(chat, error, pending)
+                    if not closed:
+                        chat._early_kept.clear()  # the card names them
                 chat.close()
                 return
             for i, job in enumerate(pending):
@@ -1015,6 +1028,8 @@ class ChatPool:
                     # Accepted while the chat opened: they wait their turn.
                     job = {**job, "mode": acp_chat.MODE_QUEUE}
                 answer = acp_chat.dispatch(chat, job)
+                if job.get("op") == "prompt" and chat._journal is not None:
+                    chat._early_kept.done()
                 if not answer.get("ok"):
                     logger.warning("chat %s: held %s refused: %s", chat_id,
                                    job.get("op"), answer.get("error"))
@@ -1066,6 +1081,17 @@ class ChatPool:
 
 #: Ops that need the chat's session running; the rest only act on an open one.
 _STARTING_OPS = ("prompt", "config")
+
+
+def _keep(chat: Any, job: dict) -> Optional[dict]:
+    """A message for a chat that is still opening goes on disk (with the
+    journal). None: taken; else the answer, and it is not taken."""
+    if chat._journal is None or job.get("op") != "prompt":
+        return None
+    message_id = job.get("messageId")
+    if message_id is not None and acp_chat_delivery.message_id_of(message_id) is None:
+        return {"ok": False, "error": "bad_message_id"}
+    return chat.keep_early(str(job.get("text") or ""), message_id)
 
 
 def _accepted(chat_id: str) -> dict:

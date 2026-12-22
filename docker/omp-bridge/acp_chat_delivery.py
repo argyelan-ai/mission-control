@@ -42,6 +42,7 @@ import logging
 import os
 import re
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Optional
 
@@ -239,6 +240,119 @@ class DeliveryLedger:
             except OSError:
                 pass
             raise NotRecorded(f"delivery state not written: {exc}") from exc
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    if os.write(fd, data) != len(data):
+        raise OSError("written only in part")
+
+
+class EarlyMessages:
+    """Messages a daemon took before its session was open, on disk until they
+    are on record elsewhere. The delivery states cannot hold them: the last
+    process may still write that file.
+
+    One file per daemon. Whoever opens the session takes the files of all
+    others over (by rename, so one of them gets it) and says that their
+    messages were not sent. A daemon whose file was taken over must not run
+    them any more (:meth:`taken_over`). Not locked: its session calls it
+    under its own lock."""
+
+    PREFIX = "acp-chat-early."
+
+    def __init__(self, folder: Path):
+        self._folder = Path(folder)
+        self._path = self._new_path()
+        self._claimed: list[Path] = []
+        self.rows: list[dict] = []
+
+    def _new_path(self) -> Path:
+        return self._folder / f"{self.PREFIX}{uuid.uuid4().hex}.json"
+
+    def get(self, message_id: Optional[str]) -> Optional[dict]:
+        return next((r for r in self.rows if message_id is not None and r["id"] == message_id), None)
+
+    def add(self, message_id: Optional[str], text: str, attempt: int = 1) -> None:
+        """Raises NotRecorded, and then the message is not kept."""
+        rows = [*self.rows, {"id": message_id, "text": text, "attempt": attempt}]
+        try:
+            self._write(rows)
+        except OSError as exc:
+            raise NotRecorded(f"message not kept: {exc}") from exc
+        self.rows = rows
+
+    def done(self) -> None:
+        """The first one is on record elsewhere."""
+        self.rows = self.rows[1:]
+        try:
+            self._write(self.rows)
+        except OSError as exc:
+            logger.warning("a message that ran may be reported as lost: %s", exc)
+
+    def clear(self) -> None:
+        self.rows = []
+        self.done()
+
+    def taken_over(self) -> bool:
+        """True (once) when another daemon has reported these messages."""
+        if not self.rows or self._path.exists():
+            return False
+        self.rows = []
+        return True
+
+    def left_by_others(self) -> list[dict]:
+        """What daemons before this one took and never ran, oldest first."""
+        found: list[dict] = []
+        try:
+            files = sorted((p for p in self._folder.glob(f"{self.PREFIX}*.json") if p != self._path),
+                           key=lambda p: p.stat().st_mtime_ns)
+        except OSError:
+            return found
+        for path in files:
+            mine = self._new_path()
+            try:
+                os.rename(path, mine)
+            except OSError:
+                continue  # somebody else took it
+            self._claimed.append(mine)
+            fh = acp_chat_events.open_regular(mine)
+            try:
+                with fh:
+                    rows = json.load(fh)["messages"]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                logger.error("messages of an earlier start are unreadable: %s", mine)
+                continue
+            for row in rows if isinstance(rows, list) else []:
+                if isinstance(row, dict) and isinstance(row.get("text"), str):
+                    attempt = row.get("attempt")
+                    found.append({"id": message_id_of(row.get("id")), "text": row["text"],
+                                  "attempt": attempt if isinstance(attempt, int) else 1})
+        return found
+
+    def reported(self) -> None:
+        """What :meth:`left_by_others` returned has been said. Not before: a
+        stop in between says it once more, which is better than never."""
+        for path in self._claimed:
+            path.unlink(missing_ok=True)
+        self._claimed = []
+
+    def _write(self, rows: list[dict]) -> None:
+        if not rows:
+            self._path.unlink(missing_ok=True)
+            return
+        tmp = self._path.with_suffix(".tmp")
+        self._folder.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                _write_all(fd, json.dumps({"version": _VERSION, "messages": rows}).encode())
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.replace(tmp, self._path)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
 
 
 def _now_iso() -> str:

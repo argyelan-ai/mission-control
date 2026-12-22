@@ -320,6 +320,77 @@ def test_a_disk_that_takes_no_line_costs_the_journal_not_the_chat(tmp_path, monk
     sess.close()
 
 
+def shows_a_hole(found: list[dict]) -> bool:
+    """What a reader may conclude: something is missing here."""
+    ended = {x["turn"] for x in found if x["type"] == "turn_ended"}
+    begun = {x["turn"] for x in found if x["type"] == "turn_started"}
+    return any(x["type"] == "gap" for x in found) and begun == ended
+
+
+def test_a_disk_that_fills_while_text_grows_is_said_after_a_crash(tmp_path, monkeypatch):
+    from test_chat_journal import Disk
+
+    disk = Disk(monkeypatch)
+    client = FakeClient(session_result=SESSION_RESULT, turns=[
+        {"chunks": ["fine"]}, {"chunks": ["lost"]}])
+    sess = start(tmp_path, client)
+    run(sess, "one", message_id="m-1")
+    disk.full()
+    with sess._journal._lock:
+        sess._journal.map._open_dirty = True
+        sess._journal.map.write_open()
+    run(sess, "two", message_id="m-2")
+    kill(sess)
+    disk.free()
+    start(tmp_path).close()
+    assert "two" not in user_texts_of(tmp_path), "the turn is gone"
+    assert shows_a_hole(lines(tmp_path))
+
+
+def user_texts_of(tmp):
+    return [x["data"]["text"] for x in lines(tmp, "entry") if x["data"].get("role") == "user"]
+
+
+@pytest.mark.parametrize("ends", ["disk recovers", "crash", "clean end"])
+def test_a_new_conversation_on_a_full_disk_leaves_no_open_turn(tmp_path, monkeypatch, ends):
+    from test_chat_journal import Disk
+
+    disk = Disk(monkeypatch)
+    sess = start(tmp_path)
+    old = sess.state()["sessionId"]
+    begin = sess._journal.map.journal.write
+
+    def fills_up(event, **kw):
+        done = begin(event, **kw)
+        if event["type"] == "turn_started":
+            disk.full()
+        return done
+
+    monkeypatch.setattr(sess._journal.map.journal, "write", fills_up)
+    run(sess, "one", message_id="m-1")
+    sess._client._session_result = {**SESSION_RESULT, "sessionId": "sid-2"}
+    sess._client.session_result = {**SESSION_RESULT, "sessionId": "sid-2"}
+    monkeypatch.setattr(type(sess._client), "new_session", lambda self, cwd, **kw: "sid-2")
+    assert sess.new_session()["ok"]
+    assert sess.wait_idle(5) and sess.state()["sessionId"] == "sid-2" != old
+    assert [x["type"] for x in lines(tmp_path)][-1] == "turn_started"
+    if ends == "disk recovers":
+        disk.free()
+        assert wait_for(lambda: lines(tmp_path)[-1]["type"] == "closed", 5)
+        found = lines(tmp_path)
+        assert not any(x["type"] == "gap" for x in found), "all of it is there, late"
+        assert {x["turn"] for x in found if x["type"] == "turn_ended"} \
+            == {x["turn"] for x in found if x["type"] == "turn_started"}
+        sess.close()
+        return
+    kill(sess) if ends == "crash" else sess.close()
+    disk.free()
+    monkeypatch.undo()
+    start(tmp_path).close()
+    assert shows_a_hole(lines(tmp_path))
+    assert not list((tmp_path / "sessions" / ".mc" / "journal").glob("*.missing"))
+
+
 @pytest.mark.parametrize("method", ["update", "turn_started", "turn_ended", "reply_done", "opened", "restore"])
 def test_an_error_inside_the_journal_never_reaches_the_chat(tmp_path, monkeypatch, method):
     def broken(*a, **k):
@@ -371,13 +442,15 @@ def test_without_the_extension_the_chat_goes_on_and_the_journal_says_so(tmp_path
 # ---- real processes ----------------------------------------------------------------------------
 
 
-def real(tmp, store="store", refuse=(), journal=True, **kw):
-    """`refuse`: which children (0, 1, …) cannot load a session."""
+def real(tmp, store="store", refuse=(), hangs=None, journal=True, **kw):
+    """`refuse`: which children (0, 1, …) cannot load a session. `hangs`:
+    the method every child after the first never answers."""
     made = []
 
     def child():
         env = {"PATH": "/usr/bin:/bin", "FAKE_OMP_STORE": str(tmp / store),
-               **({"FAKE_OMP_REFUSE": "1"} if len(made) in refuse else {})}
+               **({"FAKE_OMP_REFUSE": "1"} if len(made) in refuse else {}),
+               **({"FAKE_OMP_HANGS_AT": hangs} if hangs and made else {})}
         made.append(acp_client.ACPClient(
             command=[sys.executable, str(HERE / "fake_omp_memory.py")], cwd=str(tmp / "work"), env=env))
         return made[-1]
@@ -504,6 +577,177 @@ def test_a_message_withdrawn_before_the_start_does_not_run_later(tmp_path):
     for again in (before, sess.prompt("one", message_id="m-1")):
         assert again["duplicate"] is True and again["delivery"]["reason"] == "withdrawn"
     assert sess.wait_idle(5) and sess.state()["turn"] == 0
+    sess.close()
+
+
+def cards(sess):
+    return [(x["customType"], x["data"].get("code")) for x in read_lines(sess.transcript_path)
+            if x.get("customType") in ("chat_error", "chat_notice")]
+
+
+@pytest.mark.parametrize("hangs", ["initialize", "session/load"])
+def test_a_new_process_that_hangs_gives_way_after_a_short_limit_and_says_why(tmp_path, monkeypatch, hangs):
+    monkeypatch.setattr(acp_chat, "MODEL_CHANGE_S", 1.0)
+    sess = real(tmp_path, hangs=hangs)
+    sess.start()
+    run(sess, "one", message_id="m-1")
+    sid, old = sess.state()["sessionId"], sess.children[0]._proc.pid
+    moved_on(sess)
+    began = time.monotonic()
+    sess.prompt("two", message_id="m-2")
+    assert sess.wait_idle(8) and time.monotonic() - began < 5
+    run(sess, "three", message_id="m-3")
+    assert sess._client._proc.pid == old and sess.state()["sessionId"] == sid
+    assert json.loads((tmp_path / "store" / f"{sid}.json").read_text()) == ["one", "two", "three"]
+    assert cards(sess) == [("chat_notice", "model_change_timeout")]
+    notice, = [x for x in lines(tmp_path, "entry", sid) if x["kind"] == "notice"]
+    assert "1 s" in notice["data"]["data"]["reason"] and notice["data"]["data"]["current"] == "p/new"
+    assert wait_for(lambda: all(c._proc is None for c in sess.children[1:]))
+    sess.close()
+
+
+@pytest.mark.parametrize("hangs", ["initialize", "session/load"])
+def test_stop_works_while_a_new_process_hangs(tmp_path, hangs):
+    sess = real(tmp_path, hangs=hangs)
+    sess.start()
+    run(sess, "one", message_id="m-1")
+    sid = sess.state()["sessionId"]
+    moved_on(sess)
+    sess.prompt("two", message_id="m-2")
+    assert wait_for(lambda: len(sess.children) == 2 and sess.children[1]._proc is not None)
+    time.sleep(0.5)
+    began = time.monotonic()
+    sess.cancel()
+    assert sess.wait_idle(5) and time.monotonic() - began < 3
+    assert json.loads((tmp_path / "store" / f"{sid}.json").read_text()) == ["one"], "stopped before it was sent"
+    assert [x["reason"] for x in lines(tmp_path, "turn_ended", sid)] == ["completed", "cancelled"]
+    assert cards(sess) == [], "the operator wanted it: nothing to explain"
+    sess._model_resolver = lambda: "p/old"
+    run(sess, "three", message_id="m-3")
+    assert json.loads((tmp_path / "store" / f"{sid}.json").read_text()) == ["one", "three"]
+    sess.close()
+
+
+def early_files(tmp):
+    return sorted((tmp / "state").glob("acp-chat-early.*"))
+
+
+def test_messages_taken_before_the_start_are_reported_when_the_daemon_dies(tmp_path):
+    first = real(tmp_path)
+    first.start()
+    run(first, "zero", message_id="m-0")
+    first.close()
+    dead = real(tmp_path)
+    dead.open_later()
+    assert dead.prompt("one", origin="operator", message_id="m-1")["ok"]
+    assert dead.prompt("two")["ok"]
+    kept, = early_files(tmp_path)
+    assert kept.stat().st_mode & 0o077 == 0, "it holds what the operator wrote"
+    sess = real(tmp_path)  # `dead` is gone without a word
+    sess.open_later()
+    assert sess.open_until_done(threading.Event())
+    card, = [x for x in read_lines(sess.transcript_path) if x.get("customType") == "chat_error"]
+    assert card["data"]["code"] == "queue_lost" and "- one\n- two" in json.dumps(card, ensure_ascii=False).replace("\\n", "\n")
+    assert not early_files(tmp_path)
+    row = sess._deliveries.get("m-1")
+    assert row["state"] == "lost", "whoever asks again gets a new attempt"
+    answer = sess.prompt("one", message_id="m-1")
+    assert answer["ok"] and "duplicate" not in answer and answer["delivery"]["attempt"] == 2
+    assert sess.wait_idle(5)
+    sess.close()
+    again = start(tmp_path)
+    assert len([1 for c in cards(again) if c[1] == "queue_lost"]) == 1, "said once"
+    again.close()
+
+
+def test_early_messages_that_ran_are_not_reported(tmp_path):
+    sess = real(tmp_path)
+    sess.open_later()
+    assert sess.prompt("one", message_id="m-1")["ok"] and early_files(tmp_path)
+    assert sess.open_until_done(threading.Event()) and sess.wait_idle(5)
+    assert not early_files(tmp_path)
+    sess.close()
+
+
+def test_what_the_next_daemon_reported_as_lost_does_not_run_as_well(tmp_path):
+    """Two were waiting; the one that got the session said the other's
+    messages were not sent. When the other gets its turn, that stays true."""
+    waiting = real(tmp_path)
+    waiting.open_later()
+    assert waiting.prompt("one", message_id="m-1")["ok"]
+    first = real(tmp_path)
+    first.open_later()
+    assert first.open_until_done(threading.Event())
+    first.close()
+    assert waiting.open_until_done(threading.Event()) and waiting.wait_idle(5)
+    assert waiting.state()["turn"] == 0
+    waiting.close()
+
+
+def test_early_ids_are_checked_at_once(tmp_path):
+    first = real(tmp_path)
+    first.start()
+    run(first, "done", message_id="m-0")
+    first.close()
+    before = (tmp_path / "state" / "acp-chat-deliveries.json").read_bytes()
+    sess = real(tmp_path)
+    sess.open_later()
+    assert sess.prompt("one", message_id="m-1")["ok"]
+    assert sess.prompt("other", message_id="m-1") == {"ok": False, "error": "message_id_conflict"}
+    assert sess.prompt("other", message_id="m-0") == {"ok": False, "error": "message_id_conflict"}
+    again = sess.prompt("one", message_id="m-1")
+    assert again["duplicate"] is True and again["delivery"]["state"] == "queued"
+    known = sess.prompt("done", message_id="m-0")
+    assert known["duplicate"] is True and known["delivery"]["reason"] == "answered"
+    assert (tmp_path / "state" / "acp-chat-deliveries.json").read_bytes() == before, "not ours to write yet"
+    assert sess.open_until_done(threading.Event()) and sess.wait_idle(5)
+    assert sess.state()["turn"] == 1
+    sess.close()
+
+
+def test_a_further_chat_keeps_what_comes_while_it_opens(tmp_path, monkeypatch):
+    from test_acp_chat_many_chats import A, FakeMc, Harness, SlowClient, _cards
+
+    init = acp_chat.ChatSession.__init__
+    monkeypatch.setattr(acp_chat.ChatSession, "__init__",
+                        lambda self, *a, **kw: init(self, *a, **{**kw, "journal": True}))
+    monkeypatch.setattr(SlowClient, "delay", 0.5)
+    h = Harness(tmp_path, FakeMc(), ids=["sid-a"], client_class=SlowClient)
+
+    def send(text, message_id):
+        return h.send({"op": "prompt", "text": text, "messageId": message_id, "chatId": A})
+
+    try:
+        assert send("first", "m-1")["opening"] is True
+        state = h.pool._opening[A].chat._state_dir
+        left = acp_chat.acp_chat_delivery.EarlyMessages(state)  # of a daemon that is gone
+        left.add("m-0", "never ran")
+        assert send("second", "m-2")["opening"] is True
+        assert send("other", "m-2") == {"ok": False, "error": "message_id_conflict", "chatId": A}
+        assert send("first", "m-1")["duplicate"] is True
+        assert len(list(state.glob("acp-chat-early.*"))) == 2
+        chat = h.chat(A)
+        assert chat.wait_idle(5)
+        assert [c[2] for c in h.clients[0].calls if c[0] == "prompt"] == ["first", "second"]
+        assert not list(state.glob("acp-chat-early.*"))
+        card, = _cards(chat.transcript_path, "queue_lost")
+        assert "never ran" in json.dumps(card) and "first" not in json.dumps(card)
+    finally:
+        h.close()
+
+
+def test_a_message_that_cannot_be_kept_is_not_taken(tmp_path, monkeypatch):
+    sess = real(tmp_path)
+    sess.open_later()
+
+    def full(fd, data):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(acp_chat.acp_chat_delivery, "_write_all", full)
+    assert sess.prompt("one", message_id="m-1")["error"] == "not_recorded"
+    monkeypatch.undo()
+    assert sess.open_until_done(threading.Event())
+    assert sess.state()["turn"] == 0
     sess.close()
 
 

@@ -65,6 +65,9 @@ class SessionJournal:
         self._lock = threading.RLock()
         self._journal: Optional[chat_journal.ChatJournal] = None
         self.map: Optional[acp_journal_mapper.JournalMapper] = None
+        #: Journals of sessions that were left while lines of them waited for
+        #: the disk: they go on trying.
+        self._leaving: list[chat_journal.ChatJournal] = []
         self._stop = threading.Event()
         self._ticker: Optional[threading.Thread] = None
         self._alive_at = 0.0
@@ -83,7 +86,8 @@ class SessionJournal:
         folder = chat_journal.journal_dir(self._folder)
         for session in chat_journal.left_open_sessions(folder):
             mapper = self._mapper(session)
-            chat = mapper.journal.read_open().get("chat")
+            # The open state may be gone while its journal lacks the end.
+            chat = mapper.journal.read_open().get("chat") or chat_journal.chat_of(mapper.journal.path)
             if self._chat is not None and chat != self._chat:
                 continue
             if not self._session_lock.free(session):
@@ -91,7 +95,7 @@ class SessionJournal:
                 continue
             mapper.restore()
             mapper.interrupt("next_start")
-            mapper.journal.close()
+            mapper.journal.close()  # writes the gap, also when nothing was open
 
     # -- the session -----------------------------------------------------------
 
@@ -111,7 +115,13 @@ class SessionJournal:
                         current.message_dropped(message, "moved")
                     current.interrupt("adapter", "session_replaced")
                     current.closed(via, next=session)
-                    current.journal.close()
+                    if current.journal.retry():
+                        current.journal.close()
+                    else:
+                        self._leaving.append(current.journal)
+                for left in [j for j in self._leaving if j.session_id == session]:
+                    left.close()
+                    self._leaving.remove(left)
                 folder = chat_journal.journal_dir(self._folder)
                 # The chat goes on in another file: its places go on too.
                 place = current.journal.last_place if current is not None \
@@ -175,6 +185,9 @@ class SessionJournal:
         while not self._stop.wait(TICK_S):
             try:
                 with self._lock:
+                    for left in [j for j in self._leaving if j.retry()]:
+                        left.close()
+                        self._leaving.remove(left)
                     if self.map is None:
                         continue
                     if self.map.own is not None and not self._harness_alive():
@@ -206,6 +219,9 @@ class SessionJournal:
                     self.map.closed("shutdown")
                 self.map.write_open()
                 self.map.journal.close()
+            for left in self._leaving:
+                left.close()
+            self._leaving.clear()
 
 
 # ---------------------------------------------------------------------------
