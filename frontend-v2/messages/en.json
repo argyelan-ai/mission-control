@@ -4976,6 +4976,8 @@
       "new_session_failed": "New session failed",
       "queue_lost": "Queue lost",
       "turn_interrupted": "Interrupted",
+      "stop_incomplete": "Stop not confirmed",
+      "stop_incompleteBody": "The reply ended, but background work may still be running and changing files. Restart the agent to be sure.",
       "model_unreachable": "Model not responding",
       "turn_interruptedBody": "The chat restarted while a reply was running. Nothing was resent automatically.",
       "busyBody": "The agent was still busy with a reply and did not take this message.",

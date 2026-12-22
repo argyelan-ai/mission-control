@@ -50,6 +50,7 @@ import logging
 import os
 import random
 import re
+import signal
 import socket
 import socketserver
 import sys
@@ -135,6 +136,32 @@ _MODEL_UNREACHABLE_TEXT = (
     "Your message is not lost."
 )
 _MODEL_UNREACHABLE_NEUTRAL_TEXT = "The model is not answering — check the Runtimes page."
+
+#: Stop and background work. `session/cancel` ends the turn, but a sub-agent
+#: the turn started is a background job of omp and works on without a single
+#: event (measured, omp 18.14.2). `/jobs kill all` ends the session's jobs and,
+#: through them, the sub-agents THEY started; `/jobs` then counts what still
+#: runs over the whole tree ("Running: 0"). Both are commands omp runs itself
+#: (about 1 ms, no model call, nothing in its history). omp counts a job as
+#: ended when it has told it to stop: a process that ignores the signal lives
+#: about one second longer until omp kills it.
+_JOBS_RUNNING_RE = re.compile(r"^Running: (\d+)$", re.MULTILINE)
+_JOBS_NONE = "No background jobs running."
+#: How long one of the two commands may take, and how long the count may stay
+#: above zero, before the agent's process is ended instead.
+STOP_COMMAND_TIMEOUT_SECONDS = 5.0
+STOP_SETTLE_SECONDS = 5.0
+_STOP_POLL_SECONDS = 0.05
+#: `lastStop.via` in the state: how the background work was ended.
+STOP_VIA_JOBS = "jobs"
+STOP_VIA_PROCESS = "process"
+#: The card when it could not be confirmed. Only a confirmed stop ends the
+#: turn as `aborted` in the transcript.
+STOP_INCOMPLETE = "stop_incomplete"
+_STOP_INCOMPLETE_TEXT = (
+    "The reply ended, but it could not be confirmed that all background work "
+    "stopped. It may still change files. Restart the agent to be sure."
+)
 
 #: Who wrote a prompt (`prompt(..., origin=)`, the control protocol's
 #: `origin` field). ORIGIN_OPERATOR: the operator's own message (the
@@ -319,12 +346,17 @@ class ChatSession:
         model_resolver: Optional[Callable[[], Optional[str]]] = None,
         elicitation: bool = False,
         models_dir: Optional[Path | str] = None,
+        jobs_command: Optional[str] = None,
     ):
         self._client_factory = client_factory
         # omp's profile folder (models.yml + model-aliases). Set: a load that
         # fails on a gone MC model is healed (`_heal_gone_model`) and aliases
         # are never offered. None (tests, Hermes): neither — today's way.
         self._models_dir = Path(models_dir) if models_dir is not None else None
+        # The agent's own command that lists and ends its background jobs
+        # (`_settle_stop`). None (tests, Hermes): it has none we know of, and
+        # Stop is `session/cancel` alone.
+        self._jobs_command = jobs_command
         self._cwd = str(cwd)
         # The fully-qualified `<provider>/<model>` every session is pinned
         # to right after session/new AND session/load (see _pin_model).
@@ -383,6 +415,16 @@ class ChatSession:
         # turn — live 13.12.2026 a queued message started 3 ms after the
         # cancelled turn and ran on for minutes, so Stop looked ignored.
         self._stop_requested = False
+        # True once the running job's Stop has ended the background work too
+        # (or has failed to), and while it is at it: a second press must not
+        # cancel the command that does it.
+        self._stop_settled = False
+        # The last Stop as the state shows it: {"turn", "outcome": "stopped" |
+        # "incomplete", "via", "detail"?, "at"}.
+        self._last_stop: Optional[dict] = None
+        # Collects the reply of a command the DAEMON sent (`_ask_quietly`);
+        # while it is a list, nothing of the wire reaches the chat.
+        self._quiet_reply: Optional[list[str]] = None
         self._turn = 0
         self._config_options: list[dict] = []
         # Counts every option list the agent hands over on its own (session
@@ -1330,7 +1372,13 @@ class ChatSession:
         return {"ok": True, "dropped": [dict(job) for job in dropped]}
 
     def cancel(self) -> dict:
-        """`session/cancel` — a no-op when idle, never an error.
+        """`session/cancel`, then the end of the background work
+        (`_settle_stop`). Never an error.
+
+        Idle, it ends the background work alone: a turn can end while a
+        sub-agent it started works on, and omp then wakes the model by
+        itself when that one is done (measured, omp 18.14.2). An agent
+        without a jobs command has nothing to stop when idle.
 
         Stop ends the run: the queue is held when the cancelled job ends
         (`_stop_requested`, read in `_work`). Held messages stay in the
@@ -1339,12 +1387,113 @@ class ChatSession:
             client, sid, busy = self._client, self._session_id, self._busy
             if busy:
                 self._stop_requested = True
-        if client is not None and sid and busy:
+            settling = self._stop_settled
+            job = None
+            if not busy and not self._closed and client is not None and sid \
+                    and self._jobs_command is not None:
+                job = self._claim_locked(_job("stop", ""))
+                self._stop_requested = True
+        if job is not None:
+            self._write_state()
+            self._spawn(job)
+            return {"ok": True}
+        if client is not None and sid and busy and not settling:
             try:
                 client.cancel(sid)
             except Exception as exc:  # noqa: BLE001 — cancel is best-effort
                 logger.warning("cancel failed: %s", exc)
         return {"ok": True}
+
+    def _ask_quietly(self, client: Any, sid: str, command: str) -> str:
+        """Run one of the agent's own commands between two turns; its reply
+        stays out of the chat. Worker thread only, never while a turn runs:
+        a second prompt would cancel it."""
+        with self._lock:
+            self._quiet_reply = []
+        try:
+            client.prompt(sid, command, timeout=STOP_COMMAND_TIMEOUT_SECONDS)
+        finally:
+            with self._lock:
+                reply, self._quiet_reply = "".join(self._quiet_reply or []), None
+        return reply
+
+    def _end_background_jobs(self) -> Optional[str]:
+        """End the session's background jobs and see that none is left.
+        None = confirmed, else why not. Never raises."""
+        with self._lock:
+            client, sid = self._client, self._session_id
+            offered = any(c.get("name") == self._jobs_command for c in self._commands)
+        if not offered:
+            # As plain text it would go to the model as a question.
+            return f"the agent does not offer /{self._jobs_command}"
+        deadline = time.monotonic() + STOP_SETTLE_SECONDS
+        try:
+            while True:
+                self._ask_quietly(client, sid, f"/{self._jobs_command} kill all")
+                listed = self._ask_quietly(client, sid, f"/{self._jobs_command}")
+                count = _JOBS_RUNNING_RE.search(listed)
+                if listed.startswith(_JOBS_NONE) or (count and int(count.group(1)) == 0):
+                    return None
+                if count is None:
+                    return f"unexpected answer to /{self._jobs_command}: {listed[:200]!r}"
+                if time.monotonic() >= deadline:
+                    return f"{count.group(1)} background job(s) still running"
+                time.sleep(_STOP_POLL_SECONDS)
+        except Exception as exc:  # noqa: BLE001 — not confirmed, whatever it was
+            return f"{type(exc).__name__}: {exc}"
+
+    def _end_child(self) -> Optional[str]:
+        """End the agent's process; its background work goes with it when it
+        exits on its own terms. Killed hard, what it had started lives on
+        (measured) — then that is not a confirmed stop. None = confirmed."""
+        with self._lock:
+            client = self._client
+        proc = getattr(client, "_proc", None)
+        try:
+            client.close()
+            code = proc.wait(timeout=2.0) if proc is not None else None
+        except Exception as exc:  # noqa: BLE001
+            return f"{type(exc).__name__}: {exc}"
+        if code is None:
+            return "no process to end"
+        return "the agent's process had to be killed" if code == -signal.SIGKILL else None
+
+    def _settle_stop(self) -> Optional[dict]:
+        """After a stopped turn: nothing it started may go on working. First
+        by the agent's own command; if that cannot confirm it, by ending the
+        agent's process (the caller reconnects the session). Returns the new
+        `lastStop`, or None when there is nothing to settle. Worker thread,
+        after the prompt returned."""
+        with self._lock:
+            if not self._stop_requested or self._stop_settled or self._closed \
+                    or self._jobs_command is None:
+                return None
+            self._stop_settled = True
+            turn = self._turn
+        if not self._client_alive():
+            return None  # the turn's own end reports a dead process
+        via, problem = STOP_VIA_JOBS, self._end_background_jobs()
+        with self._lock:
+            if self._closed:
+                return None
+        if problem is not None:
+            logger.warning("stop of turn %d not confirmed (%s) — ending the agent's process",
+                           turn, problem)
+            via, still = STOP_VIA_PROCESS, self._end_child()
+            problem = f"{problem}; {still}" if still is not None else None
+        stop = {"turn": turn, "outcome": "stopped" if problem is None else "incomplete",
+                "via": via, "at": _now_iso(), **({"detail": problem} if problem else {})}
+        with self._lock:
+            self._last_stop = stop
+        return stop
+
+    def _finish_stop(self, stop: dict) -> bool:
+        """What the chat still has to do after `_settle_stop`: say that it is
+        not confirmed, and reconnect a process that was ended. False when the
+        reconnect failed (its card is out)."""
+        if stop["outcome"] != "stopped":
+            self._emit_error(STOP_INCOMPLETE, stop["detail"], text=_STOP_INCOMPLETE_TEXT)
+        return self._restart_child() if stop["via"] == STOP_VIA_PROCESS else True
 
     def config(self, option_id: str, value: Any) -> dict:
         """Set one config option (`thinking`, `model`, `mode`, ...).
@@ -1523,6 +1672,7 @@ class ChatSession:
                 "sessionInfo": dict(self._session_info),
                 "context": dict(self._context) if self._context else None,
                 "resets": [dict(r) for r in self._resets],
+                "lastStop": dict(self._last_stop) if self._last_stop else None,
                 "updatedAt": _now_iso(),
                 "lastError": json.loads(json.dumps(self._last_error))
                 if self._last_error else None,
@@ -1585,6 +1735,7 @@ class ChatSession:
         here, when it STARTS — not when it was queued. `job` becomes the
         mirror's `current` (S1-R5). Caller holds `_lock`."""
         self._busy = True
+        self._stop_settled = False
         self._idle.clear()
         if job["kind"] == "prompt":
             self._turn += 1
@@ -1593,7 +1744,8 @@ class ChatSession:
             # lines will start (S1-R6). Taken here, not in the worker, so
             # the turn itself starts no later than before.
             self._omp_mark = self._omp_file_mark()
-        self._current = _current_entry(job)
+        # An idle Stop is no reply a restart could cut off.
+        self._current = _current_entry(job) if job["kind"] != "stop" else None
         return job
 
     def _spawn(self, job: dict) -> None:
@@ -1615,6 +1767,9 @@ class ChatSession:
                     self._renew_session(job)
                 elif job["kind"] == "switch":
                     self._run_switch(job)
+                elif job["kind"] == "stop":
+                    # A model omp woke by itself; its helpers end below.
+                    self._client.cancel(self._session_id)
                 else:
                     outcome = self._run_turn(job["text"], job["turn"], job.get("origin"),
                                              job.get("context"), job.get("messageId"))
@@ -1624,6 +1779,12 @@ class ChatSession:
                 self._between_jobs()
             except Exception:  # noqa: BLE001 — same rule as a job
                 logger.exception("chat: between jobs failed")
+            if job["kind"] in ("prompt", "stop"):
+                # Stop while idle, or pressed after the turn had ended but
+                # before the queue moves on: it means the helpers too.
+                late = self._settle_stop()
+                if late is not None:
+                    self._finish_stop(late)
             with self._lock:
                 closed = self._closed
                 if job.get("messageId") and not closed:
@@ -1796,6 +1957,9 @@ class ChatSession:
                 self._emit_preview([self._throttle["pending"]])
                 self._throttle["pending"] = None
 
+        # Stop: before the chat says so, nothing of the turn may still work.
+        stop = self._settle_stop()
+
         with self._lock:
             closed = self._closed
         if closed:
@@ -1841,7 +2005,8 @@ class ChatSession:
             # the verdict then only cuts omp's line off that rest's end.
             self._emit_transcript(self._mapper.map_final_assistant_message(
                 final_text if verdict.reply is None else verdict.reply,
-                stop_reason=_turn_end_reason(stop_reason),
+                stop_reason=_turn_end_reason(stop_reason)
+                if stop is None or stop["outcome"] == "stopped" else "error",
                 cut_forms=verdict.cut_forms,
             ))
         else:
@@ -1884,6 +2049,8 @@ class ChatSession:
                 )
             elif code and not restart_failed:
                 self._emit_error(code, detail)
+        if stop is not None and not self._finish_stop(stop):
+            restart_failed = True
         if restart_failed and outcome["code"] is None:
             outcome.update(code="process_exit", detail="the omp child could not be restarted")
         return outcome
@@ -1986,6 +2153,13 @@ class ChatSession:
                 # A load's replay (see _muted_replay): state only — no
                 # mapper, no transcript, no preview, no turn text.
                 return
+            with self._lock:
+                if self._quiet_reply is not None:
+                    # The answer to a command of the daemon's own, and the
+                    # last updates of the jobs it ended: not the chat's.
+                    if su == "agent_message_chunk":
+                        self._quiet_reply.append((update.get("content") or {}).get("text") or "")
+                    return
             if su == "agent_message_chunk":
                 content = update.get("content") or {}
                 if content.get("type") == "text":
@@ -3053,6 +3227,7 @@ def build_session() -> ChatSession:
         elicitation=True,
         # omp's profile folder: sessions_dir is <agent dir>/sessions/<cwd>.
         models_dir=sessions_dir.parent.parent,
+        jobs_command="jobs",
     )
 
 

@@ -1117,6 +1117,7 @@ def build_pool(default: acp_chat.ChatSession, *, mc: Optional[McChats] = None,
             model_resolver=default._model_resolver,
             elicitation=default._elicitation_enabled,
             models_dir=default._models_dir,
+            jobs_command=default._jobs_command,
         )
 
     return ChatPool(default, factory, max_open=max_open)
