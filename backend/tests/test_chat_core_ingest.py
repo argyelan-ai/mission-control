@@ -53,16 +53,16 @@ async def _texts(chat_id) -> list[str]:
 
 async def test_a_line_is_taken_when_it_is_whole_wherever_the_write_stopped(tmp_path):
     """Every byte is tried as the place where the writer (and the ingester)
-    stopped, the ones inside an umlaut and an emoji too."""
+    stopped, the ones inside an accented letter and an emoji too."""
     j, chat = await _start(tmp_path)
     src = source(j, chat.id)
-    raw = j.raw(j.say("msg:m1", "Grüsse 👋 aus Zürich"), j.say("e:t1:1", "ä"))
+    raw = j.raw(j.say("msg:m1", "naïve café 👋 Ærø"), j.say("e:t1:1", "é"))
     for i in range(len(raw)):
         with open(j.path, "ab") as fh:
             fh.write(raw[i : i + 1])
         if i % 3 == 0 or raw[i] == 0x0A:
             await to_end(src)
-    assert await _texts(chat.id) == ["Grüsse 👋 aus Zürich", "ä"]
+    assert await _texts(chat.id) == ["naïve café 👋 Ærø", "é"]
     row = await session_row(chat.session)
     assert (row.journal_offset, row.journal_n, row.last_error) == (j.path.stat().st_size, 3, None)
 
