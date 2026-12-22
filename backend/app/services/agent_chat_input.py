@@ -1082,8 +1082,10 @@ async def send_text(agent, text: str, *, origin: str | None = None,
             # certain. The id was MC's idea, not the sender's: without it the
             # message goes out as it does with the chat core off.
             extra.pop("message_id")
+            await chat_messages.goes_without_id(kept)
             answer = await transport.prompt(text, mode="queue", origin=origin, **extra)
-            await chat_messages.taken_without_id(kept, answer)
+            if not answer.get("ok"):
+                await chat_messages.refused_without_id(kept)
         elif kept:
             await chat_messages.noted_for_agent(kept, answer)
         if not answer.get("ok"):
@@ -1230,7 +1232,7 @@ async def clear_queue(agent, *, chat_id: str | None = None) -> list[str]:
         return []
     from app.services import chat_messages
 
-    await chat_messages.noted_queue_cleared(agent, chat_id)
+    chat_messages.note_queue_cleared(agent, chat_id, answer.get("dropped") or [])
     texts: list[str] = []
     for job in answer.get("dropped") or []:
         if not isinstance(job, dict):

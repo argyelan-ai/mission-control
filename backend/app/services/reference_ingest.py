@@ -231,8 +231,9 @@ async def store_reference(
         uploaded_by=uploaded_by,
     )
     session.add(ref)
-    await session.commit()
+    await session.flush()
     await session.refresh(ref)
+    await session.commit()
 
     # Best-effort: straight into the Files index (instead of waiting for the walker).
     try:

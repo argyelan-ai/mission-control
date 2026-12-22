@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -52,7 +52,9 @@ class Daemon:
         self.ran: list[str] = []
         self.seen: list[dict] = []
         self.busy = False
-        self.knows_ids = True
+        #: Since when it keeps ids (None = always), as its state file has it.
+        self.since: str | None = None
+        self._knows_ids = True
         #: Where it dies: "before" / "after" the message is on its disk.
         self.dies: str | None = None
         self.down = False
@@ -66,6 +68,17 @@ class Daemon:
                 row.update(state="lost", reason="restarted")
             elif row["state"] == "handed_over":
                 row.update(state="ended", reason="interrupted")
+
+    @property
+    def knows_ids(self) -> bool:
+        return self._knows_ids
+
+    @knows_ids.setter
+    def knows_ids(self, value: bool) -> None:
+        """Another image: one that keeps ids knows since when."""
+        if value and not self._knows_ids:
+            self.since = datetime.now(timezone.utc).isoformat()
+        self._knows_ids = value
 
     def _up(self) -> None:
         if self.down:
@@ -109,7 +122,7 @@ class Daemon:
         if not self.knows_ids:
             return {"ok": False, "error": "unknown_op"}
         if message_id not in self.ledger:
-            return {"ok": False, "error": "message_unknown", "certain": True}
+            return {"ok": False, "error": "message_unknown", "certain": True, "since": self.since}
         return {"ok": True, "delivery": self._said(message_id)}
 
     async def withdraw(self, message_id):
@@ -776,6 +789,11 @@ async def _entry_of(chat_id, message_id: str = ID, days: float = 0) -> None:
         await s.commit()
 
 
+async def _noted() -> None:
+    for task in list(chat_messages.LATER):
+        await task
+
+
 async def _set(**values) -> None:
     async with _db() as s:
         for row in (await s.exec(select(ChatSentMessage))).all():
@@ -899,11 +917,33 @@ async def test_what_the_old_view_takes_back_leaves_the_queue(chat, daemon, monke
         dropped = [r for r in daemon.ledger.values() if r["state"] == "queued"]
         for row in dropped:
             row.update(state="ended", reason="withdrawn")
-        return {"ok": True, "dropped": [{"kind": "prompt", "text": r["text"]} for r in dropped]}
+        return {"ok": True, "dropped": [
+            {"kind": "prompt", "text": r["text"], "messageId": i} for i, r in daemon.ledger.items() if r in dropped]}
 
     daemon.queue_clear = queue_clear
+    asked, daemon.delivery = [], lambda m: asked.append(m)
     assert await agent_chat_input.clear_queue(chat.agent) == ["typed"]
+    await _noted()
     assert await chat.queue() == [] and (await rows())[0].state == "withdrawn"
+    assert asked == [], "the agent has said it already"
+
+
+async def test_a_stop_of_the_old_view_waits_for_no_note(chat, daemon, monkeypatch):
+    """The view sends its Stop only after this answer."""
+    monkeypatch.setattr(settings, "chat_core_mode", "shadow")
+    gate = asyncio.Event()
+
+    async def slow(*_a):
+        await gate.wait()
+
+    async def queue_clear():
+        return {"ok": True, "dropped": [{"kind": "prompt", "text": "a", "messageId": ID}, {"kind": "prompt", "text": "b"}]}
+
+    monkeypatch.setattr(chat_messages, "_note", slow)
+    daemon.queue_clear = queue_clear
+    assert await asyncio.wait_for(agent_chat_input.clear_queue(chat.agent), 2) == ["a", "b"]
+    gate.set()
+    await _noted()
 
 
 async def test_a_message_whose_turn_has_begun_waits_nowhere(chat, daemon, unnoted):
@@ -1056,9 +1096,155 @@ async def test_the_text_comes_back_when_no_program_runs_the_chat_any_more(chat, 
             (await s.get(Chat, chat.id)).legacy_agent_id = None
         await s.commit()
     daemon.down = True
-    assert await chat.back() == (200, back(long)) and await chat.back() == (200, back(long))
+    unsure = (409, {"detail": {"reason": "outcome_unknown", **back(long)}})
+    for _ in range(2):
+        assert await chat.back() == ((200, back(long)) if then == "lost" else unsure)
     await _set(state="handed_over")
     assert await chat.back() == _no(409, "already_running")
+    await _set(state="queued")
+    await _entry_of(chat.id)
+    assert await chat.back() == _no(409, "already_running"), "the chat shows that it has begun"
+
+
+async def test_only_what_is_still_lost_is_taken_back_without_the_agent(chat, daemon):
+    """One device takes it back, another one sends it again at that moment."""
+    daemon.busy = True
+    await chat.send()
+    daemon.restart()
+    daemon.busy = False
+    await chat.ask()
+
+    async def no_answer(_message_id):
+        assert (await chat.again())[1]["duplicate"] is False
+        raise AcpChatUnreachableError("timeout")
+
+    withdraw, daemon.withdraw = daemon.withdraw, no_answer
+    assert await chat.back() == _no(503, "agent_unreachable") and daemon.ran == ["hello"]
+    assert (await rows())[0].state == "queued"
+    daemon.withdraw = withdraw
+
+
+async def test_no_answer_to_a_message_that_went_without_an_id(chat, daemon, monkeypatch):
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    prompt = daemon.prompt
+
+    async def no_book(text, mode=None, origin=None, context=None, message_id=None):
+        if message_id:
+            return {"ok": False, "error": "not_recorded"}
+        await prompt(text, mode, origin, context, None)
+        raise AcpChatUnreachableError("timeout")
+
+    daemon.prompt = no_book
+    with pytest.raises(AcpChatUnreachableError):
+        await agent_chat_input.send_text(chat.agent, "hello", origin="operator")
+    daemon.prompt = prompt
+    await a_while_later()
+    (row,) = await rows()
+    assert (await chat.ask(row.message_id))[1]["delivery"]["state"] == "accepted"
+    assert (await chat.again(row.message_id))[1]["duplicate"] is True and daemon.ran == ["hello"]
+
+
+async def test_a_message_refused_without_an_id_too_leaves_nothing(chat, daemon, monkeypatch):
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+
+    async def full(text, mode=None, origin=None, context=None, message_id=None):
+        return {"ok": False, "error": "not_recorded" if message_id else "queue_full"}
+
+    daemon.prompt = full
+    await agent_chat_input.send_text(chat.agent, "hello", origin="operator")
+    assert await rows() == []
+
+
+@pytest.mark.parametrize("since, state", [(None, "lost"), ("long ago", "lost"), ("later", "accepted"), ("damaged", "accepted")])
+async def test_the_program_says_since_when_it_keeps_ids(chat, daemon, since, state):
+    """Before that, "I do not know it" proves nothing. The state file that MC
+    looked at while it sent can have been the one of the program before."""
+    daemon.dies = "before"
+    await chat.send()
+    daemon.restart()
+    now = datetime.now(timezone.utc)
+    daemon.since = {"long ago": (now - timedelta(hours=1)).isoformat(), "later": now.isoformat(), "damaged": "x"}.get(since)
+    await a_while_later()
+    assert (await chat.ask())[1]["delivery"]["state"] == state
+
+
+async def test_a_program_that_does_not_say_since_when_proves_nothing(chat, daemon):
+    daemon.dies = "before"
+    await chat.send()
+    daemon.restart()
+    delivery = daemon.delivery
+
+    async def silent(message_id):
+        return {k: v for k, v in (await delivery(message_id)).items() if k != "since"}
+
+    daemon.delivery = silent
+    await a_while_later()
+    assert await chat.ask() == ACCEPTED
+
+
+@pytest.mark.parametrize("then, answer", [
+    ("gone", (404, "message_unknown")), ("withdrawn", (409, "message_withdrawn"))])
+async def test_again_when_the_message_is_gone_or_taken_back_meanwhile(chat, daemon, monkeypatch, then, answer):
+    daemon.busy = True
+    await chat.send()
+    daemon.restart()
+    await chat.ask()
+
+    async def meanwhile(_agent):
+        async with _db() as s:
+            row = (await s.exec(select(ChatSentMessage))).one()
+            if then == "gone":
+                await s.delete(row)
+            else:
+                row.state = then
+            await s.commit()
+        return True
+
+    monkeypatch.setattr(chat_messages, "confirms_ids", meanwhile)
+    assert await chat.again() == _no(*answer) and daemon.ran == []
+
+
+@pytest.mark.postgres
+async def test_in_the_shadow_the_entries_are_looked_up_in_the_shadow(chat, daemon, monkeypatch):
+    """The core writes them there and nowhere else."""
+    from sqlalchemy import text
+
+    from app.services.chat_core import shadow
+
+    monkeypatch.setattr(settings, "chat_core_mode", "shadow")
+    for message_id in (ID, LATER):
+        await chat.send("x", message_id)
+    async with _db() as s:
+        await s.execute(text("TRUNCATE chat_shadow.chats CASCADE"))
+        await s.commit()
+    async with shadow.shadow_session() as s:
+        await shadow.open_chat(s, chat.id)
+        await s.commit()
+    now = chat_messages.utcnow()
+    async with shadow.shadow_session() as s:
+        sess = ChatSession(chat_id=chat.id, native_session_id="n-1")
+        s.add(sess)
+        await s.flush()
+        s.add(ChatEvent(chat_id=chat.id, session_id=sess.id, seq=1, rev=1, source_key=f"msg:{ID}", kind="message",
+                        payload={"kind": "message", "role": "user", "text": "x"}, ts=now, created_at=now))
+        await s.commit()
+    assert [q[0] for q in await chat.queue()] == [LATER]
+    async with _db() as s:
+        assert [r.message_id for r in await chat_messages._waiting_rows(s, chat.id, "queued")] == [LATER]
+    async with shadow.shadow_session() as s:
+        assert [r.message_id for r in await chat_messages._waiting_rows(s, chat.id, "queued")] == [LATER]
+    daemon.ledger.clear()
+    await _set(state=None)
+    await a_while_later()
+    assert [(await chat.ask(m))[1]["delivery"]["state"] for m in (ID, LATER)] == ["handed_over", "lost"]
+    # A clear between the two: what began after it keeps its words.
+    await _set(accepted_at=now - timedelta(days=60))
+    async with _db() as s:
+        (await s.get(Chat, chat.id)).cleared_at = now - timedelta(days=40)
+        await s.commit()
+    async with _db() as s:
+        await chat_record.purge_cleared(s)
+    assert [r.message_id for r in await rows()] == [ID]
 
 
 async def test_a_lost_message_comes_back_while_the_agent_is_away(chat, daemon):

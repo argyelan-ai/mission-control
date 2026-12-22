@@ -12,14 +12,16 @@ The contract, with what a crash leaves step by step:
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import uuid
+from collections.abc import Coroutine
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import delete, func, update
+from sqlalchemy import column, delete, exists, func, table, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import select
@@ -31,6 +33,8 @@ from app.models.chat_record import Chat, ChatEvent, ChatSentMessage
 from app.models.reference_file import ReferenceFile
 from app.services import agent_chat_input as chat_input
 from app.services.acp_chat_transport import ORIGIN_OPERATOR, AcpChatUnreachableError, headless_chat_kind, transport_for
+from app.services.chat_core import shadow
+from app.services.chat_core.journal import parse_ts
 from app.services.chat_core.signal import mark_changed
 from app.services.chat_core.state import MAX_ATTACHMENTS
 from app.services.chat_place import Place, Refused, confirms_ids
@@ -46,6 +50,8 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")
 #: As long as a request to the daemon can still be on its way. Before that
 #: "the daemon does not know it" does not mean that it will not get it.
 ON_ITS_WAY = timedelta(seconds=60)
+#: How far the clocks of MC and of an agent's program may be apart.
+_CLOCKS = timedelta(seconds=10)
 
 # ``chat_sent_messages.state``: ``None`` = stored, nobody has said anything
 # yet; ``TAKEN`` = the agent took it and knows no ids; else the word of the
@@ -77,18 +83,28 @@ def given_back(row: ChatSentMessage) -> dict[str, Any]:
     return {"messageId": row.message_id, "text": row.text, "attachments": row.attachments}
 
 
-def _entry():
-    """The message's entry in the chat, for a query over ``ChatSentMessage``."""
-    return select(ChatEvent.id).where(
-        ChatEvent.chat_id == ChatSentMessage.chat_id,
-        ChatEvent.source_key == "msg:" + ChatSentMessage.message_id).exists()
+_events = ChatEvent.__table__
+#: The same table of the shadow (``chat_core/shadow.py``), by its full name.
+_shadow_events = table(_events.name, *[column(c.name, c.type) for c in _events.c], schema=shadow.SCHEMA)
 
 
-def _no_entry_yet():
+def has_entry(session: AsyncSession, *, after: datetime | None = None):
+    """Whether the message's turn has begun: its entry is in the chat. For a
+    query over ``ChatSentMessage``, in any session. In mode ``shadow`` the
+    core writes its entries to the shadow and nowhere else. ``after``: only
+    an entry that a clear at that moment leaves."""
+    postgres = session.bind is None or session.bind.dialect.name == "postgresql"
+    t = _shadow_events if settings.chat_core_mode == "shadow" and postgres else _events
+    left = () if after is None else (
+        (t.c.ts > after) | (t.c.ts.is_(None) & (t.c.created_at > after)),)
+    return exists().where(t.c.chat_id == _rows.c.chat_id, t.c.source_key == "msg:" + _rows.c.message_id, *left)
+
+
+def _no_entry_yet(session: AsyncSession):
     """The words of the daemon are the last thing MC heard, not what is true
     now: it answers ``queued`` to every message, and nobody notes that its
     turn began. The entry says that. Only a new attempt waits beside one."""
-    return ~_entry() | (ChatSentMessage.state.is_(None) & (ChatSentMessage.attempt > 1))
+    return ~has_entry(session) | (ChatSentMessage.state.is_(None) & (ChatSentMessage.attempt > 1))
 
 
 # ── The row ──────────────────────────────────────────────────────────────
@@ -129,12 +145,14 @@ def _said(delivery: Any) -> dict[str, Any]:
     return {"state": state, "reason": reason, **({"attempt": attempt} if isinstance(attempt, int) and attempt > 0 else {})}
 
 
-async def _write(chat_id: uuid.UUID, message_id: str, values: dict[str, Any]) -> bool:
-    """``False``: it is withdrawn already, and that is for good."""
+async def _write(chat_id: uuid.UUID, message_id: str, values: dict[str, Any], *, as_seen: ChatSentMessage | None = None) -> bool:
+    """``False``: it is withdrawn already, and that is for good, or it is not
+    ``as_seen`` any more."""
+    still = () if as_seen is None else (_rows.c.state == as_seen.state, _rows.c.attempt == as_seen.attempt)
     async with database.async_session_maker() as db:
         done = await db.execute(
             update(_rows).where(_rows.c.chat_id == chat_id, _rows.c.message_id == message_id,
-                                func.coalesce(_rows.c.state, "") != WITHDRAWN)
+                                func.coalesce(_rows.c.state, "") != WITHDRAWN, *still)
             .values(**values).returning(_rows.c.id))
         changed = done.first() is not None
         mark_changed(db, chat_id)
@@ -158,12 +176,12 @@ def not_open(exc: Exception) -> bool:
         isinstance(exc, chat_input.AcpChatRefusedError) and exc.code in ("not_started", "chat_opening"))
 
 
-async def _forget(chat_id: uuid.UUID, message_id: str) -> None:
+async def _forget(chat_id: uuid.UUID, message_id: str, *, state: str | None = None) -> None:
     """The agent refused the first attempt for certain, so it was never
     accepted. Only the request that made the row may take it away: when the
     same id was sent once more meanwhile, that one was told "MC has it", and
     the message is ``lost`` instead."""
-    mine = (_rows.c.chat_id == chat_id, _rows.c.message_id == message_id, _rows.c.state.is_(None))
+    mine = (_rows.c.chat_id == chat_id, _rows.c.message_id == message_id, _rows.c.state.is_not_distinct_from(state))
     try:
         async with database.async_session_maker() as db:
             gone = await db.execute(
@@ -269,6 +287,10 @@ async def again(place: Place, message_id: str) -> Sent:
     confirmed = await confirms_ids(place.agent)
     async with database.async_session_maker() as db:
         row = await find(db, place.chat.id, message_id, lock=True)
+        if row is None:  # the chat was cleared or purged meanwhile
+            raise Refused("message_unknown")
+        if row.state == WITHDRAWN:
+            raise Refused("message_withdrawn")
         if not _broke_off(row.state, row.reason):  # another device was faster
             return Sent(delivery_of(row), True)
         files = await _files(db, place.agent, [uuid.UUID(a["id"]) for a in row.attachments])
@@ -377,7 +399,7 @@ async def waiting(session: AsyncSession, chat_id: uuid.UUID, known: list[dict[st
         select(ChatSentMessage).where(
             ChatSentMessage.chat_id == chat_id,
             ChatSentMessage.message_id.in_(ids) | (
-                _no_entry_yet() & ChatSentMessage.new_chat_id.is_(None)
+                _no_entry_yet(session) & ChatSentMessage.new_chat_id.is_(None)
                 & (ChatSentMessage.state.is_(None)
                    | ChatSentMessage.state.in_(("queued", "starting", "handed_over", "lost")))),
         ).order_by(ChatSentMessage.accepted_at).limit(100)
@@ -412,6 +434,15 @@ def _may_still_arrive(row: ChatSentMessage) -> bool:
     return datetime.now(timezone.utc) - asked < ON_ITS_WAY
 
 
+def _never_came(said: dict[str, Any], row: ChatSentMessage) -> bool:
+    """The program does not know the id, and that proves something: it was
+    handed to one that keeps ids, and none that does not ran here since."""
+    since = parse_ts(said.get("since"))
+    asked = row.asked_at if row.asked_at.tzinfo else row.asked_at.replace(tzinfo=timezone.utc)
+    return (said.get("certain") is True and row.state is None and row.ids_confirmed
+            and "since" in said and (said["since"] is None or since is not None and asked - since > _CLOCKS))
+
+
 async def look_up(place: Place, message_id: str) -> dict[str, Any]:
     """What became of a message. ``message_unknown``: MC never took it."""
     async with database.async_session_maker() as db:
@@ -424,15 +455,12 @@ async def look_up(place: Place, message_id: str) -> dict[str, Any]:
     said = await transport_for(place.agent, **place.chat_kw).delivery(message_id)
     if said.get("ok"):
         known = said.get("delivery")
-    elif said.get("error") == "message_unknown" and said.get("certain") is True and row.state is None \
-            and row.ids_confirmed and not _may_still_arrive(row):
+    elif said.get("error") == "message_unknown" and _never_came(said, row) and not _may_still_arrive(row):
         # MC stopped, or the daemon did, before it was handed over. Unless the
-        # chat shows it: then the daemon has forgotten it, not the agent. A
-        # program that kept no ids (``ids_confirmed``) may have run it, and
-        # the one after it does not know.
+        # chat shows it: then the daemon has forgotten it, not the agent.
         async with database.async_session_maker() as db:
             begun = (await db.exec(select(ChatSentMessage.id).where(
-                ChatSentMessage.id == row.id, _entry(), ChatSentMessage.attempt == 1))).first()
+                ChatSentMessage.id == row.id, has_entry(db), ChatSentMessage.attempt == 1))).first()
         known = {"state": "handed_over", "attempt": row.attempt} if begun is not None else {
             "state": "lost", "attempt": row.attempt, "reason": "not_handed_over"}
     else:
@@ -468,8 +496,9 @@ async def take_back(place: Place, message_id: str) -> dict[str, Any]:
         await _note(chat_id, message_id, said.get("delivery"))
         raise Refused("already_running")
     if row is not None and row.state == "lost":
-        # The agent never got it, and only MC could send it again.
-        return await _withdrawn(chat_id, message_id, "")
+        # The agent never got it, and only MC could send it again: unless
+        # another device has just done that.
+        return await _withdrawn(chat_id, message_id, "", as_seen=row)
     if error == "unknown_op":
         raise Refused("unsupported")
     if error == "not_recorded":
@@ -478,28 +507,40 @@ async def take_back(place: Place, message_id: str) -> dict[str, Any]:
 
 
 async def _take_back_without_program(place: Place, message_id: str, row: ChatSentMessage | None) -> dict[str, Any]:
-    if row is not None and row.state in ("handed_over", "ended"):
+    """Nobody can be asked. Only a message that was ``lost`` before is one
+    that certainly never ran; of any other MC gives the words and says that
+    it does not know."""
+    if row is None or row.state == "lost":
+        return await _withdrawn(place.chat.id, message_id, "", as_seen=row)
+    async with database.async_session_maker() as db:
+        begun = (await db.exec(select(ChatSentMessage.id).where(ChatSentMessage.id == row.id, has_entry(db)))).first()
+    if begun is not None or row.state in ("handed_over", "ended"):
         raise Refused("already_running")
-    if row is not None and place.agent is not None and row.state in (None, TAKEN):
-        raise Refused("unsupported")  # typed into a terminal: nobody can say
-    return await _withdrawn(place.chat.id, message_id, "")
+    raise Refused("outcome_unknown", **given_back(row))
 
 
-async def _withdrawn(chat_id: uuid.UUID, message_id: str, text: str) -> dict[str, Any]:
+async def _withdrawn(
+    chat_id: uuid.UUID, message_id: str, text: str, *, as_seen: ChatSentMessage | None = None,
+) -> dict[str, Any]:
     """Certain now. An id MC did not know is remembered with ``text``, what
-    the daemon had of it; so a request that arrives late surprises nobody."""
+    the daemon had of it; so a request that arrives late surprises nobody.
+    ``as_seen``: certain only while the row still says that."""
     async with database.async_session_maker() as db:
         await _store(db, chat_id, message_id, text=text, attachments=[], state=WITHDRAWN)
         await db.commit()
-    await _write(chat_id, message_id, {"state": WITHDRAWN, "reason": None})
+    if not await _write(chat_id, message_id, {"state": WITHDRAWN, "reason": None}, as_seen=as_seen) and as_seen is not None:
+        raise Refused("agent_unreachable")  # it is under way once more
     async with database.async_session_maker() as db:
-        return given_back(await find(db, chat_id, message_id))
+        row = await find(db, chat_id, message_id)
+    if row is None:
+        raise Refused("message_unknown")
+    return given_back(row)
 
 
 async def _waiting_rows(session: AsyncSession, chat_id: uuid.UUID, *states: str) -> list[ChatSentMessage]:
     return list((await session.exec(select(ChatSentMessage).where(
         ChatSentMessage.chat_id == chat_id, ChatSentMessage.state.is_(None) | ChatSentMessage.state.in_(states),
-        _no_entry_yet(),
+        _no_entry_yet(session),
     ).order_by(ChatSentMessage.accepted_at))).all())
 
 
@@ -572,20 +613,30 @@ async def keep_for_agent(agent: Any, chat_id: str | None, text: str, *, origin: 
         return None
 
 
-async def noted_queue_cleared(agent: Any, chat_id: str | None) -> None:
-    """Today's view has taken its waiting messages back, all of them and
-    without their ids: the daemon is asked what became of each. Best effort."""
-    if settings.chat_core_mode == "off" or not getattr(settings, "chat_record_enabled", False):
-        return
+LATER: set[asyncio.Task] = set()
+
+
+def _in_background(work: Coroutine[Any, Any, None]) -> None:
+    task = asyncio.create_task(work)
+    LATER.add(task)
+    task.add_done_callback(LATER.discard)
+
+
+def note_queue_cleared(agent: Any, chat_id: str | None, jobs: list[Any]) -> None:
+    """Today's view (or the voice) has taken its waiting messages back:
+    ``jobs``, what the daemon gave. Nobody waits for this note, a Stop
+    follows at once."""
+    ids = [j["messageId"] for j in jobs if isinstance(j, dict) and isinstance(j.get("messageId"), str)]
+    if ids and settings.chat_core_mode != "off" and getattr(settings, "chat_record_enabled", False):
+        _in_background(_note_cleared(agent, chat_id, ids))
+
+
+async def _note_cleared(agent: Any, chat_id: str | None, ids: list[str]) -> None:
     try:
         async with database.async_session_maker() as db:
             chat = await _chat_of(db, agent, chat_id)
-            rows = await _waiting_rows(db, chat, "queued", "starting") if chat is not None else []
-        transport = transport_for(agent, chat_id=chat_id) if chat_id else transport_for(agent)
-        for row in rows:
-            said = await transport.delivery(row.message_id)
-            if said.get("ok"):
-                await _note(chat, row.message_id, said.get("delivery"))
+        for message_id in ids if chat is not None else ():
+            await _note(chat, message_id, {"state": WITHDRAWN})
     except Exception:  # noqa: BLE001
         logger.warning("what today's view took back is not noted", exc_info=True)
 
@@ -597,12 +648,15 @@ async def _chat_of(db: AsyncSession, agent: Any, chat_id: str | None) -> uuid.UU
         Chat.legacy_agent_id == agent.id, Chat.agent_default.is_(True)))).first()
 
 
-async def taken_without_id(kept: tuple[uuid.UUID, str], answer: dict[str, Any]) -> None:
-    """The daemon could not write its book of ids and took it without one."""
-    if answer.get("ok"):
-        await _note(*kept, None)
-    else:
-        await _forget(*kept)
+async def goes_without_id(kept: tuple[uuid.UUID, str]) -> None:
+    """The daemon cannot write its book of ids, so it gets the message
+    without one. Noted before it leaves: whatever happens now, no program
+    can say later that this message never came."""
+    await _note(*kept, None)
+
+
+async def refused_without_id(kept: tuple[uuid.UUID, str]) -> None:
+    await _forget(*kept, state=TAKEN)
 
 
 async def noted_for_agent(kept: tuple[uuid.UUID, str], answer: dict[str, Any]) -> None:

@@ -1104,6 +1104,8 @@ async def purge_cleared(session: AsyncSession, *, now: datetime | None = None, d
     """Deletes the events before every clear point older than ``days``.
     Idempotent (a later run finds nothing: an event from before the clear
     point is never written again). Commits; returns the events deleted."""
+    from app.services.chat_messages import has_entry
+
     cutoff = (now or utcnow()) - timedelta(days=days)
     rows = (
         await session.execute(
@@ -1124,10 +1126,7 @@ async def purge_cleared(session: AsyncSession, *, now: datetime | None = None, d
         # the clear and whose turn began after it keeps both.
         sent = ChatSentMessage.__table__
         await session.execute(delete(sent).where(
-            sent.c.chat_id == chat_id, sent.c.accepted_at <= point,
-            ~sa_select(events.c.id).where(
-                events.c.chat_id == chat_id, events.c.source_key == "msg:" + sent.c.message_id).exists(),
-        ))
+            sent.c.chat_id == chat_id, sent.c.accepted_at <= point, ~has_entry(session, after=point)))
         # One commit per chat: never hold the locks of several chats.
         await session.commit()
     return deleted

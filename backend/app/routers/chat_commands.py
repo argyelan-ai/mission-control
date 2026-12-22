@@ -45,9 +45,9 @@ _PERMISSION = "req:perm:"
 _MAX_ANSWER_BYTES = 32 * 1024
 
 
-def _no(reason: str) -> HTTPException:
-    refused = Refused(reason)
-    return HTTPException(refused.status, detail={"reason": refused.reason})
+def _no(reason: str, **more: Any) -> HTTPException:
+    refused = Refused(reason, **more)
+    return HTTPException(refused.status, detail={"reason": refused.reason, **refused.more})
 
 
 class _CodedRoute(APIRoute):
@@ -76,7 +76,7 @@ async def _said_as_a_code() -> AsyncIterator[None]:
     try:
         yield
     except Refused as exc:
-        raise _no(exc.reason) from exc
+        raise _no(exc.reason, **exc.more) from exc
     except (chat_input.AgentBusyError, chat_input.QuestionOpenError) as exc:
         raise _no("agent_busy") from exc
     except chat_input.AgentStartingError as exc:

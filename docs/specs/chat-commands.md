@@ -92,8 +92,12 @@ Takes a message back that the agent does not have.
 - **200** for an id the server does not know: the chat's program is asked, and what it had of the text comes back,
   empty when it does not know the id either. Both remember it as `withdrawn`. So throwing away a message that failed
   sends this too, and a request that arrives late cannot surprise anybody.
-- **200** also for a chat that no program can run any more (its agent is gone or has another harness), and for a `lost`
-  message while the program is away: the server gives back what it has.
+- **200** also for a `lost` message while the program is away, or when no program can run the chat any more (its agent is
+  gone or has another harness): the server gives back what it has.
+- **409** `outcome_unknown`, when no program can run the chat any more and nobody knows whether the agent got the message.
+  It is not taken back, but **the whole message stands beside the code**, as in the answer above:
+  `{"detail": {"reason": "outcome_unknown", "messageId": "…", "text": "…", "attachments": […]}}`. The client can put it into
+  the field and says that the agent may have it already.
 - **409** `already_running`: the agent has it. **409** `unsupported`: this chat's program cannot take one back.
 - **503** `agent_unreachable`: nobody can say, so it is **not** withdrawn. Ask again later.
 
@@ -123,7 +127,7 @@ it on its disk → **4** the answer → **5** the server notes it. **Nothing is 
 | the chat's program after it handed it over | 503, or 200 before | `ended`, `interrupted` | yes, perhaps in part |
 | the server between 3 and 5 | no answer | what the program says | yes |
 | the database at 5 | 200 | what the program says | yes |
-| anything, and the program confirms no ids (an older image) | 503 or no answer | `accepted`, for good | nobody can say, so it is never handed over again, also not by a newer program |
+| anything, and the program confirms no ids (an older image, also one that ran only for a moment in between) | 503 or no answer | `accepted`, for good | nobody can say, so it is never handed over again, also not by a newer program: that says since when ids are kept |
 
 After `lost` and `interrupted`, "try again" is a new attempt. In every other case it is a `duplicate`.
 
@@ -136,7 +140,8 @@ What crosses without anything dying:
 | sent and taken back | the chat's program decides: it runs and `DELETE` says `already_running`, or it never runs and `DELETE` has the whole text |
 | taken back in today's view | it leaves `state.queue` as `withdrawn` |
 | the chat is cleared | the words go with their entries, 30 days later; what was sent before and began after the clear stays |
-| the agent gets another harness, or is deleted | `DELETE` still gives the whole text back |
+| the agent gets another harness, or is deleted | `DELETE` still gives the whole text: with 200 when the message was `lost`, beside `outcome_unknown` when nobody knows |
+| a `lost` message is taken back on one device and sent again on another | one of the two. `DELETE` says 503 when it came second and the program does not answer |
 
 ## While something works
 
@@ -199,6 +204,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `nothing_running` | cancel | nothing |
 | 409 | `conflict` | answer | "already answered" |
 | 409 | `already_running` | take back | nothing: the agent has it |
+| 409 | `outcome_unknown` | take back; `text` and `attachments` are beside it | offer the text for the field, and say that the agent may have it already |
 | 409 | `message_id_conflict` | send: this id was used for other words | send it as a new message |
 | 409 | `message_withdrawn` | send, again | send it as a new message |
 | 409 | `queue_full` | send, again | try again |

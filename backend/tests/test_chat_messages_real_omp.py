@@ -195,6 +195,21 @@ async def test_stop_and_take_back(chat, daemon, box):  # noqa: F811
     assert (await chat.back(LATER))[1]["text"] == "second, precious" and box.heard() == 1
 
 
+async def test_what_the_old_view_takes_back(chat, daemon, box, monkeypatch):  # noqa: F811
+    """The daemon names the ids itself, so MC asks for nothing."""
+    from app.config import settings
+    from tests.test_chat_messages import _noted, rows
+
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    monkeypatch.setattr(agent_chat_input, "_control_transport", lambda *_a: daemon)
+    await chat.send("Please say it as long text.")
+    for text in ("one", "two"):
+        await agent_chat_input.send_text(chat.agent, text, origin="operator")
+    assert await agent_chat_input.clear_queue(chat.agent) == ["one", "two"]
+    await _noted()
+    assert [(r.text, r.state) for r in await rows()][1:] == [("one", "withdrawn"), ("two", "withdrawn")]
+
+
 async def test_thrown_away_before_it_arrives(chat, daemon, box):  # noqa: F811
     prompt = daemon.prompt
 
