@@ -86,6 +86,11 @@ class Chat(SQLModel, table=True):
     #: moved away, hidden or shown again by a clear. A reader that holds an
     #: older rev must load the history again (0 = never happened).
     reset_rev: int = Field(default=0, sa_column=Column(BigInteger, nullable=False, server_default="0"))
+    #: What works, what waits, what is known (``chat_core/state.py``), from the
+    #: chat's journals. ``None`` = no journal was read. ``state_rev``: the
+    #: number of the change counter at its last real change.
+    state: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    state_rev: int | None = Field(default=None, sa_column=Column(BigInteger, nullable=True))
     last_activity_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
@@ -157,6 +162,8 @@ class ChatSession(SQLModel, table=True):
     journal_offset: int = Field(default=0, sa_column=Column(BigInteger, nullable=False, server_default="0"))
     journal_n: int = Field(default=0, sa_column=Column(BigInteger, nullable=False, server_default="0"))
     journal_tail: str | None = Field(default=None, max_length=64)
+    #: What this journal says is open, and its settings (``chat_core/state.py``).
+    journal_state: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
     started_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )

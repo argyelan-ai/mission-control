@@ -44,6 +44,7 @@ from sqlalchemy import delete, exists, func, insert, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.chat_record import Chat, ChatEvent, ChatSession
+from app.services.chat_core import state
 from app.services.chat_core.signal import mark_changed
 from app.utils import utcnow
 
@@ -126,6 +127,26 @@ async def mark_reset(session: AsyncSession, chat_id: uuid.UUID) -> None:
     whoever read the chat before this must load it again."""
     rev, _ = await _take(session, chat_id, revs=1)
     await session.execute(update(_chats).where(_chats.c.id == chat_id).values(reset_rev=rev))
+
+
+async def refresh_state(session: AsyncSession, chat_id: uuid.UUID) -> None:
+    """The chat's state (``state.merge``) from what its journals say, under its
+    lock. It takes a number of the counter, and wakes the live readers, when
+    more has changed than the time something was heard."""
+    rows = (
+        await session.execute(
+            select(_sessions.c.native_session_id, _sessions.c.journal_state)
+            .where(_sessions.c.chat_id == chat_id, _sessions.c.writer == CORE)
+        )
+    ).all()
+    new = state.merge([(r.native_session_id, r.journal_state) for r in rows])
+    old = (await session.execute(select(_chats.c.state).where(_chats.c.id == chat_id))).scalar_one()
+    if new == old:
+        return
+    values: dict[str, Any] = {"state": new}
+    if not state.same(old, new):
+        values["state_rev"], _ = await _take(session, chat_id, revs=1)
+    await session.execute(update(_chats).where(_chats.c.id == chat_id).values(**values))
 
 
 def has_result(payload: Any) -> bool:

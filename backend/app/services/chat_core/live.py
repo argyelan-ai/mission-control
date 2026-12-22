@@ -1,0 +1,96 @@
+"""The half-written answer: what a turn that is still running has so far.
+
+The writer keeps it beside the journal, in ``<session>.open.json``
+(``docs/specs/chat-journal.md``, "The open state"), and replaces it as a whole.
+It goes to the clients as it is and is never stored: every part has the key its
+entry will have, and gives way to that entry.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from app.services import chat_record
+from app.services.chat_core.journal import _clean, _key_ok, _said, parse_ts
+
+MAX_BYTES = 16 * 1024 * 1024
+_TURN = re.compile(r"\A(?:e|tool):([^:]+):.+\Z", re.S)
+
+
+@dataclass(frozen=True)
+class OpenFile:
+    """Where one session's open state lies, and what makes its words fit to be
+    shown (``ingest.Source.prepare``)."""
+
+    path: Path
+    prepare: Callable[[dict[str, Any]], dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    #: The journal's last line when this was written: with an ingester that has
+    #: read less, an entry can be on its way that this no longer holds.
+    n: int
+    parts: list[dict[str, Any]]
+
+
+def stamp(source: OpenFile) -> tuple[int, int, int] | None:
+    """Changes with every new open state; ``None`` = there is none."""
+    try:
+        st = os.lstat(source.path)
+    except OSError:
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
+def read(source: OpenFile) -> Snapshot | None:
+    """The open turns' texts and running steps, oldest first."""
+    try:
+        fd = os.open(source.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(fd, "rb") as fh:
+            st = os.fstat(fh.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_BYTES:
+                return None
+            found = _clean(json.loads(fh.read(MAX_BYTES)))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(found, dict) or found.get("format") != 1:
+        return None
+    parts: list[dict[str, Any]] = []
+    for name in ("prompt", "own"):
+        turn = found.get(name)
+        if not isinstance(turn, dict):
+            continue
+        _add(parts, source, "message", turn.get("text"), {"role": "assistant"})
+        _add(parts, source, "thinking", turn.get("thought"), {})
+        for step in (turn.get("tools") if isinstance(turn.get("tools"), dict) else {}).values():
+            _add(parts, source, "tool", step, None)
+    n = found.get("n")
+    parts.sort(key=lambda p: p["ts"])
+    return Snapshot(n if isinstance(n, int) else 0, parts)
+
+
+def _add(parts: list[dict[str, Any]], source: OpenFile, kind: str, part: Any, more: dict[str, Any] | None) -> None:
+    if not isinstance(part, dict) or not _key_ok("entry", part.get("key")):
+        return
+    data = part.get("data") if more is None else {**more, "text": part.get("text")}
+    if not isinstance(data, dict) or more is not None and not data["text"]:
+        return
+    ts, turn = _time(part.get("ts")), _TURN.match(part["key"])
+    line = source.prepare({"type": "entry", "key": part["key"], "kind": kind, "data": data})
+    event = chat_record.capped_payload(_said(kind, line["data"]))
+    parts.append({"key": part["key"], "turn": turn.group(1) if turn else None, "ts": ts, "event": {**event, "ts": ts}})
+
+
+def _time(value: Any) -> str:
+    """The writer keeps places as milliseconds or as text."""
+    if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 10**14:
+        return datetime.fromtimestamp(value / 1000, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return value if parse_ts(value) else ""

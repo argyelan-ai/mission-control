@@ -44,7 +44,7 @@ from app import database
 from app.config import settings
 from app.models.chat_record import ChatEvent, ChatSession
 from app.services import chat_record
-from app.services.chat_core import shadow, write
+from app.services.chat_core import shadow, state, write
 from app.services.chat_core.journal import (
     FILE_GONE,
     LINE_UNREADABLE,
@@ -127,6 +127,12 @@ async def _place(db: AsyncSession, row_id: uuid.UUID) -> Position:
     return Position(row.journal_offset, row.journal_n, row.journal_tail)
 
 
+async def _has_facts(db: AsyncSession, row_id: uuid.UUID) -> bool:
+    return (
+        await db.execute(select(_sessions.c.journal_state).where(_sessions.c.id == row_id))
+    ).scalar_one() is not None
+
+
 async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = False) -> bool:
     """Takes over the next piece of one journal. Returns whether more waits.
     ``skip_bad``: the one line of this piece cannot be stored: say so in the
@@ -140,6 +146,13 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
         if row_id is None:
             raise NotNow("not the core's session")
         start = await _place(db, row_id)
+        if start.offset and not await _has_facts(db, row_id):
+            # Read before there was a state: once more from the start. What is
+            # stored is recognised by its key.
+            await write.lock_chat(db, chat_id)
+            await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(
+                journal_offset=0, journal_n=0, journal_tail=None, journal_state=state.empty()))
+            start = Position()
         await db.commit()
 
     piece = await asyncio.to_thread(_read, source, start, lines)
@@ -181,7 +194,12 @@ async def _store(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, piece:
     }
     if any(isinstance(i, Gap) for i in piece.items):
         place |= {"last_error": INCOMPLETE, "last_error_at": utcnow()}
+    if chat.purged_at is None:
+        held = (await db.execute(select(_sessions.c.journal_state).where(_sessions.c.id == row_id))).scalar_one()
+        place["journal_state"] = state.fold(held, piece.items)
     await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(**place))
+    if chat.purged_at is None:
+        await write.refresh_state(db, chat.id)
     return True
 
 
