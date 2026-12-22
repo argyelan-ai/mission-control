@@ -209,7 +209,7 @@ def test_a_message_taken_back_is_not_run_by_a_late_repeat(tmp_path):
     sess.prompt("two", mode="queue", message_id=ID)
     assert [j["messageId"] for j in sess.queue_clear()["dropped"]] == [ID]
     late = sess.prompt("two", mode="queue", message_id=ID)
-    assert late["duplicate"] is True and late["delivery"]["reason"] == "withdrawn"
+    assert late["error"] == "message_withdrawn" and late["delivery"]["reason"] == "withdrawn"
     gate.set()
     assert sess.wait_idle(5)
     sess.close()

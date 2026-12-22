@@ -182,6 +182,13 @@ class SessionJournal:
                 return True
         return False
 
+    def wait_for_own_end(self, seconds: float) -> None:
+        """Give the last message of a turn the harness began itself the moment
+        it needs, after a Stop."""
+        deadline = time.monotonic() + seconds
+        while self.do("own_ends") is False and self._harness_alive() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
     def _tick(self) -> None:
         while not self._stop.wait(TICK_S):
             try:

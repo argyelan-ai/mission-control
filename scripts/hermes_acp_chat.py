@@ -188,7 +188,7 @@ class ChatDaemon:
 
     #: `prompt` returns immediately (the turn runs async), `state` only reads
     #: memory — the op set is the spec's, nothing else is routed.
-    OPS = ("prompt", "cancel", "config", "state", "new_session", "queue_clear")
+    OPS = ("prompt", "cancel", "config", "state", "new_session", "queue_clear", "withdraw", "delivery")
 
     def __init__(self, factory: Callable[[], Any]):
         self._factory = factory
@@ -304,8 +304,11 @@ class ChatDaemon:
                 answer = session.new_session(mode, **extra) if mode else session.new_session(**extra)
             elif op == "queue_clear":
                 answer = session.queue_clear()
+            elif op in ("withdraw", "delivery"):
+                answer = session.message_op(op, payload.get("messageId"))
             elif op == "cancel":
-                answer = session.cancel()
+                answer = session.cancel(take_back=True) if payload.get("takeBack") is True \
+                    else session.cancel()
             elif op == "config":
                 answer = session.config(payload.get("id"), payload.get("value"))
             elif op == "state":

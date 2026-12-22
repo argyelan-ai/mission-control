@@ -48,7 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acp_chat  # noqa: E402
 
 OPS = ("prompt", "cancel", "config", "state", "new_session", "queue_clear", "answer", "chats",
-       "switch", "stop_for_switch")
+       "switch", "stop_for_switch", "withdraw", "delivery")
 
 EXIT_OK = 0
 EXIT_NOT_OK = 2

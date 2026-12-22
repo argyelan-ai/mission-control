@@ -644,6 +644,8 @@ role (the guard then never fires); an old backend sends no `context`.
 | `prompt` | `{"op":"prompt","text":"...","mode"?:"now"\|"queue","origin"?:"operator"\|"task"\|"nudge","context"?:"...","messageId"?:"…"}` — `messageId`: see "One id, one delivery". `origin`: who wrote the text (see "Interrupted turns"); only `"operator"` makes it offerable again. `context`: MC's run-context block, read by the model in front of `text`, never written to the chat (see "The chat never works its agent's own task") | `{"ok":true,"turn":n}` immediately (turn runs async) · busy + `mode:"queue"`: `{"ok":true,"queued":true,"queueId":"…","position":n,"at":"…"}` · busy otherwise: `{"ok":false,"error":"busy"}` (plus one `busy` card, except for `origin: "nudge"`: quiet, the caller must retry) · `{"ok":false,"error":"queue_full"}` |
 | `new_session` | `{"op":"new_session","mode"?:"now"\|"queue","requestId"?:"…"}` — `requestId`: which request of MC's backend asked (see "A new conversation says so") | `{"ok":true,"previousSessionId":"…"}` — `session/new` runs in the worker; a new transcript file starts (the chat view follows it as a rollover), the old file stays, model + thinking carry over, the old ACP session gets `session/close`, the new transcript starts with a `new_conversation` card, `resets` gets a row. Busy: `{"ok":false,"error":"busy"}`, or held in the queue with `mode:"queue"` |
 | `queue_clear` | `{"op":"queue_clear"}` | `{"ok":true,"dropped":[{"id","kind":"prompt"\|"new_session","text","origin"?,"at"}, …]}` oldest first |
+| `withdraw` | `{"op":"withdraw","messageId":"…"}` — take ONE message back | `{"ok":true,"messageId":"…","text":"…"\|null,"delivery":{"state":"ended","reason":"withdrawn","attempt":n}}`, also when repeated; else see "One message by its id" |
+| `delivery` | `{"op":"delivery","messageId":"…"}` — what became of it | `{"ok":true,"messageId":"…","delivery":{"state","attempt","reason"?}}`; else see there |
 
 **One id, one delivery (ADR-117 §5.2).** A `prompt` may carry the sender's
 `messageId` (`[A-Za-z0-9_-]{1,64}`). The daemon keeps a delivery state per id
@@ -659,7 +661,8 @@ An accepted message is answered with `messageId` and `delivery: {"state",
 | state of the id | the daemon |
 |---|---|
 | `queued`, `handed_over` | delivers nothing: `{"ok":true,"duplicate":true,"messageId","delivery"}` |
-| `ended` with `answered`, `cancelled` (Stop), `withdrawn` (`queue_clear`) or `empty_turn` (ran to its end without a text, for example tools only) | the same: it is done |
+| `ended` with `withdrawn` (`withdraw`, `queue_clear`, `cancel` with `takeBack`) | refuses it: `message_withdrawn` |
+| `ended` with `answered`, `cancelled` (Stop) or `empty_turn` (ran to its end without a text, for example tools only) | delivers nothing: `duplicate`, it is done |
 | `lost` — it never reached the agent: a restart dropped the queue (`restarted`), or the turn failed before the hand-over | delivers it, `attempt` + 1 |
 | `ended` with any other reason — the turn broke off: `interrupted` (daemon stopped mid-turn) or a card code (`process_exit`, `model_unreachable`, `rpc_error`, …) | delivers it, `attempt` + 1; a bubble this conversation already shows is not written again |
 
@@ -677,8 +680,44 @@ An accepted message is answered with `messageId` and `delivery: {"state",
   answers 200 `{"messageId","duplicate","delivery"}` instead of 204;
   `delivery: null` = an agent image that does not know ids.
 
+**One message by its id.** `withdraw` works while the message waits (also one held by Stop, and one
+whose chat is still opening), when it was `lost`, and for an id nobody has seen: that one is remembered,
+so a message that arrives late does not run. It is final, also after a restart: the same id is refused with
+`message_withdrawn`, whatever its text. The start of a turn and `withdraw` share one lock, so a message is
+taken back or it runs, never both and never neither.
+
+It can be repeated and gives the same answer. `text` is the whole text or `null`, never a part: the daemon
+keeps the texts of what was taken back in memory (2 million characters, oldest go first), and does not have
+the text of a message a restart dropped. Both ops work on a chat that is not open, from what is on disk, and
+open nothing.
+
+`delivery.state` in these answers can also be `starting`: the turn has begun, the text is not out yet.
+
+| `error` | means | certain? |
+|---|---|---|
+| `already_running` (+ `delivery`) | `withdraw`: its turn begins or runs | nothing was done |
+| `not_waiting` (+ `delivery`) | `withdraw`: its turn is over | nothing was done |
+| `message_unknown` (+ `certain`) | `delivery`: no such id. `certain: false`: the daemon has forgotten ids (it keeps 500) or could not read its file, so it may have been here | nothing was done |
+| `message_withdrawn` (+ `delivery`) | `prompt`: this id was taken back | nothing was done |
+| `not_recorded` | the withdrawal could not be written; the message still waits and will run | nothing was done |
+| `bad_message_id` | not an id | nothing was done |
+| `chat_opening` | the session is not open yet and the last process may still have this message | **nobody knows**, ask again |
+| `not_started` | the daemon is closing | **nobody knows**, ask again |
+| `unknown_op` | an agent image older than the op: this agent cannot do that yet | nothing was done |
+
+**Stop and take back** (`cancel` with `takeBack: true`): one step. The stop counts first, so none of the
+waiting messages can begin; then all of them are taken back, oldest first, with their whole texts:
+`"withdrawn":[{"messageId":"…"\|null,"text":"…"}]` (a held `/new` is one of them). Of two callers one gets
+them, the other an empty list. `"kept":["…"]` names messages whose withdrawal could not be written: they
+still wait, held by the stop. Lost messages are not touched. **An answer without `withdrawn` comes from an
+older image**: it has stopped and taken nothing back.
+
+A message for a chat that is still opening is answered with `messageId` and `delivery` (`queued`) like
+every other. It is kept on disk (`acp-chat-early.*.json` in the chat's state folder) until the session
+is open; a daemon that dies before says so at the next start (`queue_lost`, and `lost` for the id).
+
 The queue lives in the daemon's memory only. A daemon restart (container recreate, bridge reload) drops held jobs; the restarted daemon reads the old `queue` from the state mirror and posts one `queue_lost` card listing them. The composer shows held messages from its own optimistic echo, so after a page reload or on another device they are not shown until they run (follow-up: render them from the state file's `queue`).
-| `cancel` | `{"op":"cancel"}` | `{"ok":true}` at once. Stop also ends the background work, see "Stop ends the sub-agents too". Stop ends the run, not only the turn: messages held behind the cancelled turn do NOT start when it ends — they stay in the queue (state mirror `queue`, never dropped) and run, oldest first, ahead of the next prompt sent. The cancelled turn ends in the transcript with an assistant line `stopReason: "aborted"` (`content: []` when nothing else was written — no bubble) |
+| `cancel` | `{"op":"cancel","takeBack"?:true}` | `{"ok":true}` at once. `takeBack`: see "Stop and take back". Stop also ends the background work, see "Stop ends the sub-agents too". Stop ends the run, not only the turn: messages held behind the cancelled turn do NOT start when it ends — they stay in the queue (state mirror `queue`, never dropped) and run, oldest first, ahead of the next prompt sent. The cancelled turn ends in the transcript with an assistant line `stopReason: "aborted"` (`content: []` when nothing else was written — no bubble) |
 | `config` | `{"op":"config","id":"thinking","value":"high"}` | `{"ok":true,"configOptions":[...]}` / `{"ok":false,"error":"rpc_error","detail":"..."}` |
 | `state` | `{"op":"state"}` | `{"ok":true, ...state}` |
 | `answer` (P3) | `{"op":"answer","id":"el-…","action":"accept"\|"decline"\|"cancel","content"?:{…}}` | `{"ok":true,"status":"answered"\|"declined"\|"cancelled"}` · `{"ok":false,"error":"not_pending"}` (answered elsewhere, turn over, daemon restarted) · `{"ok":false,"error":"bad_content"\|"bad_action","detail":"…"}` (checked against the question's schema before omp sees it) |

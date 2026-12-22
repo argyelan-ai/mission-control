@@ -231,6 +231,16 @@ class JournalMapper:
                            sync=True)
         self._touch(True)
 
+    def message_withdrawn(self, message_id: str) -> None:
+        """Taken back, also after it was lost."""
+        self.accepted.setdefault(message_id, {})
+        self.message_dropped(message_id, "withdrawn")
+
+    def own_ends(self) -> bool:
+        """False while a turn the harness began itself is open and its last
+        message is not known yet."""
+        return self.own is None or self._own_end is not None
+
     def message_dropped(self, message_id: str, status: str) -> None:
         """``withdrawn`` · ``lost`` · ``moved`` (goes on in the next session)."""
         if self.accepted.pop(message_id, None) is not None:
