@@ -89,7 +89,7 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
         {busy ? <Spinner className="mr-auto" /> : !oneTap && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
         <Button variant="ghost" disabled={busy} onClick={() => void submit("cancel")}>{request.plan_approval ? t("cancelStops") : t("skip")}</Button>
         {oneTap ? null : (
-          <Button variant="primary" disabled={busy || missing > 0 || nothing} onClick={() => void submit("accept", said())}>
+          <Button variant="primary" className="h-auto min-h-9 max-w-full min-w-0 shrink py-1.5 whitespace-normal" disabled={busy || missing > 0 || nothing} onClick={() => void submit("accept", said())}>
             {t("send")}
           </Button>
         )}

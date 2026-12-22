@@ -35,7 +35,6 @@ function WorkingFor({ since }: { since: string }) {
   return <span className="tabular-nums">{t("working", { clock: clock(serverNow() - Date.parse(since)) })}</span>;
 }
 
-const LINE = "flex min-h-8 items-center gap-x-2 px-2 text-xs md:px-1";
 /** A mouse or a trackpad: taking the focus opens no keyboard over the chat. */
 const atDesk = () => window.matchMedia?.("(min-width: 768px) and (pointer: fine)").matches === true;
 
@@ -78,7 +77,7 @@ function Status({ chat, text, elsewhere, onAnswer, onSkip, skipStops, stopHere, 
   if (chat.link.kind !== "ok" && chat.link.kind !== "back") return null;
   if (working === "no" && !stopUnconfirmed) return null;
   const stop = stopHere || stopUnconfirmed ? (
-    <span className="ml-auto shrink-0">
+    <span className="sticky top-0 z-10 ml-auto shrink-0 bg-ui-background @max-[16rem]:-order-1">
       <LineButton disabled={chat.stopping !== null || !work} onClick={onStop}>{chat.stopping ? <Spinner /> : <IconPlayerStopFilled aria-hidden className="size-3" />}{t(chat.stopping ? "composer.stopping" : stopUnconfirmed ? "composer.stopAgain" : "composer.stop")}</LineButton>
     </span>
   ) : null;
@@ -88,15 +87,20 @@ function Status({ chat, text, elsewhere, onAnswer, onSkip, skipStops, stopHere, 
   else if (elsewhere) line = <span className="min-w-0 flex-1">{t("composer.waitsPermission")}</span>;
   else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
   else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
+  // With a very large font the words take the whole width and scroll, so that
+  // the conversation keeps its place; Stop stays on top, always in sight.
   return (
-    <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn(waiting || stopUnconfirmed ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
-      <div className={LINE}>{line}{stop}</div>
-      {text && !stopUnconfirmed ? (
-        <div className="flex flex-wrap items-center gap-1.5 px-1 pb-1.5 md:px-0">
-          {text === "choose" ? <LineButton variant="outline" onClick={onAnswer}>{t("composer.sendAsAnswer")}</LineButton> : null}
-          {onSkip ? <LineButton variant="outline" onClick={onSkip}>{t(skipStops ? "composer.stopAndSend" : text === "blocked" ? "composer.skipAndSend" : "composer.asMessage")}</LineButton> : null}
-        </div>
-      ) : null}
+    <div className="@container">
+      <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn("flex max-h-[32dvh] min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 text-xs md:px-1", waiting || stopUnconfirmed ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
+        <div className={cn("flex min-w-0 flex-1 items-center gap-2", stop && "@max-[16rem]:basis-full")}>{line}</div>
+        {stop}
+        {text && !stopUnconfirmed ? (
+          <div className="flex min-w-0 basis-full flex-wrap items-center gap-1.5 pb-1.5">
+            {text === "choose" ? <LineButton variant="outline" onClick={onAnswer}>{t("composer.sendAsAnswer")}</LineButton> : null}
+            {onSkip ? <LineButton variant="outline" onClick={onSkip}>{t(skipStops ? "composer.stopAndSend" : text === "blocked" ? "composer.skipAndSend" : "composer.asMessage")}</LineButton> : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

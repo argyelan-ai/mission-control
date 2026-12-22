@@ -263,21 +263,47 @@ const CHECKS = {
       const p = await open("playground");
       await p.page.setViewportSize({ width, height: PHONE ? 700 : 900 });
       await p.page.evaluate((x) => (document.documentElement.style.fontSize = `${x}%`), pct);
+      const line = p.page.locator('[data-region="working"]');
+      const high = PHONE ? 700 : 900;
+      const fits = async (what, names) => {
+        await sleep(300);
+        const where = `${width} px, ${pct} %, ${what}`;
+        await p.shot(`16-${what}-${width}-${pct}`);
+        const out = await p.page.evaluate(() => [...document.querySelectorAll("main button, main textarea, main input")].filter((e) => e.checkVisibility()).map((e) => [e.getAttribute("aria-label") || e.innerText, e.getBoundingClientRect()]).filter(([, r]) => r.left < 0 || r.right > innerWidth + 0.5).map(([n]) => n));
+        same(out, [], `${where}: nothing leaves the screen`);
+        const loose = await p.page.evaluate(() => [...document.querySelectorAll("section section button")].filter((b) => {
+          const [r, c] = [b.getBoundingClientRect(), b.closest("section").getBoundingClientRect()];
+          return r.width && (r.left < c.left || r.right > c.right);
+        }).map((b) => b.innerText));
+        same(loose, [], `${where}: every button of the card stays in the card`);
+        const [stop, send, box, thread] = await Promise.all([p.btn(T.composer.stop, line), p.btn(T.composer.send), p.page.locator("[data-composer]"), p.page.locator("[data-scroller]")].map((l) => l.boundingBox()));
+        const seen = async () => {
+          const s = await p.btn(T.composer.stop, line).boundingBox();
+          return p.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.innerText.trim(), [s.x + s.width / 2, s.y + s.height / 2]);
+        };
+        same(await seen(), T.composer.stop, `${where}: stop is in sight`);
+        assert(stop.y >= thread.y && stop.y + stop.height <= high, `${where}: stop is in the picture`);
+        assert(send.x + send.width <= box.x + box.width && send.y + send.height <= high, `${where}: send stays inside the field`);
+        assert(thread.height >= 80, `${where}: the conversation keeps its place (${thread.height})`);
+        for (const n of names) {
+          await p.btn(n, line).scrollIntoViewIfNeeded();
+          assert(await p.btn(n, line).isVisible(), `${where}: "${n}" can be reached`);
+        }
+        same(await seen(), T.composer.stop, `${where}: stop stays in sight while the words scroll`);
+      };
       await p.say("ask me");
       await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
       await p.field.fill("something typed");
-      await sleep(300);
-      await p.shot(`16-question-${width}-${pct}`);
-      const line = p.page.locator('[data-region="working"]');
-      const out = await p.page.evaluate(() => [...document.querySelectorAll("main button, main textarea, main input")].filter((e) => e.checkVisibility()).map((e) => [e.getAttribute("aria-label") || e.innerText, e.getBoundingClientRect()]).filter(([, r]) => r.left < 0 || r.right > innerWidth + 0.5).map(([n]) => n));
-      same(out, [], `${width} px, ${pct} %: nothing leaves the screen`);
-      const box = await p.page.locator("[data-composer]").boundingBox();
-      const send = await p.btn(T.composer.send).boundingBox();
-      assert(send.x + send.width <= box.x + box.width, `${width} px, ${pct} %: send stays inside the field`);
-      for (const b of [p.btn(T.composer.stop, line), p.btn(T.composer.skipAndSend, line), p.btn(T.composer.send)]) {
-        const r = await b.boundingBox();
-        assert(r.y >= 0 && r.y + r.height <= (PHONE ? 700 : 900), `${width} px, ${pct} %: a button is out of the picture`);
-      }
+      await fits("question", [T.composer.skipAndSend]);
+      await p.btn(T.composer.stop, line).click();
+      await p.ended(1);
+      await p.field.fill("");
+      await p.say("sleep");
+      await line.waitFor();
+      await p.field.fill("begun before");
+      await dev("put", { chat: "playground", key: "req:late", turn: turnEntries(await p.look()).at(-1).turn, event: { kind: "request", type: "question", status: "open", message: "Which folder?", schema: { type: "object", properties: { a: { type: "string" } } } } });
+      await until(async () => (await line.innerText()).includes(T.composer.begunBefore), "asked meanwhile");
+      await fits("choice", [T.composer.sendAsAnswer, T.composer.asMessage]);
       await p.page.close();
     }
   },
@@ -782,9 +808,10 @@ const CHECKS = {
       await dev("fault", { match: "POST /messages", status, reason });
       await p.say(`refused ${status}`);
       await until(async () => (await p.page.locator("article").last().innerText()).includes(word), `reason for ${status}`);
+      if (status === 401) assert((await p.page.locator("article").last().getByRole("link", { name: T.message.signIn }).getAttribute("href")).startsWith("/login?next="), "signed out: a way to sign in, and back");
     }
-    await until(async () => (await p.page.locator("article").getByRole("link", { name: T.message.signIn }).count()) === 1, "signed out: a way to sign in");
     await until(async () => (await p.page.locator('[data-link="signed_out"]').count()) === 0, "the server answered since: not called signed out any more");
+    await until(async () => (await p.page.locator("article").getByRole("link", { name: T.message.signIn }).count()) === 0, "and the message can be tried again");
     await p.shot("05m-refused");
     same(userEntries(await p.look()).length, 0, "none arrived");
   },
