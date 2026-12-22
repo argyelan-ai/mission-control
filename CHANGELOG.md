@@ -14,6 +14,8 @@ follow [SemVer](https://semver.org/) with a `0.x` "expect movement" caveat.
 - The product is now called **Argyelan** (was Mission Control): app title,
   installer, UI texts, README and handbook. `NEXT_PUBLIC_BRAND` still overrides
   the name shown in the app.
+- Fix: when a chat message could not be sent, its text is put back into the
+  field, in front of anything typed since. Before, it was lost outside a new chat.
 - The repository is now `argyelan-ai/argyelan` (was `argyelan-ai/mission-control`),
   see ADR-116. GitHub redirects old links, clones and the install command.
   Installs on v0.3.1 no longer show the "new version" banner; update them with
