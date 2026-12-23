@@ -30,7 +30,7 @@ function Chats() {
 function Page() {
   const chat = useSearchParams().get("chat");
   const router = useRouter();
-  return chat ? <ConversationView chatId={chat} onBack={() => router.push("/conversation")} /> : <Chats />;
+  return chat ? <ConversationView chatId={chat} onBack={() => router.push("/conversation")} onOpenChat={(id) => router.push(`/conversation?chat=${encodeURIComponent(id)}`)} /> : <Chats />;
 }
 
 export default function ConversationDevPage() {

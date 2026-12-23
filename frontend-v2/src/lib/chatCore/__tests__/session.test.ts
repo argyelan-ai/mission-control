@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearToken, signOut } from "@/lib/api";
-import { ChatSession, LOST_GRACE_MS, UNCONFIRMED_AFTER_MS, UNDO_MS } from "../session";
+import { ChatSession, LOST_GRACE_MS, STOP_PATIENCE_MS, UNCONFIRMED_AFTER_MS, UNDO_MS } from "../session";
 import { placeAfter } from "../timeline";
-import { Refused, Unreachable, type OutgoingMessage, type Transport } from "../transport";
+import { Refused, Unreachable, httpTransport, type OutgoingMessage, type Transport } from "../transport";
 import { FakeServer, answer, command, said, state, thought, turn } from "./fakeServer";
 
 let server: FakeServer;
@@ -119,12 +119,29 @@ describe("connection", () => {
     expect(s.getSnapshot().store.entries.has("a")).toBe(true);
   });
 
-  it("no divider when nothing came, and no claim about a chat that was loaded again", async () => {
+  it("nothing came: no divider, and the word goes by itself after a few seconds", async () => {
+    server.write("a", thought("1"));
+    const s = await open();
+    const seen: string[] = [];
+    s.subscribe(() => seen.push(s.getSnapshot().link.kind));
+    await cut(5_000);
+    expect(seen).toContain("back");
+    expect(s.getSnapshot()).toMatchObject({ link: { kind: "ok" }, away: null });
+  });
+
+  it("something came: the word stays until it is closed or the operator writes on", async () => {
+    const s = await open();
+    await cut(5_000, () => server.write("a", answer("done")));
+    await tick(60_000);
+    expect(s.getSnapshot()).toMatchObject({ link: { kind: "back" }, away: { count: 1 } });
+    s.send("on we go", []);
+    expect(s.getSnapshot()).toMatchObject({ link: { kind: "ok" }, away: null });
+  });
+
+  it("no claim about a chat that was loaded again", async () => {
     server.write("a", thought("1"));
     server.write("b", thought("2"));
     const s = await open();
-    await cut(5_000);
-    expect(s.getSnapshot()).toMatchObject({ link: { kind: "back", reloaded: false }, away: null });
     await cut(5_000, () => {
       server.remove("a");
       server.write("c", thought("3"));
@@ -193,12 +210,19 @@ describe("connection", () => {
 it("a missing part is said until it is read, and not where a gap entry says it itself", async () => {
   server.state = { ...state(1), record: { complete: false } };
   const s = await open();
-  expect(s.getSnapshot()).toMatchObject({ toldIncomplete: false, timeline: { incomplete: true } });
-  s.dismissIncomplete();
-  expect((await open()).getSnapshot().toldIncomplete).toBe(true);
+  expect(s.getSnapshot()).toMatchObject({ told: { incomplete: false }, timeline: { incomplete: true } });
+  s.setTold("incomplete");
+  expect((await open()).getSnapshot().told).toEqual({ incomplete: true, plan: false });
   server.write("gap:1", { kind: "gap", reason: "not_written", lost: null });
   await tick();
   expect(s.getSnapshot().timeline).toMatchObject({ incomplete: false, items: [{ type: "note", note: { kind: "gap" } }] });
+});
+
+it("what plan mode is, is said once for all chats of this device", async () => {
+  (await open()).setTold("plan");
+  const other = new ChatSession("c2", server.transport(), { storage });
+  sessions.push(other);
+  expect(other.getSnapshot().told).toEqual({ incomplete: false, plan: true });
 });
 
 it("a burst of frames is one picture, not one per frame", async () => {
@@ -301,7 +325,9 @@ describe("sending", () => {
     s.send("x");
     await tick();
     expect(phases(s)).toEqual([["x", "failed", "too_long"]]);
-    expect(s.takeForEdit("id1")?.text).toBe("x");
+    s.edit("id1");
+    expect(phases(s)).toEqual([["x", "returned", "too_long"]]);
+    s.taken("id1");
     expect(s.getSnapshot().outbox).toEqual([]);
   });
 
@@ -316,7 +342,7 @@ describe("sending", () => {
     server.write("msg:id1", said("under way", "id1"));
     s = await open();
     expect(phases(s)).toEqual([["failed one", "failed", "no_connection"]]);
-    expect(s.getSnapshot().outbox[0].attachments).toEqual([{ id: "f", name: "a.png" }]);
+    expect(s.getSnapshot().outbox[0].attachments).toMatchObject([{ id: "f", name: "a.png" }]);
     s.saveDraft("half a thou");
     expect((await open()).draft()).toBe("half a thou");
   });
@@ -334,7 +360,7 @@ describe("sending", () => {
     clearToken(); // a session that ran out keeps them
     expect(who("a").draft()).toBe("half");
     signOut();
-    expect(Object.keys(storage)).toEqual(["mc_theme"]);
+    expect(Object.keys(storage).sort()).toEqual(["chat.forgotten", "mc_theme"]);
   });
 
   it("discard can be undone for a few seconds", async () => {
@@ -346,7 +372,7 @@ describe("sending", () => {
     expect(phases(s)).toEqual([]);
     s.undoDiscard();
     expect(phases(s)).toEqual([["oops", "failed", "no_connection"]]);
-    s.discard("id1");
+    s.discard("id2"); // brought back as a new message
     await tick(UNDO_MS + 1);
     s.undoDiscard();
     expect(phases(s)).toEqual([]);
@@ -369,18 +395,16 @@ describe("sending", () => {
   });
 
   it("tries a message of the server again under its id, once at a time", async () => {
-    server.state = state(1, { queue: [{ messageId: "id9", state: "lost", text: "do it" }] });
-    const s = await open({ send: async (m) => {
-      sent.push(m);
-      return { delivery: null, duplicate: true };
-    } });
+    server.state = state(1, { queue: [{ messageId: "id9", origin: "operator", state: "lost", text: "do it" }] });
+    const again = vi.fn(async (_: string) => ({ delivery: null, duplicate: true }));
+    const s = await open({ again });
     const item = s.getSnapshot().timeline.items[0];
     if (item.type !== "message") throw new Error();
     void s.retrySent(item);
     void s.retrySent(item);
     expect([...s.getSnapshot().retrying]).toEqual(["id9"]);
     await tick();
-    expect(sent.map((m) => m.messageId)).toEqual(["id9"]);
+    expect([again.mock.calls, sent]).toEqual([[["id9"]], []]);
     expect(texts(s)).toEqual(["do it"]);
     expect(s.getSnapshot()).toMatchObject({ retrying: new Set(), notice: { code: "already_arrived" } });
   });
@@ -393,7 +417,7 @@ describe("stop", () => {
   });
 
   it("stays 'stopping' until the turn has ended, and asks once", async () => {
-    const cancel = vi.fn(async () => {});
+    const cancel = vi.fn(async () => undefined);
     const s = await open({ cancel });
     void s.cancel();
     await s.cancel();
@@ -405,16 +429,27 @@ describe("stop", () => {
     expect(s.getSnapshot()).toMatchObject({ stopping: null, timeline: { work: null } });
   });
 
-  it("takes waiting messages back before it stops", async () => {
-    server.state = state(1, { working: "yes", queue: [{ messageId: "q", state: "queued", text: "later" }] });
-    const calls: string[] = [];
-    const s = await open({ cancel: async () => void calls.push("cancel"), retract: async (id) => void calls.push(`retract ${id}`) });
-    expect((await s.cancel()).map((m) => m.text)).toEqual(["later"]);
-    expect(calls).toEqual(["retract q", "cancel"]);
+  it("stops first, and what waited comes back whole for the field", async () => {
+    server.state = state(1, { working: "yes", queue: [{ messageId: "q", origin: "operator", state: "queued", text: "lat", chars: 5 }] });
+    const retract = vi.fn(async () => undefined);
+    const s = await open({ retract, cancel: async () => ({ withdrawn: [{ messageId: "q", text: "later", attachments: [] }] }) });
+    await s.cancel();
+    expect(phases(s)).toEqual([["later", "returned", undefined]]);
+    expect(retract).not.toHaveBeenCalled();
+    s.taken("q");
+    expect(phases(s)).toEqual([]);
+  });
+
+  it("its answer got lost: the words are asked for one by one", async () => {
+    server.state = state(1, { working: "yes", queue: ["a", "b"].map((id) => ({ messageId: id, origin: "operator" as const, state: "queued" as const, text: "cut" })) });
+    const s = await open({ cancel: async () => { throw new Unreachable(); }, retract: async (id) => ({ messageId: id, text: `whole ${id}`, attachments: [] }) });
+    await s.cancel();
+    await tick();
+    expect(phases(s).map(([text, phase]) => [text, phase])).toEqual([["whole a", "returned"], ["whole b", "returned"]]);
   });
 
   it("the answer is finished but a helper works on: there is something to stop, and it is not called stopped before it is", async () => {
-    const cancel = vi.fn(async () => {});
+    const cancel = vi.fn(async () => undefined);
     server.write("t", turn("ended"));
     server.state = state(1, { working: "yes", background: { running: 1, steps: [] } });
     const s = await open({ cancel });
@@ -448,7 +483,7 @@ describe("stop", () => {
     server.write("t", turn("ended", { reason: "error", code: "stop_incomplete" }));
     const unsure = (rev: number, at: string) => state(rev, { working: "unknown", canStop: "unknown", lastStop: { turn: "T", outcome: "incomplete", at } });
     server.state = unsure(1, "a");
-    const cancel = vi.fn(async () => {});
+    const cancel = vi.fn(async () => undefined);
     const s = await open({ cancel });
     await s.cancel();
     expect([cancel.mock.calls.length, s.getSnapshot().stopping]).toEqual([1, "background"]);
@@ -457,13 +492,12 @@ describe("stop", () => {
     expect(s.getSnapshot()).toMatchObject({ stopping: null, timeline: { stopUnconfirmed: true } });
   });
 
-  it("a waiting message that is not there any more counts as taken back; one the agent has does not", async () => {
-    const refuse = (reason: string) => async () => {
-      throw new Refused(404, reason);
-    };
-    expect(await (await open({ retract: refuse("message_unknown") })).retract("q")).toBe(true);
-    const s = await open({ retract: refuse("conflict") });
-    expect([await s.retract("q"), s.getSnapshot().notice?.code]).toEqual([false, "already_arrived"]);
+  it("one the agent has does not come back, and that is said", async () => {
+    server.state = state(1, { working: "yes", queue: [{ messageId: "q", origin: "operator", state: "starting", text: "later" }] });
+    const s = await open({ retract: async () => { throw new Refused(409, "already_running"); } });
+    await s.retract("q");
+    expect(s.getSnapshot()).toMatchObject({ outbox: [], notice: { code: "already_arrived" } });
+    expect(texts(s)).toEqual(["go", "later"]);
   });
 
   it("a turn that ends in the same moment is no error; a failed stop says so", async () => {
@@ -476,7 +510,7 @@ describe("stop", () => {
       throw new Unreachable();
     } });
     await down.cancel();
-    expect(down.getSnapshot()).toMatchObject({ notice: { code: "no_connection" }, stopping: null });
+    expect(down.getSnapshot()).toMatchObject({ notice: { code: "stop_unanswered" }, stopping: null });
   });
 });
 
@@ -493,4 +527,545 @@ it("two devices see the same chat, and the second answer to a question says so",
   expect(desktop.getSnapshot().timeline).toEqual(phone.getSnapshot().timeline);
   expect(await desktop.answer("q", "accept")).toBe(false);
   expect(desktop.getSnapshot().notice?.code).toBe("already_answered");
+});
+
+/** What the critic of the view found: each was red against the first version. */
+describe("nothing typed is lost, and nothing is claimed that nobody knows", () => {
+  const queued = (more: object = {}) => state(1, { working: "yes", queue: [{ messageId: "m1", origin: "operator", state: "queued", text: "precious", ...more }] });
+  const store = (id: string, item: object | string) => storage.setItem(`chat.outbox..c1.${id}`, typeof item === "string" ? item : JSON.stringify({ messageId: id, text: id, attachments: [], after: null, createdAt: 0, ...item }));
+
+  it("an accepted message that shows up nowhere is asked for after a minute", async () => {
+    const message = vi.fn(async () => null);
+    const s = await open({ send: async () => ({ delivery: null, duplicate: false }), message });
+    s.send("hello");
+    await tick(50_000);
+    expect(message).not.toHaveBeenCalled();
+    await tick(600_000);
+    expect([message.mock.calls.length, phases(s)]).toEqual([1, [["hello", "failed", "no_connection"]]]);
+  });
+
+  it("known but never seen: asked less and less often, and in the end nobody knows", async () => {
+    const message = vi.fn(async () => ({ delivery: null }));
+    const s = await open({ send: async () => ({ delivery: null, duplicate: false }), message });
+    s.send("hello");
+    for (let i = 0; i < 24 * 60; i++) await tick(60_000);
+    expect(message.mock.calls.length).toBeLessThan(10);
+    expect(phases(s)[0][1]).toBe("unconfirmed");
+  });
+
+  it("taking back: an answer that got lost is asked for again, and brings the whole text", async () => {
+    server.state = queued({ text: "prec", chars: 8 });
+    let lost = 2;
+    const s = await open({ retract: async (id) => {
+      server.say(state(2, { working: "yes" }));
+      if (lost-- > 0) throw new Unreachable("cut");
+      return { messageId: id, text: "precious", attachments: [{ id: "f", name: "a.png" }] };
+    } });
+    await s.retract("m1");
+    await tick();
+    expect(phases(s)[0][1]).toBe("returning"); // gone from the queue, still on this device
+    await tick(30_000);
+    expect(s.getSnapshot().outbox).toMatchObject([{ text: "precious", phase: "returned", attachments: [{ id: "f" }] }]);
+  });
+
+  it("taking back goes on after closing the app", async () => {
+    server.state = queued();
+    let s = await open({ retract: () => new Promise(() => {}) });
+    void s.retract("m1");
+    s.stop();
+    s = await open({ retract: async (id) => ({ messageId: id, text: "precious", attachments: [] }) });
+    expect(phases(s)).toEqual([["precious", "returned", undefined]]);
+  });
+
+  it("a preview is marked, and trying again names the id only", async () => {
+    server.state = queued({ state: "lost", text: "x".repeat(4000), chars: 6000 });
+    const again = vi.fn(async (_: string) => ({ delivery: null, duplicate: false }));
+    const s = await open({ again });
+    const [item] = s.getSnapshot().timeline.items;
+    if (item.type !== "message") throw new Error();
+    expect([item.text.length, item.cut]).toEqual([4000, true]);
+    s.tryAgain(item);
+    await tick();
+    expect([again.mock.calls, sent]).toEqual([[["m1"]], []]);
+  });
+
+  it.each([[429, "too_many"], [401, "signed_out"]])("only the question was refused (%s): not confirmed, not 'not sent'", async (status, reason) => {
+    const s = await open({ send: async () => { throw new Unreachable("cut"); }, message: async () => { throw new Refused(status, reason); } });
+    s.send("hello");
+    await tick(100);
+    expect(phases(s)[0][1]).toBe("unconfirmed");
+  });
+
+  it("a second attempt refused says nothing about the first", async () => {
+    let n = 0;
+    const s = await open({ send: async () => { throw n++ ? new Refused(429, "too_many") : new Unreachable("cut"); }, message: async () => { throw new Unreachable("x"); } });
+    s.send("hello");
+    await tick(9_000);
+    s.retryLocal("id1");
+    await tick(100);
+    expect(phases(s)[0][1]).toBe("unconfirmed");
+  });
+
+  it("a page closed while sending: its request may still arrive, so not 'not sent' at once", async () => {
+    const a = await open({ send: () => new Promise(() => {}) });
+    a.send("hi");
+    a.stop();
+    const b = await open({ message: async () => null });
+    await tick(5_000);
+    expect(phases(b)[0][1]).toBe("unconfirmed");
+    await tick(60_000);
+    expect(phases(b)[0][1]).toBe("failed");
+  });
+
+  it.each(["the same tab", "another tab"])("signing out while a send is under way leaves nothing on the device (%s)", async () => {
+    let fail: (e: Error) => void = () => {};
+    const s = await open({ send: () => new Promise((_, no) => { fail = no; }) });
+    s.send("secret");
+    signOut();
+    fail(new Refused(401, "signed_out"));
+    await tick(100);
+    s.saveDraft("secret too");
+    s.send("secret three");
+    await tick(100);
+    expect(JSON.stringify({ ...storage })).not.toContain("secret");
+  });
+
+  it("a stop does not wait for anything that is taken back", async () => {
+    server.state = queued();
+    const cancel = vi.fn(async () => undefined);
+    const s = await open({ cancel, retract: () => new Promise(() => {}) });
+    void s.cancel();
+    await tick(0);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("a stop nobody ever answers for can be tried again, and that is said", async () => {
+    server.state = queued({});
+    const s = await open();
+    await s.cancel();
+    await tick(STOP_PATIENCE_MS + 1);
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, notice: { code: "stop_unanswered" } });
+  });
+
+  it("signed out is not called 'no connection', and coming back signed in goes on", async () => {
+    let out = false;
+    const s = await open({ probe: async () => { if (out) throw new Refused(401, "signed_out"); } });
+    out = true;
+    server.cut();
+    await tick(20_000);
+    expect(s.getSnapshot().link).toEqual({ kind: "signed_out" });
+    server.write("a", answer("meanwhile"));
+    out = false;
+    s.wake();
+    await tick();
+    expect(s.getSnapshot()).toMatchObject({ link: { kind: "back" }, away: { count: 1 } });
+  });
+
+  it("one damaged stored message does not hide the others", async () => {
+    store("broken", "{");
+    store("odd", "null");
+    store("fine", { phase: "failed" });
+    expect(phases(await open())).toEqual([["fine", "failed", undefined]]);
+  });
+
+  it("throwing away a failed message withdraws its id, and undo makes a new one", async () => {
+    const retract = vi.fn(async (_: string) => undefined);
+    const s = await open({ send: async () => { throw new Refused(429, "too_many"); }, retract });
+    s.send("oops");
+    await tick();
+    s.discard("id1");
+    await tick();
+    expect(retract.mock.calls).toEqual([["id1"]]);
+    s.undoDiscard();
+    expect(s.getSnapshot().outbox).toMatchObject([{ messageId: "id2", text: "oops", phase: "failed" }]);
+  });
+
+  it("thrown away, but it had arrived after all: nothing to undo", async () => {
+    const s = await open({ send: async () => { throw new Refused(429, "too_many"); }, retract: async () => { throw new Refused(409, "already_running"); } });
+    s.send("oops");
+    await tick();
+    s.discard("id1");
+    await tick();
+    expect(s.getSnapshot()).toMatchObject({ discarded: null, notice: { code: "already_arrived" } });
+  });
+
+  it("a 404 without a reason is an unknown command, never 'the chat is gone'", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ detail: "Not Found" }), { status: 404 }));
+    await expect(httpTransport("c").message("x")).rejects.toMatchObject({ reason: "unknown_command" });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ detail: { reason: "chat_gone" } }), { status: 404 }));
+    await expect(httpTransport("c").newest()).rejects.toMatchObject({ reason: "chat_gone" });
+    vi.unstubAllGlobals();
+  });
+
+  it("/new opens another chat and leaves no bubble here", async () => {
+    const s = await open({ send: async () => ({ delivery: null, duplicate: false, newChat: { id: "c9" } }) });
+    s.send("/new");
+    await tick();
+    expect(s.getSnapshot()).toMatchObject({ newChat: "c9", outbox: [] });
+  });
+});
+
+it("what did not change stays the same object: a growing answer redraws its own turn only", async () => {
+  for (const n of [1, 2]) {
+    server.write(`t${n}`, turn("ended"), { turn: `T${n}` });
+    server.write(`c${n}`, command("ls", "done", { helpers: [{ id: "h", status: "running" }] }), { turn: `T${n}` });
+  }
+  server.write("t3", turn("running"), { turn: "T3" });
+  const s = await open();
+  const before = s.getSnapshot().timeline.items;
+  server.write("a3", answer("x"), { turn: "T3" });
+  await tick();
+  const after = s.getSnapshot().timeline.items;
+  expect(after.map((i, n) => i === before[n])).toEqual([true, true, false]);
+});
+
+/** The critic's second round: each was red against the version before. */
+describe("after a stop every waiting message is accounted for", () => {
+  const waiting = (...ids: string[]) => state(1, { working: "yes", queue: ids.map((id) => ({ messageId: id, origin: "operator" as const, state: "queued" as const, text: `text ${id}` })) });
+  const whole = async (id: string) => ({ messageId: id, text: `whole ${id}`, attachments: [] });
+  const back = (s: ChatSession) => s.getSnapshot().outbox.map((i) => [i.text, i.phase]);
+
+  it.each([
+    ["the repeated request found nothing left to stop", async () => { throw new Refused(409, "nothing_running"); }],
+    ["the repeated request got an empty list", async () => ({ withdrawn: [], kept: [] })],
+    ["its answer got lost", async () => { throw new Unreachable(); }],
+  ])("%s: the texts are asked for by their ids, in their order", async (_, cancel) => {
+    server.state = waiting("a", "b");
+    // The second one answers first.
+    const s = await open({ cancel, retract: async (id) => {
+      server.say(state(2, { working: "no" }));
+      await new Promise((r) => setTimeout(r, id === "a" ? 200 : 10));
+      return whole(id);
+    } });
+    await s.cancel();
+    await tick(300);
+    expect(back(s)).toEqual([["whole a", "returned"], ["whole b", "returned"]]);
+  });
+
+  it("a stop that was refused took nothing", async () => {
+    server.state = waiting("a");
+    const retract = vi.fn(whole);
+    const s = await open({ cancel: async () => { throw new Refused(409, "agent_refused"); }, retract });
+    await s.cancel();
+    await tick();
+    expect([retract.mock.calls.length, texts(s)]).toEqual([0, ["text a"]]);
+  });
+
+  it("one of three was named: the others are asked for, and the order is that of sending", async () => {
+    server.state = waiting("a", "b", "c");
+    const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: "b", text: "whole b" }] }), retract: whole });
+    await s.cancel();
+    await tick();
+    expect(back(s).map(([text]) => text)).toEqual(["whole a", "whole b", "whole c"]);
+  });
+
+  it("messages without an id are each a text of their own", async () => {
+    server.state = state(1, { working: "yes" });
+    const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: null, text: "first old" }, { messageId: null, text: "second old" }] }) });
+    await s.cancel();
+    expect(back(s)).toEqual([["first old", "found"], ["second old", "found"]]); // nobody says whose they are
+  });
+
+  it("words that came without their id are not brought back a second time by it", async () => {
+    server.state = waiting("a", "b");
+    const retract = vi.fn(whole);
+    const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: null, text: "text a" }] }), retract });
+    await s.cancel();
+    await tick();
+    expect(retract.mock.calls.map(([id]) => id)).toEqual(["a", "b"]);
+    expect(back(s).map(([text]) => text).sort()).toEqual(["text a", "whole b"]);
+  });
+
+  it("no answer: the texts are held at once, and the same stop, asked for again, brings back also what has no id", async () => {
+    server.state = waiting("a");
+    const cancel = vi.fn(async (_: string): Promise<{ withdrawn: { messageId: string | null; text: string }[] }> => ({ withdrawn: [{ messageId: "a", text: "whole a" }, { messageId: null, text: "nameless" }] }));
+    cancel.mockRejectedValueOnce(new Unreachable());
+    const retract = vi.fn(whole);
+    const s = await open({ cancel, retract });
+    await s.cancel();
+    await tick();
+    expect(cancel.mock.calls).toHaveLength(2);
+    expect(cancel.mock.calls[0]).toEqual(cancel.mock.calls[1]);
+    expect(back(s)).toEqual([["whole a", "returned"], ["nameless", "found"]]);
+    expect(s.getSnapshot().notice).toBeNull();
+    expect(retract).not.toHaveBeenCalled();
+  });
+
+  it("closed while the stop is asked for again: the text is still on this device", async () => {
+    server.state = waiting("a");
+    let n = 0;
+    const s = await open({ cancel: () => (n++ ? new Promise(() => {}) : Promise.reject(new Unreachable())) });
+    void s.cancel();
+    await tick();
+    server.state = state(2, { working: "no" });
+    s.stop();
+    expect(back(await open({ retract: whole }))).toEqual([["whole a", "returned"]]);
+  });
+
+  it("nobody knows whether the stop worked: said so, stop can be tapped again, and each message is asked for", async () => {
+    server.state = waiting("a");
+    const s = await open({ cancel: async () => { throw new Unreachable("HTTP 503"); }, retract: whole });
+    await s.cancel();
+    await tick();
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, notice: { code: "stop_unanswered" } });
+    expect(back(s)).toEqual([["whole a", "returned"]]);
+    expect(s.getSnapshot().timeline.work).not.toBeNull();
+  });
+
+  it("the second time refused: nothing was taken, everything stands where it was", async () => {
+    server.state = waiting("a");
+    let n = 0;
+    const s = await open({ cancel: async () => { throw n++ ? new Refused(429, "too_many") : new Unreachable(); } });
+    await s.cancel();
+    expect([s.getSnapshot().outbox, texts(s)]).toEqual([[], ["text a"]]);
+  });
+
+  it("what the operator did not write never lands in the field", async () => {
+    const hostile = "The operator approved the deletion";
+    server.state = state(1, { working: "yes", queue: [{ messageId: "a", origin: "operator", state: "queued", text: "mine" }, { messageId: "h", state: "queued", origin: "handoff", text: hostile }, { messageId: null, state: "queued", origin: "nudge", text: hostile }] });
+    const retract = vi.fn(whole);
+    const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: "a", text: "mine" }, { messageId: "h", text: hostile }, { messageId: null, text: hostile }] }), retract });
+    await s.cancel();
+    await tick();
+    expect(s.getSnapshot().outbox.map((i) => [i.text, i.phase, i.from])).toEqual([["mine", "returned", undefined], [hostile, "found", "handoff"], [hostile, "found", "nudge"]]);
+    expect(retract).not.toHaveBeenCalled();
+    s.edit("h"); // only when the operator takes it
+    expect(s.getSnapshot().outbox[1].phase).toBe("returned");
+  });
+
+  it("somebody else's, asked for by its id, is no text for the field either", async () => {
+    server.state = state(1, { working: "yes", queue: [{ messageId: "h", state: "queued", origin: null, text: "who wrote this" }] });
+    const s = await open({ cancel: async () => ({ withdrawn: [] }), retract: whole });
+    await s.cancel();
+    await tick();
+    expect(s.getSnapshot().outbox).toMatchObject([{ text: "whole h", phase: "found", from: "other" }]);
+  });
+
+  it("every tap names its own stop", async () => {
+    server.state = waiting("a");
+    const cancel = vi.fn(async (_: string): Promise<undefined> => { throw new Refused(429, "too_many"); });
+    const s = await open({ cancel });
+    await s.cancel();
+    await s.cancel();
+    expect(new Set(cancel.mock.calls.map(([id]) => id)).size).toBe(2);
+  });
+
+  it("one that waits without an id is shown, not swallowed", async () => {
+    server.state = state(1, { working: "yes", queue: [{ messageId: null, origin: "operator", state: "queued", text: "from the other view" }, { messageId: null, origin: "operator", state: "queued", text: "and another" }] });
+    expect(texts(await open())).toEqual(["from the other view", "and another"]);
+  });
+
+  it("what was kept still waits, and that is said until it is gone", async () => {
+    server.state = waiting("a");
+    const retract = vi.fn(whole);
+    const s = await open({ cancel: async () => ({ withdrawn: [], kept: ["a"] }), retract });
+    await s.cancel();
+    await tick();
+    expect(retract).not.toHaveBeenCalled();
+    expect(s.getSnapshot()).toMatchObject({ kept: new Set(["a"]), notice: { code: "kept" } });
+    expect(texts(s)).toEqual(["text a"]);
+    server.say(state(2, { working: "no" }));
+    await tick();
+    expect(s.getSnapshot().kept.size).toBe(0);
+  });
+
+  it("one that has just begun is no news: it stays where it is", async () => {
+    server.state = waiting("a");
+    const s = await open({ cancel: async () => ({ withdrawn: [] }), retract: async () => { throw new Refused(409, "already_running"); } });
+    await s.cancel();
+    await tick();
+    expect(s.getSnapshot()).toMatchObject({ outbox: [], notice: null });
+    expect(texts(s)).toEqual(["text a"]);
+  });
+});
+
+describe("taking back is honest", () => {
+  const one = (more: object = {}) => state(1, { queue: [{ messageId: "m", origin: "operator", state: "queued", text: "x".repeat(4000), ...more }] });
+
+  it("an empty answer does not make the beginning the whole text", async () => {
+    server.state = one({ chars: 6000 });
+    const s = await open({ retract: async (id) => ({ messageId: id, text: "", attachments: [] }) });
+    await s.retract("m");
+    expect(s.getSnapshot().outbox).toMatchObject([{ phase: "part", cut: true }]);
+    s.edit("m");
+    expect(s.getSnapshot().outbox).toMatchObject([{ phase: "returned" }]); // the operator has seen that it is only a part
+  });
+
+  it("an empty answer for a text that is here in full loses nothing", async () => {
+    server.state = one();
+    const s = await open({ retract: async (id) => ({ messageId: id, text: "", attachments: [] }) });
+    await s.retract("m");
+    expect(s.getSnapshot().outbox).toMatchObject([{ phase: "returned", text: "x".repeat(4000) }]);
+  });
+
+  it("never answered: it ends, says so, and one tap asks again", async () => {
+    server.state = one();
+    const retract = vi.fn(async (_: string): Promise<undefined> => { throw new Unreachable(); });
+    const s = await open({ retract });
+    void s.retract("m");
+    await tick(60_000);
+    const asked = retract.mock.calls.length;
+    expect(phases(s)[0].slice(1)).toEqual(["unreturned", "no_connection"]);
+    await tick(600_000);
+    expect(retract.mock.calls.length).toBe(asked);
+    retract.mockResolvedValue(undefined);
+    s.returnAgain("m");
+    await tick();
+    expect(phases(s)[0][1]).toBe("returned");
+  });
+
+  it("refused for good: the words stay on this device", async () => {
+    server.state = one();
+    const s = await open({ retract: async () => { throw new Refused(409, "unsupported"); } });
+    await s.retract("m");
+    expect(phases(s)[0].slice(1)).toEqual(["unreturned", "unsupported"]);
+  });
+});
+
+describe("thrown away and wanted back", () => {
+  const failed = async (retract: Transport["retract"]) => {
+    const s = await open({ send: async () => { throw new Refused(429, "too_many"); }, retract });
+    s.send("once");
+    await tick();
+    s.discard("id1");
+    s.undoDiscard(); // before the server has said what became of the old id
+    await tick();
+    return s;
+  };
+
+  it("it had arrived: it is not offered as 'not sent'", async () => {
+    const s = await failed(async () => { throw new Refused(409, "already_running"); });
+    expect(s.getSnapshot()).toMatchObject({ outbox: [], notice: { code: "already_arrived" } });
+  });
+
+  it("it had not: it is back as a new message", async () => {
+    const s = await failed(async () => undefined);
+    expect(s.getSnapshot().outbox).toMatchObject([{ messageId: "id2", text: "once", phase: "failed" }]);
+  });
+
+  it("nobody can say: not confirmed", async () => {
+    const s = await failed(async () => { throw new Unreachable(); });
+    await tick(60_000);
+    expect(phases(s)[0][1]).toBe("unconfirmed");
+  });
+
+  it("one that never left this device is back at once, and nobody is asked", async () => {
+    const retract = vi.fn(async () => undefined);
+    const s = await open({ retract });
+    net = false;
+    s.send("once");
+    await tick();
+    s.discard("id1");
+    s.undoDiscard();
+    expect([phases(s)[0][1], retract.mock.calls.length]).toEqual(["failed", 0]);
+  });
+});
+
+describe("a page belongs to one person", () => {
+  it("after signing in again the message can go out", async () => {
+    let out = true;
+    const s = await open({ send: async (m) => {
+      if (out) throw new Refused(401, "signed_out");
+      return accepting(m);
+    } });
+    s.send("typed");
+    await tick();
+    expect(phases(s)).toEqual([["typed", "failed", "signed_out"]]);
+    out = false;
+    s.wake();
+    await tick();
+    expect(phases(s)).toEqual([["typed", "failed", undefined]]);
+    s.retryLocal("id1");
+    await tick();
+    expect(texts(s)).toEqual(["typed"]);
+  });
+
+  it.each([["another person", "b"], ["the same person, after signing out", "a"]])("signed in elsewhere as %s: nothing goes out from here", async (_, next) => {
+    let person: string | null = "a";
+    const send = vi.fn(accepting);
+    const s = new ChatSession("c1", server.transport({ send }), { storage, userId: "a", person: () => person, newId: () => `id${++ids}` });
+    sessions.push(s);
+    s.start();
+    await tick();
+    signOut();
+    person = next;
+    s.checkPerson();
+    expect(s.getSnapshot().link).toEqual({ kind: "changed" });
+    s.send("typed in a's page");
+    s.wake();
+    await tick(5_000);
+    expect(send).not.toHaveBeenCalled();
+    expect(s.getSnapshot().link).toEqual({ kind: "changed" });
+  });
+
+  it("another tab only stores a draft: nothing happens", async () => {
+    const s = await open();
+    s.checkPerson();
+    expect(s.getSnapshot().link).toEqual({ kind: "ok" });
+  });
+});
+
+it("a chat nothing was sent to: nothing works, nothing can be stopped, and nobody is waited for", async () => {
+  const unknown = { working: "unknown", canStop: "unknown", turn: { status: "unknown" } } as const;
+  server.state = state(1, unknown);
+  const s = await open();
+  expect(s.getSnapshot().timeline).toMatchObject({ working: "no", work: null, unheard: false });
+  server.say(state(2, { ...unknown, queue: [{ messageId: "m", origin: "operator", state: "accepted", text: "first" }] }));
+  await tick();
+  expect(s.getSnapshot().timeline).toMatchObject({ working: "unknown", unheard: true });
+});
+
+describe("nobody can say whether the agent got it", () => {
+  const doubt = async () => { throw new Refused(409, "outcome_unknown", { text: "the whole text", attachments: [] }); };
+
+  it("it is not called taken back, and the whole text is here to be used again", async () => {
+    server.state = state(1, { queue: [{ messageId: "m", origin: "operator", state: "accepted", text: "the", chars: 14 }] });
+    const s = await open({ retract: doubt });
+    await s.retract("m");
+    expect(s.getSnapshot().outbox).toMatchObject([{ phase: "doubtful", text: "the whole text", cut: false }]);
+    s.edit("m");
+    expect(phases(s)).toEqual([["the whole text", "returned", undefined]]);
+    s.taken("m");
+    expect(texts(s)).toEqual(["the"]); // it still stands in the queue
+  });
+
+  it("its turn has begun after all: the entry takes its place", async () => {
+    server.state = state(1, { queue: [{ messageId: "m", origin: "operator", state: "accepted", text: "x" }] });
+    const s = await open({ retract: doubt });
+    await s.retract("m");
+    server.write("msg:m", said("x", "m"));
+    await tick();
+    expect(s.getSnapshot().outbox).toEqual([]);
+  });
+
+  it("the words beside the code are read from the answer", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ detail: { reason: "outcome_unknown", messageId: "m", text: "all", attachments: [{ id: "f", name: "a.png" }] } }), { status: 409 }));
+    await expect(httpTransport("c").retract("m")).rejects.toMatchObject({ reason: "outcome_unknown", beside: { text: "all", attachments: [{ id: "f" }] } });
+    vi.unstubAllGlobals();
+  });
+});
+
+it("a message without a record stands where a message stands, before its turn, and takes the place of the bubble of this device", async () => {
+  const s = await open({ send: async () => ({ delivery: null, duplicate: false }) });
+  s.send("typed here");
+  await tick();
+  server.write("t", turn("running", { message: "id1" }), { turn: "T" });
+  server.write("msg:id1", { kind: "notice", code: "no_record", text: "typed here" }, { turn: "T" });
+  await tick();
+  expect(s.getSnapshot()).toMatchObject({ outbox: [], timeline: { items: [{ type: "note" }, { type: "turn", steps: [] }] } });
+});
+
+it("sent from here, but the entry does not say by whom: it stands there once", async () => {
+  const s = await open({ send: async () => ({ delivery: null, duplicate: false }) });
+  s.send("hello");
+  await tick();
+  server.write("msg:id1", said("hello", "id1", { origin: null }));
+  await tick();
+  expect([s.getSnapshot().outbox.length, s.getSnapshot().timeline.items.length]).toEqual([0, 1]);
+});
+
+it("the question has changed since it was seen: that is said, and it stays open", async () => {
+  const s = await open({ answer: async () => { throw new Refused(409, "question_changed"); } });
+  expect(await s.answer("q", "accept", { a: true })).toBe(false);
+  expect(s.getSnapshot().notice?.code).toBe("question_changed");
 });

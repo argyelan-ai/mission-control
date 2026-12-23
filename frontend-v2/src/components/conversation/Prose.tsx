@@ -10,6 +10,7 @@ import { createContext, memo, useContext, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { closeDanglingMarkdown, splitStableMarkdown } from "@/components/chat/streamingMarkdown";
+import { plainProse } from "@/lib/chatCore/steps";
 import { useSmoothReveal } from "@/components/chat/useSmoothReveal";
 
 const InPre = createContext(false);
@@ -17,6 +18,43 @@ const InPre = createContext(false);
 function Code({ children }: { children?: React.ReactNode }) {
   if (useContext(InPre)) return <code>{children}</code>;
   return <code className="rounded-sm bg-ui-muted px-1 py-px font-mono text-sm wrap-anywhere">{children}</code>;
+}
+
+type Node = { type: string; value?: string; properties?: { alt?: unknown }; children?: Node[] };
+/** The words of a link, a picture in it by its description. */
+const textOf = (n: unknown): string => {
+  const { type, value, properties, children } = (n ?? {}) as Node;
+  return type === "text" ? (value ?? "") : typeof properties?.alt === "string" ? properties.alt : (children ?? []).map(textOf).join("");
+};
+
+/** Where a link leads, in a word: the host, or the place in this app. */
+function goalOf(href: string): string | null {
+  try {
+    const url = new URL(href, window.location.origin);
+    if (url.protocol === "mailto:") return url.pathname;
+    return url.origin === window.location.origin ? url.pathname : url.host;
+  } catch {
+    return null;
+  }
+}
+
+const InLink = createContext(false);
+/**
+ * A link says where it leads, unless its own words are that address: they are
+ * the agent's and can name another place. No link stands inside a link.
+ */
+function Address({ href, said, children }: { href?: string; said: string; children?: React.ReactNode }) {
+  const goal = href ? goalOf(href) : null;
+  if (useContext(InLink) || !href || !goal) return <>{children}</>;
+  const own = goalOf(/^[a-z][a-z+.-]*:/i.test(said) ? said : `https://${said}`) === goal && !/\s/.test(said);
+  return (
+    <>
+      <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 wrap-anywhere">
+        <InLink.Provider value={true}>{children}</InLink.Provider>
+      </a>
+      {own || said === goal ? null : <span className="text-sm text-ui-muted-foreground"> ({goal})</span>}
+    </>
+  );
 }
 
 const COMPONENTS: Components = {
@@ -42,11 +80,15 @@ const COMPONENTS: Components = {
   td: ({ children }) => <td className="hairline-b px-3 py-2 align-top">{children}</td>,
   blockquote: ({ children }) => <blockquote className="flex flex-col gap-3 border-l-2 pl-3 text-ui-muted-foreground">{children}</blockquote>,
   hr: () => <hr className="hairline-t" />,
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 wrap-anywhere">
-      {children}
-    </a>
+  a: ({ href, children, node }) => (
+    <Address href={href} said={textOf(node)}>{children}</Address>
   ),
+  // A picture is not fetched by itself: opening the chat would tell its owner
+  // so, and could carry out whatever stands in the address.
+  img: ({ src, alt }) => {
+    const where = typeof src === "string" ? src : "";
+    return <Address href={where} said={alt || where}>{alt || where}</Address>;
+  },
 };
 const PLUGINS = [remarkGfm];
 
@@ -72,6 +114,7 @@ function Growing({ text }: { text: string }) {
   );
 }
 
-export function Prose({ text, growing = false }: { text: string; growing?: boolean }) {
+export function Prose({ text: said, growing = false }: { text: string; growing?: boolean }) {
+  const text = plainProse(said);
   return <div className={BOX}>{growing ? <Growing text={text} /> : <Markdown text={text} />}</div>;
 }

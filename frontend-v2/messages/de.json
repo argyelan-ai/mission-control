@@ -6644,7 +6644,11 @@
       "lost": "Keine Verbindung · Stand {time}",
       "back": "Wieder verbunden · nichts verpasst",
       "backReloaded": "Wieder verbunden · Verlauf neu geladen",
-      "close": "Schliessen"
+      "close": "Schliessen",
+      "backNew": "Wieder verbunden · alles nachgeladen",
+      "signedOut": "Abgemeldet · Stand von vorhin",
+      "changed": "Die Anmeldung hat in einem anderen Tab gewechselt",
+      "reload": "Neu laden"
     },
     "away": "Während du weg warst · {count, plural, one {# neuer Eintrag} other {# neue Einträge}}",
     "turn": {
@@ -6676,7 +6680,9 @@
       "execute": "Befehl",
       "fetch": "Web",
       "agent": "Helfer",
-      "ask": "Rückfrage"
+      "ask": "Rückfrage",
+      "other": "Werkzeug",
+      "permission": "Erlaubnis"
     },
     "step": {
       "running": "läuft · {clock}",
@@ -6698,7 +6704,9 @@
       "unfinished": "kein Ergebnis",
       "replaced": "ein Teil dieses Schritts ging verloren",
       "summarised": "Das bisherige Gespräch wurde für das Modell zusammengefasst",
-      "sentBy": "Von Argyelan gesendet"
+      "fromAgent": "Vom Agenten:",
+      "differs": "In den Aufzeichnungen des Agenten steht eine andere Antwort. Gezeigt ist, was gesendet wurde.",
+      "noRecord": "Kein Nachweis, dass diese Antwort hier gegeben wurde"
     },
     "helper": {
       "running": "arbeitet",
@@ -6738,28 +6746,22 @@
       "more": "Mehr anzeigen",
       "less": "Weniger anzeigen",
       "empty": "Es kam keine Antwort",
-      "accepted": "Angenommen · noch keine Nachricht vom Agenten"
+      "accepted": "Angenommen · noch keine Nachricht vom Agenten",
+      "unconfirmedHint": "Nochmals versuchen sendet sie nie doppelt.",
+      "returning": "Wird zurückgenommen …",
+      "unreturned": "Noch nicht zurückgenommen, niemand antwortet",
+      "part": "Nur der Anfang ist noch da",
+      "kept": "Wartet noch, liess sich nicht zurücknehmen",
+      "toField": "Ins Feld übernehmen",
+      "differs": "In den Aufzeichnungen des Agenten steht ein anderer Text. Gezeigt ist, was gesendet wurde.",
+      "doubtful": "Niemand kann sagen, ob der Agent sie bekommen hat. Vielleicht hat er sie schon.",
+      "withdrawn": "Du hast diese Nachricht zurückgezogen. Die Aufzeichnungen des Agenten zeigen, dass sie trotzdem lief.",
+      "found": "Mit dem Stopp zurückgenommen"
     },
     "reason": {
       "no_connection": "keine Verbindung",
       "signed_out": "abgemeldet",
       "not_allowed": "nicht erlaubt",
-      "chat_gone": "den Chat gibt es nicht mehr",
-      "chat_record_disabled": "Chats werden hier nicht aufbewahrt",
-      "chat_archived": "der Chat ist im Archiv",
-      "unsupported": "das kann dieser Agent nicht",
-      "unsupported_file": "diese Art Datei geht hier nicht",
-      "agent_refused": "der Agent hat abgelehnt",
-      "already_running": "der Agent hat sie schon",
-      "message_withdrawn": "diese Nachricht wurde zurückgenommen",
-      "bad_request": "die Anfrage wurde nicht verstanden",
-      "bad_answer": "die Antwort passt nicht zur Frage",
-      "empty_file": "die Datei ist leer",
-      "empty": "es gibt nichts zu senden",
-      "bad_text": "der Text enthält Zeichen, die sich nicht senden lassen",
-      "attachment_unknown": "die Datei ist nicht mehr da, bitte nochmals anhängen",
-      "agent_unreachable": "der Agent antwortet nicht",
-      "not_stored": "die Nachricht konnte nicht gespeichert werden",
       "message_unknown": "die Nachricht ist nicht da",
       "conflict": "der Chat ist weitergegangen",
       "nothing_running": "es läuft nichts",
@@ -6768,17 +6770,40 @@
       "outcome_unknown": "niemand kann sagen, ob der Agent sie bekommen hat",
       "queue_full": "zu viele Nachrichten warten",
       "too_large": "die Datei ist zu gross",
+      "unsupported": "das kann dieser Agent nicht",
       "no_images": "dieses Modell kann keine Bilder lesen",
       "too_long": "zu lang",
       "install_blocked": "Installations-Befehle werden nicht aus dem Chat gesendet",
       "session_command_blocked": "dieser Befehl geht nicht durch den Chat",
       "too_many": "zu viele Anfragen, kurz warten",
-      "failed": "der Server hat abgelehnt"
+      "failed": "der Server hat abgelehnt",
+      "too_large_max": "zu gross, höchstens {max} MB",
+      "chat_gone": "den Chat gibt es nicht mehr",
+      "unknown_command": "der Server kennt diesen Befehl noch nicht",
+      "already_running": "der Agent hat sie schon",
+      "message_withdrawn": "diese Nachricht wurde zurückgenommen",
+      "attachment_unknown": "die Datei ist nicht mehr da, bitte nochmals anhängen",
+      "chat_archived": "der Chat ist im Archiv",
+      "chat_record_disabled": "Chats werden hier nicht aufbewahrt",
+      "agent_refused": "der Agent hat abgelehnt",
+      "bad_answer": "die Antwort passt nicht zur Frage",
+      "empty_file": "die Datei ist leer",
+      "refused_code": "der Server hat es abgelehnt ({code})",
+      "too_many_files": "höchstens {max} Dateien pro Nachricht",
+      "unsupported_file": "diese Art Datei geht hier nicht",
+      "bad_request": "die Anfrage wurde nicht verstanden",
+      "empty": "es gibt nichts zu senden",
+      "bad_text": "der Text enthält Zeichen, die sich nicht senden lassen",
+      "agent_unreachable": "der Agent antwortet nicht",
+      "not_stored": "die Nachricht konnte nicht gespeichert werden"
     },
     "notice": {
       "already_arrived": "Schon beim Agenten angekommen.",
       "already_answered": "Schon beantwortet.",
-      "other": "Das hat nicht geklappt: {reason}."
+      "other": "Das hat nicht geklappt: {reason}.",
+      "stop_unanswered": "Niemand kann sagen, ob der Stopp angekommen ist. Du kannst nochmals stoppen.",
+      "kept": "Gestoppt. Was noch wartet, liess sich nicht zurücknehmen.",
+      "question_changed": "Die Frage hat sich geändert. Bitte schau sie nochmals an."
     },
     "composer": {
       "placeholder": "Nachricht an den Agenten …",
@@ -6797,7 +6822,20 @@
       "drop": "Dateien hier ablegen, um sie anzuhängen",
       "background": "Antwort fertig · {count, plural, one {# Helfer arbeitet noch} other {# Helfer arbeiten noch}}",
       "silent": "Vom Agenten kam seit einer Weile nichts. Ob er noch arbeitet, ist nicht bekannt.",
-      "stopAgain": "Nochmals stoppen"
+      "stopAgain": "Nochmals stoppen",
+      "answer": "Antwort eingeben …",
+      "waitsAbove": "Der Agent wartet auf deine Antwort oben",
+      "skipAndSend": "Frage überspringen und dies senden",
+      "stopAndSend": "Agent stoppen und dies senden",
+      "fixFiles": "Zum Senden die rote Datei entfernen",
+      "retryUpload": "{name} nochmals hochladen",
+      "unheard": "Übergeben. Vom Agenten ist noch nichts da.",
+      "isAnswer": "Das geht als deine Antwort hinaus",
+      "begunBefore": "Der Agent hat etwas gefragt, während du geschrieben hast",
+      "sendAsAnswer": "Als Antwort senden",
+      "asMessage": "Frage überspringen und als Nachricht senden",
+      "waitsPermission": "Der Agent wartet auf etwas, das du in der anderen Ansicht beantwortest",
+      "readOnly": "Du kannst diesen Chat lesen, aber nicht darin schreiben."
     },
     "todo": {
       "progress": "{done} von {total} erledigt",
@@ -6808,7 +6846,11 @@
       "open": "offen"
     },
     "request": {
-      "later": "Diese Anfrage kann hier noch nicht beantwortet werden."
+      "permission": "Der Agent bittet um eine Erlaubnis",
+      "question": "Der Agent fragt etwas",
+      "unnamed": "Wofür, hat er nicht gesagt.",
+      "answeredThere": "Das lässt sich hier noch nicht beantworten, nur in der anderen Ansicht.",
+      "openOther": "Andere Ansicht öffnen"
     },
     "code": {
       "busy": "der Agent war noch beschäftigt",
@@ -6862,6 +6904,38 @@
       "beginning_missing": "der Anfang fehlt",
       "incomplete": "Ein Teil dieses Chats konnte nicht festgehalten werden"
     },
-    "newChat": "Neuer Chat"
+    "newChat": "Neuer Chat",
+    "question": {
+      "missing": "{count, plural, one {# Antwort fehlt noch} other {# Antworten fehlen noch}}",
+      "several": "Mehrere möglich",
+      "optional": "freiwillig",
+      "none": "Noch nichts beantwortet"
+    },
+    "say": {
+      "finished": "Antwort fertig",
+      "stopped": "Gestoppt",
+      "waits": "Der Agent fragt dich etwas"
+    },
+    "broken": {
+      "part": "Dieser Teil lässt sich nicht anzeigen.",
+      "view": "Dieser Chat lässt sich gerade nicht anzeigen.",
+      "again": "Neu laden"
+    },
+    "notHere": "Dieser Chat öffnet sich noch in der anderen Ansicht.",
+    "unsent": "Nicht gesendet, noch hier:",
+    "origin": {
+      "task": "Aus einer Aufgabe, nicht von dir geschrieben",
+      "nudge": "Ein Anstoss des Programms, nicht von dir geschrieben",
+      "handoff": "Von einem anderen Agenten übergeben, nicht von dir geschrieben",
+      "voice": "Von der Stimme für dich geschrieben, in ihren eigenen Worten",
+      "request": "Von einem Agenten geschrieben, du hast es nur freigegeben",
+      "other": "Es ist nicht bekannt, wer das geschrieben hat"
+    }
+  },
+  "errorPage": {
+    "title": "Diese Seite ist abgestürzt",
+    "hint": "Auf dem Server ist nichts verloren. Lade sie neu oder geh zur Startseite.",
+    "again": "Neu laden",
+    "home": "Zur Startseite"
   }
 }

@@ -142,6 +142,12 @@
   .ui-scope button:not(:disabled) { cursor: pointer; }
 }
 
+/* A field grows with the reader's font size. globals.css holds every field at
+   16 px on phones (a smaller one makes iOS zoom in); here that is the least. */
+@media (max-width: 767px) {
+  .ui-scope input, .ui-scope textarea { font-size: max(16px, 1rem) !important; }
+}
+
 /* One hairline: half a pixel on sharp screens. Not named `border-…`: tailwind-merge
    would take that for a colour and drop it next to border-ui-input. */
 @utility hairline { border-style: var(--tw-border-style); border-width: var(--ui-hairline); }

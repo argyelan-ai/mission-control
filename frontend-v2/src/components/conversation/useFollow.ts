@@ -5,7 +5,8 @@
  * as soon as they scroll up (GES-15). Growth of any kind counts: a new entry,
  * a growing answer, the keyboard, a rotated phone.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ScrollAnchor } from "@/components/chat/useScrollAnchor";
 
 const NEAR = 24;
 
@@ -61,6 +62,25 @@ export function useFollow(firstKey: string | null) {
     before.current = { key: firstKey, height: el.scrollHeight };
   });
 
+  // Something is opened or closed: the tapped row, not the end, is what the
+  // reader looks at now.
+  const held = useRef<{ el: Element; top: number } | null>(null);
+  const anchor = useMemo<ScrollAnchor>(() => ({
+    capture(el) {
+      following.current = false;
+      held.current = el ? { el, top: el.getBoundingClientRect().top } : null;
+    },
+    restore() {
+      const el = box.current;
+      if (!el) return;
+      if (held.current) el.scrollTop += held.current.el.getBoundingClientRect().top - held.current.top;
+      held.current = null;
+      last.current = { top: el.scrollTop, height: el.scrollHeight };
+      following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+      setAtEnd(following.current);
+    },
+  }), []);
+
   const isReading = useCallback(() => !following.current, []);
-  return { box, content, atEnd, toEnd, isReading };
+  return { box, content, atEnd, toEnd, isReading, anchor };
 }

@@ -14,6 +14,8 @@ export class FakeServer {
   resetRev = 0;
   nextSeq = 1;
   state: ChatStateDoc | null = null;
+  /** Keeps a state document of its own from the turns, as the real one does. */
+  tellsState = false;
   live: LivePart[] = [];
   pageSize = 1000;
   reachable = true;
@@ -28,7 +30,14 @@ export class FakeServer {
     const entry: ChatEntry = { id, key: id, rev: this.nextRev++, seq, ts, turn: old ? old.turn : (at.turn ?? null), event: { ts, ...event } };
     this.entries.set(id, entry);
     this.push({ type: "entry", entry });
+    if (this.tellsState && !this.state) this.push({ type: "state", state: this.doc()! });
     return entry;
+  }
+
+  private doc(): ChatStateDoc | null {
+    if (this.state || !this.tellsState) return this.state;
+    const works = [...this.entries.values()].some((e) => e.event.kind === "turn" && e.event.status === "running");
+    return state(this.nextRev - 1, { working: works ? "yes" : "no" });
   }
 
   /** A new state document, as the stream sends it. */
@@ -64,7 +73,7 @@ export class FakeServer {
     const all = this.sorted();
     const end = before ? all.findIndex((e) => e.id === before) : all.length;
     const start = Math.max(0, end - this.pageSize);
-    return { entries: all.slice(start, end), rev: this.nextRev - 1, resetRev: this.resetRev, hasMore: start > 0, reload: false, state: this.state };
+    return { entries: all.slice(start, end), rev: this.nextRev - 1, resetRev: this.resetRev, hasMore: start > 0, reload: false, state: this.doc() };
   }
 
   /** What `…/events?after_rev=N` sends first. */
@@ -73,7 +82,7 @@ export class FakeServer {
     const changed = [...this.entries.values()].filter((e) => e.rev > after).sort((a, b) => a.rev - b.rev);
     return [
       ...changed.map((entry): StreamFrame => ({ type: "entry", entry })),
-      ...(this.state ? [{ type: "state", state: this.state } as StreamFrame, { type: "live", parts: this.live } as StreamFrame] : []),
+      ...(this.doc() ? [{ type: "state", state: this.doc() } as StreamFrame, { type: "live", parts: this.live } as StreamFrame] : []),
       { type: "caught_up", rev: this.nextRev - 1 },
     ];
   }
@@ -104,6 +113,7 @@ export class FakeServer {
       },
       send: () => reach(() => ({ delivery: null, duplicate: false })),
       message: () => reach(() => null),
+      again: () => reach(() => ({ delivery: null, duplicate: false })),
       retract: () => reach(() => undefined),
       cancel: () => reach(() => undefined),
       answer: () => reach(() => undefined),
@@ -123,4 +133,4 @@ export const command = (line: string, status: ToolEvent["status"], more: object 
   kind: "tool", tool_kind: "execute", name: "bash", title: `$ ${line}`, input: { command: line }, status, result: status === "running" ? null : "ok", ...more,
 });
 export const turn = (status: "running" | "ended", more: object = {}): EntryEvent => ({ kind: "turn", status, trigger: "message", ts: stamp(1), ...(status === "ended" ? { ended_at: stamp(9), reason: "completed" } : {}), ...more });
-export const state = (rev: number, more: Partial<ChatStateDoc> = {}): ChatStateDoc => ({ rev, working: "no", background: { running: 0, steps: [] }, queue: [], lastStop: null, ...more });
+export const state = (rev: number, more: Partial<ChatStateDoc> = {}): ChatStateDoc => ({ rev, working: "no", background: { running: 0, steps: [] }, queue: [], lastStop: null, capabilities: { cancel: "yes", queue: "adapter", messageIds: true, attachments: ["image", "file"], attachmentLimits: { bytes: 5 * 1024 * 1024, count: 2 } }, ...more });

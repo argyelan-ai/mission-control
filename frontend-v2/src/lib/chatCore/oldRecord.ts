@@ -23,9 +23,23 @@ export function fromOldRecord(entries: ChatEntry[]): ChatEntry[] {
   }
   return entries.flatMap((e) => {
     if (!isOld(e)) return [e];
-    const event = translate(e.event as unknown as ChatEvent, answers);
-    return event ? [{ ...e, event }] : [];
+    // A question depends on another entry, everything else only on itself.
+    if (e.event.kind as string === "elicitation") return translated(e, answers);
+    let done = known.get(e);
+    if (!done) known.set(e, (done = translated(e, answers)));
+    return done;
   });
+}
+const known = new WeakMap<ChatEntry, ChatEntry[]>();
+
+function translated(e: ChatEntry, answers: Map<string, ElicitationResultEvent>): ChatEntry[] {
+  let event: EntryEvent | null;
+  try {
+    event = translate(e.event as unknown as ChatEvent, answers);
+  } catch {
+    event = { kind: "other", was: String(e.event.kind) };
+  }
+  return event ? [{ ...e, event }] : [];
 }
 
 function translate(ev: ChatEvent, answers: Map<string, ElicitationResultEvent>): EntryEvent | null {

@@ -7,7 +7,7 @@ import { httpTransport } from "./transport";
 
 /** The open chat `chatId`. Mount it with `key={chatId}`: one session, one chat. */
 export function useChat(chatId: string): { session: ChatSession; chat: ChatSnapshot } {
-  const [session] = useState(() => new ChatSession(chatId, httpTransport(chatId), { userId: getStoredUser()?.id }));
+  const [session] = useState(() => new ChatSession(chatId, httpTransport(chatId), { userId: getStoredUser()?.id, person: () => getStoredUser()?.id ?? null }));
   const chat = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   useEffect(() => {
     session.start();
@@ -15,10 +15,13 @@ export function useChat(chatId: string): { session: ChatSession; chat: ChatSnaps
     window.addEventListener("online", session.wake);
     window.addEventListener("offline", session.sleep);
     document.addEventListener("visibilitychange", visible);
+    // Fires in the other tabs only: somebody signed out or in there.
+    window.addEventListener("storage", session.checkPerson);
     return () => {
       window.removeEventListener("online", session.wake);
       window.removeEventListener("offline", session.sleep);
       document.removeEventListener("visibilitychange", visible);
+      window.removeEventListener("storage", session.checkPerson);
       session.stop();
     };
   }, [session]);

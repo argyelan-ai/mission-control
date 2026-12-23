@@ -293,7 +293,7 @@ describe("turns", () => {
     server.write("g", { kind: "gap", reason: "not_written", lost: 3 });
     const items = buildTimeline(load(server)).items;
     expect(turns(load(server))[0].steps[0]).toMatchObject({ kind: "tool", name: "frobnicate", object: "the thing" });
-    expect(items.slice(2).map((i) => i.type === "note" && i.note.kind)).toEqual(["message", "hologram", "gap"]);
+    expect(items.slice(2).map((i) => i.type === "note" && i.note.kind)).toEqual(["message", "other", "gap"]);
   });
 
   it("an open question of a running turn waits, and can open again", () => {
@@ -342,6 +342,7 @@ describe("the operator's message", () => {
     const waiting = (st: "queued" | "starting" | "lost") => ({ messageId: "q1", state: st, origin: "operator" as const, text: "later" });
     server.state = state(1, { queue: [waiting("queued"), { ...waiting("queued"), messageId: "n", origin: "nudge" }] });
     expect(messages(load(server)).map((m) => [m.text, m.status.kind])).toEqual([["later", "queued"]]);
+    expect(buildTimeline(load(server)).items.at(-1)).toMatchObject({ type: "note", note: { origin: "nudge" }, waits: { messageId: "n" } });
     expect(buildTimeline(load(server)).messageIds.has("q1")).toBe(true);
     server.write("msg:q1", said("later", "q1"));
     expect(messages(load(server)).map((m) => m.status.kind)).toEqual(["sent"]);

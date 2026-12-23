@@ -2,12 +2,15 @@
 
 /**
  * The message field. Send and Stop share one place: Stop while anything of the
- * chat works and nothing is typed, Send as soon as there is something to send — it then
- * waits its turn. Model, effort and context show what the harness confirmed.
+ * chat works and nothing is typed, Send as soon as there is something to send —
+ * it then waits its turn, and Stop moves into the line above the field. While a
+ * question is open the line says what the text would be, and only a text begun
+ * after the question is its answer by itself (`TextFor`). Model, effort and
+ * context show what the harness confirmed.
  */
-import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { IconAlertCircle, IconArrowUp, IconFile, IconPlayerStopFilled, IconPlus, IconX } from "@tabler/icons-react";
+import { IconAlertCircle, IconArrowUp, IconFile, IconListCheck, IconPlayerStopFilled, IconPlus, IconRefresh, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { LiveDot, Ring, Spinner } from "@/components/foundation/Indicators";
 import { HarnessIcon } from "@/components/shared/HarnessIcon";
@@ -17,7 +20,11 @@ import { serverNow } from "@/lib/chatCore/transport";
 import { useEffortWord } from "@/lib/effortWord";
 import { cn } from "@/lib/utils";
 import type { Draft } from "./useDraft";
-import { clock, reasonText } from "./format";
+import { LocalPicture, isPicture } from "./Picture";
+import { clock, fileReason } from "./format";
+import { isForThisView } from "@/lib/chatCore/timeline";
+import { isAnswerable } from "./PermissionCard";
+import { freeField } from "./question";
 
 const STROKE = 1.75;
 const MAX_ROWS = 8;
@@ -28,47 +35,103 @@ function WorkingFor({ since }: { since: string }) {
   return <span className="tabular-nums">{t("working", { clock: clock(serverNow() - Date.parse(since)) })}</span>;
 }
 
+/** A mouse or a trackpad: taking the focus opens no keyboard over the chat. */
+const atDesk = () => window.matchMedia?.("(min-width: 768px) and (pointer: fine)").matches === true;
+
+/** A button in the line above the field: a full finger target that does not
+ *  make the line higher. A long label breaks, it never leaves the screen. */
+const LineButton = ({ onClick, disabled, variant = "ghost", children }: { onClick: () => void; disabled?: boolean; variant?: "ghost" | "outline"; children: ReactNode }) => (
+  <Button variant={variant} size="sm" className="h-auto min-h-7 max-w-full min-w-0 shrink text-left whitespace-normal text-ui-foreground" disabled={disabled} onClick={onClick}>{children}</Button>
+);
+
+/**
+ * What the typed text is while a question is open:
+ * - `answer`: it was begun after the question, which takes free words;
+ * - `choose`: it was begun before. Nobody may take it for an answer silently,
+ *   so the operator says what it is;
+ * - `blocked`: the question takes no free words, or there are files with it.
+ */
+type TextFor = "answer" | "choose" | "blocked";
+
+interface StatusProps {
+  chat: ChatSnapshot;
+  text: TextFor | null;
+  /** The agent waits for something this view cannot answer. */
+  elsewhere: boolean;
+  onAnswer: () => void;
+  /** Sends the text as a message instead; missing while it cannot go out. */
+  onSkip: (() => void) | null;
+  /** Skipping stops the agent (at a plan). */
+  skipStops: boolean;
+  /** Stop has no place in the field right now. */
+  stopHere: boolean;
+  mayStop?: boolean;
+  onStop: () => void;
+}
+
 /** Above the field while anything of the chat works, also when the answer is
  *  finished and only a helper works on. Silent while the connection is gone:
  *  the strip under the header says what is known then. */
-function Status({ chat, onStop }: { chat: ChatSnapshot; onStop: () => void }) {
+function Status({ chat, text, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, onStop }: StatusProps) {
   const t = useTranslations("conversation");
   const { since, waiting, helpers, work, working, stopUnconfirmed } = chat.timeline;
-  if (stopUnconfirmed && chat.link.kind !== "lost")
-    return (
-      <div role="status" className="flex min-h-8 flex-wrap items-center gap-x-2 px-2 text-xs text-ui-warn md:px-1">
-        <IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} />
-        <span className="min-w-0 flex-1">{t("turn.stopUnconfirmed")}</span>
-        {work ? <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={chat.stopping !== null} onClick={onStop}>{chat.stopping ? <Spinner /> : null}{t(chat.stopping ? "composer.stopping" : "composer.stopAgain")}</Button> : null}
-      </div>
-    );
-  if (chat.link.kind === "lost" || working === "no") return null;
-  if (working === "unknown") return <div data-region="working" className="flex min-h-8 items-center px-2 text-xs text-ui-muted-foreground md:px-1">{t("composer.silent")}</div>;
+  if (chat.link.kind !== "ok" && chat.link.kind !== "back") return null;
+  if (working === "no" && !stopUnconfirmed) return null;
+  const stop = mayStop && (stopHere || stopUnconfirmed) ? (
+    <span className="sticky top-0 z-10 ml-auto shrink-0 bg-ui-background @max-[16rem]:-order-1">
+      <LineButton disabled={chat.stopping !== null || !work} onClick={onStop}>{chat.stopping ? <Spinner /> : <IconPlayerStopFilled aria-hidden className="size-3" />}{t(chat.stopping ? "composer.stopping" : stopUnconfirmed ? "composer.stopAgain" : "composer.stop")}</LineButton>
+    </span>
+  ) : null;
+  let line: ReactNode;
+  if (stopUnconfirmed) line = <><IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} /><span className="min-w-0 flex-1">{t("turn.stopUnconfirmed")}</span></>;
+  else if (text) line = <span className="min-w-0 flex-1">{t(`composer.${{ answer: "isAnswer", choose: "begunBefore", blocked: "waitsAbove" }[text]}`)}</span>;
+  else if (elsewhere) line = <span className="min-w-0 flex-1">{t("composer.waitsPermission")}</span>;
+  else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
+  else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
+  // With a very large font the words take the whole width and scroll, so that
+  // the conversation keeps its place; Stop stays on top, always in sight.
   return (
-    <div data-region="working" className="flex h-8 items-center gap-2 px-2 text-xs text-ui-muted-foreground md:px-1">
-      {waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}
+    <div className="@container">
+      <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn("flex max-h-[32dvh] min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 text-xs md:px-1", waiting || stopUnconfirmed ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
+        <div className={cn("flex min-w-0 flex-1 items-center gap-2", stop && "@max-[16rem]:basis-full")}>{line}</div>
+        {stop}
+        {text && !stopUnconfirmed ? (
+          <div className="flex min-w-0 basis-full flex-wrap items-center gap-1.5 pb-1.5">
+            {text === "choose" ? <LineButton variant="outline" onClick={onAnswer}>{t("composer.sendAsAnswer")}</LineButton> : null}
+            {onSkip ? <LineButton variant="outline" onClick={onSkip}>{t(skipStops ? "composer.stopAndSend" : text === "blocked" ? "composer.skipAndSend" : "composer.asMessage")}</LineButton> : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
 
-function Files({ draft }: { draft: Draft }) {
+function Files({ draft, chat }: { draft: Draft; chat: ChatSnapshot }) {
   const t = useTranslations("conversation");
   if (!draft.files.length) return null;
   return (
-    <ul className="flex flex-wrap gap-1.5 px-3 pt-3">
-      {draft.files.map((f) => (
-        <li key={f.key} className={cn("flex max-w-full items-center gap-1.5 rounded-md hairline bg-ui-secondary pl-2 text-xs", f.error && "border-ui-destructive/50")}>
-          {f.error ? <IconAlertCircle aria-hidden className="size-3.5 shrink-0 text-ui-destructive" stroke={STROKE} /> : f.sent ? <IconFile aria-hidden className="size-3.5 shrink-0" stroke={STROKE} /> : <Spinner className="size-3" />}
-          <span className="truncate">{f.error ? `${f.name}: ${reasonText(t, f.error)}` : f.name}</span>
-          {!f.sent && !f.error ? <span className="sr-only" role="status">{t("composer.uploading", { name: f.name })}</span> : null}
-          <Button variant="ghost" size="icon-sm" aria-label={t("composer.remove", { name: f.name })} onClick={() => draft.remove(f.key)}><IconX aria-hidden stroke={STROKE} /></Button>
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-1.5 px-3 pt-3">
+      <ul className="flex flex-wrap gap-1.5">
+        {draft.files.map((f) => (
+          <li key={f.key} className={cn("flex max-w-full items-center gap-1.5 rounded-md hairline bg-ui-secondary pl-2 text-xs", f.error && "border-ui-destructive/50")}>
+            {f.error ? <IconAlertCircle aria-hidden className="size-3.5 shrink-0 text-ui-destructive" stroke={STROKE} /> : !f.sent ? <Spinner className="size-3" /> : f.file && isPicture(f.file.type) ? <LocalPicture file={f.file} /> : <IconFile aria-hidden className="size-3.5 shrink-0" stroke={STROKE} />}
+            <span className="min-w-0 py-1 wrap-anywhere">{f.error ? `${f.name}: ${fileReason(t, f.error, chat.store.state?.capabilities?.attachmentLimits)}` : f.name}</span>
+            {!f.sent && !f.error ? <span className="sr-only" role="status">{t("composer.uploading", { name: f.name })}</span> : null}
+            <span className="flex shrink-0">
+              {f.error === "no_connection" && f.file ? <Button variant="ghost" size="icon-sm" aria-label={t("composer.retryUpload", { name: f.name })} onClick={() => draft.retry(f)}><IconRefresh aria-hidden stroke={STROKE} /></Button> : null}
+              <Button variant="ghost" size="icon-sm" aria-label={t("composer.remove", { name: f.name })} onClick={() => draft.remove(f.key)}><IconX aria-hidden stroke={STROKE} /></Button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {draft.broken ? <p role="status" className="text-xs text-ui-muted-foreground">{t("composer.fixFiles")}</p> : null}
+    </div>
   );
 }
 
-/** Read-only here: what the harness reported, nothing when it reported nothing. */
+/** Read-only here: what the harness reported, nothing when it reported nothing.
+ *  With too little room (a very large font) the effort and the ring go first,
+ *  then the word "Plan", and the model's name last; its logo stays. */
 function Model({ chat }: { chat: ChatSnapshot }) {
   const t = useTranslations("conversation.composer");
   const effortWord = useEffortWord();
@@ -79,13 +142,13 @@ function Model({ chat }: { chat: ChatSnapshot }) {
     <>
       {model ? (
         <span className="flex min-w-0 items-center gap-1.5 px-2 text-sm">
-          {state?.harness ? <HarnessIcon harness={state.harness} size={15} className="mr-0.5 shrink-0" /> : null}
-          <span className="truncate"><span className="sr-only">{t("model", { name: "" })}</span>{model}</span>
-          {state?.effort?.confirmed ? <span className="shrink-0 text-ui-muted-foreground">{effortWord(state.effort.confirmed)}</span> : null}
+          {state?.harness ? <HarnessIcon harness={state.harness} size={15} className="mr-0.5 shrink-0 @max-[10rem]:hidden" /> : null}
+          <span className="truncate @max-[14rem]:sr-only"><span className="sr-only">{t("model", { name: "" })}</span>{model}</span>
+          {state?.effort?.confirmed ? <span className="shrink-0 text-ui-muted-foreground @max-xs:hidden">{effortWord(state.effort.confirmed)}</span> : null}
         </span>
       ) : null}
       {pct != null ? (
-        <span title={t("context", { pct: Math.round(pct) })} className="flex shrink-0 items-center gap-1.5 px-2 text-xs text-ui-muted-foreground tabular-nums">
+        <span title={t("context", { pct: Math.round(pct) })} className="flex shrink-0 items-center gap-1.5 px-2 text-xs text-ui-muted-foreground tabular-nums @max-xs:hidden">
           <Ring pct={pct} />
           <span className="max-md:sr-only"><span className="sr-only">{t("context", { pct: Math.round(pct) })}</span><span aria-hidden>{Math.round(pct)} %</span></span>
         </span>
@@ -102,9 +165,22 @@ function PlanSwitch({ session, chat }: { session: ChatSession; chat: ChatSnapsho
   if (!mode || !other || !mode.options.some((o) => o.value === "plan")) return null;
   const on = mode.value === "plan";
   return (
-    <Button variant="ghost" size="sm" aria-pressed={on} title={t(on ? "planOn" : "planOff")} disabled={chat.timeline.since !== null} onClick={() => void session.setMode(on ? other.value : "plan")}>
-      {modes("plan")}
+    <Button variant="ghost" size="sm" className="@max-[10rem]:px-0 @max-[10rem]:touch:px-0" aria-pressed={on} title={t(on ? "planOn" : "planOff")} disabled={chat.timeline.since !== null} onClick={() => void session.setMode(on ? other.value : "plan")}>
+      <IconListCheck aria-hidden className="hidden @max-2xs:block" stroke={STROKE} />
+      <span className="@max-2xs:sr-only">{modes("plan")}</span>
     </Button>
+  );
+}
+
+/** Said the first time plan mode is on, on this device. */
+function PlanHint({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
+  const t = useTranslations("conversation");
+  if (chat.told.plan || chat.store.state?.mode?.value !== "plan") return null;
+  return (
+    <div role="status" data-region="plan-hint" className="flex items-center gap-2 px-2 text-xs text-ui-muted-foreground md:px-1">
+      <span className="min-w-0 flex-1">{t("composer.planOn")}</span>
+      <Button variant="ghost" size="icon-sm" aria-label={t("link.close")} onClick={() => session.setTold("plan")}><IconX aria-hidden stroke={STROKE} /></Button>
+    </div>
   );
 }
 
@@ -112,14 +188,46 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   const t = useTranslations("conversation");
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const { work } = chat.timeline;
+  const [answering, setAnswering] = useState(false);
+  const { work, items } = chat.timeline;
   const runs = chat.timeline.since !== null;
   const can = chat.store.state?.capabilities;
-  const something = draft.text.trim() !== "" || draft.ready.length > 0;
+  const something = draft.text.trim() !== "" || draft.files.length > 0;
   const stopping = work !== null && chat.stopping === work;
   const locked = runs && can?.queue === "no";
-  const canSend = something && !draft.uploading && !locked && chat.store.loaded && !chat.store.gone;
-  const showStop = work !== null && !something && !draft.uploading && can?.cancel !== "no";
+
+  // An open question comes first. What this view cannot answer is said, but it
+  // is no reason to hold a text back.
+  const open = items.flatMap((i) => (i.type === "turn" ? i.waiting : []));
+  const ask = open.find((w) => isAnswerable(w.request)) ?? null;
+  const free = ask && draft.files.length === 0 ? freeField(ask.request) : null;
+  /** The question that was open when the text in the field was begun. */
+  const [begunAt, setBegunAt] = useState<string | null>(null);
+  const textFor: TextFor | null = !ask || !something ? null : !free ? "blocked" : begunAt === ask.key ? "answer" : "choose";
+  const type = (next: string) => {
+    if (!draft.text.trim() || !next.trim()) setBegunAt(next.trim() ? (ask?.key ?? null) : null);
+    draft.setText(next);
+  };
+
+  const ready = something && isForThisView(chat.store.state) && !draft.uploading && !draft.broken && !answering && chat.store.loaded && !chat.store.gone;
+  const canSend = ready && (textFor === "answer" || (!textFor && !locked));
+  const canStop = work !== null && can?.cancel !== "no";
+  const showStop = canStop && !something;
+
+  // The operator can write at once: when the chat opens at a desk, and wherever
+  // a text came back into the field.
+  const { loaded } = chat.store;
+  useEffect(() => {
+    if (loaded && atDesk() && document.activeElement === document.body) field.current?.focus({ preventScroll: true });
+  }, [loaded]);
+  useEffect(() => {
+    const el = field.current;
+    if (!draft.returned || !el) return;
+    // These words are older than any question that is open now.
+    setBegunAt(null);
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [draft.returned]);
 
   useLayoutEffect(() => {
     const el = field.current;
@@ -131,13 +239,32 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
   }, [draft.text]);
 
+  const answer = async () => {
+    if (!ready || !ask || !free) return;
+    setAnswering(true);
+    // The words stay in the field until the question has them.
+    if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() })) draft.clear();
+    setAnswering(false);
+  };
   const send = () => {
     if (!canSend) return;
+    if (textFor === "answer") return void answer();
     session.send(draft.text.trim(), draft.ready);
     draft.clear();
   };
+  /** Nobody has to answer: the question is dropped, the text is a message. */
+  const skip = async () => {
+    if (!ask || !ready) return;
+    setAnswering(true);
+    if (await session.answer(ask.key, "cancel")) {
+      session.send(draft.text.trim(), draft.ready);
+      draft.clear();
+    }
+    setAnswering(false);
+  };
   const stop = async () => {
-    for (const m of (await session.cancel()).reverse()) draft.putBack(m.text, m.attachments);
+    await session.cancel();
+    if (atDesk()) field.current?.focus({ preventScroll: true });
   };
   const onKeyDown = (e: KeyboardEvent) => {
     // An IME ends a word with Enter: not a message.
@@ -152,20 +279,29 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     draft.attach(files);
   };
 
+  if (chat.store.state?.canSend === false) 
+    return (
+      <div className="mx-auto w-full max-w-[728px] px-2 pb-safe md:px-6">
+        <Status chat={chat} text={null} elsewhere={false} onAnswer={() => {}} onSkip={null} skipStops={false} stopHere={false} mayStop={false} onStop={() => {}} />
+        <p className="px-2 py-4 text-center text-sm text-ui-muted-foreground">{t("composer.readOnly")}</p>
+      </div>
+    );
+
   return (
     <div className="mx-auto w-full max-w-[728px] px-2 pb-safe md:mb-3 md:px-6">
-      <Status chat={chat} onStop={() => void stop()} />
-      <div className="ui-focus-within rounded-xl hairline bg-ui-card">
-        <Files draft={draft} />
+      <PlanHint session={session} chat={chat} />
+      <Status chat={chat} text={textFor} elsewhere={!ask && open.length > 0} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} onStop={() => void stop()} />
+      <div data-composer className="@container ui-focus-within rounded-xl hairline bg-ui-card">
+        <Files draft={draft} chat={chat} />
         <textarea
           ref={field}
           rows={1}
           value={draft.text}
-          onChange={(e) => draft.setText(e.target.value)}
+          onChange={(e) => type(e.target.value)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
-          aria-label={t("composer.placeholder")}
-          placeholder={t("composer.placeholder")}
+          aria-label={t(free && textFor !== "choose" ? "composer.answer" : "composer.placeholder")}
+          placeholder={t(free && textFor !== "choose" ? "composer.answer" : "composer.placeholder")}
           className="block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-normal text-ui-foreground placeholder:text-ui-muted-foreground"
         />
         <div className="flex items-center gap-0.5 px-1.5 pb-1.5 md:px-2 md:pb-2">
@@ -185,7 +321,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
             </Button>
           ) : (
             <Button variant={canSend ? "primary" : "secondary"} size="icon" aria-label={t("composer.send")} title={t("composer.send")} disabled={!canSend} onClick={send} className={cn("rounded-full", !canSend && "bg-ui-muted text-ui-muted-foreground disabled:opacity-100")}>
-              <IconArrowUp aria-hidden stroke={2} />
+              {answering ? <Spinner /> : <IconArrowUp aria-hidden stroke={2} />}
             </Button>
           )}
         </div>

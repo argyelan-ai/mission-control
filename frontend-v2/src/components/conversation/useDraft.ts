@@ -2,7 +2,9 @@
 
 /** What stands in the message field: text (kept over a reload) and files. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChatSession } from "@/lib/chatCore/session";
+import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
+import { remember } from "./Picture";
+import type { OutboxItem } from "@/lib/chatCore/outbox";
 import { Refused } from "@/lib/chatCore/transport";
 import type { SentAttachment } from "@/lib/chatCore/types";
 
@@ -11,15 +13,25 @@ export interface DraftFile {
   name: string;
   /** The server has it. */
   sent: SentAttachment | null;
-  /** A reason code. */
+  /** Why it could not be attached, as a code. Nothing is sent while such a file
+   *  is here. */
   error: string | null;
+  /** Of this device; `null` for one that came back with a message. */
+  file: File | null;
 }
 
 let nextKey = 0;
 
-export function useDraft(session: ChatSession) {
+/** Others of the same stop are still on their way back. */
+export const waitsForRest = (i: OutboxItem, all: OutboxItem[]): boolean => !!i.batch && all.some((o) => o.batch === i.batch && o.phase === "returning");
+
+export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   const [text, setTextState] = useState(() => session.draft());
   const [files, setFiles] = useState<DraftFile[]>([]);
+  const [returned, setReturned] = useState(0);
+  /** How many files are here, for the limit. */
+  const held = useRef(0);
+  useEffect(() => void (held.current = files.length), [files]);
   const uploads = useRef(new Map<string, AbortController>());
   useEffect(() => () => uploads.current.forEach((u) => u.abort()), []);
 
@@ -28,25 +40,33 @@ export function useDraft(session: ChatSession) {
     session.saveDraft(next);
   }, [session]);
 
-  const patch = (key: string, p: Partial<DraftFile>) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, ...p } : f)));
-  const attach = useCallback((list: File[]) => {
-    const kinds = session.getSnapshot().store.state?.capabilities?.attachments;
-    for (const file of list) {
-      const key = `f${nextKey++}`;
-      // Said before anything is sent: the model could not do anything with it.
-      if (kinds && !kinds.includes("image") && file.type.startsWith("image/")) {
-        setFiles((fs) => [...fs, { key, name: file.name, sent: null, error: "no_images" }]);
-        continue;
-      }
-      const abort = new AbortController();
-      uploads.current.set(key, abort);
-      setFiles((fs) => [...fs, { key, name: file.name, sent: null, error: null }]);
-      session.upload(file, abort.signal).then(
-        (sent) => patch(key, { sent }),
-        (e) => patch(key, { error: e instanceof Refused ? e.reason : "no_connection" }),
-      ).finally(() => uploads.current.delete(key));
-    }
+  const upload = useCallback((key: string, file: File) => {
+    const patch = (p: Partial<DraftFile>) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, ...p } : f)));
+    const abort = new AbortController();
+    uploads.current.set(key, abort);
+    patch({ error: null });
+    session.upload(file, abort.signal).then(
+      (sent) => {
+        remember(sent.id, file);
+        patch({ sent: { ...sent, mime: sent.mime ?? file.type } });
+      },
+      (e) => patch({ error: e instanceof Refused ? e.reason : "no_connection" }),
+    ).finally(() => uploads.current.delete(key));
   }, [session]);
+
+  const attach = useCallback((list: File[]) => {
+    const can = session.getSnapshot().store.state?.capabilities;
+    const { bytes, count } = can?.attachmentLimits ?? {};
+    list.forEach((file, n) => {
+      const key = `f${nextKey++}`;
+      // Said before anything is sent, with what the chat declares.
+      const error = can?.attachments && !can.attachments.includes("image") && file.type.startsWith("image/") ? "no_images" : bytes && file.size > bytes ? "too_large" : count && held.current + n >= count ? "too_many_files" : null;
+      setFiles((fs) => [...fs, { key, name: file.name, sent: null, error, file }]);
+      if (!error) upload(key, file);
+    });
+  }, [session, upload]);
+  /** Once more, after the connection was missing. */
+  const retry = useCallback((f: DraftFile) => f.file && upload(f.key, f.file), [upload]);
   const remove = useCallback((key: string) => {
     uploads.current.get(key)?.abort();
     setFiles((fs) => fs.filter((f) => f.key !== key));
@@ -59,8 +79,22 @@ export function useDraft(session: ChatSession) {
       session.saveDraft(next);
       return next;
     });
-    setFiles((fs) => [...attachments.map((a) => ({ key: `f${nextKey++}`, name: a.name, sent: a, error: null })), ...fs]);
+    setReturned((n) => n + 1);
+    setFiles((fs) => [...attachments.map((a) => ({ key: `f${nextKey++}`, name: a.name, sent: a, error: null, file: null })), ...fs]);
   }, [session]);
+
+  // Taken back from the server, or a failed one to be changed: into the field,
+  // the first one on top. Read from the session: it is current, `chat` may not be.
+  const { outbox } = chat;
+  useEffect(() => {
+    if (!outbox.some((i) => i.phase === "returned")) return;
+    // What came back with one stop waits for the rest of it: one order.
+    const now = session.getSnapshot().outbox;
+    for (const i of now.filter((o) => o.phase === "returned" && !waitsForRest(o, now)).reverse()) {
+      putBack(i.text, i.attachments);
+      session.taken(i.messageId);
+    }
+  }, [outbox, session, putBack]);
 
   const ready = files.filter((f) => f.sent).map((f) => f.sent!);
   return {
@@ -68,9 +102,13 @@ export function useDraft(session: ChatSession) {
     setText,
     files,
     attach,
+    retry,
     remove,
-    putBack,
+    /** Counts up whenever a text came back. */
+    returned,
     ready,
+    /** A file could not be attached: the message would go without it. */
+    broken: files.some((f) => f.error !== null),
     uploading: files.some((f) => !f.sent && !f.error),
     clear: () => {
       setText("");
