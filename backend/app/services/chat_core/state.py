@@ -117,7 +117,7 @@ def _message(f: dict[str, Any], line: dict[str, Any]) -> None:
     f["queue"].append({
         "messageId": mid, "state": "queued" if line.get("queued") is True else "starting",
         "attempt": _count(line.get("attempt")) or 1,
-        "origin": origin if isinstance(origin, str) and origin in ("operator", "task", "nudge", "handoff") else None,
+        "origin": origin if isinstance(origin, str) and origin in values.ORIGINS else None,
         # Accepted once more because the program did not start: it keeps its place.
         "at": held["at"] if held is not None and held["attempt"] == (_count(line.get("attempt")) or 1) else values.when(line.get("at")),
         "text": said[:TEXT_CHARS],

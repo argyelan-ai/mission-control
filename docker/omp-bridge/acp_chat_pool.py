@@ -16,7 +16,9 @@ Contract:
 * A request WITH `chatId` goes to that chat's own `ChatSession`
   (`PinnedChatSession`), opened on first use: MC's plan is read at once
   (refusals answer the request), the child starts in a thread and the
-  message answers `opening` and runs once the session is open. MC's chat record is the truth
+  message answers `opening` and runs once the session is open. When the
+  program does not start at all, the messages wait and it is tried again
+  (`_Opening.try_again`). MC's chat record is the truth
   about which native session a chat owns:
   `GET /api/v1/chat-record/agent/me/chats/{id}/resume` (agent token) says
   `session/load <id>` or `session/new`; after `session/new` the daemon pins
@@ -34,7 +36,8 @@ Contract:
 * At most `max_open` further chats hold a child at once. Opening one more
   closes the least recently used IDLE chat; its session is on disk and is
   loaded again (`session/load`) on its next message. All of them busy:
-  `chats_busy`, nothing is dropped silently.
+  `chats_busy`, nothing is dropped silently. A chat in which a Stop holds
+  messages and no program runs does not count.
 * `/new` (`new_session`) on a further chat is refused (`chat_pinned`): its
   native session is pinned for good. A new conversation is a new chat — the
   backend creates it in the record and sends its `chatId`.
@@ -1025,8 +1028,8 @@ class ChatPool:
 
     @staticmethod
     def _waiting_message(chat: PinnedChatSession, waiting: list[dict], request: dict) -> dict:
-        """`withdraw`, `delivery` and the `cancel` that takes back, while
-        messages from the opening still wait here. One lock with their
+        """The ops about what waits (`_WAITING_OPS`), while messages from the
+        opening still wait here. One lock with their
         hand-over (`_hand_over`): a message is here or in the chat, never in
         neither."""
         op, message_id = request["op"], request.get("messageId")
