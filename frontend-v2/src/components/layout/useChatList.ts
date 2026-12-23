@@ -1,5 +1,6 @@
 "use client";
 
+import { CORE_VIEW_PATH } from "@/lib/chatDoor";
 import { useMemo, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
@@ -61,13 +62,14 @@ export function useOpenChat(): string | null {
 }
 
 /** The key of the row to mark: the open further chat, else the chat the
- *  sessions page opened last; nothing off the chat page. */
+ *  sessions page (or the new view's `/chat`) opened last; nothing off
+ *  those pages. */
 export function activeChatKey(
   pathname: string,
   recent: { kind: string; id: string } | undefined,
   openChat: string | null,
 ): string | null {
-  if (!pathname.startsWith("/sessions")) return null;
+  if (!pathname.startsWith("/sessions") && pathname !== CORE_VIEW_PATH) return null;
   if (openChat) return `chat:${openChat}`;
   return recent ? `${recent.kind}:${recent.id}` : null;
 }

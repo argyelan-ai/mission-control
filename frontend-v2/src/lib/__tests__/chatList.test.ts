@@ -172,6 +172,22 @@ describe("buildChatList — further chats of an agent (chats slice S2)", () => {
     expect(list.some((e) => e.key === "chat:d-1")).toBe(false);
   });
 
+  it("a chat in the chat core links to the new view — a further chat and an agent's own chat alike; the rest as before", () => {
+    const list = buildChatList(input({
+      recordChats: [
+        rec({ id: "d-1", agentDefault: true, core: true }),
+        rec({ id: "c-2", createdAt: today(1), core: true }),
+        rec({ id: "c-3", createdAt: today(2), core: false }),
+        rec({ id: "d-2", legacyAgentId: "a2", agentDefault: true, core: false }),
+      ],
+    }));
+    const href = (key: string) => list.find((e) => e.key === key)?.href;
+    expect(href("agent:a1")).toBe("/chat?id=d-1");
+    expect(href("chat:c-2")).toBe("/chat?id=c-2");
+    expect(href("chat:c-3")).toBe("/sessions?agent=a1&enter=1&chat=c-3");
+    expect(href("agent:a2")).toBe("/sessions?agent=a2&enter=1");
+  });
+
   it("a chat just made from the draft (no activity recorded yet) is dated by its creation — Today, not last in Earlier", () => {
     const list = buildChatList(input({ recordChats: [rec({ id: "c-new", lastActivityAt: null, createdAt: today(14) })] }), NOW);
     const row = list.find((e) => e.key === "chat:c-new")!;

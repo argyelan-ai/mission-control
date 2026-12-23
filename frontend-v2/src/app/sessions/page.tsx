@@ -13,6 +13,10 @@ import { ChatView, type CenterView, type DetailLevel, CENTER_VIEWS, DETAIL_LEVEL
 import { furtherChatHref, sendToChat } from "@/components/chat/useRecordChat";
 import { carryJumpParams, withoutJumpParams } from "@/components/chat/messageJump";
 import { AgentChip } from "@/components/chat/AgentChip";
+import { DraftViewChoice, type DraftView } from "@/components/chat/DraftViewChoice";
+import { coreDoorFor, coreViewHref } from "@/lib/chatDoor";
+import { sendIntoCoreChat } from "@/lib/coreChatStart";
+import { useChatViewPreview } from "@/hooks/useChatViewPreview";
 import { defaultNewChatAgent, handOverFirstMessage, newChatChoices } from "@/lib/chatList";
 import { isAgentStartingError } from "@/lib/chatTypes";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
@@ -213,6 +217,7 @@ function SessionsPageContent() {
   const t = useTranslations("sessions");
   const labelOf = useLabel();
   const tCockpit = useTranslations("cockpit");
+  const tChatView = useTranslations("chatView");
   const qc = useQueryClient();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -224,6 +229,14 @@ function SessionsPageContent() {
   // — agents by project, head runs with their archive, groups and the group
   // archive — in place of the chat, on the desktop too.
   const allChats = searchParams.get("all") === "1" && !drafting;
+  // The record's list says which chats live in the chat core (`core`): the
+  // door in the URL effect below sends those to the new view. The same
+  // query as the chat list's and the draft's — one request serves all.
+  const { data: doorList, isPending: doorListPending } = useQuery({
+    queryKey: RECORD_CHATS_QUERY_KEY,
+    queryFn: () => api.chatRecord.listChats(),
+    retry: false,
+  });
   const isAdmin = useIsAdmin();
   const [selected, setSelected] = useState<AgentWithState | null>(null);
   // The group selection deliberately sits NEXT TO the agent selection instead of in a
@@ -243,7 +256,10 @@ function SessionsPageContent() {
   // anything is awaited: a second send while the first is still on its way
   // (a quick second Enter on a slow phone network) goes into the same chat,
   // and a retry after a failed send reuses it too. A fresh draft forgets it.
-  const draftChat = useRef<{ agentId: string; chatId: Promise<string> } | null>(null);
+  const draftChat = useRef<{ agentId: string; core: boolean; chatId: Promise<string> } | null>(null);
+  // "New chat" with the preview of the new chat view on: which kind of chat
+  // the draft begins (the new view by default; today's is one tap away).
+  const [draftView, setDraftView] = useState<DraftView>("core");
   // The draft's sends, one after the other: the lines reach the chat in the
   // order they were typed.
   const draftQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -617,6 +633,19 @@ function SessionsPageContent() {
     // A further chat of the agent (chats slice S2): part of the key and of
     // every URL below — ChatView reads it from there.
     const chatParam = agentParam ? searchParams.get("chat") : null;
+    // The door (lib/chatDoor.ts): every link that names a chat lands here —
+    // list rows, search hits, notifications, "last chat", one typed by hand.
+    // A chat in the chat core is read only by the new view: on to `/chat`
+    // (replace, so back skips this address). Until the record's list has
+    // answered nothing opens; a list that cannot be read opens as before.
+    if (agentParam && !drafting) {
+      if (doorListPending) return;
+      const door = coreDoorFor(doorList?.chats ?? [], agentParam, chatParam);
+      if (door) {
+        router.replace(door, { scroll: false });
+        return;
+      }
+    }
     const key = agentParam ? `agent:${agentParam}${chatParam ? `#${chatParam}` : ""}` : groupParam ? `group:${groupParam}` : headParam ? `head:${headParam}` : null;
     const viaLink = searchParams.get(CHAT_ENTRY_PARAM) === "1";
     if (arrival.current === "pending") {
@@ -705,7 +734,7 @@ function SessionsPageContent() {
       // only the marker goes.
       router.replace(url, { scroll: false });
     }
-  }, [searchParams, agents, groups, router, pathname]);
+  }, [searchParams, agents, groups, router, pathname, doorList, doorListPending, drafting]);
 
   // The chat header's back chevron. On the phone the list is the history
   // entry behind an open chat (see above), so the chevron goes back exactly
@@ -826,6 +855,11 @@ function SessionsPageContent() {
   // While unknown the chip's menu is drawn as if on (so the default agent
   // does not jump once the answer comes); the send checks the real answer.
   const newChatsOn = isAdmin && (recordKnown ? recordOnOf(recordList, recordError) : true);
+  // The new view's preview (one person's switch, admins only) offers a chat
+  // in the core — only while the core runs (`coreOn`), and never a guess:
+  // an unread list or setting offers nothing.
+  const chatViewPreview = useChatViewPreview();
+  const coreOffered = newChatsOn && chatViewPreview.on && recordList !== undefined && recordList.coreOn === true;
   // Only chat partners: an agent without a chat transcript (Hermes, Jarvis)
   // opens a terminal, not a chat — the chip leaves it out.
   const chatAgents = useMemo(() => agents.filter((a) => agentHasTranscript(a)), [agents]);
@@ -864,6 +898,7 @@ function SessionsPageContent() {
       }
     }
     const intoNewChat = canMake && choices.canStart.some((a) => a.id === agent.id);
+    const intoCore = intoNewChat && coreOffered && draftView === "core";
     if (!intoNewChat) {
       try {
         await sendRetryingStart(() => api.chat.sendText(agent.id, text));
@@ -876,9 +911,10 @@ function SessionsPageContent() {
       return;
     }
     try {
-      if (draftChat.current?.agentId !== agent.id) {
-        const made = withTimeout(api.chatRecord.createChat(agent.id), NEW_CHAT_TIMEOUT_MS).then((c) => c.id);
-        const entry = { agentId: agent.id, chatId: made };
+      if (draftChat.current?.agentId !== agent.id || draftChat.current.core !== intoCore) {
+        const making = intoCore ? api.chatRecord.createChat(agent.id, { core: true }) : api.chatRecord.createChat(agent.id);
+        const made = withTimeout(making, NEW_CHAT_TIMEOUT_MS).then((c) => c.id);
+        const entry = { agentId: agent.id, core: intoCore, chatId: made };
         draftChat.current = entry;
         // A chat that could not be made is not kept: the next try asks again.
         made.catch(() => {
@@ -886,6 +922,17 @@ function SessionsPageContent() {
         });
       }
       const id = await draftChat.current!.chatId;
+      if (intoCore) {
+        // A chat in the core: its first line goes through the core, and it
+        // opens in the new view (which reads it from the record — no
+        // hand-over needed).
+        await sendIntoCoreChat(id, text);
+        void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
+        if (!stillDrafting()) return;
+        rememberChat({ kind: "agent", id: agent.id });
+        router.replace(coreViewHref(id), { scroll: false });
+        return;
+      }
       await sendRetryingStart(() => sendToChat(agent.id, id, text));
       handOverFirstMessage(id, text);
       // The list asks the record again now: the new row stands there (and
@@ -898,7 +945,9 @@ function SessionsPageContent() {
       // Whatever it was (record switched off meanwhile, 403, no answer in
       // time): the list is read again, so the chip says the truth next.
       void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
-      if (stillDrafting()) notify.error(tCockpit("newChatFailed"));
+      // The core stopped between the look and the send (409 `core_is_not_on`).
+      const coreOff = intoCore && err instanceof Error && err.message.includes("core_is_not_on");
+      if (stillDrafting()) notify.error(coreOff ? tChatView("coreOff") : tCockpit("newChatFailed"));
       throw err;
     }
   }
@@ -1114,6 +1163,7 @@ function SessionsPageContent() {
                   draft={{
                     onSend: sendDraft,
                     chip: (
+                      <div className="flex flex-wrap items-center gap-x-1">
                       <AgentChip
                         agent={draftAgent}
                         choices={choices}
@@ -1123,6 +1173,8 @@ function SessionsPageContent() {
                         onOpenOwnChat={(id) => router.replace(chatUrl("agent", id), { scroll: false })}
                         onNewGroup={() => setCreateGroupOpen(true)}
                       />
+                      {coreOffered && <DraftViewChoice value={draftView} onChange={setDraftView} />}
+                      </div>
                     ),
                   }}
                 />

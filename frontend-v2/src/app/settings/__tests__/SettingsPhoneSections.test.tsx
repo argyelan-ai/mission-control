@@ -85,7 +85,7 @@ vi.setConfig({ testTimeout: 20_000 });
 // registry must turn this test red, not silently shrink the expectation.
 const ALL = [
   "more", "navigation",
-  "profile", "security", "appearance", "language", "shortcuts",
+  "profile", "security", "appearance", "language", "chat-view", "shortcuts",
   "autonomy", "intelligence", "costs", "night-shift", "jarvis",
   "claude", "github", "slack", "telegram", "ai-providers",
   "apikeys", "credentials",

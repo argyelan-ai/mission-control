@@ -1,0 +1,131 @@
+/**
+ * `/chat?id=` — the new chat view's page. A chat in the core opens here; any
+ * other chat goes on to where it always opened; anything that cannot be
+ * shown is said in words, never an empty page.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { api, type RecordChat } from "@/lib/api";
+
+const nav = vi.hoisted(() => ({ search: "", replaced: [] as string[], pushed: [] as string[] }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(nav.search),
+  usePathname: () => "/chat",
+  useRouter: () => ({
+    replace: (url: string) => void nav.replaced.push(url),
+    push: (url: string) => void nav.pushed.push(url),
+    back: () => {},
+  }),
+}));
+vi.mock("@/components/layout/AppShell", () => ({
+  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("next/dynamic", () => ({
+  default: () =>
+    function ConversationStub({ chatId, onBack, onOpenChat }: { chatId: string; onBack: () => void; onOpenChat: (id: string) => void }) {
+      return (
+        <div data-testid="conversation-view" data-chat={chatId}>
+          <button type="button" onClick={onBack}>Stub Back</button>
+          <button type="button" onClick={() => onOpenChat("c-next")}>Stub Open</button>
+        </div>
+      );
+    },
+}));
+
+import CoreChatPage from "../page";
+
+const row = (over: Partial<RecordChat>): RecordChat =>
+  ({ id: "c-1", title: "Lead", harness: "omp", model: null, legacyAgentId: "a1", agentDefault: false, nativeSessionId: null,
+    pinned: false, archived: false, lastActivityAt: null, createdAt: null, core: true, ...over }) as RecordChat;
+
+function renderPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <CoreChatPage />
+    </QueryClientProvider>,
+  );
+}
+
+describe("/chat — one chat in the new view", () => {
+  beforeEach(() => {
+    nav.search = "id=c-1";
+    nav.replaced = [];
+    nav.pushed = [];
+    const store: Record<string, string> = {};
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => void (store[k] = v), removeItem: (k: string) => void delete store[k] },
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("a chat in the core opens in the new view; back leads to the chat list, `/new` to the next chat's door", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [row({})], enabled: true, coreOn: true });
+    const user = userEvent.setup();
+    renderPage();
+    const view = await screen.findByTestId("conversation-view");
+    expect(view).toHaveAttribute("data-chat", "c-1");
+    expect(screen.queryByTestId("core-chat-paused")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Stub Back" }));
+    await user.click(screen.getByRole("button", { name: "Stub Open" }));
+    expect(nav.pushed).toEqual(["/sessions?all=1", "/chat?id=c-next"]);
+    expect(nav.replaced).toEqual([]);
+    // "last chat" comes back to this agent (and from there through the door here)
+    expect(JSON.parse(localStorage.getItem("mc-recent-chats") ?? "[]")[0]).toEqual({ kind: "agent", id: "a1" });
+  });
+
+  it("a chat NOT in the core goes on to today's view — a further chat with `&chat=`, an agent's own chat as the agent", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({
+      chats: [row({ core: false }), row({ id: "d-1", agentDefault: true, core: false })],
+      enabled: true,
+    });
+    const first = renderPage();
+    await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=a1&chat=c-1"]));
+    expect(screen.queryByTestId("conversation-view")).toBeNull();
+    expect(screen.getByTestId("core-chat-loading")).toHaveTextContent("Opening the chat…");
+    first.unmount();
+    nav.search = "id=d-1";
+    renderPage();
+    await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=a1&chat=c-1", "/sessions?agent=a1"]));
+  });
+
+  it("the core switched off: the chat is still shown, and the page says nothing can be sent", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [row({ paused: true })], enabled: true, coreOn: false });
+    renderPage();
+    expect(await screen.findByTestId("conversation-view")).toBeInTheDocument();
+    expect(screen.getByTestId("core-chat-paused")).toHaveTextContent(
+      "The chat core is switched off: you can read this chat, but nothing can be sent until it's on again. What you type is kept.",
+    );
+  });
+
+  it("never an empty page: an unknown chat, a list that cannot be read (with try again), no id", async () => {
+    const list = vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [row({ id: "other" })], enabled: true });
+    const a = renderPage();
+    expect(await screen.findByTestId("core-chat-not-found")).toHaveTextContent("This chat isn't here. It may have been deleted.");
+    expect(screen.getByRole("link", { name: "All chats" })).toHaveAttribute("href", "/sessions?all=1");
+    a.unmount();
+
+    list.mockRejectedValueOnce(new Error("API 500: down"));
+    const user = userEvent.setup();
+    const b = renderPage();
+    expect(await screen.findByTestId("core-chat-list-failed")).toHaveTextContent("the chat list can't be read");
+    list.mockResolvedValueOnce({ chats: [row({})], enabled: true, coreOn: true });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("conversation-view")).toBeInTheDocument();
+    b.unmount();
+
+    nav.search = "";
+    renderPage();
+    expect(await screen.findByTestId("core-chat-not-found")).toBeInTheDocument();
+  });
+
+  it("a chat of no agent outside the core has no other view: said, not blank", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [row({ core: false, legacyAgentId: null })], enabled: true });
+    renderPage();
+    expect(await screen.findByTestId("core-chat-no-place")).toHaveTextContent("This chat can't be opened here.");
+    expect(nav.replaced).toEqual([]);
+  });
+});

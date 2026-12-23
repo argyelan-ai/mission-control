@@ -32,6 +32,11 @@ vi.mock("@/components/chat/useRecordChat", async () => {
   record.sendToChat = v.fn((_a: string, _c: string, _t: string) => Promise.resolve(undefined as unknown)) as SendToChatMock;
   return { ...actual, sendToChat: (a: string, c: string, t: string) => record.sendToChat(a, c, t) };
 });
+// The first line of a chat begun in the core goes through the core's own
+// route (lib/coreChatStart.ts) — replaced here, like `sendToChat` above.
+type CoreSendMock = import("vitest").Mock<(chatId: string, text: string) => Promise<unknown>>;
+const core = vi.hoisted(() => ({ send: vi.fn((_c: string, _t: string) => Promise.resolve(undefined as unknown)) as CoreSendMock }));
+vi.mock("@/lib/coreChatStart", () => ({ sendIntoCoreChat: (c: string, t: string) => core.send(c, t) }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(nav.searchParamsString),
   usePathname: () => "/sessions",
@@ -1722,6 +1727,171 @@ describe("SessionsPage — New chat draft", () => {
     finish({ id: "late" });
     await new Promise((r) => setTimeout(r, 20));
     expect(nav.replaced).toEqual([]);
+  });
+});
+
+// ── The new chat view (preview): its door and where "New chat" begins ────────
+
+describe("SessionsPage — the new chat view's door (preview)", () => {
+  const latestToast = () => {
+    const all = useNotificationStore.getState().notifications;
+    return all.length ? all[all.length - 1] : null;
+  };
+  const RECENT = new Date(Date.now() - 30_000).toISOString();
+  const rec = (over: Record<string, unknown>) => ({
+    id: "c-9", title: "Nova", harness: "omp", model: null, nativeSessionId: null, pinned: false,
+    legacyAgentId: "agent-2", agentDefault: false, archived: false,
+    lastActivityAt: null, createdAt: null, core: false, ...over,
+  });
+  let preview: unknown = null;
+
+  beforeEach(() => {
+    nav.searchParamsString = "";
+    nav.replaced = [];
+    nav.pushed = [];
+    record.draftRejected = 0;
+    record.sendToChat.mockReset();
+    record.sendToChat.mockResolvedValue(undefined);
+    core.send.mockReset();
+    core.send.mockResolvedValue(undefined);
+    preview = null;
+    installLocalStorageShim();
+    localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "agent-2" }]));
+    useNotificationStore.setState({ notifications: [] });
+    useAppStore.setState({ currentUser: { id: "u1", email: "op@example.test", role: "admin" } as never });
+    vi.spyOn(api.agents, "listDockerSessions").mockResolvedValue([
+      mkAgent({ id: "agent-2", name: "Nova", harness: "omp", headless_chat: true, can_start_chat: true, container_state: "running" } as never),
+    ]);
+    vi.spyOn(api.agents, "listHostSessions").mockResolvedValue([
+      mkAgent({ id: "host-1", name: "Boss", agent_runtime: "host", slug: "boss", last_seen_at: RECENT }),
+    ]);
+    vi.spyOn(api.settings, "get").mockImplementation(async (key: string) => ({ key, value: key === "chat.view" ? preview : null }));
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [], enabled: true, coreOn: true });
+  });
+
+  afterEach(() => {
+    useAppStore.setState({ currentUser: null });
+    vi.restoreAllMocks();
+  });
+
+  it("an address of today's view that names a chat in the core goes on to the new view — a further chat and an agent's own chat", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({
+      chats: [rec({ core: true }), rec({ id: "d-2", agentDefault: true, core: true })],
+      enabled: true,
+      coreOn: true,
+    });
+    nav.searchParamsString = "agent=agent-2&chat=c-9&msg=e-1";
+    const first = renderPage();
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9"]));
+    first.unmount();
+    nav.searchParamsString = "agent=agent-2&enter=1";
+    renderPage();
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9", "/chat?id=d-2"]));
+  });
+
+  it("a chat outside the core opens where it did, also when the list cannot be read", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({})], enabled: true, coreOn: true });
+    nav.searchParamsString = "agent=agent-2&chat=c-9";
+    const first = renderPage();
+    expect(await screen.findByText("Chat: Nova")).toBeInTheDocument();
+    expect(nav.replaced.some((u) => u.startsWith("/chat"))).toBe(false);
+    first.unmount();
+    vi.spyOn(api.chatRecord, "listChats").mockRejectedValue(new Error("API 404: chat_record_disabled"));
+    renderPage();
+    expect(await screen.findByText("Chat: Nova")).toBeInTheDocument();
+    expect(nav.replaced.some((u) => u.startsWith("/chat"))).toBe(false);
+  });
+
+  it("preview off: the draft has no view choice and makes today's chat exactly as before", async () => {
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7" } as never);
+    renderPage();
+    await screen.findByTestId("agent-chip-button");
+    expect(screen.queryByTestId("draft-view-choice")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=agent-2&chat=chat-7"]));
+    expect(create.mock.calls).toEqual([["agent-2"]]);
+    expect(core.send).not.toHaveBeenCalled();
+  });
+
+  it("preview on: the draft begins a chat in the core by default — made with core:true, first line through the core, opened in the new view", async () => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    const create = vi.spyOn(api.chatRecord, "createChat").mockImplementation(async (id: string, options?: { core?: boolean }) => {
+      calls.push(`create:${id}:${options?.core === true}`);
+      return { id: "chat-7", core: true } as never;
+    });
+    core.send.mockImplementation(async (chatId: string, text: string) => void calls.push(`core:${chatId}:${text}`));
+    renderPage();
+    const choice = await screen.findByTestId("draft-view-choice");
+    expect(within(choice).getByRole("radio", { name: "New view" })).toHaveAttribute("aria-checked", "true");
+    expect(within(choice).getByRole("radio", { name: "Today's view" })).toHaveAttribute("aria-checked", "false");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
+    expect(calls).toEqual(["create:agent-2:true", "core:chat-7:Sag PONG"]);
+    expect(record.sendToChat).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("preview on, today's view picked: today's chat, made as before", async () => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-8" } as never);
+    renderPage();
+    await user.click(within(await screen.findByTestId("draft-view-choice")).getByRole("radio", { name: "Today's view" }));
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=agent-2&chat=chat-8"]));
+    expect(create.mock.calls).toEqual([["agent-2"]]);
+    expect(record.sendToChat).toHaveBeenCalledWith("agent-2", "chat-8", "Sag PONG");
+    expect(core.send).not.toHaveBeenCalled();
+  });
+
+  it("preview on but the core is not on (coreOn false): no choice, today's chat", async () => {
+    preview = { preview: true };
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [], enabled: true, coreOn: false });
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7" } as never);
+    renderPage();
+    await screen.findByTestId("agent-chip-button");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=agent-2&chat=chat-7"]));
+    expect(screen.queryByTestId("draft-view-choice")).toBeNull();
+    expect(create.mock.calls).toEqual([["agent-2"]]);
+  });
+
+  it("the core switched off between the look and the send: the text comes back and the toast says why", async () => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    vi.spyOn(api.chatRecord, "createChat").mockRejectedValue(new Error('API 409: {"detail":{"reason":"core_is_not_on"}}'));
+    renderPage();
+    await screen.findByTestId("draft-view-choice");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(record.draftRejected).toBe(1));
+    expect(latestToast()?.message).toBe("The new chat view is switched off on the server — your message is back in the input.");
+    expect(nav.replaced).toEqual([]);
+    expect(core.send).not.toHaveBeenCalled();
+  });
+
+  it("the first line refused by the core: text back, and the retry reuses the chat made", async () => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
+    core.send.mockRejectedValueOnce(new Error("refused: 503 agent_unreachable"));
+    renderPage();
+    await screen.findByTestId("draft-view-choice");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(record.draftRejected).toBe(1));
+    expect(latestToast()?.message).toBe("Couldn't start a new chat — your message is back in the input.");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });
 

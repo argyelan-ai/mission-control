@@ -2558,7 +2558,8 @@
       "language": "Language",
       "more": "More",
       "navigation": "Navigation",
-      "jarvis": "Jarvis"
+      "jarvis": "Jarvis",
+      "chatView": "Chat view"
     },
     "security": {
       "title": "Security",
@@ -7093,5 +7094,23 @@
     "hint": "Nothing is lost on the server. Load it again or go home.",
     "again": "Load again",
     "home": "Go to home"
+  },
+  "chatView": {
+    "sectionTitle": "Chat view",
+    "sectionDescription": "Where new chats begin.",
+    "previewLabel": "New chat view (preview)",
+    "previewHint": "A preview: new chats begin in the new view. A chat begun there can be brought back to today's view.",
+    "saveFailed": "Couldn't save the chat view setting.",
+    "draftChoice": "View of the new chat",
+    "draftNew": "New view",
+    "draftToday": "Today's view",
+    "coreOff": "The new chat view is switched off on the server — your message is back in the input.",
+    "loading": "Opening the chat…",
+    "listFailed": "This chat can't be opened right now: the chat list can't be read.",
+    "tryAgain": "Try again",
+    "notFound": "This chat isn't here. It may have been deleted.",
+    "noPlace": "This chat can't be opened here.",
+    "toList": "All chats",
+    "paused": "The chat core is switched off: you can read this chat, but nothing can be sent until it's on again. What you type is kept."
   }
 }

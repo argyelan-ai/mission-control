@@ -370,7 +370,17 @@ export type RecordChat = {
   createdAt: string | null;
   /** The runtime the chat runs on (its pair: harness × runtime × model). */
   runtimeId?: string | null;
+  /** The chat lives in the chat core (ADR-117) and opens in the new chat
+   *  view (`lib/chatDoor.ts`). Missing on an older backend = false. */
+  core?: boolean;
+  /** Nothing new reaches this chat while the core is not on (its entries
+   *  can still be read; a send is refused with `chat_paused`). */
+  paused?: boolean;
 };
+
+/** The record's chat list. `enabled: false` while the record is off;
+ *  `coreOn: false` while the chat core does not run (no new core chat). */
+export type RecordChatList = { chats: RecordChat[]; enabled?: boolean; coreOn?: boolean };
 
 /** One hit of the record's message search (`GET /chat-record/search`, #1068):
  *  the best message of one chat. `highlight` = [start, end) of the match in
@@ -473,12 +483,17 @@ export const api = {
   // 404 `chat_record_disabled` while CHAT_RECORD_ENABLED is off — callers
   // treat any failure as "no record chats".
   chatRecord: {
-    listChats: () => request<{ chats: RecordChat[] }>("/api/v1/chat-record/chats"),
+    listChats: () => request<RecordChatList>("/api/v1/chat-record/chats"),
     /** A new, empty chat on an agent's harness (S2) — "New chat" → pick an
      *  agent. Admins only (403 otherwise); no title, so its row reads
      *  "<agent> · chat <n>" in the viewer's own language. */
-    createChat: (agentId: string) =>
-      request<RecordChat>("/api/v1/chat-record/chats", { method: "POST", body: JSON.stringify({ agentId }) }),
+    createChat: (agentId: string, options: { core?: boolean } = {}) =>
+      request<RecordChat>("/api/v1/chat-record/chats", {
+        method: "POST",
+        // `core: true` begins the chat in the chat core (409
+        // `core_is_not_on` while the core does not run).
+        body: JSON.stringify(options.core ? { agentId, core: true } : { agentId }),
+      }),
     /** Messages of every chat the viewer can see — one best hit per chat
      *  (concept "Suche", P3/P5). Flag off: `{hits: [], enabled: false}`. */
     search: (q: string, limit = 8) =>

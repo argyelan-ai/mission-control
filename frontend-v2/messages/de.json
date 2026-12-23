@@ -2558,7 +2558,8 @@
       "language": "Sprache",
       "more": "Mehr",
       "navigation": "Navigation",
-      "jarvis": "Jarvis"
+      "jarvis": "Jarvis",
+      "chatView": "Chat-Ansicht"
     },
     "security": {
       "title": "Sicherheit",
@@ -7093,5 +7094,23 @@
     "hint": "Auf dem Server ist nichts verloren. Lade sie neu oder geh zur Startseite.",
     "again": "Neu laden",
     "home": "Zur Startseite"
+  },
+  "chatView": {
+    "sectionTitle": "Chat-Ansicht",
+    "sectionDescription": "Wo neue Chats beginnen.",
+    "previewLabel": "Neue Chat-Ansicht (Vorschau)",
+    "previewHint": "Eine Vorschau: Neue Chats beginnen in der neuen Ansicht. Ein dort begonnener Chat lässt sich in die heutige Ansicht zurückholen.",
+    "saveFailed": "Die Einstellung zur Chat-Ansicht ließ sich nicht speichern.",
+    "draftChoice": "Ansicht des neuen Chats",
+    "draftNew": "Neue Ansicht",
+    "draftToday": "Heutige Ansicht",
+    "coreOff": "Die neue Chat-Ansicht ist auf dem Server ausgeschaltet — deine Nachricht steht wieder im Eingabefeld.",
+    "loading": "Chat wird geöffnet …",
+    "listFailed": "Dieser Chat lässt sich gerade nicht öffnen: Die Chat-Liste kann nicht gelesen werden.",
+    "tryAgain": "Nochmals versuchen",
+    "notFound": "Diesen Chat gibt es hier nicht. Vielleicht wurde er gelöscht.",
+    "noPlace": "Dieser Chat lässt sich hier nicht öffnen.",
+    "toList": "Alle Chats",
+    "paused": "Der Chat-Kern ist ausgeschaltet: Du kannst diesen Chat lesen, aber senden geht erst, wenn er wieder läuft. Was du tippst, bleibt erhalten."
   }
 }
