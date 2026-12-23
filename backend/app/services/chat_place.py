@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.auth import Role, has_role
 from app.models.chat_record import Chat
 from app.services import chat_record
 
@@ -77,6 +78,13 @@ async def shows_ids(session: AsyncSession, chat: Chat) -> bool:
         known = await confirms_ids(await _agent_of(session, chat))
         _said[chat.id] = (time.monotonic(), known)
     return known
+
+
+async def may_command(session: AsyncSession, user: Any, chat: Chat) -> bool:
+    """Whether a view offers this user to send here. The commands themselves
+    decide on their own (:func:`place_of`, and the role in front of them)."""
+    return (user is not None and has_role(user, Role.ADMIN) and chat.archived_at is None
+            and await _agent_of(session, chat) is not None)
 
 
 async def _agent_of(session: AsyncSession, chat: Chat) -> Any:

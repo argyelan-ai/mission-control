@@ -1,0 +1,300 @@
+"""Whose words an entry has (ADR-117 §5.1).
+
+What the operator said or answered is what MC wrote down when it was sent
+(``chat_sent_messages``, ``chat_sent_answers``). The journal only says *when*
+its turn began. So no place can claim that the operator said something, and
+what is settled no later line changes.
+
+``record`` on such an entry says it:
+
+* ``mc``     — MC's own words. ``differs``: the journal had others;
+* ``place``  — a wake-up, a task or a handoff that the place's own program put
+  in, under that name and never as the operator;
+* ``before`` — it lay in a journal when MC began to keep the words;
+* ``none``   — MC has no record of it. Storing can have failed, or it came
+  another way: nobody knows, and nobody is accused. A message becomes a
+  notice then. :func:`settle` puts it right when the record comes late.
+
+``withdrawn``: the operator took the message back, and the journal shows that
+it ran all the same.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import delete
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from app import database
+from app.config import settings
+from app.models.chat_record import ChatSentAnswer, ChatSentMessage, ChatWordsKept
+from app.services.chat_core import values
+from app.services.chat_core.journal import Entry, whole_bytes
+from app.services.neutralise import neutralise, seal_event
+from app.utils import utcnow
+
+logger = logging.getLogger(__name__)
+
+MC, PLACE, BEFORE, NONE = "mc", "place", "before", "none"
+NO_RECORD = "no_record"
+#: What the place's own program may put in under its own name.
+_OWN = ("task", "nudge", "handoff")
+
+
+# ── Since when MC keeps the words ────────────────────────────────────────
+
+
+def keeping() -> bool:
+    return settings.chat_core_mode != "off" and settings.chat_record_enabled
+
+
+async def _begun(db: AsyncSession) -> ChatWordsKept:
+    """Asked for the first time it is now, and the journals that are there
+    are the old ones. Does not commit."""
+    query = select(ChatWordsKept).where(ChatWordsKept.id == 1)
+    row = (await db.exec(query)).first()
+    if row is None:
+        there = await _journals()
+        dialect = db.bind.dialect.name if db.bind is not None else "postgresql"
+        await db.execute((pg_insert if dialect == "postgresql" else sqlite_insert)(ChatWordsKept.__table__)
+                         .values(id=1, since=utcnow(), journals=there).on_conflict_do_nothing())
+        row = (await db.exec(query)).one()
+    return row
+
+
+async def _journals() -> dict[str, int]:
+    from app.services import chat_journals
+
+    found = await chat_journals.sources()
+    return await asyncio.to_thread(_lengths, found)
+
+
+def _lengths(found: list[Any]) -> dict[str, int]:
+    out = {}
+    for source in found:
+        try:
+            out[source.name] = whole_bytes(source.path)
+        except OSError:  # gone since: it has no old part then
+            logger.warning("chat journal %s: not there when the words began to be kept", source.path.name)
+    return out
+
+
+async def since(db: AsyncSession) -> datetime:
+    return _aware((await _begun(db)).since)
+
+
+async def there_at_start(db: AsyncSession) -> dict[str, int]:
+    """How long each journal was at that moment. A file that MC sees later is
+    new, whatever the times in it say: the place writes those."""
+    return (await _begun(db)).journals
+
+
+async def mark_start() -> None:
+    """At the start of the API process, which is the one that sends: a time
+    without the core ends the old one, a restart does not."""
+    async with database.async_session_maker() as db:
+        if keeping():
+            await since(db)
+        else:
+            await db.execute(delete(ChatWordsKept))
+        await db.commit()
+
+
+def _aware(value: datetime) -> datetime:
+    from app.services.chat_record import _aware as aware
+
+    return aware(value)
+
+
+# ── Entries ──────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Old:
+    """What MC knows about the time before."""
+
+    #: These lines were there already.
+    lines: bool = False
+    #: Messages that waited then. Their turn can begin much later.
+    waited: frozenset[str] = frozenset()
+
+
+def _message_id(key: str) -> str | None:
+    return key.removeprefix("msg:") if key.startswith("msg:") else None
+
+
+def _is_said(payload: dict[str, Any]) -> bool:
+    return payload.get("kind") == "message" and payload.get("role") == "user"
+
+
+def _concerns(key: str, payload: dict[str, Any], held: dict[str, Any]) -> bool:
+    """Whatever a line makes of an entry that was the operator's, MC decides."""
+    return key.startswith("msg:") or payload.get("kind") == "request" or _is_said(payload) \
+        or payload.get("record") == NONE or "record" in held
+
+
+async def put_in(
+    db: AsyncSession, chat_id: uuid.UUID, entries: dict[str, Entry], stored: dict[str, dict[str, Any]], *, old: Old = Old(),
+) -> None:
+    """Gives ``entries`` the words that count. ``stored``: their payloads
+    before these lines."""
+    asked = {k: e for k, e in entries.items() if _concerns(k, e.payload, stored.get(k) or {})}
+    if not asked:
+        return
+    messages = await _messages(db, chat_id, filter(None, map(_message_id, asked)))
+    answers = await _answers(db, chat_id, [k for k in asked if k.startswith("req:")])
+    for key, entry in asked.items():
+        held, payload = stored.get(key) or {}, entry.payload
+        if payload.get("kind") == "request" or held.get("kind") == "request":
+            entry.payload = _request(payload, held, answers.get(key, []), old)
+        else:
+            entry.payload = _message(payload, held, messages.get(_message_id(key) or ""), old, _message_id(key))
+
+
+# -- what was said ---------------------------------------------------------
+
+
+def _message(
+    payload: dict[str, Any], held: dict[str, Any], row: ChatSentMessage | None, old: Old, message_id: str | None,
+) -> dict[str, Any]:
+    # A line's own words, not what MC made of the ones before it.
+    fresh = "record" not in payload
+    back = {"withdrawn": True} if row is not None and row.state == "withdrawn" else {}
+    if row is not None and (row.text or row.attachments):
+        heard = None if not (fresh or payload["record"] == NONE) or payload.get("replaced") else payload.get("text") or ""
+        other = fresh and not _is_said(payload) and not payload.get("replaced")
+        differs = held.get("differs") or other or heard is not None and not _is_with_files(heard, row)
+        return {
+            "kind": "message", "role": "user", "text": row.text, "origin": row.origin, "message": row.message_id,
+            **{k: payload[k] for k in ("ts", "began", "incomplete") if k in payload}, "record": MC, **back,
+            **({"attachments": row.attachments} if row.attachments else {}), **({"differs": True} if differs else {}),
+        }
+    if held.get("record") in (MC, BEFORE):
+        return held  # its words are settled; the journal cannot change them
+    if not fresh or not _is_said(payload):
+        return {**payload, **back} if payload.get("record") == NONE else payload
+    if payload.get("origin") in _OWN:
+        return {**payload, "record": PLACE}
+    if old.lines or message_id in old.waited:
+        return {**payload, "record": BEFORE}
+    kept = {k: v for k, v in payload.items() if k in ("text", "chars", "ts", "began", "cut", "incomplete")}
+    return {"kind": "notice", "code": NO_RECORD, "data": {}, **kept, "record": NONE, **back}
+
+
+def _words(text: str) -> str:
+    return " ".join(text.split())
+
+
+def alike(heard: str, said: str) -> bool:
+    """The journal of a sealed place is defused before it is stored."""
+    return _words(heard) in (_words(said), _words(neutralise(said)))
+
+
+def _is_with_files(heard: str, row: ChatSentMessage) -> bool:
+    """MC's words, and behind them what it added for the files: one line each."""
+    count = len(row.attachments or [])
+    lines = heard.rstrip().splitlines()
+    said, files = lines[:len(lines) - count], lines[len(lines) - count:]
+    return alike("\n".join(said), row.text) and all(line.startswith("[Anhang: ") and line.endswith("]") for line in files)
+
+
+# -- what was answered -----------------------------------------------------
+
+_ENDS = {"accept": "answered", "decline": "declined", "cancel": "cancelled"}
+
+
+def asked_of(payload: dict[str, Any]) -> dict[str, Any]:
+    """The question itself, without what became of it."""
+    fields = values.ASKED.get(payload.get("type")) or {}
+    return {k: payload[k] for k in ("type", *fields) if k in payload}
+
+
+def _claim(payload: dict[str, Any]) -> tuple[Any, Any]:
+    status = payload.get("status")
+    return status, payload.get("answer") if status == "answered" else None
+
+
+def _request(payload: dict[str, Any], held: dict[str, Any], rows: list[ChatSentAnswer], old: Old) -> dict[str, Any]:
+    if payload == held and held.get("record") != NONE:
+        return payload
+    if held.get("record") == BEFORE and payload.get("status") != "open":
+        return held
+    if held.get("record") == MC:
+        other = payload.get("kind") != "request" or asked_of(payload) != asked_of(held) \
+            or payload.get("status") != "open" and not _agree(_claim(payload), _claim(held))
+        return {**held, "differs": True} if other else held
+    if payload.get("kind") != "request":
+        return held
+    said = {k: v for k, v in payload.items() if k not in ("record", "differs")}
+    if said["status"] == "open":
+        # Answered, and then another question under the same key?
+        other = any(r.asked and r.asked != asked_of(said) for r in rows)
+        return _of_mc(said, rows) if other else said
+    if said["status"] != "answered":
+        said["answer"] = None
+    if rows:
+        return _of_mc(said, rows)
+    if said["status"] not in ("answered", "declined"):
+        return said  # it can end without anybody
+    return {**said, "record": BEFORE if old.lines and payload.get("record") != NONE else NONE}
+
+
+def _of_mc(said: dict[str, Any], rows: list[ChatSentAnswer]) -> dict[str, Any]:
+    """Of several answers the one the agent took, else the last."""
+    def ends(row: ChatSentAnswer) -> tuple[Any, Any]:
+        return _ENDS[row.action], values.free(row.content) if row.action == "accept" else None
+
+    same = [r for r in rows if _agree(_claim(said), ends(r))]
+    row = (same or rows)[-1]
+    now, answer = ends(row)
+    question = row.asked or asked_of(said)
+    differs = not same or question != asked_of(said)
+    bare = {k: v for k, v in said.items() if k not in asked_of(said)}
+    return {**bare, **question, "status": now, "answer": answer, "record": MC, **({"differs": True} if differs else {})}
+
+
+def _agree(heard: tuple[Any, Any], said: tuple[Any, Any]) -> bool:
+    return heard[0] == said[0] and heard[1] in (said[1], seal_event(True, said[1]))
+
+
+async def _messages(db: AsyncSession, chat_id: uuid.UUID, ids: Iterable[str]) -> dict[str, ChatSentMessage]:
+    ids = sorted(ids)
+    if not ids:
+        return {}
+    rows = (await db.exec(select(ChatSentMessage).where(
+        ChatSentMessage.chat_id == chat_id, ChatSentMessage.message_id.in_(ids)))).all()
+    return {r.message_id: r for r in rows}
+
+
+async def _answers(db: AsyncSession, chat_id: uuid.UUID, keys: list[str]) -> dict[str, list[ChatSentAnswer]]:
+    if not keys:
+        return {}
+    out: dict[str, list[ChatSentAnswer]] = {}
+    for row in (await db.exec(select(ChatSentAnswer).where(
+            ChatSentAnswer.chat_id == chat_id, ChatSentAnswer.request_key.in_(sorted(keys))).order_by(ChatSentAnswer.at))).all():
+        out.setdefault(row.request_key, []).append(row)
+    return out
+
+
+async def question_in(chat_id: uuid.UUID, key: str) -> dict[str, Any] | None:
+    """The question as it stands in the chat now."""
+    from app.services.chat_core import ingest
+
+    payload = await ingest.payload_of(chat_id, key)
+    return asked_of(payload) if payload is not None and payload.get("kind") == "request" else None
+
+
+async def settle(chat_id: uuid.UUID, key: str) -> None:
+    """The record came after the entry. ``key``: a message id or ``req:…``."""
+    from app.services.chat_core import ingest
+
+    await ingest.reword(chat_id, key if key.startswith("req:") else f"msg:{key}")

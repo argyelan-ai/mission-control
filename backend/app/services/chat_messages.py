@@ -16,7 +16,7 @@ import asyncio
 import logging
 import re
 import uuid
-from collections.abc import Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -29,16 +29,17 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app import database
 from app.config import settings
-from app.models.chat_record import Chat, ChatEvent, ChatSentMessage
+from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage
 from app.models.reference_file import ReferenceFile
 from app.services import agent_chat_input as chat_input
+from app.services import chat_attachments
 from app.services.acp_chat_transport import ORIGIN_OPERATOR, AcpChatUnreachableError, headless_chat_kind, transport_for
-from app.services.chat_core import shadow
+from app.services.chat_core import shadow, words
 from app.services.chat_core.journal import parse_ts
 from app.services.chat_core.signal import mark_changed
 from app.services.chat_core.state import MAX_ATTACHMENTS
 from app.services.chat_place import Place, Refused, confirms_ids
-from app.services.reference_cleanup import CHAT_DRAFT, CHAT_FILE
+from app.services.reference_cleanup import CHAT_DRAFT, CHAT_SENT
 from app.services.reference_ingest import serialize_reference
 from app.utils import utcnow
 
@@ -156,8 +157,15 @@ async def _write(chat_id: uuid.UUID, message_id: str, values: dict[str, Any], *,
             .values(**values).returning(_rows.c.id))
         changed = done.first() is not None
         mark_changed(db, chat_id)
+        ran = changed and values.get("state") == WITHDRAWN and (await db.exec(select(ChatSentMessage.id).where(
+            ChatSentMessage.chat_id == chat_id, ChatSentMessage.message_id == message_id, has_entry(db)))).first()
         await db.commit()
-        return changed
+    if ran:
+        try:
+            await words.settle(chat_id, message_id)  # the chat shows that it ran
+        except Exception:  # noqa: BLE001
+            logger.warning("message %s was taken back, its entry does not say so", message_id, exc_info=True)
+    return changed
 
 
 async def _note(chat_id: uuid.UUID, message_id: str, delivery: Any) -> None:
@@ -185,8 +193,11 @@ async def _forget(chat_id: uuid.UUID, message_id: str, *, state: str | None = No
     try:
         async with database.async_session_maker() as db:
             gone = await db.execute(
-                delete(_rows).where(*mine, _rows.c.asked_at == _rows.c.accepted_at).returning(_rows.c.id))
-            if gone.first() is None:
+                delete(_rows).where(*mine, _rows.c.asked_at == _rows.c.accepted_at).returning(_rows.c.attachments))
+            files = gone.scalars().first()
+            if files is not None:
+                await chat_attachments.back_to_draft(db, {uuid.UUID(f["id"]) for f in files})
+            else:
                 await db.execute(update(_rows).where(*mine).values(state="lost", reason="refused"))
             mark_changed(db, chat_id)
             await db.commit()
@@ -220,7 +231,7 @@ async def _files(session: AsyncSession, agent: Any, ids: list[uuid.UUID]) -> lis
         raise Refused("attachment_unknown")
     for row in rows.values():
         if row.uploaded_by == CHAT_DRAFT:
-            row.uploaded_by = CHAT_FILE
+            row.uploaded_by = CHAT_SENT
             session.add(row)
     return [rows[i] for i in ids]
 
@@ -405,7 +416,13 @@ async def waiting(session: AsyncSession, chat_id: uuid.UUID, known: list[dict[st
         ).order_by(ChatSentMessage.accepted_at).limit(100)
     )).all()
     mine = {r.message_id: r for r in rows}
-    out = [{**q, **_words(mine[q["messageId"]])} if q["messageId"] in mine else q for q in known]
+    seen = [({k: v for k, v in q.items() if k != "before"}, q.get("before") is True) for q in known]
+    out = [
+        {**q, "origin": mine[q["messageId"]].origin, **_words(mine[q["messageId"]])} if q["messageId"] in mine
+        else {**q, "record": words.BEFORE} if was_there
+        else {**q, "origin": None, "record": words.NONE} if q["origin"] in ("operator", None)
+        else {**q, "record": words.PLACE} for q, was_there in seen
+    ]
     for row in rows:
         if row.message_id in ids:
             continue
@@ -423,7 +440,7 @@ def _words(row: ChatSentMessage) -> dict[str, Any]:
     from app.services.chat_core.state import TEXT_CHARS
 
     cut = {"chars": len(row.text)} if len(row.text) > TEXT_CHARS else {}
-    return {"text": row.text[:TEXT_CHARS], "attachments": row.attachments, **cut}
+    return {"text": row.text[:TEXT_CHARS], "attachments": row.attachments, "record": words.MC, **cut}
 
 
 # ── Ask for one, take back ───────────────────────────────────────────────
@@ -588,32 +605,87 @@ async def anything_waits(session: AsyncSession, chat_id: uuid.UUID) -> bool:
 # ── The ways by agent ────────────────────────────────────────────────────
 
 
+#: Seconds between the attempts to store afterwards what could not be stored.
+LATER_S = (2, 5, 15, 30, 60, 120, 300)
+LATER: set[asyncio.Task] = set()
+#: Who wrote a message. ``voice``: the voice model, in its own words;
+#: ``request``: an agent, and the operator approved it. A place cannot say
+#: these two (``chat_core/values.py``).
+_WRITERS = frozenset({ORIGIN_OPERATOR, "task", "nudge", "handoff", "voice", "request"})
+
+
+@dataclass(frozen=True)
+class Kept:
+    """What came by agent, and whether MC has it."""
+
+    message_id: str
+    agent: Any
+    chat_id: str | None
+    text: str
+    origin: str | None
+    #: The chat it was stored in; ``None`` = it could not be stored.
+    stored: uuid.UUID | None
+    ids_confirmed: bool = False
+
+
+async def _chat_of(db: AsyncSession, agent: Any, chat_id: str | None) -> uuid.UUID | None:
+    if chat_id:
+        return uuid.UUID(chat_id)
+    return (await db.exec(select(Chat.id).where(
+        Chat.legacy_agent_id == agent.id, Chat.agent_default.is_(True)))).first()
+
+
+async def _keep(kept: Kept) -> uuid.UUID | None:
+    async with database.async_session_maker() as db:
+        chat = await _chat_of(db, kept.agent, kept.chat_id)
+        if chat is not None:
+            origin = kept.origin if kept.origin in _WRITERS else None
+            await _store(db, chat, kept.message_id, text=kept.text, attachments=[], origin=origin,
+                         ids_confirmed=kept.ids_confirmed)
+            await db.commit()
+        return chat
+
+
 async def keep_for_agent(agent: Any, chat_id: str | None, text: str, *, origin: str | None,
-                         message_id: str | None) -> tuple[uuid.UUID, str] | None:
+                         message_id: str | None) -> Kept | None:
     """For a text that comes by agent (the old view, the voice, an approved
     request): the same row, so that the core knows the words are MC's. Only
     while the core is in use; ``None`` = send it as ever. Never raises: the
-    old ways must not fail over the new record."""
-    if settings.chat_core_mode == "off" or not getattr(settings, "chat_record_enabled", False):
+    old ways must not fail over the new record. It has an id in any case, so
+    what could not be stored now is stored afterwards (:func:`keep_later`)."""
+    if not words.keeping():
         return None
-    message_id = message_id or str(uuid.uuid4())
+    kept = Kept(message_id or str(uuid.uuid4()), agent, chat_id, text, origin, None)
     try:
-        confirmed = await confirms_ids(agent)
-        async with database.async_session_maker() as db:
-            chat = await _chat_of(db, agent, chat_id)
-            if chat is None:
-                return None
-            known = {"operator", "task", "nudge", "handoff"}
-            await _store(db, chat, message_id, text=text, attachments=[],
-                         origin=origin if origin in known else None, ids_confirmed=confirmed)
-            await db.commit()
-            return chat, message_id
+        kept = replace(kept, ids_confirmed=await confirms_ids(agent))
+        chat = await _keep(kept)
     except Exception:  # noqa: BLE001
-        logger.warning("a message to %s goes out unrecorded", getattr(agent, "slug", None), exc_info=True)
-        return None
+        logger.warning("a message to %s goes out before it is stored", getattr(agent, "slug", None), exc_info=True)
+        return kept
+    return replace(kept, stored=chat) if chat is not None else None
 
 
-LATER: set[asyncio.Task] = set()
+async def noted_for_agent(kept: Kept, answer: dict[str, Any]) -> None:
+    if kept.stored is None:
+        if answer.get("ok"):
+            _in_background(keep_later(kept, answer.get("delivery")))
+    elif answer.get("ok"):
+        await _note(kept.stored, kept.message_id, answer.get("delivery"))
+    else:
+        await _forget(kept.stored, kept.message_id)
+
+
+async def goes_without_id(kept: Kept) -> None:
+    """The daemon cannot write its book of ids, so it gets the message
+    without one. Noted before it leaves: whatever happens now, no program
+    can say later that this message never came."""
+    if kept.stored is not None:
+        await _note(kept.stored, kept.message_id, None)
+
+
+async def refused_without_id(kept: Kept) -> None:
+    if kept.stored is not None:
+        await _forget(kept.stored, kept.message_id, state=TAKEN)
 
 
 def _in_background(work: Coroutine[Any, Any, None]) -> None:
@@ -627,7 +699,7 @@ def note_queue_cleared(agent: Any, chat_id: str | None, jobs: list[Any]) -> None
     ``jobs``, what the daemon gave. Nobody waits for this note, a Stop
     follows at once."""
     ids = [j["messageId"] for j in jobs if isinstance(j, dict) and isinstance(j.get("messageId"), str)]
-    if ids and settings.chat_core_mode != "off" and getattr(settings, "chat_record_enabled", False):
+    if ids and words.keeping():
         _in_background(_note_cleared(agent, chat_id, ids))
 
 
@@ -641,26 +713,104 @@ async def _note_cleared(agent: Any, chat_id: str | None, ids: list[str]) -> None
         logger.warning("what today's view took back is not noted", exc_info=True)
 
 
-async def _chat_of(db: AsyncSession, agent: Any, chat_id: str | None) -> uuid.UUID | None:
-    if chat_id:
-        return uuid.UUID(chat_id)
-    return (await db.exec(select(Chat.id).where(
-        Chat.legacy_agent_id == agent.id, Chat.agent_default.is_(True)))).first()
+async def _until_done(what: str, work: Callable[[], Awaitable[None]], waits: Iterable[float]) -> bool:
+    for wait in waits:
+        await asyncio.sleep(wait)
+        try:
+            await work()
+            return True
+        except Exception:  # noqa: BLE001
+            logger.info("%s: not done yet", what, exc_info=True)
+    return False
 
 
-async def goes_without_id(kept: tuple[uuid.UUID, str]) -> None:
-    """The daemon cannot write its book of ids, so it gets the message
-    without one. Noted before it leaves: whatever happens now, no program
-    can say later that this message never came."""
-    await _note(*kept, None)
+async def _stored_late(what: str, store: Callable[[], Awaitable[uuid.UUID | None]], key: str) -> None:
+    """Two steps, each until it is done: a repair that fails is no reason to
+    store again."""
+    found: list[uuid.UUID | None] = []
+
+    async def storing() -> None:
+        found.append(await store())
+
+    if not await _until_done(f"storing {what}", storing, LATER_S):
+        logger.error("MC has no record of %s: it was sent, and could not be stored", what)
+    elif found[0] is not None:
+        chat = found[0]
+        if not await _until_done(f"the entry of {what}", lambda: words.settle(chat, key), (0, *LATER_S)):
+            logger.error("%s is stored, but its entry in the chat still says no_record", what)
 
 
-async def refused_without_id(kept: tuple[uuid.UUID, str]) -> None:
-    await _forget(*kept, state=TAKEN)
+async def keep_later(kept: Kept, delivery: Any) -> None:
+    """The database was away while a message went out. Its words are still
+    here; if this process ends before it is back, the entry keeps the neutral
+    word ``no_record``."""
+    async def store() -> uuid.UUID | None:
+        chat = await _keep(kept)
+        if chat is not None:
+            await _note(chat, kept.message_id, delivery)
+        return chat
+
+    await _stored_late(f"message {kept.message_id} to {getattr(kept.agent, 'slug', None)}", store, kept.message_id)
 
 
-async def noted_for_agent(kept: tuple[uuid.UUID, str], answer: dict[str, Any]) -> None:
-    if answer.get("ok"):
-        await _note(*kept, answer.get("delivery"))
-    else:
-        await _forget(*kept)
+# ── Answers ──────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class KeptAnswer:
+    agent: Any
+    chat_id: str | None
+    row: ChatSentAnswer
+    #: ``False`` = the database was away.
+    stored: bool
+
+
+async def keep_answer(agent: Any, chat_id: str | None, key: str, action: str, content: dict | None) -> KeptAnswer | None:
+    """What the operator answers, before it goes out. Never raises. Then
+    :func:`answer_went_out` or :func:`forget_answer`."""
+    if not words.keeping():
+        return None
+    row = ChatSentAnswer(request_key=key, action=action, content=content if action == "accept" else None, at=utcnow())
+    try:
+        async with database.async_session_maker() as db:
+            chat = await _chat_of(db, agent, chat_id)
+        if chat is not None:
+            # A place can put another question under the key later.
+            row.asked = await words.question_in(chat, key)
+        await _keep_answer(agent, chat_id, row)
+    except Exception:  # noqa: BLE001
+        logger.warning("an answer to %s goes out before it is stored", key, exc_info=True)
+        return KeptAnswer(agent, chat_id, row, False)
+    return KeptAnswer(agent, chat_id, row, True)
+
+
+def answer_went_out(kept: KeptAnswer | None) -> None:
+    """The agent took it, or nobody knows. What could not be stored before is
+    stored now, never earlier: the agent could still have refused it."""
+    if kept is not None and not kept.stored:
+        _in_background(_answer_later(kept.agent, kept.chat_id, kept.row))
+
+
+async def _keep_answer(agent: Any, chat_id: str | None, row: ChatSentAnswer) -> uuid.UUID | None:
+    async with database.async_session_maker() as db:
+        chat = await _chat_of(db, agent, chat_id)
+        if chat is not None:
+            db.add(ChatSentAnswer(**{**row.model_dump(), "chat_id": chat}))
+            await db.commit()
+        return chat
+
+
+async def _answer_later(agent: Any, chat_id: str | None, row: ChatSentAnswer) -> None:
+    await _stored_late(f"the answer to {row.request_key}", lambda: _keep_answer(agent, chat_id, row), row.request_key)
+
+
+async def forget_answer(kept: KeptAnswer | None) -> None:
+    """The agent did not take it: it was no answer."""
+    if kept is None or not kept.stored:
+        return
+    try:
+        async with database.async_session_maker() as db:
+            await db.execute(delete(ChatSentAnswer).where(ChatSentAnswer.id == kept.row.id))
+            await db.commit()
+    except Exception:  # noqa: BLE001
+        logger.warning("a refused answer is still stored", exc_info=True)

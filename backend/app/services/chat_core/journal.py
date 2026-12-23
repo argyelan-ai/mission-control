@@ -113,10 +113,27 @@ def _parse(raw: bytes) -> dict[str, Any] | None:
     return line if isinstance(n, int) and not isinstance(n, bool) and 0 < n < MAX_N else None
 
 
-def read_piece(path: Path, start: Position, *, session: str, lines: int = PIECE_LINES) -> Piece | None:
+def whole_bytes(path: Path) -> int:
+    """How far the finished lines of ``path`` reach."""
+    with open(path, "rb") as fh:
+        end = fh.seek(0, os.SEEK_END)
+        while end > 0:
+            begin = max(0, end - PIECE_BYTES)
+            fh.seek(begin)
+            at = fh.read(end - begin).rfind(b"\n")
+            if at >= 0:
+                return begin + at + 1
+            end = begin
+    return 0
+
+
+def read_piece(
+    path: Path, start: Position, *, session: str, lines: int = PIECE_LINES, until: int | None = None,
+) -> Piece | None:
     """The next complete lines of ``path``; ``None`` = nothing new. ``session``
     only names the gaps. Bytes behind the last newline are no line yet and stay
-    where they are. Raises ``OSError`` when the file cannot be read."""
+    where they are. ``until``: no line behind this byte is taken along with
+    one before it. Raises ``OSError`` when the file cannot be read."""
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     with os.fdopen(fd, "rb") as fh:
         info = os.fstat(fh.fileno())
@@ -139,6 +156,9 @@ def read_piece(path: Path, start: Position, *, session: str, lines: int = PIECE_
             pos, before = Position(), b""
             fh.seek(0)
         data = fh.read(PIECE_BYTES)
+        split = until is not None and pos.offset < until < pos.offset + len(data)
+        if split:
+            data = data[: until - pos.offset]
     if b"\n" not in data:
         if len(data) < PIECE_BYTES:
             return Piece(start, pos, items) if items else None
@@ -178,7 +198,7 @@ def read_piece(path: Path, start: Position, *, session: str, lines: int = PIECE_
         else:
             items.append(line)
     end = Position(offset + used, n, _tail(before + data[:used]))
-    return Piece(start, end, items, more=used < len(whole) or len(data) == PIECE_BYTES)
+    return Piece(start, end, items, more=split or used < len(whole) or len(data) == PIECE_BYTES)
 
 
 # ── Lines -> entries ─────────────────────────────────────────────────────

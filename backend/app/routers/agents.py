@@ -1500,13 +1500,13 @@ async def delete_agent(
         )
     )
 
+    from app.services import reference_cleanup
+
     # Agent-bound reference files (0172): delete row + file together instead
     # of orphaning them via ON DELETE SET NULL. Errors never block the
     # delete (reference_cleanup convention).
     try:
-        from app.services.reference_cleanup import delete_references_for
-
-        await delete_references_for(session, agent_id=agent_id)
+        await reference_cleanup.delete_references_for(session, agent_id=agent_id)
     except Exception:  # noqa: BLE001
         logger.warning("Agent references could not be deleted", exc_info=True)
 
@@ -1560,6 +1560,7 @@ async def delete_agent(
 
     await session.delete(agent)
     await session.commit()
+    await reference_cleanup.remove_files(session)
     logger.info("Agent %s (%s) deleted with FK cleanup", agent_name, agent_id)
 
     # Filesystem / compose teardown runs AFTER the commit succeeds — best-effort,

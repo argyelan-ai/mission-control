@@ -18,8 +18,10 @@ from typing import Any
 #: Lines about the session, not of the conversation.
 _NOT_SAID = frozenset({
     "session", "title", "title_change", "model_change", "thinking_level_change", "service_tier_change",
-    "model_usage", "ttsr_injection", "custom",
 })
+#: Notes to the model and bookkeeping: decided not to be shown in a chat, so
+#: they are counted and never passed over in silence.
+_LEFT_OUT = frozenset({"model_usage", "ttsr_injection", "custom"})
 #: Messages omp puts in for the model only.
 _HIDDEN_ROLES = frozenset({"developer", "custom"})
 _SPOKEN = {"text": "text", "thinking": "thinking"}
@@ -37,7 +39,8 @@ def own_record(root: Path, native: str) -> list[dict[str, Any]] | None:
     """Everything said and done, in omp's order: ``{kind, id, at, …}`` with
     ``kind`` = ``operator`` · ``agent`` · ``thought`` · ``step`` ·
     ``compaction`` · ``report`` (words omp put in by itself) · ``failed`` (a
-    try of the model that brought nothing) · ``other`` (``what``: a sort of
+    try of the model that brought nothing) · ``left out`` (``what``: a line
+    that a chat does not show, by decision) · ``other`` (``what``: a sort of
     line this reader does not know, or one that is no JSON). ``None``: there
     is no such file."""
     path = own_session_file(root, native)
@@ -65,8 +68,13 @@ def _line(line: dict[str, Any], out: list[dict[str, Any]], steps: dict[str, dict
     if kind == "message" and isinstance(line.get("message"), dict):
         _message(line["message"], base, out, steps)
     elif kind == "custom_message":
-        if line.get("display") is not False:
-            out.append({**base, "kind": "report", "what": str(line.get("customType")), "text": _text(line.get("content"))})
+        hidden = line.get("display") is False
+        out.append({**base, "kind": "left out", "what": "hidden message"} if hidden else
+                   {**base, "kind": "report", "what": str(line.get("customType")), "text": _text(line.get("content"))})
+    elif kind == "branch_summary" and isinstance(line.get("summary"), str) and line["summary"].strip():
+        out.append({**base, "kind": "report", "what": kind, "text": line["summary"]})
+    elif kind == "branch_summary" or kind in _LEFT_OUT:
+        out.append({**base, "kind": "left out", "what": kind})
     elif kind == "compaction":
         out.append({**base, "kind": "compaction", "text": ""})
     elif kind not in _NOT_SAID:
@@ -76,6 +84,13 @@ def _line(line: dict[str, Any], out: list[dict[str, Any]], steps: dict[str, dict
 def _message(said: dict[str, Any], base: dict[str, Any], out: list, steps: dict[str, dict[str, Any]]) -> None:
     role, content = said.get("role"), said.get("content")
     if role in _HIDDEN_ROLES:
+        out.append({**base, "kind": "left out", "what": f"{role} message"})
+        return
+    if role == "fileMention":
+        # Name and length only: what is in the file is nobody's words.
+        files = [f for f in said.get("files") or [] if isinstance(f, dict)]
+        out.append({**base, "kind": "report", "what": role, "text": "\n".join(
+            f"{str(f.get('path')).rsplit('/', 1)[-1]} ({f.get('lineCount')})" for f in files)})
         return
     if role == "user":
         out.append({**base, "kind": "operator", "text": _text(content)})

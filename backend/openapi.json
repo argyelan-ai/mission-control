@@ -2786,6 +2786,15 @@
         ]
       }
     },
+    "/api/v1/chat-record/chats/{chat_id}/attachments/{attachment_id}": {
+      "get": {
+        "operationId": "get_chat_attachment_api_v1_chat_record_chats__chat_id__attachments__attachment_id__get",
+        "summary": "Get Chat Attachment",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/chats/{chat_id}/cancel": {
       "post": {
         "operationId": "cancel_api_v1_chat_record_chats__chat_id__cancel_post",

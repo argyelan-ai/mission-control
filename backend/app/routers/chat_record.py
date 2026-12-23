@@ -22,14 +22,20 @@ import uuid
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import Role, require_agent, require_role
 from app.database import get_session, release_session
 from app.scopes import Scope, require_any_scope
-from app.services import chat_record, chat_record_search, chat_switch, chat_turn_state
+from app.services import (
+    chat_record,
+    chat_record_search,
+    chat_switch,
+    chat_turn_state,
+    reference_cleanup,
+)
 from app.services.chat_core import read as core_read
 from app.utils import utcnow
 
@@ -285,16 +291,51 @@ async def get_chat_entries(
     else:
         rows, has_more = await core_read.page(session, chat.id, chat.cleared_at, limit=limit, before=before)
         rev, reload = core_read.current_rev(chat), False
-    state = await core_read.state_of(session, chat)
+    state = await core_read.state_of(session, chat, current_user)
     return {
         "entries": [core_read.entry_out(e) for e in rows],
         "rev": rev,
         "resetRev": chat.reset_rev,
         "hasMore": has_more,
         "reload": reload,
-        # ``None``: no journal of this chat was read, nothing is known.
         "state": state,
     }
+
+
+#: What a browser shows by itself without running anything in it. Everything
+#: else (svg and html above all) is only ever a download.
+_SHOWN = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+
+
+@router.get("/chats/{chat_id}/attachments/{attachment_id}")
+async def get_chat_attachment(
+    chat_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    current_user=Depends(require_role(Role.VIEWER)),
+    session: AsyncSession = Depends(get_session),
+):
+    """A file of one of this chat's messages. Same access as ``…/entries``;
+    404 ``attachment_unknown`` for every other file, known or not."""
+    from app.services import chat_attachments
+
+    _require_enabled()
+    chat = await _open_chat(session, current_user, chat_id)
+    found = await chat_attachments.file_of(session, chat, attachment_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail={"reason": "attachment_unknown"})
+    path, ref = found
+    shown = ref.mime in _SHOWN
+    return FileResponse(
+        path,
+        media_type=ref.mime if shown else "application/octet-stream",
+        filename=ref.original_name,
+        content_disposition_type="inline" if shown else "attachment",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
 
 
 @router.get("/chats/{chat_id}/events")
@@ -432,6 +473,7 @@ async def delete_record_chat(
         if purge:
             await chat_record.purge_chat(session, chat)
             await session.commit()
+            await reference_cleanup.remove_files(session)
             return {"id": str(chat_id), "purged": True}
         if chat.deleted_at is None and not chat.agent_default:
             await _stop_chat_process(session, chat)

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.exc import OperationalError
+from sqlalchemy import delete
 from sqlmodel import select
 
 from app import database
@@ -27,6 +28,7 @@ from app.services import (
     acp_chat_chats,
     acp_chat_transport,
     agent_chat_input,
+    chat_attachments,
     chat_messages,
     chat_place,
     chat_record,
@@ -693,11 +695,11 @@ async def test_a_message_is_in_the_queue_until_it_is_an_entry_and_never_in_neith
     assert await chat.queue() == [(LATER, "queued", "two")]
 
 
-async def test_the_document_is_there_as_soon_as_mc_holds_a_message_and_claims_nothing_else(chat, daemon):
+async def test_the_document_has_the_message_as_soon_as_mc_holds_it_and_claims_nothing_else(chat, daemon):
     async def doc():
         return (await chat.call("GET", "/entries"))[1]["state"]
 
-    assert await doc() is None
+    assert (await doc())["queue"] == []
     await chat.send("one")
     known = await doc()
     assert [q["text"] for q in known["queue"]] == ["one"]
@@ -842,7 +844,9 @@ async def test_a_file_that_two_uploads_share_stays_while_one_of_them_needs_it(ch
     async with _db() as s:
         (left,) = (await s.exec(select(ReferenceFile))).all()
         assert await reference_cleanup.delete_references_for(s, agent_id=chat.agent.id) == 1
+        assert len(on_disk()) == 1, "nothing goes before the commit"
         await s.commit()
+        await reference_cleanup.remove_files(s)
     assert on_disk() == [], f"it goes with the last row that names it ({left.uploaded_by})"
 
 
@@ -1057,6 +1061,7 @@ async def test_only_the_request_that_made_the_row_takes_it_away(chat, daemon):
     assert (await chat.again())[1]["duplicate"] is False and daemon.ran == ["hello"]
 
 
+@pytest.mark.postgres  # on SQLite all sessions share a connection: the rollback of one takes the row of another along
 async def test_sent_and_taken_back_at_once_gives_the_text_back(chat, daemon):
     """The agent has thrown it away before MC notes it, and refuses the send."""
     withdraw, gate = daemon.withdraw, asyncio.Event()
@@ -1319,6 +1324,203 @@ async def test_again_when_the_other_device_was_faster_by_a_moment(chat, daemon, 
     assert (first[1][1]["duplicate"], second[1]["duplicate"]) == (False, True)
     assert daemon.ran == ["hello"] and (await rows())[0].attempt == 2
     assert len(daemon.seen) == 2, "the agent was not even asked a third time"
+
+
+# ── A file of a message ──────────────────────────────────────────────────
+
+
+@pytest.fixture
+async def file(chat, client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "home_host", str(tmp_path))
+
+    async def _up(name="shot.png", body=b"\x89PNG", mime="image/png", message_id=ID, text="see"):
+        up = (await chat.call("POST", "/attachments", files={"file": (name, body, mime)}))[1]
+        if message_id:
+            assert (await chat.send(text, message_id, attachments=[up["id"]]))[0] == 200
+        return up["id"]
+
+    async def _get(file_id, chat_id=None, role="viewer"):
+        _u, auth = await _user(role=role)
+        return await client.get(f"{BASE}/{chat_id or chat.id}/attachments/{file_id}", headers=auth)
+
+    return SimpleNamespace(up=_up, get=_get, disk=lambda: sorted(p.name[17:] for p in tmp_path.rglob("*") if p.is_file()))
+
+
+async def test_whoever_reads_the_chat_sees_its_pictures(chat, daemon, file, client):
+    got = await file.get(await file.up())
+    assert (got.status_code, got.content, got.headers["content-type"]) == (200, b"\x89PNG", "image/png")
+    assert got.headers["content-disposition"].startswith("inline") and got.headers["x-content-type-options"] == "nosniff"
+    assert "sandbox" in got.headers["content-security-policy"] and "no-store" in got.headers["cache-control"]
+    assert (await client.get(f"{BASE}/{chat.id}/attachments/{ID}")).status_code == 401
+
+
+@pytest.mark.parametrize("mime", ["image/svg+xml", "text/html", "application/xhtml+xml", "application/pdf", "image/png; a=b", "", None])
+async def test_everything_but_a_picture_is_a_download(chat, daemon, file, mime):
+    got = await file.get(await file.up("a.svg", b"<svg onload='x()'/>", mime))
+    assert got.status_code == 200 and got.headers["content-type"] == "application/octet-stream"
+    assert got.headers["content-disposition"].startswith("attachment")
+
+
+async def test_only_files_that_a_message_of_this_chat_names(chat, daemon, file):
+    async with _db() as s:
+        other = Chat(title="other", harness="omp", legacy_agent_id=chat.agent.id, native_session_id="n-2")
+        old = ReferenceFile(agent_id=chat.agent.id, rel_path="agent/x/old", original_name="old.png", size=1,
+                            mime="image/png", uploaded_by="slack")
+        s.add_all([other, old])
+        await s.commit()
+        other_id, old_id = other.id, old.id
+    named, unsent = await file.up(), await file.up("b.png", message_id=None)
+    for file_id, where in ((named, other_id), (unsent, None), (old_id, None), (uuid.uuid4(), None)):
+        got = await file.get(file_id, where)
+        assert (got.status_code, got.json()) == _no(404, "attachment_unknown")
+    got = await file.get(named, uuid.uuid4())
+    assert (got.status_code, got.json()) == _no(404, "chat_gone")
+
+
+async def test_a_file_that_is_missing_on_the_disk_or_leads_out_of_the_store(chat, daemon, file, tmp_path):
+    file_id = await file.up()
+    (tmp_path / "secret").write_text("x")
+    async with _db() as s:
+        (await s.get(ReferenceFile, uuid.UUID(file_id))).rel_path = "../../secret"
+        await s.commit()
+    assert (await file.get(file_id)).status_code == 404
+
+
+async def _purged(chat_id) -> None:
+    async with _db() as s:
+        await chat_record.purge_chat(s, await s.get(Chat, chat_id))
+        await s.commit()
+        await reference_cleanup.remove_files(s)
+
+
+async def test_the_files_go_with_the_chat_and_a_shared_one_with_the_last(chat, daemon, file):
+    async with _db() as s:
+        (await s.get(Chat, chat.id)).agent_default = False  # an agent's own chat is never deleted
+        other = Chat(title="other", harness="omp", legacy_agent_id=chat.agent.id, native_session_id="n-2")
+        s.add(other)
+        await s.commit()
+        other_id = other.id
+    mine, shared = await file.up(), await file.up("both.png", b"2", message_id=LATER)
+    async with _db() as s:
+        s.add(ChatSentMessage(chat_id=other_id, message_id=ID, text="", attachments=[{"id": shared}],
+                              accepted_at=chat_messages.utcnow(), asked_at=chat_messages.utcnow()))
+        await s.commit()
+    await _act(chat.id, chat_record.delete_chat)
+    assert (await file.get(mine)).status_code == 404 and file.disk() == ["both.png", "shot.png"]
+    await _purged(chat.id)
+    assert file.disk() == ["both.png"] and (await file.get(shared, other_id)).status_code == 200
+    await _act(other_id, chat_record.delete_chat)
+    await _purged(other_id)
+    assert file.disk() == []
+
+
+async def test_a_file_that_came_another_way_outlives_the_chat(chat, daemon, file):
+    """A message may name any file of the agent; only those uploaded by chat
+    are the chat's."""
+    file_id = await file.up()
+    async with _db() as s:
+        (await s.get(ReferenceFile, uuid.UUID(file_id))).uploaded_by = "slack"
+        (await s.get(Chat, chat.id)).agent_default = False
+        await s.commit()
+    await _act(chat.id, chat_record.delete_chat)
+    await _purged(chat.id)
+    assert file.disk() == ["shot.png"]
+
+
+async def test_a_failed_purge_keeps_the_files(chat, daemon, file):
+    """The rows come back, and they need their files."""
+    await file.up()
+    async with _db() as s:
+        (await s.get(Chat, chat.id)).agent_default = False
+        await s.commit()
+    await _act(chat.id, chat_record.delete_chat)
+    async with _db() as s:
+        await chat_record.purge_chat(s, await s.get(Chat, chat.id))
+        await s.rollback()
+        await reference_cleanup.remove_files(s)
+    assert file.disk() == ["shot.png"]
+
+
+@pytest.mark.parametrize("where", ["another message's text", "today's view"])
+async def test_a_file_whose_path_stands_in_a_text_is_needed(chat, daemon, file, where):
+    async with _db() as s:
+        other = Chat(title="other", harness="omp", legacy_agent_id=chat.agent.id, native_session_id="n-2")
+        s.add(other)
+        await s.commit()
+        other_id = other.id
+    file_id = await file.up()
+    async with _db() as s:
+        text = f"look\n[Anhang: /x/{(await s.get(ReferenceFile, uuid.UUID(file_id))).rel_path}]"
+        if where == "today's view":
+            sess = ChatSession(chat_id=other_id, native_session_id="n-2")
+            s.add(sess)
+            await s.flush()
+            s.add(ChatEvent(chat_id=other_id, session_id=sess.id, seq=1, rev=1, source_key="u1", kind="message",
+                            payload={"kind": "message", "role": "user", "text": text}, ts=chat_messages.utcnow()))
+        else:
+            now = chat_messages.utcnow()
+            s.add(ChatSentMessage(chat_id=other_id, message_id=LATER, text=text, accepted_at=now, asked_at=now))
+        (await s.get(Chat, chat.id)).agent_default = False
+        await s.commit()
+    await _act(chat.id, chat_record.delete_chat)
+    await _purged(chat.id)
+    assert file.disk() == ["shot.png"]
+
+
+async def test_the_files_of_a_refused_message_are_drafts_again(chat, daemon, file):
+    daemon.refuses = "queue_full"
+    ids = [await file.up(name, name.encode(), message_id=None) for name in ("a.png", "b.png")]
+    assert (await chat.send("see", attachments=ids))[0] == 409
+
+    async def marks():
+        async with _db() as s:
+            return {r.original_name: r.uploaded_by for r in (await s.exec(select(ReferenceFile))).all()}
+
+    assert await marks() == {"a.png": "chat-draft", "b.png": "chat-draft"}
+    daemon.refuses = None
+    assert (await chat.send("see", LATER, attachments=ids[:1]))[0] == 200
+    assert await marks() == {"a.png": "chat-sent", "b.png": "chat-draft"}
+
+
+@pytest.mark.postgres
+async def test_a_file_that_another_chat_sends_at_this_moment(chat, daemon, file):
+    """The send holds the file's row until its message is stored."""
+    file_id = uuid.UUID(await file.up())
+    async with _db() as s:
+        other = Chat(title="other", harness="omp", legacy_agent_id=chat.agent.id, native_session_id="n-2")
+        s.add(other)
+        await s.commit()
+        other_id = other.id
+    async with _db() as sending, _db() as cleaning:
+        await chat_messages._files(sending, chat.agent, [file_id])
+        await cleaning.execute(delete(ChatSentMessage).where(ChatSentMessage.chat_id == chat.id))
+        going = asyncio.create_task(chat_attachments.let_go(cleaning, {file_id}))
+        await asyncio.sleep(0.3)
+        assert not going.done()
+        now = chat_messages.utcnow()
+        sending.add(ChatSentMessage(chat_id=other_id, message_id=ID, text="", attachments=[{"id": str(file_id)}],
+                                    accepted_at=now, asked_at=now))
+        await sending.commit()
+        await asyncio.wait_for(going, 5)
+        await cleaning.commit()
+        await reference_cleanup.remove_files(cleaning)
+    assert file.disk() == ["shot.png"] and (await file.get(file_id, other_id)).status_code == 200
+
+
+async def test_a_cleared_file_is_gone_at_once_and_from_the_disk_later(chat, daemon, file):
+    file_id = await file.up()
+    await _set(accepted_at=chat_messages.utcnow() - timedelta(days=60))
+    await _entry_of(chat.id, days=60)
+    assert (await file.get(file_id)).status_code == 200
+    async with _db() as s:
+        row = await s.get(Chat, chat.id)
+        await chat_record.clear_chat(s, row)
+        row.cleared_at = chat_messages.utcnow() - timedelta(days=40)
+        await s.commit()
+    assert (await file.get(file_id)).status_code == 404 and file.disk() == ["shot.png"]
+    async with _db() as s:
+        await chat_record.purge_cleared(s)
+    assert file.disk() == []
 
 
 # ── Gone for good ────────────────────────────────────────────────────────

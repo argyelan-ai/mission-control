@@ -21,12 +21,21 @@ from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services import chat_journals, chat_media, chat_record, sealed_chat_mirror
 from app.services.chat_core import ingest, journal, write
 from app.utils import utcnow
-from tests.chat_journal_kit import Journal, all_rows, core_chat, entries, session_row, source, to_end
+from tests.chat_journal_kit import (
+    Journal,
+    all_rows,
+    core_chat,
+    entries,
+    from_before,  # noqa: F401 — fixture used by name
+    session_row,
+    source,
+    to_end,
+)
 from tests.test_chat_core_write import _db, _msg, _put
 from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
 from tests.test_sealed_places import _place
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("from_before")]
 
 
 @pytest.fixture(autouse=True)

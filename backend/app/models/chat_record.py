@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, Column, DateTime, Index, Integer, Text, UniqueConstraint, false, text
+from sqlalchemy import JSON, BigInteger, Boolean, Column, DateTime, Index, Integer, SmallInteger, Text, UniqueConstraint, false, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
@@ -164,6 +164,10 @@ class ChatSession(SQLModel, table=True):
     journal_tail: str | None = Field(default=None, max_length=64)
     #: What this journal says is open, and its settings (``chat_core/state.py``).
     journal_state: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    #: How long the journal was when MC first looked at it while it kept the
+    #: operator's words, and since when it did (``chat_core/words.py``).
+    words_from: int | None = Field(default=None, sa_column=Column(BigInteger, nullable=True))
+    words_since: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     started_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
@@ -246,3 +250,31 @@ class ChatSentMessage(SQLModel, table=True):
     accepted_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
     #: When it was last given to the agent.
     asked_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+
+
+class ChatSentAnswer(SQLModel, table=True):
+    """What the operator answered to a request (``chat_core/words.py``)."""
+
+    __tablename__ = "chat_sent_answers"
+    __table_args__ = (Index("ix_chat_sent_answers_request", "chat_id", "request_key"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    chat_id: uuid.UUID = Field(foreign_key="chats.id", ondelete="CASCADE")
+    request_key: str = Field(max_length=300)
+    #: ``accept`` · ``decline`` · ``cancel``
+    action: str = Field(max_length=20)
+    content: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    #: The question with its choices, as it stood in the chat at that moment.
+    asked: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+
+
+class ChatWordsKept(SQLModel, table=True):
+    """One row: since when MC writes down what the operator sends, and the
+    journals that were there then, ``{Source.name: bytes}``."""
+
+    __tablename__ = "chat_words_kept"
+
+    id: int = Field(default=1, sa_column=Column(SmallInteger, primary_key=True, autoincrement=False))
+    since: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    journals: dict[str, int] = Field(default_factory=dict, sa_column=Column(JSONType, nullable=False))

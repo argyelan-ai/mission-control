@@ -16,11 +16,11 @@ from app.services.fs_roots import mc_home
 
 logger = logging.getLogger("mc.references")
 
-#: ``uploaded_by`` of a file of a chat message (today's view, and every file
-#: a message has named), and of one that was put there for a message that was
-#: not sent yet (``routers/chat_commands.py``). Only the second kind is ever
-#: cleaned up by age: today's view keeps no list of what it has sent.
-CHAT_FILE, CHAT_DRAFT = "chat", "chat-draft"
+#: ``uploaded_by`` of a file that was put there for a message by chat
+#: (``routers/chat_commands.py``): not sent yet, and named by a message.
+#: Files of today's view say ``chat``. It keeps no list of what it has sent,
+#: so nothing here ever picks one of those.
+CHAT_DRAFT, CHAT_SENT = "chat-draft", "chat-sent"
 
 
 async def delete_unsent_chat_files(session: AsyncSession, *, before: datetime) -> int:
@@ -28,8 +28,9 @@ async def delete_unsent_chat_files(session: AsyncSession, *, before: datetime) -
     refs = (await session.exec(select(ReferenceFile).where(
         ReferenceFile.uploaded_by == CHAT_DRAFT, ReferenceFile.created_at < before,
     ).with_for_update(skip_locked=True))).all()
-    gone = await _delete_rows(session, refs)
+    gone = await delete_reference_rows(session, refs)
     await session.commit()
+    await remove_files(session)
     return gone
 
 
@@ -51,7 +52,7 @@ async def delete_references_for(
     else:
         cond = ReferenceFile.agent_id == agent_id
     refs = (await session.exec(select(ReferenceFile).where(cond))).all()
-    return await _delete_rows(session, refs)
+    return await delete_reference_rows(session, refs)
 
 
 async def delete_references_for_tasks(
@@ -63,25 +64,25 @@ async def delete_references_for_tasks(
     refs = (await session.exec(
         select(ReferenceFile).where(ReferenceFile.task_id.in_(task_ids))  # type: ignore[union-attr]
     )).all()
-    return await _delete_rows(session, refs)
+    return await delete_reference_rows(session, refs)
 
 
-async def _delete_rows(session: AsyncSession, refs) -> int:
-    """The rows go; a file goes with the last row that names it."""
+async def delete_reference_rows(session: AsyncSession, refs) -> int:
+    """The rows go. A file goes with the last row that names it, but only
+    after the commit: the caller calls :func:`remove_files` then."""
     from app.models.file_index import FileIndexEntry
     from app.services.reference_ingest import lock_file
 
-    root = os.path.realpath(str(mc_home() / "references"))
     paths = sorted({ref.rel_path for ref in refs})
     for path in paths:  # always in one order: two of these never wait for each other
         await lock_file(session, path)
     going = {ref.id for ref in refs}
-    needed, index = set(), []
+    index = []
     for path in paths:
         rows = (await session.exec(select(ReferenceFile.id).where(ReferenceFile.rel_path == path))).all()
         if set(rows) - going:
-            needed.add(path)
             continue
+        session.info.setdefault(_UNNAMED, set()).add(path)
         # Clear the index row too - its task_id FK would otherwise block the task
         # delete (live smoke finding 04.07.).
         index += (await session.exec(
@@ -90,13 +91,31 @@ async def _delete_rows(session: AsyncSession, refs) -> int:
                 FileIndexEntry.rel_path == path,
             )
         )).all()
-    for path in paths:
-        target = os.path.realpath(os.path.join(root, path))
-        if path not in needed and target.startswith(root + os.sep) and os.path.isfile(target):
-            try:
-                os.remove(target)
-            except OSError:
-                logger.warning("Reference file could not be deleted: %s", target)
     for row in [*index, *refs]:
         await session.delete(row)
     return len(refs)
+
+
+#: ``session.info``: files whose last row this session has deleted.
+_UNNAMED = "reference_files_unnamed"
+
+
+async def remove_files(session: AsyncSession) -> None:
+    """After the commit of :func:`delete_reference_rows`, never before: a
+    transaction that fails keeps its rows, and they need their files. Looked
+    up once more under the file's lock, because somebody may have uploaded the
+    same file since. Never raises; a file that stays harms nobody. Commits."""
+    from app.services.reference_ingest import lock_file
+
+    root = os.path.realpath(str(mc_home() / "references"))
+    for path in sorted(session.info.pop(_UNNAMED, ())):
+        try:
+            await lock_file(session, path)
+            named = (await session.exec(select(ReferenceFile.id).where(ReferenceFile.rel_path == path).limit(1))).first()
+            target = os.path.realpath(os.path.join(root, path))
+            if named is None and target.startswith(root + os.sep) and os.path.isfile(target):
+                os.remove(target)
+            await session.commit()
+        except Exception:  # noqa: BLE001
+            logger.warning("Reference file could not be deleted: %s", path, exc_info=True)
+            await session.rollback()
