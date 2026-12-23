@@ -64,9 +64,17 @@ room() {
     fi
 }
 
+# Somebody else's server on this port would answer in the stand's name.
+port_free() {
+    python3 -c 'import socket, sys; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", int(sys.argv[1])))' "$PORT" 2>/dev/null && return
+    echo "stand: not started. Port $PORT is taken by another program (choose one with CHAT_STAND_PORT)" >&2
+    exit 4
+}
+
 up() {
     room
     down
+    port_free
     mkdir -p "$OUT"
     cat > "$OUT/env" <<ENV
 PYTHONDONTWRITEBYTECODE=1
@@ -123,7 +131,10 @@ ENV
 }
 
 case "${1:-}" in
-up) up || { docker logs --tail 40 "$NAME-backend" 2>&1 || true; exit 1; } ;;
+up) # Not `up || …`: that would switch `set -e` off in all of it, and a step that failed would be passed over.
+    trap 'if docker inspect "$NAME-backend" >/dev/null 2>&1; then docker logs --tail 40 "$NAME-backend" 2>&1; fi' EXIT
+    up
+    trap - EXIT ;;
 down) down ;;
 chat)
     said() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$OUT/stand.json" "$1"; }

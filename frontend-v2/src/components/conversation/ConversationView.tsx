@@ -9,6 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { IconChevronLeft, IconWifi, IconWifiOff, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
+import { copyText } from "@/lib/clipboard";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { plain } from "@/lib/chatCore/steps";
 import { useChat } from "@/lib/chatCore/useChat";
@@ -34,12 +35,12 @@ function LinkStrip({ chat, typed, onClose }: { chat: ChatSnapshot; /** What stan
   const t = useTranslations("conversation.link");
   const close = useTranslations("common");
   const locale = useLocale();
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"copied" | "copyFailed" | null>(null);
   const { link } = chat;
   // Before the chat is loaded its place says why it is not there.
   if (link.kind === "ok" || !chat.store.loaded) return null;
   // Nothing keeps these words any more: leaving the page loses them.
-  const copy = typed ? <LineButton onClick={() => void navigator.clipboard.writeText(typed).then(() => setCopied(true), () => {})}>{t(copied ? "copied" : "copyText")}</LineButton> : null;
+  const copy = typed ? <LineButton onClick={() => void copyText(typed).then((ok) => setCopied(ok ? "copied" : "copyFailed"))}>{t(copied ?? "copyText")}</LineButton> : null;
   if (link.kind === "changed")
     return (
       <div role="status" data-link="changed" className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-1 hairline-b bg-ui-sidebar px-4 py-1 text-sm touch:min-h-11">
@@ -90,7 +91,7 @@ function BusyChats({ session, chat, onOpenChat }: { session: ChatSession; chat: 
   return (
     <div role="status" data-region="busy" className="mx-auto flex w-full max-w-[728px] shrink-0 items-start gap-2 px-4 pb-1.5 text-sm md:px-6">
       <div className="min-w-0 flex-1 py-1.5">
-        <p>{busy.limit ? t("busy.limit", { count: busy.limit }) : t("busy.some")} {t(busy.chats.length ? "busy.these" : "busy.later")}</p>
+        <p>{busy.free ? t("busy.free") : busy.limit ? t("busy.limit", { count: busy.limit }) : t("busy.some")} {busy.chats.length ? t(busy.free ? "busy.still" : "busy.these") : busy.free ? null : t("busy.later")}</p>
         {busy.chats.length ? (
           <ul className="flex flex-wrap gap-1.5 pt-1.5">
             {busy.chats.map((c) => {
@@ -163,7 +164,7 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
     <section
       aria-label={title || undefined}
       data-conversation
-      className="ui-scope relative flex h-full min-h-0 min-w-0 flex-col justify-end overflow-hidden bg-ui-background antialiased"
+      className="ui-scope relative flex h-full min-h-0 min-w-0 flex-col justify-end overflow-hidden bg-ui-background antialiased [container-name:view] [container-type:size]"
       style={{ paddingBottom: "var(--keyboard-inset, 0px)" }}
       onDragOver={(e) => {
         if (!files(e)) return;
@@ -178,7 +179,7 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
         draft.attach([...e.dataTransfer.files]);
       }}
     >
-      <header className="flex h-13 shrink-0 items-center gap-1 hairline-b px-1 md:h-12 md:pr-3 md:pl-6">
+      <header className="flex h-13 shrink-0 items-center gap-1 hairline-b px-1 md:h-12 md:pr-3 md:pl-6 [@container_view_(max-height:20rem)]:h-8">
         {onBack ? <Button variant="ghost" size="icon" aria-label={t("back")} onClick={onBack} className="md:hidden"><IconChevronLeft aria-hidden className="size-5" stroke={STROKE} /></Button> : null}
         <h1 title={title} className="min-w-0 flex-1 truncate px-1 text-sm font-medium md:px-0">{title}</h1>
         {actions}
@@ -188,7 +189,7 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
       {chat.store.state?.paused ? <p role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{t("paused")}</p> : null}
       <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Thread session={session} chat={chat} /></MayWrite.Provider></ChatId.Provider>
       <Announcer chat={chat} />
-      <div className="min-h-0 shrink overflow-y-auto [&:has(p,button)]:min-h-8">
+      <div className="max-h-[30%] min-h-0 shrink overflow-y-auto [&:has(p,button)]:min-h-8">
         <Messages session={session} chat={chat} />
         <BusyChats session={session} chat={chat} onOpenChat={onOpenChat} />
       {chat.timeline.plan ? <Guard of={chat.timeline.plan} instead={<p className="px-4 text-center text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><TodoStrip todo={chat.timeline.plan} /></Guard> : null}

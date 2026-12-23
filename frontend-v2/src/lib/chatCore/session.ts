@@ -48,6 +48,8 @@ const POLL_BUSY_MS = 5_000;
 const POLL_MS = 15_000;
 /** Of one catching up; what is left comes with the next. */
 const CHANGE_PAGES = 20;
+/** So often it is asked whether the chats that had all the places still work. */
+const BUSY_MS = 5_000;
 const FRAME_MS = 16;
 const RETRY_BASE_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
@@ -173,6 +175,7 @@ export class ChatSession {
   private live = false;
   /** What is on its way was asked about since the last break. */
   private checked = false;
+  private busyTimer: ReturnType<typeof setTimeout> | undefined;
   private undoTimer: ReturnType<typeof setTimeout> | undefined;
   private backTimer: ReturnType<typeof setTimeout> | undefined;
   /** Entries known when the connection went away; `null` while it is fine. */
@@ -238,6 +241,7 @@ export class ChatSession {
       send: check((m: Parameters<Transport["send"]>[0]) => t.send(m)),
       message: check((id: string) => t.message(id)),
       answer: check((...a: Parameters<Transport["answer"]>) => t.answer(...a)),
+      works: check((id: string) => t.works(id)),
       again: check((id: string) => t.again(id)),
       retract: check((id: string) => t.retract(id)),
       dismiss: check((id: string) => t.dismiss(id)),
@@ -358,7 +362,11 @@ export class ChatSession {
       const kept = [...this.snap.kept].filter((id) => waits.has(id));
       if (kept.length !== this.snap.kept.size) patch.kept = new Set(kept);
     }
-    if (this.snap.stopOpen && (timeline.work !== this.snap.stopOpen || lastStopOf(store) !== this.stopSeen)) patch.stopOpen = null;
+    if (this.snap.stopOpen && (timeline.work !== this.snap.stopOpen || lastStopOf(store) !== this.stopSeen)) {
+      patch.stopOpen = null;
+      // What was to be stopped is over: that is the answer.
+      if (this.snap.notice?.code === "stop_unanswered") patch.notice = null;
+    }
     // Over when nothing of it works any more, or when a new word about a stop
     // came: it can also say that nobody could confirm it, once more.
     if (this.snap.stopping && (timeline.work !== this.snap.stopping || lastStopOf(store) !== this.stopSeen)) {
@@ -399,6 +407,7 @@ export class ChatSession {
     clearTimeout(this.undoTimer);
     clearTimeout(this.backTimer);
     clearTimeout(this.stopTimer);
+    clearTimeout(this.busyTimer);
     for (const id of this.watching.values()) clearTimeout(id);
     this.watching.clear();
     this.asking.clear();
@@ -668,7 +677,7 @@ export class ChatSession {
       if (isSignedOut(e)) this.signedOut();
       else if (e instanceof Refused) this.signedIn();
       if (e instanceof Refused) {
-        if (e.busy) this.set({ busy: e.busy });
+        if (e.busy) this.noPlace(e.busy);
         // This attempt was refused. An earlier one may have arrived all the
         // same; that a message was withdrawn is certain for every attempt.
         if (!item.unsure || e.reason === "message_withdrawn") return this.setItem(id, { phase: "failed", reason: e.reason, unsure: false });
@@ -1061,8 +1070,10 @@ export class ChatSession {
 
   /** It stands above the field as long as it matters; the notice alone would go. */
   private stopUnanswered() {
-    this.set({ stopping: null, stopOpen: this.snap.timeline.work });
-    this.notify("stop_unanswered");
+    const { work } = this.snap.timeline;
+    this.set({ stopping: null, stopOpen: work });
+    // Nothing works any more, so there is nothing to doubt and nothing to stop.
+    if (work) this.notify("stop_unanswered");
   }
 
   readonly answer = async (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, question?: string | null): Promise<boolean> => {
@@ -1123,11 +1134,31 @@ export class ChatSession {
   }
   /** Says why. Who has the places stays longer than a notice: it leads there. */
   private failed(e: unknown) {
-    if (e instanceof Refused && e.busy) this.set({ busy: e.busy });
+    if (e instanceof Refused && e.busy) this.noPlace(e.busy);
     else this.notify(reasonOf(e));
   }
   readonly dismissBusy = () => {
+    clearTimeout(this.busyTimer);
     if (this.snap.busy) this.set({ busy: null });
   };
+  private noPlace(busy: Busy) {
+    this.set({ busy });
+    this.watchBusy();
+  }
+  /** Who has the places changes while the note stands there. */
+  private watchBusy() {
+    clearTimeout(this.busyTimer);
+    if (!this.running || !this.snap.busy?.chats.length) return;
+    this.busyTimer = setTimeout(async () => {
+      const asked = this.snap.busy;
+      if (!asked) return;
+      // Nobody answers for one of them: then it stays as it was said.
+      const works = await Promise.all(asked.chats.map((c) => this.transport.works(c.chatId).catch(() => "unknown" as const)));
+      if (this.snap.busy !== asked) return;
+      const chats = asked.chats.filter((_, n) => works[n] !== "no");
+      if (chats.length < asked.chats.length) this.set({ busy: { ...asked, chats, free: true } });
+      this.watchBusy();
+    }, BUSY_MS);
+  }
   readonly dismissNotice = () => this.set({ notice: null });
 }

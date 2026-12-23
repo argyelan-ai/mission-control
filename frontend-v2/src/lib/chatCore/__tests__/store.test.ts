@@ -166,10 +166,12 @@ describe("turns", () => {
     expect(buildTimeline(load(chat())).items.map((i) => i.key)).toEqual(["m1", "turn:T1"]);
   });
 
-  it("a message sent again stays where it was; its second turn comes after the first", () => {
+  it("a message sent again stands at its new attempt; one that had begun to work stays where it was", () => {
     const server = chat();
     server.write("turn:T1", turn("ended", { message: "id1", reason: "interrupted" }));
     server.write("turn:T2", turn("running", { message: "id1", attempt: 2 }), { turn: "T2" });
+    expect(buildTimeline(load(server)).items.map((i) => i.key)).toEqual(["m1", "turn:T2"]);
+    server.write("s", command("look around", "done"), { turn: "T1" });
     expect(buildTimeline(load(server)).items.map((i) => i.key)).toEqual(["m1", "turn:T1", "turn:T2"]);
   });
 
