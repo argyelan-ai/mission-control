@@ -153,16 +153,12 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     expect(all(P.reject)[0]).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("moved between two frames, and pressed by a key or let go only then: shut", async () => {
+  it("moved between two frames, and pressed only then: shut", async () => {
     at = { 1: { text: [10, 40], buttons: 50 } };
     render(page(card({ id: "1" })));
     await tick(1100);
     at = { 1: { text: [60, 90], buttons: 100 } };
     fireEvent.click(all(P.allow)[0]);
-    await tick(1100);
-    down(all(P.allow)[0]);
-    at = { 1: { text: [10, 40], buttons: 50 } };
-    up(all(P.allow)[0]);
     expect(yes).not.toHaveBeenCalled();
   });
 
@@ -221,6 +217,46 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     await tick(2000); // read by now, and open
     expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
     end(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it.each([["a key", keyDown, letGo], ["a finger", down, up]])("the view moves between down and up, as when the field loses its focus: it is the press that was meant: %s", async (_, begin, end) => {
+    at = { 1: { text: [10, 40], buttons: 50 } };
+    render(page(card({ id: "1" })));
+    await tick(1100);
+    begin(all(P.allow)[0]);
+    at = { 1: { text: [63, 93], buttons: 103 } };
+    await tick(20);
+    end(all(P.allow)[0]);
+    expect(yes.mock.calls).toEqual([["1", "accept", "a"]]);
+  });
+
+  it.each([["a key", keyDown, letGo], ["a finger", down, up]])("something else is asked for between down and up: never counts, however long it is held: %s", async (_, begin, end) => {
+    const shown = render(page(card({ id: "1" })));
+    await tick(1100);
+    begin(all(P.allow)[0]);
+    shown.rerender(page(card({ id: "1", print: "g" })));
+    await tick(2000);
+    expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
+    end(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it("another card is answered between down and up: never counts", async () => {
+    render(page([card({ id: "1" }), card({ id: "2" })]));
+    await tick(1100);
+    down(all(P.allow)[1]);
+    fireEvent.click(all(P.reject)[0]); // by a voice, say
+    expect(yes).toHaveBeenCalledTimes(1);
+    await tick(1500);
+    up(all(P.allow)[1]);
+    expect(yes).toHaveBeenCalledTimes(1);
+  });
+
+  it("a click of a mouse that nobody pressed down there does not count", async () => {
+    render(page(card({ id: "1" })));
+    await tick(1100);
+    up(all(P.allow)[0]);
     expect(yes).not.toHaveBeenCalled();
   });
 

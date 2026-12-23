@@ -106,12 +106,18 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
   const move = useRef(anchor);
   useLayoutEffect(() => void (move.current = anchor));
 
-  const close = useCallback(() => {
+  /** The place has moved: shut. A press that has begun on its button goes on: with
+   *  it the field loses its focus, and that alone can move the view. */
+  const moved = useCallback(() => {
     until.current = performance.now() + SHUT_MS;
-    // One that has begun already began too early for what stands there now.
-    if (down.current) down.current.open = false;
     setShut(true);
   }, []);
+  /** Something else stands there now, or somebody has just answered or come back:
+   *  one that has begun already began too early for it. */
+  const close = useCallback(() => {
+    if (down.current) down.current.open = false;
+    moved();
+  }, [moved]);
 
   /** Where the buttons are now, and what of the text is in sight. */
   const look = useCallback(() => {
@@ -120,7 +126,7 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
     const now = placeOf(buttons.current);
     const before = place.current;
     place.current = now;
-    if (before && now.some((n, i) => Math.abs(n - before[i]) > MOVED)) close();
+    if (before && now.some((n, i) => Math.abs(n - before[i]) > MOVED)) moved();
     if (!wanted.current || (seen.current.start && seen.current.end)) return;
     const text = wanted.current.getBoundingClientRect();
     const frame = scroller.current?.getBoundingClientRect();
@@ -140,7 +146,7 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
     if (seen.current.start && seen.current.end) setRead(true);
     // Not while it only finds its place: a card that fits needs no word about it.
     else if (!(begins && over) && at - came.current > 2 * SEEN_MS) setLong(true);
-  }, [close]);
+  }, [moved]);
 
   // Somebody else's words, or a card that has just come.
   useLayoutEffect(() => {
@@ -239,10 +245,9 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
       press: (yes, then) => (e) => {
         const began = down.current;
         down.current = null;
-        if (!isOpen() || (yes && !isRead())) return;
         // Nothing went down before it: a screen reader, or a voice. A finger always does.
         if (!began) {
-          if (e.detail > 0) return;
+          if (e.detail > 0 || !isOpen() || (yes && !isRead())) return;
         } else if (began.on !== e.currentTarget || !began.open || (yes && !began.read)) return;
         answeredHere();
         then();
