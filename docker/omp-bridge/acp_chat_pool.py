@@ -995,6 +995,10 @@ class ChatPool:
                         if op == "cancel" and _came_later(opening.pending):
                             opening.held = False
                             opening.wake.set()
+                        elif op == "withdraw" and said.get("ok") and any(j.get("_held") for j in opening.pending) \
+                                and not _came_later(opening.pending):
+                            opening.held = True  # what had set it going is taken back
+                            opening.wake.set()
                         if not opening.pending:
                             opening.wake.set()
                         return {**said, "chatId": chat_id}

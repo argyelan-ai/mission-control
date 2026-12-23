@@ -1049,8 +1049,7 @@ class ChatSession:
         if job is not None:
             acp_chat_delivery.taken_back.keep(self._state_dir, message_id, job["text"])
             self._queue.remove(job)
-            if not self._queue:
-                self._nobody_tries_locked()
+            self._only_what_a_stop_holds_locked()
         self._journal_do("message_withdrawn", message_id)
         return row
 
@@ -1108,9 +1107,20 @@ class ChatSession:
                 self._record_reset(VIA_NEW_SESSION, RESET_WITHDRAWN, previous=self._session_id,
                                    request_id=job.get("requestId"))
             taken.append(job)
+        self._only_what_a_stop_holds_locked()
+        return taken, kept, lost
+
+    def _only_what_a_stop_holds_locked(self) -> None:
+        """Something was taken back. When nothing waits any more that came
+        after the Stop, what had set the queue going is gone, and what the
+        Stop holds is held again. Caller holds `_lock`."""
         if not self._queue:
             self._nobody_tries_locked()
-        return taken, kept, lost
+        elif (self._goes_on or not self._busy) and all(
+                j["id"] in self._held_jobs or j["kind"] == "prompt" and j.get("origin") in _MC_ORIGINS for j in self._queue) \
+                and any(j["id"] in self._held_jobs for j in self._queue):
+            self._goes_on, self._held_by_stop = False, True
+            self._nobody_tries_locked()
 
     def take_back_early(self, jobs: list[dict], mine: Optional[Collection[str]] = None, others: Optional[Collection[str]] = None,
                         ) -> tuple[list[dict], list[dict], list[str]]:
