@@ -1066,8 +1066,10 @@ class ChatSession:
         these messages are taken back; the others are lost to the Stop
         (``cancelled``) and can be sent again. ``others``: then only these are
         lost, and one that is in neither list came after the Stop and stays.
-        One without an id comes back in any case: nobody could ask for it
-        later. Caller holds `_lock`."""
+        A message without an id is named by the key the views have, the
+        journal's. Without ``others`` it comes back in any case: nobody could
+        ask for it later. MC's own words without an id are dropped. Caller
+        holds `_lock`."""
         if self._early is not None:
             taken, kept, lost = self.take_back_early(
                 [_job("prompt", str(e["text"] or ""), e["origin"], message_id=e["message_id"]) for e in self._early], mine, others)
@@ -1076,15 +1078,17 @@ class ChatSession:
             return taken, kept, lost
         taken, kept, lost = [], [], []
         for job in list(self._queue):
-            message_id = job.get("messageId")
-            fate = _fate(message_id, mine, others)
+            message_id = key = job.get("messageId")
+            if key is None and others is not None and job.get("origin") not in _MC_ORIGINS:
+                key = job.get("journalId")
+            fate = _fate(key, mine, others)
             if fate == "stays":
                 continue
             if fate == "lost":
                 self._queue.remove(job)
-                self._deliveries.finish(message_id, acp_chat_delivery.CANCELLED)
-                self._journal_do("message_dropped", job.get("journalId") or message_id, "lost", acp_chat_delivery.CANCELLED)
-                lost.append(message_id)
+                self._deliveries.finish(key, acp_chat_delivery.CANCELLED)
+                self._journal_do("message_dropped", job.get("journalId") or key, "lost", acp_chat_delivery.CANCELLED)
+                lost.append(key)
                 continue
             if message_id is None:
                 self._queue.remove(job)

@@ -257,6 +257,45 @@ def test_a_stop_concerns_what_was_there_when_it_was_pressed(tmp_path, journal):
     sess.close()
 
 
+def without_an_id(sess, text, origin="operator"):
+    """The key the views know it by: the journal's."""
+    assert sess.prompt(text, mode="queue", origin=origin)["queued"]
+    return next(j["journalId"] for j in sess._queue if j["text"] == text)
+
+
+@pytest.mark.parametrize("op", [{"op": "cancel"}, {"op": "cancel_turn", "turn": "t-over"}], ids=["stop", "turn over"])
+@pytest.mark.parametrize("odd", [[], [7, None, {"a": [1]}, ["x"], "", "\ud83d"]], ids=["readable", "with nonsense"])
+def test_a_message_without_an_id_is_named_by_the_key_the_views_have(tmp_path, op, odd):
+    sess, client, gate = held(tmp_path, True, n=1)
+    theirs, later = without_an_id(sess, "theirs"), without_an_id(sess, "later")
+    said = acp_chat.dispatch(sess, {**op, "takeBack": ["m-1", *odd], "others": [theirs, *odd]})
+    assert (said["ok"], said["withdrawn"], said["lost"]) == (True, [{"messageId": "m-1", "text": "m1"}], [theirs])
+    assert [j["text"] for j in sess.state()["queue"]] == ["later"], "in neither list: written after the press"
+    assert ("cancel" in [c[0] for c in client.calls]) is (op["op"] == "cancel")
+    assert ends(sess, client, gate) == ["m0", "later"]
+    status = {x["id"]: (x["status"], x.get("reason")) for x in lines(tmp_path) if x["type"] == "message" and x["status"] in ("lost", "withdrawn")}
+    assert status[theirs] == ("lost", "cancelled") and later not in status
+    sess.close()
+
+
+def test_one_without_an_id_is_ended_like_before_when_only_the_own_are_named(tmp_path):
+    sess, client, gate = held(tmp_path, True, n=0)
+    key = without_an_id(sess, "theirs")
+    said = acp_chat.dispatch(sess, {"op": "cancel", "takeBack": []})
+    assert said == {"ok": True, "withdrawn": [{"messageId": None, "text": "theirs"}]}, "nobody could ask for it later"
+    assert ends(sess, client, gate) == ["m0"] and key
+    sess.close()
+
+
+def test_a_word_of_mcs_own_without_an_id_is_dropped_named_or_not(tmp_path):
+    sess, client, gate = held(tmp_path, True, n=0)
+    named = without_an_id(sess, "one", "nudge")
+    without_an_id(sess, "two", "nudge")
+    assert acp_chat.dispatch(sess, {"op": "cancel", "takeBack": [], "others": [named]}) == {"ok": True, "withdrawn": []}
+    assert ends(sess, client, gate) == ["m0"] and sess.state()["queue"] == []
+    sess.close()
+
+
 @pytest.mark.parametrize("stop", [{}, {"takeBack": True}, {"takeBack": []}, {"takeBack": [], "others": []}], ids=str)
 def test_what_is_written_while_the_stop_is_at_work_runs_after_it(tmp_path, stop):
     sess, client, gate = held(tmp_path, n=0)

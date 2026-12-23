@@ -86,6 +86,51 @@ async def test_what_was_written_after_the_press_is_left_alone(chat, daemon):  # 
     assert await chat.call("POST", "/cancel", json=body) == said and len(daemon.stopped) == 1
 
 
+LOCAL = "local-3365d15b0dcc"  # the journal's name for a message that came without an id
+
+
+async def test_a_message_without_an_id_of_its_own_never_keeps_a_stop_from_stopping(chat, daemon):  # noqa: F811
+    daemon.busy = True
+    await chat.send("mine")
+    daemon.ledger[LOCAL] = {"text": "without an id", "state": "queued", "attempt": 1}
+    body = {"takeBack": [ID], "others": [LOCAL], "stopId": TAP}
+    first = await chat.call("POST", "/cancel", json=body)
+    assert first == (202, {"withdrawn": [back("mine")], "kept": [], "lost": [LOCAL]})
+    assert daemon.stopped == [[ID]] and not daemon.busy
+    assert await chat.call("POST", "/cancel", json=body) == first and len(daemon.stopped) == 1
+    assert LOCAL not in str(await chat.queue()), "MC makes no message out of a name"
+
+
+@pytest.mark.parametrize("which", ["takeBack", "others"])
+@pytest.mark.parametrize("odd", ["not an id", "", "x" * 65, "../x", "\u0000", 7, None, True, {"a": 1}, [ID]], ids=repr)
+async def test_an_entry_nobody_can_read_never_keeps_a_stop_from_stopping(chat, daemon, which, odd):  # noqa: F811
+    daemon.busy = True
+    await chat.send("mine")
+    await chat.send("another device's", LATER)
+    body = {"takeBack": [ID], "others": [LATER]}
+    body[which] = [odd, *body[which]]
+    assert await chat.call("POST", "/cancel", json=body) == (
+        202, {"withdrawn": [back("mine")], "kept": [], "lost": [LATER], "ignored": 1})
+    assert daemon.stopped == [[ID]]
+
+
+async def test_nor_does_a_list_without_end(chat, daemon):  # noqa: F811
+    """Two hundred count; twenty can wait."""
+    daemon.busy = True
+    await chat.send("mine")
+    said = await chat.call("POST", "/cancel", json={"takeBack": [ID] * 5000, "others": [LATER.upper()] * 201})
+    assert said == (202, {"withdrawn": [back("mine")], "kept": [], "lost": [], "ignored": 4801})
+    assert len(daemon.stopped[0]) == 200
+
+
+async def test_an_id_counts_however_it_is_written(chat, daemon):  # noqa: F811
+    daemon.busy = True
+    letters = "abcdefab-0000-4000-8000-00000000000a"
+    await chat.send("mine", letters)
+    said = (await chat.call("POST", "/cancel", json={"takeBack": [letters.upper()], "others": []}))[1]
+    assert [m["messageId"] for m in said["withdrawn"]] == [letters]
+
+
 async def test_todays_stop_leaves_what_is_sent_after_it_on_its_way(chat, daemon):  # noqa: F811
     """The program has not seen it yet, and it was written after the press."""
     daemon.busy, cancel, real = True, daemon.cancel, daemon.prompt

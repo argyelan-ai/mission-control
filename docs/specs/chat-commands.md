@@ -194,7 +194,9 @@ messages back, so that none of them begins the next turn.
   wrote. Every other message that waits is **`lost` with `reason: "cancelled"`**: it stays in `state.queue` on every device as not
   sent, and can be sent again under its id or taken back. The answer names them in `lost`. An id that does not wait any more is no error. `true` keeps its meaning: all of them come back.
 - **A Stop concerns what was there when it was pressed.** Beside its own ids a client sends **`others`**, the ids of the others' messages it
-  showed as waiting at that moment (at most 200): only these are lost. A message in **neither** list was written later. It is left alone and
+  showed as waiting at that moment: only these are lost. An id is what stands behind `msg:` in the message's key, so a message that came
+  without an id of its own is named too (`local-…`). **A Stop always stops:** an entry of either list that cannot be read, and what comes after the
+  first 200, is left out, and `ignored` says how many. Only a request that is broken as a whole is 422. A message in **neither** list was written later. It is left alone and
   runs when the stop is over, also when the stop itself goes out late. A listed one that is still on its way to the agent is treated as
   listed when it arrives. Without `others`, every message that is not in `takeBack` is lost; `others` without such a list is 422. An agent's
   image from before this ignores `others`. The agent's program remembers the ids that are still on their way for a minute and in memory only:

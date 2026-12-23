@@ -279,6 +279,21 @@ async def test_what_is_written_after_the_stop_runs(chat, daemon, box, gap, body)
         assert (await chat.back(LATER))[1]["text"] == "waits here" and box.heard() == 2
 
 
+async def test_a_stop_names_a_message_that_came_without_an_id(chat, daemon, box):  # noqa: F811
+    """Another device's, sent by a way that gives none: the views know it by
+    the journal's key. Beside it an entry nobody can read."""
+    await chat.send(_call("bash", i="x", timeout=600, command="trap '' TERM INT HUP; sleep 60"))
+    await until(chat, ID, "handed_over")
+    assert (await daemon.prompt("without an id", "queue", origin="operator"))["ok"]
+    key = next(x["id"] for x in _three_sides(box)["journal"] if x["type"] == "message" and x["id"].startswith("local-"))
+    status, said = await chat.call("POST", "/cancel", json={"takeBack": [], "others": [key, {"no": "name"}]})
+    assert (status, said) == (202, {"withdrawn": [], "kept": [], "lost": [key], "ignored": 1})
+    assert (await until(chat, ID, "ended"))["reason"] == "cancelled", "it has stopped"
+    await asyncio.sleep(2)
+    assert box.heard() == 1 and (await daemon.state())["queue"] == [], "and nothing runs afterwards"
+    assert [x["status"] for x in _three_sides(box)["journal"] if x["type"] == "message" and x["id"] == key][-1] == "lost"
+
+
 async def test_a_stop_that_arrives_when_the_next_answer_runs_leaves_it(chat, daemon, box):  # noqa: F811
     """Pressed while the first one ran, which then ended by itself."""
     third = str(uuid.uuid4())

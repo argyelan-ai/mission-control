@@ -727,7 +727,7 @@ With a **list of ids** only these come back; every other message that waits is `
 with **`others`**, a second list, only the ones in it: what is in neither came after the press, stays, and runs when the stop is over. An id of
 either list that nobody here has seen yet was still on its way at the press: it is remembered for a minute, and when it arrives it is lost
 (`others`) or refused as `message_withdrawn` (`takeBack`).
-Lost ones: each can be sent again under its id. One without an id always comes back, because nobody could ask for it later; MC's own words (`origin` `task`, `nudge`, `handoff`) are dropped
+Lost ones: each can be sent again under its id. One without an id is named in the lists by its key in the journal (`local-…`), and `lost` calls it that. Without `others` it always comes back, because nobody could ask for it later; MC's own words (`origin` `task`, `nudge`, `handoff`) are dropped
 and not named, because they belong into nobody's field.
 **`cancel_turn`** is the same for one turn, by its id in the journal: when that one does not run any more it answers `turn_over`, when omp began it by itself and a prompt of ours runs beside it `turn_not_alone`, and without a
 journal `unsupported`; each time it touches nothing. With a list in `takeBack` the lists count

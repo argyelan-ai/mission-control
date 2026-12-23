@@ -17,7 +17,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -207,9 +207,30 @@ async def dismiss_message(message_id: uuid.UUID, place: Place = Depends(holding_
     return {}
 
 
+#: So many ids of each list count; far fewer can wait.
+_NAMED = 200
+#: What the agent's program takes as an id, and calls one that came without.
+_MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _ids(listed: list[Any]) -> list[str]:
+    """The entries that can be the name of a message. The others are left out:
+    a Stop always stops, whatever stands beside it."""
+    found = []
+    for one in listed[:_NAMED]:
+        if isinstance(one, str):
+            try:
+                found.append(str(uuid.UUID(one)))
+            except ValueError:
+                if _MESSAGE_ID.fullmatch(one):
+                    found.append(one)
+    return found
+
+
 class CancelBody(BaseModel):
-    takeBack: bool | Annotated[list[uuid.UUID], Field(max_length=200)] = False
-    others: list[uuid.UUID] | None = Field(default=None, max_length=200)
+    #: Read by :func:`_ids`, not refused here.
+    takeBack: bool | list[Any] = False
+    others: list[Any] | None = None
     stopId: uuid.UUID | None = None
     turn: str | None = Field(default=None, min_length=1, max_length=80)
 
@@ -233,7 +254,8 @@ async def cancel(
     these come back, and ``lost`` names the others, which can be sent again.
     ``others``, beside such a list: the ids of the others that waited when Stop
     was pressed. Only these are lost, and what is in neither list was written
-    later and runs.
+    later and runs. An entry nobody can read is left out and counted in
+    ``ignored``: the stop is carried out all the same.
     ``turn``: only while that turn runs, else 409 ``turn_over`` and nothing is
     touched; with a list in ``takeBack`` the lists count all the same, and the
     answer is 200 with ``stopped: false`` and ``reason``. ``stopId``: carried
@@ -253,7 +275,9 @@ async def cancel(
 
 
 async def _stop(place: Place, body: CancelBody) -> dict[str, Any]:
-    take_back = [str(i) for i in body.takeBack] if isinstance(body.takeBack, list) else body.takeBack
+    take_back = _ids(body.takeBack) if isinstance(body.takeBack, list) else body.takeBack
+    others = None if body.others is None else _ids(body.others)
+    ignored = sum(len(sent) - len(read_) for sent, read_ in ((body.takeBack, take_back), (body.others, others)) if isinstance(sent, list))
     async with _said_as_a_code(place):
         if headless_chat_kind(place.agent) is None:
             if body.turn is not None:
@@ -272,9 +296,10 @@ async def _stop(place: Place, body: CancelBody) -> dict[str, Any]:
                 raise Refused("nothing_running")
         if take_back is not False or body.turn is not None:
             withdrawn, kept, lost, not_stopped = await chat_messages.stop_and_take_back(
-                place, take_back, body.turn, None if body.others is None else [str(i) for i in body.others])
+                place, take_back, body.turn, others)
             return {**({"stopped": False, "reason": not_stopped} if not_stopped else {}),
-                    "withdrawn": withdrawn, "kept": kept, **({"lost": lost} if isinstance(take_back, list) else {})}
+                    "withdrawn": withdrawn, "kept": kept, **({"lost": lost} if isinstance(take_back, list) else {}),
+                    **({"ignored": ignored} if ignored else {})}
         await transport.cancel()
     return {"withdrawn": [], "kept": []}
 
