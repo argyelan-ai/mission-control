@@ -287,7 +287,7 @@ _ALWAYS = {
 }
 #: A ``request_opened`` line's ``data``, by what it asks.
 ASKED: dict[str, dict[str, Check]] = {
-    "question": {"message": needed(said), "schema": schema, "plan_approval": flag},
+    "question": {"message": needed(said), "schema": schema, "plan_approval": flag, "call": name},
     "permission": {
         "title": title, "tool_kind": one_of(*TOOL_KINDS, other="other"), "call": name, "input": given,
         "choices": _buttons,

@@ -378,6 +378,7 @@ DOC = fields(
     model_=fields(confirmed_=doc_text, requested_=doc_text), effort_=fields(confirmed_=doc_text, requested_=doc_text),
     mode_=maybe(fields(value_=doc_text, options_=each(fields(value_=text, name_=text)))),
     options_=each(fields(id_=text, name_=doc_text, category_=doc_text, value_=doc_text, choices_=each(fields(value_=text, name_=text)))),
+    settingsFrom_=maybe(one_of("chat", "agent")),
     context_=maybe(fields(used_=number, size_=maybe(number), at_=maybe(when), usedPct_=maybe(number))),
     adapter_=fields(alive_=text, heardAt_=maybe(when), version_=doc_text), record_=fields(complete_=flag), capabilities=anything, canSend=flag,
 )

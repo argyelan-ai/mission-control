@@ -511,6 +511,8 @@ class ChatSession:
         # Last `session_info_update` (title/updatedAt) — mirrored into the
         # state file, never a chat line.
         self._session_info: dict = {}
+        # What a new conversation of this agent begins with (`note_new_chat`).
+        self._new_chat: list[dict] = []
         # Latest context fill from the agent's `usage_update` ({used, size,
         # pct}) — what the chat ring shows, kept here so the host bridge can
         # report the SAME figure on its heartbeat (Hermes has no TUI pane to
@@ -597,6 +599,9 @@ class ChatSession:
         # _connect rewrites the mirror long before that.
         interrupted = self._previous_current()
         resets = self._previous_resets()
+        begins_with = _read_json_object(self.state_file).get("newChat")
+        if isinstance(begins_with, list):
+            self._new_chat = [o for o in begins_with if isinstance(o, dict)]
         fill = self._previous_context(persisted.get("sessionId"))
         with self._lock:
             self._unreported = interrupted
@@ -1261,12 +1266,28 @@ class ChatSession:
             self._note_new_conversation(None, session_id, VIA_START, reason="no_pointer")
         self._absorb_session_result(getattr(client, "last_session_result", None))
         self._pin_model()
+        if session_id != stored_id:
+            self._tell_new_chat()
         if reset_detail:
             # The operator loses the old history here — that is an EVENT,
             # not a log line (Boss: errors must be visible in the chat).
             self._emit_error("session_reset", reset_detail, text=reset_text, data=reset_data)
         elif started_fresh:
             self._emit_notice(CHAT_STARTED_FRESH, _CHAT_STARTED_FRESH_TEXT)
+
+    def _tell_new_chat(self) -> None:
+        """This conversation has just begun: its settings are those the next
+        new one begins with."""
+        with self._lock:
+            options = json.loads(json.dumps(self._config_options))
+        self.note_new_chat(options)
+
+    def note_new_chat(self, options: list[dict]) -> None:
+        """So that MC can say what a chat has that nobody has written to: its
+        own program starts with the first message."""
+        with self._lock:
+            self._new_chat = options
+        self._write_state()
 
     def _earlier_chat_exists(self) -> bool:
         """True when the sessions tree holds an earlier CHAT: MC's copy (header
@@ -2438,6 +2459,7 @@ class ChatSession:
                 "turn": self._turn,
                 "transcript": str(self.transcript_path) if self.transcript_path else None,
                 "configOptions": json.loads(json.dumps(self._config_options)),
+                "newChat": json.loads(json.dumps(self._new_chat)),
                 "commands": json.loads(json.dumps(self._commands)),
                 "queue": [
                     {**{k: v for k, v in job.items() if k not in ("context", "journalId")},
@@ -3284,6 +3306,9 @@ class ChatSession:
             omp_retried=end.retried if end is not None else (),
         )
 
+    #: So long a question waits in the journal for the call that asks it.
+    QUESTION_WAITS_S = 0.5
+
     def _on_elicitation(self, rpc_id: Any, params: dict) -> None:
         """P3: omp asks (`elicitation/create`). Called on the ACP reader
         thread — record, write the card line, return; the operator answers
@@ -3311,6 +3336,10 @@ class ChatSession:
             elicitation_id, message, schema, plan_approval=plan_approval,
         ))
         self._journal_do("question_opened", elicitation_id, message, schema, plan_approval)
+        if self._journal is not None:
+            due = threading.Timer(self.QUESTION_WAITS_S, self._journal_do, ("question_due", elicitation_id))
+            due.daemon = True
+            due.start()
         self._write_state()
 
     # ------------------------------------------------------------------

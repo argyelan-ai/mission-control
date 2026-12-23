@@ -524,3 +524,50 @@ def test_a_chat_in_use_is_never_closed_to_make_room(tmp_path):
         assert h.chat(B) is not None and h.clients[0].closed
     finally:
         h.close()
+
+
+# ── what a new chat begins with ──────────────────────────────────────────
+
+
+def _settings(options):
+    return {o["id"]: o.get("currentValue") for o in options}
+
+
+def test_the_agents_state_says_what_a_new_chat_begins_with(tmp_path):
+    """MC shows model, thinking level and modes of a chat nobody has written
+    to. The agent's own chat may be set to something else by then."""
+    h = Harness(tmp_path, FakeMc(), ids=["sid-a", "sid-b"])
+    mirror = h.default.state_file
+    try:
+        assert _settings(json.loads(mirror.read_text())["newChat"]) == {"thinking": "medium", "model": "model-a"}
+        h.default.config("thinking", "high")
+        assert _settings(h.default.state()["configOptions"])["thinking"] == "high"
+        assert _settings(h.default.state()["newChat"])["thinking"] == "medium"
+        h.default.note_new_chat([])
+        assert json.loads(mirror.read_text())["newChat"] == [], "MC reads the file, and an idle chat writes nothing else"
+        h.send({"op": "prompt", "chatId": A, "text": "hi"})
+        _wait(h.chat(A))
+        assert _settings(json.loads(mirror.read_text())["newChat"]) == {"thinking": "medium", "model": "model-a"}
+        h.chat(A).config("thinking", "off")
+        assert _settings(h.default.state()["newChat"])["thinking"] == "medium", "that chat's own business"
+    finally:
+        h.close()
+
+
+def test_a_chat_that_goes_on_says_nothing_about_new_ones(tmp_path):
+    mc = FakeMc()
+    h = Harness(tmp_path, mc, ids=["sid-a"])
+    try:
+        h.send({"op": "prompt", "chatId": A, "text": "hi"})
+        _wait(h.chat(A))
+    finally:
+        h.close()
+    again = Harness(tmp_path, mc)
+    try:
+        assert _settings(again.default.state()["newChat"])["thinking"] == "medium", "a restart keeps it"
+        again.default.note_new_chat([])
+        again.send({"op": "prompt", "chatId": A, "text": "more"})
+        _wait(again.chat(A))
+        assert again.default.state()["newChat"] == []
+    finally:
+        again.close()
