@@ -372,7 +372,7 @@ DOC = fields(
     rev_=number, title_=doc_text, harness_=doc_text, working_=text, canStop_=text,
     turn_=fields(status_=text, turns_=each(fields(id_=text, trigger_=maybe(text), messageId_=doc_text, startedAt_=maybe(when)))),
     background_=fields(running_=number, steps_=each(text)),
-    queue_=each(fields(messageId_=text, state_=one_of("queued", "starting", "lost"), attempt_=number, origin_=doc_text, at_=maybe(when), text_=text, chars=number, record=one_of("mc", "place", "none"), attachments=anything)),
+    queue_=each(fields(messageId_=text, state_=one_of("queued", "starting", "lost"), attempt_=number, origin_=doc_text, at_=maybe(when), text_=text, chars=number, record=one_of("mc", "place", "none"), attachments=anything, reason=text)),
     requests_=each(fields(key_=text, type_=one_of("question", "permission"), turn_=doc_text, at_=maybe(when))),
     lastStop_=maybe(fields(turn_=doc_text, outcome_=text, at_=maybe(when))),
     model_=fields(confirmed_=doc_text, requested_=doc_text), effort_=fields(confirmed_=doc_text, requested_=doc_text),

@@ -1940,3 +1940,16 @@ async def test_a_purge_takes_the_words_along(chat, daemon):
     await _act(more_id, chat_record.delete_chat)
     await _act(more_id, chat_record.purge_chat)
     assert await rows() == []
+
+
+async def test_a_lost_message_in_the_queue_says_why(chat, daemon):
+    await chat.send()
+    await _set(state="lost", reason="cancelled")
+    async with _db() as s:
+        (row,) = await chat_messages.waiting(s, chat.id, [])
+        assert (row["state"], row["reason"]) == ("lost", "cancelled")
+        (row,) = await chat_messages.waiting(s, chat.id, [{"messageId": ID, "state": "lost", "attempt": 1, "origin": "operator", "at": None, "text": "x"}])
+        assert row["reason"] == "cancelled"
+    await _set(reason=None)
+    async with _db() as s:
+        assert "reason" not in (await chat_messages.waiting(s, chat.id, []))[0]
