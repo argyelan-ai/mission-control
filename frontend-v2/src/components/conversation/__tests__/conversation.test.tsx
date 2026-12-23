@@ -960,13 +960,34 @@ describe("Esc", () => {
   };
   const esc = (on: Element | Window = window, more = {}) => fireEvent.keyDown(on, { key: "Escape", bubbles: true, cancelable: true, ...more });
 
-  it("stops, as the button does, also from the field with text in it", async () => {
+  const AGAIN = en.conversation.composer.escAgain;
+  it("stops at once, as the button does", async () => {
     await running();
-    fireEvent.change(field(), { target: { value: "half" } });
     esc(field());
     await tick();
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(field()).toHaveValue("half");
+    expect(screen.queryByText(AGAIN)).toBeNull();
+  });
+
+  it.each([
+    ["with text in the field", async () => void fireEvent.change(field(), { target: { value: "half" } })],
+    ["at an open question", async () => { server.write("q", asks({ c: { type: "string", oneOf: COLOURS } }), { turn: "T" }); await tick(); }],
+  ])("%s the first one only says what the second does", async (_, prepare) => {
+    await running();
+    await prepare();
+    esc();
+    await tick();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.getByText(AGAIN)).toBeInTheDocument();
+    // Too late: it begins anew.
+    await tick(3_100);
+    expect(screen.queryByText(AGAIN)).toBeNull();
+    esc();
+    expect(cancel).not.toHaveBeenCalled();
+    await tick(1_000);
+    esc();
+    await tick();
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 
   it("closes what is open first, the to-do list or a dialog, and ends no word of an IME with a stop", async () => {

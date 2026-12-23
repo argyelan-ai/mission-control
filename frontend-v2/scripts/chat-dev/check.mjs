@@ -331,7 +331,7 @@ const CHECKS = {
     await until(async () => (await p.text()).includes(T.newChat), "which is empty");
   },
   "very large font with a question open ALL-12": async () => {
-    for (const [width, pct] of PHONE ? [[390, 200], [320, 200], [320, 130]] : [[1440, 200]]) {
+    for (const [width, pct] of PHONE ? [[390, 200], [320, 200], [320, 130], [390, 100]] : [[1440, 200]]) {
       await dev("reset");
       const p = await open("playground");
       await p.page.setViewportSize({ width, height: PHONE ? 700 : 900 });
@@ -357,20 +357,41 @@ const CHECKS = {
         same(await seen(), T.composer.stop, `${where}: stop is in sight`);
         assert(stop.y >= thread.y && stop.y + stop.height <= high, `${where}: stop is in the picture`);
         assert(send.x + send.width <= box.x + box.width && send.y + send.height <= high, `${where}: send stays inside the field`);
-        assert(thread.height >= 80, `${where}: the conversation keeps its place (${thread.height})`);
-        // Also for somebody who has scrolled up: then a button to the end stands below it.
-        const scroller = p.page.locator("[data-scroller]");
-        await scroller.evaluate((e) => (e.scrollTop -= 60));
-        await sleep(150);
-        const left = (await scroller.boundingBox()).height;
-        assert(left >= 80, `${where}: the conversation keeps its place beside "${T.toEnd}" (${left})`);
-        await scroller.evaluate((e) => (e.scrollTop = e.scrollHeight));
-        await sleep(150);
+        // With letters of the usual size there is room for the conversation too.
+        assert(pct > 130 || thread.height >= 80, `${where}: the conversation keeps its place (${thread.height})`);
+        const room = await line.boundingBox();
+        if (what === "choice") for (const n of names) {
+          const b = await p.btn(n, line).boundingBox();
+          assert(b.y >= room.y - 0.5 && b.y + b.height <= room.y + room.height + 0.5, `${where}: "${n}" is whole without scrolling (${Math.round(b.y + b.height)} of ${Math.round(room.y + room.height)})`);
+        }
         for (const n of names) {
           await p.btn(n, line).scrollIntoViewIfNeeded();
           assert(await p.btn(n, line).isVisible(), `${where}: "${n}" can be reached`);
         }
         same(await seen(), T.composer.stop, `${where}: stop stays in sight while the words scroll`);
+        // The keyboard is open: 480 px are left, for one line and for many.
+        await line.evaluate((e) => (e.scrollTop = 0));
+        for (const text of [await p.field.inputValue(), Array.from({ length: 12 }, (_, n) => `line ${n + 1}`).join("\n")]) {
+          const before = await p.field.inputValue();
+          await p.page.setViewportSize({ width, height: 480 });
+          if (text !== before) await p.field.fill(text);
+          await sleep(200);
+          if (text === before) await p.shot(`16-${what}-${width}-${pct}-keyboard`);
+          const low = `${where}, 480 px high, ${text.length} letters`;
+          for (const [name, part] of [["the field", p.page.locator("[data-composer]")], ["send", p.btn(T.composer.send)], ["stop", p.btn(T.composer.stop, line)]]) {
+            const b = await part.boundingBox();
+            assert(b.y >= -0.5 && b.y + b.height <= 480.5, `${low}: ${name} is in the picture (${Math.round(b.y)} to ${Math.round(b.y + b.height)})`);
+          }
+          same(await seen(), T.composer.stop, `${low}: stop is in sight`);
+          for (const n of names) {
+            await p.btn(n, line).scrollIntoViewIfNeeded();
+            const b = await p.btn(n, line).boundingBox();
+            assert(await p.page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-region="working"] button'), [b.x + 12, b.y + b.height / 2]), `${low}: "${n}" can be reached`);
+          }
+          await p.page.setViewportSize({ width, height: high });
+          if (text !== before) await p.field.fill(before);
+          await sleep(150);
+        }
       };
       await p.say("ask me");
       await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
@@ -884,6 +905,17 @@ const CHECKS = {
     await p.page.keyboard.press("Escape");
     await p.ended(1);
     assert((await p.text()).includes(T.turn.stopped.split("{")[0].trim()), "then it stops");
+    await p.say("sleep");
+    await p.runs();
+    await p.field.fill("half a sentence");
+    await p.page.keyboard.press("Escape");
+    await until(async () => (await p.text()).includes(T.composer.escAgain), "with text in the field it only says what a second Esc does");
+    await sleep(400);
+    same(await p.page.locator('section[data-turn][data-status="ended"]').count(), 1, "and stops nothing");
+    await p.shot("04m-esc-again");
+    await p.page.keyboard.press("Escape");
+    await p.ended(2);
+    same(await p.field.inputValue(), "half a sentence", "the second one stops, and the text stays");
   },
   "long ALL-09 GES-01 GES-03 GES-11": async () => {
     const p = await open("long");

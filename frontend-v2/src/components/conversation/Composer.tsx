@@ -29,6 +29,13 @@ import { freeField } from "./question";
 
 const STROKE = 1.75;
 const MAX_ROWS = 8;
+/** Of the height in sight: a long text never pushes anything out of it. */
+const MAX_SHARE = 0.35;
+/** A second Esc within this time means it. */
+const ESC_AGAIN_MS = 3_000;
+/** Every part of the column stands by itself: which one gives way is decided
+ *  among all of them, up to the header (`ConversationView`). */
+const ROW = "mx-auto w-full max-w-[728px] px-2 md:px-6";
 /** What closes with Esc before Stop is meant. */
 const OPEN = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-esc-open]";
 
@@ -78,13 +85,15 @@ interface StatusProps {
   /** Stop has no place in the field right now. */
   stopHere: boolean;
   mayStop?: boolean;
+  /** Esc was pressed, and there is something to lose. */
+  escAgain?: boolean;
   onStop: () => void;
 }
 
 /** Above the field while anything of the chat works, also when the answer is
  *  finished and only a helper works on. Silent while the connection is gone:
  *  the strip under the header says what is known then. */
-function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, onStop }: StatusProps) {
+function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, escAgain, onStop }: StatusProps) {
   const t = useTranslations("conversation");
   const { since, waiting, helpers, work, working, stopUnconfirmed } = chat.timeline;
   if (text !== "gone") {
@@ -98,7 +107,8 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   ) : null;
   const waited = chat.timeline.items.reduce((n, i) => (i.type === "turn" && i.turn?.status === "running" ? n + waitedFor(i.steps, serverNow()) : n), 0);
   let line: ReactNode;
-  if (stopUnconfirmed && text !== "gone") line = <><IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} /><span className="min-w-0 flex-1">{t("turn.stopUnconfirmed")}</span></>;
+  if (escAgain) line = <span className="min-w-0 flex-1">{t("composer.escAgain")}</span>;
+  else if (stopUnconfirmed && text !== "gone") line = <><IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} /><span className="min-w-0 flex-1">{t("turn.stopUnconfirmed")}</span></>;
   else if (text) line = <span className="min-w-0 flex-1">{text === "gone" ? t(`composer.gone.${gone}`) : t(`composer.${{ answer: "isAnswer", choose: "begunBefore", blocked: "waitsAbove" }[text]}`)}</span>;
   else if (elsewhere) line = <span className="min-w-0 flex-1">{t("composer.waitsPermission")}</span>;
   else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
@@ -107,8 +117,8 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   // no room for scrolls here: the conversation keeps its place, and Stop stays
   // on top, always in sight.
   return (
-    <div className="@container flex min-h-8 shrink flex-col">
-      <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2 text-xs md:px-1", waiting || stopUnconfirmed || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
+    <div className={cn(ROW, "@container flex min-h-8 shrink flex-col")}>
+      <div data-region="working" role={text || stopUnconfirmed || escAgain ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2 text-xs md:px-1", waiting || stopUnconfirmed || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
         <div className={cn("flex min-w-0 flex-1 items-center gap-2", stop && "@max-[16rem]:basis-full")}>{line}</div>
         {stop}
         {text && (!stopUnconfirmed || text === "gone") ? (
@@ -126,7 +136,7 @@ function Files({ draft, chat }: { draft: Draft; chat: ChatSnapshot }) {
   const t = useTranslations("conversation");
   if (!draft.files.length) return null;
   return (
-    <div className="flex flex-col gap-1.5 px-3 pt-3">
+    <div className="flex max-h-[30dvh] flex-col gap-1.5 overflow-y-auto px-3 pt-3">
       <ul className="flex flex-wrap gap-1.5">
         {draft.files.map((f) => (
           <li key={f.key} className={cn("flex max-w-full items-center gap-1.5 rounded-md hairline bg-ui-secondary pl-2 text-xs", f.error && "border-ui-destructive/50")}>
@@ -219,6 +229,14 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [answering, setAnswering] = useState(false);
+  /** How much of the page is in sight: the keyboard takes its part. */
+  const [inSight, setInSight] = useState(0);
+  useEffect(() => {
+    const view = window.visualViewport ?? window;
+    const measure = () => setInSight(window.visualViewport?.height ?? window.innerHeight);
+    view.addEventListener("resize", measure);
+    return () => view.removeEventListener("resize", measure);
+  }, []);
   /** Lines of the text are above the field's edge. */
   const [above, setAbove] = useState(false);
   const { work, items } = chat.timeline;
@@ -285,11 +303,11 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     if (!el) return;
     el.style.height = "auto";
     const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
-    const max = line * MAX_ROWS;
+    const max = Math.max(line, Math.min(line * MAX_ROWS, (window.visualViewport?.height ?? window.innerHeight) * MAX_SHARE));
     el.style.height = `${Math.min(el.scrollHeight, max)}px`;
     el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
     setAbove(el.scrollTop > 2);
-  }, [draft.text]);
+  }, [draft.text, inSight]);
 
   const answer = async () => {
     if (!ready || !ask || !free) return;
@@ -330,8 +348,21 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     if (atDesk()) field.current?.focus({ preventScroll: true });
   };
   // Esc: whatever is open closes itself first and keeps the key; then it is Stop.
+  // With words in the field or a question open a reflex would cost something:
+  // there the first one only says what the second does.
+  const [escAsked, setEscAsked] = useState(false);
+  useEffect(() => {
+    if (!escAsked) return;
+    const id = setTimeout(() => setEscAsked(false), ESC_AGAIN_MS);
+    return () => clearTimeout(id);
+  }, [escAsked]);
   const onEsc = useRef(() => {});
-  useEffect(() => void (onEsc.current = () => canStop && !chat.stopping && void stop()));
+  useEffect(() => void (onEsc.current = () => {
+    if (!canStop || chat.stopping) return;
+    if ((something || open.length > 0) && !escAsked) return setEscAsked(true);
+    setEscAsked(false);
+    void stop();
+  }));
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.repeat || e.isComposing || e.defaultPrevented || document.querySelector(OPEN)) return;
@@ -355,18 +386,21 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
 
   if (chat.store.state?.canSend === false) 
     return (
-      <div className="mx-auto w-full max-w-[728px] px-2 pb-safe md:px-6">
+      <>
         <Status chat={chat} text={null} gone="closed" canAnswer={false} asks={false} elsewhere={false} onAnswer={() => {}} onSkip={null} skipStops={false} stopHere={false} mayStop={false} onStop={() => {}} />
-        <p className="px-2 py-4 text-center text-sm text-ui-muted-foreground">{t("composer.readOnly")}</p>
-      </div>
+        <p className="shrink-0 px-2 py-4 pb-safe text-center text-sm text-ui-muted-foreground">{t("composer.readOnly")}</p>
+      </>
     );
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-[728px] flex-col px-2 pb-safe md:mb-3 md:px-6">
-      <OtherDraft draft={draft} />
-      <PlanHint session={session} chat={chat} />
-      <Status chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={!ask && open.length > 0} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} onStop={() => void stop()} />
-      <div data-composer className="@container relative z-20 shrink-0 ui-focus-within rounded-xl hairline bg-ui-card">
+    <>
+      <div className={cn(ROW, "min-h-0 shrink overflow-y-auto")}>
+        <OtherDraft draft={draft} />
+        <PlanHint session={session} chat={chat} />
+      </div>
+      <Status chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={!ask && open.length > 0} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} escAgain={escAsked && canStop} onStop={() => void stop()} />
+      <div className={cn(ROW, "shrink-0 pb-safe md:mb-3")}>
+      <div data-composer className="@container relative z-20 ui-focus-within rounded-xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />
         <textarea
           ref={field}
@@ -402,6 +436,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
           )}
         </div>
       </div>
-    </div>
+      </div>
+    </>
   );
 }

@@ -8,7 +8,6 @@ import { Divider, Skeleton, Spinner } from "@/components/foundation/Indicators";
 import { ScrollAnchorContext } from "@/components/chat/useScrollAnchor";
 import { isForThisView, placeAfter, waitingOf, type NoteItem } from "@/lib/chatCore/timeline";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
-import { cn } from "@/lib/utils";
 import { Foreign } from "./Foreign";
 import { Guard } from "./Guard";
 import { LocalMessage, SentMessage, SignIn } from "./OperatorMessage";
@@ -137,9 +136,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
     });
 
   return (
-    // The conversation keeps this much whatever stands above the field (very
-    // large fonts), also beside the button to the end.
-    <div className={cn("flex flex-1 flex-col", atEnd ? "min-h-[84px]" : "min-h-[calc(84px+3.25rem)]")}>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div ref={box} data-scroller className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 [overflow-anchor:none] [scrollbar-width:none] md:px-6">
         <div ref={top} aria-hidden />
         <div ref={content} className="mx-auto flex max-w-[680px] flex-col gap-4 pt-4 pb-6 md:pt-8 md:pb-12">

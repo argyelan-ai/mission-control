@@ -123,9 +123,12 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
   const title = plain(chat.store.state?.title ?? "") || (!chat.store.loaded ? "" : chat.timeline.items.length || chat.outbox.length ? t("untitled") : t("newChat"));
   const files = (e: React.DragEvent) => [...e.dataTransfer.types].includes("Files");
 
+  // When the room is not enough for all: first the conversation gives way, then
+  // the notes scroll in themselves. The message field and Stop always stay: what
+  // still does not fit leaves at the top (`justify-end`), never at the bottom.
   return (
     <main
-      className="ui-scope relative flex h-dvh min-w-0 flex-col bg-ui-background antialiased"
+      className="ui-scope relative flex h-dvh min-w-0 flex-col justify-end overflow-hidden bg-ui-background antialiased"
       style={{ paddingBottom: "var(--keyboard-inset, 0px)" }}
       onDragOver={(e) => {
         if (!files(e)) return;
@@ -150,8 +153,10 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
       {chat.store.state?.paused ? <p role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{t("paused")}</p> : null}
       <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Thread session={session} chat={chat} /></MayWrite.Provider></ChatId.Provider>
       <Announcer chat={chat} />
-      <Messages session={session} chat={chat} />
+      <div className="min-h-0 shrink overflow-y-auto [&:has(p,button)]:min-h-8">
+        <Messages session={session} chat={chat} />
       {chat.timeline.plan ? <Guard of={chat.timeline.plan} instead={<p className="px-4 text-center text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><TodoStrip todo={chat.timeline.plan} /></Guard> : null}
+      </div>
       <Composer session={session} chat={chat} draft={draft} />
       {over ? <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ui-foreground/30 bg-ui-background/90 text-sm">{t("composer.drop")}</div> : null}
     </main>

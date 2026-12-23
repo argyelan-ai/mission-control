@@ -6867,7 +6867,8 @@
         "answered": "The question has been answered already. This text was meant as your answer.",
         "changed": "The question has changed. This text was meant as the answer to the old one.",
         "closed": "The question is closed. This text was meant as your answer."
-      }
+      },
+      "escAgain": "Esc again stops the agent"
     },
     "todo": {
       "progress": "{done} of {total} done",

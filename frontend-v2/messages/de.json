@@ -6867,7 +6867,8 @@
         "answered": "Die Frage ist schon beantwortet. Dieser Text war als deine Antwort gedacht.",
         "changed": "Die Frage hat sich geändert. Dieser Text war als Antwort auf die alte gedacht.",
         "closed": "Die Frage ist geschlossen. Dieser Text war als deine Antwort gedacht."
-      }
+      },
+      "escAgain": "Nochmals Esc stoppt den Agenten"
     },
     "todo": {
       "progress": "{done} von {total} erledigt",
