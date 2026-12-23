@@ -189,6 +189,8 @@ const real = {
     for (let n = 0; n < 3; n++) names.set(`busy${n}`, await fresh(`sleep, work number ${n + 1}`, (all) => all.some((e) => e.kind === "tool" && e.status === "running")));
     return {};
   },
+  /** Two files a message can name: one in the chat's folder, one outside of it. */
+  files: async () => (await stand("box", "files"), {}),
   /** The build of the weather chat ends, and the agent goes on to its answer. */
   finish: async () => (await stand("box", "build", "fast"), {}),
 };

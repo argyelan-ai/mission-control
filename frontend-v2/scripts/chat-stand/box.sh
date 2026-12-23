@@ -66,6 +66,9 @@ Path("src/components/Forecast.test.tsx").write_text(line(12) + "\nit('shows {tem
 Path("src/Summary.tsx").write_text("export const Summary = () => <b>{temp}°</b>;\nexport const Small = () => <i>{temp}°</i>;\n")
 P
     ;;
+files) # one in the chat's folder and one outside of it
+    mkdir -p /workspace/chat/docs && printf 'secret one\nsecret two\nsecret three\n' > /workspace/chat/docs/limits.md
+    printf 'secret four\nsecret five\n' > /workspace/outside.md ;;
 ready)
     said=$(python3 /src/acp_chat_ctl.py state)
     case "$said" in *'"opening": true'*) exit 1 ;; *'"ok": true'*) ;; *) exit 1 ;; esac ;;
