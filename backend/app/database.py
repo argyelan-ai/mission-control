@@ -44,6 +44,9 @@ engine = create_async_engine(
     pool_size=10,
     max_overflow=20,
     pool_timeout=settings.db_pool_timeout,
+    # An error names its statement, never the values: they are the words of
+    # chats, and errors go to the log.
+    hide_parameters=True,
 )
 
 @asynccontextmanager

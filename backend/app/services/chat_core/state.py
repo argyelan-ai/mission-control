@@ -209,6 +209,8 @@ def _state(f: dict[str, Any], line: dict[str, Any]) -> None:
     for name in ("model", "effort", "mode", "title"):
         if name in line:
             held[name] = _label(line[name]) if name == "title" else _text(line[name])
+    if "title" in line:
+        held["titleAt"] = values.when(line.get("at"))
     if isinstance(line.get("options"), list):
         held["options"] = _settings_of(line["options"])
 
@@ -278,12 +280,16 @@ def merge(sessions: list[tuple[str, dict[str, Any]]]) -> dict[str, Any] | None:
 
 
 def forget_before(held: dict[str, Any], point: datetime) -> dict[str, Any]:
-    """Without the messages that waited before ``point``: their words are to
-    go for good."""
-    def later(m: dict[str, Any]) -> bool:
-        at = parse_ts(m.get("at"))
-        return at is not None and at > point
-    return {**held, "queue": [m for m in held["queue"] if later(m)]}
+    """Without the words from before ``point``, which are to go for good: the
+    messages that waited, and the program's title for the chat, because it is
+    made of what was said."""
+    def later(at: Any) -> bool:
+        ts = parse_ts(at)
+        return ts is not None and ts > point
+    said = held["settings"]
+    if not later(said.get("titleAt")):
+        said = {k: v for k, v in said.items() if k not in ("title", "titleAt")}
+    return {**held, "queue": [m for m in held["queue"] if later(m.get("at"))], "settings": said}
 
 
 def same(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:

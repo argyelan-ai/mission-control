@@ -111,14 +111,14 @@ async def test_a_worker_that_is_just_at_it_is_waited_for(chat):
     assert await _where() == set()
 
 
-@pytest.mark.parametrize("mode", ["shadow", "off"])
-async def test_a_cleared_history_is_gone_for_good_a_month_later(chat, monkeypatch, mode):
+@pytest.mark.parametrize("mode, titled", [("shadow", False), ("off", False), ("shadow", True)])
+async def test_a_cleared_history_is_gone_for_good_a_month_later(chat, monkeypatch, mode, titled):
     chat_id, j = chat
     async with _db() as s:
         await chat_record.clear_chat(s, await s.get(Chat, chat_id))
         await s.commit()
     j.ago = -timedelta(seconds=5)
-    j.write(j.say("e:t2:1", "after it"), j.line("message", id="m-3", status="accepted", queued=True, attempt=1, origin="operator", text="waits now"))
+    j.write(*([j.line("state", title="named later")] if titled else []), j.say("e:t2:1", "after it"), j.line("message", id="m-3", status="accepted", queued=True, attempt=1, origin="operator", text="waits now"))
     await to_end(source(j, chat_id))
     monkeypatch.setattr(settings, "chat_core_mode", mode)
     async with _db() as s:
@@ -131,6 +131,10 @@ async def test_a_cleared_history_is_gone_for_good_a_month_later(chat, monkeypatc
         held = (await s.execute(text("SELECT journal_state FROM chat_sessions"))).scalar_one()
         assert [m["messageId"] for m in held["queue"]] == ["m-3"]
         assert [m["messageId"] for m in (await s.execute(text("SELECT state FROM chats"))).scalar_one()["queue"]] == ["m-3"]
+        doc = (await s.execute(text("SELECT state FROM chats"))).scalar_one()
+        assert held["settings"].get("title") == doc["settings"].get("title") == ("named later" if titled else None)
+    async with _db() as s:
+        assert (await s.get(Chat, chat_id)).title == f"{WORD} title", "a person's name for it stays"
     async with test_engine.connect() as c:
         for table in ("public.chat_events", "public.chat_sent_messages", "public.chat_sent_answers", "chat_shadow.chat_events"):
             assert (await c.execute(text(f"SELECT count(*) FROM {table} x WHERE x::text LIKE :w"), {"w": f"%{WORD}%"})).scalar_one() == 0, table
@@ -155,3 +159,20 @@ async def test_the_rest_of_the_purge_works_on_the_record_again(tmp_path):
     async with _db() as s:
         assert await s.get(Chat, chat_id) is None
     assert await _where() == set()
+
+
+async def test_an_error_of_the_database_names_no_words():
+    from sqlalchemy.exc import DBAPIError
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app import database
+
+    assert database.engine.sync_engine.hide_parameters is True
+    engine = create_async_engine(test_engine.url, hide_parameters=database.engine.sync_engine.hide_parameters)
+    try:
+        with pytest.raises(DBAPIError) as failed:
+            async with engine.connect() as c:
+                await c.execute(text("SELECT CAST(:w AS TEXT), 1 / 0"), {"w": WORD})
+        assert "1 / 0" in str(failed.value) and WORD not in str(failed.value)
+    finally:
+        await engine.dispose()
