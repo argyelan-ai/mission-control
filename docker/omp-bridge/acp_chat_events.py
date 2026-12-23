@@ -866,7 +866,7 @@ def find_plan(session_file: Optional[Path], title: Optional[str], shown: Optiona
         return None
     folder = session_file.with_suffix("") / "local"
     try:
-        if folder.is_symlink():
+        if folder.is_symlink() or folder.parent.is_symlink():
             return None
         files = [p for p in folder.iterdir() if re.search(r"plan\.md$", p.name, re.I) and (p.is_symlink() or p.is_file())]
     except OSError:
@@ -1161,7 +1161,7 @@ class ACPEventMapper:
 
     def map_elicitation(
         self, elicitation_id: str, message: str, schema: dict[str, Any],
-        *, plan_approval: bool = False, plan_cut: bool = False,
+        *, plan_approval: bool = False, plan_cut: bool = True,
         plan_title: Optional[str] = None, counted: bool = False, permission: bool = False,
         asked: Optional[dict[str, Any]] = None,
     ) -> list[dict[str, Any]]:
@@ -1188,8 +1188,8 @@ class ACPEventMapper:
                     # omp's plan approval (acp_chat.is_plan_approval): the card
                     # offers "Cancel (stops agent)" instead of "Skip".
                     "planApproval": bool(plan_approval),
-                    # Not all of the plan is here, so it cannot be approved.
-                    **({"planCut": True} if plan_cut else {}),
+                    # Only a plan that is said to be whole can be approved.
+                    **({"planCut" if plan_cut else "planWhole": True} if plan_approval else {}),
                     **({"planTitle": plan_title} if plan_title else {}),
                     # The message only says how many questions there are.
                     **({"counted": True} if counted else {}),

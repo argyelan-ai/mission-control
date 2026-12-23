@@ -108,6 +108,37 @@ def test_no_view_gets_a_plan_that_is_cut_and_can_be_approved(chat, chars, sign):
         assert cut is (chars > 65_536)
 
 
+def test_whole_is_a_word_of_its_own(chat):
+    """What an older daemon wrote does not say it, and then nobody approves."""
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    chat.client.ask(1, asks(LONG))
+    assert cards(chat)[0]["planWhole"] is True and "planCut" not in cards(chat)[0]
+    (chat.plans / "notes-plan.md").unlink()
+    chat.client.ask(2, asks(LONG))
+    assert "planWhole" not in cards(chat)[1] and cards(chat)[1]["planCut"] is True
+    chat.client.ask(3, {**asks(LONG), "message": "Which one?"})
+    assert not {"planWhole", "planCut"} & set(cards(chat)[2])
+
+
+def test_the_state_knows_a_card_before_anybody_sees_it(chat, monkeypatch):
+    """Killed in between, the next daemon ends the card: it finds its id there."""
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    known, real = [], chat._emit_transcript
+
+    def emit(entries):
+        for e in entries:
+            if e.get("customType") == "acp-elicitation":
+                known.append(e["data"]["elicitationId"] in chat._previous_elicitations())
+        real(entries)
+
+    monkeypatch.setattr(chat, "_emit_transcript", emit)
+    chat.client.ask(1, asks(LONG))
+    (chat.plans / "notes-plan.md").write_text(LONG + " More.")
+    chat.answer(cards(chat)[0]["elicitationId"], "accept", {"value": "Approve and execute"})
+    chat._ask_permission(9, {"title": "$ ls", "tool_kind": "execute", "input": {"command": "ls"}, "choices": [{"id": "a", "name": "Yes", "kind": "allow_once"}]}, None)
+    assert known == [True, True, True]
+
+
 def test_what_is_whole_is_said_by_one_number():
     """The daemon decides; no layer behind it may take less."""
     assert wire._INPUT_MAX_CHARS + wire.PLAN_SENTENCE_CHARS <= omp_chat._PLAN_CHARS
@@ -158,11 +189,16 @@ def test_a_link_is_not_followed_and_can_be_the_one(chat, tmp_path, what, beside)
     assert cards(chat)[0]["planCut"] is True and "nobody shows" not in cards(chat)[0]["message"]
 
 
-def test_a_folder_that_is_a_link_is_not_followed(chat, tmp_path):
-    (tmp_path / "elsewhere").mkdir()
-    (tmp_path / "elsewhere" / "notes-plan.md").write_text(LONG)
+@pytest.mark.parametrize("which", ["the plans'", "the session's"])
+def test_a_folder_that_is_a_link_is_not_followed(chat, tmp_path, which):
+    (tmp_path / "elsewhere" / "local").mkdir(parents=True)
     chat.plans.rmdir()
-    chat.plans.symlink_to(tmp_path / "elsewhere")
+    if which == "the plans'":
+        chat.plans.symlink_to(tmp_path / "elsewhere" / "local")
+    else:
+        chat.plans.parent.rmdir()
+        chat.plans.parent.symlink_to(tmp_path / "elsewhere")
+    (tmp_path / "elsewhere" / "local" / "notes-plan.md").write_text(LONG)
     chat.client.ask(7, asks(LONG))
     assert cards(chat)[0]["planCut"] is True
 
@@ -365,7 +401,9 @@ def test_a_plan_that_is_gone_can_only_be_refined(chat):
     chat.client.ask(7, asks(LONG))
     file.unlink()
     assert chat.answer(cards(chat)[0]["elicitationId"], "accept", {"value": "Approve and execute"})["error"] == "not_pending"
-    assert cards(chat)[1]["planCut"] is True and offered(cards(chat)[1]) == [("Refine plan", "plan_refine")]
+    now = cards(chat)[1]
+    assert now["planCut"] is True and offered(now) == [("Refine plan", "plan_refine")]
+    assert now["message"].split("\n", 1)[1] == asks(LONG)["message"].split("\n\n", 1)[1], "what omp had shown, not nothing"
 
 
 @pytest.mark.parametrize("action, content", [("accept", {"value": "Refine plan"}), ("decline", None)])

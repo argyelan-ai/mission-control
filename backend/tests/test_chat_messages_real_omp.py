@@ -784,7 +784,7 @@ async def test_a_long_plan_is_shown_whole_before_it_is_approved(chat, daemon, bo
     await chat.send(_call("write", path="xd://propose", content="demo"), second)
     one = (await card(0))
     print("@@", one["data"]["message"][:90], "...", one["data"]["message"][-60:], one["data"].get("plan_title"))
-    assert one["data"]["message"].split("\n", 1)[1] == plan.strip() and "plan_cut" not in one["data"]
+    assert one["data"]["message"].split("\n", 1)[1] == plan.strip() and "plan_cut" not in one["data"] and one["data"]["plan_whole"] is True
     assert [c["code"] for c in one["data"]["schema"]["properties"]["value"]["oneOf"]] == ["plan_approve", "plan_refine"]
     assert len(plan) > 10_000
     lines = box._exec("grep -rhE '\"customType\": ?\"acp-elicitation\"' /tmp/box --include='*.jsonl'").splitlines()
@@ -820,7 +820,7 @@ async def test_a_plan_refined_into_another_file_can_be_approved_twice(chat, daem
                 break
             await asyncio.sleep(0.1)
         one = opened()[nth]
-        assert one["data"]["message"].endswith(whole) and "plan_cut" not in one["data"], (name, one["data"]["message"][-80:])
+        assert one["data"]["message"].endswith(whole) and "plan_cut" not in one["data"] and one["data"]["plan_whole"] is True, (name, one["data"]["message"][-80:])
         assert one["data"]["plan_title"] == name
         assert (await daemon.answer(one["key"].removeprefix("req:"), "accept", {"value": answer}))["ok"]
         await until(chat, mid, "ended")

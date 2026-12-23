@@ -4095,8 +4095,8 @@ class ChatSession:
                 "id": request_id, "rpcId": rpc_id, "message": asked["title"], "schema": schema, "at": _now_iso(),
                 "planApproval": False, "options": options, "call": call, "timer": waits, "byQuestion": by_question}
         waits.start()
+        self._write_state()  # first, as in `_ask_question`
         self._emit_transcript(self._mapper.map_elicitation(request_id, asked["title"], schema, permission=True, asked=asked))
-        self._write_state()
 
     @staticmethod
     def _tell(client: Any, item: dict, choice: Optional[str]) -> None:
@@ -4261,7 +4261,7 @@ class ChatSession:
         self._ask_question(
             rpc_id, message if found is not None else message[:_MAX_MESSAGE_CHARS], schema, plan_approval=True,
             plan_title=title[:300] if title else None,
-            plan=None if found is None else {"found": found, "asked": (sentence, title), "values": values, "approve": approve})
+            plan=None if found is None else {"found": found, "asked": (sentence, title, shown), "values": values, "approve": approve})
 
     def _plan_has_changed(self, elicitation_id: str, content: Any) -> bool:
         """Somebody approves a plan that is another one by now, and the agent
@@ -4282,7 +4282,7 @@ class ChatSession:
             del self._elicitations[elicitation_id]
             self._emit_transcript(self._mapper.map_elicitation_result(elicitation_id, "expired", reason="plan_changed"))
             self._journal_do("request_closed", elicitation_id, "expired", reason="plan_changed")
-            self._ask_plan(pending["rpcId"], *plan["asked"], None, now, plan["values"])
+            self._ask_plan(pending["rpcId"], *plan["asked"], now, plan["values"])
         return True
 
     def _ask_question(self, rpc_id: Any, message: str, schema: dict, *, plan_approval: bool = False,
@@ -4295,6 +4295,7 @@ class ChatSession:
                 "id": elicitation_id, "rpcId": rpc_id, "message": message,
                 "schema": schema, "at": _now_iso(), "planApproval": plan_approval, "plan": plan,
             }
+            self._write_state()  # first: the next daemon ends the cards it finds there
             self._emit_transcript(self._mapper.map_elicitation(
                 elicitation_id, message, schema, plan_approval=plan_approval, plan_cut=cut, plan_title=plan_title,
                 counted=acp_journal_mapper.only_counts(message, schema),
@@ -4304,7 +4305,6 @@ class ChatSession:
             due = threading.Timer(self.QUESTION_WAITS_S, self._journal_do, ("question_due", elicitation_id))
             due.daemon = True
             due.start()
-        self._write_state()
 
     # ------------------------------------------------------------------
     # sinks + state

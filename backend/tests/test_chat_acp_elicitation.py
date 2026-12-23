@@ -340,6 +340,8 @@ def test_plan_approval_flag_reaches_the_card_event():
                  "schema": SCHEMA, "planApproval": True},
     }
     assert _parse(line)[0]["planApproval"] is True
+    assert _parse(line)[0]["planCut"] is True, "nobody has said that it is whole"
+    line["data"]["planWhole"] = True
     assert not {"planCut", "planTitle"} & set(_parse(line)[0])
     line["data"] |= {"planCut": True, "planTitle": "Login"}
     assert (_parse(line)[0]["planCut"], _parse(line)[0]["planTitle"]) == (True, "Login")
@@ -374,8 +376,8 @@ def test_plan_approval_flag_reaches_the_card_event():
         assert "input" not in _parse(line)[0] and _parse(line)[0]["inputCut"] is True
 
 
-@pytest.mark.parametrize("over,said", [(0, None), (1, None), (0, True)])
-def test_a_plan_that_is_cut_here_or_before_offers_no_approval(over, said):
+@pytest.mark.parametrize("over,said,whole", [(0, None, True), (1, None, True), (0, True, True), (0, True, None), (0, None, None), (0, None, 1)])
+def test_a_plan_that_is_cut_here_or_before_offers_no_approval(over, said, whole):
     """Whoever cuts it: what is not all here cannot be approved."""
     line = {"type": "custom_message", "customType": "acp-elicitation", "content": "a plan", "id": "acp00020",
             "timestamp": "2026-10-13T10:00:00Z", "data": {"elicitationId": "el-0123456789ab"}}
@@ -383,15 +385,27 @@ def test_a_plan_that_is_cut_here_or_before_offers_no_approval(over, said):
                {"const": "Refine plan", "title": "No", "code": "plan_refine"}]
     line["data"] |= {"planApproval": True, "message": "x" * (omp_chat._PLAN_CHARS + over),
                      "schema": {"type": "object", "properties": {"value": {"type": "string", "oneOf": choices}}},
-                     **({"planCut": True} if said else {})}
+                     **({"planCut": True} if said else {}), **({"planWhole": whole} if whole else {})}
     [event] = _parse(line)
-    whole = not over and not said
+    whole = not over and not said and whole is True
     assert ("planCut" in event, len(event["message"])) == (not whole, omp_chat._PLAN_CHARS)
     assert event["schema"]["properties"]["value"]["oneOf"] == (choices if whole else choices[1:])
     for choice in choices:  # words nobody knows: only the daemon can tell which one approves
         del choice["code"]
     [event] = _parse(line)
+    assert event["schema"]["properties"]["value"]["oneOf"] == (choices if whole or said else choices[1:])
+    choices[1]["const"] = "Something else"
+    [event] = _parse(line)
     assert event["schema"]["properties"]["value"]["oneOf"] == (choices if whole or said else [])
+
+
+def test_a_plan_of_an_older_agent_cannot_be_approved_in_todays_view():
+    """Its card: cut at 4,000 characters without a word, the choices as plain words."""
+    line = {"type": "custom_message", "customType": "acp-elicitation", "content": "a plan", "id": "acp00020",
+            "timestamp": "2026-10-13T10:00:00Z", "data": {"elicitationId": "el-0123456789ab", "planApproval": True, "message": "x" * 4000,
+                "schema": {"type": "object", "properties": {"value": {"type": "string", "enum": ["Approve and execute", "Refine plan"]}}}}}
+    [event] = _parse(line)
+    assert event["planCut"] is True and event["schema"]["properties"]["value"]["enum"] == ["Refine plan"]
 
 
 @pytest.mark.parametrize("reason,heard", [("plan_changed", "plan_changed"), (None, None), ("", None), (["x"], None), ("r" * 900, "r" * 300)],

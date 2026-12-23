@@ -282,6 +282,9 @@ line about it.
 {"type":"request_closed","key":"req:el-3f…","turn":"t-9c…","status":"answered","answer":{"q0":"Red"},"reason":null,"ts":"…"}
 ```
 
+A question with `plan_approval: true` has `plan_whole: true` when `message` holds the whole plan, else `plan_cut: true`. A reader takes one
+with neither as cut and does not offer to approve it.
+
 `status`: `answered` · `declined` · `cancelled` · `expired`. A chat needs the operator exactly while a
 request is open. A permission that a rule answers without asking anybody is **no** request and has no line.
 The last line of a key counts: **`request_opened` after `request_closed` under the same key opens it

@@ -358,7 +358,7 @@ async def test_a_choice_that_lasts_says_for_what(permit):
 async def test_a_plan_is_there_whole_or_says_that_it_is_not(ask):
     choices = [{"const": "Approve and execute", "title": "Approve and execute", "code": "plan_approve"},
                {"const": "Later", "title": "Later", "code": "Not A Code"}]
-    plan = {"message": "Approve?\n" + "line\n" * 12_000 + "delete all", "plan_approval": True, "plan_title": "Notes",
+    plan = {"message": "Approve?\n" + "line\n" * 12_000 + "delete all", "plan_approval": True, "plan_whole": True, "plan_title": "Notes",
             "schema": {"type": "object", "properties": {"value": {"type": "string", "oneOf": choices}}}}
     seen = await ask.feed(ask.opened(plan))
     said = await ask.shown()
@@ -366,4 +366,22 @@ async def test_a_plan_is_there_whole_or_says_that_it_is_not(ask):
     assert [c.get("code") for c in said["schema"]["properties"]["value"]["oneOf"]] == ["plan_approve", None]
     assert await ask.feed(ask.opened(plan | {"message": plan["message"] + " and more"})) != seen, "another plan is another question"
     await ask.feed(ask.opened(plan | {"plan_cut": True}))
-    assert (await ask.shown())["plan_cut"] is True
+    said = await ask.shown()
+    assert said["plan_cut"] is True and [c["const"] for c in said["schema"]["properties"]["value"]["oneOf"]] == ["Later"]
+
+
+@pytest.mark.parametrize("whole", [None, 1, "yes", False])
+async def test_a_plan_nobody_calls_whole_cannot_be_approved(ask, whole):
+    """An older agent image cut it without a word."""
+    choices = [{"const": "Approve and execute", "code": "plan_approve"}, {"const": "Refine plan", "code": "plan_refine"}, {"const": "Go", "title": "Go"}]
+    plan = {"message": "Approve?\n" + "x" * 3990, "plan_approval": True, "plan_whole": whole, "schema": {"type": "object", "properties": {
+        "value": {"type": "string", "oneOf": choices}, "old": {"type": "string", "enum": ["Approve and execute", "Refine plan"]}}}}
+    await ask.feed(ask.opened(plan))
+    said = await ask.shown()
+    assert said["plan_cut"] is True and "plan_whole" not in said
+    fields = said["schema"]["properties"]
+    assert [c["const"] for c in fields["value"]["oneOf"]] == ["Refine plan"] and fields["old"]["enum"] == []
+    await ask.feed(ask.opened({**plan, "plan_approval": False}))
+    assert "plan_cut" not in await ask.shown() and (await ask.shown())["schema"]["properties"]["old"]["enum"], "an ordinary question"
+    await ask.feed(ask.opened({**plan, "schema": None}))
+    assert (await ask.shown())["schema"] is None

@@ -255,6 +255,23 @@ def schema(value: Any) -> dict[str, Any] | None:
     return {"type": "object", "properties": fields, **({"required": needed_} if needed_ else {})}
 
 
+def without_approval(form: dict[str, Any] | None, *, said: bool, refines: tuple[str, ...] = ()) -> dict[str, Any] | None:
+    """The form of a plan that is not all here, without the choice that
+    approves it. ``said``: the program said so itself and has taken that
+    choice away. Else only a choice stays that is known not to approve, by its
+    ``code`` or its words (``refines``)."""
+    def stays(one: Any) -> bool:
+        kind = one.get("code") if isinstance(one, dict) else None
+        if said:
+            return kind != "plan_approve"
+        return kind == "plan_refine" or kind is None and (one.get("const") if isinstance(one, dict) else one) in refines
+
+    if form is None:
+        return None
+    return {**form, "properties": {k: {**f, **{w: [c for c in f[w] if stays(c)] for w in ("oneOf", "enum") if isinstance(f.get(w), list)}}
+                                   if isinstance(f, dict) else f for k, f in form["properties"].items()}}
+
+
 def _covers(value: dict[str, Any]) -> dict[str, Any]:
     return {"tool": name(value.get("tool")), "until": "session" if value.get("until") == "session" else None}
 

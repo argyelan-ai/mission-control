@@ -811,7 +811,8 @@ least two).
 (`<session file without .jsonl>/local/…plan.md`). So the daemon reads that file, up to 64 Ki characters, and the card has all of it: `message` is
 omp's sentence, a line break and the plan. It takes a file that begins as omp shows it. Several can: a refined plan is often a file of its own. With the same text it does not
 matter which; else it has to be the newest and be named after the title (`<title>-plan.md`), which is how omp chooses. One that begins alike and cannot be read whole can be the one that is meant, so then it is not certain
-either; nor with a link, which is never followed. Otherwise the line has
+either; nor with a link, which is never followed. Then the line has `planWhole: true`, and only then can the plan be approved: MC treats a line
+without it (an older agent image cut every card at 4,000 characters without a word) as cut and takes the choice away. Otherwise the line has
 `planCut: true`, `message` is what omp showed, and approving is not among the choices, so an answer that approves is `bad_content`. What is whole is decided here, once: no layer
 behind the daemon takes less, and one that had to cut would set `planCut` and take the choice away as well. `planTitle` is the title
 by itself (300 characters), and the choices have a `code` when they are omp's known words. When somebody approves, the file is read again: a plan that is another

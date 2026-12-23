@@ -2053,9 +2053,11 @@ def _elicitation_event(
         message = values.shown(message)  # signs nobody sees are written out
         permission = {"permission": True, **_permission_asked(data)}
     plan = data.get("planApproval") is True
-    cut = plan and (data.get("planCut") is True or len(message) > _PLAN_CHARS)
-    if cut:  # whoever cut it: a plan that is not all here cannot be approved
-        schema = _without_approval(schema, known=data.get("planCut") is not True)
+    said = data.get("planCut") is True
+    # Whole is what the daemon says is whole: an older one cut it without a word.
+    cut = plan and (said or data.get("planWhole") is not True or len(message) > _PLAN_CHARS)
+    if cut:
+        schema = values.without_approval(schema, said=said, refines=("Refine plan",))
     return {
         "kind": "elicitation",
         "uuid": entry_id,
@@ -2072,22 +2074,6 @@ def _elicitation_event(
         **({"counted": True} if data.get("counted") is True else {}),
         **permission,
     }
-
-
-def _without_approval(schema: dict[str, Any], *, known: bool) -> dict[str, Any]:
-    """The form of a plan without the choice that approves it. ``known``:
-    only a choice known not to approve stays (the daemon has not taken it
-    away itself)."""
-    def stays(choice: Any) -> bool:
-        code = choice.get("code") if isinstance(choice, dict) else None
-        return code == "plan_refine" if known else code != "plan_approve"
-
-    def kept(field: Any) -> Any:
-        if not isinstance(field, dict) or not isinstance(field.get("oneOf"), list):
-            return field
-        return {**field, "oneOf": [c for c in field["oneOf"] if stays(c)]}
-
-    return {**schema, "properties": {k: kept(f) for k, f in schema["properties"].items()}}
 
 
 def _permission_asked(raw: dict[str, Any]) -> dict[str, Any]:
