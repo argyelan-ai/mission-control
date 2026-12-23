@@ -758,6 +758,82 @@ def test_a_chat_in_which_messages_wait_keeps_its_place(tmp_path, monkeypatch):
         h.close()
 
 
+@pytest.mark.parametrize("opened", [True, False])
+def test_a_held_chat_without_a_program_takes_no_place(tmp_path, monkeypatch, opened):
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (60,))
+    monkeypatch.setattr(acp_chat_pool, "WRITTEN_AGAIN_S", 0.1)
+    monkeypatch.setattr(DeadClient, "broken", not opened)
+    h = Harness(tmp_path, FakeMc(), client_class=DeadClient, max_open=1)
+    say = lambda chat, text: h.send({"op": "prompt", "text": text, "chatId": chat, "messageId": f"m-{text}"})  # noqa: E731
+    full = lambda chat: {"ok": False, "error": "chats_busy", "limit": 1, "chats": [chat]}  # noqa: E731
+    try:
+        if opened:
+            say(A, "hello")
+            _wait(h.chat(A))
+            monkeypatch.setattr(DeadClient, "broken", True)
+            monkeypatch.setattr(h.chat(A), "_client_alive", lambda: False)
+            for text in ("fails", "waits"):
+                say(A, text)
+                _wait(h.chat(A))
+        else:
+            say(A, "waits")
+            assert _soon(lambda: h.clients and h.clients[0].closed)
+        assert say(B, "other") == full(A), "it is tried again soon, so it needs its place"
+        h.send({"op": "cancel", "chatId": A})
+        assert _soon(lambda: say(B, "other")["ok"])
+        monkeypatch.setattr(DeadClient, "broken", False)
+        gate = threading.Event()
+        if h.chat(B) is None:  # it was tried while nothing opened
+            assert say(B, "again")["ok"] and h.chat(B) is not None
+        _wait(h.chat(B))
+        h.chat(B)._client.turns.append({"gate": gate})
+        say(B, "long")
+        assert say(A, "now") == full(B), "somebody else has the place"
+        assert h.send({"op": "delivery", "messageId": "m-waits", "chatId": A})["delivery"]["state"] in ("queued", "starting")
+        gate.set()
+        _wait(h.chat(B))
+        assert say(A, "now")["ok"], "B is at rest and makes room"
+        if opened:
+            monkeypatch.setattr(h.pool.get(A), "_client_alive", lambda: True)
+        assert _soon(lambda: user_texts(read_lines(h.chat(A).transcript_path))[-2:] == ["waits", "now"])
+    finally:
+        h.close()
+
+
+def test_a_held_chat_with_a_program_keeps_its_place(tmp_path):
+    """Its program is not ended for another chat."""
+    h, gate = Harness(tmp_path, FakeMc(), max_open=1), threading.Event()
+    try:
+        h.send({"op": "prompt", "text": "hello", "chatId": A})
+        chat = h.chat(A)
+        _wait(chat)
+        chat._client.turns.append({"gate": gate})
+        h.send({"op": "prompt", "text": "long", "chatId": A})
+        h.send({"op": "prompt", "text": "waits", "mode": "queue", "chatId": A})
+        h.send({"op": "cancel", "chatId": A})
+        gate.set()
+        _wait(chat)
+        assert [j["text"] for j in chat.state()["queue"]] == ["waits"]
+        assert h.send({"op": "prompt", "text": "other", "chatId": B})["error"] == "chats_busy" and h.pool.get(A) is chat
+    finally:
+        gate.set()
+        h.close()
+
+
+def test_a_chat_at_rest_whose_program_has_ended_makes_room(tmp_path):
+    """Nothing waits in it, so nobody has to keep it."""
+    h = Harness(tmp_path, FakeMc(), max_open=1)
+    try:
+        for chat_id in (A, B, C):
+            assert h.send({"op": "prompt", "text": "hello", "chatId": chat_id})["ok"]
+            chat = h.chat(chat_id)
+            _wait(chat)
+            chat._client_alive = lambda: False
+            assert list(h.pool._chats) == [chat_id]
+    finally:
+        h.close()
+
+
 @pytest.mark.parametrize("how", ["taken back", "the daemon ends"])
 def test_a_new_chat_in_an_outage_does_not_go_on_for_nothing(outage, how):
     outage.pauses(60)

@@ -90,6 +90,11 @@ CHATS_DIRNAME = "chats"
 #: beside that is code. A command that prints without end: 500 to 1,000 MB.
 #: NOT measured: MCP servers, a browser, a real model. So count 200 MB for each
 #: open chat, and 1.2 GB for six (docs/setup/chat-core.md).
+#: A place is for a PROGRAM. A chat in which a Stop holds messages and no
+#: program runs needs none. One whose program still runs keeps its place, and
+#: its program is not ended for another chat: decided on 23 December 2026,
+#: because six such chats at once are too rare for one more way of ending
+#: programs, and the refusal names them.
 DEFAULT_MAX_OPEN = 6
 
 #: The card when MC refused the pin (another chat holds the id, or the chat
@@ -271,6 +276,13 @@ class PinnedChatSession(acp_chat.ChatSession):
         self._restore_after_turn: Optional[dict] = None
         # Stop was pressed before all that waited for the opening had come in.
         self.early_hold = False
+
+    def resting(self) -> bool:
+        """A Stop holds what waits here and no program runs: nothing happens
+        until somebody writes."""
+        with self._lock:
+            return bool(self._queue) and not self._busy and self._again is None and not self.inflight \
+                and (self._session_id is None or not self._client_alive())
 
     def hold(self, job: dict) -> dict:
         """A message that comes in after a Stop: it waits, as one that waited
@@ -822,6 +834,8 @@ class _Opening:
         self.anew = False
         #: Stop was pressed: what waits is held until somebody writes.
         self.held = False
+        #: ... and no program runs meanwhile, so it takes no place.
+        self.resting = False
 
     def add(self, job: dict) -> None:
         """Caller holds the pool's lock."""
@@ -855,12 +869,14 @@ class _Opening:
                 if self.tries >= len(acp_chat.OPEN_AGAIN_S):
                     return False
                 until, self.tries = tried + acp_chat.open_again_in(self.tries), self.tries + 1
+            self.resting = held
             left = None if held else until - time.monotonic()
             say("process_exit", None if held else acp_chat._iso_in(left))
             if left is not None and left <= 0:
                 return True
             self.wake.wait(left)
             self.wake.clear()
+        self.resting = False
         return False
 
 
@@ -936,6 +952,10 @@ class ChatPool:
                     stale, chat = chat, None
                 else:
                     stale = None
+                known = self._opening.get(chat_id)
+                resting = chat.resting() if chat is not None else known is not None and known.resting
+                if resting and op in _STARTING_OPS and self._no_place_locked():
+                    return self._full_locked()  # it had given its place away
                 if chat is not None:
                     chat.inflight += 1
                     chat.last_used = time.monotonic()
@@ -945,8 +965,7 @@ class ChatPool:
                 if chat is None and opening is None and op in _STARTING_OPS:
                     if self._closed:
                         return {"ok": False, "error": "not_started"}
-                    if len(self._chats) + len(self._opening) >= self._max_open \
-                            and not self._evict_locked():
+                    if self._no_place_locked():
                         if stale is not None:
                             stale.close()
                         return self._full_locked()
@@ -1073,7 +1092,7 @@ class ChatPool:
                 stale = None
             fresh = chat is None
             if fresh:
-                if len(self._chats) >= self._max_open and not self._evict_locked():
+                if self._no_place_locked():
                     answer: Optional[dict] = self._full_locked()
                 else:
                     answer = None
@@ -1250,11 +1269,20 @@ class ChatPool:
             target = chat
         target._emit_error(CHAT_OPEN_FAILED, detail, text=_CHAT_OPEN_FAILED_TEXT, data=data)
 
+    def _no_place_locked(self) -> bool:
+        """Every place is taken, and nobody can make room."""
+        return len(self._at_work_locked()) >= self._max_open and not self._evict_locked()
+
+    def _at_work_locked(self) -> list[str]:
+        """The chats that take a place: a program runs in them, or will soon."""
+        return [*(i for i, c in self._chats.items() if not c.resting()),
+                *(i for i, o in self._opening.items() if not o.resting)]
+
     def _full_locked(self) -> dict:
         """Every place is taken by a chat that works; which ones, so that the
         operator can end one."""
         return {"ok": False, "error": "chats_busy", "limit": self._max_open,
-                "chats": [*self._chats, *self._opening]}
+                "chats": self._at_work_locked()}
 
     def _evict_locked(self) -> bool:
         idle = [c for c in self._chats.values()
