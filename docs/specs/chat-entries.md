@@ -157,6 +157,7 @@ it says so: `working`, `canStop` and `turn.status` are `unknown`, `background` i
 
 | Field | Answers |
 |---|---|
+| `title` | what the chat is called: the name a person gave it, else the title of its program, else the beginning of the operator's first message (60 characters, without markdown, never a command), else the name of its file. `null`: nothing yet, the client says "new chat" in its own language. An agent's own chat is called like the agent. What a task, the voice or a request said never names a chat |
 | `working` | **Does anything of this chat still work?** A turn, one the harness began itself, or a helper after the reply. `yes` · `no` · `unknown` |
 | `canStop` | is there something Stop would end: the same three words |
 | `turn.status` | `unknown` (no journal was read yet; **never shown as idle**) · `idle` · `running` · `waiting` (a request is open) · `stale` (a turn is open, and nothing was heard for 100 s). `turn.turns`: the open ones, oldest first; there can be several |

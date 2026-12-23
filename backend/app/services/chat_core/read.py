@@ -170,6 +170,7 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
     chat of which nothing is known yet: what it can do is. ``user``: whose
     ``canSend`` it says."""
     from app.services import chat_messages
+    from app.services.chat_core.title import title_of
     from app.services.chat_place import may_command
 
     facts = chat.state and {**chat.state, "requests": await _still_open(session, chat.id, chat.state["requests"])}
@@ -189,7 +190,7 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
     }
     doc = state.unknown_document(queue, **known) if facts is None else state.document(
         {**facts, "queue": queue}, rev=chat.state_rev, **known)
-    return doc | {"canSend": await may_command(session, user, chat)}
+    return doc | {"title": await title_of(session, chat, doc["title"], queue), "canSend": await may_command(session, user, chat)}
 
 
 @dataclass(frozen=True)
