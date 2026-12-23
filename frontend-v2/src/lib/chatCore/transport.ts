@@ -14,6 +14,10 @@ import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, Known, LivePart, O
 
 /** The server answered "no". `reason` is a code the view translates. */
 export interface Stopped {
+  /** `false`: the turn it named was over, or not alone (`reason`). The lists
+   *  count all the same. */
+  stopped?: boolean;
+  reason?: string;
   withdrawn?: Withdrawn[];
   kept?: string[];
 }
@@ -93,8 +97,9 @@ export interface Stop {
   /** Those of others that were seen waiting when it was pressed. What is in
    *  neither list was written after it, and runs. */
   others: string[];
-  /** Only this turn. For a stop that goes out late: what runs by then can be
-   *  another one, which nobody wanted to stop (409 `turn_over`). */
+  /** Only this turn, the one seen at the press: a stop can arrive late, and what
+   *  runs by then can be another one, which nobody wanted to stop. A helper that
+   *  works on has none. */
   turn?: string;
 }
 
@@ -238,7 +243,7 @@ export function httpTransport(chatId: string): Transport {
     },
     dismiss: (id) => call(`${messagePath(id)}/dismiss`, { method: "POST" }),
     cancel: async ({ stopId, own, others, turn }) => {
-      const texts = (said: Stopped): Stopped => ({ withdrawn: Array.isArray(said.withdrawn) ? said.withdrawn.filter((m) => m && typeof m === "object").map(withOrigin) : [], kept: Array.isArray(said.kept) ? said.kept.filter((k) => typeof k === "string") : [] });
+      const texts = (said: Stopped): Stopped => ({ ...(said.stopped === false ? { stopped: false, reason: String(said.reason ?? "") } : {}), withdrawn: Array.isArray(said.withdrawn) ? said.withdrawn.filter((m) => m && typeof m === "object").map(withOrigin) : [], kept: Array.isArray(said.kept) ? said.kept.filter((k) => typeof k === "string") : [] });
       try {
         const said = await post<Stopped | undefined>("/cancel", { takeBack: own, others, stopId, ...(turn ? { turn } : {}) }, STOP_TIMEOUT_MS);
         return said && texts(said);

@@ -61,6 +61,8 @@ export const HIDDEN_MS = 30_000;
 const HIDDEN_AGAIN_MS = 5_000;
 /** So often a stop that could not leave is tried again. */
 const HELD_MS = 5_000;
+/** So long after the press a stop may still mean "whatever runs". */
+const FRESH_MS = 5_000;
 const FRAME_MS = 16;
 const RETRY_BASE_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
@@ -1091,16 +1093,17 @@ export class ChatSession {
     };
     let answer: Awaited<ReturnType<Transport["cancel"]>>;
     let unanswered = false;
-    const queued = (this.snap.store.state?.queue ?? []).flatMap((q) => q.messageId ?? []);
-    const seen = items.flatMap((i) => [waitingOf(i)?.messageId, ...(i.type === "message" && waits.has(i.status.kind) ? [i.messageId] : [])]).filter((id): id is string => !!id);
+    const queued = (this.snap.store.state?.queue ?? []).flatMap((q) => (q.messageId && waits.has(q.state) ? [q.messageId] : []));
+    const seen = items.flatMap((i) => [waits.has(waitingOf(i)?.state ?? "") ? waitingOf(i)?.messageId : null, ...(i.type === "message" && waits.has(i.status.kind) ? [i.messageId] : [])]).filter((id): id is string => !!id);
     const others = [...new Set([...queued, ...seen])].filter((id) => !order.includes(id));
-    const stop: Stop = { stopId: batch, own: order, others };
-    /** The turn to stop late, if it comes to that. A helper that works on has none. */
-    const turn = work === "background" ? undefined : work.split(" ").at(-1);
+    // Of several turns the one with a message: its stop ends the agent's own as well.
+    const turns = work === "background" ? [] : work.split(" ");
+    const turn = turns.findLast((id) => items.some((i) => i.type === "turn" && i.turnId === id && i.turn?.trigger === "message")) ?? turns.at(-1);
+    const stop: Stop = { stopId: batch, own: order, others, ...(turn ? { turn } : {}) };
     // From the press on: a reload before its answer must not lose it.
     if (turn) this.outboxStore.holdStop({ ...stop, turn });
     /** What an attempt without an outcome had in its hand. */
-    const beside: Required<Stopped> = { withdrawn: [], kept: [] };
+    const beside: Required<Pick<Stopped, "withdrawn" | "kept">> = { withdrawn: [], kept: [] };
     const note = (e: unknown) => {
       if (!(e instanceof Unreachable)) return;
       beside.withdrawn.push(...(e.beside.withdrawn ?? []));
@@ -1108,6 +1111,8 @@ export class ChatSession {
     };
     try {
       answer = await this.transport.cancel(stop).catch((e: unknown) => {
+        // This agent cannot tell its turns apart. Pressed just now, it means what runs.
+        if (e instanceof Refused && e.reason === "unsupported" && turn && this.now() - now < FRESH_MS) return this.transport.cancel({ stopId: this.newId(), own: order, others });
         if (e instanceof Refused) throw e;
         // No answer: the same stop is asked for once more. It brings back also
         // what has no id.
@@ -1118,7 +1123,7 @@ export class ChatSession {
     } catch (e) {
       note(e);
       // "Nothing runs" is what was asked for: the end is on its way.
-      const fine = e instanceof Refused && e.reason === "nothing_running";
+      const fine = e instanceof Refused && ["nothing_running", "turn_over"].includes(e.reason);
       clearTimeout(this.stopTimer);
       this.set({ stopping: null });
       if (isSignedOut(e)) this.signedOut();
@@ -1131,7 +1136,7 @@ export class ChatSession {
         const left = waiting.filter((_, n) => stays[n]);
         for (const m of left) letGo(m.messageId);
         waiting = waiting.filter((_, n) => !stays[n]);
-        if (unanswered || waiting.length) this.stopUnanswered();
+        if (unanswered || waiting.length || e.reason === "unsupported") this.stopUnanswered();
         else if (!isSignedOut(e)) this.notify(e.reason);
       } else if (!fine && turn && e instanceof Unreachable && !e.said.reason) {
         // It did not get through, or its answer did not. It is asked for again
@@ -1151,6 +1156,7 @@ export class ChatSession {
       this.set({ kept: new Set([...this.snap.kept, ...kept]) });
       this.notify("kept");
     }
+    this.nothingStopped(answer);
     // In the order they were sent; one without an id came from the other view.
     const after = this.end();
     const isText = (m: Pick<Waiting, "text" | "cut">, text: string) => (m.cut ? text.startsWith(m.text) : text === m.text);
@@ -1218,6 +1224,7 @@ export class ChatSession {
     try {
       const said = await this.transport.cancel(held);
       this.settleHeld(held, said);
+      this.nothingStopped(said);
       // What has no id stands only here.
       for (const m of said?.withdrawn ?? []) if (!m.messageId) this.keep({ messageId: this.newId(), text: m.text ?? "", attachments: m.attachments ?? [], after: this.end(), createdAt: this.now(), phase: "found", from: whoseIs(m, "other") ?? "other" });
     } catch (e) {
@@ -1241,6 +1248,15 @@ export class ChatSession {
     } finally {
       if (!this.held) this.outboxStore.holdStop(null);
     }
+  }
+
+  /** What was to be stopped had ended, which is what was wanted. Or it goes on
+   *  beside the next message: then the operator decides. */
+  private nothingStopped(said: Stopped | undefined) {
+    if (said?.stopped !== false) return;
+    clearTimeout(this.stopTimer);
+    this.set({ stopping: null });
+    if (said.reason !== "turn_over") this.notify(said.reason || "stop_unanswered");
   }
 
   /** The words this device holds for it since the press: the answer has them,

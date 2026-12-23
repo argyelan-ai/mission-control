@@ -837,7 +837,7 @@ describe("a stop without a connection", () => {
     server.reachable = true;
     await tick(20_000);
     expect(stops.slice(before)).toEqual([{ ...stops[0], turn: "T" }]);
-    expect(stops[0].turn).toBeUndefined(); // tapped with a connection it means whatever runs
+    expect(stops[0].turn).toBe("T"); // from the first try on: it can arrive late as well
     expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopping: "T" });
     server.write("t", turn("ended", { reason: "cancelled" }));
     await tick();

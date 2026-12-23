@@ -119,6 +119,98 @@ describe("what a stop concerns", () => {
   });
 });
 
+describe("the turn that was seen at the press", () => {
+  it("is named from the first try on, so that a late one ends nothing else", async () => {
+    const s = await open({ cancel: async (stop) => { stops.push(stop); throw new Unreachable(); } });
+    await s.cancel();
+    expect(stops.map((x) => x.turn)).toEqual(["T", "T"]);
+  });
+
+  it("of several the one with a message is named: a stop of that one ends the others as well", async () => {
+    server.write("own", turn("running", { trigger: "harness" }), { turn: "OWN" });
+    const s = await open();
+    await s.cancel();
+    expect(stops[0].turn).toBe("T");
+  });
+
+  it("a helper that works on has none", async () => {
+    server.write("t", turn("ended"));
+    server.state = state(1, { working: "no", canStop: "yes", background: { running: 1, steps: [] } } as never);
+    const s = await open();
+    await s.cancel();
+    expect(stops).toHaveLength(1);
+    expect(stops[0].turn).toBeUndefined();
+  });
+
+  it.each([
+    ["turn_over", null],
+    ["turn_not_alone", { code: "turn_not_alone" }],
+  ])("nothing was stopped (%s), and the words come back all the same", async (reason, notice) => {
+    window.localStorage.setItem("chat.written..c1", JSON.stringify(["m1", "m2"]));
+    const retract = vi.fn(async () => undefined);
+    const s = await open({ retract, cancel: async () => ({ stopped: false, reason, withdrawn: [{ messageId: "m1", text: "m1 in full" }], kept: ["m2"] }) });
+    queue("m1", "m2");
+    await tick();
+    await s.cancel();
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, stopHeld: null, stopOpen: null });
+    expect(s.getSnapshot().outbox.map((i) => [i.text, i.phase])).toEqual([["m1 in full", "returned"]]);
+    expect([...s.getSnapshot().kept]).toEqual(["m2"]);
+    if (notice) expect(s.getSnapshot().notice).toMatchObject(notice);
+    expect(retract).not.toHaveBeenCalled();
+  });
+
+  it("an older agent image says that the turn was over: that is no fault", async () => {
+    const s = await open({ cancel: async () => { throw new Refused(409, "turn_over"); } });
+    await s.cancel();
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, stopHeld: null, stopOpen: null, notice: null });
+  });
+
+  it("sent late, and the turn is not alone any more: that is said, and Stop is offered again", async () => {
+    const s = await open({ cancel: async () => (reach(), { stopped: false, reason: "turn_not_alone", withdrawn: [], kept: [] }) });
+    server.reachable = false;
+    server.cut();
+    await s.cancel();
+    server.reachable = true;
+    await tick(5_500);
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, stopHeld: null, notice: { code: "turn_not_alone" } });
+  });
+
+  it("an agent that cannot stop one turn alone: a fresh press goes once more without it", async () => {
+    const s = await open({ cancel: async (stop) => { stops.push(stop); if (stop.turn) throw new Refused(409, "unsupported"); return undefined; } });
+    await s.cancel();
+    expect(stops.map((x) => x.turn)).toEqual(["T", undefined]);
+    expect(stops[1].stopId).not.toBe(stops[0].stopId);
+    expect(s.getSnapshot()).toMatchObject({ stopping: "T", notice: null });
+  });
+
+  it("but not when that took long: by then something else can run", async () => {
+    const s = await open({ cancel: async (stop) => {
+      stops.push(stop);
+      await new Promise((r) => setTimeout(r, 12_000));
+      throw new Refused(409, "unsupported");
+    } });
+    void s.cancel();
+    await tick(13_000);
+    expect(stops).toHaveLength(1);
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, stopOpen: "T", notice: { code: "stop_unanswered" } });
+  });
+
+  it("the server's word that nothing was stopped gets through", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ stopped: false, reason: "turn_over", withdrawn: [], kept: [], lost: ["b"] }), { status: 200 }));
+    const answer = await httpTransport("c").cancel({ stopId: "s", own: [], others: ["b"], turn: "T" });
+    vi.unstubAllGlobals();
+    expect(answer).toMatchObject({ stopped: false, reason: "turn_over" });
+  });
+});
+
+it("what is lost already does not wait: it is not named to a stop", async () => {
+  const s = await open();
+  server.say(state(server.nextRev - 1, { working: "yes", queue: [...waits("w"), { messageId: "gone", preview: "gone", text: "gone", origin: "operator", state: "lost", reason: "cancelled" } as never, { messageId: "far", text: "far", origin: "handoff", state: "lost" } as never] }));
+  await tick();
+  await s.cancel();
+  expect(stops[0].others).toEqual(["w"]);
+});
+
 describe("a stop that waits for a connection", () => {
   const press = async () => {
     const s = await open();

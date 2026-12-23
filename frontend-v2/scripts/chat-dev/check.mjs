@@ -1658,6 +1658,8 @@ const CHECKS = {
     await other.close();
   },
   "written right after a stop EIN-03": async () => {
+    /** An empty chat for every scene. */
+    const fresh = async () => (await dev("reset"), open("playground"));
     const stopped = async (p) => {
       await p.say("sleep");
       await p.runs();
@@ -1669,7 +1671,7 @@ const CHECKS = {
       same([await p.phase(text), await p.messages(), await p.field.inputValue()], ["sent", 2, ""], `${how}: it stands there once, as sent`);
     };
     for (const n of [1, 2, 3, 4]) {
-      const p = await open("playground");
+      const p = await fresh();
       await stopped(p);
       await p.btn(T.composer.stop).click();
       await sleep(100);
@@ -1677,7 +1679,7 @@ const CHECKS = {
       await runsAfter(p, `short, at once ${n}`, "at once");
       await p.page.close();
     }
-    const slow = await open("playground");
+    const slow = await fresh();
     await stopped(slow);
     await dev(server.real ? "stopFails" : "slowStop", { on: true });
     await slow.btn(T.composer.stop).click();
@@ -1687,7 +1689,7 @@ const CHECKS = {
     await runsAfter(slow, "short, while it stops", "2 s later, the agent slow to stop");
     await dev(server.real ? "stopFails" : "slowStop", { on: false });
 
-    const late = await open("playground");
+    const late = await fresh();
     await stopped(late);
     await dev("down", { on: true });
     await late.btn(T.composer.stop).click();

@@ -628,12 +628,15 @@ async function command(req, chat, rest, raw) {
     const outcome = trouble.stopFails ? "incomplete" : "stopped";
     // The turn ends with the next tick; before that the queue is empty.
     // A stop that went out late names its turn: another one is not to be ended.
-    if (body.turn && chat.turn?.id !== body.turn) return [409, { reason: "turn_over" }];
+    const over = !!body.turn && chat.turn?.id !== body.turn;
+    if (over && !Array.isArray(body.takeBack)) return [409, { reason: "turn_over" }];
     // Only what the asking device wrote goes back to it; the rest stays as not sent.
     const own = Array.isArray(body.takeBack) ? body.takeBack : body.takeBack ? [...chat.queue] : [];
-    const withdrawn = chat.turn ? own.filter((m) => chat.queue.includes(m)).map((m) => withdraw(chat, m)[1]).filter((m) => m?.messageId) : [];
+    const withdrawn = chat.turn || over ? own.filter((m) => chat.queue.includes(m)).map((m) => withdraw(chat, m)[1]).filter((m) => m?.messageId) : [];
     // `others`: those the view saw waiting. What is in neither list was written after the press, and runs.
-    if (chat.turn && Array.isArray(body.takeBack)) for (const m of chat.queue) if ((!body.others || body.others.includes(m)) && ["queued", "accepted"].includes(chat.sent.get(m).state)) Object.assign(chat.sent.get(m), { state: "lost", reason: "cancelled" });
+    if ((chat.turn || over) && Array.isArray(body.takeBack)) for (const m of chat.queue) if ((!body.others || body.others.includes(m)) && ["queued", "accepted"].includes(chat.sent.get(m).state)) Object.assign(chat.sent.get(m), { state: "lost", reason: "cancelled" });
+    // Nothing is stopped then, and the lists count all the same.
+    if (over) return chat.setState(), [200, { stopped: false, reason: "turn_over", withdrawn, kept: [] }];
     if (chat.turn) {
       const { id: turn } = chat.turn;
       if (trouble.slowStop) await sleep(5_000);
