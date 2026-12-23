@@ -7,7 +7,7 @@ import { Button } from "@/components/foundation/Button";
 import { Divider, Skeleton, Spinner } from "@/components/foundation/Indicators";
 import { ScrollAnchorContext } from "@/hooks/useScrollAnchor";
 import { isForThisView, placeAfter, waitingOf, type NoteItem } from "@/lib/chatCore/timeline";
-import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
+import { isNamed, type ChatSession, type ChatSnapshot } from "@/lib/chatCore/session";
 import { LineButton } from "./LineButton";
 import { Foreign } from "./Foreign";
 import { Guard } from "./Guard";
@@ -41,8 +41,8 @@ const THEIR_OWN = new Set(["task", "nudge", "handoff"]);
 function TakeBack({ item, onTakeBack }: { item: NoteItem; onTakeBack: (id: string) => Promise<void> }) {
   const t = useTranslations("conversation.message");
   const waits = waitingOf(item);
-  const id = waits?.messageId;
-  if (!useContext(MayWrite) || !id || THEIR_OWN.has(waits.from)) return null;
+  const id = waits?.messageId ?? null;
+  if (!useContext(MayWrite) || !waits || !isNamed(id) || THEIR_OWN.has(waits.from)) return null;
   return <LineButton className="-ml-2.5 self-start touch:-ml-3" onClick={() => void onTakeBack(id)}>{t("takeBack")}</LineButton>;
 }
 

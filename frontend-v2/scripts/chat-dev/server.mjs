@@ -708,6 +708,7 @@ const server = createServer(async (req, res) => {
   const path = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   if (path[0] === "__dev") {
     try {
+      if (!dev[path[1]]) return json(res, 501, { error: `${path[1]}: only with the tap in front of it` });
       return json(res, 200, dev[path[1]](raw.length ? JSON.parse(raw) : {}) ?? {});
     } catch (e) {
       return json(res, 400, { error: String(e) });

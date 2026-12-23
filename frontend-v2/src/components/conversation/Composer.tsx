@@ -64,6 +64,7 @@ type TextFor = "answer" | "choose" | "blocked" | "gone";
 type Gone = "answered" | "changed" | "closed";
 
 interface StatusProps {
+  onOpen: () => Promise<void>;
   chat: ChatSnapshot;
   text: TextFor | null;
   /** What became of the question the text was an answer to. */
@@ -105,18 +106,29 @@ function useQuiet(heardAt: string | null | undefined): number | null {
 
 /** The chat's program does not start: when it is tried again. In minutes, so that
  *  the words do not change under a screen reader's voice. */
-function NotOpen({ nextTry }: { nextTry: string | null }) {
+function NotOpen({ nextTry, onTry }: { nextTry: string | null; /** The server can try at once. */ onTry: (() => Promise<void>) | null }) {
   const t = useTranslations("conversation.notOpen");
   useNow(5_000);
   const at = Date.parse(nextTry ?? "");
   const left = at - serverNow();
-  return <span className="min-w-0 flex-1">{Number.isNaN(at) ? t("waits") : left <= 0 ? t("now") : left < 60_000 ? t("soon") : t("later", { minutes: Math.ceil(left / 60_000) })}</span>;
+  const [asked, setAsked] = useState(false);
+  const words = <span className="min-w-0 flex-1">{Number.isNaN(at) ? t("waits") : left <= 0 ? t("now") : left < 60_000 ? t("soon") : t("later", { minutes: Math.ceil(left / 60_000) })}</span>;
+  if (!onTry || !(left > 0)) return words;
+  return (
+    <>
+      {words}
+      <LineButton className="shrink-0" disabled={asked} onClick={() => {
+        setAsked(true);
+        void onTry().finally(() => setAsked(false));
+      }}>{t("tryNow")}</LineButton>
+    </>
+  );
 }
 
 /** Above the field while anything of the chat works, also when the answer is
  *  finished and only a helper works on. Silent while the connection is gone:
  *  the strip under the header says what is known then. */
-function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, escAgain, onStop }: StatusProps) {
+function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, escAgain, onStop, onOpen }: StatusProps) {
   const t = useTranslations("conversation");
   const { since, waiting, helpers, work, working } = chat.timeline;
   const notOpen = chat.store.state?.notOpen ?? null;
@@ -133,16 +145,20 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   ) : null;
   const waited = chat.timeline.items.reduce((n, i) => (i.type === "turn" && i.turn?.status === "running" ? n + waitedFor(i.steps, serverNow()) : n), 0);
   let line: ReactNode;
+  const saysSo = chat.timeline.items.some((i) => i.type === "message" && (i.status.kind === "accepted" || i.status.kind === "starting"));
   if (chat.stopHeld && text !== "gone") line = <span className="min-w-0 flex-1">{t("composer.stopHeld")}</span>;
   else if (escAgain) line = <span className="min-w-0 flex-1">{t("composer.escAgain")}</span>;
   else if (stopUnconfirmed && text !== "gone") line = <><IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} /><span className="min-w-0 flex-1">{t(chat.timeline.stopUnconfirmed ? "turn.stopUnconfirmed" : "composer.stopOpen")}</span></>;
   else if (text) line = <span className="min-w-0 flex-1">{text === "gone" ? t(`composer.gone.${gone}`) : t(`composer.${{ answer: "isAnswer", choose: "begunBefore", blocked: "waitsAbove" }[text]}`)}</span>;
   else if (elsewhere) line = <span className="min-w-0 flex-1">{t(`composer.${elsewhere}`)}</span>;
-  else if (notOpen) line = <NotOpen nextTry={notOpen.nextTry} />;
+  else if (notOpen) line = <NotOpen nextTry={notOpen.nextTry} onTry={chat.store.state?.capabilities?.open && mayStop ? onOpen : null} />;
+  // The message that waits for its first word says it already, right above.
+  else if (chat.timeline.unheard && saysSo) line = null;
   else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
   else if (quiet !== null && since && !waiting) line = <span className="min-w-0 flex-1">{t("composer.quiet", { seconds: quiet })}</span>;
   else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} waited={waited} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
   const choices = !!text && (!stopUnconfirmed || text === "gone");
+  if (!line && !stop && !choices) return null;
   // With a very large font and a keyboard open there is room for the choices or
   // for the sentence above them. The buttons say it as well: they stay.
   // With a very large font the words take the whole width. What the screen has
@@ -436,7 +452,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   if (chat.store.state?.canSend === false) 
     return (
       <>
-        <Status chat={chat} text={null} gone="closed" canAnswer={false} asks={false} elsewhere={null} onAnswer={() => {}} onSkip={null} skipStops={false} stopHere={false} mayStop={false} onStop={() => {}} />
+        <Status onOpen={session.openNow} chat={chat} text={null} gone="closed" canAnswer={false} asks={false} elsewhere={null} onAnswer={() => {}} onSkip={null} skipStops={false} stopHere={false} mayStop={false} onStop={() => {}} />
         <p className="shrink-0 px-2 py-4 pb-safe text-center text-sm text-ui-muted-foreground">{t("composer.readOnly")}</p>
       </>
     );
@@ -447,7 +463,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
         <OtherDraft draft={draft} />
         <PlanHint session={session} chat={chat} />
       </div>
-      <Status chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={ask || !open.length ? null : open.every((w) => isDecidable(w.request)) ? (something ? "waitsAllow" : null) : "waitsPermission"} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} escAgain={escAsked && canStop} onStop={() => void stop()} />
+      <Status onOpen={session.openNow} chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={ask || !open.length ? null : open.every((w) => isDecidable(w.request)) ? (something ? "waitsAllow" : null) : "waitsPermission"} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} escAgain={escAsked && canStop} onStop={() => void stop()} />
       <div className={cn(ROW, "shrink-0 pb-safe md:mb-3")}>
       <div data-composer className="@container relative z-20 ui-focus-within rounded-xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />

@@ -6814,6 +6814,7 @@
       "signIn": "Anmelden",
       "queued": "Wartet, bis der Agent fertig ist",
       "down": "Wartet, bis der Agent startet",
+      "held": "Wartet: geht mit deiner nächsten Nachricht hinaus",
       "takeBack": "Zurückziehen",
       "starting": "Startet …",
       "lost": "Agent hat sie nicht erhalten",
@@ -7028,6 +7029,7 @@
       "footnoteBack": "Zurück zu Anmerkung {n} im Text"
     },
     "notOpen": {
+      "tryNow": "Jetzt versuchen",
       "now": "Das Programm des Agenten startet nicht. Es wird gerade nochmals versucht.",
       "soon": "Das Programm des Agenten startet nicht. Es wird in weniger als einer Minute nochmals versucht.",
       "later": "Das Programm des Agenten startet nicht. Es wird in {minutes, plural, one {etwa # Minute} other {etwa # Minuten}} nochmals versucht.",

@@ -15,6 +15,7 @@ import { useNow } from "@/hooks/useNow";
 import type { OutboxItem } from "@/lib/chatCore/outbox";
 import type { MessageItem } from "@/lib/chatCore/timeline";
 import type { SentAttachment } from "@/lib/chatCore/types";
+import { isNamed } from "@/lib/chatCore/session";
 import { cn } from "@/lib/utils";
 import { LineButton } from "./LineButton";
 import { Clamp } from "./Clamp";
@@ -56,6 +57,14 @@ const Line = ({ stacked, children }: { /** On a phone always the words above the
 );
 
 /** The buttons of a line stay together as long as there is room for them. */
+/** After a stop what was written since runs at once: only what stays is held. */
+const HELD_MS = 2_000;
+function Held() {
+  const t = useTranslations("conversation.message");
+  const [since] = useState(() => Date.now());
+  return <>{t(useNow(1000) - since >= HELD_MS ? "held" : "queued")}</>;
+}
+
 const Actions = ({ children }: { children: React.ReactNode }) => <span className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">{children}</span>;
 
 /** The sign stands in the text, not beside it: with two lines there would be a
@@ -199,6 +208,8 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   const t = useTranslations("conversation");
   const { status } = item;
   const may = useContext(MayWrite);
+  // Without a real id nobody can take it back, or send that very one again.
+  const named = isNamed(item.messageId);
   const [taking, setTaking] = useState(false);
   const [closed, setClosed] = useState<number | null>(null);
   const back = (to: "field" | "bin") => {
@@ -212,8 +223,8 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   else if (status.kind === "queued")
     line = (
       <>
-        <span className="flex items-center gap-1.5"><IconClock aria-hidden className="size-3.5" stroke={STROKE} />{t(kept ? "message.kept" : status.down ? "message.down" : "message.queued")}</span>
-        {may ? <LineButton disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</LineButton> : null}
+        <span className="flex items-center gap-1.5"><IconClock aria-hidden className="size-3.5" stroke={STROKE} />{kept ? t("message.kept") : status.down ? t("message.down") : status.held ? <Held /> : t("message.queued")}</span>
+        {may && named ? <LineButton disabled={taking} onClick={takeBack}>{t("message.takeBack")}</LineButton> : null}
       </>
     );
   else if (status.kind === "starting" || status.kind === "accepted")
@@ -221,7 +232,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
     line = (
       <>
         {status.kind === "accepted" ? <span>{t("message.accepted")}</span> : <span className="flex items-center gap-1.5"><Spinner className="size-3" /> {t("message.starting")}</span>}
-        {may ? <LineButton disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</LineButton> : null}
+        {may && named ? <LineButton disabled={taking} onClick={takeBack}>{t("message.takeBack")}</LineButton> : null}
       </>
     );
   else if (status.kind === "lost")
@@ -229,8 +240,8 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
       <>
         {status.stopped ? <span>{t("message.stoppedBefore")}</span> : <Trouble>{t("message.lost")}</Trouble>}
         {may ? <Actions>
-          <Retry onClick={() => onRetry(item)} />
-          <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} disabled={taking} onClick={() => back("bin")}><IconTrash aria-hidden stroke={STROKE} /></Button>
+          {named || !item.cut ? <Retry onClick={() => onRetry(item)} /> : null}
+          {named ? <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} disabled={taking} onClick={() => back("bin")}><IconTrash aria-hidden stroke={STROKE} /></Button> : null}
         </Actions> : null}
       </>
     );
@@ -247,12 +258,14 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
     const never = status.code === "mode_not_set";
     line = (
       <>
-        <Trouble><span className="wrap-anywhere">{t(never ? "message.lost" : "message.broken")}{why ? ` · ${why}` : ""}</span></Trouble>
+        <span className="flex max-w-full min-w-0 items-start gap-1">
+          <Trouble><span className="wrap-anywhere">{t(never ? "message.lost" : "message.broken")}{why ? ` · ${why}` : ""}</span></Trouble>
+          <Button variant="ghost" size="icon-sm" className="-my-1.5 shrink-0" aria-label={t("message.dismiss")} title={t("message.dismiss")} onClick={() => setClosed(status.attempt)}><IconX aria-hidden stroke={STROKE} /></Button>
+        </span>
         {!why && status.detail ? <span className="wrap-anywhere">{t("step.fromAgent")} <q className="italic">{plain(status.detail)}</q></span> : null}
         <Actions>
           {(status.newest || status.untouched) && may ? <Retry onClick={() => onRetry(item)} /> : null}
           {status.newest && may && never ? <PlanOff onPlanOff={onPlanOff} /> : null}
-          <Button variant="ghost" size="icon-sm" aria-label={t("message.dismiss")} title={t("message.dismiss")} onClick={() => setClosed(status.attempt)}><IconX aria-hidden stroke={STROKE} /></Button>
         </Actions>
         {status.newest && status.steps ? <span>{t("message.brokenSteps", { count: status.steps })}</span> : null}
       </>

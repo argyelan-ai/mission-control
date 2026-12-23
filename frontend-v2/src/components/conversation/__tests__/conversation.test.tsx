@@ -2146,6 +2146,7 @@ it.each(["agent_ended_by_stop", "memory_cut"] as const)("%s: seen without openin
   expect(document.body).not.toHaveTextContent(en.conversation.code[code]);
 });
 
+
 describe("a single line break is one", () => {
   const show = (text: string, growing = false) => render(<NextIntlClientProvider locale="en" messages={en}><Prose text={text} growing={growing} /></NextIntlClientProvider>).container;
 
@@ -2198,6 +2199,11 @@ describe("a step the model is still writing", () => {
     expect(row()).not.toHaveTextContent("characters");
   });
 
+  it("one that runs is not shown before its entry is here", async () => {
+    await live({ status: "running", result: "half of it" });
+    expect(row()).toBeNull();
+  });
+
   it("gone from the live stream it is gone, and a stored entry that says it is not believed", async () => {
     await live();
     await act(async () => server.push({ type: "live", parts: [] }));
@@ -2206,5 +2212,107 @@ describe("a step the model is still writing", () => {
     await act(async () => void server.write("tool:T:c9", { kind: "tool", name: "write", status: "writing", chars: 7 } as never, { turn: "T" }));
     await tick();
     expect(document.body).not.toHaveTextContent("7 characters");
+  });
+});
+
+describe("a message that waits", () => {
+  const M = en.conversation.message;
+  const waits = (more: object, doc: object = {}) => {
+    server.state = state(1, { working: "no", queue: [{ messageId: "m", origin: "operator", state: "queued", text: "later", ...more }], ...doc } as object);
+  };
+  const stopped = { lastStop: { turn: "T", outcome: "stopped", at: stamp(3) } };
+
+  it("held by a stop it says when it goes out, and not at once: most run by themselves", async () => {
+    waits({}, stopped);
+    await show();
+    expect(document.body).toHaveTextContent(M.queued);
+    await tick(2_500);
+    expect(document.body).toHaveTextContent(M.held);
+    expect(document.body).not.toHaveTextContent(M.queued);
+  });
+
+  it.each([
+    ["something runs", { working: "yes" }],
+    ["no stop came", { lastStop: null }],
+  ])("it is not held: %s", async (_, doc) => {
+    waits({}, { ...stopped, ...doc });
+    await show();
+    await tick(3_000);
+    expect(document.body).not.toHaveTextContent(M.held);
+  });
+
+  it("taken over and nothing heard yet: said once, at the message", async () => {
+    waits({ state: "accepted" }, { working: "unknown", turn: { status: "unknown" } });
+    await show();
+    expect(document.body).toHaveTextContent(M.accepted);
+    expect(document.body).not.toHaveTextContent(en.conversation.composer.unheard);
+  });
+
+  it("lost, and with a made up id: its words go out as a new message, and nothing asks for that id", async () => {
+    const [again, retract, send] = [vi.fn(async () => ({ delivery: null, duplicate: false })), vi.fn(async () => undefined), vi.fn(async () => ({ delivery: null, duplicate: false }))];
+    transport = server.transport({ again, retract, send });
+    waits({ messageId: "local-abc", state: "lost" });
+    await show();
+    expect(button(M.discard)).toBeNull();
+    fireEvent.click(button(M.retry)!);
+    await tick();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: "later" }));
+    expect([again.mock.calls, retract.mock.calls]).toEqual([[], []]);
+  });
+
+  it("with a made up id and only its beginning here nothing is offered that cannot work", async () => {
+    waits({ messageId: "local-abc", state: "lost", chars: 900 });
+    await show();
+    expect([button(M.retry), button(M.discard)]).toEqual([null, null]);
+  });
+
+  it("waiting with a made up id it cannot be taken back", async () => {
+    waits({ messageId: "local-abc" }, { working: "yes" });
+    await show();
+    expect(button(M.takeBack)).toBeNull();
+  });
+});
+
+describe("a program that does not start can be asked to try now", () => {
+  const N = en.conversation.notOpen;
+  const down = async (over: object = {}, openNow = vi.fn(async () => undefined)) => {
+    transport = server.transport({ openNow });
+    server.state = state(1, { working: "no", queue: [{ messageId: "m", origin: "operator", state: "queued", text: "x" }], capabilities: { open: true }, notOpen: { since: stamp(1), reason: "process_exit", nextTry: new Date(Date.now() + 180_000).toISOString() }, ...over } as object);
+    await show();
+    return openNow;
+  };
+
+  it("while it has a time for its next try, and once per tap", async () => {
+    let done: () => void = () => {};
+    const openNow = await down({}, vi.fn(() => new Promise<undefined>((yes) => { done = () => yes(undefined); })));
+    fireEvent.click(button(N.tryNow)!);
+    await tick();
+    expect(button(N.tryNow)).toBeDisabled();
+    fireEvent.click(button(N.tryNow)!);
+    expect(openNow).toHaveBeenCalledTimes(1);
+    done();
+    await tick();
+    expect(button(N.tryNow)).toBeEnabled();
+  });
+
+  it.each([
+    ["the server cannot", { capabilities: {} }],
+    ["nobody tries again by itself", { notOpen: { since: stamp(1), reason: "process_exit", nextTry: null } }],
+    ["it is being tried", { notOpen: { since: stamp(1), reason: "process_exit", nextTry: stamp(1) } }],
+  ])("not offered: %s", async (_, over) => {
+    await down(over);
+    expect(button(N.tryNow)).toBeNull();
+  });
+
+  it("there is nothing to open any more: that is no fault, another refusal is", async () => {
+    let reason = "nothing_to_open";
+    await down({}, vi.fn(async () => { throw new Refused(409, reason); }));
+    fireEvent.click(button(N.tryNow)!);
+    await tick();
+    expect(document.body).not.toHaveTextContent(en.conversation.reason.not_allowed);
+    reason = "not_allowed";
+    fireEvent.click(button(N.tryNow)!);
+    await tick();
+    expect(document.body).toHaveTextContent(en.conversation.reason.not_allowed);
   });
 });

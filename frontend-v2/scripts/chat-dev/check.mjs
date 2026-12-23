@@ -1304,7 +1304,7 @@ const CHECKS = {
     const mine = (text) => p.page.locator("article", { hasText: text }).last();
     const up = async () => {
       await box.evaluate((e) => e.scrollBy(0, -250));
-      await p.btn(T.toEnd).waitFor();
+      await p.page.getByRole("button", { name: new RegExp(`^${T.toEnd}`) }).waitFor();
     };
     await up();
     await p.say("short, from further up");

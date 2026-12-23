@@ -254,7 +254,8 @@ export interface ChatStateDoc {
   record?: { complete: boolean } | null;
   /** What the harness can do (ADR-117 §9). `messageIds`: does it confirm the
    *  ids of messages? Without that this view is not for the chat. */
-  capabilities?: { cancel?: "yes" | "turn-boundary" | "no"; queue?: "native" | "adapter" | "no"; messageIds?: boolean; attachments?: string[]; attachmentLimits?: { bytes: number | null; count: number | null } | null } | null;
+  /** `open`: a program that does not start can be asked to try at once. */
+  capabilities?: { open?: boolean; cancel?: "yes" | "turn-boundary" | "no"; queue?: "native" | "adapter" | "no"; messageIds?: boolean; attachments?: string[]; attachmentLimits?: { bytes: number | null; count: number | null } | null } | null;
 }
 
 export interface QueuedMessage {

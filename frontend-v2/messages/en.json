@@ -6814,6 +6814,7 @@
       "signIn": "Sign in",
       "queued": "Waiting until the agent is done",
       "down": "Waiting until the agent starts",
+      "held": "Waits: goes out with your next message",
       "takeBack": "Take back",
       "starting": "Starting …",
       "lost": "The agent didn’t get it",
@@ -7028,6 +7029,7 @@
       "footnoteBack": "Back to note {n} in the text"
     },
     "notOpen": {
+      "tryNow": "Try now",
       "now": "The agent’s program does not start. It is being tried again now.",
       "soon": "The agent’s program does not start. It is tried again in less than a minute.",
       "later": "The agent’s program does not start. It is tried again in {minutes, plural, one {about # minute} other {about # minutes}}.",

@@ -164,6 +164,11 @@ const sameAnswer = (given: unknown, content: Record<string, unknown>): boolean =
   return typeof said === "object" && keys.length > 0 && Object.keys(said).length === keys.length && keys.every((k) => JSON.stringify(said[k]) === JSON.stringify(content[k]));
 };
 
+/** An id a person's message can be named by. One that came in without an id has a
+ *  made up one (`local-…`, chat-journal.md): the server takes nothing back by it,
+ *  and sends nothing again. */
+export const isNamed = (id: string | null): id is string => !!id && !id.startsWith("local-");
+
 /** Its turn has begun after all. */
 const hasEntry = (s: ChatStore, messageId: string) => [...s.entries.values()].some((e) => e.key === `msg:${messageId}`);
 
@@ -286,6 +291,7 @@ export class ChatSession {
       dismiss: check((id: string) => t.dismiss(id)),
       cancel: check((stop: Stop) => t.cancel(stop)),
       setMode: check((mode: string) => t.setMode(mode)),
+      openNow: check(() => t.openNow()),
       upload: check((file: File, signal: AbortSignal) => t.upload(file, signal)),
     };
   }
@@ -484,6 +490,8 @@ export class ChatSession {
   /** The device came back (network, foreground): do not wait for a timer. A
    *  stream that was silent for longer than the server's pings died unnoticed. */
   readonly wake = () => {
+    // The network is back: a stop that waits for it goes first.
+    if (this.held) void this.sendHeld();
     if (!this.running || this.resting || (this.closeStream && this.now() - this.heardAt < QUIET_MS)) return;
     if (this.closeStream) this.dropped();
     this.attempt = 1;
@@ -674,6 +682,8 @@ export class ChatSession {
     else if (this.snap.link.kind === "signed_out") this.set({ link: { kind: "ok" } });
     this.reloaded = false;
     this.resumeStop();
+    // Somebody answered: now it gets through, no need to wait for its timer.
+    if (this.held) void this.sendHeld();
     // Once after a break: a request every few seconds has nothing new to ask.
     if (this.checked && !known) return;
     this.checked = true;
@@ -952,7 +962,7 @@ export class ChatSession {
 
   /** "Try again" at a message of the chat. After an empty answer its turn is
    *  done: that is a new message with the same words. */
-  readonly tryAgain = (item: MessageItem): void => (item.status.kind === "empty" ? this.send(item.text, item.attachments) : void this.retrySent(item));
+  readonly tryAgain = (item: MessageItem): void => (item.status.kind === "empty" || !isNamed(item.messageId) ? this.send(item.text, item.attachments) : void this.retrySent(item));
 
   /** "Try again" for a message the server has: lost on the way to the agent, or
    *  its turn broke. By its id alone: the server has the whole text, this device
@@ -1397,6 +1407,17 @@ export class ChatSession {
     } catch (e) {
       this.failed(e);
       return false;
+    }
+  };
+
+  /** What came of it stands in the state. That there is nothing to open any more
+   *  is what was wanted. */
+  readonly openNow = async (): Promise<void> => {
+    try {
+      await this.transport.openNow();
+      this.ask();
+    } catch (e) {
+      if (!(e instanceof Refused && e.reason === "nothing_to_open")) this.failed(e);
     }
   };
 

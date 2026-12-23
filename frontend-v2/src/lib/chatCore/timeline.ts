@@ -14,7 +14,8 @@ export type SentStatus =
   | { kind: "sent" }
   /** Held back while another turn runs. `down`: nothing runs, the agent's
    *  program is gone and has to start again first. */
-  | { kind: "queued"; down?: boolean }
+  /** `held`: a stop came, nothing works, and it goes out with the next message. */
+  | { kind: "queued"; down?: boolean; held?: boolean }
   /** Argyelan has it; the agent has not been heard of since. */
   | { kind: "accepted" }
   /** Taken, its turn has not begun. */
@@ -257,9 +258,10 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   const down = !!s.state?.notOpen;
   const waitsAs = (of: QueuedMessage["state"]) => (down && of !== "lost" && of !== "accepted" ? "queued" : of === "handed_over" || (of === "queued" && begins) ? "starting" : of);
 
+  const held = !down && !begins && !running.length && s.state?.working === "no" && !!s.state.lastStop;
   const waitingAs = (q: QueuedMessage): SentStatus => {
     const state = waitsAs(q.state);
-    return state === "lost" ? { kind: "lost", stopped: q.reason === "cancelled" } : state === "queued" ? { kind: "queued", down } : { kind: state as "accepted" | "starting" };
+    return state === "lost" ? { kind: "lost", stopped: q.reason === "cancelled" } : state === "queued" ? { kind: "queued", down, held } : { kind: state as "accepted" | "starting" };
   };
 
   // A message that was sent again stands where it is tried now. An attempt the

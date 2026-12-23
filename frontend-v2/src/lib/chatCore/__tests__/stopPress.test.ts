@@ -575,13 +575,38 @@ describe("a stop that waits for a connection", () => {
     server.reachable = true;
     const before = stops.length;
     const again = await open();
-    expect(again.getSnapshot().stopHeld).toBe("T");
+    expect(again.getSnapshot()).toMatchObject({ stopHeld: null, stopping: "T" }); // somebody answers: it goes out at once
     await tick(10_000);
     expect(stops.slice(before)).toEqual([{ ...stops[0], turn: "T" }]);
     // It went out: another reload repeats nothing.
     again.stop();
     await open();
     await tick(10_000);
+    expect(stops).toHaveLength(before + 1);
+  });
+
+  it.each([
+    ["the device says that the network is back", (s: ChatSession) => s.wake()],
+    ["a request gets through again", () => {}],
+  ])("does not wait for its timer: %s", async (how, back) => {
+    const s = await press();
+    await tick(5_050); // its own try has just failed again: the next one is five seconds away
+    const before = stops.length;
+    server.reachable = true;
+    back(s);
+    await tick(how.startsWith("the device") ? 50 : 2_500);
+    expect(stops).toHaveLength(before + 1);
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopping: "T" });
+  });
+
+  it("nor when only the stop did not get through, and the stream lives on", async () => {
+    let through = false;
+    const s = await open({ cancel: async (stop) => { stops.push(stop); if (!through) throw new Unreachable(); return undefined; } });
+    await s.cancel();
+    const before = stops.length;
+    through = true;
+    s.wake();
+    await tick(50);
     expect(stops).toHaveLength(before + 1);
   });
 

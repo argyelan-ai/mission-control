@@ -179,7 +179,7 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
         draft.attach([...e.dataTransfer.files]);
       }}
     >
-      <header className="flex h-13 shrink-0 items-center gap-1 hairline-b px-1 md:h-12 md:pr-3 md:pl-6 [@container_view_(max-height:20rem)]:h-8">
+      <header className="flex h-13 shrink-0 items-center gap-1 hairline-b px-1 md:h-12 md:pr-3 md:pl-6 [@container_view_(max-height:20rem)]:h-8 [@container_view_(max-height:12rem)]:hidden">
         {onBack ? <Button variant="ghost" size="icon" aria-label={t("back")} onClick={onBack} className="md:hidden"><IconChevronLeft aria-hidden className="size-5" stroke={STROKE} /></Button> : null}
         <h1 title={title} className="min-w-0 flex-1 truncate px-1 text-sm font-medium md:px-0">{title}</h1>
         {actions}

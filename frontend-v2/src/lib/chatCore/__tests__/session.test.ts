@@ -1951,3 +1951,13 @@ describe("a page of older entries", () => {
     expect(held).toContain("e499");
   });
 });
+
+it("trying to open now: nothing to open is no fault, anything else is said", async () => {
+  let reason = "nothing_to_open";
+  const s = await open({ openNow: async () => { throw new Refused(409, reason); } });
+  await s.openNow();
+  expect(s.getSnapshot().notice).toBeNull();
+  reason = "not_allowed";
+  await s.openNow();
+  expect(s.getSnapshot().notice).toMatchObject({ code: "not_allowed" });
+});
