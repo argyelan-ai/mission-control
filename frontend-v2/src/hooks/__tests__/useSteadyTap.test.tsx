@@ -1,0 +1,437 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import en from "../../../messages/en.json";
+import { ElicitationCard } from "@/components/chat/ElicitationCard";
+import { MayWrite, PermissionCard } from "@/components/conversation/PermissionCard";
+import { QuestionCard } from "@/components/conversation/QuestionCard";
+import type { ElicitationEvent } from "@/lib/chatTypes";
+import type { RequestEvent } from "@/lib/chatCore/types";
+
+/** The same rules for the card of the new view and for today's. */
+const yes = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", async (real) => {
+  const { api, ...more } = await real<{ api: { chat: object } }>();
+  return { ...more, api: { ...api, chat: { ...api.chat, answerElicitation: async (_: string, id: string, action: string, content?: { choice?: string }) => (yes(id, action, content?.choice), new Promise(() => {})) } } };
+});
+const P = en.chat.permission;
+type Choice = { id: string; name: string; kind: string };
+const CHOICES: Choice[] = [{ id: "a", name: "Allow once", kind: "allow_once" }, { id: "r", name: "Reject", kind: "reject_once" }];
+type Asked = { id: string; print?: string; choices?: Choice[]; input?: object };
+
+const COLOUR = { type: "object", properties: { c: { type: "string", oneOf: [{ const: "red", title: "Red" }, { const: "blue", title: "Blue" }] } }, required: ["c"] };
+const QUESTIONS: Record<string, React.ReactNode> = {
+  "the new view": <QuestionCard key="q" id="q" request={{ kind: "request", type: "question", status: "open", message: "Which?", schema: COLOUR } as unknown as RequestEvent} onAnswer={async (key, action) => (yes(key, action, undefined), new Promise(() => {}))} />,
+  "today's view": <ElicitationCard key="q" agentId="ag" result={null} ev={{ kind: "elicitation", uuid: "q", ts: "2026-10-13T10:00:00Z", elicitationId: "q", message: "Which?", schema: COLOUR } as unknown as ElicitationEvent} />,
+};
+
+const VIEWS: [string, (a: Asked, may?: boolean) => React.ReactNode][] = [
+  ["the new view", ({ id, print = "f", choices = CHOICES, input = { command: `run ${id}` } }, may = true) => (
+    <MayWrite.Provider value={may} key={id}>
+      <PermissionCard id={id} request={{ kind: "request", type: "permission", status: "open", title: "$ x", input, fingerprint: print, choices } as RequestEvent} onAnswer={async (key, action, content) => (yes(key, action, content?.choice), new Promise(() => {}))} />
+    </MayWrite.Provider>
+  )],
+  ["today's view", ({ id, print = "f", choices = CHOICES, input = { command: `run ${id}` } }, may = true) => (
+    <ElicitationCard key={id} agentId={may ? "ag" : null} result={null} ev={{ kind: "elicitation", uuid: id, ts: "2026-10-13T10:00:00Z", elicitationId: id, permission: true, message: "$ x", input, fingerprint: print, schema: { type: "object", required: ["choice"], properties: { choice: { type: "string", oneOf: choices.map((c) => ({ const: c.id, title: c.name, kind: c.kind })) } } } } as unknown as ElicitationEvent} />
+  )],
+];
+
+/** Where things stand on the screen: of a card by what is in it. */
+let at: Record<string, { text: [number, number]; buttons: number; head?: number }>;
+let scrollTop: number;
+let room: number;
+const BOX = { top: 0, get bottom() { return 600; } };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  yes.mockClear();
+  at = {};
+  scrollTop = 0;
+  room = 600;
+  vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(() => scrollTop);
+  vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation((to: number) => void (scrollTop = to));
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(() => room);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => 5000);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 300, width: 300, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+    if (this.hasAttribute("data-box")) return rect(BOX.top, BOX.bottom);
+    const place = Object.entries(at).find(([id]) => this.closest("[data-permission-open]")?.textContent?.includes(`run ${id}`))?.[1] ?? { text: [10, 40] as [number, number], buttons: 50 };
+    const [from, to] = place.text;
+    if (this.hasAttribute("data-permission-open")) return rect(from - ((place as { head?: number }).head ?? 20) - scrollTop, place.buttons + 40 - scrollTop);
+    return this.querySelector("button") ? rect(place.buttons - scrollTop, place.buttons + 40 - scrollTop) : rect(from - scrollTop, to - scrollTop);
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+const tick = (ms = 20) => act(() => vi.advanceTimersByTimeAsync(ms));
+const page = (children: React.ReactNode) => <NextIntlClientProvider locale="en" messages={en}><div data-box style={{ overflowY: "auto" }}>{children}</div></NextIntlClientProvider>;
+const all = (name: string) => screen.getAllByRole("button", { name });
+/** A finger or a mouse: it goes down, and then up again. */
+const down = (el: Element) => fireEvent.pointerDown(el);
+const up = (el: Element) => fireEvent.click(el, { detail: 1 });
+const tap = (el: Element) => (down(el), up(el));
+
+describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
+  it("are shut for a second after the card has come, a no as well, and it is seen", async () => {
+    render(page(card({ id: "1" })));
+    await tick(900);
+    for (const name of [P.allow, P.reject]) {
+      expect(all(name)[0]).toHaveAttribute("aria-disabled", "true");
+      tap(all(name)[0]);
+      fireEvent.click(all(name)[0]); // a key or a screen reader
+    }
+    expect(yes).not.toHaveBeenCalled();
+    await tick(200);
+    expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
+    tap(all(P.allow)[0]);
+    expect(yes.mock.calls).toEqual([["1", "accept", "a"]]);
+  });
+
+  it("an answer to one card shuts the others in the same moment", async () => {
+    at = { 1: { text: [10, 40], buttons: 50 }, 2: { text: [110, 140], buttons: 150 } };
+    render(page([card({ id: "1" }), card({ id: "2" })]));
+    await tick(1100);
+    tap(all(P.allow)[0]);
+    tap(all(P.allow)[1]);
+    await tick(900);
+    tap(all(P.allow)[1]);
+    expect(yes.mock.calls).toEqual([["1", "accept", "a"]]);
+    await tick(200);
+    tap(all(P.allow)[1]);
+    expect(yes).toHaveBeenCalledTimes(2);
+  });
+
+  it("when the first card goes, the second one under the finger is shut, however long the answer took", async () => {
+    at = { 1: { text: [10, 40], buttons: 50 }, 2: { text: [110, 140], buttons: 150 } };
+    const shown = render(page([card({ id: "1" }), card({ id: "2" })]));
+    await tick(1100);
+    tap(all(P.allow)[0]);
+    await tick(3000);
+    at = { 2: { text: [10, 40], buttons: 50 } };
+    shown.rerender(page([card({ id: "2" })]));
+    // Before the next frame, and long after it.
+    tap(all(P.allow)[0]);
+    await tick(900);
+    tap(all(P.allow)[0]);
+    expect(yes).toHaveBeenCalledTimes(1);
+    await tick(200);
+    tap(all(P.allow)[0]);
+    expect(yes).toHaveBeenCalledTimes(2);
+  });
+
+  it("the word about scrolling does not stand among the buttons: it would move them", async () => {
+    at = { 1: { text: [1000, 4950], buttons: 4955 } };
+    render(page(card({ id: "1" })));
+    await tick(1300);
+    const word = screen.getByText(P.readFirst);
+    for (const name of [P.allow, P.reject]) expect(all(name)[0].compareDocumentPosition(word) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(all(P.reject)[0].closest("[data-buttons]")).not.toContainElement(word);
+  });
+
+  it("a card that fits says nothing about scrolling, also while it finds its place", async () => {
+    at = { 1: { text: [700, 740], buttons: 750 } };
+    render(page(card({ id: "1" }))); // under the edge for a moment
+    await tick(500);
+    scrollTop = 300;
+    for (let i = 0; i < 80; i++) {
+      await tick(20);
+      expect(screen.queryByText(P.readFirst)).toBeNull();
+    }
+    expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("moved by a few pixels only: shut", async () => {
+    at = { 1: { text: [10, 40], buttons: 50 } };
+    render(page(card({ id: "1" })));
+    await tick(1100);
+    at = { 1: { text: [14, 44], buttons: 54 } };
+    await tick(40);
+    expect(all(P.reject)[0]).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("moved between two frames, and pressed by a key or let go only then: shut", async () => {
+    at = { 1: { text: [10, 40], buttons: 50 } };
+    render(page(card({ id: "1" })));
+    await tick(1100);
+    at = { 1: { text: [60, 90], buttons: 100 } };
+    fireEvent.click(all(P.allow)[0]);
+    await tick(1100);
+    down(all(P.allow)[0]);
+    at = { 1: { text: [10, 40], buttons: 50 } };
+    up(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it("an answer to a permission shuts the question beside it for a moment, and the other way round", async () => {
+    render(page([card({ id: "1" }), card({ id: "2" }), QUESTIONS[view]]));
+    await tick(1100);
+    tap(all(P.allow)[0]);
+    fireEvent.click(all("Red")[0]);
+    expect(yes).toHaveBeenCalledTimes(1);
+    expect(all("Red")[0]).toBeDisabled();
+    await tick(1100);
+    fireEvent.click(all("Red")[0]);
+    tap(all(P.allow)[1]);
+    expect(yes.mock.calls.map(([id]) => id)).toEqual(["1", "q"]);
+  });
+
+  it("a press that began before they opened never counts", async () => {
+    render(page(card({ id: "1" })));
+    await tick(900);
+    down(all(P.allow)[0]);
+    await tick(300);
+    up(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+    down(all(P.reject)[0]);
+    up(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it("a key held down presses nothing", async () => {
+    render(page(card({ id: "1" })));
+    await tick(1100);
+    expect(fireEvent.keyDown(all(P.allow)[0], { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(all(P.allow)[0], { key: "Enter" })).toBe(true);
+  });
+
+  it("something else asked for in its place: shut, and to be read anew", async () => {
+    const shown = render(page(card({ id: "1" })));
+    await tick(1100);
+    shown.rerender(page(card({ id: "1", print: "g" })));
+    tap(all(P.allow)[0]);
+    await tick(900);
+    tap(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+    expect(screen.getByText(P.again)).toBeInTheDocument();
+  });
+
+  it("what it explains beside its title stands in the card, and an unknown choice in the row is written out", async () => {
+    render(page(<PermissionCard id="m" request={{ kind: "request", type: "permission", status: "open", title: "$ run m", message: "It also deletes the folder", input: { command: "run m" }, fingerprint: "f", choices: CHOICES } as RequestEvent} onAnswer={async () => true} />));
+    expect(screen.getByText("It also deletes the folder")).toBeInTheDocument();
+  });
+
+  it("higher than the room: shown from its beginning, the yes needs both ends seen, the no does not", async () => {
+    at = { 1: { text: [1000, 4900], buttons: 4910 } };
+    scrollTop = 4310; // a view that goes to its end a frame later, with the end of the text in sight
+    render(page(card({ id: "1" })));
+    await tick(17);
+    scrollTop = 4400;
+    await tick(100);
+    expect(scrollTop).toBe(980);
+    await tick(1100);
+    expect(screen.getByText(P.readFirst)).toBeVisible();
+    tap(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+    scrollTop = 4400;
+    await tick(1100);
+    expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
+    expect(screen.getByText(P.readFirst)).toHaveClass("invisible"); // its place stays
+    tap(all(P.allow)[0]);
+    expect(yes.mock.calls).toEqual([["1", "accept", "a"]]);
+  });
+
+  it("read, and then something else as long asked for: it has to be read as well", async () => {
+    at = { 1: { text: [1000, 4950], buttons: 4955 } };
+    scrollTop = 980;
+    const shown = render(page(card({ id: "1" })));
+    await tick(400);
+    scrollTop = 4400;
+    await tick(1100);
+    expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
+    shown.rerender(page(card({ id: "1", print: "g" })));
+    await tick(1300);
+    expect(all(P.allow)[0]).toHaveAttribute("aria-disabled", "true");
+    tap(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it.each([200, 1_500, 20_000])("the view goes to its end only after %i ms: the card is shown from its beginning all the same, and opens", async (late) => {
+    at = { 1: { text: [1000, 1040], buttons: 1050 } };
+    scrollTop = 300; // somewhere above it: a busy machine, or a reader who goes to the end by himself
+    render(page(card({ id: "1" })));
+    await tick(late);
+    expect(scrollTop).toBe(300);
+    scrollTop = 4400;
+    await tick(100);
+    expect(scrollTop).toBe(980);
+    await tick(1100);
+    tap(all(P.allow)[0]);
+    expect(yes).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([17, 100, 250])("its beginning was in sight for %i ms only, and then the view went to its end: that is not seen", async (blink) => {
+    at = { 1: { text: [1000, 4950], buttons: 4955 } };
+    scrollTop = 700;
+    render(page(card({ id: "1" })));
+    await tick(blink);
+    scrollTop = 4400;
+    await tick(100);
+    expect(scrollTop).toBe(980);
+  });
+
+  it("its beginning came in sight twice, and never stayed: not seen", async () => {
+    at = { 1: { text: [1000, 4950], buttons: 4955 } };
+    scrollTop = 990;
+    render(page(card({ id: "1" })));
+    await tick(200);
+    scrollTop = 300;
+    await tick(200);
+    scrollTop = 990;
+    await tick(200);
+    scrollTop = 4400;
+    await tick(100);
+    expect(scrollTop).toBe(980); // so it is shown from there
+  });
+
+  it("came while the tab was in the background: shut for a second from the moment somebody looks", async () => {
+    let frame: () => void = () => {};
+    vi.stubGlobal("requestAnimationFrame", (next: () => void) => ((frame = next), 1));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    render(page(card({ id: "1" })));
+    await tick(60_000); // no frame is drawn
+    const draw = async (ms: number) => {
+      for (let i = 0; i < ms; i += 20) {
+        act(() => frame());
+        await tick(20);
+      }
+    };
+    await draw(400);
+    tap(all(P.allow)[0]);
+    fireEvent.click(all(P.reject)[0]);
+    expect(yes).not.toHaveBeenCalled();
+    await draw(800);
+    tap(all(P.allow)[0]);
+    expect(yes).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it("an end that only flew by is not seen either", async () => {
+    at = { 1: { text: [1000, 2500], buttons: 2510 } };
+    scrollTop = 990;
+    render(page(card({ id: "1" })));
+    await tick(1300);
+    scrollTop = 2000;
+    await tick(100);
+    scrollTop = 1500;
+    await tick(1300);
+    expect(all(P.allow)[0]).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("so little room that its heading fills it: what is to be allowed stands at the top", async () => {
+    at = { 1: { text: [1000, 4950], buttons: 4955, head: 160 } };
+    room = 170;
+    vi.spyOn(BOX, "bottom", "get").mockReturnValue(170);
+    scrollTop = 4830;
+    render(page(card({ id: "1" })));
+    await tick(100);
+    expect(scrollTop).toBe(1000);
+  });
+
+  it.each([
+    ["nobody has scrolled since: it is placed anew", 0, 1000],
+    ["the reader is further down in it: nobody is moved", 700, 1680],
+  ])("placed by the view, and then the letters grow: %s", async (_, scrolled, expected) => {
+    at = { 1: { text: [1000, 4950], buttons: 4955 } };
+    scrollTop = 4400;
+    render(page(card({ id: "1" })));
+    await tick(100);
+    expect(scrollTop).toBe(980);
+    scrollTop += scrolled;
+    await tick(100);
+    vi.spyOn(BOX, "bottom", "get").mockReturnValue(170);
+    room = 170;
+    at = { 1: { text: [1000, 4950], buttons: 4955, head: 160 } };
+    await tick(100);
+    expect(scrollTop).toBe(expected);
+  });
+
+  it("of two the first one is shown", async () => {
+    at = { 1: { text: [1000, 1040], buttons: 1050 }, 2: { text: [2000, 2040], buttons: 2050 } };
+    scrollTop = 4400;
+    render(page([card({ id: "1" }), card({ id: "2" })]));
+    await tick(100);
+    expect(scrollTop).toBe(980);
+    // The first one was seen; at the end again it is the turn of the second.
+    scrollTop = 4400;
+    await tick(100);
+    expect(scrollTop).toBe(1980);
+  });
+
+  it("its end in sight before its beginning has not been read", async () => {
+    at = { 1: { text: [1000, 2500], buttons: 2510 } };
+    scrollTop = 2000;
+    render(page(card({ id: "1" })));
+    await tick(500);
+    scrollTop = 990;
+    await tick(1300);
+    tap(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+    scrollTop = 2000;
+    await tick(1300);
+    tap(all(P.allow)[0]);
+    expect(yes).toHaveBeenCalledTimes(1);
+  });
+
+  it("the keyboard opens and takes the room: its beginning is shown again, unless it was read", async () => {
+    at = { 1: { text: [4500, 4540], buttons: 4600 } };
+    scrollTop = 4400;
+    render(page(card({ id: "1" })));
+    await tick(500);
+    expect(scrollTop).toBe(4400); // all of it fits
+    room = 200;
+    at = { 1: { text: [4500, 4900], buttons: 4910 } };
+    scrollTop = 4800;
+    await tick(500);
+    expect(scrollTop).toBe(4800); // it was read
+    cleanup();
+    room = 600;
+    at = { 1: { text: [4300, 4990], buttons: 4992 } };
+    scrollTop = 4400;
+    render(page(card({ id: "1" })));
+    await tick(500);
+    expect(scrollTop).toBe(4280);
+    room = 200;
+    scrollTop = 4800; // the view goes to its end
+    await tick(500);
+    expect(scrollTop).toBe(4280);
+  });
+
+  it("known parts of the input have the app's words, others the agent's", async () => {
+    render(page(card({ id: "1", input: { path: "/x", content: "run 1", depth: 3 } })));
+    expect(screen.getByText(`${P.field.path}:`)).toBeInTheDocument();
+    expect(screen.getByText(`${P.field.content}:`)).toBeInTheDocument();
+    expect(screen.getByText("depth:")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("path:");
+  });
+
+  it("only its end seen: the yes stays shut, a no goes", async () => {
+    at = { 1: { text: [1000, 4000], buttons: 4005 } };
+    scrollTop = 3600; // read further up: nobody is moved
+    render(page(card({ id: "1" })));
+    await tick(1100);
+    expect(scrollTop).toBe(3600);
+    tap(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+    tap(all(P.reject)[0]);
+    expect(yes.mock.calls).toEqual([["1", "accept", "r"]]);
+  });
+
+  it("a choice of a kind nobody knows is not offered", async () => {
+    render(page(card({ id: "1", choices: [{ id: "x", name: P.reject, kind: "yes_to_all" }, { id: "y", name: "Sure", kind: "" }] })));
+    await tick(1100);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    tap(all(P.reject)[0]);
+    expect(yes.mock.calls).toEqual([["1", "decline", undefined]]);
+  });
+
+  it("who may only read gets no button", async () => {
+    render(page(card({ id: "1" }, false)));
+    await tick(1100);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(screen.getByText("run 1")).toBeInTheDocument();
+  });
+});

@@ -88,6 +88,7 @@ SCENES = {
                say("The helper is done. It found nothing wrong.")],
     "short": [say("A short answer.")],
     "permit": [call("bash", command="rm -rf build"), say("It was not allowed.")],
+    "both": [{"calls": [("bash", {"command": "ls build"}), ("bash", {"command": "rm -rf build"})]}, say("Both are settled.")],
     "hidden": [call("bash", command="echo \u202e; hs"), say("Done.")],
     "nothing": [{}],
     "fail": [{"think": "I start with the file.", "calls": [("read", {"path": "src/app.ts"})]}, {"status": 400}],
