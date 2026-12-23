@@ -1038,3 +1038,25 @@ def test_asking_the_model_again_is_said_once(tmp_path, monkeypatch, report, wait
     lines = read_lines(sess.transcript_path)
     assert [x["data"]["code"] for x in entries_of_type(lines, "custom_message", acp_chat_events.CHAT_NOTICE_CUSTOM_TYPE)] == said
     sess.close()
+
+
+def test_what_the_model_was_writing_is_gone_when_it_is_asked_again(tmp_path):
+    """And nothing a report says about it makes the journal a broken one."""
+    gate = threading.Event()
+    sess = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT, turns=[{"chunks": ["ok"], "gate": gate}]), journal=True)
+    sess.start()
+    sess.prompt(PROMPT, origin=OPERATOR)
+    about = {"session": sess._session_id, "run": "r1"}
+    sess._on_report({"type": "message", "id": "u1", "role": "user", "text": PROMPT, **about})
+    writes = {"type": "writing", "call": "c1", "tool": "write", "chars": 5, **about}
+    now = lambda: sess._journal.map.prompt["writing"]  # noqa: E731
+    for odd in ({"path": "a\ud83d"}, {"run": []}, {"chars": 10 ** 400}, {"call": "\ud83d"}):
+        sess._on_report(json.loads(json.dumps(writes | odd)) if "chars" not in odd else writes | odd)
+    assert sess._journal_status()["ok"] is True and now()["key"].endswith(":\ud83d")
+    sess._on_report({"type": "retry", "attempt": 1, "session": "a helper's"})
+    assert now() is not None, "a helper's model is asked again"
+    sess._on_report({"type": "retry", "attempt": 1, "session": sess._session_id})
+    assert now() is None
+    gate.set()
+    assert sess.wait_idle(timeout=5) and sess._journal_status()["ok"] is True
+    sess.close()

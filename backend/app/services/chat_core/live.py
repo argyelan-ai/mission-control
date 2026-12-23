@@ -90,6 +90,10 @@ def _add(parts: list[dict[str, Any]], source: OpenFile, kind: str, part: Any, mo
     parts.append({"key": part["key"], "turn": turn.group(1) if turn else None, "ts": ts, "event": {**event, "ts": ts}})
 
 
+#: So much of a path every frame carries.
+_PATH = 1000
+
+
 def _add_writing(parts: list[dict[str, Any]], source: OpenFile, part: Any) -> None:
     """A step whose input the model is still writing: how much there is, never
     what. ``writing`` is a word of this frame only, no entry has it."""
@@ -100,7 +104,7 @@ def _add_writing(parts: list[dict[str, Any]], source: OpenFile, part: Any) -> No
         return
     ts, turn = _time(part.get("ts")), _TURN.match(part["key"])
     line = source.prepare({"type": "entry", "key": part["key"], "kind": "tool", "data": {
-        "status": "running", "name": part.get("tool"), "input": {"path": path} if isinstance(path, str) and path else None}})
+        "status": "running", "name": part.get("tool"), "input": {"path": path[:_PATH]} if isinstance(path, str) and path else None}})
     said = _said("tool", line["data"])
     parts.append({"key": part["key"], "turn": turn.group(1) if turn else None, "ts": ts, "event": {
         "kind": "tool", "status": "writing", "name": said.get("name"), "input": said.get("input"), "chars": chars, "ts": ts}})

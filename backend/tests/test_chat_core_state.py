@@ -514,6 +514,14 @@ async def test_an_odd_word_about_a_step_being_written_is_nothing(tmp_path, odd):
     assert live.read(file).parts == []
 
 
+async def test_a_path_without_end_is_cut_there_too(tmp_path):
+    """Whoever wrote the file: every frame carries it."""
+    j = Live(tmp_path).open()
+    file = live.OpenFile(j.path.with_name(f"{j.native}.open.json"), lambda line: line)
+    _open_state(j, writing={"key": "tool:t1:c1", "ts": 1, "tool": "write", "chars": 5, "path": "x" * 200_000})
+    assert len(live.read(file).parts[0]["event"]["input"]["path"]) == 1000
+
+
 async def test_text_that_has_become_an_entry_does_not_vanish_before_it_is_there(growing, monkeypatch):
     j, chat = growing
     monkeypatch.setattr(stream, "WAIT_FOR_ENTRY_S", 0.5)

@@ -117,8 +117,16 @@ handlers.message_end({ message: { role: "user", timestamp: 77 } }, ctx); // neve
   piece("toolcall_start"); now += 1500; step.arguments = undefined; piece("toolcall_delta", "abc");
   const nameless = reports().at(-1);
   check("no file name while there is none", nameless.chars === 3 && !("path" in nameless));
-  check("something odd never reaches omp", handlers.message_update({}, ctx) === undefined && handlers.message_update(undefined, ctx) === undefined
-    && handlers.message_update({ assistantMessageEvent: { type: "toolcall_delta", contentIndex: 1 } }, {}) === undefined);
+  const odd = reports().length, dead = { type: "toolcall_delta", contentIndex: 1, delta: "abc" };
+  let thrown = 0;
+  for (const [event, where] of [[{}, ctx], [undefined, ctx], [{ message, assistantMessageEvent: dead }, {}], [{ message, assistantMessageEvent: dead }, undefined],
+    [{ assistantMessageEvent: dead }, ctx], [{ message: { content: [] }, assistantMessageEvent: dead }, ctx]]) {
+    now += 1500; // time for a report each
+    try { handlers.message_update(event, where); } catch (_e) { thrown++; }
+  }
+  check("something odd never reaches omp, and nothing is said of it", thrown === 0 && reports().length === odd);
+  now += 1500; step.arguments = { path: "x".repeat(999) + "\u{1F600}" + "y".repeat(50) }; piece("toolcall_delta", "abc");
+  check("and it goes on afterwards; a long path is not cut inside a sign", reports().length === odd + 1 && reports().at(-1).path === "x".repeat(999));
   Date.now = real;
 }
 const count = reports().length;

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import logging
 import re
 import uuid
 from collections import OrderedDict, deque
@@ -36,6 +37,8 @@ from typing import Any, Callable, Optional
 import acp_chat_events as wire
 import chat_journal
 import model_errors
+
+logger = logging.getLogger(__name__)
 
 #: Texts longer than this are cut in the middle; ``chars`` then says how long
 #: the whole one was.
@@ -363,7 +366,7 @@ class JournalMapper:
         """The harness answered the prompt: a run that begins from here on is
         not ours any more, although the turn is still being finished."""
         if self.prompt is not None:
-            self.prompt["answered"] = True
+            self.prompt["answered"], self.prompt["writing"] = True, None
 
     def reply_done(self, cut_forms: Optional[tuple] = None) -> None:
         """The harness said the last word of the turn: what is still open is
@@ -548,16 +551,24 @@ class JournalMapper:
 
     def step_being_written(self, report: dict) -> None:
         """The model writes the input of a step that has not begun. Only in the
-        open state: the step takes its place, and it is stored nowhere."""
-        call, tool, chars = report.get("call"), report.get("tool"), report.get("chars")
+        open state: the step takes its place, and it is stored nowhere. Never
+        raises: it is a comfort, and the journal is none."""
+        try:
+            self._being_written(report)
+        except Exception:  # noqa: BLE001
+            logger.warning("a report about a step being written is left out", exc_info=True)
+
+    def _being_written(self, report: dict) -> None:
+        run, call, tool, chars = report.get("run"), report.get("call"), report.get("tool"), report.get("chars")
         if report.get("session") != self.journal.session_id or not isinstance(call, str) or not call \
                 or not isinstance(tool, str) or not wire._TOOL_NAME_RE.match(tool) \
                 or not isinstance(chars, int) or isinstance(chars, bool) or chars < 0:
             return
-        run = self._runs.get(report.get("run"))
-        turn = next((t for t in self._turns() if t["id"] == run), None) or (self.prompt or self.own if run is None else None)
-        if turn is None or call in turn["tools"]:
-            return  # it is told late, and the step has begun
+        # The message a run begins with is reported long before a step has been
+        # written for a second. A run nobody knows is another turn's, or late.
+        turn = next((t for t in self._turns() if t["id"] == self._runs.get(run)), None)
+        if turn is None or turn["answered"] or turn["replied"] or call in turn["tools"]:
+            return
         key, before = f"tool:{turn['id']}:{call}"[:200], turn["writing"]
         same = before is not None and before["key"] == key
         turn["writing"] = {
@@ -565,6 +576,11 @@ class JournalMapper:
             "path": report["path"][:1000] if isinstance(report.get("path"), str) else before["path"] if same else None,
             "chars": max(chars, before["chars"]) if same else chars}
         self._touch(False)
+
+    def nothing_is_written(self) -> None:
+        """The model is asked again: what it was writing has broken off."""
+        for turn in self._turns():
+            turn["writing"] = None
 
     def _tool_begins(self, turn: _Turn, update: dict) -> None:
         call = update.get("toolCallId")
@@ -586,7 +602,8 @@ class JournalMapper:
                     kind: Any = None, ts: Optional[int] = None,
                     native_ref: Optional[str] = None) -> dict:
         ts = self.journal.tick() if ts is None else ts
-        turn["writing"] = None
+        if turn["writing"] is not None and turn["writing"]["key"] == f"tool:{turn['id']}:{call}"[:200]:
+            turn["writing"] = None  # another one can still be written
         # The key names the turn too: some engines count their call ids from
         # zero in every request.
         step = turn["tools"][call] = {
@@ -865,6 +882,8 @@ class JournalMapper:
             while len(self._runs) > max(began, _MAX_RUNS):
                 self._runs.popitem(last=False)
         turn["reported"] = True
+        if report.get("role") == "assistant":
+            turn["writing"] = None  # that message is complete
         if turn is self.own:
             self._own_message(turn, report)
         elif turn is self.prompt:

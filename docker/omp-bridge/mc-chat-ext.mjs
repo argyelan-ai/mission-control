@@ -146,7 +146,7 @@ export default function mcChatExtension(api) {
         writing.told = now;
         const step = event.message.content[piece.contentIndex], path = step.arguments && step.arguments.path;
         send({ type: "writing", session: ctx.sessionManager.getSessionId(), run, call: step.id, tool: step.name, chars: writing.chars,
-          ...(typeof path === "string" && { path: path.slice(0, 1000) }) });
+          ...(typeof path === "string" && { path: path.slice(0, 1000).replace(/[\ud800-\udbff]$/, "") }) });
       }
     } catch (_e) { /* never the chat's problem */ }
     return undefined;
