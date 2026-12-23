@@ -24,7 +24,15 @@ export type SentStatus =
   /** The turn ran to its end without a word. Trying again is a new message. */
   | { kind: "empty"; newest: boolean };
 
-export interface MessageItem {
+/** Which entry of the record something is, and the harness's own name for it;
+ *  `null` while it is no entry yet. */
+export interface EntryRef {
+  id: string | null;
+  nativeRef: string | null;
+}
+const refOf = (e: ChatEntry & { growing?: boolean }): EntryRef => ({ id: e.growing ? null : e.id, nativeRef: e.nativeRef ?? null });
+
+export interface MessageItem extends EntryRef {
   type: "message";
   key: string;
   at: Position;
@@ -56,7 +64,7 @@ export interface TurnItem {
   steps: Step[];
   /** What waits for the operator. */
   waiting: OpenRequest[];
-  answers: { key: string; text: string; growing: boolean }[];
+  answers: ({ key: string; text: string; growing: boolean } & EntryRef)[];
   files: FileChange[];
 }
 
@@ -178,7 +186,7 @@ function sameItem(a: TimelineItem, b: TimelineItem): boolean {
   if (a.type === "note") return a.note === (b as NoteItem).note && !a.waits && !(b as NoteItem).waits;
   if (a.type === "message") {
     const o = b as MessageItem;
-    return a.text === o.text && a.cut === o.cut && a.differs === o.differs && a.withdrawn === o.withdrawn && a.messageId === o.messageId && same(a.status, o.status) && sameList(a.attachments, o.attachments);
+    return a.id === o.id && a.nativeRef === o.nativeRef && a.text === o.text && a.cut === o.cut && a.differs === o.differs && a.withdrawn === o.withdrawn && a.messageId === o.messageId && same(a.status, o.status) && sameList(a.attachments, o.attachments);
   }
   const o = b as TurnItem;
   // The files come from the steps: equal steps, equal files.
@@ -249,6 +257,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     loose = null;
     placed.add(e.key);
     items.push({
+      ...refOf(e),
       type: "message",
       key: e.key,
       at: { ts: e.ts, seq: e.seq },
@@ -289,7 +298,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
       continue;
     }
     if (ev.kind === "message" && ev.role === "assistant") {
-      if (ev.text.trim()) itemOf(e).answers.push({ key: e.key, text: ev.text, growing: e.growing === true });
+      if (ev.text.trim()) itemOf(e).answers.push({ ...refOf(e), key: e.key, text: ev.text, growing: e.growing === true });
       continue;
     }
     if (ev.kind === "thinking") {
@@ -336,7 +345,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     }
     if (q.messageId) messageIds.add(q.messageId);
     // It has no place yet: behind everything that has one.
-    items.push({ type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: { kind: q.state === "handed_over" ? "starting" : q.state } });
+    items.push({ id: null, nativeRef: null, type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: { kind: q.state === "handed_over" ? "starting" : q.state } });
   }
 
   const unheard = s.state?.turn?.status === "unknown";

@@ -88,7 +88,7 @@ import { useChatTasks } from "@/hooks/useChatTasks";
 import { observedStub, statusLineState } from "./taskSteps/observedState";
 import { useTaskSteps, type TaskStepsSpec } from "@/hooks/useTaskSteps";
 import { TaskStepsAgentContext } from "@/hooks/useTaskStepDetail";
-import { ScrollAnchorContext, type ScrollAnchor } from "./useScrollAnchor";
+import { ScrollAnchorContext, type ScrollAnchor } from "@/hooks/useScrollAnchor";
 import { mergeTimeline, type MergeResult, type MergeTask } from "./taskSteps/mergeTimeline";
 import { rowMs } from "./taskSteps/buildTaskUnits";
 import { SessionDivider, TaskCard, TaskSegment } from "./taskSteps/TaskSection";

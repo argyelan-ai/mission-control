@@ -27,7 +27,7 @@ import { ClampedContent } from "../ClampedContent";
 import { LiveThinkingRow } from "../LiveThinkingRow";
 import { MarkdownContent } from "../MarkdownContent";
 import { ToolRow, type ToolRunState } from "../ToolRow";
-import { useAnchoredAction } from "../useScrollAnchor";
+import { useAnchoredAction } from "@/hooks/useScrollAnchor";
 import { chapterSummary, rowMs, type TaskUnit, type ToolStep } from "./buildTaskUnits";
 import { ChatTaskStateLine } from "./ChatTaskStateLine";
 

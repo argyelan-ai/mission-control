@@ -6,7 +6,7 @@
  * holds old entries any more.
  */
 import type { ChatEvent, ElicitationResultEvent, ToolEvent as OldTool } from "@/lib/chatTypes";
-import { splitToolTitle, type ToolVerb } from "@/components/chat/toolTitle";
+import { splitToolTitle, type ToolVerb } from "@/lib/toolTitle";
 import type { ChatEntry, EntryEvent, ToolKind } from "./types";
 
 const KIND: Record<ToolVerb, ToolKind> = { read: "read", write: "edit", edit: "edit", command: "execute", search: "search", web: "fetch", fetch: "fetch", agent: "other" };

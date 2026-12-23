@@ -388,10 +388,10 @@ describe("the half-written answer", () => {
   it("grows under the key of its entry and gives way to it", () => {
     const server = running();
     let s = live(load(server), part("e:T:1", thought("hm"), 3), part("e:T:2", answer("Hello wor"), 4));
-    expect(turns(s)[0]).toMatchObject({ steps: [{ key: "e:T:1", growing: true, status: "running" }], answers: [{ key: "e:T:2", text: "Hello wor", growing: true }] });
+    expect(turns(s)[0]).toMatchObject({ steps: [{ key: "e:T:1", growing: true, status: "running" }], answers: [{ key: "e:T:2", text: "Hello wor", growing: true, id: null }] });
     s = reduce(s, { type: "entry", entry: server.write("e:T:2", answer("Hello world."), { ts: stamp(4), turn: "T" }) });
     s = live(s, part("e:T:2", answer("Hello wor"), 4)); // a late frame
-    expect(turns(s)[0].answers).toEqual([{ key: "e:T:2", text: "Hello world.", growing: false }]);
+    expect(turns(s)[0].answers).toEqual([{ key: "e:T:2", text: "Hello world.", growing: false, id: "e:T:2", nativeRef: null }]);
   });
 
   it("is gone when its turn is over, whatever arrives late", () => {
@@ -471,4 +471,19 @@ describe("changes", () => {
     expect(testSummary("===== 4 passed, 1 warning in 0.12s =====")).toEqual({ passed: 4, total: 4 });
     for (const text of ["Tests  1 failed | 22 passed (23)", "1 failed, 3 passed in 1s", "23 passed", null]) expect(testSummary(text)).toBeNull();
   });
+});
+
+it("a message and an answer name their entry; what is no entry yet names none", () => {
+  const server = new FakeServer();
+  server.write("msg:a", said("go", "a"));
+  Object.assign(server.entries.get("msg:a")!, { nativeRef: "line-7" });
+  server.write("t", turn("running", { message: "a" }), { turn: "T" });
+  server.write("e", answer("done"), { turn: "T" });
+  server.state = state(1, { queue: [{ messageId: "b", origin: "operator", state: "queued", text: "later" }] });
+  const items = buildTimeline(load(server)).items;
+  expect(items).toMatchObject([
+    { type: "message", id: "msg:a", nativeRef: "line-7" },
+    { type: "turn", answers: [{ id: "e", nativeRef: null }] },
+    { type: "message", text: "later", id: null },
+  ]);
 });

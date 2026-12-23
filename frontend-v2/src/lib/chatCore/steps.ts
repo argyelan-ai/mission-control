@@ -2,7 +2,7 @@
  * One entry of a turn as a step of the chain. Says only what the entry says:
  * no number that was not reported, no green without a reported success.
  */
-import { splitToolTitle } from "@/components/chat/toolTitle";
+import { splitToolTitle } from "@/lib/toolTitle";
 import { joined, lineDiff, type LineDiff } from "./lineDiff";
 import type { FileDiff, Helper, NoteEvent, OtherEvent, RequestEvent, ToolEvent, ToolKind, CompactionEvent, GapEvent, MessageEvent } from "./types";
 

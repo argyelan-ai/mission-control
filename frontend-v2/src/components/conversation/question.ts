@@ -1,13 +1,10 @@
 /** What a question takes, read from its schema — never from who asked. */
-import { fieldsOf } from "@/components/chat/ElicitationCard";
+import { fieldsOf, type Field } from "@/lib/questionFields";
 import { plain } from "@/lib/chatCore/steps";
-import type { ElicitationEvent } from "@/lib/chatTypes";
 import type { RequestEvent } from "@/lib/chatCore/types";
 
-export type Field = ReturnType<typeof fieldsOf>[number];
-
 export const questionFields = (request: RequestEvent): Field[] =>
-  request.type === "question" && request.schema ? fieldsOf({ schema: request.schema } as ElicitationEvent) : [];
+  request.type === "question" && request.schema ? fieldsOf({ schema: request.schema }) : [];
 
 /**
  * The field that takes free words, if the question has exactly one place for

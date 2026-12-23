@@ -9,9 +9,9 @@
 import { createContext, memo, useContext, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { closeDanglingMarkdown, splitStableMarkdown } from "@/components/chat/streamingMarkdown";
+import { closeDanglingMarkdown, splitStableMarkdown } from "@/lib/streamingMarkdown";
 import { plainProse } from "@/lib/chatCore/steps";
-import { useSmoothReveal } from "@/components/chat/useSmoothReveal";
+import { useSmoothReveal } from "@/hooks/useSmoothReveal";
 
 const InPre = createContext(false);
 

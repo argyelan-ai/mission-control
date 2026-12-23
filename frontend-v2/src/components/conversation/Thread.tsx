@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { IconArrowDown } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { Divider, Skeleton, Spinner } from "@/components/foundation/Indicators";
-import { ScrollAnchorContext } from "@/components/chat/useScrollAnchor";
+import { ScrollAnchorContext } from "@/hooks/useScrollAnchor";
 import { isForThisView, placeAfter, waitingOf, type NoteItem } from "@/lib/chatCore/timeline";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { Foreign } from "./Foreign";

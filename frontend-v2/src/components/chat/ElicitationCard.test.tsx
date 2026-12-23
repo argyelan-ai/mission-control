@@ -9,7 +9,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { api } from "@/lib/api";
 import { notify } from "@/lib/notify";
 import type { ElicitationEvent, ElicitationResultEvent, ElicitationSchema } from "@/lib/chatTypes";
-import { ElicitationCard, fieldsOf, summarize } from "./ElicitationCard";
+import { fieldsOf, summarize } from "@/lib/questionFields";
+import { ElicitationCard } from "./ElicitationCard";
 
 vi.mock("@/lib/api", () => ({
   api: { chat: { answerElicitation: vi.fn() } },

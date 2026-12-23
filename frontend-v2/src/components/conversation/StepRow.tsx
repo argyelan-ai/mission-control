@@ -84,9 +84,10 @@ function Answered({ request }: { request: RequestEvent }) {
 /** Output of a command: its end first of all, the whole on request. */
 function Output({ text }: { text: string }) {
   const t = useTranslations("conversation.step");
+  const message = useTranslations("conversation.message");
   return (
     <div className="rounded-md hairline bg-ui-card px-3 py-2">
-      <Clamp more={t("showAll")} less={t("showLess")}>
+      <Clamp more={t("showAll")} less={message("less")}>
         <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{maskSecrets(text)}</pre>
       </Clamp>
     </div>
@@ -155,8 +156,9 @@ export function NoteText({ note }: { note: Note }) {
 
 function Thought({ step }: { step: Step }) {
   const t = useTranslations("conversation.step");
+  const message = useTranslations("conversation.message");
   return (
-    <Clamp more={t("showAll")} less={t("showLess")} lines={step.growing ? "max-h-none" : "max-h-40"}>
+    <Clamp more={t("showAll")} less={message("less")} lines={step.growing ? "max-h-none" : "max-h-40"}>
       <p className="text-sm leading-relaxed whitespace-pre-line text-ui-muted-foreground italic wrap-anywhere">{step.text?.trim()}</p>
     </Clamp>
   );

@@ -166,6 +166,8 @@ export interface ChatEntry {
   /** Fixed-width UTC text, sortable as it is; `null` sorts last. */
   ts: string | null;
   turn: string | null;
+  /** The harness's own name for it (its line in the harness's file). */
+  nativeRef?: string | null;
   event: EntryEvent;
 }
 

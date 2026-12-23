@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitToolTitle } from "./toolTitle";
+import { splitToolTitle } from "@/lib/toolTitle";
 
 describe("splitToolTitle", () => {
   it("splits the backend's titles into verb and object", () => {

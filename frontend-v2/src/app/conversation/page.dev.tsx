@@ -27,10 +27,21 @@ function Chats() {
   );
 }
 
+/** `&panel=380`: the chat in a panel of that width beside something else. */
 function Page() {
-  const chat = useSearchParams().get("chat");
+  const query = useSearchParams();
+  const chat = query.get("chat");
+  const panel = Number(query.get("panel")) || null;
   const router = useRouter();
-  return chat ? <ConversationView chatId={chat} onBack={() => router.push("/conversation")} onOpenChat={(id) => router.push(`/conversation?chat=${encodeURIComponent(id)}`)} /> : <Chats />;
+  if (!chat) return <Chats />;
+  const view = <ConversationView chatId={chat} onBack={() => router.push("/conversation")} onOpenChat={(id) => router.push(`/conversation?chat=${encodeURIComponent(id)}`)} />;
+  return panel ? (
+    <main className="flex h-dvh justify-end">
+      <aside className="h-full" style={{ width: panel }}>{view}</aside>
+    </main>
+  ) : (
+    <main className="h-dvh">{view}</main>
+  );
 }
 
 export default function ConversationDevPage() {

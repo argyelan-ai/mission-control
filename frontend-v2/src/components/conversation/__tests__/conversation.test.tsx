@@ -1241,3 +1241,9 @@ it("while it is on its way and stands in the queue already, a message is seen on
   await tick();
   expect(document.querySelectorAll("article")).toHaveLength(1);
 });
+
+it("fills the box it is put into and brings no page landmark of its own", async () => {
+  await show();
+  expect(document.querySelector("main")).toBeNull();
+  expect(document.querySelector("[data-conversation]")!.className).not.toMatch(/dvh|screen/);
+});

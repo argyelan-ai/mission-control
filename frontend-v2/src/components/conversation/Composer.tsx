@@ -202,11 +202,12 @@ function PlanSwitch({ session, chat }: { session: ChatSession; chat: ChatSnapsho
 /** Said the first time plan mode is on, on this device. */
 function PlanHint({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
   const t = useTranslations("conversation");
+  const close = useTranslations("common");
   if (chat.told.plan || chat.store.state?.mode?.value !== "plan") return null;
   return (
     <div role="status" data-region="plan-hint" className="flex shrink-0 items-center gap-2 px-2 text-xs text-ui-muted-foreground md:px-1">
       <span className="min-w-0 flex-1">{t("composer.planOn")}</span>
-      <Button variant="ghost" size="icon-sm" aria-label={t("link.close")} onClick={() => session.setTold("plan")}><IconX aria-hidden stroke={STROKE} /></Button>
+      <Button variant="ghost" size="icon-sm" aria-label={close("close")} onClick={() => session.setTold("plan")}><IconX aria-hidden stroke={STROKE} /></Button>
     </div>
   );
 }
@@ -214,13 +215,14 @@ function PlanHint({ session, chat }: { session: ChatSession; chat: ChatSnapshot 
 /** What stands unsent in another tab that is open. */
 function OtherDraft({ draft }: { draft: Draft }) {
   const t = useTranslations("conversation");
+  const close = useTranslations("common");
   const { other } = draft;
   if (!other) return null;
   return (
     <div role="status" data-region="other-draft" className="flex shrink-0 items-center gap-2 px-2 text-xs text-ui-muted-foreground md:px-1">
       <span className="line-clamp-2 min-w-0 flex-1">{other.text.trim() ? t("draft.other", { text: other.text.trim().slice(0, 120) }) : t("draft.otherFiles")}</span>
       <LineButton onClick={draft.takeOther}>{t("draft.take")}</LineButton>
-      <Button variant="ghost" size="icon-sm" aria-label={t("link.close")} onClick={draft.dismissOther}><IconX aria-hidden stroke={STROKE} /></Button>
+      <Button variant="ghost" size="icon-sm" aria-label={close("close")} onClick={draft.dismissOther}><IconX aria-hidden stroke={STROKE} /></Button>
     </div>
   );
 }

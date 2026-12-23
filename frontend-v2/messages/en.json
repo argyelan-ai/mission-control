@@ -6662,7 +6662,6 @@
       "lost": "No connection · as of {time}",
       "back": "Reconnected · nothing missed",
       "backReloaded": "Reconnected · history loaded again",
-      "close": "Close",
       "backNew": "Reconnected · everything loaded",
       "signedOut": "Signed out · as shown before",
       "changed": "You signed out and in again in another tab.",
@@ -6675,8 +6674,6 @@
     "away": "While you were away · {count, plural, one {# new entry} other {# new entries}}",
     "turn": {
       "working": "Working",
-      "waiting": "Waiting for you",
-      "stopping": "Stopping …",
       "worked": "Worked for {duration}",
       "workedNoTime": "Done",
       "stopped": "Stopped after {duration}",
@@ -6720,7 +6717,6 @@
       "images": "{count, plural, one {# picture} other {# pictures}}",
       "waiting": "waiting for you",
       "showAll": "Show all",
-      "showLess": "Show less",
       "noOutput": "No output",
       "cut": "Only part of the change is stored.",
       "unknown": "An entry this version cannot show ({name})",
@@ -6961,8 +6957,7 @@
     },
     "broken": {
       "part": "This part cannot be shown.",
-      "view": "This chat cannot be shown right now.",
-      "again": "Load again"
+      "view": "This chat cannot be shown right now."
     },
     "notHere": "This chat still opens in the other view.",
     "unsent": "Not sent, still here:",
