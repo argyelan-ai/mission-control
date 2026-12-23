@@ -81,3 +81,22 @@ async def test_a_turn_of_another_message_or_an_older_attempt_does_not_count(chat
     await second_attempt("queued")
     await entries(chat, *first_turn(), ("turn:t-9", "turn", {"message": "other", "attempt": 2}))
     assert await seen(chat) == [(ID, "queued")]
+
+
+async def test_without_any_turn_written_the_second_attempt_is_not_held(chat, daemon, note):  # noqa: F811
+    """An agent that writes no journal never has a turn: its absence says
+    nothing, and a message that ran must not stand there as queued."""
+    await chat.send("one")
+    await entries(chat, (f"msg:{ID}", "message", {}))
+    await second_attempt("queued")
+    assert await seen(chat) == []
+
+
+async def test_a_turn_of_a_later_attempt_that_has_ended_still_counts(chat, daemon, note):  # noqa: F811
+    """A turn keeps ``message`` and ``attempt`` after its end: the message does
+    not come back into the queue when the turn is over."""
+    await chat.send("one")
+    await second_attempt("queued")
+    await entries(chat, *first_turn(), ("turn:t-2", "turn", {
+        "message": ID, "attempt": 2, "status": "ended", "reason": "completed"}))
+    assert await seen(chat) == []
