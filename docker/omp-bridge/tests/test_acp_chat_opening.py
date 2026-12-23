@@ -250,6 +250,44 @@ def _ran(chat):  # noqa: F811
     return [x[0] for c in chat.children for x in c.ran_in]
 
 
+@pytest.mark.parametrize("stop, ran", [
+    ({}, []), ({"takeBack": ["one"], "others": []}, ["two"]), ({"takeBack": ["one"], "others": ["two"]}, []),
+    ({"takeBack": ["one"]}, [])], ids=["all of it", "one of them", "both by name", "as before"])
+def test_a_stop_in_an_outage_ends_only_what_it_was_pressed_for(chat, monkeypatch, short, stop, ran):  # noqa: F811
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.3,) * 6)
+    chat.child().dies()
+    real, broken = chat.sess._new_client, [True]
+
+    def new(*a, **k):
+        if broken[0]:
+            raise acp_client.ACPError("cannot start")
+        return real(*a, **k)
+
+    monkeypatch.setattr(chat.sess, "_new_client", new)
+    for text in ("one", "two"):
+        chat.sess.prompt(text, mode="queue", origin="operator", message_id=text)
+    assert _wait_until(lambda: chat.sess._again is not None and not chat.sess.state()["busy"])
+    acp_chat.dispatch(chat.sess, {"op": "cancel", **stop})
+    broken[0] = False
+    time.sleep(1)
+    assert _ran(chat) == ran and chat.sess.wait_idle(5)
+
+
+def test_what_is_written_after_a_stop_in_an_outage_has_a_clock(chat, monkeypatch, short):  # noqa: F811
+    """Its program dies while the stop is at work, and does not come back at
+    once. The first message says so with a card, the one behind it waits."""
+    gate = works(chat)
+    chat.sess.prompt("first", origin="operator")
+    time.sleep(0.1)
+    chat.sess.cancel()
+    for text in ("says it", "after"):
+        chat.sess.prompt(text, mode="queue", origin="operator")
+    chat.child().dies()
+    fails(chat, monkeypatch, 3, "no child")
+    gate.set()
+    assert _wait_until(lambda: _ran(chat)[-1:] == ["after"])
+
+
 def test_what_waits_goes_by_itself_when_the_outage_is_over(chat, monkeypatch, short):  # noqa: F811
     chat.child().dies()
     fails(chat, monkeypatch, 4, "no child")

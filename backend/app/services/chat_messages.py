@@ -518,7 +518,7 @@ def _words(row: ChatSentMessage) -> dict[str, Any]:
 
 
 def _may_still_arrive(row: ChatSentMessage) -> bool:
-    asked = row.asked_at if row.asked_at.tzinfo else row.asked_at.replace(tzinfo=timezone.utc)
+    asked = _utc(row.asked_at)
     return datetime.now(timezone.utc) - asked < ON_ITS_WAY
 
 
@@ -526,7 +526,7 @@ def _never_came(said: dict[str, Any], row: ChatSentMessage) -> bool:
     """The program does not know the id, and that proves something: it was
     handed to one that keeps ids, and none that does not ran here since."""
     since = parse_ts(said.get("since"))
-    asked = row.asked_at if row.asked_at.tzinfo else row.asked_at.replace(tzinfo=timezone.utc)
+    asked = _utc(row.asked_at)
     return (said.get("certain") is True and row.state is None and row.ids_confirmed
             and "since" in said and (said["since"] is None or since is not None and asked - since > _CLOCKS))
 
@@ -754,22 +754,29 @@ async def _waiting_rows(session: AsyncSession, chat_id: uuid.UUID, *states: str)
     ).order_by(ChatSentMessage.accepted_at))).all())
 
 
+def _utc(at: datetime) -> datetime:
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
 async def stop_and_take_back(
-    place: Place, back: bool | list[str] = True, turn: str | None = None,
+    place: Place, back: bool | list[str] = True, turn: str | None = None, others: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     """Stop first, and in the same step of the daemon nothing that waits can
     begin. Then what MC has taken and the daemon has not seen yet: it refuses
     it when it arrives. Of two callers one gets the texts.
 
     ``back``: the ids of the messages that are to come back. Every other one
-    that waits is ``lost`` to the Stop (``cancelled``) and can be sent again;
-    one the program has not seen yet was sent after the Stop, and goes its
-    way. ``turn``: only while that turn runs (``turn_over``).
+    that waits is ``lost`` to the Stop (``cancelled``) and can be sent again.
+    ``others``: then only these are lost. **A Stop concerns what was there when
+    it was pressed**: one that is in neither list was written later and runs.
+    ``turn``: only while that turn runs (``turn_over``).
 
     Returns what was taken back, the ids of what still waits all the same,
     and the ids of the lost ones. Whatever goes wrong after the stop is ``stop_unknown``, with the
     texts that are at hand: some of them stand nowhere else."""
-    said = await transport_for(place.agent, **place.chat_kw).cancel(take_back=back, **({"turn": turn} if turn is not None else {}))
+    pressed = utcnow()
+    said = await transport_for(place.agent, **place.chat_kw).cancel(
+        take_back=back, **({"turn": turn} if turn is not None else {}), **({"others": others} if others is not None else {}))
     if not said.get("ok") and turn is not None:
         if said.get("error") == "turn_over":
             raise Refused("turn_over")
@@ -780,7 +787,7 @@ async def stop_and_take_back(
         return [], [], []
     out: list[dict[str, Any]] = []
     try:
-        return *await _after_the_stop(place, said, out, None if back is True else back), [str(i) for i in said.get("lost") or []]
+        return *await _after_the_stop(place, said, out, None if back is True else back, pressed), [str(i) for i in said.get("lost") or []]
     except DATABASE_GONE as exc:
         logger.exception("chat %s has stopped, and what was taken back is not all known", place.chat.id)
         have = {m["messageId"] for m in out if m["messageId"]}
@@ -794,7 +801,7 @@ def _of_program(one: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _after_the_stop(
-    place: Place, said: dict[str, Any], out: list[dict[str, Any]], mine: list[str] | None,
+    place: Place, said: dict[str, Any], out: list[dict[str, Any]], mine: list[str] | None, pressed: datetime,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """``out`` is filled as it goes, first with ``said["withdrawn"]``."""
     if not isinstance(said.get("withdrawn"), list):
@@ -813,7 +820,8 @@ async def _after_the_stop(
     for lost in said.get("lost") or []:
         await _note(place.chat.id, str(lost), {"state": "lost", "reason": "cancelled"})
     async with database.async_session_maker() as db:
-        late = [r for r in await _waiting_rows(db, place.chat.id, UNPROVEN) if mine is None or r.message_id in mine]
+        late = [r for r in await _waiting_rows(db, place.chat.id, UNPROVEN)
+                if (_utc(r.asked_at) <= pressed if mine is None else r.message_id in mine)]
     for row in late:
         try:
             answer = await _withdraw(place, row.message_id, row)

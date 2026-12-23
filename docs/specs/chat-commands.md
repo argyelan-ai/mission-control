@@ -183,7 +183,7 @@ What crosses without anything dying:
 
 ### `POST /cancel`
 
-`{}`, or `takeBack`, `stopId` and `turn`, as in `{"takeBack": true, "stopId": "<uuid>"}`. **Stop comes first and is one call.** It ends everything of the chat that works: the
+`{}`, or `takeBack`, `others`, `stopId` and `turn`, as in `{"takeBack": true, "stopId": "<uuid>"}`. **Stop comes first and is one call.** It ends everything of the chat that works: the
 running turn, and helpers that work on after the reply (`state.canStop`). With `takeBack` it then takes the waiting
 messages back, so that none of them begins the next turn.
 
@@ -192,8 +192,13 @@ messages back, so that none of them begins the next turn.
   one gets the texts, the other an empty list.
 - **`takeBack` as a list of ids**, `{"takeBack": ["<id>", …]}`: only these messages come back in `withdrawn`, the ones this device
   wrote. Every other message that waits is **`lost` with `reason: "cancelled"`**: it stays in `state.queue` on every device as not
-  sent, and can be sent again under its id or taken back. The answer names them in `lost`. An id that does not wait any more is no error. A message that
-  reaches the agent only after the stop goes its way. `true` keeps its meaning: all of them come back.
+  sent, and can be sent again under its id or taken back. The answer names them in `lost`. An id that does not wait any more is no error. `true` keeps its meaning: all of them come back.
+- **A Stop concerns what was there when it was pressed.** Beside its own ids a client sends **`others`**, the ids of the others' messages it
+  showed as waiting at that moment (at most 200): only these are lost. A message in **neither** list was written later. It is left alone and
+  runs when the stop is over, also when the stop itself goes out late. A listed one that is still on its way to the agent is treated as
+  listed when it arrives. Without `others`, every message that is not in `takeBack` is lost; `others` without such a list is 422. An agent's
+  image from before this ignores `others`.
+- What a person writes while the stop is still at work runs after it, and needs no second message. What was held before runs first.
 - **`turn`**: the id of a turn (`state.turn.turns[].id`). The stop counts only while that turn runs, and the agent's program decides that in
   the same step as the stop. **409** `turn_over`: it was over already, and nothing was touched, no waiting message either. For a stop that was
   pressed without a connection and is sent later. **409** `turn_not_alone`: the agent began that turn by itself and works on a message beside

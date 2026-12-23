@@ -22,7 +22,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -209,8 +209,15 @@ async def dismiss_message(message_id: uuid.UUID, place: Place = Depends(holding_
 
 class CancelBody(BaseModel):
     takeBack: bool | Annotated[list[uuid.UUID], Field(max_length=200)] = False
+    others: list[uuid.UUID] | None = Field(default=None, max_length=200)
     stopId: uuid.UUID | None = None
     turn: str | None = Field(default=None, min_length=1, max_length=80)
+
+    @model_validator(mode="after")
+    def _others_beside_mine(self) -> CancelBody:
+        if self.others is not None and not isinstance(self.takeBack, list):
+            raise ValueError("others counts only beside a list in takeBack")
+        return self
 
 
 @router.post("/cancel", status_code=202)
@@ -224,6 +231,9 @@ async def cancel(
     waiting messages are taken back, and ``withdrawn`` has their texts; ``kept`` names
     those that could not be taken back and still wait. As a list of ids: only
     these come back, and ``lost`` names the others, which can be sent again.
+    ``others``, beside such a list: the ids of the others that waited when Stop
+    was pressed. Only these are lost, and what is in neither list was written
+    later and runs.
     ``turn``: only while that turn runs, else 409 ``turn_over`` and nothing is
     touched. ``stopId``: carried
     out once; the same id again gets the first answer, or 503
@@ -256,7 +266,8 @@ async def _stop(place: Place, body: CancelBody) -> dict[str, Any]:
             if not (now.get("busy") or now.get("queue") or now.get("opening") or back):
                 raise Refused("nothing_running")
         if take_back is not False or body.turn is not None:
-            withdrawn, kept, lost = await chat_messages.stop_and_take_back(place, take_back, body.turn)
+            withdrawn, kept, lost = await chat_messages.stop_and_take_back(
+                place, take_back, body.turn, None if body.others is None else [str(i) for i in body.others])
             return {"withdrawn": withdrawn, "kept": kept, **({"lost": lost} if isinstance(take_back, list) else {})}
         await transport.cancel()
     return {"withdrawn": [], "kept": []}

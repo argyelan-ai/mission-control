@@ -317,6 +317,8 @@ class ChatDaemon:
             elif op in ("cancel", "cancel_turn"):
                 take_back = payload.get("takeBack")
                 extra = {"take_back": take_back} if take_back is True or isinstance(take_back, list) else {}
+                if isinstance(take_back, list) and isinstance(payload.get("others"), list):
+                    extra["others"] = payload["others"]
                 if op == "cancel_turn":
                     extra["turn"] = str(payload.get("turn") or "")
                 answer = session.cancel(**extra)

@@ -75,6 +75,41 @@ async def test_mine_come_back_and_the_others_can_be_sent_again(chat, daemon):  #
     assert (status, said["delivery"]["attempt"]) == (200, 2) and (await chat.queue())[0][1] != "lost"
 
 
+async def test_what_was_written_after_the_press_is_left_alone(chat, daemon):  # noqa: F811
+    daemon.busy, newer = True, str(uuid.uuid4())
+    for text, message_id in (("mine", ID), ("another device's", LATER), ("after the press", newer)):
+        await chat.send(text, message_id)
+    body = {"takeBack": [ID], "others": [LATER], "stopId": TAP}
+    said = await chat.call("POST", "/cancel", json=body)
+    assert said == (202, {"withdrawn": [back("mine")], "kept": [], "lost": [LATER]})
+    assert [(q[0], q[1]) for q in await chat.queue()] == [(LATER, "lost"), (newer, "queued")]
+    assert await chat.call("POST", "/cancel", json=body) == said and len(daemon.stopped) == 1
+
+
+async def test_todays_stop_leaves_what_is_sent_after_it_on_its_way(chat, daemon):  # noqa: F811
+    """The program has not seen it yet, and it was written after the press."""
+    daemon.busy, cancel, real = True, daemon.cancel, daemon.prompt
+    under_way, arrives = asyncio.Event(), asyncio.Event()
+
+    async def slow(*a, **k):
+        under_way.set()
+        await arrives.wait()
+        return await real(*a, **k)
+
+    sending = []
+
+    async def then_somebody_writes(*a, **k):
+        said = await cancel(*a, **k)
+        sending.append(asyncio.create_task(chat.send("after the press")))
+        await under_way.wait()
+        return said
+
+    daemon.prompt, daemon.cancel = slow, then_somebody_writes
+    assert await chat.call("POST", "/cancel", json={"takeBack": True}) == (202, {"withdrawn": [], "kept": []})
+    arrives.set()
+    assert (await sending[0])[1]["delivery"]["state"] != "withdrawn" and daemon.ledger[ID]["state"] != "ended"
+
+
 async def test_nothing_comes_back_when_none_is_mine(chat, daemon):  # noqa: F811
     daemon.busy = True
     await chat.send("another device's")

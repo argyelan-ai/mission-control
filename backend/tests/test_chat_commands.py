@@ -334,7 +334,8 @@ async def test_the_state_says_what_the_chat_can_do(client, place, monkeypatch):
 
 
 @pytest.mark.parametrize("path, body", [
-    ("/cancel", {"takeBack": "perhaps"}), ("/cancel", [1]), ("/mode", {}), ("/mode", {"mode": 1}),
+    ("/cancel", {"takeBack": "perhaps"}), ("/cancel", {"others": []}), ("/cancel", {"takeBack": True, "others": []}),
+    ("/cancel", {"takeBack": [], "others": ["x"]}), ("/cancel", {"takeBack": [], "others": [str(uuid.uuid4())] * 201}), ("/cancel", [1]), ("/mode", {}), ("/mode", {"mode": 1}),
     ("/mode", {"mode": "x" * 65}), (f"/requests/{QUESTION}/answer", {}), ("/attachments", {"file": 1})])
 async def test_a_request_of_the_wrong_shape_has_a_code_too(ask, wire, place, path, body):
     assert await ask(place.own, path, body) == _no(422, "bad_request") and wire.calls == []

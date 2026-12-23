@@ -147,7 +147,7 @@ class Daemon:
         self._up()
         return {"ok": True, "busy": self.busy, "queue": [r for r in self.ledger.values() if r["state"] == "queued"]}
 
-    async def cancel(self, take_back=False, turn=None):
+    async def cancel(self, take_back=False, turn=None, others=None):
         self._up()
         if turn is not None and turn == self.own:
             return {"ok": False, "error": "turn_not_alone"}
@@ -159,6 +159,8 @@ class Daemon:
         for message_id, row in self.ledger.items():
             if take_back is not False and self.knows_ids and row["state"] == "queued":
                 if take_back is not True and message_id not in take_back:
+                    if others is not None and message_id not in others:
+                        continue  # written after the press
                     row.update(state="lost", reason="cancelled")
                     lost.append(message_id)
                     continue
