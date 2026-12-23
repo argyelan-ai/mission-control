@@ -834,7 +834,11 @@ most 200 characters. It ends with `…` when the daemon cut it; omp cuts a title
 **`covers`** says for what: `{"tool": "bash", "until": "session"}` means that every use of this tool is allowed from now on, whatever the command, until
 omp's session ends. `tool` is null when nobody knows it.
 
-The event has the `fingerprint` of the request, the same as the entry of the chat core. `accept` sends it back as `question`; without it, or
+A plan's event has a `fingerprint` as well, the same as the entry of the chat core, when the server can compare it: the daemon has written the
+question into the journal (`recorded: true`) and MC reads journals. Sent back with the yes, another plan is refused (409 `question_changed`).
+Without it the daemon still compares the file.
+
+A permission's event has the `fingerprint` of the request, the same as the entry of the chat core. `accept` sends it back as `question`; without it, or
 with another one, the answer is 409 `question_changed`. `decline` and `cancel` need none. The same call asked again is another request
 with an id of its own (`perm:<turn>:<call>:2`), so an answer that is still on its way for the first is `elicitation_not_pending`.
 

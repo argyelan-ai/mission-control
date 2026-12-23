@@ -317,6 +317,48 @@ async def test_todays_card_has_the_same_fingerprint_and_needs_it_too(permit, cli
     assert (await _today(permit, client, yes | {"question": now}))[0] == 200 and len(permit.asked.answers) == 1
 
 
+async def test_a_yes_to_an_older_plan_is_refused_from_todays_card_too(ask, client):
+    """Card, journal and the way through the route; the plan changes in between."""
+    from app.services.omp_chat import _elicitation_event
+
+    choices = [{"const": "Approve and execute", "title": "Approve and execute", "code": "plan_approve"},
+               {"const": "Refine plan", "title": "Refine plan", "code": "plan_refine"}]
+
+    def plan(text):
+        both = {"message": f"Approve?\n{text}", "schema": {"type": "object", "properties": {"value": {"type": "string", "oneOf": choices}}}}
+        return ({"elicitationId": KEY[4:], "planApproval": True, "planWhole": True, "planTitle": "Notes", "recorded": True, **both},
+                {"plan_approval": True, "plan_whole": True, "plan_title": "Notes", **both})
+
+    async def yes(**more):
+        async with _db() as s:
+            agent = (await s.get(Chat, ask.id)).legacy_agent_id
+        _u, auth = await _user(role="admin")
+        got = await client.post(f"/api/v1/agents/{agent}/chat/elicitation/{KEY[4:]}", headers=auth,
+                                json={"action": "accept", "content": {"value": "Approve and execute"}, **more})
+        return got.status_code, got.json()
+
+    line, data = plan("Keep the notes.")
+    seen = await ask.feed(ask.opened(data))
+    assert _elicitation_event({"data": line}, "x", None, "")["fingerprint"] == seen
+    line, data = plan("Delete the notes.")
+    now = await ask.feed(ask.opened(data))
+    assert _elicitation_event({"data": line}, "x", None, "")["fingerprint"] == now != seen
+    assert await yes(question=seen) == (409, {"reason": "question_changed"}) and ask.answers == [] and await _answers() == []
+    assert (await yes(question=now))[0] == 200 and len(ask.answers) == 1
+
+
+@pytest.mark.parametrize("cut, long", [(True, False), (None, False), (None, True)], ids=["said to be cut", "nothing said", "cut here"])
+async def test_a_cut_plan_has_the_same_fingerprint_or_none(ask, cut, long):
+    from app.services.omp_chat import _PLAN_CHARS, _elicitation_event
+
+    both = {"message": "Approve?\n" + "x" * (_PLAN_CHARS if long else 100), "schema": {"type": "object", "properties": {
+        "value": {"type": "string", "oneOf": [{"const": "Later", "title": "Later"}, {"const": "Refine plan", "title": "Refine plan"}]}}}}
+    more = {} if cut is None else {"planCut": True}
+    card = _elicitation_event({"data": {"elicitationId": KEY[4:], "planApproval": True, "recorded": True, **more, **both}}, "x", None, "")
+    seen = await ask.feed(ask.opened({"plan_approval": True, **({"plan_cut": True} if cut else {}), **both}))
+    assert card["planCut"] is True and card.get("fingerprint") == (None if long else seen)
+
+
 async def test_a_no_needs_nothing_seen(permit, client):
     await permit.opened()
     assert await permit.answer(None, action="decline") == (200, {})

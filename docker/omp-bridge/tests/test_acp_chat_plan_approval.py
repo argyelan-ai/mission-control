@@ -19,8 +19,9 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parents[2] / "backend"))
 
 import acp_chat_events as wire  # noqa: E402
+from app.config import settings  # noqa: E402
 from app.services import omp_chat  # noqa: E402
-from app.services.chat_core import journal as core  # noqa: E402
+from app.services.chat_core import journal as core, words  # noqa: E402
 from test_acp_chat import SESSION_RESULT, make_session, read_lines  # noqa: E402
 from test_acp_chat_elicitation import ElicitingClient  # noqa: E402
 
@@ -179,10 +180,10 @@ def test_these_are_the_words_of_the_omp_that_is_pinned():
 
 @pytest.mark.skipif(not os.environ.get("MC_OMP_IMAGE"), reason="MC_OMP_IMAGE names no image")
 def test_omp_itself_has_these_words():
-    for words in ('Approve plan "', '" and start implementation?', *wire.PLAN_CODES):
+    for said in ('Approve plan "', '" and start implementation?', *wire.PLAN_CODES):
         found = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "grep", os.environ["MC_OMP_IMAGE"],
-                                "-aqF", words, "/usr/local/bin/omp"], timeout=120)
-        assert found.returncode == 0, words
+                                "-aqF", said, "/usr/local/bin/omp"], timeout=120)
+        assert found.returncode == 0, said
 
 
 def test_whole_is_a_word_of_its_own(chat):
@@ -214,6 +215,47 @@ def test_the_state_knows_a_card_before_anybody_sees_it(chat, monkeypatch):
     chat.answer(cards(chat)[0]["elicitationId"], "accept", {"value": "Approve and execute"})
     chat._ask_permission(9, {"title": "$ ls", "tool_kind": "execute", "input": {"command": "ls"}, "choices": [{"id": "a", "name": "Yes", "kind": "allow_once"}]}, None)
     assert known == [True, True, True]
+
+
+def fingerprints(sess) -> list:
+    """Of the last question, as today's view and as the new one have it."""
+    (*_, today), *entry = received(sess)
+    return [today.get("fingerprint"), *(words.fingerprint(words.asked_of(e)) for *_, e in entry)]
+
+
+@pytest.mark.parametrize("sign", ["a", "\u202e", "\U0001f600", "\x00", "\r\n"], ids=["letters", "hidden", "four bytes", "nothing", "windows"])
+@pytest.mark.parametrize("asked", [asks, lambda plan: reworded(values=("Go", "Not yet"), plan=plan), lambda plan: asks(plan, title="a\u202eb")],
+                         ids=["omp's words", "other words", "an odd title"])
+@pytest.mark.parametrize("certain", [True, False], ids=["whole", "not certain"])
+def test_todays_card_names_the_plan_as_the_chat_core_does(chat, monkeypatch, sign, asked, certain):
+    """What it sends back with a yes is compared there."""
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    monkeypatch.setattr(settings, "chat_record_enabled", True)
+    plan = "\n".join(f"Step {i}: {sign * 5}." for i in range(400))
+    if certain:
+        (chat.plans / "notes-plan.md").write_bytes(plan.encode())
+    chat.client.ask(1, asked(plan))
+    today, *core_ = fingerprints(chat)
+    assert core_ == ([today] if chat._journal is not None else [])
+    assert (today is not None) is (chat._journal is not None), "nobody could compare it without the journal"
+    if certain:
+        (chat.plans / "notes-plan.md").write_bytes((plan + " More.").encode())
+        chat.answer(cards(chat)[0]["elicitationId"], "accept", {"value": cards(chat)[0]["schema"]["properties"]["value"]["oneOf"][0]["const"]})
+        assert len(cards(chat)) == 2 and (today is None or fingerprints(chat)[0] != today)
+
+
+@pytest.mark.parametrize("why", ["the core is off", "the journal is broken", "an ordinary question"])
+def test_todays_card_names_nothing_that_could_not_be_compared(chat, monkeypatch, why):
+    """Else every yes to it would be refused."""
+    monkeypatch.setattr(settings, "chat_core_mode", "off" if why == "the core is off" else "on")
+    monkeypatch.setattr(settings, "chat_record_enabled", True)
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    if why == "the journal is broken":
+        chat._journal_problem = {"code": "journal_error"}
+    chat.client.ask(1, asks(LONG) if why != "an ordinary question" else reworded("Which one?", ("One", "Two")))
+    parse = omp_chat.OmpLineParser()
+    [card] = [e for line in chat.transcript_path.read_text().splitlines() for e in parse(line) if e["kind"] == "elicitation"]
+    assert "fingerprint" not in card
 
 
 def test_what_is_whole_is_said_by_one_number():

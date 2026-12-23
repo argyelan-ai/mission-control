@@ -504,11 +504,7 @@ class Fold:
         if not isinstance(sort, str) or sort not in values.ASKED:
             self._put(item["key"], item, _notice(UNKNOWN_REQUEST, sort, data))
             return
-        always = ("message", "schema") if sort == "question" else ("choices",)
-        asked = values.shaped(values.ASKED[sort], data, always)
-        if asked.get("plan_approval") and (asked.get("plan_cut") or not isinstance(data, dict) or data.get("plan_whole") is not True):
-            # Only what is said to be whole can be approved.
-            asked = {**asked, "plan_cut": True, "schema": values.without_approval(asked["schema"], said=asked.get("plan_cut") is True)}
+        asked = values.question(data) if sort == "question" else values.shaped(values.ASKED[sort], data, ("choices",))
         entry = self._put(item["key"], item, {**asked, "kind": "request", "type": sort, "status": "open"})
         if sort == "permission" and isinstance(data, dict) and data.get("input") is not None \
                 and not values.tells_all(data["input"], asked.get("input")):

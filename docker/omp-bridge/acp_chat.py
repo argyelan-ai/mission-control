@@ -4423,6 +4423,7 @@ class ChatSession:
             self._write_state()  # first: the next daemon ends the cards it finds there
             self._emit_transcript(self._mapper.map_elicitation(
                 elicitation_id, message, schema, plan_approval=plan_approval, plan_cut=cut, plan_title=plan_title,
+                recorded=self._journal is not None and self._journal_status()["ok"],
                 counted=acp_journal_mapper.only_counts(message, schema),
             ))
             self._journal_do("question_opened", elicitation_id, message, schema, plan_approval, cut, plan_title)

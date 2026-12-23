@@ -1197,7 +1197,7 @@ class ACPEventMapper:
 
     def map_elicitation(
         self, elicitation_id: str, message: str, schema: dict[str, Any],
-        *, plan_approval: bool = False, plan_cut: bool = True,
+        *, plan_approval: bool = False, plan_cut: bool = True, recorded: bool = False,
         plan_title: Optional[str] = None, counted: bool = False, permission: bool = False,
         asked: Optional[dict[str, Any]] = None,
     ) -> list[dict[str, Any]]:
@@ -1227,6 +1227,8 @@ class ACPEventMapper:
                     # Only a plan that is said to be whole can be approved.
                     **({"planCut" if plan_cut else "planWhole": True} if plan_approval else {}),
                     **({"planTitle": plan_title} if plan_title else {}),
+                    # The journal has it too, so the server can compare an answer.
+                    **({"recorded": True} if plan_approval and recorded else {}),
                     # The message only says how many questions there are.
                     **({"counted": True} if counted else {}),
                     # The message is what the agent wants to do, shortened.

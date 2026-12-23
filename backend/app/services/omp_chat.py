@@ -111,6 +111,7 @@ from app.services.transcript_chat import (
 from app.services.token_harvester import _host_home
 from app.services.transcript_adapters import TaskFile
 from app.services.chat_core import values, words
+from app.services.chat_core.journal import _clean as clean
 from app.services.chat_diff import build_diff, diffs_from_acp
 from app.services.chat_todos import (
     ACP_PLAN_CUSTOM_TYPE,
@@ -2056,6 +2057,9 @@ def _elicitation_event(
     said = data.get("planCut") is True
     # Whole is what the daemon says is whole: an older one cut it without a word.
     cut = plan and (said or data.get("planWhole") is not True or len(message) > _PLAN_CHARS)
+    if plan and data.get("recorded") is True and len(message) <= _PLAN_CHARS and words.keeping():
+        # Only where the server can compare it: else it would refuse every yes.
+        permission = {"fingerprint": _plan_fingerprint(data, message)}
     if cut:
         schema = values.without_approval(schema, said=said, refines=("Refine plan",))
     return {
@@ -2074,6 +2078,15 @@ def _elicitation_event(
         **({"counted": True} if data.get("counted") is True else {}),
         **permission,
     }
+
+
+def _plan_fingerprint(raw: dict[str, Any], message: str) -> str:
+    """Which plan this is, made of the same as in the chat core, so it is the
+    same. A yes sends it back, and another plan is refused."""
+    asked = values.question(clean({
+        "message": message, "schema": raw.get("schema"), "plan_approval": True,
+        **{there: raw[here] for here, there in (("planTitle", "plan_title"), ("planCut", "plan_cut"), ("planWhole", "plan_whole")) if here in raw}}))
+    return words.fingerprint(words.asked_of({"type": "question", **asked}))
 
 
 def _permission_asked(raw: dict[str, Any]) -> dict[str, Any]:
