@@ -82,6 +82,11 @@ const overTheEdge = (page) => page.evaluate(() => {
   while (walk.nextNode()) {
     const n = walk.currentNode;
     const e = n.nodeType === 1 ? n : n.parentElement;
+    // Cut in the middle of a letter, and nothing says that there is more.
+    if (n.nodeType === 1 && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 1) {
+      const style = getComputedStyle(e);
+      if (style.whiteSpaceCollapse !== "preserve" && style.textWrapMode === "nowrap" && /hidden|clip/.test(style.overflowX) && style.textOverflow !== "ellipsis" && e.textContent.trim() && !cut(e) && !unseen(e)) found.add(`"${e.textContent.trim().slice(0, 40)}" cut off after ${e.clientWidth} of ${e.scrollWidth} px`);
+    }
     let rects;
     if (n.nodeType === 1) {
       if (!e.matches("button, a[href], input, textarea, img, [role=button]")) continue;
@@ -2106,6 +2111,28 @@ const CHECKS = {
     await until(async () => (await bar()).includes(word("max")), "shown once confirmed");
     await dev("state", { chat: "weather-done", state: { effort: null, model: null, context: null } });
     await until(async () => !(await bar()).includes("Opus") && !(await bar()).includes("%"), "unknown is not shown");
+  },
+  "what came of a question GES-11 ALL-12": async () => {
+    for (const [width, pct] of PHONE ? [[390, 100], [320, 100], [390, 130], [320, 200]] : [[1440, 100], [768, 200]]) {
+      await dev("reset");
+      const p = await open("playground");
+      await p.page.setViewportSize({ width, height: 844 });
+      await p.page.evaluate((x) => (document.documentElement.style.fontSize = `${x}%`), pct);
+      await p.say("ask me");
+      await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
+      await p.btn(T.composer.stop).first().click();
+      await p.ended(1);
+      const head = p.turns.last().getByRole("button").first();
+      if ((await head.getAttribute("aria-expanded")) === "false") await head.click();
+      const row = p.page.locator('[data-step="ask"]');
+      await row.waitFor();
+      const [came, asked] = await row.evaluate((e) => [...e.querySelectorAll("[data-meta], .truncate")].map((x) => [x.hasAttribute("data-meta"), x.textContent, x.clientWidth, x.scrollWidth]).sort((a, z) => z[0] - a[0]));
+      const where = `${width} px, ${pct} %`;
+      assert(came[1].length > 5 && came[3] <= came[2] + 1, `${where}: what came of it stands there whole (${came})`);
+      assert(asked && asked[2] > 60, `${where}: and what was asked can be read, at least its beginning (${asked})`);
+      await p.shot(`06q-question-over-${width}-${pct}`);
+      await p.page.close();
+    }
   },
   "nothing over the edge ALL-12 ALL-13": async () => {
     if (server.real) throw new NotThere("its states are put there one by one");

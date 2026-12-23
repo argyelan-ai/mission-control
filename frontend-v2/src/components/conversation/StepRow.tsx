@@ -209,11 +209,14 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
     // A tool this app does not know: its name is its own word, not the app's.
     const unknown = step.kind === "tool" && (!step.verb || step.verb === "other");
     const word = step.writing !== undefined ? t(step.verb === "edit" ? "step.writes" : "step.prepares") : step.kind === "ask" ? t(step.request?.type === "permission" ? "verb.permission" : "verb.ask") : step.kind === "agent" ? t("verb.agent") : step.verb && step.verb !== "other" ? t(`verb.${step.verb}`) : t("verb.other");
+    // What came of a question can be a whole sentence: it stands under it, all of
+    // it, and the question keeps its line.
+    const below = step.kind === "ask" && step.status === "done";
     const row = (
       <>
         <span className={cn("shrink-0", active ? "text-ui-foreground" : "text-ui-foreground/80")}>{word}</span>
-        <span className={cn("min-w-0 shrink-[999] truncate text-ui-muted-foreground", MACHINE.has(step.kind) || unknown ? "font-mono text-xs" : "text-sm")}>{step.kind === "ask" ? <Asked step={step} /> : unknown ? [step.name, object].filter(Boolean).join(" · ") : object}</span>
-        <span className="ml-auto min-w-0 overflow-hidden pl-2 text-xs whitespace-nowrap @max-[13rem]:ml-0 @max-[13rem]:basis-full @max-[13rem]:whitespace-normal @max-[13rem]:pl-0 @max-[13rem]:empty:hidden text-ui-muted-foreground tabular-nums"><Meta step={step} diffs={diffs} frozen={frozen} /></span>
+        <span className={cn("min-w-0 truncate text-ui-muted-foreground", below ? "flex-1" : "shrink-[999]", MACHINE.has(step.kind) || unknown ? "font-mono text-xs" : "text-sm")}>{step.kind === "ask" ? <Asked step={step} /> : unknown ? [step.name, object].filter(Boolean).join(" · ") : object}</span>
+        <span data-meta className={cn("min-w-0 text-xs text-ui-muted-foreground tabular-nums", below ? "basis-full pb-1 wrap-anywhere empty:hidden" : "ml-auto truncate pl-2 @max-[13rem]:ml-0 @max-[13rem]:basis-full @max-[13rem]:whitespace-normal @max-[13rem]:pl-0 @max-[13rem]:empty:hidden")}><Meta step={step} diffs={diffs} frozen={frozen} /></span>
       </>
     );
     body = opens ? (
@@ -224,7 +227,7 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
         <div id={id} data-detail hidden={!open}>{open ? <Detail step={step} diffs={diffs} object={object} /> : null}</div>
       </>
     ) : (
-      <div className="flex min-h-7 items-center gap-2 text-sm @max-[13rem]:flex-wrap @max-[13rem]:gap-y-0">{row}</div>
+      <div className={cn("flex min-h-7 items-center gap-2 text-sm @max-[13rem]:flex-wrap @max-[13rem]:gap-y-0", below && "flex-wrap gap-y-0")}>{row}</div>
     );
     const doubt = step.request?.undelivered ? null : step.request?.differs ? "differs" : step.request?.unproven ? "unproven" : step.request?.record === "none" && step.request.status !== "open" ? "noRecord" : null;
     if (doubt) body = <>{body}<p className="pb-1 text-xs text-ui-muted-foreground">{t(`step.${doubt}`)}</p></>;
