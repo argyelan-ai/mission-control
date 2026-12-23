@@ -1767,7 +1767,7 @@ const CHECKS = {
     await p.ended(1);
     await until(async () => (await p.field.inputValue()) === "mine, from one", "what was written here is back in the field here");
     await until(async () => (await q.phase("yours, from two")) === "lost", "what was written there stays there, as not sent");
-    assert((await q.text()).includes(T.message.stoppedElsewhere), "and says why");
+    assert((await q.text()).includes(T.message.stoppedBefore), "and says why");
     same(await q.field.inputValue(), "", "nothing jumps into the other field");
     same([await p.messages(), await q.messages()], [2, 2], "it stands once on each, and nothing stands twice");
     await q.shot("05x-stopped-on-another-device");
@@ -1776,6 +1776,106 @@ const CHECKS = {
     const sent = userEntries(await p.look()).map((e) => e.event.text);
     same(sent, ["sleep", "yours, from two"], "sent again it runs, once");
     await other.close();
+  },
+  "written right after a stop EIN-03": async () => {
+    /** An empty chat for every scene. */
+    const fresh = async () => (await dev("reset"), open("playground"));
+    const stopped = async (p) => {
+      await p.say("sleep");
+      await p.runs();
+      await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+    };
+    const runsAfter = async (p, text, how) => {
+      await p.ended(2);
+      same(turnEntries(await p.look()).map((e) => e.event.reason), ["cancelled", "completed"], `${how}: the stopped one is stopped, and what was written after it runs`);
+      same([await p.phase(text), await p.messages(), await p.field.inputValue()], ["sent", 2, ""], `${how}: it stands there once, as sent`);
+    };
+    for (const n of [1, 2, 3, 4]) {
+      const p = await fresh();
+      await stopped(p);
+      await p.btn(T.composer.stop).click();
+      await sleep(100);
+      await p.say(`short, at once ${n}`);
+      await runsAfter(p, `short, at once ${n}`, "at once");
+      await p.page.close();
+    }
+    const slow = await fresh();
+    await stopped(slow);
+    await dev(server.real ? "stopFails" : "slowStop", { on: true });
+    await slow.btn(T.composer.stop).click();
+    await sleep(2_000);
+    await slow.say("short, while it stops");
+    await slow.shot("13f-written-while-it-stops");
+    await runsAfter(slow, "short, while it stops", "2 s later, the agent slow to stop");
+    await dev(server.real ? "stopFails" : "slowStop", { on: false });
+
+    const late = await fresh();
+    await stopped(late);
+    await dev("down", { on: true });
+    await late.btn(T.composer.stop).click();
+    await until(async () => (await late.text()).includes(T.composer.stopHeld), "it says that the stop goes out later");
+    await late.page.reload().catch(() => {});
+    await dev("down", { on: false });
+    await late.page.reload();
+    await late.ended(1);
+    same(turnEntries(await late.look())[0].event.reason, "cancelled", "a stop without a connection goes out also after a reload");
+    await stopped(late);
+    await dev("down", { on: true });
+    await late.btn(T.composer.stop).click();
+    await until(async () => (await late.text()).includes(T.composer.stopHeld), "the next one waits as well");
+    await late.field.fill("short, before it is out");
+    await dev("down", { on: false });
+    await late.page.keyboard.press("Enter");
+    await late.ended(3);
+    same(turnEntries(await late.look()).map((e) => e.event.reason), ["cancelled", "cancelled", "completed"], "written before the late stop was out: it runs");
+  },
+  "a stop faster than the message EIN-03 SEN-05": async () => {
+    for (const file of [true, false]) {
+      await dev("reset");
+      const p = await open("playground");
+      await p.say("sleep");
+      await p.runs();
+      await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+      if (file) {
+        await p.page.locator('input[type="file"]').setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("a note") });
+        await until(async () => (await p.text()).includes("note.txt"), "the file is there");
+        await p.field.fill("x");
+        await until(() => p.btn(T.composer.send).isEnabled(), "and uploaded");
+      }
+      // The message itself is on a slow line; everything else gets through.
+      await p.page.route(/\/messages$/, async (r) => (r.request().method() === "POST" && (await sleep(4_000)), r.continue().catch(() => {})));
+      await p.say("short, still on its way");
+      await sleep(300);
+      await p.btn(T.composer.stop).first().click();
+      await p.ended(1);
+      await until(async () => (await p.field.inputValue()) === "short, still on its way", "its words are back in the field, by themselves", 15_000);
+      if (file) assert((await p.text()).includes("note.txt"), "and its file");
+      assert(!(await p.text()).includes(M.conversation.origin.other), "nobody is said to be unknown");
+      await p.shot(`13g-stop-faster-than-the-message${file ? "-file" : ""}`);
+      await sleep(5_000); // its request comes to its end
+      same([await p.field.inputValue(), await p.messages()], ["short, still on its way", 1], "and it stays there, once");
+      await p.page.unroute(/\/messages$/);
+      await p.btn(T.composer.send).click();
+      await p.ended(2);
+      const sent = (await p.look()).entries.map((e) => e.event).filter((e) => e.kind === "message" && e.role === "user").at(-1);
+      same([sent.text, sent.attachments?.length ?? 0], ["short, still on its way", file ? 1 : 0], "sent again it is all there");
+      await p.page.close();
+    }
+  },
+  "a stop whose lists are not taken EIN-03": async () => {
+    const p = await open("playground");
+    await p.say("sleep");
+    await p.runs();
+    await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+    await p.say("short, it waits");
+    await until(async () => (await p.phase("short, it waits")) === "queued", "one waits");
+    await dev("fault", { match: "POST /cancel", status: 422, reason: "bad_request" });
+    await p.btn(T.composer.stop).first().click();
+    await p.ended(1);
+    same(turnEntries(await p.look())[0].event.reason, "cancelled", "it stops all the same");
+    assert((await p.text()).includes(T.notice.stopped_rest_waits), "and says what became of the rest");
+    same([await p.messages(), await p.field.inputValue()], [2, ""], "what waited stays where it was");
+    await p.shot("13h-stopped-the-rest-waits");
   },
   "stop without a connection EIN-03": async () => {
     const p = await open("playground");

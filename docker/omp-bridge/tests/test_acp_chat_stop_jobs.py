@@ -515,7 +515,7 @@ def test_stop_once_more_while_the_new_process_still_opens(chat, soon, monkeypatc
     assert chat.sess.wait_idle(8) and [j["text"] for j in chat.sess.state()["queue"]] == ["next"]
 
 
-def test_a_message_before_the_stop_is_over_stays_held(chat):
+def test_a_message_before_the_stop_is_over_runs_after_it(chat):
     chat.delegate()
     real, sent = chat.sess._settle_stop, []
 
@@ -527,7 +527,7 @@ def test_a_message_before_the_stop_is_over_stays_held(chat):
     chat.sess._settle_stop = settle
     chat.sess.cancel()
     assert chat.sess.wait_idle(8)
-    assert "on its way" in [j["text"] for j in chat.sess.state()["queue"]]
+    assert chat.sess.state()["queue"] == [] and "on its way" in chat.asked()
 
 
 def test_two_presses_end_it_once(chat, soon, monkeypatch):

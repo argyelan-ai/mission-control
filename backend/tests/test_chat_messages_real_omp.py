@@ -241,8 +241,7 @@ async def test_a_stop_for_one_turn_and_only_my_messages(chat, daemon, box):  # n
     await chat.send("Please say it as long text.", LATER)
     await until(chat, LATER, "handed_over")
     await chat.send("of another device", third)
-    tap = {"turn": over, "takeBack": [third]}
-    assert await chat.call("POST", "/cancel", json=tap) == _no(409, "turn_over")
+    assert await chat.call("POST", "/cancel", json={"turn": over}) == _no(409, "turn_over")
     assert (await chat.ask(LATER))[1]["delivery"]["state"] == "handed_over", "it still runs"
     now = await turn()
     assert now != over
@@ -254,6 +253,60 @@ async def test_a_stop_for_one_turn_and_only_my_messages(chat, daemon, box):  # n
     assert box.heard() == 2, "it did not run by itself"
     assert (await chat.again(third))[1]["delivery"]["attempt"] == 2
     assert (await until(chat, third, "ended"))["reason"] in ("answered", "empty_turn") and box.heard() == 3
+
+
+
+
+@pytest.mark.parametrize("gap", [0, 0.1, 0.5, 2])
+@pytest.mark.parametrize("body", [{}, {"takeBack": True}, "lists"], ids=str)
+async def test_what_is_written_after_the_stop_runs(chat, daemon, box, gap, body):  # noqa: F811
+    """omp takes a moment to stop, and somebody writes meanwhile."""
+    newer, third = str(uuid.uuid4()), str(uuid.uuid4())
+    await chat.send(_call("bash", i="x", timeout=600, command="trap '' TERM INT HUP; sleep 60"))
+    await until(chat, ID, "handed_over")
+    if body == "lists":
+        await chat.send("waits here", LATER)
+        await chat.send("of another device", third)
+        body = {"takeBack": [LATER], "others": [third]}
+    await asyncio.sleep(1)
+    stopping = asyncio.create_task(chat.call("POST", "/cancel", json=body))
+    await asyncio.sleep(gap)
+    await chat.send("This is the first message.", newer)
+    assert (await stopping)[0] == 202
+    assert (await until(chat, newer, "ended"))["reason"] == "answered", "and nobody had to write once more"
+    if "others" in body:
+        assert (await chat.ask(third))[1]["delivery"]["reason"] == "cancelled"
+        assert (await chat.back(LATER))[1]["text"] == "waits here" and box.heard() == 2
+
+
+async def test_a_stop_names_a_message_that_came_without_an_id(chat, daemon, box):  # noqa: F811
+    """Another device's, sent by a way that gives none: the views know it by
+    the journal's key. Beside it an entry nobody can read."""
+    await chat.send(_call("bash", i="x", timeout=600, command="trap '' TERM INT HUP; sleep 60"))
+    await until(chat, ID, "handed_over")
+    assert (await daemon.prompt("without an id", "queue", origin="operator"))["ok"]
+    key = next(x["id"] for x in _three_sides(box)["journal"] if x["type"] == "message" and x["id"].startswith("local-"))
+    status, said = await chat.call("POST", "/cancel", json={"takeBack": [], "others": [key, {"no": "name"}]})
+    assert (status, said) == (202, {"withdrawn": [], "kept": [], "lost": [key], "ignored": 1})
+    assert (await until(chat, ID, "ended"))["reason"] == "cancelled", "it has stopped"
+    await asyncio.sleep(2)
+    assert box.heard() == 1 and (await daemon.state())["queue"] == [], "and nothing runs afterwards"
+    assert [x["status"] for x in _three_sides(box)["journal"] if x["type"] == "message" and x["id"] == key][-1] == "lost"
+
+
+async def test_a_stop_that_arrives_when_the_next_answer_runs_leaves_it(chat, daemon, box):  # noqa: F811
+    """Pressed while the first one ran, which then ended by itself."""
+    third = str(uuid.uuid4())
+    await chat.send("This is the first message.")
+    await until(chat, ID, "ended")
+    pressed_at = [x["turn"] for x in _three_sides(box)["journal"] if x["type"] == "turn_started"][-1]
+    await chat.send("Please say it as long text.", LATER)
+    await until(chat, LATER, "handed_over")
+    await chat.send("mine", third)
+    status, said = await chat.call("POST", "/cancel", json={"turn": pressed_at, "takeBack": [third], "others": []})
+    assert (status, said["stopped"], said["reason"], [m["text"] for m in said["withdrawn"]]) == (200, False, "turn_over", ["mine"])
+    assert (await until(chat, LATER, "ended"))["reason"] == "answered", "not broken off"
+    assert box.heard() == 2
 
 
 async def test_files_read_along_are_named_and_never_shown(chat, daemon, box):  # noqa: F811
@@ -832,6 +885,27 @@ async def test_a_plan_refined_into_another_file_can_be_approved_twice(chat, daem
         await write(f"demo-{nth}-refined", begin + f"\nLast of {nth}, refined.")
         await propose(f"demo-{nth}-refined", "Approve and execute", f"Last of {nth}, refined.")
         assert _set_to(await daemon.state())["mode"] == "default"
+
+
+async def test_while_the_model_writes_a_long_file_the_chat_says_how_much_there_is(chat, daemon, box):  # noqa: F811
+    text = "a line of the file. " * 400
+    await chat.send(_call("write", path="big.txt", content=text) + " slowly")
+    seen, began = [], None
+    for _ in range(150):
+        found = box._exec("cat /tmp/box/.omp/profiles/mc-agent/agent/sessions/*/.mc/journal/*.open.json 2>/dev/null")
+        turn = (json.loads(found) if found else {}).get("prompt") or {}
+        if (part := turn.get("writing")) and part not in seen:
+            seen.append(part)
+        if steps := [x for x in _three_sides(box)["journal"] if x["type"] == "entry" and x.get("kind") == "tool"]:
+            began = steps[0]
+            break
+        await asyncio.sleep(0.05)
+    print("@@", [(p["tool"], p["path"], p["chars"]) for p in seen])
+    assert 2 <= len(seen) <= 4 and [p["chars"] for p in seen] == sorted(p["chars"] for p in seen) and seen[-1]["chars"] > 4000
+    assert {(p["tool"], p["path"], p["key"]) for p in seen} == {("write", "big.txt", began["key"])}, "the step takes its place"
+    assert "a line of the file" not in json.dumps(seen)
+    await until(chat, ID, "ended")
+    assert not any('"writing"' in json.dumps(x) for x in _three_sides(box)["journal"]), "stored nowhere"
 
 
 async def test_a_skill_the_operator_calls_is_his_message(chat, daemon, box, tmp_path):  # noqa: F811

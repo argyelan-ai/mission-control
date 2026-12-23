@@ -837,7 +837,7 @@ describe("a stop without a connection", () => {
     server.reachable = true;
     await tick(20_000);
     expect(stops.slice(before)).toEqual([{ ...stops[0], turn: "T" }]);
-    expect(stops[0].turn).toBeUndefined(); // tapped with a connection it means whatever runs
+    expect(stops[0].turn).toBe("T"); // from the first try on: it can arrive late as well
     expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopping: "T" });
     server.write("t", turn("ended", { reason: "cancelled" }));
     await tick();
@@ -1337,7 +1337,7 @@ describe("after a stop every waiting message is accounted for", () => {
     const s = await open({ cancel, retract });
     await s.cancel();
     await tick();
-    expect(cancel.mock.calls.map(([stop]) => stop)).toEqual([{ stopId: expect.any(String), own: ["a"] }]);
+    expect(cancel.mock.calls.map(([stop]) => stop)).toEqual([{ stopId: expect.any(String), own: ["a"], others: ["phone", "h"] }]);
     expect(phases(s)).toEqual([["mine", "returned", undefined]]);
     expect(retract).not.toHaveBeenCalled();
   });
@@ -1359,7 +1359,6 @@ describe("after a stop every waiting message is accounted for", () => {
     server.state = waiting("id1");
     const cancel = vi.fn(async (_: Stop) => ({ withdrawn: [] }) as never);
     const again = await open({ cancel, retract: whole });
-    expect(again.isOwn("id1")).toBe(true);
     await again.cancel();
     expect(cancel.mock.calls[0][0].own).toEqual(["id1"]);
   });
@@ -1655,7 +1654,7 @@ describe("whose a text is that came back", () => {
   it.each([
     [{ origin: "operator" }, "returned", undefined],
     [{ origin: "voice" }, "found", "voice"],
-    [{ origin: null }, "found", "other"],
+    [{ origin: null }, "returned", undefined], // the server does not know; it was written on this device
     [{}, "returned", undefined], // a server that does not say it yet: what the queue said
   ])("the server's word counts: %o", async (item, phase, from) => {
     expect(await stopped(item)).toEqual([[phase, from]]);
@@ -1702,7 +1701,7 @@ describe("the words of the stop and of what comes back", () => {
 
   it("a stop nobody knows the outcome of can carry texts that stand nowhere else: they are kept", async () => {
     said(503, { reason: "stop_unknown", withdrawn: [{ messageId: null, text: "nowhere else", attachments: [], origin: null }], kept: ["b"] });
-    await expect(httpTransport("c").cancel({ stopId: "s", own: [] })).rejects.toMatchObject({ beside: { withdrawn: [{ text: "nowhere else", origin: "other" }], kept: ["b"] } });
+    await expect(httpTransport("c").cancel({ stopId: "s", own: [], others: [] })).rejects.toMatchObject({ beside: { withdrawn: [{ text: "nowhere else", origin: null }], kept: ["b"] } });
     server.state = two();
     let n = 0;
     const s = await open({
@@ -1717,7 +1716,7 @@ describe("the words of the stop and of what comes back", () => {
 
   it("a stop that could not be stored stopped nothing: that is a refusal", async () => {
     said(503, { reason: "not_stored" });
-    await expect(httpTransport("c").cancel({ stopId: "s", own: [] })).rejects.toMatchObject({ status: 503, reason: "not_stored" });
+    await expect(httpTransport("c").cancel({ stopId: "s", own: [], others: [] })).rejects.toMatchObject({ status: 503, reason: "not_stored" });
   });
 
   it("the server had only the beginning: that is said, it does not pass for the whole", async () => {

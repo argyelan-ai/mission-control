@@ -1656,15 +1656,15 @@ describe("signing out in another tab", () => {
 });
 
 it.each([
-  ["written here: another device stopped it", ["m"], en.conversation.message.stoppedElsewhere],
-  ["written elsewhere", [], en.conversation.message.stoppedBefore],
-])("a message that a stop took from the queue stays, with both ways on: %s", async (_, written, words) => {
+  ["written here", ["m"]],
+  ["written elsewhere", []],
+])("a message that a stop took from the queue stays, with both ways on, and nobody is named for it: %s", async (_, written) => {
   window.localStorage.setItem("chat.written..c", JSON.stringify(written));
   server.state = state(1, { queue: [{ messageId: "m", origin: "operator", state: "lost", reason: "cancelled", text: "first words" }] });
   await show();
   const message = document.querySelector("article")!;
   expect(message).toHaveTextContent("first words");
-  expect(message).toHaveTextContent(words);
+  expect(message).toHaveTextContent(en.conversation.message.stoppedBefore);
   expect(button(en.conversation.message.retry)).toBeEnabled();
   expect(button(en.conversation.message.discard)).toBeEnabled();
 });

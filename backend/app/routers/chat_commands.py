@@ -17,12 +17,12 @@ import re
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -207,15 +207,43 @@ async def dismiss_message(message_id: uuid.UUID, place: Place = Depends(holding_
     return {}
 
 
+#: So many ids of each list count; far fewer can wait.
+_NAMED = 200
+#: What the agent's program takes as an id, and calls one that came without.
+_MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _ids(listed: list[Any]) -> list[str]:
+    """The entries that can be the name of a message. The others are left out:
+    a Stop always stops, whatever stands beside it."""
+    found = []
+    for one in listed[:_NAMED]:
+        if isinstance(one, str):
+            try:
+                found.append(str(uuid.UUID(one)))
+            except ValueError:
+                if _MESSAGE_ID.fullmatch(one):
+                    found.append(one)
+    return found
+
+
 class CancelBody(BaseModel):
-    takeBack: bool | Annotated[list[uuid.UUID], Field(max_length=200)] = False
+    #: Read by :func:`_ids`, not refused here.
+    takeBack: bool | list[Any] = False
+    others: list[Any] | None = None
     stopId: uuid.UUID | None = None
     turn: str | None = Field(default=None, min_length=1, max_length=80)
+
+    @model_validator(mode="after")
+    def _others_beside_mine(self) -> CancelBody:
+        if self.others is not None and not isinstance(self.takeBack, list):
+            raise ValueError("others counts only beside a list in takeBack")
+        return self
 
 
 @router.post("/cancel", status_code=202)
 async def cancel(
-    request: Request, body: CancelBody | None = None, place: Place = Depends(acting_on),
+    request: Request, response: Response, body: CancelBody | None = None, place: Place = Depends(acting_on),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     """Ends everything of the chat that works, helpers after the reply
@@ -224,21 +252,32 @@ async def cancel(
     waiting messages are taken back, and ``withdrawn`` has their texts; ``kept`` names
     those that could not be taken back and still wait. As a list of ids: only
     these come back, and ``lost`` names the others, which can be sent again.
+    ``others``, beside such a list: the ids of the others that waited when Stop
+    was pressed. Only these are lost, and what is in neither list was written
+    later and runs. An entry nobody can read is left out and counted in
+    ``ignored``: the stop is carried out all the same.
     ``turn``: only while that turn runs, else 409 ``turn_over`` and nothing is
-    touched. ``stopId``: carried
+    touched; with a list in ``takeBack`` the lists count all the same, and the
+    answer is 200 with ``stopped: false`` and ``reason``. ``stopId``: carried
     out once; the same id again gets the first answer, or 503
     ``stop_unknown`` when nobody has it."""
     body = body or CancelBody()
     # A repeat waits for the first one: no connection is held meanwhile.
     await release_session(session, route=request.url.path)
     if body.stopId is None:
-        return await _stop(place, body)
-    async with _said_as_a_code(place):
-        return await chat_stops.once(place.chat.id, body.stopId, lambda: _stop(place, body))
+        said = await _stop(place, body)
+    else:
+        async with _said_as_a_code(place):
+            said = await chat_stops.once(place.chat.id, body.stopId, lambda: _stop(place, body))
+    if said.get("stopped") is False:
+        response.status_code = 200  # nothing is under way
+    return said
 
 
 async def _stop(place: Place, body: CancelBody) -> dict[str, Any]:
-    take_back = [str(i) for i in body.takeBack] if isinstance(body.takeBack, list) else body.takeBack
+    take_back = _ids(body.takeBack) if isinstance(body.takeBack, list) else body.takeBack
+    others = None if body.others is None else _ids(body.others)
+    ignored = sum(len(sent) - len(read_) for sent, read_ in ((body.takeBack, take_back), (body.others, others)) if isinstance(sent, list))
     async with _said_as_a_code(place):
         if headless_chat_kind(place.agent) is None:
             if body.turn is not None:
@@ -256,8 +295,11 @@ async def _stop(place: Place, body: CancelBody) -> dict[str, Any]:
             if not (now.get("busy") or now.get("queue") or now.get("opening") or back):
                 raise Refused("nothing_running")
         if take_back is not False or body.turn is not None:
-            withdrawn, kept, lost = await chat_messages.stop_and_take_back(place, take_back, body.turn)
-            return {"withdrawn": withdrawn, "kept": kept, **({"lost": lost} if isinstance(take_back, list) else {})}
+            withdrawn, kept, lost, not_stopped = await chat_messages.stop_and_take_back(
+                place, take_back, body.turn, others)
+            return {**({"stopped": False, "reason": not_stopped} if not_stopped else {}),
+                    "withdrawn": withdrawn, "kept": kept, **({"lost": lost} if isinstance(take_back, list) else {}),
+                    **({"ignored": ignored} if ignored else {})}
         await transport.cancel()
     return {"withdrawn": [], "kept": []}
 

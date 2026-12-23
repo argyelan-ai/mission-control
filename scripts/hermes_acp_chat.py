@@ -301,6 +301,8 @@ class ChatDaemon:
                 # `messageId`: the same id twice is one delivery (ADR-117 §5.2).
                 if payload.get("messageId") is not None:
                     extra["message_id"] = payload["messageId"]
+                    if payload.get("again") is True:
+                        session.sent_again(payload["messageId"])
                 answer = session.prompt(text, mode, **extra) if mode \
                     else session.prompt(text, **extra)
             elif op == "new_session":
@@ -317,6 +319,8 @@ class ChatDaemon:
             elif op in ("cancel", "cancel_turn"):
                 take_back = payload.get("takeBack")
                 extra = {"take_back": take_back} if take_back is True or isinstance(take_back, list) else {}
+                if isinstance(take_back, list) and isinstance(payload.get("others"), list):
+                    extra["others"] = payload["others"]
                 if op == "cancel_turn":
                     extra["turn"] = str(payload.get("turn") or "")
                 answer = session.cancel(**extra)

@@ -569,6 +569,10 @@ async def test_one_message_by_its_id_on_both_transports(monkeypatch, acp_slug):
     await http.delivery("m-1")
     await http.cancel(take_back=True)
     await http.cancel(take_back=[], turn="t-1")
+    await http.prompt("x", message_id="m-1", again=True)
+    assert json.loads(seen.pop().content) == {"text": "x", "messageId": "m-1", "again": True}
+    await http.cancel(take_back=["m-1"], others=[])
+    assert json.loads(seen.pop().content) == {"takeBack": ["m-1"], "others": []}, "an empty list is a word: nothing else is meant"
     assert [str(r.url).rsplit("/", 1)[1] for r in seen] == ["withdraw", "delivery", "cancel", "cancel_turn"]
     assert json.loads(seen[3].content) == {"takeBack": [], "turn": "t-1"}, "an empty list is a list"
     assert json.loads(seen[2].content) == {"takeBack": True}

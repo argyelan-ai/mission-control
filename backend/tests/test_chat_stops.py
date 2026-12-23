@@ -75,6 +75,86 @@ async def test_mine_come_back_and_the_others_can_be_sent_again(chat, daemon):  #
     assert (status, said["delivery"]["attempt"]) == (200, 2) and (await chat.queue())[0][1] != "lost"
 
 
+async def test_what_was_written_after_the_press_is_left_alone(chat, daemon):  # noqa: F811
+    daemon.busy, newer = True, str(uuid.uuid4())
+    for text, message_id in (("mine", ID), ("another device's", LATER), ("after the press", newer)):
+        await chat.send(text, message_id)
+    body = {"takeBack": [ID], "others": [LATER], "stopId": TAP}
+    said = await chat.call("POST", "/cancel", json=body)
+    assert said == (202, {"withdrawn": [back("mine")], "kept": [], "lost": [LATER]})
+    assert [(q[0], q[1]) for q in await chat.queue()] == [(LATER, "lost"), (newer, "queued")]
+    assert await chat.call("POST", "/cancel", json=body) == said and len(daemon.stopped) == 1
+
+
+LOCAL = "local-3365d15b0dcc"  # the journal's name for a message that came without an id
+
+
+async def test_a_message_without_an_id_of_its_own_never_keeps_a_stop_from_stopping(chat, daemon):  # noqa: F811
+    daemon.busy = True
+    await chat.send("mine")
+    daemon.ledger[LOCAL] = {"text": "without an id", "state": "queued", "attempt": 1}
+    body = {"takeBack": [ID], "others": [LOCAL], "stopId": TAP}
+    first = await chat.call("POST", "/cancel", json=body)
+    assert first == (202, {"withdrawn": [back("mine")], "kept": [], "lost": [LOCAL]})
+    assert daemon.stopped == [[ID]] and not daemon.busy
+    assert await chat.call("POST", "/cancel", json=body) == first and len(daemon.stopped) == 1
+    assert LOCAL not in str(await chat.queue()), "MC makes no message out of a name"
+
+
+@pytest.mark.parametrize("which", ["takeBack", "others"])
+@pytest.mark.parametrize("odd", ["not an id", "", "x" * 65, "../x", "\u0000", 7, None, True, {"a": 1}, [ID]], ids=repr)
+async def test_an_entry_nobody_can_read_never_keeps_a_stop_from_stopping(chat, daemon, which, odd):  # noqa: F811
+    daemon.busy = True
+    await chat.send("mine")
+    await chat.send("another device's", LATER)
+    body = {"takeBack": [ID], "others": [LATER]}
+    body[which] = [odd, *body[which]]
+    assert await chat.call("POST", "/cancel", json=body) == (
+        202, {"withdrawn": [back("mine")], "kept": [], "lost": [LATER], "ignored": 1})
+    assert daemon.stopped == [[ID]]
+
+
+async def test_nor_does_a_list_without_end(chat, daemon):  # noqa: F811
+    """Two hundred count; twenty can wait."""
+    daemon.busy = True
+    await chat.send("mine")
+    said = await chat.call("POST", "/cancel", json={"takeBack": [ID] * 5000, "others": [LATER.upper()] * 201})
+    assert said == (202, {"withdrawn": [back("mine")], "kept": [], "lost": [], "ignored": 4801})
+    assert len(daemon.stopped[0]) == 200
+
+
+async def test_an_id_counts_however_it_is_written(chat, daemon):  # noqa: F811
+    daemon.busy = True
+    letters = "abcdefab-0000-4000-8000-00000000000a"
+    await chat.send("mine", letters)
+    said = (await chat.call("POST", "/cancel", json={"takeBack": [letters.upper()], "others": []}))[1]
+    assert [m["messageId"] for m in said["withdrawn"]] == [letters]
+
+
+async def test_todays_stop_leaves_what_is_sent_after_it_on_its_way(chat, daemon):  # noqa: F811
+    """The program has not seen it yet, and it was written after the press."""
+    daemon.busy, cancel, real = True, daemon.cancel, daemon.prompt
+    under_way, arrives = asyncio.Event(), asyncio.Event()
+
+    async def slow(*a, **k):
+        under_way.set()
+        await arrives.wait()
+        return await real(*a, **k)
+
+    sending = []
+
+    async def then_somebody_writes(*a, **k):
+        said = await cancel(*a, **k)
+        sending.append(asyncio.create_task(chat.send("after the press")))
+        await under_way.wait()
+        return said
+
+    daemon.prompt, daemon.cancel = slow, then_somebody_writes
+    assert await chat.call("POST", "/cancel", json={"takeBack": True}) == (202, {"withdrawn": [], "kept": []})
+    arrives.set()
+    assert (await sending[0])[1]["delivery"]["state"] != "withdrawn" and daemon.ledger[ID]["state"] != "ended"
+
+
 async def test_nothing_comes_back_when_none_is_mine(chat, daemon):  # noqa: F811
     daemon.busy = True
     await chat.send("another device's")
@@ -85,14 +165,66 @@ async def test_nothing_comes_back_when_none_is_mine(chat, daemon):  # noqa: F811
 async def test_a_stop_for_a_turn_that_is_over_touches_nothing(chat, daemon):  # noqa: F811
     daemon.busy = True
     await chat.send("waits")
-    body = {"turn": "t-0", "takeBack": [ID], "stopId": TAP}
+    body = {"turn": "t-0", "takeBack": True, "stopId": TAP}
     for _ in range(2):
         assert await chat.call("POST", "/cancel", json=body) == _no(409, "turn_over")
     assert daemon.stopped == [] and daemon.busy and (await chat.queue())[0][1] == "queued"
     daemon.turn = "t-0"
     assert await chat.call("POST", "/cancel", json=body) == _no(409, "turn_over"), "the first answer, whatever runs now"
-    assert (await chat.call("POST", "/cancel", json=body | {"stopId": NEXT}))[0] == 202 and daemon.stopped == [[ID]]
+    assert (await chat.call("POST", "/cancel", json=body | {"stopId": NEXT}))[0] == 202 and daemon.stopped == [True]
     assert (await chat.call("POST", "/cancel", json={"turn": "t-0"})) == (202, {"withdrawn": [], "kept": []})
+
+
+@pytest.mark.parametrize("turn, reason", [("t-0", "turn_over"), ("t-own", "turn_not_alone")])
+async def test_the_lists_of_a_stop_count_when_there_is_nothing_to_stop(chat, daemon, turn, reason):  # noqa: F811
+    daemon.busy, daemon.own, newer = True, "t-own", str(uuid.uuid4())
+    for text, message_id in (("mine", ID), ("another device's", LATER), ("after the press", newer)):
+        await chat.send(text, message_id)
+    body = {"turn": turn, "takeBack": [ID], "others": [LATER], "stopId": TAP}
+    first = await chat.call("POST", "/cancel", json=body)
+    assert first == (200, {"stopped": False, "reason": reason, "withdrawn": [back("mine")], "kept": [], "lost": [LATER]})
+    assert daemon.busy and daemon.stopped == [], "what runs now is left alone"
+    assert [(q[0], q[1]) for q in await chat.queue()] == [(LATER, "lost"), (newer, "queued")]
+    assert await chat.call("POST", "/cancel", json=body) == first, "the same answer and the same status"
+
+
+async def test_an_older_image_touches_nothing_then_and_that_is_said(chat, daemon):  # noqa: F811
+    daemon.busy = daemon.old_lists = True
+    await chat.send("mine")
+    assert await chat.call("POST", "/cancel", json={"turn": "t-0", "takeBack": [ID], "others": []}) == _no(409, "turn_over")
+    assert (await chat.queue())[0][1] == "queued"
+
+
+async def test_mine_that_arrives_before_mc_can_forbid_it_does_not_run(chat, daemon):  # noqa: F811
+    daemon.busy, real, withdraw = True, daemon.prompt, daemon.withdraw
+    under_way, arrives = asyncio.Event(), asyncio.Event()
+
+    async def slow(*a, **k):
+        under_way.set()  # MC has stored it
+        await arrives.wait()
+        return await real(*a, **k)
+
+    async def later(message_id):
+        arrives.set()
+        await asyncio.sleep(0.05)
+        return await withdraw(message_id)
+
+    daemon.prompt, daemon.withdraw = slow, later
+    sending = asyncio.create_task(chat.send("precious"))
+    await under_way.wait()
+    assert (await chat.call("POST", "/cancel", json={"takeBack": [ID], "others": []}))[0] == 202
+    assert await sending == _no(409, "message_withdrawn") and daemon.ran == []
+    assert (await chat.back()) == (200, back("precious"))
+
+
+async def test_try_again_is_told_to_the_agent_as_that(chat, daemon):  # noqa: F811
+    """Else the Stop that named it before would swallow it."""
+    daemon.busy = True
+    await chat.send("another device's")
+    await chat.call("POST", "/cancel", json={"takeBack": [], "others": [ID]})
+    daemon.ended_ahead[ID] = {"state": "lost", "reason": "cancelled"}
+    assert (await chat.again())[1]["delivery"] == {"state": "queued", "attempt": 2}
+    assert [s.get("again") for s in daemon.seen] == [None, True]
 
 
 async def test_a_turn_that_is_not_alone_is_said(chat, daemon):  # noqa: F811

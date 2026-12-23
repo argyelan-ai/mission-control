@@ -20,8 +20,8 @@ const ctx = { sessionManager: { getSessionId: () => "s1", getEntries: () => entr
 const store = (id, message, parentId = null, wait = 0) =>
   setTimeout(() => entries.push({ type: "message", id, parentId, message: { ...message } }), wait);
 
-check("listens to nothing but what omp stores, and that it asks the model again",
-  Object.keys(handlers).sort().join() === "agent_start,auto_retry_start,message_end,session_compact");
+check("listens to what omp stores, that it asks the model again, and to the pieces of an answer",
+  Object.keys(handlers).sort().join() === "agent_start,auto_retry_start,message_end,message_update,session_compact");
 handlers.agent_start({}, ctx);
 const user = { role: "user", timestamp: 1, content: "hi" };
 const reply = { role: "assistant", timestamp: 2, stopReason: "toolUse", usage: { input: 3, output: 4 },
@@ -88,13 +88,48 @@ check("it may ask again without a word", handlers.auto_retry_start({ attempt: 2,
 check("and then says which try it is, and what the last one got",
   JSON.stringify(reports().at(-1)) === JSON.stringify({ type: "retry", session: "s1", attempt: 2, max: 10, status: 429 }));
 
-const count = reports().length;
 handlers.session_compact(undefined, ctx);
 handlers.session_compact({ compactionEntry: { id: "k2", timestamp: "x" } }, {});
 handlers.message_end({}, ctx);
 handlers.message_end(undefined, undefined);
 handlers.message_end({ message: user }, { sessionManager: { getEntries() { throw new Error("gone"); } } });
 handlers.message_end({ message: { role: "user", timestamp: 77 } }, ctx); // never stored
+{
+  const real = Date.now, before = reports().length;
+  let now = 5_000_000;
+  Date.now = () => now;
+  const step = { type: "toolCall", id: "w1", name: "write", arguments: {} };
+  const message = { role: "assistant", content: [{ type: "text", text: "secret words" }, step] };
+  const piece = (type, delta, more = {}) =>
+    handlers.message_update({ message, assistantMessageEvent: { type, contentIndex: 1, delta, ...more } }, ctx);
+  check("a piece is answered with nothing", piece("toolcall_start") === undefined);
+  for (let i = 0; i < 500; i++) { now += 1; piece("toolcall_delta", "abcde"); }
+  check("nothing in the first second", reports().length === before);
+  step.arguments = { path: "big.txt", content: "secret words" };
+  for (let i = 0; i < 2500; i++) { now += 1; piece("toolcall_delta", "abcde"); }
+  const said = reports().slice(before);
+  check("then once a second: which step, which file, how much, and nothing of what",
+    said.length === 3 && said.every((r) => r.type === "writing" && r.call === "w1" && r.tool === "write" && r.path === "big.txt"
+      && r.session === "s1" && !JSON.stringify(r).includes("secret")) && said.map((r) => r.chars).join() === "5000,10000,15000");
+  handlers.message_update({ message, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "x" } }, ctx);
+  piece("toolcall_end"); now += 5000; piece("toolcall_delta", "late");
+  check("nothing when it is complete, nor for text", reports().length === before + 3);
+  piece("toolcall_start"); now += 1500; step.arguments = undefined; piece("toolcall_delta", "abc");
+  const nameless = reports().at(-1);
+  check("no file name while there is none", nameless.chars === 3 && !("path" in nameless));
+  const odd = reports().length, dead = { type: "toolcall_delta", contentIndex: 1, delta: "abc" };
+  let thrown = 0;
+  for (const [event, where] of [[{}, ctx], [undefined, ctx], [{ message, assistantMessageEvent: dead }, {}], [{ message, assistantMessageEvent: dead }, undefined],
+    [{ assistantMessageEvent: dead }, ctx], [{ message: { content: [] }, assistantMessageEvent: dead }, ctx]]) {
+    now += 1500; // time for a report each
+    try { handlers.message_update(event, where); } catch (_e) { thrown++; }
+  }
+  check("something odd never reaches omp, and nothing is said of it", thrown === 0 && reports().length === odd);
+  now += 1500; step.arguments = { path: "x".repeat(999) + "\u{1F600}" + "y".repeat(50) }; piece("toolcall_delta", "abc");
+  check("and it goes on afterwards; a long path is not cut inside a sign", reports().length === odd + 1 && reports().at(-1).path === "x".repeat(999));
+  Date.now = real;
+}
+const count = reports().length;
 process.env.MC_CHAT_REPORT_FD = "999";
 handlers.message_end({ message: user }, ctx);
 await sleep(900);

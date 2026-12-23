@@ -250,7 +250,7 @@ _LOCATION_LEN = 500
 _IMAGE_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 _MAX_IMAGE_BYTES = 10 * 1024 * 1024
 _MAX_IMAGES = 8
-_MEDIA_NAME_RE = re.compile(r"^[a-f0-9]{64}\.(?:png|jpg|webp|gif)$")
+_MEDIA_NAME_RE = re.compile(r"^[a-f0-9]{64}\.(?:png|jpg|webp|gif)\Z")
 
 
 def sniff_image_mime(data: bytes) -> Optional[str]:
@@ -411,7 +411,7 @@ _KIND_TO_NAME = {
 
 
 #: A tool name as omp writes it (``ask``, ``browser``, ``web_search`` …).
-_TOOL_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
+_TOOL_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}\Z")
 
 #: How much of omp's own session file the name lookup reads (from the end):
 #: the call was written moments ago, so it sits near the end.

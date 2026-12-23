@@ -13,21 +13,25 @@ one statement and are older than the entries read here. That order matters:
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
+import time
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import and_, or_
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.models.chat_record import Chat, ChatEvent, ChatSession
+from app.models.chat_record import Chat, ChatEvent, ChatSentMessage, ChatSession
 from app.services.chat_core import state
 from app.services.harness_compat import capabilities_for
 from app.services.reference_ingest import MAX_BYTES
+
+logger = logging.getLogger(__name__)
 
 _REV = re.compile(r"[0-9]{1,18}")
 
@@ -201,8 +205,9 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
         # MC's own knowledge, not the journal's: the pick, else nothing.
         "requested_model": (chat.model or "").strip() or follows, "begins_with": begins_with,
     }
+    shut = await _not_open(session, chat) if queue and facts is None else None
+    await _ask_after(session, chat, user, queue, given_up=shut is not None and shut["reason"] == "chat_open_failed")
     if facts is None:
-        shut = await _not_open(session, chat) if queue else None
         if shut is not None and shut["reason"] == "chat_open_failed":
             # The program has given them up. Sent again, each is a new try.
             queue = [{**m, "state": "lost"} for m in queue]
@@ -210,6 +215,75 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
     else:
         doc = state.document({**facts, "queue": queue}, rev=chat.state_rev, **known)
     return doc | {"title": await title_of(session, chat, doc["title"], queue), "canSend": await may_command(session, user, chat)}
+
+
+#: A message MC has handed over, and nothing has a trace of it for this long:
+#: its program is asked what became of it (``chat_messages.look_up``), and
+#: that word is written down. The clock says only when to ask, never what.
+UNTRACED_S = 20.0
+#: After that first time, it is asked again at most this often.
+ASK_AGAIN_S = 60.0
+#: When each attempt was last asked after, so that a chat read every few
+#: seconds asks once a while: ``(chat, message, attempt, given up)`` -> monotonic time.
+_asked: dict[tuple[uuid.UUID, str, int, bool], float] = {}
+_ASKED_KEPT = 2000
+_WAITS = ("accepted", "queued", "starting")
+
+
+async def _ask_after(
+    session: AsyncSession, chat: Chat, user: Any, queue: list[dict[str, Any]], *, given_up: bool,
+) -> None:
+    """What a message waits for that MC still says waits, also one that the
+    journal's queue shows: a program that died knows it no more. ``given_up``:
+    the program has just said it gave up the messages of a chat that did not
+    open, in a note that is gone once the chat opens: they are asked after
+    at once, while somebody can still tell, and their word stays in MC's
+    record. Otherwise first after ``UNTRACED_S``, then every ``ASK_AGAIN_S``,
+    to catch what nobody said."""
+    from app.services.chat_core import words
+
+    ids = [m["messageId"] for m in queue if m.get("record") == words.MC and m.get("state") in _WAITS]
+    if user is None or not ids:
+        return
+    rows = (await session.exec(select(ChatSentMessage.message_id, ChatSentMessage.attempt, ChatSentMessage.asked_at).where(
+        ChatSentMessage.chat_id == chat.id, ChatSentMessage.message_id.in_(ids)))).all()
+    now, quiet_since = time.monotonic(), datetime.now(timezone.utc) - timedelta(seconds=UNTRACED_S)
+    due = []
+    for message_id, attempt, asked in rows:
+        # The note is news: what was asked while it was tried is asked again.
+        key = (chat.id, message_id, attempt, given_up)
+        if now - _asked.get(key, -ASK_AGAIN_S) < ASK_AGAIN_S:
+            continue
+        if not given_up and (asked if asked.tzinfo else asked.replace(tzinfo=timezone.utc)) > quiet_since:
+            continue
+        _asked[key] = now
+        due.append(message_id)
+    if len(_asked) > _ASKED_KEPT:
+        for key in [k for k, at in _asked.items() if now - at > ASK_AGAIN_S]:
+            del _asked[key]
+    if due:
+        from app.services import chat_messages
+
+        chat_messages._in_background(_ask(user, chat.id, due))
+
+
+async def _ask(user: Any, chat_id: uuid.UUID, message_ids: list[str]) -> None:
+    from app import database
+    from app.services.chat_place import place_of
+
+    try:
+        async with database.async_session_maker() as db:
+            place = await place_of(db, user, chat_id)
+    except Exception:  # noqa: BLE001 — the next read asks again
+        logger.info("chat %s: its waiting messages were not asked after", chat_id, exc_info=True)
+        return
+    from app.services import chat_messages
+
+    for message_id in message_ids:
+        try:
+            await chat_messages.look_up(place, message_id)
+        except Exception:  # noqa: BLE001 — the program or the database is away: asked again later
+            logger.info("message %s of chat %s: not asked after", message_id, chat_id, exc_info=True)
 
 
 @dataclass(frozen=True)

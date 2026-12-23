@@ -14,6 +14,10 @@ import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, Known, LivePart, O
 
 /** The server answered "no". `reason` is a code the view translates. */
 export interface Stopped {
+  /** `false`: the turn it named was over, or not alone (`reason`). The lists
+   *  count all the same. */
+  stopped?: boolean;
+  reason?: string;
   withdrawn?: Withdrawn[];
   kept?: string[];
 }
@@ -87,11 +91,18 @@ export interface Withdrawn {
 export interface Stop {
   /** Names the tap: the same one again is the same stop. */
   stopId: string;
-  /** The waiting messages this device wrote: they come back to it. What others
+  /** Without both lists nothing is taken back: what waits is held, and goes out
+   *  with the next message.
+   *
+   *  The waiting messages this device wrote: they come back to it. What others
    *  wrote stays in the chat as not sent. */
-  own: string[];
-  /** Only this turn. For a stop that goes out late: what runs by then can be
-   *  another one, which nobody wanted to stop (409 `turn_over`). */
+  own?: string[];
+  /** Those of others that were seen waiting when it was pressed. What is in
+   *  neither list was written after it, and runs. */
+  others?: string[];
+  /** Only this turn, the one seen at the press: a stop can arrive late, and what
+   *  runs by then can be another one, which nobody wanted to stop. A helper that
+   *  works on has none. */
   turn?: string;
 }
 
@@ -141,6 +152,10 @@ const TIMEOUT_MS = 15_000;
 const STOP_TIMEOUT_MS = 25_000;
 const UPLOAD_TIMEOUT_MS = 120_000;
 
+/** Whose words they are, as the server says it. `null` stays `null`: it does not
+ *  know, and this device may. A word this version does not know is somebody. */
+const saidOf = (m: { origin?: unknown; record?: unknown }): Origin | null => (m.origin === null || m.origin === undefined ? null : whoOf(m));
+
 /** Codes for answers without a `reason` of their own. */
 const REASON_BY_STATUS: Record<number, string> = {
   401: "signed_out",
@@ -183,7 +198,7 @@ async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_M
   if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`, {}, detailOf(body));
   if (!res.ok) {
     const said = detailOf(body);
-    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...(typeof said.chars === "number" ? { chars: said.chars } : {}), ...("origin" in said ? { origin: whoOf(said) } : {}) }, said.reason === "chats_busy" ? busyOf(said) : null);
+    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...(typeof said.chars === "number" ? { chars: said.chars } : {}), ...("origin" in said ? { origin: saidOf(said) } : {}) }, said.reason === "chats_busy" ? busyOf(said) : null);
   }
   return (body ? JSON.parse(body) : undefined) as T;
 }
@@ -202,8 +217,7 @@ const busyOf = ({ limit, chats }: Record<string, unknown>): Busy => ({
   chats: (Array.isArray(chats) ? chats : []).flatMap((c: { chatId?: unknown; title?: unknown } | null) => (typeof c?.chatId === "string" ? [{ chatId: c.chatId, title: typeof c.title === "string" ? c.title : null }] : [])),
 });
 
-/** An origin this version does not know is nobody known. */
-const withOrigin = (m: Withdrawn): Withdrawn => ("origin" in m ? { ...m, origin: whoOf(m) } : m);
+const withOrigin = (m: Withdrawn): Withdrawn => ("origin" in m ? { ...m, origin: saidOf(m) } : m);
 
 const chatPath = (chatId: string) => `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`;
 /** Where a sent file can be read again (with the token in the header). */
@@ -234,10 +248,10 @@ export function httpTransport(chatId: string): Transport {
       return back && withOrigin(back);
     },
     dismiss: (id) => call(`${messagePath(id)}/dismiss`, { method: "POST" }),
-    cancel: async ({ stopId, own, turn }) => {
-      const texts = (said: Stopped): Stopped => ({ withdrawn: Array.isArray(said.withdrawn) ? said.withdrawn.filter((m) => m && typeof m === "object").map(withOrigin) : [], kept: Array.isArray(said.kept) ? said.kept.filter((k) => typeof k === "string") : [] });
+    cancel: async ({ stopId, own, others, turn }) => {
+      const texts = (said: Stopped): Stopped => ({ ...(said.stopped === false ? { stopped: false, reason: String(said.reason ?? "") } : {}), withdrawn: Array.isArray(said.withdrawn) ? said.withdrawn.filter((m) => m && typeof m === "object").map(withOrigin) : [], kept: Array.isArray(said.kept) ? said.kept.filter((k) => typeof k === "string") : [] });
       try {
-        const said = await post<Stopped | undefined>("/cancel", { takeBack: own, stopId, ...(turn ? { turn } : {}) }, STOP_TIMEOUT_MS);
+        const said = await post<Stopped | undefined>("/cancel", { ...(own ? { takeBack: own, others } : {}), stopId, ...(turn ? { turn } : {}) }, STOP_TIMEOUT_MS);
         return said && texts(said);
       } catch (e) {
         if (!(e instanceof Unreachable)) throw e;

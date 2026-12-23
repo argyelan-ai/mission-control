@@ -724,18 +724,22 @@ them, the other an empty list. `"kept":["…"]` names messages whose withdrawal 
 still wait, held by the stop. Lost messages are not touched. **An answer without `withdrawn` comes from an
 older image**: it has stopped and taken nothing back.
 With a **list of ids** only these come back; every other message that waits is `lost` with the reason `cancelled`, `lost` names them, and
-each can be sent again under its id. One without an id always comes back, because nobody could ask for it later; MC's own words (`origin` `task`, `nudge`, `handoff`) are dropped
+with **`others`**, a second list, only the ones in it: what is in neither came after the press, stays, and runs when the stop is over. An id of
+either list that nobody here has seen yet was still on its way at the press: it is remembered for a minute, and when it arrives it is lost
+(`others`) or refused as `message_withdrawn` (`takeBack`).
+Lost ones: each can be sent again under its id. One without an id is named in the lists by its key in the journal (`local-…`), and `lost` calls it that. Without `others` it always comes back, because nobody could ask for it later; MC's own words (`origin` `task`, `nudge`, `handoff`) are dropped
 and not named, because they belong into nobody's field.
 **`cancel_turn`** is the same for one turn, by its id in the journal: when that one does not run any more it answers `turn_over`, when omp began it by itself and a prompt of ours runs beside it `turn_not_alone`, and without a
-journal `unsupported`; each time it touches nothing. It is an op of its own so that an image that does not know it stops nothing.
+journal `unsupported`; each time it touches nothing. With a list in `takeBack` the lists count
+in the first two cases: `{"ok":true,"stopped":false,"reason":…,"withdrawn":[…],"lost":[…]}`, and what runs is left alone. It is an op of its own so that an image that does not know it stops nothing.
 
 A message for a chat that is still opening is answered with `messageId` and `delivery` (`queued`) like
 every other. It is kept on disk (`acp-chat-early.*.json` in the chat's state folder) until the session
 is open; a daemon that dies before says so at the next start (`queue_lost`, and `lost` for the id).
 
 The queue lives in the daemon's memory only. A daemon restart (container recreate, bridge reload) drops held jobs; the restarted daemon reads the old `queue` from the state mirror and posts one `queue_lost` card listing them. The composer shows held messages from its own optimistic echo, so after a page reload or on another device they are not shown until they run (follow-up: render them from the state file's `queue`).
-| `cancel_turn` | `{"op":"cancel_turn","turn":"t-…","takeBack"?}` | as `cancel`, or `{"ok":false,"error":"turn_over"}` and nothing was touched |
-| `cancel` | `{"op":"cancel","takeBack"?:true\|["<id>"]}` | `{"ok":true}` at once. `takeBack`: see "Stop and take back". Stop also ends the background work, see "Stop ends the sub-agents too". Stop ends the run, not only the turn: messages held behind the cancelled turn do NOT start when it ends — they stay in the queue (state mirror `queue`, never dropped) and run, oldest first, ahead of the next prompt sent. The cancelled turn ends in the transcript with an assistant line `stopReason: "aborted"` (`content: []` when nothing else was written — no bubble) |
+| `cancel_turn` | `{"op":"cancel_turn","turn":"t-…","takeBack"?,"others"?}` | as `cancel`, or `{"ok":false,"error":"turn_over"}` and nothing was touched |
+| `cancel` | `{"op":"cancel","takeBack"?:true\|["<id>"],"others"?:["<id>"]}` | `{"ok":true}` at once. `takeBack`: see "Stop and take back". Stop also ends the background work, see "Stop ends the sub-agents too". Stop ends the run, not only the turn: messages held behind the cancelled turn do NOT start when it ends — they stay in the queue (state mirror `queue`, never dropped) and run, oldest first, ahead of the next prompt sent. The cancelled turn ends in the transcript with an assistant line `stopReason: "aborted"` (`content: []` when nothing else was written — no bubble) |
 | `config` | `{"op":"config","id":"thinking","value":"high"}` | `{"ok":true,"configOptions":[...]}` / `{"ok":false,"error":"rpc_error","detail":"..."}` |
 | `state` | `{"op":"state"}` | `{"ok":true, ...state}` |
 | `answer` (P3) | `{"op":"answer","id":"el-…","action":"accept"\|"decline"\|"cancel","content"?:{…}}` | `{"ok":true,"status":"answered"\|"declined"\|"cancelled"}` · `{"ok":false,"error":"not_pending"}` (answered elsewhere, turn over, daemon restarted) · `{"ok":false,"error":"bad_content"\|"bad_action","detail":"…"}` (checked against the question's schema before omp sees it) |
@@ -779,8 +783,9 @@ true until then.
   the process that serves is left to finish; only when that process does not
   answer a simple question for 5 s either, it is ended like any other.
 - `/new` typed after a Stop runs at once, before what the Stop holds.
-- A message that arrives when the stop is over lets the queue go on, oldest first, also while the new process still opens the
-  session. One that arrives before is held: it can have been sent before the tap. A further Stop holds it again.
+- **A Stop concerns what was there when it was pressed.** A person's message that arrives after it lets the queue go on when the stop is
+  over, oldest first, also while the stop is still at work or the new process still opens the session. MC's own words do not. A further
+  Stop holds it again. One that was sent before the tap and arrives after it runs too, unless the Stop named it (`takeBack`, `others`).
 - Only where the harness has such a command (`ChatSession(jobs_command=)`, set
   in `build_session`). Hermes has none: there Stop is `session/cancel` alone.
 

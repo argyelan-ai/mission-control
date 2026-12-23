@@ -580,6 +580,29 @@ def test_a_new_chat_that_was_given_up_says_so_until_somebody_writes(outage, tmp_
     again.close()
 
 
+def test_what_became_of_the_messages_is_on_record_before_the_chat_says_it_gave_up(outage, tmp_path, monkeypatch):
+    """Whoever reads the note asks after the messages at once: by then the
+    program must say they are lost, not that they wait."""
+    import acp_chat_delivery
+
+    heard = []
+    real = acp_chat.ChatSession.note_not_open
+
+    def note(self, chat_id, facts):
+        if facts and facts.get("code") == "chat_open_failed":
+            heard.append({m: (row or {}).get("state") for m in ("m-one", "m-two")
+                          for row in [next(filter(None, (acp_chat_delivery.DeliveryLedger(p).get(m)
+                                                         for p in tmp_path.rglob(acp_chat_delivery.FILENAME))), None)]})
+        return real(self, chat_id, facts)
+
+    monkeypatch.setattr(acp_chat.ChatSession, "note_not_open", note)
+    outage.say("one")
+    outage.say("two")
+    assert _soon(lambda: heard)
+    assert heard == [{"m-one": "lost", "m-two": "lost"}]
+    assert (outage.of("one")["state"], outage.of("two")["state"]) == ("lost", "lost")
+
+
 def test_a_stop_in_a_new_chat_is_said_at_once(outage):
     outage.pauses(60)
     outage.say("one")
