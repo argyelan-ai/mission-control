@@ -964,7 +964,7 @@ const CHECKS = {
   },
   "all places taken SEN-03": async () => {
     const p = await open("playground");
-    const { count } = await dev("fill");
+    const { count, called } = await dev("fill");
     await p.say("one more");
     const note = p.page.locator('[data-region="busy"]');
     await note.waitFor();
@@ -972,7 +972,7 @@ const CHECKS = {
     const chats = note.getByRole("listitem").getByRole("button");
     same(await chats.count(), count, "and which ones do");
     const names = await chats.allInnerTexts();
-    for (let n = 1; n <= count; n++) assert(names.some((x) => x.includes(`work number ${n}`)), `by the name of the chat, number ${n} (${names.join(" | ")})`);
+    for (const name of called) assert(names.some((x) => x.includes(name)), `by the name of the chat, "${name}" (${names.join(" | ")})`);
     assert((await p.text()).includes(T.reason.chats_busy), "the message says why it did not go out");
     await p.shot("05w-all-places-taken");
     const was = p.page.url();

@@ -192,7 +192,7 @@ const real = {
   fill: async () => {
     const count = 6; // DEFAULT_MAX_OPEN of acp_chat_pool.py
     for (let n = 0; n < count; n++) names.set(`busy${n}`, await fresh(`sleep, work number ${n + 1}`, (all) => all.some((e) => e.kind === "tool" && e.status === "running")));
-    return { count };
+    return { count, called: Array.from({ length: count }, (_, n) => `work number ${n + 1}`) };
   },
   /** Two files a message can name: one in the chat's folder, one outside of it. */
   files: async () => (await stand("box", "files"), {}),
