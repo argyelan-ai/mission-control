@@ -660,7 +660,10 @@ def begins(m, run="r1", message="go", native="u1"):
 
 
 def now_written(m, turn="prompt"):
-    return ((m.journal.read_open() or {}).get(turn) or {}).get("writing")
+    """In the file, where the views read it, and in the memory: always the same."""
+    there = ((m.journal.read_open() or {}).get(turn) or {}).get("writing")
+    assert (there is None) == ((getattr(m, turn) or {}).get("writing") is None)
+    return there
 
 
 def test_a_step_that_is_being_written_stands_in_the_open_state_only(m):
@@ -695,7 +698,7 @@ def test_a_step_that_never_comes_is_gone(m, then):
         assert now_written(m) is None
 
 
-@pytest.mark.parametrize("odd", [{"session": "s2"}, {"call": None}, {"call": ""}, {"tool": "no such\nname"}, {"tool": 1}, {"chars": "9"},
+@pytest.mark.parametrize("odd", [{"session": "s2"}, {"call": None}, {"call": ""}, {"tool": "no such\nname"}, {"tool": "write\n"}, {"chars": 10 ** 10}, {"chars": 10 ** 4000}, {"tool": 1}, {"chars": "9"},
                                  {"chars": True}, {"chars": -1}, {"run": ["r1"]}, {"run": {}}, {"run": None}, {"run": "r2"}])
 def test_what_is_odd_or_of_a_sub_agent_is_not_shown(m, odd):
     begins(m)
@@ -765,8 +768,8 @@ def test_a_turn_that_has_answered_writes_nothing_any_more(m):
     begins(m)
     writes(m, 5)
     m.prompt_answered()
-    m.reply_done()
     assert now_written(m) is None
+    m.reply_done()
     writes(m, 6)
     assert now_written(m) is None
 
@@ -799,6 +802,7 @@ def test_a_step_that_broke_off_is_not_written_for_ever(m, by):
         report(m, "assistant", "a1", text="", stop="error", calls=[])
     else:
         m.nothing_is_written()
+        assert now_written(m) is None, "also in the file: it can be minutes until something else is said"
     tool(m, "c3", kind="read", rawInput={"path": "a"})
     assert now_written(m) is None
 

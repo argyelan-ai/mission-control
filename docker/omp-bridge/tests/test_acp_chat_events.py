@@ -994,3 +994,11 @@ if __name__ == "__main__":
         run("preview_contract", test_preview_contract_own_channel_not_transcript, tmp)
         run("preview_throttle", test_preview_emit_throttled_own_sink_last_state_always_flushed)
     sys.exit(1 if failures else 0)
+
+
+def test_a_name_from_the_wire_ends_where_it_ends():
+    """``$`` lets a line break through behind it."""
+    import acp_chat_pool
+
+    for check, name in ((acp_chat_events._TOOL_NAME_RE, "write"), (acp_chat_events._MEDIA_NAME_RE, "a" * 64 + ".png"), (acp_chat_pool._MODEL_RE, "a/b")):
+        assert check.match(name) and not check.match(name + "\n")

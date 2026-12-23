@@ -506,7 +506,7 @@ async def test_a_step_that_is_still_being_written_says_how_much_there_is(growing
         assert [p["event"]["status"] for p in (await _next(s, "live"))["data"]["parts"]] == ["running"]
 
 
-@pytest.mark.parametrize("odd", [{"chars": "9"}, {"chars": True}, {"chars": -1}, {"key": "nothing"}, {"key": None}])
+@pytest.mark.parametrize("odd", [{"chars": "9"}, {"chars": True}, {"chars": -1}, {"chars": 10 ** 10}, {"key": "nothing"}, {"key": None}])
 async def test_an_odd_word_about_a_step_being_written_is_nothing(tmp_path, odd):
     j = Live(tmp_path).open()
     file = live.OpenFile(j.path.with_name(f"{j.native}.open.json"), lambda line: line)

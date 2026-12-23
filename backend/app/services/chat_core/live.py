@@ -100,7 +100,7 @@ def _add_writing(parts: list[dict[str, Any]], source: OpenFile, part: Any) -> No
     if not isinstance(part, dict) or not _key_ok("entry", part.get("key")):
         return
     chars, path = part.get("chars"), part.get("path")
-    if not isinstance(chars, int) or isinstance(chars, bool) or chars < 0:
+    if not isinstance(chars, int) or isinstance(chars, bool) or not 0 <= chars < 10 ** 9:
         return
     ts, turn = _time(part.get("ts")), _TURN.match(part["key"])
     line = source.prepare({"type": "entry", "key": part["key"], "kind": "tool", "data": {

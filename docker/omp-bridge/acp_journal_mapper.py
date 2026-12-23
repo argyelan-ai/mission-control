@@ -50,6 +50,8 @@ MAX_CAUSE_CHARS = 8000
 MAX_DETAILS_CHARS = 16 * 1024
 #: The extension cuts a text here (mc-chat-ext.mjs, LIMIT).
 REPORT_CHARS = 128 * 1024
+#: No model writes a step with more characters; every frame carries the number.
+MAX_WRITTEN = 10 ** 9
 #: So much of the end of a message is kept to know it again.
 ASKED_CHARS = 500
 #: How often the growing part is written to the open-state file.
@@ -366,7 +368,9 @@ class JournalMapper:
         """The harness answered the prompt: a run that begins from here on is
         not ours any more, although the turn is still being finished."""
         if self.prompt is not None:
-            self.prompt["answered"], self.prompt["writing"] = True, None
+            wrote, self.prompt["answered"], self.prompt["writing"] = self.prompt["writing"], True, None
+            if wrote:
+                self._touch(True)
 
     def reply_done(self, cut_forms: Optional[tuple] = None) -> None:
         """The harness said the last word of the turn: what is still open is
@@ -562,7 +566,7 @@ class JournalMapper:
         run, call, tool, chars = report.get("run"), report.get("call"), report.get("tool"), report.get("chars")
         if report.get("session") != self.journal.session_id or not isinstance(call, str) or not call \
                 or not isinstance(tool, str) or not wire._TOOL_NAME_RE.match(tool) \
-                or not isinstance(chars, int) or isinstance(chars, bool) or chars < 0:
+                or not isinstance(chars, int) or isinstance(chars, bool) or not 0 <= chars < MAX_WRITTEN:
             return
         # The message a run begins with is reported long before a step has been
         # written for a second. A run nobody knows is another turn's, or late.
@@ -579,8 +583,10 @@ class JournalMapper:
 
     def nothing_is_written(self) -> None:
         """The model is asked again: what it was writing has broken off."""
-        for turn in self._turns():
-            turn["writing"] = None
+        if any(turn["writing"] for turn in self._turns()):
+            for turn in self._turns():
+                turn["writing"] = None
+            self._touch(True)  # it may be long until something else is written
 
     def _tool_begins(self, turn: _Turn, update: dict) -> None:
         call = update.get("toolCallId")
