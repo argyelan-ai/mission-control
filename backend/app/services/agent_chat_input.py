@@ -1531,12 +1531,12 @@ async def answer_elicitation(
             elicitation_id, action, content if action == "accept" else None
         )
     except Exception:  # noqa: BLE001 — it may have arrived
-        chat_messages.answer_went_out(kept)
+        await chat_messages.answer_went_out(kept, taken=False)
         raise
     if not answer.get("ok"):
         await chat_messages.forget_answer(kept)
     else:
-        chat_messages.answer_went_out(kept)
+        await chat_messages.answer_went_out(kept, taken=True)
         return {
             "status": str(answer.get("status") or "answered"),
             "stopped": bool(answer.get("stopped")),

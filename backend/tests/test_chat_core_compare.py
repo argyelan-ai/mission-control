@@ -27,7 +27,7 @@ from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services import chat_compare, chat_journals, chat_record, sealed_chat_mirror
 from app.services.chat_core import compare as cc
 from app.services.chat_core import ingest
-from app.services.chat_core.journal import Fold
+from app.services.chat_core.journal import Fold, OldPart
 from app.services.chat_record_import import _read_events
 from app.services.omp_own_record import own_record
 from app.services.transcript_adapters import adapter_for_harness
@@ -310,6 +310,18 @@ async def test_whose_words_they_are_is_compared_too():
     assert judged(said("one", record="place", origin="nudge"), "one") == []
 
 
+async def test_what_became_of_an_answer_is_compared_too():
+    at = datetime(2026, 12, 22, tzinfo=timezone.utc)
+
+    def found(**payload):
+        entries = {"req:1": SimpleNamespace(ts=at, native_ref=None, turn=None, payload={
+            "kind": "request", "type": "question", "message": "Red?", "status": "expired", "record": "mc", **payload})}
+        return [(d.what, d.reason) for d in cc.compare(cc.core_items(entries, {}), [], []).differences][:1]
+
+    assert found(undelivered=True) == [("was answered, and the answer did not arrive", cc.NOT_ARRIVED)]
+    assert found(question_unproven=True) == [("was answered before MC had its text", None)]
+
+
 @pytest.mark.parametrize("fleet", [False], indirect=True)
 async def test_a_message_without_a_record_turns_the_report_red(fleet):
     from app.services.chat_core import words
@@ -419,7 +431,7 @@ async def fleet(host_home, flag_on, make_agent, monkeypatch, request):  # noqa: 
     if request.param:
         # The recordings are older than MC's own record of the words.
         async def all_of_it(*_a):
-            return 2**62
+            return OldPart(2**62, None)
 
         monkeypatch.setattr(ingest, "_old_part", all_of_it)
 

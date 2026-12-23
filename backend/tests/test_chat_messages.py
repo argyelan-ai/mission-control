@@ -1507,6 +1507,33 @@ async def test_a_file_that_another_chat_sends_at_this_moment(chat, daemon, file)
     assert file.disk() == ["shot.png"] and (await file.get(file_id, other_id)).status_code == 200
 
 
+@pytest.mark.postgres
+async def test_two_files_are_locked_in_one_order(chat, daemon):
+    """A send that names them the other way round than a purge takes them."""
+    a, b = uuid.UUID(int=1), uuid.UUID(int=2)
+    for file_id in (b, a):  # without an order Postgres takes them as they lie
+        async with _db() as s:
+            s.add(ReferenceFile(id=file_id, agent_id=chat.agent.id, rel_path=f"a/{file_id}", original_name="x", size=1,
+                                uploaded_by="chat-sent"))
+            await s.commit()
+
+    async def sends():
+        async with _db() as s:
+            await chat_messages._files(s, chat.agent, [b, a])
+            await asyncio.sleep(0.01)
+            await s.rollback()
+
+    async def purges():
+        async with _db() as s:
+            await chat_attachments._sent_by_chat(s, {a, b})
+            await s.rollback()
+
+    for _ in range(15):
+        await asyncio.gather(*(f() for _ in range(4) for f in (sends, purges)))
+    async with _db() as s:
+        assert [f.id for f in await chat_messages._files(s, chat.agent, [b, a])] == [b, a], "the message keeps its order"
+
+
 async def test_a_cleared_file_is_gone_at_once_and_from_the_disk_later(chat, daemon, file):
     file_id = await file.up()
     await _set(accepted_at=chat_messages.utcnow() - timedelta(days=60))

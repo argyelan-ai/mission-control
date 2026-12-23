@@ -24,7 +24,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -38,7 +38,7 @@ from app import database
 from app.config import settings
 from app.models.chat_record import ChatSentAnswer, ChatSentMessage, ChatWordsKept
 from app.services.chat_core import values
-from app.services.chat_core.journal import Entry, whole_bytes
+from app.services.chat_core.journal import Entry, OldPart, sums_of, whole_bytes
 from app.services.neutralise import neutralise, seal_event
 from app.utils import utcnow
 
@@ -57,45 +57,47 @@ def keeping() -> bool:
     return settings.chat_core_mode != "off" and settings.chat_record_enabled
 
 
-async def _begun(db: AsyncSession) -> ChatWordsKept:
+async def since(db: AsyncSession) -> datetime:
     """Asked for the first time it is now, and the journals that are there
     are the old ones. Does not commit."""
-    query = select(ChatWordsKept).where(ChatWordsKept.id == 1)
-    row = (await db.exec(query)).first()
-    if row is None:
+    query = select(ChatWordsKept.since).where(ChatWordsKept.id == 1)
+    began = (await db.exec(query)).first()
+    if began is None:
         there = await _journals()
         dialect = db.bind.dialect.name if db.bind is not None else "postgresql"
         await db.execute((pg_insert if dialect == "postgresql" else sqlite_insert)(ChatWordsKept.__table__)
                          .values(id=1, since=utcnow(), journals=there).on_conflict_do_nothing())
-        row = (await db.exec(query)).one()
-    return row
+        began = (await db.exec(query)).one()
+    return _aware(began)
 
 
-async def _journals() -> dict[str, int]:
+async def _journals() -> dict[str, dict[str, Any]]:
     from app.services import chat_journals
 
     found = await chat_journals.sources()
-    return await asyncio.to_thread(_lengths, found)
+    return await asyncio.to_thread(_measured, found)
 
 
-def _lengths(found: list[Any]) -> dict[str, int]:
+def _measured(found: list[Any]) -> dict[str, dict[str, Any]]:
     out = {}
     for source in found:
         try:
-            out[source.name] = whole_bytes(source.path)
+            whole = whole_bytes(source.path)
+            out[source.name] = {"bytes": whole, "sums": sums_of(source.path, whole)}
         except OSError:  # gone since: it has no old part then
             logger.warning("chat journal %s: not there when the words began to be kept", source.path.name)
     return out
 
 
-async def since(db: AsyncSession) -> datetime:
-    return _aware((await _begun(db)).since)
+async def there_at_start(db: AsyncSession) -> dict[str, dict[str, Any]]:
+    """Length and fingerprints of each journal at that moment. A file that MC
+    sees later is new, whatever the times in it say: the place writes those."""
+    return (await db.exec(select(ChatWordsKept.journals).where(ChatWordsKept.id == 1))).first() or {}
 
 
-async def there_at_start(db: AsyncSession) -> dict[str, int]:
-    """How long each journal was at that moment. A file that MC sees later is
-    new, whatever the times in it say: the place writes those."""
-    return (await _begun(db)).journals
+async def old_part(db: AsyncSession, name: str) -> OldPart | None:
+    held = (await there_at_start(db)).get(name)
+    return OldPart(held["bytes"], held["sums"]) if isinstance(held, dict) else None
 
 
 async def mark_start() -> None:
@@ -124,8 +126,9 @@ class Old:
 
     #: These lines were there already.
     lines: bool = False
-    #: Messages that waited then. Their turn can begin much later.
-    waited: frozenset[str] = frozenset()
+    #: Messages that waited then, with their words (``None`` = MC has only
+    #: the beginning). Their turn can begin much later.
+    waited: dict[str, str | None] = field(default_factory=dict)
 
 
 def _message_id(key: str) -> str | None:
@@ -184,7 +187,8 @@ def _message(
         return {**payload, **back} if payload.get("record") == NONE else payload
     if payload.get("origin") in _OWN:
         return {**payload, "record": PLACE}
-    if old.lines or message_id in old.waited:
+    waited = old.waited.get(message_id or "")
+    if old.lines or waited is not None and _words(waited) == _words(payload.get("text") or "") and _words(waited):
         return {**payload, "record": BEFORE}
     kept = {k: v for k, v in payload.items() if k in ("text", "chars", "ts", "began", "cut", "incomplete")}
     return {"kind": "notice", "code": NO_RECORD, "data": {}, **kept, "record": NONE, **back}
@@ -218,6 +222,10 @@ def asked_of(payload: dict[str, Any]) -> dict[str, Any]:
     return {k: payload[k] for k in ("type", *fields) if k in payload}
 
 
+#: What MC says about an answer.
+_MARKS = ("record", "differs", "undelivered", "question_unproven")
+
+
 def _claim(payload: dict[str, Any]) -> tuple[Any, Any]:
     status = payload.get("status")
     return status, payload.get("answer") if status == "answered" else None
@@ -225,6 +233,9 @@ def _claim(payload: dict[str, Any]) -> tuple[Any, Any]:
 
 def _request(payload: dict[str, Any], held: dict[str, Any], rows: list[ChatSentAnswer], old: Old) -> dict[str, Any]:
     if payload == held and held.get("record") != NONE:
+        if held.get("undelivered") and any(r.taken for r in rows):
+            # The journal was faster than the note that it had arrived.
+            return _of_mc({k: v for k, v in held.items() if k not in _MARKS}, rows)
         return payload
     if held.get("record") == BEFORE and payload.get("status") != "open":
         return held
@@ -234,7 +245,7 @@ def _request(payload: dict[str, Any], held: dict[str, Any], rows: list[ChatSentA
         return {**held, "differs": True} if other else held
     if payload.get("kind") != "request":
         return held
-    said = {k: v for k, v in payload.items() if k not in ("record", "differs")}
+    said = {k: v for k, v in payload.items() if k not in _MARKS}
     if said["status"] == "open":
         # Answered, and then another question under the same key?
         other = any(r.asked and r.asked != asked_of(said) for r in rows)
@@ -249,17 +260,24 @@ def _request(payload: dict[str, Any], held: dict[str, Any], rows: list[ChatSentA
 
 
 def _of_mc(said: dict[str, Any], rows: list[ChatSentAnswer]) -> dict[str, Any]:
-    """Of several answers the one the agent took, else the last."""
+    """Of several answers the one the journal has, else the one the agent
+    took, else the last."""
     def ends(row: ChatSentAnswer) -> tuple[Any, Any]:
         return _ENDS[row.action], values.free(row.content) if row.action == "accept" else None
 
+    status = said["status"]
     same = [r for r in rows if _agree(_claim(said), ends(r))]
-    row = (same or rows)[-1]
+    row = (same or [r for r in rows if r.taken] or rows)[-1]
     now, answer = ends(row)
     question = row.asked or asked_of(said)
+    # MC had no entry of the question yet: the journal's word alone.
+    more = {} if row.asked else {"question_unproven": True}
+    if not same and not row.taken and status in ("expired", "cancelled"):
+        # The agent could not be reached, and then the question ended.
+        return {**said, **question, "answer": None, "record": MC, "undelivered": True, **more}
     differs = not same or question != asked_of(said)
     bare = {k: v for k, v in said.items() if k not in asked_of(said)}
-    return {**bare, **question, "status": now, "answer": answer, "record": MC, **({"differs": True} if differs else {})}
+    return {**bare, **question, "status": now, "answer": answer, "record": MC, **more, **({"differs": True} if differs else {})}
 
 
 def _agree(heard: tuple[Any, Any], said: tuple[Any, Any]) -> bool:

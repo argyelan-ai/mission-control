@@ -54,6 +54,7 @@ from app.services.chat_core.journal import (
     Entry,
     Fold,
     Gap,
+    OldPart,
     Piece,
     Position,
     UnknownFormat,
@@ -161,7 +162,7 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
             await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(
                 journal_offset=0, journal_n=0, journal_tail=None, journal_state=state.empty()))
             start = Position()
-        old = await _old_part(db, source, row_id)
+        old = await _old_part(db, source, row_id, start)
         await db.commit()
 
     piece = await asyncio.to_thread(_read, source, start, lines, old)
@@ -169,37 +170,38 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
         return False
     if skip_bad:
         piece = Piece(piece.start, piece.end, [
-            Gap(f"gap:{source.native_session_id}:b{start.offset}", LINE_UNREADABLE)], piece.more)
+            Gap(f"gap:{source.native_session_id}:b{start.offset}", LINE_UNREADABLE)], piece.more, piece.old)
 
     async with new_session() as db:
-        done = await _store(db, chat_id, row_id, piece, old=start.offset < old)
+        done = await _store(db, chat_id, row_id, piece)
         await db.commit()
     return piece.more or not done
 
 
-async def _old_part(db: AsyncSession, source: Source, row_id: uuid.UUID) -> int:
-    """How many bytes of the journal were there when MC began to keep the
-    operator's words."""
+async def _old_part(db: AsyncSession, source: Source, row_id: uuid.UUID, start: Position) -> OldPart | None:
+    """What was in the journal when MC began to keep the operator's words,
+    ``None`` when it is behind us."""
     began = await words.since(db)
     held = (await db.execute(select(_sessions.c.words_from, _sessions.c.words_since).where(_sessions.c.id == row_id))).one()
-    if held.words_from is not None and chat_record._aware(held.words_since) == began:
-        return held.words_from
-    there = (await words.there_at_start(db)).get(source.name, 0)
-    await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(words_from=there, words_since=began))
-    return there
+    known = held.words_from is not None and chat_record._aware(held.words_since) == began
+    if known and start.offset >= held.words_from:
+        return None
+    old = await words.old_part(db, source.name)
+    if not known:
+        await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(
+            words_from=old.bytes if old else 0, words_since=began))
+    return old
 
 
-def _read(source: Source, start: Position, lines: int, until: int | None = None) -> Piece | None:
-    piece = read_piece(source.path, start, session=source.native_session_id, lines=lines, until=until)
+def _read(source: Source, start: Position, lines: int, old: OldPart | None = None) -> Piece | None:
+    piece = read_piece(source.path, start, session=source.native_session_id, lines=lines, old=old)
     if piece is None:
         return None
     items = [i if isinstance(i, Gap) else source.prepare(i) for i in piece.items]
-    return Piece(piece.start, piece.end, items, piece.more)
+    return Piece(piece.start, piece.end, items, piece.more, piece.old)
 
 
-async def _store(
-    db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, piece: Piece, *, old: bool = False,
-) -> bool:
+async def _store(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, piece: Piece) -> bool:
     """Entries and place in one transaction, under the chat's lock. ``False``:
     somebody else was faster, nothing was written."""
     chat = await write.lock_chat(db, chat_id)
@@ -215,16 +217,16 @@ async def _store(
     }
     if any(isinstance(i, Gap) and i.reason in (FILE_SHORTENED, FILE_REPLACED) for i in piece.items):
         # Another file under the old name: nothing in it is old.
-        old, place["words_from"] = False, 0
+        place["words_from"] = 0
     held = (await db.execute(select(_sessions.c.journal_state).where(_sessions.c.id == row_id))).scalar_one()
     if chat.purged_at is None:
-        waited = frozenset(m["messageId"] for m in (held or {}).get("queue", []) if m.get("before"))
-        await _store_entries(db, chat, row_id, piece, words.Old(old, waited))
+        waited = {m["messageId"]: None if "chars" in m else m["text"] for m in (held or {}).get("queue", []) if m.get("before")}
+        await _store_entries(db, chat, row_id, piece, words.Old(piece.old, waited))
     if any(isinstance(i, Gap) for i in piece.items):
         place |= {"last_error": INCOMPLETE, "last_error_at": utcnow()}
     if chat.purged_at is None:
         place["journal_state"] = facts = state.fold(held, piece.items)
-        if old:
+        if piece.old:
             facts["queue"] = [{**m, "before": True} for m in facts["queue"]]
     await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(**place))
     if chat.purged_at is None:

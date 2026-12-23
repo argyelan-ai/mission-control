@@ -19,7 +19,7 @@ from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMess
 from app.services import agent_chat_input, chat_messages
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.services.chat_core import ingest, words
-from app.services.chat_core.journal import whole_bytes
+from app.services.chat_core.journal import sums_of, whole_bytes
 from app.utils import utcnow
 from tests.chat_journal_kit import Journal, core_chat, entries, source, to_end
 from tests.test_chat_core_read import _row
@@ -79,7 +79,8 @@ async def _begins_with(*journals) -> None:
     """MC begins to keep the words now, and these journals are there."""
     async with _db() as s:
         await s.execute(delete(ChatWordsKept))
-        s.add(ChatWordsKept(since=utcnow(), journals={j.native: whole_bytes(j.path) for j in journals}))
+        s.add(ChatWordsKept(since=utcnow(), journals={
+            j.native: {"bytes": (n := whole_bytes(j.path)), "sums": sums_of(j.path, n)} for j in journals}))
         await s.commit()
 
 
@@ -236,7 +237,8 @@ async def test_a_time_with_the_core_switched_off_is_a_before_too(tmp_path, monke
     j, chat = await _start(tmp_path)
 
     async def there():
-        return {j.native: whole_bytes(j.path)}
+        whole = whole_bytes(j.path)
+        return {j.native: {"bytes": whole, "sums": sums_of(j.path, whole)}}
 
     monkeypatch.setattr(words, "_journals", there)
     monkeypatch.setattr(settings, "chat_core_mode", "off")
@@ -411,7 +413,8 @@ async def test_an_answer_that_could_not_be_stored_is_stored_only_if_it_was_one(t
     for task in list(chat_messages.LATER):
         await task
     async with _db() as s:
-        assert len((await s.exec(select(ChatSentAnswer))).all()) == stored
+        found = [r.taken for r in (await s.exec(select(ChatSentAnswer))).all()]
+    assert found == [outcome == "ok"] * stored
 
 
 # ── The rest ─────────────────────────────────────────────────────────────
