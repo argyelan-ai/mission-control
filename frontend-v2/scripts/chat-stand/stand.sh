@@ -5,7 +5,9 @@
 #
 #   scripts/chat-stand/stand.sh up      starts it, writes <folder>/stand.json
 #   scripts/chat-stand/stand.sh down    removes every trace
-#   scripts/chat-stand/stand.sh logs | psql <sql> | box <kill|daemon|heard>
+#   scripts/chat-stand/stand.sh chat          a new chat, as JSON
+#   scripts/chat-stand/stand.sh heard <chat>  how many messages omp itself wrote down
+#   scripts/chat-stand/stand.sh logs | psql <sql> | box <kill|daemon|state>
 #
 # Everything has the prefix below, its own closed network (no internet, no LAN,
 # no Docker socket) and limits. Only one port is open, on 127.0.0.1.
@@ -65,7 +67,6 @@ MC_SEALED_WATCH=0
 CHAT_RECORD_ENABLED=true
 CHAT_CORE_MODE=on
 OMP_ACP_CHAT_JOURNAL=1
-EXTRA_CORS_ORIGINS=http://localhost:3117,http://127.0.0.1:3117
 ENV
     docker network create --internal "$NAME-in" >/dev/null
     docker network create "$NAME-out" >/dev/null
@@ -105,8 +106,13 @@ ENV
 case "${1:-}" in
 up) up || { docker logs --tail 40 "$NAME-backend" 2>&1 || true; exit 1; } ;;
 down) down ;;
+chat)
+    said() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$OUT/stand.json" "$1"; }
+    curl -sf -m 20 -X POST "http://127.0.0.1:$PORT/api/v1/chat-record/chats" -H "Authorization: Bearer $(said token)" \
+        -H 'Content-Type: application/json' -d "{\"agentId\": \"$(said agent)\"}" | python3 -c 'import json,sys; print(json.dumps({"chat": json.load(sys.stdin)["id"]}))' ;;
+heard) docker exec "$NAME-box" sh /stand/box.sh heard "${2:-}" ;;
 logs) for c in backend ingester; do echo "== $c"; docker logs --tail "${2:-40}" "$NAME-$c" 2>&1; done; docker exec "$NAME-box" tail -20 /tmp/daemon.log ;;
 psql) docker exec "$NAME-db" psql -U mc -d mission_control -At -c "$2" ;;
 box) if [ "$2" = daemon ]; then docker exec -d "$NAME-box" sh /stand/box.sh daemon; else docker exec "$NAME-box" sh /stand/box.sh "$2"; fi ;;
-*) sed -n '2,12p' "$0"; exit 2 ;;
+*) sed -n '2,14p' "$0"; exit 2 ;;
 esac

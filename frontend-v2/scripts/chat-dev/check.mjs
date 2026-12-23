@@ -3,9 +3,14 @@
  * Clicks through the new chat view in a real browser, against the development
  * server, and keeps a picture of every state.
  *
- *   node scripts/chat-dev/server.mjs &
+ *   node scripts/chat-dev/server.mjs --token <anything> &
  *   NEXT_PUBLIC_API_URL=http://127.0.0.1:8099 npx next dev --turbopack -p 3117 &
- *   node scripts/chat-dev/check.mjs --out <folder> [--lang de] [--frame desktop] [--only name] [--texts texts.json]
+ *   node scripts/chat-dev/check.mjs --token <the same> --out <folder> [--lang de] [--frame desktop] [--only name] [--texts texts.json]
+ *
+ * It first proves that the server is its own (the token) and that the page
+ * talks to that server; otherwise it touches nothing. With --dev on a
+ * `chat-stand/tap.mjs` before the real stand the same paths run against the real
+ * backend; those that need something only the development server can do say so.
  *
  * A check names the lines of the acceptance list it proves. What it cannot
  * prove: anything behind the backend (a real agent, a real process), a real
@@ -30,7 +35,22 @@ const M = catalog(LANG);
 const T = M.conversation;
 if (OUT) mkdirSync(OUT, { recursive: true });
 
-const dev = async (what, body = {}) => (await fetch(`${DEV}/__dev/${what}`, { method: "POST", body: JSON.stringify(body) })).json();
+/** The real stand cannot do this: the path does not apply there. */
+class NotThere extends Error {}
+const dev = async (what, body = {}) => {
+  const got = await fetch(`${DEV}/__dev/${what}`, { method: "POST", body: JSON.stringify(body) });
+  if (got.status === 501) throw new NotThere((await got.json()).error);
+  if (!got.ok) throw new Error(`/__dev/${what}: ${(await got.text()).slice(0, 300)}`);
+  return got.json();
+};
+const TOKEN = arg("--token", null);
+const server = await dev("token").catch(() => null);
+if (!TOKEN || server?.token !== TOKEN) {
+  console.error(`${DEV} is not my server (token ${JSON.stringify(server?.token)}); nothing was touched`);
+  process.exit(2);
+}
+/** On the real stand every path gets a chat of its own. */
+let realChat = null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, what, ms = 8000) => {
   const end = Date.now() + ms;
@@ -55,6 +75,12 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 let ctx;
 async function context(more = {}) {
   const c = await browser.newContext({ viewport: PHONE ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark", hasTouch: PHONE, isMobile: PHONE, ...more });
+  if (server.real) await c.addInitScript(({ token, user }) => {
+    if (localStorage.getItem("stand.in")) return; // signing out stays signed out
+    localStorage.setItem("stand.in", "1");
+    localStorage.setItem("mc_auth_token", token);
+    localStorage.setItem("mc_user", JSON.stringify(user));
+  }, server.login);
   await c.addCookies([{ name: "NEXT_LOCALE", value: LANG, url: APP }]);
   return c;
 }
@@ -66,7 +92,8 @@ async function open(chat, { on = ctx, wait = true } = {}) {
   page.on("pageerror", (e) => page.errors.push(e.stack ?? e.message));
   page.on("console", (m) => m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text()) && page.errors.push(m.text().slice(0, 900)));
   await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "nextjs-portal{display:none!important}" }))));
-  await page.goto(`${APP}/conversation?chat=${chat}`);
+  if (server.real && chat !== "playground") throw new NotThere(`the real stand has no chat "${chat}"`);
+  await page.goto(`${APP}/conversation?chat=${server.real ? realChat : chat}`);
   // Its name says what the text will be: a message or an answer.
   const field = page.getByRole("textbox", { name: T.composer.placeholder }).or(page.getByRole("textbox", { name: T.composer.answer }));
   await field.waitFor();
@@ -1126,23 +1153,44 @@ const CHECKS = {
   },
 };
 
+// Does this page belong to that server? Another one can hold the port.
+{
+  const c = await context();
+  const page = await c.newPage();
+  const asked = page.waitForRequest((r) => /chat-record/.test(r.url()), { timeout: 60_000 });
+  await page.goto(`${APP}/conversation?chat=whose-is-this`);
+  const { origin } = new URL((await asked).url());
+  await c.close();
+  if (origin !== new URL(DEV).origin) {
+    console.error(`${APP} talks to ${origin}, not to ${DEV}; nothing was touched`);
+    await browser.close();
+    process.exit(2);
+  }
+}
+
 let failed = 0;
 for (const [name, run] of Object.entries(CHECKS)) {
   if (ONLY && !name.includes(ONLY)) continue;
-  await dev("reset");
+  realChat = (await dev("reset")).chat ?? null;
   ctx = await context();
   try {
     await run();
     for (const page of ctx.pages()) if (page.errors?.length) throw new Error(`page errors: ${page.errors.slice(0, 2).join(" | ")}`);
     console.log(`ok    ${name}`);
   } catch (e) {
+    if (e instanceof NotThere) {
+      console.log(`n/a   ${name}: ${e.message}`);
+      await ctx.close();
+      continue;
+    }
     failed++;
     console.log(`FAIL  ${name}\n      ${e.message.split("\n").slice(0, 4).join("\n      ")}`);
     if (OUT) for (const [i, page] of ctx.pages().entries()) await page.screenshot({ path: join(OUT, `fail-${name.split(" ")[0]}-${i}.png`) }).catch(() => {});
   }
   await ctx.close();
 }
-await dev("reset");
+if (!server.real) await dev("reset");
+await dev("save").catch(() => {}); // the tap writes its record
 await browser.close();
 console.log(failed ? `${failed} failed` : "all green");
 process.exit(failed ? 1 : 0);

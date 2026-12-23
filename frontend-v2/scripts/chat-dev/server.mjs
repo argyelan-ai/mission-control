@@ -409,6 +409,8 @@ function reset() {
 const trouble = { down: false, faults: [], delay: 0 };
 
 const dev = {
+  /** Whose server this is: `check.mjs` asks before it touches anything. */
+  token: () => ({ token: arg("--token", null), real: false }),
   reset: () => {
     Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, opening: false, doubt: false });
     reset();

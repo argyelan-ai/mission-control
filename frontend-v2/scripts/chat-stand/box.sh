@@ -29,5 +29,13 @@ ready)
     case "$said" in *'"opening": true'*) exit 1 ;; *'"ok": true'*) ;; *) exit 1 ;; esac ;;
 state) python3 /src/acp_chat_ctl.py state ;;
 kill) pkill -9 -f acp_chat.py; pkill -9 omp; sleep .3; rm -f "$OMP_ACP_CHAT_SOCKET" ;;
-heard) cat "$SESSIONS"/*/*.jsonl 2>/dev/null | grep -c '"role":"user"' ;;
+heard) # of one chat, or of the agent's own
+    session=$(python3 - "$SESSIONS" "${2:-}" <<'PY'
+import glob, json, sys
+root, chat = sys.argv[1:]
+files = glob.glob(f"{root}/*/.mc/chats/{chat}/acp-chat-state.json") if chat else glob.glob(f"{root}/*/acp-chat-state.json")
+print(json.load(open(files[0]))["sessionId"] if files else "none")
+PY
+    )
+    cat "$SESSIONS"/*/*"$session"*.jsonl 2>/dev/null | grep -c '"role":"user"' || true ;;
 esac
