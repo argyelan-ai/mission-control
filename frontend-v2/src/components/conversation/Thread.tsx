@@ -1,17 +1,20 @@
 "use client";
 
-import { useRef } from "react";
+import { memo, useContext, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { IconArrowDown } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { Divider, Skeleton, Spinner } from "@/components/foundation/Indicators";
-import { comparePosition, visibleEntries, type Position } from "@/lib/chatCore/store";
-import { isReadable, placeAfter } from "@/lib/chatCore/timeline";
+import { ScrollAnchorContext } from "@/components/chat/useScrollAnchor";
+import { isForThisView, placeAfter, waitingOf, type NoteItem } from "@/lib/chatCore/timeline";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
-import type { SentAttachment } from "@/lib/chatCore/types";
-import { LocalMessage, SentMessage } from "./OperatorMessage";
+import { Foreign } from "./Foreign";
+import { Guard } from "./Guard";
+import { LocalMessage, SentMessage, SignIn } from "./OperatorMessage";
+import { MayWrite, OtherViewLink } from "./PermissionCard";
 import { NoteText } from "./StepRow";
 import { Turn } from "./Turn";
+import { waitsForRest } from "./useDraft";
 import { useFollow } from "./useFollow";
 import { reasonText } from "./format";
 
@@ -30,56 +33,85 @@ function Loading({ label }: { label: string }) {
   );
 }
 
+/** A task, a wake-up and a handoff are the program's own business; anything else
+ *  that waits may be meant by the operator. */
+const THEIR_OWN = new Set(["task", "nudge", "handoff"]);
+function TakeBack({ item, onTakeBack }: { item: NoteItem; onTakeBack: (id: string) => Promise<void> }) {
+  const t = useTranslations("conversation.message");
+  const waits = waitingOf(item);
+  const id = waits?.messageId;
+  if (!useContext(MayWrite) || !id || THEIR_OWN.has(waits.from)) return null;
+  return <Button variant="ghost" size="sm" className="-ml-2.5 self-start text-ui-foreground touch:-ml-3" onClick={() => void onTakeBack(id)}>{t("takeBack")}</Button>;
+}
+
 const Centered = ({ children }: { children: React.ReactNode }) => <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center text-sm text-ui-muted-foreground">{children}</div>;
 
-export function Thread({ session, chat, onEdit }: { session: ChatSession; chat: ChatSnapshot; onEdit: (text: string, attachments: SentAttachment[]) => void }) {
+/** Drawn again for the chat, not for every letter typed into the field. */
+export const Thread = memo(function Thread({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
   const t = useTranslations("conversation");
   const { store, timeline, outbox } = chat;
-  const items = placeAfter(timeline.items, outbox);
+  // On the way back into the field: this device's own bubble says so.
+  const back = new Set(outbox.filter((i) => i.phase === "returning" || i.phase === "returned" || i.phase === "doubtful" || i.phase === "found").map((i) => i.messageId));
+  const shown = outbox.filter((i) => (i.phase === "returned" ? waitsForRest(i, outbox) : i.phase !== "unreturned" || !timeline.messageIds.has(i.messageId)));
+  const items = placeAfter(back.size ? timeline.items.filter((i) => {
+        const id = i.type === "message" ? i.messageId : i.type === "note" ? i.waits?.messageId : null;
+        return !id || !back.has(id);
+      }) : timeline.items, shown);
   const [first] = items;
-  const { box, content, atEnd, toEnd, isReading } = useFollow(first ? ("type" in first ? first.key : first.messageId) : null);
+  const { box, content, atEnd, toEnd, isReading, anchor } = useFollow(first ? ("type" in first ? first.key : first.messageId) : null);
 
-  // What is new for somebody who scrolled up: entries after the last one that
-  // was there when they left the end.
-  const left = useRef<Position | null>(null);
+  // What is new for somebody who scrolled up: answers and questions that were
+  // not there when they left the end. Steps are not worth a number.
+  const known = useRef<Set<string> | null>(null);
   let fresh = 0;
-  if (atEnd) left.current = null;
+  if (atEnd) known.current = null;
   else {
-    const entries = visibleEntries(store);
-    const end = entries.at(-1);
-    left.current ??= end ? { ts: end.ts, seq: end.seq } : null;
-    fresh = entries.filter((e) => left.current && comparePosition(e, left.current) > 0 && isReadable(e)).length;
+    const said = timeline.items.flatMap((i) => (i.type === "turn" ? [...i.answers.map((a) => a.key), ...i.waiting.map((w) => w.key)] : []));
+    known.current ??= new Set(said);
+    fresh = said.filter((key) => !known.current!.has(key)).length;
   }
 
   const silent = timeline.working === "unknown";
-  const frozen = silent || chat.link.kind === "lost";
-  const away = chat.away ? { firstKey: chat.away.firstKey, label: t("away", { count: chat.away.count }) } : null;
+  const frozen = silent || chat.link.kind !== "ok" && chat.link.kind !== "back";
+  const missed = chat.away;
+  const away = useMemo(() => (missed ? { firstKey: missed.firstKey, label: t("away", { count: missed.count }) } : null), [missed, t]);
+  const part = <p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>;
 
   let body: React.ReactNode;
-  if (store.gone) body = <Centered>{t("gone")}</Centered>;
+  if (store.gone)
+    // What was typed here and never arrived is all that is left of it.
+    body = (
+      <>
+        <Centered>{t("gone")}</Centered>
+        {outbox.length ? <p className="text-sm text-ui-muted-foreground">{t("unsent")}</p> : null}
+        {outbox.map((i) => <p key={i.messageId} className="max-w-[85%] self-end rounded-xl bg-ui-muted px-3.5 py-2 text-base whitespace-pre-wrap select-text wrap-anywhere">{i.text}</p>)}
+      </>
+    );
   else if (!store.loaded)
     body = chat.loadFailed ? (
       <Centered>
         <p>{chat.loadFailed === "no_connection" ? t("loadFailed") : reasonText(t, chat.loadFailed)}</p>
-        <Button onClick={session.wake}>{t("retryNow")}</Button>
+        {chat.loadFailed === "signed_out" ? <SignIn /> : <Button onClick={session.wake}>{t("retryNow")}</Button>}
       </Centered>
     ) : (
       <Loading label={t("loading")} />
     );
+  else if (!isForThisView(store.state)) body = <Centered><p>{t("notHere")}</p><OtherViewLink /></Centered>;
   else if (!items.length) body = <Centered>{t("empty")}</Centered>;
   else
     body = items.map((item) => {
-      if (!("type" in item)) return <LocalMessage key={item.messageId} item={item} onRetry={() => session.retryLocal(item.messageId)} onDiscard={() => session.discard(item.messageId)} onEdit={() => {
-        const taken = session.takeForEdit(item.messageId);
-        if (taken) onEdit(taken.text, taken.attachments);
-      }} />;
-      if (item.type === "turn") return <Turn key={item.key} item={item} frozen={frozen} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={silent} away={away} isReading={isReading} onAnswer={session.answer} />;
+      if (!("type" in item)) return <Guard key={item.messageId} of={item} instead={part}><LocalMessage item={item} onRetry={item.phase === "unreturned" ? session.returnAgain : session.retryLocal} onDiscard={session.discard} onEdit={session.edit} /></Guard>;
+      if (item.type === "turn") {
+        const mine = away && (item.steps.some((s) => s.key === away.firstKey) || item.answers.some((a) => a.key === away.firstKey));
+        const runs = item.turn?.status === "running";
+        // A helper can work on after its turn: its clock must stand still as well.
+        const moves = runs || item.steps.some((s) => s.status === "running" || s.helpers?.some((h) => h.status === "running"));
+        return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} /></Guard>;
+      }
       const divider = away?.firstKey === item.key ? <Divider key="away">{away.label}</Divider> : null;
-      if (item.type === "note") return [divider, <p key={item.key} className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>];
+      if (item.type === "note") return [divider, <Guard key={item.key} of={item} instead={part}>{"code" in item.note && item.note.code === "no_record" ? <Foreign origin="none" text={item.note.text} /> : item.note.kind === "message" ? <Foreign origin={item.note.origin} text={item.note.text} cut={item.waits?.cut} waits={item.waits?.state} differs={item.note.differs} withdrawn={item.note.withdrawn}><TakeBack item={item} onTakeBack={session.retract} /></Foreign> : <p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>}</Guard>];
       // The same key as on the way out: the bubble stays where it is.
-      return [divider, <SentMessage key={item.messageId ?? item.key} item={item} retrying={!!item.messageId && chat.retrying.has(item.messageId)} onRetry={() => (item.status.kind === "empty" ? session.send(item.text, item.attachments) : void session.retrySent(item))} onTakeBack={async () => {
-        if (item.messageId && (await session.retract(item.messageId)) && item.status.kind === "queued") onEdit(item.text, item.attachments);
-      }} />];
+      return [divider, <Guard key={item.messageId ?? item.key} of={item} instead={part}><SentMessage item={item} kept={!!item.messageId && chat.kept.has(item.messageId)} retrying={!!item.messageId && chat.retrying.has(item.messageId)} onRetry={session.tryAgain} onTakeBack={session.retract} /></Guard>];
     });
 
   return (
@@ -92,7 +124,7 @@ export function Thread({ session, chat, onEdit }: { session: ChatSession; chat: 
               {t("loadOlder")}
             </Button>
           ) : null}
-          {body}
+          <ScrollAnchorContext.Provider value={anchor}>{body}</ScrollAnchorContext.Provider>
         </div>
       </div>
       {atEnd ? null : (
@@ -107,4 +139,4 @@ export function Thread({ session, chat, onEdit }: { session: ChatSession; chat: 
       )}
     </div>
   );
-}
+});

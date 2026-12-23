@@ -12,6 +12,7 @@
  *
  * Order is `(ts, seq)`, never the order of arrival (§1.3).
  */
+import { canHold, cleanState } from "./clean";
 import type { ChatEntry, ChatStateDoc, EntriesPage, LivePart } from "./types";
 
 export interface Position {
@@ -79,6 +80,7 @@ const positionOf = (e: ChatEntry): Position => ({ ts: e.ts, seq: e.seq });
 function merged(held: ReadonlyMap<string, ChatEntry>, incoming: ChatEntry[]): ReadonlyMap<string, ChatEntry> {
   const next = new Map(held);
   for (const e of incoming) {
+    if (!canHold(e)) continue;
     const old = next.get(e.id);
     if (!old || e.rev > old.rev) next.set(e.id, e);
   }
@@ -99,7 +101,7 @@ export function reduce(s: ChatStore, a: ChatAction): ChatStore {
         from: startOf(a.page),
         rev: a.page.rev,
         resetRev: a.page.resetRev,
-        state: a.page.state === undefined ? s.state : a.page.state,
+        state: a.page.state === undefined ? s.state : cleanState(a.page.state),
         mustReload: false,
         gone: false,
       };
@@ -111,6 +113,7 @@ export function reduce(s: ChatStore, a: ChatAction): ChatStore {
 
     case "entry": {
       const e = a.entry;
+      if (!canHold(e)) return s;
       const held = s.entries.get(e.id);
       // A frame from before the last reset can only be a late one: the entry
       // may be deleted by now, and it would come back to life.
@@ -122,11 +125,13 @@ export function reduce(s: ChatStore, a: ChatAction): ChatStore {
       return a.rev > s.rev ? { ...s, rev: a.rev } : s;
 
     case "live":
-      return { ...s, live: a.parts };
+      return { ...s, live: Array.isArray(a.parts) ? a.parts.filter((p) => p && typeof p.key === "string") : [] };
 
-    case "state":
+    case "state": {
+      const state = cleanState(a.state);
       // Not smaller, because time alone can change it without a new rev.
-      return s.state && a.state.rev < s.state.rev ? s : { ...s, state: a.state };
+      return !state || (s.state && state.rev < s.state.rev) ? s : { ...s, state };
+    }
 
     case "reload":
       return { ...s, mustReload: true };

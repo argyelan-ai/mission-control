@@ -27,5 +27,15 @@ export function duration(t: T, ms: number): string {
   return t("duration.hour", { h: Math.floor(m / 60), m: m % 60 });
 }
 
-/** The translated reason for a code; an unknown code never shows itself. */
-export const reasonText = (t: T, code: string | null | undefined): string => (code && t.has(`reason.${code}`) ? t(`reason.${code}`) : t("reason.failed"));
+/** Why a file could not be attached, with the limit the chat declares. */
+export const fileReason = (t: T, reason: string, limits: { bytes: number | null; count: number | null } | null | undefined): string =>
+  reason === "too_large" && limits?.bytes ? t("reason.too_large_max", { max: Math.floor(limits.bytes / 1024 / 1024) }) : reason === "too_many_files" ? t("reason.too_many_files", { max: limits?.count ?? 0 }) : reasonText(t, reason);
+
+/** The words for a code that came over the wire; `null` = there are none. Only
+ *  a plain code is looked up: `a.b` would be a path. */
+export const wordOf = (t: T, group: string, code: string | null | undefined): string | null =>
+  code && /^[a-z][a-z_]*$/.test(code) && t.has(`${group}.${code}`) ? t(`${group}.${code}`) : null;
+
+/** The reason for a refusal. A code without words is named as it is: it is the
+ *  only thing the operator could pass on. */
+export const reasonText = (t: T, code: string | null | undefined): string => wordOf(t, "reason", code) ?? (code ? t("reason.refused_code", { code: code.slice(0, 40) }) : t("reason.failed"));

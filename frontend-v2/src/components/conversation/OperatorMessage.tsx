@@ -5,9 +5,10 @@
  * below it what became of it. "Try again" stands here and nowhere else.
  */
 import Link from "next/link";
-import { useState } from "react";
+import { loginHref } from "@/lib/loginReturn";
+import { memo, useContext, useState } from "react";
 import { useTranslations } from "next-intl";
-import { IconAlertCircle, IconClock, IconFile, IconRefresh, IconTrash, IconX } from "@tabler/icons-react";
+import { IconAlertCircle, IconClock, IconRefresh, IconTrash, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { Spinner } from "@/components/foundation/Indicators";
 import { useNow } from "@/hooks/useNow";
@@ -16,31 +17,32 @@ import type { MessageItem } from "@/lib/chatCore/timeline";
 import type { SentAttachment } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
 import { Clamp } from "./Clamp";
-import { reasonText } from "./format";
+import { Foreign, RecordHints } from "./Foreign";
+import { plain } from "@/lib/chatCore/steps";
+import { reasonText, wordOf } from "./format";
+import { MayWrite } from "./PermissionCard";
+import { SentFile } from "./Picture";
 
 const STROKE = 1.75;
 /** A message begins something new: more room above it than between its parts. */
 const ARTICLE = "flex flex-col items-end gap-1 not-first:pt-4";
 /** Sending the same again cannot help here. */
-const NEEDS_EDIT = new Set(["too_long", "install_blocked", "session_command_blocked", "message_id_conflict"]);
+const NEEDS_EDIT = new Set(["too_long", "install_blocked", "session_command_blocked", "message_id_conflict", "message_withdrawn", "attachment_unknown", "bad_text", "empty"]);
 
-function Bubble({ text, attachments, tone }: { text: string; attachments: SentAttachment[]; tone?: "pale" | "failed" }) {
+function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean; attachments: SentAttachment[]; tone?: "pale" | "failed" }) {
   const t = useTranslations("conversation.message");
   return (
     <div className={cn("flex max-w-[85%] min-w-0 flex-col gap-2 rounded-xl bg-ui-muted px-3.5 py-2 text-base leading-relaxed", tone === "failed" && "hairline border-ui-destructive/50", tone === "pale" && "text-ui-muted-foreground")}>
       {attachments.length ? (
         <ul className="flex flex-wrap gap-1.5">
           {attachments.map((a) => (
-            <li key={a.id} className="flex max-w-full items-center gap-1.5 rounded-md bg-ui-card px-2 py-1 text-xs">
-              <IconFile aria-hidden className="size-3.5 shrink-0" stroke={STROKE} />
-              <span className="truncate">{a.name}</span>
-            </li>
+            <li key={a.id} className="flex max-w-full"><SentFile file={a} /></li>
           ))}
         </ul>
       ) : null}
       {text ? (
         <Clamp more={t("more")} less={t("less")}>
-          <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
+          <p className="whitespace-pre-wrap wrap-anywhere">{text}{cut ? " …" : ""}</p>
         </Clamp>
       ) : null}
     </div>
@@ -91,18 +93,61 @@ function Accepted({ since }: { since: number }) {
   return now - since > QUIET_MS ? <Line>{t("accepted")}</Line> : null;
 }
 
-export function LocalMessage({ item, onRetry, onDiscard, onEdit }: { item: OutboxItem; onRetry: () => void; onDiscard: () => void; onEdit: () => void }) {
+export function SignIn() {
+  const t = useTranslations("conversation.message");
+  return <Link href={loginHref()} className="flex items-center rounded-md px-2 text-sm font-medium text-ui-foreground hover:bg-ui-muted touch:min-h-11">{t("signIn")}</Link>;
+}
+
+export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscard, onEdit }: { item: OutboxItem; onRetry: (id: string) => void; onDiscard: (id: string) => void; onEdit: (id: string) => void }) {
   const t = useTranslations("conversation");
   const { phase, reason } = item;
+  if (phase === "found" || ((phase === "returning" || phase === "unreturned") && item.from))
+    return (
+      <Foreign origin={item.from} text={item.text} cut={item.cut}>
+        <div role="status" className="flex flex-wrap items-center gap-x-1 text-xs">
+          <span>{t(phase === "found" ? "message.found" : phase === "returning" ? "message.returning" : "message.unreturned")}</span>
+          {phase === "unreturned" ? <Retry onClick={() => onRetry(item.messageId)} /> : null}
+          {phase === "found" ? (
+            <Actions>
+              <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+              <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} onClick={() => onDiscard(item.messageId)}><IconTrash aria-hidden stroke={STROKE} /></Button>
+            </Actions>
+          ) : null}
+        </div>
+      </Foreign>
+    );
   return (
     <article data-message={item.messageId} data-phase={phase} className={ARTICLE}>
-      <Bubble text={item.text} attachments={item.attachments} tone={phase === "failed" || phase === "unconfirmed" ? "failed" : phase === "sending" ? "pale" : undefined} />
+      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={["failed", "unconfirmed", "unreturned", "part", "doubtful"].includes(phase) ? "failed" : phase === "sending" || phase === "returning" || phase === "returned" ? "pale" : undefined} />
       {phase === "sending" ? <Line><Sending /></Line> : null}
+      {phase === "returning" || phase === "returned" ? <Line><span className="flex items-center gap-1.5"><Spinner className="size-3" /> {t("message.returning")}</span></Line> : null}
+      {phase === "unreturned" ? (
+        <Line>
+          <Trouble>{t("message.unreturned")}{reason && reason !== "no_connection" ? ` · ${reasonText(t, reason)}` : ""}</Trouble>
+          <Retry onClick={() => onRetry(item.messageId)} />
+        </Line>
+      ) : null}
+      {phase === "doubtful" ? (
+        <Line>
+          <span className="pr-1 text-right">{t("message.doubtful")}</span>
+          <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+        </Line>
+      ) : null}
+      {phase === "part" ? (
+        <Line>
+          <Trouble>{t("message.part")}</Trouble>
+          <Actions>
+            <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+            <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} onClick={() => onDiscard(item.messageId)}><IconTrash aria-hidden stroke={STROKE} /></Button>
+          </Actions>
+        </Line>
+      ) : null}
       {phase === "accepted" ? <Accepted since={item.createdAt} /> : null}
       {phase === "unconfirmed" ? (
         <Line>
           <Trouble>{t("message.unconfirmed")}</Trouble>
-          <Retry onClick={onRetry} />
+          <Retry onClick={() => onRetry(item.messageId)} />
+          <span className="w-full text-right">{t("message.unconfirmedHint")}</span>
         </Line>
       ) : null}
       {phase === "failed" ? (
@@ -112,8 +157,8 @@ export function LocalMessage({ item, onRetry, onDiscard, onEdit }: { item: Outbo
             {reason && reason !== "no_connection" ? ` · ${reasonText(t, reason)}` : ""}
           </Trouble>
           <Actions>
-            {reason === "signed_out" ? <Link href="/login" className="flex items-center rounded-md px-2 text-sm font-medium text-ui-foreground hover:bg-ui-muted touch:min-h-11">{t("message.signIn")}</Link> : NEEDS_EDIT.has(reason ?? "") ? <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={onEdit}>{t("message.edit")}</Button> : <Retry onClick={onRetry} />}
-            <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} onClick={onDiscard}>
+            {reason === "signed_out" ? <SignIn /> : NEEDS_EDIT.has(reason ?? "") ? <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.edit")}</Button> : <Retry onClick={() => onRetry(item.messageId)} />}
+            <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} onClick={() => onDiscard(item.messageId)}>
               <IconTrash aria-hidden stroke={STROKE} />
             </Button>
           </Actions>
@@ -121,52 +166,62 @@ export function LocalMessage({ item, onRetry, onDiscard, onEdit }: { item: Outbo
       ) : null}
     </article>
   );
-}
+});
 
-export function SentMessage({ item, retrying, onRetry, onTakeBack }: { item: MessageItem; retrying: boolean; onRetry: () => void; onTakeBack: () => Promise<unknown> }) {
+export const SentMessage = memo(function SentMessage({ item, kept, retrying, onRetry, onTakeBack }: { item: MessageItem; kept: boolean; retrying: boolean; onRetry: (item: MessageItem) => void; onTakeBack: (id: string, to?: "field" | "bin") => Promise<unknown> }) {
   const t = useTranslations("conversation");
-  const codes = useTranslations("conversation.code");
   const { status } = item;
+  const may = useContext(MayWrite);
   const [taking, setTaking] = useState(false);
   const [closed, setClosed] = useState<number | null>(null);
-  const takeBack = () => {
+  const back = (to: "field" | "bin") => {
+    if (!item.messageId) return;
     setTaking(true);
-    void onTakeBack().finally(() => setTaking(false));
+    void onTakeBack(item.messageId, to).finally(() => setTaking(false));
   };
+  const takeBack = () => back("field");
   let line: React.ReactNode = null;
   if (retrying) line = <Sending />;
   else if (status.kind === "queued")
     line = (
       <>
-        <span className="flex items-center gap-1.5"><IconClock aria-hidden className="size-3.5" stroke={STROKE} />{t("message.queued")}</span>
-        <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button>
+        <span className="flex items-center gap-1.5"><IconClock aria-hidden className="size-3.5" stroke={STROKE} />{t(kept ? "message.kept" : "message.queued")}</span>
+        {may ? <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button> : null}
       </>
     );
-  else if (status.kind === "starting") line = <span className="flex items-center gap-1.5"><Spinner className="size-3" /> {t("message.starting")}</span>;
+  else if (status.kind === "starting" || status.kind === "accepted")
+    // It can hang here for ever (the program never starts): there is a way out.
+    line = (
+      <>
+        {status.kind === "accepted" ? <span>{t("message.accepted")}</span> : <span className="flex items-center gap-1.5"><Spinner className="size-3" /> {t("message.starting")}</span>}
+        {may ? <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button> : null}
+      </>
+    );
   else if (status.kind === "lost")
     line = (
       <>
         <Trouble>{t("message.lost")}</Trouble>
-        <Actions>
-          <Retry onClick={onRetry} />
-          <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} disabled={taking} onClick={takeBack}><IconTrash aria-hidden stroke={STROKE} /></Button>
-        </Actions>
+        {may ? <Actions>
+          <Retry onClick={() => onRetry(item)} />
+          <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} disabled={taking} onClick={() => back("bin")}><IconTrash aria-hidden stroke={STROKE} /></Button>
+        </Actions> : null}
       </>
     );
   else if (status.kind === "empty")
     line = (
       <>
         <span className="pr-1">{t("message.empty")}</span>
-        {status.newest ? <Retry onClick={onRetry} /> : null}
+        {status.newest && may ? <Retry onClick={() => onRetry(item)} /> : null}
       </>
     );
   else if (status.kind === "broken" && closed !== status.attempt) {
-    const why = status.code && codes.has(status.code) ? codes(status.code) : status.detail;
+    const why = wordOf(t, "code", status.code);
     line = (
       <>
         <Trouble><span className="wrap-anywhere">{t("message.broken")}{why ? ` · ${why}` : ""}</span></Trouble>
+        {!why && status.detail ? <span className="wrap-anywhere">{t("step.fromAgent")} <q className="italic">{plain(status.detail)}</q></span> : null}
         <Actions>
-          {status.newest ? <Retry onClick={onRetry} /> : null}
+          {status.newest && may ? <Retry onClick={() => onRetry(item)} /> : null}
           <Button variant="ghost" size="icon-sm" aria-label={t("message.dismiss")} title={t("message.dismiss")} onClick={() => setClosed(status.attempt)}><IconX aria-hidden stroke={STROKE} /></Button>
         </Actions>
         {status.newest && status.steps ? <span className="w-full text-right">{t("message.brokenSteps", { count: status.steps })}</span> : null}
@@ -175,8 +230,9 @@ export function SentMessage({ item, retrying, onRetry, onTakeBack }: { item: Mes
   }
   return (
     <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
-      <Bubble text={item.text} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />
+      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />
+      <div className="text-right"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
       {line ? <Line>{line}</Line> : null}
     </article>
   );
-}
+});

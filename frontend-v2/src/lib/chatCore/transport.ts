@@ -3,16 +3,20 @@
  *
  * Reading exists in the backend: `GET …/entries` and `GET …/events`
  * (`docs/specs/chat-entries.md`; the frames `state` and `live` come with the
- * state document). The commands are written down in `docs/specs/chat-commands.md`;
- * no backend answers them yet, only the development server (`scripts/chat-dev`).
+ * state document). The commands are written down in `docs/specs/chat-commands.md`,
+ * which says too what the backend answers today; the development server
+ * (`scripts/chat-dev`) answers all of it.
  */
 import { BASE_URL, getToken } from "@/lib/authToken";
 import { withStreamTicket } from "@/lib/streamTicket";
+import { attachments } from "./clean";
 import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, LivePart, SentAttachment } from "./types";
 
 /** The server answered "no". `reason` is a code the view translates. */
 export class Refused extends Error {
-  constructor(readonly status: number, readonly reason: string) {
+  /** `beside`: what stands beside the code (the words of a message, with
+   *  `outcome_unknown`). */
+  constructor(readonly status: number, readonly reason: string, readonly beside: Partial<Withdrawn> = {}) {
     super(`refused: ${status} ${reason}`);
   }
 }
@@ -40,6 +44,21 @@ export interface OutgoingMessage {
   attachments: SentAttachment[];
 }
 
+export interface Taken {
+  delivery: Delivery | null;
+  duplicate: boolean;
+  /** `/new` and `/clear`: the chat they opened; this one stays as it is. */
+  newChat?: { id: string } | null;
+}
+
+/** A message that will never reach the agent any more, as it was typed. */
+export interface Withdrawn {
+  /** `null`: it was sent from the other view, without an id. */
+  messageId: string | null;
+  text?: string | null;
+  attachments?: SentAttachment[] | null;
+}
+
 export interface Transport {
   newest(): Promise<EntriesPage>;
   older(before: string): Promise<EntriesPage>;
@@ -50,27 +69,38 @@ export interface Transport {
   /** Sending the same id again never makes a second message (§5.2).
    *  `delivery: null` = accepted, and nobody knows more yet (a chat that is
    *  just opening): neither an error nor delivered. */
-  send(message: OutgoingMessage): Promise<{ delivery: Delivery | null; duplicate: boolean }>;
+  send(message: OutgoingMessage): Promise<Taken>;
   /** `null` = the server does not know this message. */
   message(messageId: string): Promise<{ delivery: Delivery | null } | null>;
   /** Answers a request by the key of its entry (`req:…`). */
   answer(key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<void>;
-  /** Takes back a message the agent does not have yet; refused otherwise. */
-  retract(messageId: string): Promise<void>;
-  cancel(): Promise<void>;
+  /** Delivers a message of the server once more, with the server's own text. */
+  again(messageId: string): Promise<Taken>;
+  /** Takes back a message the agent does not have yet; refused otherwise. Can
+   *  be asked again: the same answer, with the full text. An id the server does
+   *  not know is withdrawn from then on (no text). */
+  retract(messageId: string): Promise<Withdrawn | undefined>;
+  /** Stops first, then takes back what waits. `stopId`: one per tap; the same
+   *  id again gives the same answer and stops nothing a second time (a server
+   *  that does not know it yet ignores it). No answer also when the server says
+   *  that nobody knows its outcome (503 `stop_unknown`). */
+  cancel(stopId: string): Promise<{ withdrawn?: Withdrawn[]; kept?: string[] } | undefined>;
   setMode(mode: string): Promise<void>;
   upload(file: File, signal: AbortSignal): Promise<SentAttachment>;
 }
 
 const PAGE = 200;
 const TIMEOUT_MS = 15_000;
+/** A repeated stop waits up to 20 s for the answer of the first one. */
+const STOP_TIMEOUT_MS = 25_000;
 const UPLOAD_TIMEOUT_MS = 120_000;
 
 /** Codes for answers without a `reason` of their own. */
 const REASON_BY_STATUS: Record<number, string> = {
   401: "signed_out",
   403: "not_allowed",
-  404: "chat_gone",
+  // The server does not know the command. A chat that is gone says so itself.
+  404: "unknown_command",
   409: "conflict",
   413: "too_large",
   415: "unsupported_file",
@@ -105,23 +135,29 @@ async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_M
   // A server that broke, or a proxy answering for one: the request may have
   // been carried out all the same.
   if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`);
-  if (!res.ok) throw new Refused(res.status, reasonOf(body) ?? REASON_BY_STATUS[res.status] ?? "failed");
+  if (!res.ok) {
+    const said = detailOf(body);
+    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments) });
+  }
   return (body ? JSON.parse(body) : undefined) as T;
 }
 
-function reasonOf(body: string): string | null {
+function detailOf(body: string): Record<string, unknown> {
   try {
-    const parsed = JSON.parse(body) as { reason?: unknown; detail?: { reason?: unknown } };
-    const reason = parsed.reason ?? parsed.detail?.reason;
-    return typeof reason === "string" ? reason : null;
+    const { detail } = JSON.parse(body) as { detail?: unknown };
+    return detail && typeof detail === "object" ? (detail as Record<string, unknown>) : {};
   } catch {
-    return null;
+    return {};
   }
 }
 
+const chatPath = (chatId: string) => `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`;
+/** Where a sent file can be read again (with the token in the header). */
+export const attachmentUrl = (chatId: string, id: string) => `${BASE_URL}${chatPath(chatId)}/attachments/${encodeURIComponent(id)}`;
+
 export function httpTransport(chatId: string): Transport {
-  const base = `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`;
-  const post = <T>(path: string, body: unknown) => call<T>(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
+  const base = chatPath(chatId);
+  const post = <T>(path: string, body: unknown, timeout?: number) => call<T>(`${base}${path}`, { method: "POST", body: JSON.stringify(body) }, timeout);
   const messagePath = (id: string) => `${base}/messages/${encodeURIComponent(id)}`;
   return {
     newest: () => call(`${base}/entries?limit=${PAGE}`),
@@ -137,8 +173,9 @@ export function httpTransport(chatId: string): Transport {
         throw e;
       }
     },
+    again: (id) => call(`${messagePath(id)}/again`, { method: "POST" }),
     retract: (id) => call(messagePath(id), { method: "DELETE" }),
-    cancel: () => post("/cancel", {}),
+    cancel: (stopId) => post("/cancel", { takeBack: true, stopId }, STOP_TIMEOUT_MS),
     answer: (key, action, content) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content }),
     setMode: (mode) => post("/mode", { mode }),
     upload: (file, signal) => {

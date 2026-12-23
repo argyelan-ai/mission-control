@@ -5,9 +5,8 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { IconBrain, IconFileText, IconHandStop, IconInfoCircle, IconMessage, IconPencil, IconSearch, IconTerminal2, IconTool, IconUsers, IconWorld, type Icon } from "@tabler/icons-react";
 import { Spinner } from "@/components/foundation/Indicators";
-import { summarize } from "@/components/chat/ElicitationCard";
 import type { LineDiff } from "@/lib/chatCore/lineDiff";
-import { stepDiffs, testSummary, type Note, type Step, type StepKind } from "@/lib/chatCore/steps";
+import { plain, stepDiffs, testSummary, type Note, type Step, type StepKind } from "@/lib/chatCore/steps";
 import type { RequestEvent } from "@/lib/chatCore/types";
 import { serverNow } from "@/lib/chatCore/transport";
 import { useNow } from "@/hooks/useNow";
@@ -15,8 +14,11 @@ import { maskSecrets } from "@/lib/maskSecrets";
 import { cn } from "@/lib/utils";
 import { Clamp } from "./Clamp";
 import { Counts, Diff } from "./Diff";
+import { Foreign } from "./Foreign";
 import { Prose } from "./Prose";
-import { between, clock, duration } from "./format";
+import { between, clock, duration, wordOf } from "./format";
+import { answerWords } from "./question";
+import { useHold } from "./useHold";
 
 export const STEP_ICON: Record<StepKind, Icon> = {
   think: IconBrain,
@@ -50,6 +52,8 @@ function Meta({ step, diffs, frozen }: { step: Step; diffs: LineDiff[]; frozen: 
   const t = useTranslations("conversation");
   if (step.status === "running") return <RunningFor since={step.began} frozen={frozen} />;
   if (step.status === "failed") return <span className="text-ui-destructive">{step.exitCode ? t("step.failedCode", { code: step.exitCode }) : t("step.failed")}</span>;
+  // The header and the field say it already.
+  if (step.status === "waiting") return null;
   if (step.status !== "done") return <>{t(`step.${step.status}`)}</>;
   if (step.helpers?.length) {
     const count = step.helpers.length;
@@ -74,8 +78,7 @@ const sum = (diffs: LineDiff[], of: "additions" | "deletions") => diffs.reduce((
 function Answered({ request }: { request: RequestEvent }) {
   const t = useTranslations("chat.question");
   if (request.status !== "answered") return <>{t(request.status === "open" ? "expired" : request.status)}</>;
-  const words = request.type === "question" ? summarize(request.answer as Record<string, unknown> | null, t("yes"), t("no")) : "";
-  return <>{words || t("answered")}</>;
+  return <>{answerWords(request, t("yes"), t("no")) || t("answered")}</>;
 }
 
 /** Output of a command: its end first of all, the whole on request. */
@@ -115,22 +118,27 @@ export function NoteText({ note }: { note: Note }) {
   const t = useTranslations("conversation");
   switch (note.kind) {
     case "other":
-      return <>{t("step.unknown", { name: note.was })}</>;
+      return <>{t("step.unknown", { name: plain(note.was) })}</>;
     case "gap":
       return (
         <span className="text-ui-warn">
           {t("gap.title")}
-          {note.reason && t.has(`gap.${note.reason}`) ? ` · ${t(`gap.${note.reason}`)}` : ""}
+          {wordOf(t, "gap", note.reason) ? ` · ${wordOf(t, "gap", note.reason)}` : ""}
           {note.lost ? ` · ${t("gap.lost", { count: note.lost })}` : ""}
         </span>
       );
     case "compaction":
       return <>{t("step.summarised")}</>;
     case "message":
-      return <>{t("step.sentBy")} · {note.text}</>;
+      return <Foreign origin={note.origin} text={note.text} differs={note.differs} withdrawn={note.withdrawn} />;
     case "error":
     case "notice": {
-      const words = note.code && t.has(`code.${note.code}`) ? t(`code.${note.code}`) : note.text;
+      const words = wordOf(t, "code", note.code);
+      // Without a code of the list these are somebody else's words: they are
+      // marked as such and never look like the app speaking.
+      if (!words) return <span data-foreign>{t("step.fromAgent")} <q className="italic">{plain(note.text)}</q></span>;
+      // The words say what it is, the text has the names.
+      if (note.code === "file_mention") return <>{words}: <span className="font-mono text-xs">{plain(note.text).split("\n").map((l) => l.trim()).filter(Boolean).join(", ")}</span></>;
       return note.kind === "error" ? <span className="text-ui-destructive first-letter:uppercase">{words}</span> : <>{words}</>;
     }
     default:
@@ -152,6 +160,7 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
   const t = useTranslations("conversation");
   const [open, setOpen] = useState(false);
   const id = useId();
+  const hold = useHold();
   const StepIcon = STEP_ICON[step.kind];
   const active = step.status === "running" || step.status === "waiting";
   const object = maskSecrets(step.object ?? "");
@@ -161,23 +170,26 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
   let opens = false;
   if (step.kind === "think") body = <div className="py-1"><Thought step={step} /></div>;
   else if (step.kind === "say") body = <div className="py-1"><Prose text={step.text ?? ""} /></div>;
+  else if (step.kind === "note" && step.note?.kind === "message") body = <div className="py-1"><NoteText note={step.note} /></div>;
   else if (step.kind === "note") body = <p className="py-1 text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={step.note!} /></p>;
   else {
     // What was read or found is a long text the row already sums up; a failed
     // step always shows why.
     const summed = (step.kind === "read" || step.kind === "search") && step.status !== "failed";
     opens = step.kind !== "ask" && (step.kind === "command" || object.length > LONG || diffs.length > 0 || !!step.helpers?.length || (!summed && !!step.output?.trim()));
-    const word = step.kind === "ask" ? t("verb.ask") : step.kind === "agent" ? t("verb.agent") : step.verb && step.verb !== "other" ? t(`verb.${step.verb}`) : step.name;
+    // A tool this app does not know: its name is its own word, not the app's.
+    const unknown = step.kind === "tool" && (!step.verb || step.verb === "other");
+    const word = step.kind === "ask" ? t(step.request?.type === "permission" ? "verb.permission" : "verb.ask") : step.kind === "agent" ? t("verb.agent") : step.verb && step.verb !== "other" ? t(`verb.${step.verb}`) : t("verb.other");
     const row = (
       <>
         <span className={cn("shrink-0", active ? "text-ui-foreground" : "text-ui-foreground/80")}>{word}</span>
-        <span className={cn("min-w-0 truncate text-ui-muted-foreground", MACHINE.has(step.kind) ? "font-mono text-xs" : "text-sm")}>{step.kind === "ask" ? step.text : object}</span>
-        <span className="ml-auto shrink-0 pl-2 text-xs text-ui-muted-foreground tabular-nums"><Meta step={step} diffs={diffs} frozen={frozen} /></span>
+        <span className={cn("min-w-0 shrink-[999] truncate text-ui-muted-foreground", MACHINE.has(step.kind) || unknown ? "font-mono text-xs" : "text-sm")}>{step.kind === "ask" ? step.text : unknown ? [step.name, object].filter(Boolean).join(" · ") : object}</span>
+        <span className="ml-auto min-w-0 overflow-hidden pl-2 text-xs whitespace-nowrap text-ui-muted-foreground tabular-nums"><Meta step={step} diffs={diffs} frozen={frozen} /></span>
       </>
     );
     body = opens ? (
       <>
-        <button type="button" data-opens aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex min-h-7 w-full items-center gap-2 rounded-sm text-left text-sm">
+        <button type="button" data-opens aria-expanded={open} aria-controls={id} onClick={(e) => hold(e.currentTarget, () => setOpen(!open))} className="flex min-h-7 w-full items-center gap-2 rounded-sm text-left text-sm">
           {row}
         </button>
         <div id={id} data-detail hidden={!open}>{open ? <Detail step={step} diffs={diffs} object={object} /> : null}</div>
@@ -185,6 +197,8 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
     ) : (
       <div className="flex min-h-7 items-center gap-2 text-sm">{row}</div>
     );
+    const doubt = step.request?.differs ? "differs" : step.request?.record === "none" && step.request.status !== "open" ? "noRecord" : null;
+    if (doubt) body = <>{body}<p className="pb-1 text-xs text-ui-muted-foreground">{t(`step.${doubt}`)}</p></>;
   }
   return (
     <li data-step={step.kind} data-status={step.status} className="relative grid grid-cols-[20px_minmax(0,1fr)] gap-x-2.5">

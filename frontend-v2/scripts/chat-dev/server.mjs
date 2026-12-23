@@ -30,17 +30,21 @@ const TEXTS = JSON.parse(readFileSync(arg("--texts", join(HERE, "texts.json")), 
 const RECORDED = join(HERE, "../../src/lib/chatCore/__fixtures__/recorded");
 const PING_MS = 15_000;
 const MAX_TEXT = 20_000;
-const MAX_FILE = 5_000_000;
+const MAX_PREVIEW = 4_000;
+const MAX_FILE = 5 * 1024 * 1024;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Fixed width like the backend, so it sorts as text. */
 const stamp = (ms = Date.now()) => new Date(ms).toISOString().replace("Z", "000+00:00");
+
+/** The queue carries a preview only. */
+const preview = (text) => (text.length > MAX_PREVIEW ? { text: text.slice(0, MAX_PREVIEW), chars: text.length } : { text });
 
 // ── a chat ────────────────────────────────────────────────────────────────
 
 class Chat {
   constructor(id, title) {
-    Object.assign(this, { id, entries: new Map(), nextRev: 1, resetRev: 0, nextSeq: 1, streams: new Set(), live: new Map(), sent: new Map(), files: new Map(), queue: [], turn: null, helpers: [], agentAlive: true, received: [] });
-    this.known = { title, harness: "claude", model: { confirmed: "Opus 5.5" }, effort: { confirmed: "high" }, context: { usedPct: 23 }, lastStop: null, capabilities: { cancel: "yes", queue: "adapter", attachments: ["image", "file"] } };
+    Object.assign(this, { id, entries: new Map(), nextRev: 1, resetRev: 0, nextSeq: 1, streams: new Set(), live: new Map(), sent: new Map(), files: new Map(), bytes: new Map(), queue: [], turn: null, helpers: [], agentAlive: true, received: [] });
+    this.known = { title, harness: "claude", model: { confirmed: "Opus 5.5" }, effort: { confirmed: "high" }, context: { usedPct: 23 }, lastStop: null, capabilities: { cancel: "yes", queue: "adapter", attachments: ["image", "file"], messageIds: true, attachmentLimits: { bytes: MAX_FILE, count: 20 } } };
     this.stateRev = 0;
   }
 
@@ -48,11 +52,15 @@ class Chat {
   get state() {
     const turns = [...this.entries.values()].filter((e) => e.event.kind === "turn" && e.event.status === "running");
     const working = this.silent || (this.known.lastStop?.outcome === "incomplete" && !turns.length) ? "unknown" : turns.length || this.helpers.length ? "yes" : "no";
+    // As the core does it: before the first message everything is unknown but
+    // what the program can do.
+    const untouched = !this.entries.size && !this.queue.length;
     return {
-      working,
-      canStop: working,
+      working: untouched ? "unknown" : working,
+      canStop: untouched ? "unknown" : working,
+      turn: { status: untouched ? "unknown" : turns.length ? "running" : "idle" },
       background: { running: this.helpers.length, steps: this.helpers },
-      queue: this.queue.map((id) => ({ messageId: id, origin: "operator", state: this.sent.get(id).state === "lost" ? "lost" : this.turn ? "queued" : "starting", text: this.sent.get(id).text, attachments: this.sent.get(id).attachments })),
+      queue: this.queue.map((id) => ({ messageId: id, origin: "operator", state: this.sent.get(id).state === "lost" ? "lost" : this.turn ? "queued" : "starting", ...preview(this.sent.get(id).text), attachments: this.sent.get(id).attachments })),
       ...this.known,
       rev: this.stateRev,
     };
@@ -104,7 +112,7 @@ const say = (text) => ({ kind: "message", role: "assistant", text });
 const think = (text) => ({ kind: "thinking", text });
 /** `title` like the real one: "$ make", "read: a.ts", "grep: src". */
 const tool = (tool_kind, title, more = {}) => ({ kind: "tool", tool_kind, name: { execute: "bash", read: "read", search: "grep", edit: "edit", fetch: "web", other: "task" }[tool_kind], title, input: tool_kind === "execute" ? { command: title.replace(/^\$ /, "") } : {}, status: "running", result: null, ...more });
-const userMessage = (id, text, attachments) => ({ kind: "message", role: "user", origin: "operator", text, message: id, attachments });
+const userMessage = (id, text, attachments) => ({ record: "mc", kind: "message", role: "user", origin: "operator", text, message: id, attachments });
 
 class Stopped extends Error {}
 class Empty extends Error {}
@@ -170,10 +178,16 @@ async function runTurn(chat, messageId, act) {
     while (!turn.answers.has(key)) await wait(50);
     return turn.answers.get(key);
   };
+  const permission = async (event) => {
+    const key = `req:perm:${randomUUID().slice(0, 8)}`;
+    chat.put(key, { kind: "request", type: "permission", status: "open", ...event }, at);
+    turn.open = key;
+    while (!turn.answers.has(key)) await wait(50);
+  };
   let reason = "completed";
   let code = null;
   try {
-    await act({ chat, at, wait, grow, step, ask });
+    await act({ chat, at, wait, grow, step, ask, permission });
   } catch (e) {
     if (e instanceof Empty) code = "empty_turn";
     else if (e instanceof Stopped) [reason, code] = turn.lost ? ["interrupted", "restarted"] : turn.unsure ? ["error", "stop_incomplete"] : ["cancelled", null];
@@ -202,6 +216,14 @@ const PLAY = {
   ask: async (a) => {
     const got = await a.ask("Which colour do you prefer?", { type: "object", properties: { colour: { type: "string", oneOf: [{ const: "Red", title: "Red", description: "Warm" }, { const: "Blue", title: "Blue" }], default: "Red" } } });
     await a.grow(`You chose **${got?.colour ?? "nothing"}**.`);
+  },
+  permit: async (a) => {
+    await a.permission({ title: "$ rm -rf build", tool_kind: "execute", input: { command: "rm -rf build" }, choices: [{ id: "once", name: "Allow once" }] });
+    await a.grow("Done.");
+  },
+  word: async (a) => {
+    const got = await a.ask("What shall the file be called?", { type: "object", properties: { name: { type: "string" } }, required: ["name"] });
+    await a.grow(`It is called ${got?.name ?? "nothing"} now.`);
   },
   form: async (a) => {
     await a.ask("Two things before I start:", { type: "object", properties: { where: { type: "string", title: "Where should it run?", oneOf: [{ const: "local", title: "On this machine" }, { const: "box", title: "On the box" }] }, where__other: { type: "string" }, when: { type: "array", title: "When?", items: { anyOf: [{ const: "now", title: "Now" }, { const: "night", title: "At night" }] } }, note: { type: "string", title: "Anything else?" } } });
@@ -387,7 +409,7 @@ const trouble = { down: false, faults: [], delay: 0 };
 
 const dev = {
   reset: () => {
-    Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, opening: false });
+    Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, opening: false, doubt: false });
     reset();
   },
   /** Nobody answers, and every open connection breaks. */
@@ -400,6 +422,7 @@ const dev = {
   opening: () => void (trouble.opening = true),
   delay: ({ ms }) => void (trouble.delay = ms),
   /** {match, times, status, reason} refuses; {match, dropAnswer} does the work and cuts the answer. */
+  doubt: ({ on }) => void (trouble.doubt = on),
   fault: (f) => void trouble.faults.push({ times: 1, ...f }),
   put: ({ chat, key, event, turn, ts }) => {
     chats.get(chat).put(key, event, { turn, ts });
@@ -501,31 +524,52 @@ function take(chat, { messageId, text, attachments }) {
   return { messageId, duplicate: false, delivery: trouble.opening ? null : { state: "queued", attempt: chat.sent.get(messageId).attempt } };
 }
 
+/** Takes a message back, as often as it is asked; an id nobody knows is
+ *  withdrawn from now on. */
+function withdraw(chat, id) {
+  const sent = chat.sent.get(id);
+  if (sent && !["queued", "lost", "withdrawn"].includes(sent.state)) return [409, { reason: "already_running" }];
+  if (sent && trouble.doubt) return [409, { reason: "outcome_unknown", messageId: id, text: sent.text, attachments: sent.attachments }];
+  if (!sent) chat.sent.set(id, { text: "", attachments: [], state: "withdrawn" });
+  else if (sent.state !== "withdrawn") {
+    sent.state = "withdrawn";
+    chat.queue = chat.queue.filter((q) => q !== id);
+    chat.setState();
+  }
+  const { text, attachments } = chat.sent.get(id);
+  return [200, { messageId: id, text, attachments }];
+}
+
 async function command(req, chat, rest, raw) {
   const body = req.headers["content-type"]?.startsWith("application/json") && raw.length ? JSON.parse(raw) : {};
   const [what, id, sub] = rest;
-  if (what === "messages" && req.method === "POST") {
+  if (what === "messages" && !id && req.method === "POST") {
     if (body.text.length > MAX_TEXT) return [422, { reason: "too_long" }];
+    if (chat.sent.get(body.messageId)?.state === "withdrawn") return [409, { reason: "message_withdrawn" }];
+    if (/^\/(new|clear)$/.test(body.text.trim())) {
+      const id = `new-${randomUUID().slice(0, 8)}`;
+      chats.set(id, new Chat(id, null));
+      return [201, { messageId: body.messageId, duplicate: false, delivery: null, newChat: { id } }];
+    }
     return [200, take(chat, body)];
   }
   if (what === "messages") {
     const sent = chat.sent.get(id);
+    if (req.method === "DELETE") return withdraw(chat, id);
     if (!sent) return [404, { reason: "message_unknown" }];
+    if (sub === "again") return sent.state === "withdrawn" ? [409, { reason: "message_withdrawn" }] : [200, take(chat, { messageId: id, text: sent.text, attachments: sent.attachments.map((a) => a.id) })];
     if (req.method === "GET") return [200, { messageId: id, delivery: { state: sent.state, attempt: sent.attempt, reason: sent.reason } }];
-    if (sent.state !== "queued" && sent.state !== "lost") return [409, { reason: "conflict" }];
-    chat.queue = chat.queue.filter((q) => q !== id);
-    chat.sent.delete(id);
-    chat.setState();
-    return [200, {}];
   }
   if (what === "cancel") {
     const outcome = trouble.stopFails ? "incomplete" : "stopped";
+    // The turn ends with the next tick; before that the queue is empty.
+    const withdrawn = chat.turn && body.takeBack ? chat.queue.map((m) => withdraw(chat, m)[1]).filter((m) => m?.messageId) : [];
     if (chat.turn) {
       Object.assign(chat.turn, { stopped: true, unsure: trouble.stopFails });
       const { id: turn } = chat.turn;
       while (chat.turn?.id === turn) await sleep(20);
       chat.setState({ lastStop: { turn, outcome, at: stamp() } });
-      return [202, {}];
+      return [202, { withdrawn }];
     }
     if (!chat.helpers.length && chat.known.lastStop?.outcome === "incomplete") {
       await sleep(400);
@@ -554,11 +598,15 @@ async function command(req, chat, rest, raw) {
   if (what === "attachments") {
     if (raw.length > MAX_FILE) return [413, { reason: "too_large" }];
     const name = /filename="([^"]*)"/.exec(raw.subarray(0, 2000).toString())?.[1] ?? "file";
-    const file = { id: randomUUID(), name, size: raw.length };
+    // One part: its headers, an empty line, the bytes, the closing boundary.
+    const head = raw.indexOf("\r\n\r\n");
+    const mime = /content-type: *([^\r\n]+)/i.exec(raw.subarray(0, head).toString())?.[1] ?? null;
+    const file = { id: randomUUID(), name, size: raw.length, mime };
     chat.files.set(file.id, file);
+    chat.bytes.set(file.id, raw.subarray(head + 4, raw.lastIndexOf("\r\n--")));
     return [201, file];
   }
-  return [404, { reason: "failed" }];
+  return [404, {}];
 }
 
 const server = createServer(async (req, res) => {
@@ -587,7 +635,7 @@ const server = createServer(async (req, res) => {
   if (trouble.delay) await sleep(trouble.delay);
   const [, , , , chatId, ...rest] = path;
   const chat = chats.get(chatId);
-  if (!chat) return json(res, 404, { detail: "Not found" });
+  if (!chat) return json(res, 404, { detail: { reason: "chat_gone" } });
   const line = `${req.method} /${rest.join("/")}`;
   const fault = trouble.faults.find((f) => f.times > 0 && line.includes(f.match));
   if (fault) {
@@ -595,10 +643,14 @@ const server = createServer(async (req, res) => {
     if (!fault.dropAnswer) return json(res, fault.status, fault.reason ? { detail: { reason: fault.reason } } : { detail: "refused" });
   }
   if (rest[0] === "entries") return json(res, 200, page(chat, url.searchParams));
+  if (rest[0] === "attachments" && req.method === "GET") {
+    const file = chat.files.get(rest[1]);
+    return file ? res.writeHead(200, { "content-type": file.mime ?? "application/octet-stream" }).end(chat.bytes.get(file.id)) : json(res, 404, {});
+  }
   if (rest[0] === "events") return stream(req, res, chat, Number(url.searchParams.get("after_rev") ?? NaN));
   const [status, body] = await command(req, chat, rest, raw);
   if (fault?.dropAnswer) return req.socket.destroy();
-  json(res, status, body);
+  json(res, status, status >= 400 ? { detail: body } : body);
 });
 
 reset();

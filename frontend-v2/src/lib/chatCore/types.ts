@@ -16,12 +16,28 @@ interface Base {
   replaced?: string | null;
 }
 
-export interface MessageEvent extends Base {
+/** Who a message comes from. Everything but `operator` can say anything and is
+ *  never shown as the operator's own; `other`: nobody knows, or a word this
+ *  version does not know. */
+export type Origin = "operator" | "task" | "nudge" | "handoff" | "voice" | "request" | "other";
+
+/** Whose words an entry has. `mc`: written down here when it was sent;
+ *  `none`: nobody knows how it came; `before`: from before that was kept. */
+export type Written = "mc" | "place" | "before" | "none";
+interface Recorded {
+  record?: Written | null;
+  /** The agent's own record has other words. */
+  differs?: boolean;
+  /** It had been taken back, and the agent ran it all the same. */
+  withdrawn?: boolean;
+}
+
+export interface MessageEvent extends Base, Recorded {
   kind: "message";
   role: "user" | "assistant";
   text: string;
   /** Of a user message: who sent it; `null` = unknown. */
-  origin?: "operator" | "task" | "nudge" | "handoff" | null;
+  origin?: Origin | null;
   /** Of a user message: the id the sending device chose. */
   message?: string | null;
   incomplete?: boolean;
@@ -98,7 +114,7 @@ export interface TurnEvent extends Base {
   beginning?: "unknown";
 }
 
-export interface RequestEvent extends Base {
+export interface RequestEvent extends Base, Recorded {
   kind: "request";
   type: "question" | "permission" | null;
   /** It can open again. */
@@ -106,7 +122,9 @@ export interface RequestEvent extends Base {
   message?: string;
   schema?: ElicitationSchema | null;
   plan_approval?: boolean;
+  /** Of a permission: what is to be allowed. */
   title?: string | null;
+  input?: Record<string, unknown> | null;
   answer?: unknown;
   reason?: string | null;
 }
@@ -184,6 +202,9 @@ export interface ChatStateDoc {
    *  itself, or a helper after the reply? */
   working: Known;
   canStop?: Known;
+  /** `unknown`: Argyelan holds a message of this chat and has read no journal
+   *  of it yet. Never idle. */
+  turn?: { status: string | null } | null;
   /** Helpers at work, and the keys of the steps that started them. */
   background?: { running: number; steps: string[] } | null;
   /** Messages that are no entry yet. */
@@ -193,18 +214,27 @@ export interface ChatStateDoc {
   effort?: Confirmed<string> | null;
   mode?: { value: string | null; options: { value: string; name: string }[] } | null;
   context?: { usedPct?: number | null } | null;
+  /** `false`: this person may only read. Missing: nobody has said so. */
+  canSend?: boolean;
   /** `false`: something of this chat is missing (its `gap` entries). */
   record?: { complete: boolean } | null;
-  /** What the harness can do (ADR-117 §9); not delivered yet. */
-  capabilities?: { cancel?: "yes" | "turn-boundary" | "no"; queue?: "native" | "adapter" | "no"; attachments?: string[] } | null;
+  /** What the harness can do (ADR-117 §9). `messageIds`: does it confirm the
+   *  ids of messages? Without that this view is not for the chat. */
+  capabilities?: { cancel?: "yes" | "turn-boundary" | "no"; queue?: "native" | "adapter" | "no"; messageIds?: boolean; attachments?: string[]; attachmentLimits?: { bytes: number | null; count: number | null } | null } | null;
 }
 
 export interface QueuedMessage {
-  messageId: string;
-  state: "starting" | "queued" | "lost";
+  /** `null`: sent from the other view, without an id. */
+  messageId: string | null;
+  /** `accepted`: Argyelan has it, more is not known. */
+  state: "accepted" | "queued" | "starting" | "handed_over" | "lost";
   origin?: MessageEvent["origin"];
+  record?: Written | null;
   at?: string | null;
+  /** A preview: never sent again, never put into the field. */
   text: string;
+  /** The length of the whole text, when the preview is shorter. */
+  chars?: number | null;
   attachments?: SentAttachment[] | null;
 }
 
@@ -217,7 +247,7 @@ export interface SentAttachment {
 
 /** What became of a sent message; `null` = it is accepted, more is not known. */
 export interface Delivery {
-  state: "queued" | "handed_over" | "ended" | "lost";
+  state: "accepted" | "queued" | "starting" | "handed_over" | "ended" | "lost" | "withdrawn";
   attempt?: number;
   reason?: string | null;
 }

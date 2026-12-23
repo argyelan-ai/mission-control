@@ -4,6 +4,7 @@
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { IconCheck, IconChevronDown, IconChevronUp, IconCircle, IconListCheck, IconProgress } from "@tabler/icons-react";
+import { plain } from "@/lib/chatCore/steps";
 import type { PlanEvent } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
 
@@ -23,7 +24,7 @@ export function TodoStrip({ todo }: { todo: PlanEvent }) {
         <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} title={t(open ? "hide" : "show")} className="flex h-8 w-full items-center gap-2 rounded-lg px-3 text-left text-xs touch:h-11">
           <IconListCheck aria-hidden className="size-3.5 shrink-0 text-ui-muted-foreground" stroke={STROKE} />
           <span className="shrink-0 tabular-nums">{t("progress", { done, total: todo.items.length })}</span>
-          <span className="min-w-0 flex-1 truncate text-ui-muted-foreground">{current?.content}</span>
+          <span className="min-w-0 flex-1 truncate text-ui-muted-foreground">{plain(current?.content ?? "")}</span>
           <Chevron aria-hidden className="size-3.5 shrink-0 text-ui-muted-foreground" stroke={STROKE} />
         </button>
         <ul id={id} hidden={!open} className="max-h-48 overflow-y-auto px-3 pb-2 text-sm">
@@ -32,7 +33,7 @@ export function TodoStrip({ todo }: { todo: PlanEvent }) {
             return (
               <li key={n} className={cn("flex items-start gap-2 py-1", i.status !== "in_progress" && "text-ui-muted-foreground")}>
                 <Sign aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", i.status === "completed" && "text-ui-ok")} stroke={STROKE} />
-                <span className="min-w-0 wrap-anywhere">{i.content}<span className="sr-only"> ({t(word)})</span></span>
+                <span className="min-w-0 wrap-anywhere">{plain(i.content)}<span className="sr-only"> ({t(word)})</span></span>
               </li>
             );
           })}
