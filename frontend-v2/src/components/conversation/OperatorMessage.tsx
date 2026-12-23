@@ -51,17 +51,19 @@ function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean;
 
 /** The line below the bubble; `status` announces its changes. */
 const Line = ({ stacked, children }: { /** On a phone always the words above the buttons, however short they are. */ stacked?: boolean; children: React.ReactNode }) => (
-  <div role="status" className={cn("flex max-w-[85%] flex-wrap items-center justify-end gap-x-1 text-xs text-ui-muted-foreground touch:min-h-11", stacked && "max-md:flex-col max-md:items-end max-md:pt-1")}>{children}</div>
+  <div role="status" className={cn("flex max-w-[85%] flex-wrap items-center justify-end gap-x-1 text-right text-xs text-balance text-ui-muted-foreground touch:min-h-11", stacked && "max-md:flex-col max-md:items-end max-md:pt-1")}>{children}</div>
 );
 
 /** The buttons of a line stay together, also when the line breaks. */
 const Actions = ({ children }: { children: React.ReactNode }) => <span className="flex shrink-0 items-center gap-1">{children}</span>;
 
+/** The sign stands in the text, not beside it: with two lines there would be a
+ *  hole between them. */
 function Trouble({ children }: { children: React.ReactNode }) {
   return (
-    <span className="flex items-start gap-1.5 text-ui-destructive md:pr-1">
-      <IconAlertCircle aria-hidden className="mt-px size-3.5 shrink-0" stroke={STROKE} />
-      <span className="min-w-0">{children}</span>
+    <span className="min-w-0 text-ui-destructive md:pr-1">
+      <IconAlertCircle aria-hidden className="mr-1.5 inline size-3.5 align-[-0.2em]" stroke={STROKE} />
+      {children}
     </span>
   );
 }
@@ -72,6 +74,22 @@ function Retry({ onClick }: { onClick: () => void }) {
     <Button variant="ghost" size="sm" className="gap-1.5 px-2 text-ui-foreground touch:px-2" onClick={onClick}>
       <IconRefresh aria-hidden stroke={STROKE} />
       {t("retry")}
+    </Button>
+  );
+}
+
+/** The way out of a plan mode the agent does not take on any more. Only a tap
+ *  does it: it changes what the agent may do. */
+function PlanOff({ onPlanOff }: { onPlanOff: () => Promise<boolean> }) {
+  const t = useTranslations("chat.error");
+  const [state, setState] = useState<"on" | "asking" | "off">("on");
+  if (state === "off") return <span>{t("planIsOff")}</span>;
+  return (
+    <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={state === "asking"} onClick={() => {
+      setState("asking");
+      void onPlanOff().then((off) => setState(off ? "off" : "on"));
+    }}>
+      {t("planOff")}
     </Button>
   );
 }
@@ -176,7 +194,7 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
   );
 });
 
-export const SentMessage = memo(function SentMessage({ item, kept, retrying, onRetry, onTakeBack }: { item: MessageItem; kept: boolean; retrying: boolean; onRetry: (item: MessageItem) => void; onTakeBack: (id: string, to?: "field" | "bin") => Promise<unknown> }) {
+export const SentMessage = memo(function SentMessage({ item, kept, retrying, onRetry, onTakeBack, onPlanOff }: { item: MessageItem; onPlanOff: () => Promise<boolean>; kept: boolean; retrying: boolean; onRetry: (item: MessageItem) => void; onTakeBack: (id: string, to?: "field" | "bin") => Promise<unknown> }) {
   const t = useTranslations("conversation");
   const { status } = item;
   const may = useContext(MayWrite);
@@ -208,7 +226,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   else if (status.kind === "lost")
     line = (
       <>
-        <Trouble>{t("message.lost")}</Trouble>
+        {status.stopped ? <span>{t("message.stoppedBefore")}</span> : <Trouble>{t("message.lost")}</Trouble>}
         {may ? <Actions>
           <Retry onClick={() => onRetry(item)} />
           <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} disabled={taking} onClick={() => back("bin")}><IconTrash aria-hidden stroke={STROKE} /></Button>
@@ -224,12 +242,15 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
     );
   else if (status.kind === "broken" && closed !== status.attempt) {
     const why = wordOf(t, "code", status.code);
+    // The agent never had it: that is no answer that broke off.
+    const never = status.code === "mode_not_set";
     line = (
       <>
-        <Trouble><span className="wrap-anywhere">{t("message.broken")}{why ? ` · ${why}` : ""}</span></Trouble>
+        <Trouble><span className="wrap-anywhere">{t(never ? "message.lost" : "message.broken")}{why ? ` · ${why}` : ""}</span></Trouble>
         {!why && status.detail ? <span className="wrap-anywhere">{t("step.fromAgent")} <q className="italic">{plain(status.detail)}</q></span> : null}
         <Actions>
           {status.newest && may ? <Retry onClick={() => onRetry(item)} /> : null}
+          {status.newest && may && never ? <PlanOff onPlanOff={onPlanOff} /> : null}
           <Button variant="ghost" size="icon-sm" aria-label={t("message.dismiss")} title={t("message.dismiss")} onClick={() => setClosed(status.attempt)}><IconX aria-hidden stroke={STROKE} /></Button>
         </Actions>
         {status.newest && status.steps ? <span>{t("message.brokenSteps", { count: status.steps })}</span> : null}
@@ -238,8 +259,8 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   }
   return (
     <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
-      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />
-      <div className="max-w-[85%]"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
+      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? (status.stopped ? "pale" : "failed") : status.kind === "queued" ? "pale" : undefined} />
+      <div className="max-w-[85%] text-right text-balance"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
       {line ? <Line stacked={status.kind === "lost" || status.kind === "broken" || status.kind === "empty"}>{line}</Line> : null}
     </article>
   );

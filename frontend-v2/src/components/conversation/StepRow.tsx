@@ -206,7 +206,7 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
     ) : (
       <div className="flex min-h-7 items-center gap-2 text-sm @max-[13rem]:flex-wrap @max-[13rem]:gap-y-0">{row}</div>
     );
-    const doubt = step.request?.differs ? "differs" : step.request?.record === "none" && step.request.status !== "open" ? "noRecord" : null;
+    const doubt = step.request?.undelivered ? null : step.request?.differs ? "differs" : step.request?.unproven ? "unproven" : step.request?.record === "none" && step.request.status !== "open" ? "noRecord" : null;
     if (doubt) body = <>{body}<p className="pb-1 text-xs text-ui-muted-foreground">{t(`step.${doubt}`)}</p></>;
   }
   return (

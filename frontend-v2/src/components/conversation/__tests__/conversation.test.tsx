@@ -1275,3 +1275,199 @@ describe("too many chats of the agent work at once", () => {
     expect(note).toHaveTextContent(en.conversation.busy.some);
   });
 });
+
+describe("a chat that has not begun says what it begins with", () => {
+  const MODES = [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }];
+  const fresh = (more: object) => ({ ...state(1, { working: "unknown", turn: { status: "unknown" }, ...more }), settingsFrom: "agent" }) as never;
+
+  it("the model it will run, where the last one was another", async () => {
+    server.state = fresh({ model: { confirmed: null, requested: "the-new-one" }, effort: { confirmed: null, requested: "max" }, mode: { value: null, options: MODES } });
+    await show();
+    expect(screen.getByText("the-new-one")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/max/i);
+    expect(button(en.chat.mode.plan)).not.toHaveAttribute("title");
+  });
+
+  it("a wish is no state once the chat's own program has spoken", async () => {
+    server.state = { ...(fresh({ model: { confirmed: null, requested: "a-wish" } }) as object), settingsFrom: "chat" } as never;
+    await show();
+    expect(document.body).not.toHaveTextContent("a-wish");
+  });
+
+  it("plan mode starts the program: one tap is one request, and it is seen that something happens", async () => {
+    let done = () => {};
+    const setMode = vi.fn(() => new Promise<void>((r) => { done = r; }));
+    server.state = fresh({ mode: { value: "default", options: MODES } });
+    transport = server.transport({ setMode });
+    await show();
+    fireEvent.click(button(en.chat.mode.plan)!);
+    await tick();
+    expect(button(en.chat.mode.plan)).toBeDisabled();
+    fireEvent.click(button(en.chat.mode.plan)!);
+    expect(setMode).toHaveBeenCalledTimes(1);
+    done();
+    await tick();
+    expect(button(en.chat.mode.plan)).toBeEnabled();
+  });
+});
+
+describe("signing out in another tab", () => {
+  const L = en.conversation.link;
+  const written = vi.fn(async (_: string) => {});
+  /** The real way: `forgetUnsent`, and the storage events this tab gets of it. */
+  const signOut = async (then: string | null) => {
+    const { forgetUnsent } = await import("@/lib/chatCore/outbox");
+    const keys = Object.keys(window.localStorage).filter((k) => k.startsWith("chat."));
+    if (then) window.localStorage.setItem("mc_user", JSON.stringify({ id: then }));
+    else window.localStorage.removeItem("mc_user");
+    forgetUnsent(window.localStorage);
+    act(() => { for (const key of [...keys, "mc_user"]) window.dispatchEvent(new StorageEvent("storage", { key, newValue: window.localStorage.getItem(key) })); });
+    await tick(500);
+  };
+  beforeEach(async () => {
+    written.mockClear();
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: written } }));
+    window.localStorage.setItem("mc_user", JSON.stringify({ id: "a" }));
+    await show();
+    fireEvent.change(field(), { target: { value: "half a letter" } });
+    await tick(500);
+  });
+
+  it("the text stays readable, with a way to keep it", async () => {
+    await signOut(null);
+    expect(field()).toHaveValue("half a letter");
+    expect(document.querySelector('[data-link="signed_out"]')).toHaveTextContent(L.textGoesSignIn);
+    fireEvent.click(button(L.copyText)!);
+    await tick();
+    expect(written).toHaveBeenCalledWith("half a letter");
+    expect(button(L.copied)).toBeInTheDocument();
+  });
+
+  it("another person signs in: that is what it says, and the text is still there to be copied", async () => {
+    await signOut(null);
+    await signOut("b");
+    const strip = document.querySelector('[data-link="changed"]')!;
+    expect(strip).toHaveTextContent(L.otherPerson);
+    expect(strip).toHaveTextContent(L.textGoes);
+    expect(field()).toHaveValue("half a letter");
+    expect(button(L.copyText)).toBeInTheDocument();
+  });
+});
+
+describe("a stop without an answer", () => {
+  const C = en.conversation.composer;
+  const lost = async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    transport = server.transport({ cancel: async () => { throw new Unreachable(); } });
+    await show();
+    fireEvent.click(button(C.stop)!);
+    await tick();
+  };
+
+  it("says so and keeps saying it, and offers it again", async () => {
+    await lost();
+    await tick(60_000);
+    expect(document.querySelector('[data-region="working"]')).toHaveTextContent(C.stopOpen);
+    expect(document.querySelector("section[data-turn] button")).toHaveTextContent(en.conversation.turn.stopOpen);
+    expect(button(C.stopAgain)).toBeEnabled();
+    expect(button(C.stop)).toBeNull();
+  });
+
+  it("until the turn is over", async () => {
+    await lost();
+    server.write("t", turn("ended", { reason: "cancelled" }));
+    await tick();
+    expect(document.body).not.toHaveTextContent(C.stopOpen);
+    expect(button(C.stopAgain)).toBeNull();
+  });
+});
+
+describe("what became of an answer", () => {
+  it.each([
+    ["undelivered", { status: "expired", undelivered: true }, en.conversation.step.undelivered],
+    ["question_unproven", { status: "answered", answer: { a: "x" }, question_unproven: true }, en.conversation.step.unproven],
+  ])("%s", async (_, more, words) => {
+    server.write("t", turn("ended"), { turn: "T" });
+    server.write("q", asks({ a: { type: "string" } }, more), { turn: "T" });
+    await show();
+    // An answer that did not arrive is seen without opening anything.
+    if (more.status === "expired") expect(screen.getByText(words)).toBeVisible();
+    fireEvent.click(button(/^Worked/)!);
+    expect(document.querySelector('[data-step="ask"]')!.closest("section")).toHaveTextContent(words);
+  });
+});
+
+it("stopped before the agent had it: that is no loss, and it can be sent again", async () => {
+  server.state = state(1, { queue: [{ messageId: "m", origin: "operator", state: "lost", reason: "cancelled", text: "never began" } as never] });
+  await show();
+  expect(document.body).toHaveTextContent(en.conversation.message.stoppedBefore);
+  expect(document.body).not.toHaveTextContent(en.conversation.message.lost);
+  expect(button(en.conversation.message.retry)).toBeInTheDocument();
+});
+
+it("an empty chat asks what it is about; its name for a screen reader stays", async () => {
+  await show();
+  expect(field()).toHaveAttribute("placeholder", en.conversation.composer.placeholderEmpty);
+  server.write("m", said("go", "x"));
+  await tick();
+  expect(field()).toHaveAttribute("placeholder", en.conversation.composer.placeholder);
+});
+
+describe("plan mode could not be switched on again", () => {
+  const E = en.chat.error;
+  const modes = vi.fn(async (_: string) => {});
+  const refused = async (over: Partial<Transport> = {}) => {
+    modes.mockClear();
+    server.state = state(1, { mode: { value: "default", options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] } });
+    server.write("m", said("go", "x"));
+    server.write("t", turn("ended", { message: "x", reason: "error", code: "mode_not_set" }), { turn: "T" });
+    server.write("e", { kind: "error", code: "mode_not_set", text: "…" } as EntryEvent, { turn: "T" });
+    transport = server.transport({ setMode: modes, ...over });
+    await show();
+  };
+
+  it("the message was not given to the agent: that is said, with both ways on", async () => {
+    const again = vi.fn(async (_: string) => ({ delivery: null, duplicate: false }));
+    await refused({ again });
+    const bubble = document.querySelector("article")!;
+    expect(bubble).toHaveTextContent(`${en.conversation.message.lost} · ${en.conversation.code.mode_not_set}`);
+    expect(bubble).not.toHaveTextContent(en.conversation.message.broken);
+    expect(modes).not.toHaveBeenCalled();
+    fireEvent.click(button(E.planOff)!);
+    await tick();
+    expect(modes.mock.calls).toEqual([["default"]]);
+    expect(bubble).toHaveTextContent(E.planIsOff);
+    expect(button(E.planOff)).toBeNull();
+    fireEvent.click(button(en.conversation.message.retry)!);
+    await tick();
+    expect(again).toHaveBeenCalledWith("x");
+  });
+
+  it("switching it off failed: nothing is claimed, and it can be tried again", async () => {
+    await refused({ setMode: async () => { throw new Unreachable(); } });
+    fireEvent.click(button(E.planOff)!);
+    await tick();
+    expect(document.querySelector("article")).not.toHaveTextContent(E.planIsOff);
+    expect(button(E.planOff)).toBeEnabled();
+  });
+});
+
+describe("a message that waits", () => {
+  const M = en.conversation.message;
+  const waits = (turnStatus: string) => state(1, { working: turnStatus === "running" ? "yes" : "unknown", turn: { status: turnStatus }, queue: [{ messageId: "m", origin: "operator", state: "queued", text: "first words" }] });
+
+  it("while the agent only starts: it does not wait for anything the agent does", async () => {
+    server.state = waits("unknown");
+    await show();
+    expect(document.querySelector("article")).toHaveTextContent(M.starting);
+    expect(document.body).not.toHaveTextContent(M.queued);
+    expect(button(M.takeBack)).toBeEnabled();
+  });
+
+  it("behind a turn that runs: it says so", async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.state = waits("running");
+    await show();
+    expect(document.querySelector("article")).toHaveTextContent(M.queued);
+  });
+});

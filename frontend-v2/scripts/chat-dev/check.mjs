@@ -891,6 +891,18 @@ const CHECKS = {
     await until(async () => p.page.url() !== was, "one tap leads to one of them");
     await p.runs();
   },
+  "plan mode not taken on SEN-05": async () => {
+    if (server.real) throw new NotThere("the real agent always confirms plan mode");
+    const p = await open("playground");
+    await p.say("planless");
+    await until(async () => (await p.phase("planless")) === "broken", "says so at the message");
+    const words = () => p.page.locator("article").innerText();
+    assert((await words()).includes(T.message.lost) && (await words()).includes(T.code.mode_not_set), `the agent did not get it, and why (${await words()})`);
+    assert(await p.btn(T.message.retry).isEnabled(), "it can be sent again");
+    await p.shot("05y-plan-mode-not-taken-on");
+    await p.btn(M.chat.error.planOff).click();
+    await until(async () => (await words()).includes(M.chat.error.planIsOff), "or plan mode is switched off, by a tap");
+  },
   "keyboard alone ALL-12": async () => {
     const p = await open("playground");
     const keys = p.page.keyboard;

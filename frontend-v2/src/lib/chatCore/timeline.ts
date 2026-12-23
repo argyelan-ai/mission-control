@@ -8,7 +8,7 @@ import { cleanEntry, cleanEvent } from "./clean";
 import { fromOldRecord } from "./oldRecord";
 import { comparePosition, visibleEntries, type ChatStore, type Position } from "./store";
 import { requestStep, toolStep, type FileChange, type Note, type Step } from "./steps";
-import type { ChatEntry, ChatStateDoc, Known, MessageEvent, PlanEvent, RequestEvent, SentAttachment, ToolEvent, TurnEvent } from "./types";
+import type { ChatEntry, ChatStateDoc, Known, MessageEvent, PlanEvent, RequestEvent, SentAttachment, ToolEvent, TurnEvent, QueuedMessage } from "./types";
 
 export type SentStatus =
   | { kind: "sent" }
@@ -18,7 +18,7 @@ export type SentStatus =
   | { kind: "accepted" }
   /** Taken, its turn has not begun. */
   | { kind: "starting" }
-  | { kind: "lost" }
+  | { kind: "lost"; /** By a stop, before the agent had it. */ stopped?: boolean }
   /** The turn broke off; `code` says why, `detail` in the source's words. */
   | { kind: "broken"; code: string | null; detail: string | null; steps: number; attempt: number; newest: boolean }
   /** The turn ran to its end without a word. Trying again is a new message. */
@@ -228,6 +228,11 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   /** The calls that asked something: the request says it, never a tool's name. */
   const asking = new Set([...s.entries.values()].flatMap((e) => (e.event.kind === "request" && e.event.call ? [e.event.call] : [])));
 
+  /** Nobody has heard of the program yet, and nothing of the chat runs: then a
+   *  message waits for its start, not behind something the agent does. */
+  const begins = s.state?.turn?.status === "unknown" && !running.length;
+  const waitsAs = (of: QueuedMessage["state"]) => (of === "handed_over" || (of === "queued" && begins) ? "starting" : of);
+
   const items: TimelineItem[] = [];
   const turnItems = new Map<string, TurnItem>();
   const placed = new Set<string>();
@@ -307,7 +312,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     }
     if (ev.kind === "tool") {
       // The question itself says what this call was.
-      if (ev.call && asking.has(ev.call)) continue;
+      if (ev.call && asking.has(ev.call) && ev.status !== "failed") continue;
       const item = itemOf(e);
       const [on, works] = [runs(e.turn), alive.has(e.key)];
       const step = once(ev, `${on}${works}`, () => toolStep(e.key, ev, on, works));
@@ -340,12 +345,12 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     if (q.messageId && messageIds.has(q.messageId)) continue;
     if (q.origin !== "operator") {
       if (q.messageId) messageIds.add(q.messageId);
-      items.push({ type: "note", key: `waiting:${q.messageId ?? n}`, at: { ts: null, seq: items.length }, note: { kind: "message", role: "user", text: q.text, origin: q.origin }, waits: { messageId: q.messageId, cut: (q.chars ?? 0) > q.text.length, state: q.state === "handed_over" ? "starting" : q.state } });
+      items.push({ type: "note", key: `waiting:${q.messageId ?? n}`, at: { ts: null, seq: items.length }, note: { kind: "message", role: "user", text: q.text, origin: q.origin }, waits: { messageId: q.messageId, cut: (q.chars ?? 0) > q.text.length, state: waitsAs(q.state) } });
       continue;
     }
     if (q.messageId) messageIds.add(q.messageId);
     // It has no place yet: behind everything that has one.
-    items.push({ id: null, nativeRef: null, type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: { kind: q.state === "handed_over" ? "starting" : q.state } });
+    items.push({ id: null, nativeRef: null, type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: q.state === "lost" ? { kind: "lost", stopped: q.reason === "cancelled" } : { kind: waitsAs(q.state) } });
   }
 
   const unheard = s.state?.turn?.status === "unknown";

@@ -37,18 +37,21 @@ function LinkStrip({ chat, typed, onClose }: { chat: ChatSnapshot; /** What stan
   const { link } = chat;
   // Before the chat is loaded its place says why it is not there.
   if (link.kind === "ok" || !chat.store.loaded) return null;
+  // Nothing keeps these words any more: leaving the page loses them.
+  const copy = typed ? <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => void navigator.clipboard.writeText(typed).then(() => setCopied(true), () => {})}>{t(copied ? "copied" : "copyText")}</Button> : null;
   if (link.kind === "changed")
     return (
       <div role="status" data-link="changed" className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-1 hairline-b bg-ui-sidebar px-4 py-1 text-sm touch:min-h-11">
         <span className="min-w-0 text-ui-warn">{t(link.other ? "otherPerson" : "changed")}{typed ? ` ${t("textGoes")}` : ""}</span>
-        {typed ? <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => void navigator.clipboard.writeText(typed).then(() => setCopied(true), () => {})}>{t(copied ? "copied" : "copyText")}</Button> : null}
+        {copy}
         <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => window.location.reload()}>{t("reload")}</Button>
       </div>
     );
   if (link.kind === "signed_out")
     return (
-      <div role="status" data-link="signed_out" className="flex h-9 shrink-0 items-center justify-center gap-1 hairline-b bg-ui-sidebar text-sm touch:h-11">
-        <span className="truncate text-ui-warn">{t("signedOut")}</span>
+      <div role="status" data-link="signed_out" className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-1 hairline-b bg-ui-sidebar px-4 text-sm touch:min-h-11">
+        <span className="min-w-0 text-ui-warn">{t("signedOut")}{link.forgotten && typed ? `. ${t("textGoesSignIn")}` : ""}</span>
+        {link.forgotten ? copy : null}
         <SignIn />
       </div>
     );
@@ -110,7 +113,8 @@ function Messages({ session, chat }: { session: ChatSession; chat: ChatSnapshot 
     const id = setTimeout(session.dismissNotice, NOTICE_MS);
     return () => clearTimeout(id);
   }, [notice, session]);
-  const text = notice ? (t.has(`notice.${notice.code}`) ? t(`notice.${notice.code}`) : t("notice.other", { reason: reasonText(t, notice.code) })) : null;
+  // It stands above the field already, and stays there.
+  const text = notice && !(notice.code === "stop_unanswered" && chat.stopOpen) ? (t.has(`notice.${notice.code}`) ? t(`notice.${notice.code}`) : t("notice.other", { reason: reasonText(t, notice.code) })) : null;
   return (
     <div role="status" className="mx-auto w-full max-w-[728px] px-4 text-sm md:px-6">
       {text ? <p className="py-1.5">{text}</p> : null}

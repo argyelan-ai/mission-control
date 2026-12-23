@@ -229,6 +229,8 @@ const PLAY = {
     await a.ask("Two things before I start:", { type: "object", properties: { where: { type: "string", title: "Where should it run?", oneOf: [{ const: "local", title: "On this machine" }, { const: "box", title: "On the box" }] }, where__other: { type: "string" }, when: { type: "array", title: "When?", items: { anyOf: [{ const: "now", title: "Now" }, { const: "night", title: "At night" }] } }, note: { type: "string", title: "Anything else?" } } });
     await a.grow("Thanks, I have what I need.");
   },
+  // Plan mode was on, and the agent did not take it on again: the message stays out.
+  planless: async () => { throw new Error("mode_not_set"); },
   fail: async (a) => {
     await a.grow("I start with the file.", true);
     await a.step("read", "read: src/app.ts", 300);
@@ -395,7 +397,8 @@ function reset() {
   weather("weather-running", { done: false });
   weather("weather-done", { done: true });
   add("playground", "Playground").setState({ mode: { value: "default", options: [{ value: "default", name: "Standard" }, { value: "plan", name: "Plan" }] } });
-  add("empty", null);
+  // Not begun: what the agent's last new chat had, and another model by now.
+  add("empty", null).setState({ settingsFrom: "agent", model: { confirmed: null, requested: "Opus 5.5" }, effort: { confirmed: null, requested: null }, context: null, mode: { value: null, options: [{ value: "default", name: "Standard" }, { value: "plan", name: "Plan" }] } });
   add("gaps", "Something is missing");
   chats.get("gaps").setState({ record: { complete: false } });
   long("long");
