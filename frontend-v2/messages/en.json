@@ -6800,7 +6800,7 @@
       "already_arrived": "Already with the agent.",
       "already_answered": "Already answered.",
       "other": "That did not work: {reason}.",
-      "stop_unanswered": "Nobody has answered the stop yet. You can stop again.",
+      "stop_unanswered": "Nobody can say whether the stop arrived. You can stop again.",
       "kept": "Stopped. What still waits could not be taken back."
     },
     "composer": {

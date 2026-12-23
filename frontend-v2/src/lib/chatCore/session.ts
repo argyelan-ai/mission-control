@@ -778,30 +778,42 @@ export class ChatSession {
     ];
     /** Of this tap: names the stop, and what comes back with it. */
     const batch = this.newId();
+    const now = this.now();
+    const order = waiting.map((m) => m.messageId);
+    const place = (id: string) => now + order.indexOf(id);
+    const hold = (m: Waiting, more: Partial<OutboxItem> = {}) => this.takeBack({ messageId: m.messageId, text: m.text, cut: m.cut, attachments: m.attachments }, { to: "field", batch, createdAt: place(m.messageId), ...more });
     let answer: Awaited<ReturnType<Transport["cancel"]>>;
     try {
-      answer = await this.transport.cancel(batch);
+      answer = await this.transport.cancel(batch).catch((e: unknown) => {
+        if (e instanceof Refused) throw e;
+        // No answer: from here on this device holds what waited, then the same
+        // stop is asked for once more. It brings back also what has no id.
+        for (const m of waiting) hold(m);
+        return this.transport.cancel(batch);
+      });
     } catch (e) {
       // "Nothing runs" is what was asked for: the end is on its way.
       const fine = e instanceof Refused && e.reason === "nothing_running";
       clearTimeout(this.stopTimer);
       this.set({ stopping: null });
       if (isSignedOut(e)) this.signedOut();
-      else if (!fine) this.notify(reasonOf(e));
+      else if (!fine) this.notify(e instanceof Refused ? e.reason : "stop_unanswered");
       // Refused for another reason: nothing was stopped, and nothing taken.
-      if (e instanceof Refused && !fine) return;
+      if (e instanceof Refused && !fine) {
+        for (const m of waiting) if (this.itemOf(m.messageId)?.batch === batch) this.forget(m.messageId);
+        return;
+      }
     }
     const { withdrawn = [], kept = [] } = answer ?? {};
     if (kept.length) {
+      for (const id of kept) if (this.itemOf(id)?.batch === batch) this.forget(id);
       this.set({ kept: new Set([...this.snap.kept, ...kept]) });
       this.notify("kept");
     }
     // In the order they were sent; one without an id came from the other view.
-    const [after, now] = [this.end(), this.now()];
-    const order = [...waiting.map((m) => m.messageId), ...withdrawn.flatMap((m) => (m.messageId ? [m.messageId] : []))];
-    const place = (id: string) => now + order.indexOf(id);
-    let last = now + order.length;
-    for (const m of withdrawn) this.keep({ messageId: m.messageId ?? this.newId(), text: m.text ?? "", attachments: m.attachments ?? [], after, createdAt: m.messageId ? place(m.messageId) : last++, phase: "returned", to: "field", batch });
+    const after = this.end();
+    let last = now + waiting.length;
+    for (const m of withdrawn) this.keep({ messageId: m.messageId ?? this.newId(), text: m.text ?? "", attachments: m.attachments ?? [], after, createdAt: m.messageId && order.includes(m.messageId) ? place(m.messageId) : last++, phase: "returned", to: "field", batch });
     const named = new Set([...withdrawn.map((m) => m.messageId), ...kept]);
     const missing = waiting.filter((m) => !named.has(m.messageId));
     // Words that came without their id may be those of a message that is named
@@ -812,7 +824,7 @@ export class ChatSession {
       if (at >= 0) nameless.splice(at, 1);
       return at >= 0;
     };
-    for (const m of missing) this.takeBack({ messageId: m.messageId, text: m.text, cut: m.cut, attachments: m.attachments }, { to: "field", batch, createdAt: place(m.messageId), twin: isTwin(m) });
+    for (const m of missing) hold(m, { twin: isTwin(m) });
     for (const m of missing) void this.bringBack(m.messageId);
   };
 

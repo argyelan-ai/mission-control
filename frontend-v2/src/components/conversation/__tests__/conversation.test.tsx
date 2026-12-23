@@ -785,3 +785,21 @@ it("who may only read is offered nothing to do", async () => {
   const names = screen.getAllByRole("button").filter((b) => !b.matches(":disabled") && !b.hasAttribute("aria-expanded")).map((b) => b.textContent);
   expect(names).toEqual([]);
 });
+
+it("files read along with a message: a quiet line with their names between it and the answer, also when folded", async () => {
+  // The word comes with the backend change that writes this notice.
+  const words = en.conversation.code as Record<string, string>;
+  const before = words.file_mention;
+  words.file_mention = "Files read along";
+  server.write("t", turn("ended", { message: "x" }), { turn: "T" });
+  server.write("m", said("look at @a.ts", "x"), { turn: "T" });
+  server.write("f", { kind: "notice", code: "file_mention", text: "src/a.ts (40)\nb\u202e.md (3)", data: { files: 2 } }, { turn: "T" });
+  server.write("a", answer("Seen."), { turn: "T" });
+  await show();
+  if (before === undefined) delete words.file_mention;
+  else words.file_mention = before;
+  const text = document.querySelector("[data-scroller]")!.textContent!;
+  expect(text).toContain("Files read along: src/a.ts (40), b⟨U+202E⟩.md (3)");
+  expect(text.indexOf("look at")).toBeLessThan(text.indexOf("Files read along"));
+  expect(text.indexOf("Files read along")).toBeLessThan(text.indexOf("Seen."));
+});

@@ -510,7 +510,7 @@ describe("stop", () => {
       throw new Unreachable();
     } });
     await down.cancel();
-    expect(down.getSnapshot()).toMatchObject({ notice: { code: "no_connection" }, stopping: null });
+    expect(down.getSnapshot()).toMatchObject({ notice: { code: "stop_unanswered" }, stopping: null });
   });
 });
 
@@ -774,6 +774,50 @@ describe("after a stop every waiting message is accounted for", () => {
     await tick();
     expect(retract.mock.calls.map(([id]) => id)).toEqual(["a", "b"]);
     expect(back(s).map(([text]) => text).sort()).toEqual(["text a", "whole b"]);
+  });
+
+  it("no answer: the texts are held at once, and the same stop, asked for again, brings back also what has no id", async () => {
+    server.state = waiting("a");
+    const cancel = vi.fn(async (_: string): Promise<{ withdrawn: { messageId: string | null; text: string }[] }> => ({ withdrawn: [{ messageId: "a", text: "whole a" }, { messageId: null, text: "nameless" }] }));
+    cancel.mockRejectedValueOnce(new Unreachable());
+    const retract = vi.fn(whole);
+    const s = await open({ cancel, retract });
+    await s.cancel();
+    await tick();
+    expect(cancel.mock.calls).toHaveLength(2);
+    expect(cancel.mock.calls[0]).toEqual(cancel.mock.calls[1]);
+    expect(back(s)).toEqual([["whole a", "returned"], ["nameless", "returned"]]);
+    expect(s.getSnapshot().notice).toBeNull();
+    expect(retract).not.toHaveBeenCalled();
+  });
+
+  it("closed while the stop is asked for again: the text is still on this device", async () => {
+    server.state = waiting("a");
+    let n = 0;
+    const s = await open({ cancel: () => (n++ ? new Promise(() => {}) : Promise.reject(new Unreachable())) });
+    void s.cancel();
+    await tick();
+    server.state = state(2, { working: "no" });
+    s.stop();
+    expect(back(await open({ retract: whole }))).toEqual([["whole a", "returned"]]);
+  });
+
+  it("nobody knows whether the stop worked: said so, stop can be tapped again, and each message is asked for", async () => {
+    server.state = waiting("a");
+    const s = await open({ cancel: async () => { throw new Unreachable("HTTP 503"); }, retract: whole });
+    await s.cancel();
+    await tick();
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, notice: { code: "stop_unanswered" } });
+    expect(back(s)).toEqual([["whole a", "returned"]]);
+    expect(s.getSnapshot().timeline.work).not.toBeNull();
+  });
+
+  it("the second time refused: nothing was taken, everything stands where it was", async () => {
+    server.state = waiting("a");
+    let n = 0;
+    const s = await open({ cancel: async () => { throw n++ ? new Refused(429, "too_many") : new Unreachable(); } });
+    await s.cancel();
+    expect([s.getSnapshot().outbox, texts(s)]).toEqual([[], ["text a"]]);
   });
 
   it("every tap names its own stop", async () => {

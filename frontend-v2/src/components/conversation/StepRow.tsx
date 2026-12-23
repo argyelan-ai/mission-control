@@ -136,6 +136,8 @@ export function NoteText({ note }: { note: Note }) {
       // Without a code of the list these are somebody else's words: they are
       // marked as such and never look like the app speaking.
       if (!words) return <span data-foreign>{t("step.fromAgent")} <q className="italic">{plain(note.text)}</q></span>;
+      // The words say what it is, the text has the names.
+      if (note.code === "file_mention") return <>{words}: <span className="font-mono text-xs">{plain(note.text).split("\n").map((l) => l.trim()).filter(Boolean).join(", ")}</span></>;
       return note.kind === "error" ? <span className="text-ui-destructive first-letter:uppercase">{words}</span> : <>{words}</>;
     }
     default:

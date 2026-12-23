@@ -295,6 +295,13 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
       if (step.status === "waiting") item.waiting.push({ key: e.key, request: ev });
       continue;
     }
+    // What was read along with the message: between it and the answer, also when
+    // the chain is folded.
+    if (ev.kind === "notice" && ev.code === "file_mention") {
+      const at = e.turn ? items.findIndex((i) => i.type === "turn" && i.turnId === e.turn) : -1;
+      items.splice(at < 0 ? items.length : at, 0, { type: "note", key: e.key, at: { ts: e.ts, seq: e.seq }, note: ev });
+      continue;
+    }
     // Inside a turn it is part of what happened there, in its place.
     if (e.turn) addStep(itemOf(e), { key: e.key, kind: "note", status: "done", began: null, note: ev });
     else items.push({ type: "note", key: e.key, at: { ts: e.ts, seq: e.seq }, note: ev });

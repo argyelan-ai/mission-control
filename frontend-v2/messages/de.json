@@ -6800,7 +6800,7 @@
       "already_arrived": "Schon beim Agenten angekommen.",
       "already_answered": "Schon beantwortet.",
       "other": "Das hat nicht geklappt: {reason}.",
-      "stop_unanswered": "Auf den Stopp hat noch niemand geantwortet. Du kannst nochmals stoppen.",
+      "stop_unanswered": "Niemand kann sagen, ob der Stopp angekommen ist. Du kannst nochmals stoppen.",
       "kept": "Gestoppt. Was noch wartet, liess sich nicht zurücknehmen."
     },
     "composer": {

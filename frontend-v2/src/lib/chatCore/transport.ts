@@ -82,7 +82,8 @@ export interface Transport {
   retract(messageId: string): Promise<Withdrawn | undefined>;
   /** Stops first, then takes back what waits. `stopId`: one per tap; the same
    *  id again gives the same answer and stops nothing a second time (a server
-   *  that does not know it yet ignores it). */
+   *  that does not know it yet ignores it). No answer also when the server says
+   *  that nobody knows its outcome (503 `stop_unknown`). */
   cancel(stopId: string): Promise<{ withdrawn?: Withdrawn[]; kept?: string[] } | undefined>;
   setMode(mode: string): Promise<void>;
   upload(file: File, signal: AbortSignal): Promise<SentAttachment>;
@@ -90,6 +91,8 @@ export interface Transport {
 
 const PAGE = 200;
 const TIMEOUT_MS = 15_000;
+/** A repeated stop waits up to 20 s for the answer of the first one. */
+const STOP_TIMEOUT_MS = 25_000;
 const UPLOAD_TIMEOUT_MS = 120_000;
 
 /** Codes for answers without a `reason` of their own. */
@@ -154,7 +157,7 @@ export const attachmentUrl = (chatId: string, id: string) => `${BASE_URL}${chatP
 
 export function httpTransport(chatId: string): Transport {
   const base = chatPath(chatId);
-  const post = <T>(path: string, body: unknown) => call<T>(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
+  const post = <T>(path: string, body: unknown, timeout?: number) => call<T>(`${base}${path}`, { method: "POST", body: JSON.stringify(body) }, timeout);
   const messagePath = (id: string) => `${base}/messages/${encodeURIComponent(id)}`;
   return {
     newest: () => call(`${base}/entries?limit=${PAGE}`),
@@ -172,7 +175,7 @@ export function httpTransport(chatId: string): Transport {
     },
     again: (id) => call(`${messagePath(id)}/again`, { method: "POST" }),
     retract: (id) => call(messagePath(id), { method: "DELETE" }),
-    cancel: (stopId) => post("/cancel", { takeBack: true, stopId }),
+    cancel: (stopId) => post("/cancel", { takeBack: true, stopId }, STOP_TIMEOUT_MS),
     answer: (key, action, content) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content }),
     setMode: (mode) => post("/mode", { mode }),
     upload: (file, signal) => {
