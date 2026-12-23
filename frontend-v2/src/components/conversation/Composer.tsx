@@ -107,8 +107,8 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   // no room for scrolls here: the conversation keeps its place, and Stop stays
   // on top, always in sight.
   return (
-    <div className="@container flex min-h-12 shrink flex-col">
-      <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn("flex min-h-0 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2.5 text-xs md:px-1", waiting || stopUnconfirmed || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
+    <div className="@container flex min-h-8 shrink flex-col">
+      <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2 text-xs md:px-1", waiting || stopUnconfirmed || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
         <div className={cn("flex min-w-0 flex-1 items-center gap-2", stop && "@max-[16rem]:basis-full")}>{line}</div>
         {stop}
         {text && (!stopUnconfirmed || text === "gone") ? (

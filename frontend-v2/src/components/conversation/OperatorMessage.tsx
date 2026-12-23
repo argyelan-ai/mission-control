@@ -218,7 +218,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   else if (status.kind === "empty")
     line = (
       <>
-        <span className="pr-1">{t("message.empty")}</span>
+        <span>{t("message.empty")}</span>
         {status.newest && may ? <Retry onClick={() => onRetry(item)} /> : null}
       </>
     );
