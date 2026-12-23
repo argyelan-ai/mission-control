@@ -1669,6 +1669,46 @@ it.each([
   expect(button(en.conversation.message.discard)).toBeEnabled();
 });
 
+describe("no sign of life while an answer runs", () => {
+  const C = en.conversation.composer;
+  const words = (seconds: number) => C.quiet.replace("{seconds}", String(seconds));
+  const line = () => document.querySelector('[data-region="working"]');
+  const heard = (secs: number, more: object = {}) => state(1, { working: "yes", adapter: { heardAt: new Date(Date.now() - secs * 1000).toISOString() }, ...more } as object);
+  const runs = async (doc: ReturnType<typeof state>) => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.state = doc;
+    await show();
+  };
+
+  it("is said from a minute on, and that it may still work; Stop stays", async () => {
+    await runs(heard(40));
+    expect(line()).not.toHaveTextContent("Nothing heard");
+    await tick(25_000);
+    expect(line()).toHaveTextContent(words(60));
+    expect(button(C.stop)).toBeEnabled();
+    server.push({ type: "state", state: heard(1, { rev: 2 }) });
+    await tick();
+    expect(line()).not.toHaveTextContent("Nothing heard");
+  });
+
+  it.each([
+    ["the server says that nobody knows", { working: "unknown", canStop: "unknown" }, C.silent],
+    ["only a helper works", { working: "yes", background: { running: 1, steps: [] } }, null],
+  ])("but not when %s", async (_, more, says) => {
+    if (says) server.write("t", turn("running"), { turn: "T" });
+    server.state = heard(80, more);
+    await show();
+    expect(document.body).not.toHaveTextContent("Nothing heard from the agent for 80");
+    if (says) expect(line()).toHaveTextContent(says);
+  });
+
+  it("nothing is claimed when the server says no time", async () => {
+    await runs(state(1, { working: "yes" }));
+    await tick(90_000);
+    expect(line()).not.toHaveTextContent("Nothing heard");
+  });
+});
+
 describe("a stop without an answer", () => {
   const C = en.conversation.composer;
   const lost = async () => {
@@ -1826,6 +1866,13 @@ describe("a message that waits", () => {
     expect(line()).toHaveTextContent(words);
     expect(line()).toHaveAttribute("role", "status");
     expect(document.body).not.toHaveTextContent(en.conversation.composer.unheard);
+  });
+
+  it("also in a chat that has answered before, where nothing works now", async () => {
+    server.write("t", turn("ended"), { turn: "T" });
+    server.state = closed({ working: "no", turn: { status: "idle" } });
+    await show();
+    expect(line()).toHaveTextContent(O.waits);
   });
 
   it("given up: the message is lost, with its button", async () => {

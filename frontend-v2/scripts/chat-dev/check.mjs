@@ -595,6 +595,11 @@ const CHECKS = {
   "nobody heard of it EIN-06": async () => {
     const p = await open("weather-running");
     await dev("silent", { chat: "weather-running", on: true });
+    if (server.real) {
+      await until(async () => (await p.text()).includes(T.composer.quiet.split("{")[0].trim()), "after a minute it says that nothing was heard", 95_000);
+      assert(await p.btn(T.composer.stop).isEnabled(), "and Stop is there");
+      await p.shot("04f-nothing-heard-for-a-minute");
+    }
     await until(async () => (await p.text()).includes(T.composer.silent), "says that it is not known", server.real ? 150_000 : undefined); // the real server waits 100 seconds
     same(await p.page.locator(".ui-spin, .ui-ping").count(), 0, "nothing looks alive");
     assert(await p.btn(T.composer.stop).isEnabled(), "stop stays");

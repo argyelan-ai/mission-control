@@ -85,6 +85,23 @@ interface StatusProps {
   onStop: () => void;
 }
 
+/**
+ * So long without a sign of life is said, while an answer runs. A living program
+ * gives one every 30 seconds (`ALIVE_S` of the chat daemon), and the stream
+ * brings the newer time 15 seconds later at most (`sse_ping_interval`): up to 45
+ * are normal, the rest is room for a slow machine. After 100 seconds the server
+ * itself says that nobody knows (`STALE_AFTER`), and that counts more.
+ */
+const QUIET_AFTER_MS = 60_000;
+
+/** How long nothing was heard, in tens of seconds; null = lately enough. Counted
+ *  by the server's clock: a phone's can be minutes off. */
+function useQuiet(heardAt: string | null | undefined): number | null {
+  useNow(5_000);
+  const ms = serverNow() - Date.parse(heardAt ?? "");
+  return ms >= QUIET_AFTER_MS ? Math.floor(ms / 10_000) * 10 : null;
+}
+
 /** The chat's program does not start: when it is tried again. In minutes, so that
  *  the words do not change under a screen reader's voice. */
 function NotOpen({ nextTry }: { nextTry: string | null }) {
@@ -102,6 +119,7 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   const t = useTranslations("conversation");
   const { since, waiting, helpers, work, working } = chat.timeline;
   const notOpen = chat.store.state?.notOpen ?? null;
+  const quiet = useQuiet(chat.store.state?.heardAt);
   const stopUnconfirmed = chat.timeline.stopUnconfirmed || chat.stopOpen !== null;
   if (text !== "gone" && !chat.stopHeld) {
     if (chat.link.kind !== "ok" && chat.link.kind !== "back") return null;
@@ -121,6 +139,7 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   else if (elsewhere) line = <span className="min-w-0 flex-1">{t("composer.waitsPermission")}</span>;
   else if (notOpen) line = <NotOpen nextTry={notOpen.nextTry} />;
   else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
+  else if (quiet !== null && since && !waiting) line = <span className="min-w-0 flex-1">{t("composer.quiet", { seconds: quiet })}</span>;
   else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} waited={waited} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
   const choices = !!text && (!stopUnconfirmed || text === "gone");
   // With a very large font and a keyboard open there is room for the choices or

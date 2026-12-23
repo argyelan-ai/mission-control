@@ -6872,6 +6872,7 @@
       "stopAndSend": "Agent stoppen und dies senden",
       "fixFiles": "Zum Senden die rote Datei entfernen",
       "retryUpload": "{name} nochmals hochladen",
+      "quiet": "Seit {seconds} Sekunden nichts vom Agenten gehört. Er arbeitet vielleicht noch.",
       "unheard": "Übergeben. Vom Agenten ist noch nichts da.",
       "isAnswer": "Das geht als deine Antwort hinaus",
       "begunBefore": "Der Agent hat etwas gefragt, während du geschrieben hast",

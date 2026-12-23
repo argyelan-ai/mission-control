@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearToken, signOut } from "@/lib/api";
 import { ChatSession, HIDDEN_MS, LOST_GRACE_MS, STOP_PATIENCE_MS, UNCONFIRMED_AFTER_MS, UNDO_MS } from "../session";
 import { placeAfter } from "../timeline";
-import { Refused, Unreachable, httpTransport, type OutgoingMessage, type Stop, type Transport } from "../transport";
+import { Refused, Unreachable, httpTransport, serverNow, type OutgoingMessage, type Stop, type Transport } from "../transport";
 import { FakeServer, answer, command, said, state, thought, turn } from "./fakeServer";
 
 let server: FakeServer;
@@ -1900,4 +1900,16 @@ it("a call that asked and failed stays: that is news of its own", async () => {
   server.write("req:1", { kind: "request", type: "question", status: "expired", message: "?", schema: { type: "object", properties: { a: { type: "string" } } }, call: "c1" } as never, { turn: "T" });
   const s = await open();
   expect(s.getSnapshot().timeline.items.flatMap((i) => (i.type === "turn" ? i.steps.map((x) => x.key) : []))).toEqual(["tool:1", "req:1"]);
+});
+
+it("counts by the server's clock, however wrong the one of this device is", async () => {
+  const answered = (off: number) => {
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { date: new Date(Date.now() + off).toUTCString() } }));
+    return httpTransport("c").newest();
+  };
+  await answered(-7 * 60_000);
+  expect(Math.abs(serverNow() - Date.now() + 7 * 60_000)).toBeLessThan(2_000);
+  await answered(0);
+  expect(serverNow()).toBe(Date.now());
+  vi.unstubAllGlobals();
 });

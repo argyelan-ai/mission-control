@@ -224,6 +224,8 @@ export interface ChatStateDoc {
   background?: { running: number; steps: string[] } | null;
   /** Messages that are no entry yet. */
   queue?: QueuedMessage[];
+  /** The last sign of life of the chat's program, by the server's clock. */
+  heardAt?: string | null;
   /** The chat's program does not start. `nextTry`: when it is tried again by
    *  itself (in the past: right now); null = with the next message. */
   notOpen?: { since: string | null; reason: string | null; nextTry: string | null } | null;
