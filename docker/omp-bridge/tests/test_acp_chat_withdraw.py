@@ -198,7 +198,7 @@ def test_stop_without_the_wish_leaves_waiting_messages_alone(tmp_path):
 def test_what_cannot_be_recorded_stays_and_is_named(tmp_path, monkeypatch):
     sess, client, gate = held(tmp_path, n=1)
 
-    def full(self, rows):
+    def full(self, rows, *_a):
         raise acp_chat_delivery.NotRecorded("No space left on device")
 
     monkeypatch.setattr(acp_chat_delivery.DeliveryLedger, "_write", full)
@@ -256,7 +256,7 @@ def test_between_the_start_of_a_turn_and_the_hand_over_it_is_too_late(tmp_path, 
 def test_a_withdrawal_that_cannot_be_recorded_takes_nothing_back(tmp_path, monkeypatch):
     sess, client, gate = held(tmp_path, n=1)
 
-    def full(self, rows):
+    def full(self, rows, *_a):
         raise acp_chat_delivery.NotRecorded("No space left on device")
 
     monkeypatch.setattr(acp_chat_delivery.DeliveryLedger, "_write", full)
@@ -307,21 +307,38 @@ def test_a_lost_message_can_be_taken_back(tmp_path, journal):
     assert prompts(client) == []
 
 
-def test_unknown_is_certain_only_while_nothing_was_forgotten(tmp_path, monkeypatch):
+def test_what_was_forgotten_makes_only_older_messages_uncertain(tmp_path, monkeypatch):
+    """A chat with many messages: "not here" was no proof any more, for ever."""
+    clock = iter(f"2026-12-22T10:{m:02}:00Z" for m in range(60))
+    monkeypatch.setattr(acp_chat_delivery, "_now_iso", lambda: next(clock))
     sess = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT))
     sess.start()
+    assert ask(sess, "delivery", "x")["since"] is None
     monkeypatch.setattr(acp_chat_delivery, "KEEP", 2)
-    for i in range(3):
+    ends = {}
+    for i in range(4):
         assert sess.prompt("x", message_id=f"m-{i}")["ok"] and sess.wait_idle(5)
-    assert ask(sess, "delivery", "m-0") == {"ok": False, "error": "message_unknown",
-                                            "messageId": "m-0", "certain": False, "since": None}
+        ends[i] = sess._deliveries.get(f"m-{i}")["at"]
+    said = {"ok": False, "error": "message_unknown", "messageId": "m-0", "certain": True, "since": ends[1]}
+    assert ask(sess, "delivery", "m-0") == said, "the last change of the newest one that is gone"
     sess.close()
-    (tmp_path / "state" / LEDGER).write_text("{broken") if (tmp_path / "state").is_dir() \
-        else sess._deliveries._path.write_text("{broken")
-    again = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT))
-    again.start()
-    assert ask(again, "delivery", "m-0")["certain"] is False
-    again.close()
+
+    def again():
+        other = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT))
+        other.start()
+        try:
+            return ask(other, "delivery", "m-0")
+        finally:
+            other.close()
+
+    assert again()["since"] == ends[1], "a new daemon knows it too"
+    book = sess._deliveries._path
+    kept = json.loads(book.read_text())
+    for bad in (None, 7, "x" * 20):
+        book.write_text(json.dumps({k: v for k, v in kept.items() if k != "forgottenUntil"} | ({"forgottenUntil": bad} if bad else {})))
+        assert again()["since"] == ends[3], "a full book from before this: with the last change at the latest"
+    book.write_text("{broken")
+    assert again()["certain"] is False
 
 
 # ---- before the session is open -------------------------------------------------------------
@@ -332,8 +349,10 @@ def test_a_message_taken_before_the_start_can_be_taken_back(tmp_path):
     sess.open_later()
     for n in ("one", "two"):
         assert sess.prompt(n, message_id=f"m-{n}")["ok"]
-    assert ask(sess, "delivery", "m-one")["delivery"]["state"] == "queued"
+    assert ask(sess, "delivery", "m-one")["delivery"]["state"] == "starting", "it waits for the program, not for a turn"
+    assert ask(sess, "delivery", "m-two")["delivery"]["state"] == "queued"
     assert ask(sess, "withdraw", "m-one")["text"] == "one"
+    assert ask(sess, "delivery", "m-two")["delivery"]["state"] == "starting", "now it is the first"
     assert ask(sess, "delivery", "m-one")["delivery"]["reason"] == "withdrawn"
     assert ask(sess, "withdraw", "m-one")["text"] == "one"
     assert ask(sess, "delivery", "m-x") == {
@@ -458,7 +477,7 @@ def one(h, op, message_id, chat=A):
 def test_a_chat_that_opens_answers_with_the_delivery_and_gives_messages_back(pool):
     h = pool()
     assert send(h, "first", "m-1") == {"ok": True, "chatId": A, "opening": True, "queued": True,
-                                       "messageId": "m-1", "delivery": {"state": "queued", "attempt": 1}}
+                                       "messageId": "m-1", "delivery": {"state": "starting", "attempt": 1}}
     assert send(h, "second", "m-2")["delivery"] == {"state": "queued", "attempt": 1}
     assert h.send({"op": "prompt", "text": "no id", "chatId": A}) == {
         "ok": True, "chatId": A, "opening": True, "queued": True}
@@ -602,7 +621,7 @@ def test_a_chat_that_did_not_open_has_lost_its_messages_not_forgotten_them(pool,
     assert h.chat(A) is None
     assert one(h, "delivery", "m-1")["delivery"] == {"state": "lost", "attempt": 1, "reason": "restarted"}
     assert one(h, "delivery", "m-2")["delivery"]["reason"] == "withdrawn"
-    assert send(h, "first", "m-1")["delivery"] == {"state": "queued", "attempt": 2}
+    assert send(h, "first", "m-1")["delivery"] == {"state": "starting", "attempt": 2}
 
 
 def test_the_shim_knows_both_ops():

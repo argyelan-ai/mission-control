@@ -397,6 +397,8 @@ async def who_is_busy(place: Place, answer: dict[str, Any]) -> dict[str, Any]:
     """Beside ``chats_busy``: how many chats of this place can work at once,
     and which ones do. The program names ids; only chats of its own agent
     count, and the titles are MC's."""
+    from app.services.chat_core.title import name_of
+
     ids = []
     for one in answer.get("chats") if isinstance(answer.get("chats"), list) else []:
         with contextlib.suppress(ValueError):
@@ -404,9 +406,10 @@ async def who_is_busy(place: Place, answer: dict[str, Any]) -> dict[str, Any]:
     async with database.async_session_maker() as db:
         rows = (await db.exec(select(Chat).where(
             Chat.id.in_(ids), Chat.legacy_agent_id == place.agent.id, Chat.deleted_at.is_(None)))).all()
+        named = [{"chatId": str(c.id), "title": await name_of(db, c)} for c in sorted(rows, key=lambda c: ids.index(c.id))]
     limit = answer.get("limit")
     return {"limit": limit if isinstance(limit, int) and not isinstance(limit, bool) else None,
-            "chats": [{"chatId": str(c.id), "title": c.title} for c in sorted(rows, key=lambda c: ids.index(c.id))]}
+            "chats": named}
 
 
 async def _hand_over(place: Place, message_id: str, text: str, *, before: dict[str, Any] | None) -> Sent:

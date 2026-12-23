@@ -609,3 +609,19 @@ async def test_a_cut_file_is_said_and_a_whole_one_is_not(chat, daemon, box, cut)
         box._exec("pkill -9 omp")
         await asyncio.sleep(1)
     assert box._exec(f"cat $(dirname {own})/.mc/*.jsonl | grep -c '\"memory_cut\"'") == ("1" if cut else "0")
+
+
+async def test_a_daemon_that_starts_while_nothing_opens_keeps_the_conversation(chat, daemon, box):  # noqa: F811
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    session = (await daemon.state())["sessionId"]
+    box.kill()
+    box._background("while [ ! -e /tmp/enough ]; do pkill -9 omp; sleep .05; done")
+    box.up()
+    state = await daemon.state()
+    assert (state["sessionId"], state["busy"], state["lastError"]["code"]) == (None, False, "process_exit")
+    box._exec("touch /tmp/enough")
+    await asyncio.sleep(0.3)
+    await chat.send("This is the second message.")
+    assert (await until(chat, ID, "ended"))["reason"] == "answered"
+    assert (await daemon.state())["sessionId"] == session

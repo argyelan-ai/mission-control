@@ -13,6 +13,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -82,6 +83,14 @@ class Chat:
         msgs = [l["message"] for l in read_lines(self.sess.transcript_path)
                 if l["type"] == "message" and l["message"]["role"] == "assistant"]
         return msgs[-1]["stopReason"]
+
+
+@pytest.fixture
+def real_times():
+    """Asked for before ``_short_waits`` sets its own: read from the source."""
+    said = (ROOT / "acp_chat.py").read_text()
+    return [float(re.search(rf"^{name} = ([\d.]+)$", said, re.M)[1]) for name in (
+        "STOP_ANSWER_S", "STOP_COMMAND_TIMEOUT_SECONDS", "STOP_SETTLE_SECONDS", "_LAST_WORDS_S")]
 
 
 @pytest.fixture(autouse=True)
@@ -232,6 +241,20 @@ def test_further_chats_and_the_container_daemon_use_the_command(tmp_path, monkey
 
 
 # -- an agent that does not answer to Stop ---------------------------------
+
+#: The slowest answer of a healthy omp that was ever measured, with a
+#: twentieth of a processor (18.14.2).
+SLOWEST_S = 1.05
+
+
+def test_the_times_that_count_in_life_leave_a_healthy_agent_room(real_times):
+    """Every test here sets short ones of its own, so nobody would notice if
+    these became so short that they end agents which only are slow."""
+    answer, command, settle, words = real_times
+    assert min(answer, command) >= 4 * SLOWEST_S
+    # omp itself ends a program that ignores the signal after 1.2 s.
+    assert settle >= 3 * 1.2 and words >= 1
+    assert answer <= 10, "and whoever presses Stop does not wait for ever"
 
 
 def _lives(pid: int) -> bool:

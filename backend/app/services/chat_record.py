@@ -895,6 +895,7 @@ async def update_chat(
     """Rename, archive / unarchive, pin a chat. The default chat of an agent
     cannot be archived: the importer would keep writing into a hidden chat.
     Does not commit."""
+    before = (chat.title, chat.archived_at)
     if title is not None:
         clean = title.strip()
         if not clean:
@@ -908,6 +909,9 @@ async def update_chat(
         chat.pinned = bool(pinned)
     session.add(chat)
     await session.flush()
+    if (chat.title, chat.archived_at) != before:
+        await core_write.say_again(session, chat.id)
+        await session.refresh(chat)
     return chat
 
 

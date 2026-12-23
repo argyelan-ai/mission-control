@@ -91,6 +91,7 @@ KEEP_TEXT_CHARS = 2_000_000
 
 MESSAGE_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _REASON_RE = re.compile(r"[a-z_]{1,40}")
+_AT_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 _DIGEST_RE = re.compile(r"[0-9a-f]{16}")
 
 
@@ -178,12 +179,20 @@ class DeliveryLedger:
         #: wrote it before is closed for sure.
         self._loaded: Optional[dict[str, dict]] = None
         self._unreadable = False
+        #: The newest time of a message that was forgotten.
+        self._forgotten: Optional[str] = None
 
     @property
     def complete(self) -> bool:
-        """True while an id that is not here was certainly never accepted:
-        nothing was forgotten and the file could be read."""
-        return len(self._rows) < KEEP and not self._unreadable
+        """True while an id that is not here and was sent after
+        :attr:`forgotten_until` was certainly never accepted."""
+        return self._rows is not None and not self._unreadable
+
+    @property
+    def forgotten_until(self) -> Optional[str]:
+        """Of messages up to then some are not here any more. None: nothing
+        was forgotten."""
+        return self._forgotten if self._rows is not None else None
 
     @property
     def _rows(self) -> dict[str, dict]:
@@ -216,6 +225,12 @@ class DeliveryLedger:
             elif row["state"] == HANDED_OVER:
                 row.update(state=ENDED, reason=INTERRUPTED)
             found[row["id"]] = row
+        said = data.get("forgottenUntil") if isinstance(data, dict) else None
+        if isinstance(said, str) and _AT_RE.fullmatch(said):
+            self._forgotten = said
+        elif len(found) >= KEEP:
+            # From before this was noted: at the latest with the last change.
+            self._forgotten = max(map(_when, found.values()))
         return found
 
     def get(self, message_id: str) -> Optional[dict]:
@@ -263,21 +278,22 @@ class DeliveryLedger:
         rows = {k: v for k, v in self._rows.items() if k != row["id"]}
         row = {**row, "at": _now_iso()}
         rows[row["id"]] = row
-        excess = len(rows) - KEEP
+        excess, forgotten = len(rows) - KEEP, self._forgotten
         if excess > 0:
             for old in [k for k, v in rows.items() if v["state"] not in _OPEN][:excess]:
                 if old != row["id"]:
-                    del rows[old]
-        self._write(rows)
-        self._loaded = rows
+                    forgotten = max(forgotten or "", _when(rows.pop(old)))
+        self._write(rows, forgotten)
+        self._loaded, self._forgotten = rows, forgotten
         return row
 
-    def _write(self, rows: dict[str, dict]) -> None:
+    def _write(self, rows: dict[str, dict], forgotten: Optional[str]) -> None:
         tmp = self._path.with_name(f"{self._path.name}.{os.getpid()}.tmp")
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump({"version": _VERSION, "messages": list(rows.values())}, fh)
+                json.dump({"version": _VERSION, **({"forgottenUntil": forgotten} if forgotten else {}),
+                           "messages": list(rows.values())}, fh)
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp, self._path)
@@ -315,6 +331,8 @@ class EarlyMessages:
         self._path = self._new_path()
         self._claimed: list[Path] = []
         self.rows: list[dict] = []
+        #: One of them has gone on: the others wait behind it.
+        self.begun = False
 
     def _new_path(self) -> Path:
         return self._folder / f"{self.PREFIX}{uuid.uuid4().hex}.json"
@@ -338,6 +356,7 @@ class EarlyMessages:
         """The first one that waits is on record elsewhere, or taken back
         without an id."""
         first = next(iter(self.waiting()), None)
+        self.begun = True
         self._keep([r for r in self.rows if r is not first])
 
     def clear(self) -> None:
@@ -468,6 +487,12 @@ class EarlyMessages:
         except OSError:
             tmp.unlink(missing_ok=True)
             raise
+
+
+def _when(row: dict) -> str:
+    """The row's last change; without a readable one it can be of just now."""
+    at = str(row.get("at"))
+    return at if _AT_RE.fullmatch(at) else _now_iso()
 
 
 def _now_iso() -> str:

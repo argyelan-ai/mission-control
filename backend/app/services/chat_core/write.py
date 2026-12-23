@@ -149,6 +149,14 @@ async def refresh_state(session: AsyncSession, chat_id: uuid.UUID) -> None:
     await session.execute(update(_chats).where(_chats.c.id == chat_id).values(**values))
 
 
+async def say_again(session: AsyncSession, chat_id: uuid.UUID) -> None:
+    """Something of the state document changed that no journal says (its name,
+    whether it is archived): it takes a number, and open pages get it."""
+    await lock_chat(session, chat_id)
+    rev, _ = await _take(session, chat_id, revs=1)
+    await session.execute(update(_chats).where(_chats.c.id == chat_id).values(state_rev=rev))
+
+
 async def forget_chat(session: AsyncSession, chat_id: uuid.UUID) -> None:
     """No word of the chat stays: its entries, its name, its state, and where
     its files are."""

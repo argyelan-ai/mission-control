@@ -702,13 +702,14 @@ keeps the texts of what was taken back in memory (2 million characters, oldest g
 the text of a message a restart dropped. Both ops work on a chat that is not open, from what is on disk, and
 open nothing.
 
-`delivery.state` in these answers can also be `starting`: the turn has begun, the text is not out yet.
+`delivery.state` in these answers can also be `starting`: the turn has begun and the text is not out yet, or it is the first
+message of a chat whose program is still starting: it waits for that and not for a turn. The ones behind it are `queued`.
 
 | `error` | means | certain? |
 |---|---|---|
 | `already_running` (+ `delivery`) | `withdraw`: its turn begins or runs | nothing was done |
 | `not_waiting` (+ `delivery`) | `withdraw`: its turn is over | nothing was done |
-| `message_unknown` (+ `certain`) | `delivery`: no such id. `certain: false`: the daemon has forgotten ids (it keeps 500) or could not read its file, so it may have been here. `since`: a daemon that kept no ids (an older image) ran here until then, `null` = never; of a message sent before that nobody knows | nothing was done |
+| `message_unknown` (+ `certain`) | `delivery`: no such id. `certain: false`: the daemon could not read its file, so it may have been here. `since`: of a message sent before that nobody knows, `null` = there is no such time. It is the later one of two: until when a daemon that kept no ids (an older image) ran here, and the last change of a message this one has forgotten (it keeps 500) | nothing was done |
 | `message_withdrawn` (+ `delivery`) | `prompt`: this id was taken back | nothing was done |
 | `not_recorded` | the withdrawal could not be written; the message still waits and will run | nothing was done |
 | `bad_message_id` | not an id | nothing was done |
@@ -924,8 +925,8 @@ When `OMP_DRIVER=acp`, `start_native` additionally opens tmux window 3 `win3`: `
 - Only an answer that refuses the session (`unknown session`, a model that is gone) begins a new one, with the card
   `session_reset`; a further chat never does (`chat_load_failed`).
 - `/new` works without a living child: it is the way out of a session that kills every process that loads it.
-- When the daemon itself starts and the session breaks two children, it begins a new conversation with its card, as before:
-  otherwise the chat could not be used at all.
+- The same when the daemon itself starts (until 12/2026 it began a new conversation then): the chat is there with its history
+  and the card, and the next message or setting opens the same session. `sessionId` in the state is `null` until then.
 
 ### What the operator chose holds
 

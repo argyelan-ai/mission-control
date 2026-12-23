@@ -81,6 +81,16 @@ async def _given(session: AsyncSession, chat: Chat) -> str | None:
     return None if chat.title in {str(n)[:200] for n in made if n} else chat.title
 
 
+async def name_of(session: AsyncSession, chat: Chat) -> str | None:
+    """:func:`title_of` for whoever has only the chat: the same name as in
+    its state document."""
+    from app.services import chat_messages
+
+    held = chat.state or {}
+    queue = await chat_messages.waiting(session, chat.id, held.get("queue") or [])
+    return await title_of(session, chat, (held.get("settings") or {}).get("title"), queue)
+
+
 async def title_of(session: AsyncSession, chat: Chat, program: str | None, queue: Iterable[dict[str, Any]]) -> str | None:
     """``program``: the title the program gave. ``queue``: what waits, for a
     chat whose first message is no entry yet."""
