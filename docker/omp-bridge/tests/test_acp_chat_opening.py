@@ -321,7 +321,7 @@ def test_a_stop_while_it_is_tried_again_leaves_a_clock_for_who_writes_then(chat,
 
 
 def test_a_stop_while_it_is_tried_again_leaves_the_pause_to_what_it_did_not_mean(chat, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.05, 0.8, 0.8, 0.8))
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.05,) * 6)
     chat.child().dies()
     real, gate, tried = chat.sess._new_client, threading.Event(), []
 
@@ -338,6 +338,7 @@ def test_a_stop_while_it_is_tried_again_leaves_the_pause_to_what_it_did_not_mean
         chat.sess.prompt(text, mode="queue", origin="operator", message_id=text)
     assert _wait_until(lambda: len(tried) == 3)
     waiting = [q["messageId"] for q in chat.sess.state()["queue"]]
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.8,) * 6)
     acp_chat.dispatch(chat.sess, {"op": "cancel", "takeBack": waiting[:-1], "others": []})
     gate.set()
     assert _wait_until(lambda: not chat.sess.state()["busy"])

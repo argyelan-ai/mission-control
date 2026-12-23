@@ -529,8 +529,6 @@ class ChatSession:
         # Something was typed after it that lets the queue go on: `/new`, or a
         # message that came when the stop was over (`_stop_is_over`).
         self._goes_on = self._stop_is_over = False
-        #: ... or, in an outage, that the next try is due after its pause.
-        self._clock_after = False
         #: Messages a Stop has ended that are still on their way here: id ->
         #: when it was pressed, and what becomes of it (`ended_on_its_way`).
         self._ended_ahead: dict[str, tuple[float, str]] = {}
@@ -2699,9 +2697,8 @@ class ChatSession:
                 job = self._claim_locked(_job("stop", ""))
                 self._stop_requested = True
                 self._journal_do("stop_begins")
+            self._goes_on = came_later and self._busy
             # In an outage it keeps its pauses: a Stop does not start the program.
-            self._goes_on = came_later and self._busy and not self._outage
-            self._clock_after = came_later and self._busy and self._outage
             if came_later and self._outage and not self._busy and not self._closed:
                 self._open_again_later_locked()
         if job is not None or answer.get("withdrawn") or answer.get("lost"):
@@ -3392,8 +3389,7 @@ class ChatSession:
                 # The job is over; the next queued one (if any) is current.
                 self._current = None
                 stopped = self._stop_requested
-                pressed = stopped and not self._goes_on and not self._clock_after
-                self._clock_after = False
+                pressed = stopped and not self._goes_on
                 self._stop_requested = False
                 still_held = self._beside and not self._goes_on
                 if self._goes_on:
