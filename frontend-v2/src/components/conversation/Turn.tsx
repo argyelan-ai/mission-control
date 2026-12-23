@@ -49,6 +49,21 @@ function HeaderIcon({ item, frozen }: { item: TurnItem; frozen: boolean }) {
   return <Done aria-hidden className="size-3.5" stroke={STROKE} />;
 }
 
+/** What the operator has to know without opening anything: it changed more than
+ *  this turn. It stands under the turn, not in its chain. */
+const IN_SIGHT = new Set(["agent_ended_by_stop", "memory_cut"]);
+const inSight = (s: TurnItem["steps"][number]) => s.note?.kind === "notice" && IN_SIGHT.has(s.note.code ?? "");
+
+/** In the words of today's chat: what happened, and what it means for the rest. */
+function News({ code }: { code: string }) {
+  const t = useTranslations("chat.notice");
+  return (
+    <p data-news={code} className="border-l-2 border-ui-warn/50 py-0.5 pl-3 text-sm text-ui-muted-foreground">
+      <span className="font-medium text-ui-foreground">{t(`${code}Label`)}.</span> {t(code)}
+    </p>
+  );
+}
+
 /** How far from the middle of a row a finger still means it: half of 44 px. */
 const REACH = 22;
 
@@ -127,7 +142,9 @@ interface TurnProps {
 
 export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen, silent, away, isReading, onAnswer, fieldQuestion }: TurnProps) {
   const t = useTranslations("conversation");
-  const { turn, steps } = item;
+  const { turn } = item;
+  const steps = item.steps.filter((s) => !inSight(s));
+  const news = item.steps.filter(inSight);
   const running = turn?.status === "running";
   const [choice, setChoice] = useState<boolean | null>(null);
   const [was, setWas] = useState(running);
@@ -204,6 +221,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
           ) : null}
         </div>
       ) : null}
+      {news.map((s) => <News key={s.key} code={(s.note as { code: string }).code} />)}
       {steps.some((s) => s.request?.undelivered) ? <p className="text-sm text-ui-warn">{t("step.undelivered")}</p> : null}
       {item.waiting.map((w) => (isAnswerable(w.request) ? <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><QuestionCard id={w.key} inField={w.key === fieldQuestion} request={w.request} onAnswer={onAnswer} /></Guard> : <PermissionCard key={w.key} request={w.request} />))}
       {away && newAnswer >= 0 ? <Divider>{away.label}</Divider> : null}
