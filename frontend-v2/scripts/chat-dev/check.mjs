@@ -55,15 +55,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /**
  * What reaches over the left or right edge of the screen: words, and everything
  * that can be tapped. The page itself never gets wider, because the chat
- * scrolls in a box of its own: so each thing is measured. Code and tables
- * scroll sideways in their own frame, and a line that ends in dots is cut on
+ * scrolls in a box of its own: so each thing is measured. Code, changes and
+ * tables scroll sideways in their own frame, and a line that ends in dots is cut on
  * purpose.
  */
 const overTheEdge = (page) => page.evaluate(() => {
   const [wide, high] = [innerWidth, innerHeight];
   const found = new Set();
   const cut = (e) => {
-    for (let x = e; x; x = x.parentElement) if (x.matches("pre, table, .sr-only") || (getComputedStyle(x).textOverflow === "ellipsis" && x.scrollWidth > x.clientWidth)) return true;
+    for (let x = e; x; x = x.parentElement) if (x.matches("pre, table, .overflow-x-auto, .overflow-auto, .sr-only") || (getComputedStyle(x).textOverflow === "ellipsis" && x.scrollWidth > x.clientWidth)) return true;
     return false;
   };
   const over = (r) => r.width > 1 && (r.right > wide + 1 || r.left < -1) && r.bottom > -high && r.top < 2 * high;
@@ -736,13 +736,18 @@ const CHECKS = {
       return;
     }
     await p.ended(1);
+    // The end of the turn and the word about the stop come one after the other.
+    await until(async () => (await p.text()).includes(T.turn.stopUnconfirmed), "says that nobody could confirm it");
     const text = await p.text();
     assert(text.includes(T.turn.stopUnconfirmed) && text.includes(T.turn.stopOpen), "says that nobody could confirm it");
     assert(!text.includes(T.turn.stopped.split(" {")[0]), "does not say stopped");
     await p.shot("05t-stop-not-confirmed");
     const again = p.btn(T.composer.stopAgain);
+    // The button looks the same before the new answer and after it: the server knows which.
+    const answered = async () => (await p.look()).state.lastStop?.at;
+    const before = await answered();
     await again.click();
-    await until(async () => (await again.count()) === 1 && (await again.isEnabled()), "still not confirmed: it can be tried once more");
+    await until(async () => (await answered()) !== before && (await again.count()) === 1 && (await again.isEnabled()), "still not confirmed: it can be tried once more");
     await dev("stopFails", { on: false });
     await again.click();
     await until(async () => !(await p.text()).includes(T.turn.stopUnconfirmed), "confirmed now: the word is gone");
