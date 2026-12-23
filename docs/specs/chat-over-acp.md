@@ -60,9 +60,10 @@ acp_chat_ctl.py <op>  (CLI shim used by docker exec)      ·      hermes-bridge.
 - **Steps had run already:** a card that offers "Send again" carries `ran: true` when the turn had called a tool. The card says that sending
   it again can repeat that. Only a tap sends.
 - **omp asks the model again by itself** (429, 5xx, no connection), up to ten times, for minutes, and says nothing of it on ACP. The chat
-  extension reports it (`auto_retry_start`), so this needs the chat journal. Once per turn, and only after 10 seconds, the notice
-  `model_busy` (429, 402) or `model_retry` stands in the chat. Stop ends it.
-- **The live preview** leaves out a text that may turn out to be omp's error line; it stands there when the turn has ended.
+  extension reports it (`auto_retry_start`), so this needs the chat journal. Once per turn, and not in its first
+  10 seconds, the notice `model_busy` (429, 402) or `model_retry` stands in the chat, in the past tense, because it stays there. omp
+  tries several times by itself before it tells an extension, so it came after 16 and after 32 seconds in measurements. Stop ends it.
+- **The live preview** holds back a text that begins like omp's error line for its first 160 characters, and never shows where omp put a raw request.
 - **The copy that takes no writes** (disk full, read-only): its lines wait in the daemon, in order, and are tried again with every
   new line and every 5 seconds. The daemon's log and `copy` in its state say so. Only when more than 8 MB wait are the oldest given
   up; then the card `copy_incomplete` stands in the chat as soon as it can be written again.
