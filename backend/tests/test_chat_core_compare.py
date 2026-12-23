@@ -31,7 +31,8 @@ from app.services.chat_core.journal import Fold, OldPart
 from app.services.chat_record_import import _read_events
 from app.services.omp_own_record import own_record
 from app.services.transcript_adapters import adapter_for_harness
-from tests.chat_journal_kit import from_before, source, to_end  # noqa: F401 — fixture used by name
+from app.utils import utcnow
+from tests.chat_journal_kit import from_before, source, to_end, words_kept  # noqa: F401 — fixture used by name
 from tests.test_chat_core_read import BASE, _act, _user
 from tests.test_chat_core_write import _db
 from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
@@ -324,11 +325,7 @@ async def test_what_became_of_an_answer_is_compared_too():
 
 @pytest.mark.parametrize("fleet", [False], indirect=True)
 async def test_a_message_without_a_record_turns_the_report_red(fleet):
-    from app.services.chat_core import words
-
-    async with _db() as s:
-        await words.since(s)
-        await s.commit()
+    await words_kept()
     await fleet.add("queue")
     report = await _report()
     assert report.ready is False and "a message to the agent has no record in MC, and came after" in chat_compare.as_text(report)
@@ -659,3 +656,17 @@ async def test_the_shadow_is_compared_while_the_real_record_stays_as_it_is(from_
     assert [c.verdict for c in report.chats] == ["different, explained"], chat_compare.as_text(report)
     async with _db() as s:
         assert (await s.exec(select(ChatEvent))).all() == [], "nothing of the core is in the real record"
+
+
+@pytest.mark.parametrize("name, told", [("a1:s1", "omp-a, journal s1"), ("a1:*", "omp-a, its folder")])
+async def test_what_could_not_be_read_at_the_switching_off_is_said(name, told):
+    from app.models.chat_record import ChatWordsKept
+
+    there = {"bytes": 5, "sums": []}
+    first = ChatWordsKept(id=1, since=utcnow(), journals={"a1:s1": there}, ended_at=utcnow(), ended={name: None, "a1:s2": None})
+    now = ChatWordsKept(id=2, since=utcnow(), journals={"a1:s1": there})
+    said = chat_compare._measured([first, now], {"a1": "omp-a"})
+    assert (said["unknown"], said["unknownEnd"]) == ([], [told]), "a journal that is gone since is nobody's worry"
+    assert chat_compare._measured([now], {})["unknownEnd"] == []
+    report = chat_compare.Report(utcnow(), utcnow(), "on", words=said)
+    assert f"! {told}: could not be read when the new record was switched off" in chat_compare.as_text(report)

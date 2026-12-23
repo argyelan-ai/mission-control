@@ -898,6 +898,7 @@ internal:
   - "table:chat_sent_messages"
   - "table:chat_sent_answers"
   - "table:chat_words_kept"
+  - "table:chat_stops"
   # ADR-104: knowledge in one place, slice 1 — project folders and an index
   # over ~/.mc/knowledge, the vault and the skills folder. Behind
   # KNOWLEDGE_ROOT_ENABLED (default off); admin read API only, no screen

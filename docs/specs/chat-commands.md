@@ -38,6 +38,7 @@ today's view. A client has no second rule for them.
 | `ended` | its turn is over; `reason` says how | `already_running` |
 | `lost` | the agent never got it | yes |
 | `withdrawn` | taken back, **for good**: this id never runs | it is; the text comes again |
+| `dismissed` | nobody can tell whether the agent got it, and the operator has seen that | `outcome_unknown`, with the text |
 
 `delivery` in the answers below is `{"state": <word>, "attempt": 1, "reason"?: "…"}`.
 
@@ -87,19 +88,36 @@ Asked after a send without an answer.
 
 Takes a message back that the agent does not have.
 
-- **200** `{"messageId": "…", "text": "…", "attachments": […]}` with the **full** text. It can be repeated: the same
+- **200** `{"messageId": "…", "text": "…", "attachments": […], "origin": "operator"}` with the **full** text. It can be repeated: the same
   answer comes again.
 - **200** for an id the server does not know: the chat's program is asked, and what it had of the text comes back,
   empty when it does not know the id either. Both remember it as `withdrawn`. So throwing away a message that failed
   sends this too, and a request that arrives late cannot surprise anybody.
 - **200** also for a `lost` message while the program is away, or when no program can run the chat any more (its agent is
   gone or has another harness): the server gives back what it has.
-- **409** `outcome_unknown`, when no program can run the chat any more and nobody knows whether the agent got the message.
+- **409** `outcome_unknown`, when nobody knows whether the agent got the message: no program can run the chat any more, or
+  the one that runs does not know the id and that proves nothing (one before it kept no ids).
   It is not taken back, but **the whole message stands beside the code**, as in the answer above:
-  `{"detail": {"reason": "outcome_unknown", "messageId": "…", "text": "…", "attachments": […]}}`. The client can put it into
+  `{"detail": {"reason": "outcome_unknown", "messageId": "…", "text": "…", "attachments": […], "origin": …}}`. The client can put it into
   the field and says that the agent may have it already.
+- `chars` beside the text, with 200 or 409: the server never had more than this beginning, and the whole text had so many
+  characters. The client says that it is cut. Only for a message that was sent before the server kept the words.
 - **409** `already_running`: the agent has it. **409** `unsupported`: this chat's program cannot take one back.
 - **503** `agent_unreachable`: nobody can say, so it is **not** withdrawn. Ask again later.
+
+### `POST /messages/{id}/dismiss`
+
+"I have seen it", for a message whose `DELETE` says `outcome_unknown`, without a body. It leaves `state.queue`, and its word is
+`dismissed`. The server never hands it to an agent again; `DELETE` still has its text, and takes it back for certain if the
+program that had it is there again. If the journal shows one day that it ran, its
+entry is there like any other. **The server does not check that anybody has seen the text.** The client sees to it: it sends
+`DELETE` first, shows the text, and offers this only then.
+
+- **200** `{}`, however often.
+- **409** `unsupported`: somebody can tell: the chat's program knows the message or proves that it never came, or the
+  message is `lost` or taken back. Use `DELETE`. **503** `agent_unreachable`: the program does not answer; try again.
+- **409** `too_early`: less than a minute ago it was sent, and it can still arrive. Try again then.
+- **409** `already_running`: its entry is in the chat. **404** `message_unknown`.
 
 ### `POST /attachments`
 
@@ -165,11 +183,11 @@ What crosses without anything dying:
 
 ### `POST /cancel`
 
-`{}` or `{"takeBack": true}`. **Stop comes first and is one call.** It ends everything of the chat that works: the
+`{}`, or `takeBack` and `stopId`, as in `{"takeBack": true, "stopId": "<uuid>"}`. **Stop comes first and is one call.** It ends everything of the chat that works: the
 running turn, and helpers that work on after the reply (`state.canStop`). With `takeBack` it then takes the waiting
 messages back, so that none of them begins the next turn.
 
-- **202** `{"withdrawn": [{"messageId", "text", "attachments"}], "kept": ["<id>"]}`: the stop is under way. That it is over the client learns
+- **202** `{"withdrawn": [{"messageId", "text", "attachments", "origin"}], "kept": ["<id>"]}`: the stop is under way. That it is over the client learns
   from the turn entry and `state.lastStop`; until then it says "stopping". Of two devices that press Stop only
   one gets the texts, the other an empty list.
 - **409** `nothing_running`: no error for the client. The server says it only when the state **and** the agent say so,
@@ -178,13 +196,26 @@ messages back, so that none of them begins the next turn.
   it saw waiting; that brings the text again, however often.
 - `kept`: these could **not** be taken back and still wait, held by the stop: its program is too old for that, or it
   could not write it down. One whose turn has begun is never in it. They stay in `state.queue`; the client says so and never drops them.
+- **`origin` on every item that comes back**: who wrote it (`operator` · `voice` · `request` · `task` · `nudge` · `handoff`), `null` = nobody
+  knows. Only `operator` belongs into the field by itself. Every other text is shown beside it, for copying.
 - A `messageId` can be `null` in `withdrawn`: the message was sent without one (today's view with the chat core off, or
-  something the agent's own side put in). Its text is in this answer and **nowhere else**: the client puts it back into
-  the field like the others, and cannot ask for it again.
-- **The same stop can arrive twice**, because a browser repeats a request by itself when the connection drops. The
-  second answer is `nothing_running` (409), or 202 with an empty `withdrawn`: the first one has the texts, and perhaps
-  nobody got it. So after a 409 or an empty list, too, the client sends `DELETE` for each message it saw waiting. The
-  answer is the whole text (it was taken back), or `already_running` (it was not).
+  something the agent's own side put in). Its `origin` is null too, and its text is in this answer and **nowhere else**: the
+  client shows it for copying, and cannot ask for it again.
+- **The same stop can arrive twice**, because a browser repeats a request by itself when the connection drops. So the
+  client sends **`"stopId": "<uuid>"`**: a new one for every tap, the same one when it repeats a request itself. A stop
+  with an id is carried out **once**, and its id is on the server's disk before the chat's program is asked:
+  - The same id again gets the first answer, with the same texts, for a day. It waits up to 20 seconds while the first
+    one is still under way, and it **never stops anything**, also not what has begun since.
+  - **503** `not_stored`: the id could not be stored, so nobody was asked and nothing was stopped.
+  - **503** `stop_unknown`: the first one began, and nobody knows its outcome (the server died in between, or the
+    program did not answer, or the database went away after the stop). Never `nothing_running`. Beside the code can stand
+    `withdrawn` and `kept`, as in the 202: texts the server had in its hand and could not store. The client treats them
+    like those of a 202. The client looks at the state, sends `DELETE` for each message it
+    saw waiting, and offers Stop again, with a **new** id.
+- **Without a `stopId`** the second one is a stop of its own: it answers `nothing_running` (409), or 202 with an empty
+  `withdrawn`, while the first one has the texts, and perhaps nobody got it. So after a 409 or an empty list, too, the
+  client sends `DELETE` for each message it saw waiting. The answer is the whole text (it was taken back), or
+  `already_running` (it was not).
 
 ### `POST /requests/{key}/answer`
 
@@ -228,6 +259,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `nothing_running` | cancel | nothing |
 | 409 | `conflict` | answer | "already answered" |
 | 409 | `already_running` | take back | nothing: the agent has it |
+| 409 | `too_early` | dismiss | nothing yet: the message can still arrive; offer it again after a minute |
 | 409 | `outcome_unknown` | take back; `text` and `attachments` are beside it | offer the text for the field, and say that the agent may have it already |
 | 409 | `message_id_conflict` | send: this id was used for other words | send it as a new message |
 | 409 | `message_withdrawn` | send, again | send it as a new message |
@@ -244,4 +276,5 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 422 | `install_blocked` | send: such a command does not go through the chat | edit |
 | 422 | `session_command_blocked` | send: the same | edit |
 | 503 | `agent_unreachable` | everywhere | like no answer: nobody knows whether it was done |
-| 503 | `not_stored` | send | like no answer; nothing went to the agent |
+| 503 | `not_stored` | send, answer, cancel with a `stopId` | like no answer; nothing went to the agent |
+| 503 | `stop_unknown` | cancel; `withdrawn` and `kept` can be beside it | look at the state, `DELETE` what waited, offer Stop with a new id |

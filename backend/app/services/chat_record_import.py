@@ -457,6 +457,9 @@ class ChatRecordSync:
             async with database.async_session_maker() as db:
                 purged = await chat_record.purge_expired(db)
                 await reference_cleanup.delete_unsent_chat_files(db, before=utcnow() - UNSENT_FILES_KEPT)
+                from app.services import chat_stops
+
+                await chat_stops.forget(db, before=utcnow() - chat_stops.KEPT)
             if purged:
                 logger.info("chat record sweep: purged %d deleted chat(s)", purged)
             # Cleared chats lose the events before their clear point after

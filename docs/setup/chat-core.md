@@ -44,25 +44,28 @@ before". From then on MC writes down itself what the operator sends, and nothing
    keeps the words, how many journals it could read then, and names with `!` each one it could not. Or in the database:
    `SELECT since, key AS journal, value IS NOT NULL AND value <> 'null' AS measured FROM chat_words_kept, jsonb_each(journals)
    WHERE ended_at IS NULL;`. A journal that could not be read cannot be measured later: nobody knows any more what was
-   written since. Nothing in it counts as "from before" then, so its older messages say "no record". To measure once more,
-   switch the core off and on again (below) while nobody works.
+   written since. Nothing in it counts as "from before" then, so its older messages say "no record", for good. Switching off
+   and on again does not help them: it only measures what is written while the core is off. So make the journal readable first,
+   and then switch on.
 
 **One agent only? Only half of it.** The journal can be on for one agent: write `- OMP_ACP_CHAT_JOURNAL=1` into its service
 instead of the line with `${…}`; MC keeps it. Then only this agent's chats are read and compared. But `CHAT_CORE_MODE` has
 no list of agents. With `shadow` MC writes down what is sent to **every** agent on the chat daemon, and every message to
-them gets an id. What the operator sees stays the same, and if the database hangs, a message waits at most
-3 seconds for this and then goes out.
+them gets an id. What the operator sees stays the same, and if the database hangs, a message waits up to
+3 seconds before it goes out and up to 3 seconds afterwards, so about 6 seconds in all.
 
 A sealed place has no `${…}` in its environment. MC writes the value itself there, when it writes the file.
 
 ## Switch it off
 
-Set the line back and make the containers anew. First the reader, then the writers. Journals that are
+Set the line back and make the containers anew. First the reader, then the writers. A worker that still runs with the old
+value does no harm: it reads nothing once the backend has stopped keeping the words. Journals that are
 there stay; they do no harm and can be deleted. The old record was written all the time.
 
 MC remembers every time in which it kept the words (`chat_words_kept`, one row each; never delete one). Switched on again,
 only what was written while it was off counts as "from before" in addition. What had no record in a time before has none
-for good.
+for good. The comparison names each journal that could not be read when the core was switched on, and each one that could not
+be read when it was switched off.
 
 ## Record one test chat in full
 

@@ -57,19 +57,24 @@ def keeping() -> bool:
     return settings.chat_core_mode != "off" and settings.chat_record_enabled
 
 
-async def since(db: AsyncSession) -> datetime:
-    """Since when it does so now. Asked for the first time it is now, and
-    what stands in the journals is old. Does not commit."""
-    query = select(ChatWordsKept.since).where(ChatWordsKept.ended_at.is_(None)).order_by(ChatWordsKept.id.desc()).limit(1)
-    began = (await db.exec(query)).first()
-    if began is None:
+async def since(db: AsyncSession) -> datetime | None:
+    """Since when it does so now; ``None`` = it does not. Whoever reads
+    journals waits then: a worker of before the switching off can still run,
+    and only the process that sends knows whether the words are kept."""
+    began = (await db.exec(select(ChatWordsKept.since).where(
+        ChatWordsKept.ended_at.is_(None)).order_by(ChatWordsKept.id.desc()).limit(1))).first()
+    return None if began is None else _aware(began)
+
+
+async def _begin(db: AsyncSession) -> None:
+    """It does so from now on, and what stands in the journals is old; a time
+    that goes on stays. Only for :func:`mark_start`. Does not commit."""
+    if await since(db) is None:
         last = (await db.exec(select(func.max(ChatWordsKept.id)))).one()
         there = await _journals()
         dialect = db.bind.dialect.name if db.bind is not None else "postgresql"
         await db.execute((pg_insert if dialect == "postgresql" else sqlite_insert)(ChatWordsKept.__table__)
                          .values(id=(last or 0) + 1, since=utcnow(), journals=there).on_conflict_do_nothing())
-        began = (await db.exec(query)).one()
-    return _aware(began)
 
 
 #: Seconds between the looks at a journal that cannot be read at that moment.
@@ -143,7 +148,7 @@ async def mark_start() -> None:
     time stays: what had no record in it must not become old."""
     async with database.async_session_maker() as db:
         if keeping():
-            await since(db)
+            await _begin(db)
         else:
             row = (await db.exec(select(ChatWordsKept).where(ChatWordsKept.ended_at.is_(None)))).first()
             if row is not None:
@@ -151,6 +156,16 @@ async def mark_start() -> None:
                 row.ended_at, row.ended = utcnow(), {k: v and {"bytes": v["bytes"]} for k, v in there.items()}
                 db.add(row)
         await db.commit()
+
+
+async def mark_start_surely(every: float = 10.0) -> None:
+    """Until it is done: nobody reads a journal before."""
+    while True:
+        try:
+            return await mark_start()
+        except Exception:  # noqa: BLE001 — the database can be away for a while
+            logger.error("chat core: not marked since when the words are kept, trying again", exc_info=True)
+            await asyncio.sleep(every)
 
 
 def _aware(value: datetime) -> datetime:

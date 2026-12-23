@@ -6781,6 +6781,7 @@
       "chat_gone": "the chat is no longer here",
       "unknown_command": "the server does not know this command yet",
       "already_running": "the agent already has it",
+      "too_early": "it can still arrive, wait a minute",
       "message_withdrawn": "this message was taken back",
       "attachment_unknown": "the file is no longer there, add it again",
       "chat_archived": "the chat is in the archive",
@@ -6795,7 +6796,8 @@
       "empty": "there is nothing to send",
       "bad_text": "the text contains characters that cannot be sent",
       "agent_unreachable": "the agent does not respond",
-      "not_stored": "the message could not be stored"
+      "not_stored": "the message could not be stored",
+      "stop_unknown": "nobody can say whether the stop arrived"
     },
     "notice": {
       "already_arrived": "Already with the agent.",

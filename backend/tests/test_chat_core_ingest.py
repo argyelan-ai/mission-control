@@ -30,6 +30,7 @@ from tests.chat_journal_kit import (
     session_row,
     source,
     to_end,
+    words_kept,
 )
 from tests.test_chat_core_write import _db, _msg, _put
 from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
@@ -182,6 +183,7 @@ async def test_a_file_replaced_by_a_longer_one_is_noticed(tmp_path):
 
 
 async def test_a_file_that_was_taken_away_is_said_once(tmp_path, monkeypatch, flag_on):  # noqa: F811
+    await words_kept()
     j, chat = await _start(tmp_path)
     j.write(j.say("e:t1:1", "a"))
 
@@ -209,6 +211,7 @@ async def test_a_line_longer_than_any_may_be_does_not_stop_the_journal(tmp_path,
 
 
 async def test_a_format_that_is_not_known_is_not_read(tmp_path):
+    await words_kept()
     j = Journal(tmp_path)
     j.write(j.line("opened", format=2, session=j.native), j.say("e:t1:1", "?"))
     chat = await core_chat(j.native)
@@ -460,6 +463,7 @@ async def test_text_the_database_cannot_hold(tmp_path):
 
 
 async def test_a_line_the_database_refuses_is_skipped_and_said_alone(tmp_path, monkeypatch, flag_on):  # noqa: F811
+    await words_kept()
     j, chat = await _start(tmp_path)
     j.write(*[j.say(f"e:t1:{i}", "poison" if i == 4 else f"ok {i}") for i in range(8)])
     real = write.put_entries
@@ -678,6 +682,7 @@ async def test_off_means_no_ingester(monkeypatch, flag_on):  # noqa: F811
 
 
 async def test_the_service_follows_and_one_broken_journal_stops_no_other(tmp_path, monkeypatch, flag_on):  # noqa: F811
+    await words_kept()
     monkeypatch.setattr(ingest, "TICK_S", 0.01)
     a, chat_a = await _start(tmp_path)
     b, chat_b = await _start(tmp_path)
