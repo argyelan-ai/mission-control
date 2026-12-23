@@ -339,6 +339,7 @@ def test_task_steps_preview_reader_raises_without_a_seal_state(tmp_path):
 #: "non-emitting: …": the site never parses or emits text.
 ADAPTER_FOR_SITES: dict[tuple[str, str], str] = {
     ("services/chat_journals.py", "_journals_of"): "finds journals; each line passes seal_event in _source",
+    ("services/chat_journals.py", "_can_look"): "non-emitting: whether the folders of the journals may be read",
     ("models/agent.py", "tasks_in_own_session"): "non-emitting: capability flag of the row",
     ("routers/agent_chat.py", "_resolve_transcript_path"): "row (main-chat history and stream)",
     ("routers/agent_chat.py", "_steps_target"): "non-emitting: applies() gate only",
