@@ -35,6 +35,7 @@ vi.mock("next/dynamic", () => ({
 }));
 
 import CoreChatPage from "../page";
+import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
 
 const row = (over: Partial<RecordChat>): RecordChat =>
   ({ id: "c-1", title: "Lead", harness: "omp", model: null, legacyAgentId: "a1", agentDefault: false, nativeSessionId: null,
@@ -119,6 +120,19 @@ describe("/chat — one chat in the new view", () => {
     nav.search = "";
     renderPage();
     expect(await screen.findByTestId("core-chat-not-found")).toBeInTheDocument();
+  });
+
+  it("a chat made a moment ago, the list in the cache older: 'Opening the chat…' while it is read again, never 'not here'", async () => {
+    nav.search = "id=c-new";
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(RECORD_CHATS_QUERY_KEY, { chats: [], enabled: true, coreOn: true });
+    let release: (v: unknown) => void = () => {};
+    vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise((r) => { release = r; }) as never);
+    render(<QueryClientProvider client={qc}><CoreChatPage /></QueryClientProvider>);
+    expect(await screen.findByTestId("core-chat-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("core-chat-not-found")).toBeNull();
+    release({ chats: [row({ id: "c-new" })], enabled: true, coreOn: true });
+    expect(await screen.findByTestId("conversation-view")).toHaveAttribute("data-chat", "c-new");
   });
 
   it("a chat of no agent outside the core has no other view: said, not blank", async () => {

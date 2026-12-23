@@ -7099,7 +7099,7 @@
     "sectionTitle": "Chat-Ansicht",
     "sectionDescription": "Wo neue Chats beginnen.",
     "previewLabel": "Neue Chat-Ansicht (Vorschau)",
-    "previewHint": "Neue Chats beginnen in der neuen Ansicht. Ein dort begonnener Chat lässt sich in die heutige Ansicht zurückholen.",
+    "previewHint": "Neue Chats beginnen in der neuen Ansicht.",
     "saveFailed": "Die Einstellung zur Chat-Ansicht ließ sich nicht speichern.",
     "draftChoice": "Ansicht des neuen Chats",
     "draftNew": "Neue Ansicht",

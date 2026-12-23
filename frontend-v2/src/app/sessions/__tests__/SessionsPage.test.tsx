@@ -1789,12 +1789,13 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9", "/chat?id=d-2"]));
   });
 
-  it("a core chat's address never shows today's view first (it would drop `&chat=` as missing)", async () => {
+  it("preview on: a core chat's address never shows today's view first (it would drop `&chat=` as missing); it says it is opening", async () => {
+    preview = { preview: true };
     let answer: (v: unknown) => void = () => {};
     vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise((r) => { answer = r; }) as never);
     nav.searchParamsString = "agent=agent-2&chat=c-9";
     renderPage();
-    await screen.findByTestId("chat-view-stub");
+    expect(await screen.findByTestId("door-wait")).toHaveTextContent("Opening the chat…");
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByText("Chat: Nova")).toBeNull();
     answer({ chats: [rec({ core: true })], enabled: true, coreOn: true });
@@ -1802,7 +1803,19 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(screen.queryByText("Chat: Nova")).toBeNull();
   });
 
+  it("preview off and no chat of the core known yet: the address opens today's view AT ONCE, as before; the door moves it only if the list says so later", async () => {
+    let answer: (v: unknown) => void = () => {};
+    vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise((r) => { answer = r; }) as never);
+    nav.searchParamsString = "agent=agent-2&chat=c-9";
+    renderPage();
+    expect(await screen.findByText("Chat: Nova", undefined, { timeout: 500 })).toBeInTheDocument();
+    expect(screen.queryByTestId("door-wait")).toBeNull();
+    answer({ chats: [rec({ core: true })], enabled: true, coreOn: true });
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9"]));
+  });
+
   it("a list that never answers holds the chat at most a moment (2 s), then it opens as today", async () => {
+    preview = { preview: true };
     vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise(() => {}) as never);
     nav.searchParamsString = "agent=agent-2&chat=c-9";
     renderPage();
@@ -1834,6 +1847,20 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     renderPage();
     expect(await screen.findByText("Chat: Nova")).toBeInTheDocument();
     expect(nav.replaced.some((u) => u.startsWith("/chat"))).toBe(false);
+  });
+
+  it("the list fails (503) for an address with a further chat: the address stays, no chat opens, it says so and offers to try again", async () => {
+    const list = vi.spyOn(api.chatRecord, "listChats").mockRejectedValue(new Error("API 503: down"));
+    nav.searchParamsString = "agent=agent-2&chat=c-9";
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByTestId("door-failed")).toHaveTextContent("This chat can't be opened right now: the chat list can't be read.");
+    expect(screen.queryByText("Chat: Nova")).toBeNull();
+    expect(nav.replaced).toEqual([]);
+    expect(nav.pushed).toEqual([]);
+    list.mockResolvedValue({ chats: [rec({ core: true })], enabled: true, coreOn: true });
+    await user.click(within(screen.getByTestId("door-failed")).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9"]));
   });
 
   it("preview off: the draft has no view choice and makes today's chat exactly as before", async () => {
@@ -1868,6 +1895,40 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(calls).toEqual(["create:agent-2:true", "core:chat-7:Sag PONG"]);
     expect(record.sendToChat).not.toHaveBeenCalled();
     expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("preview on: the made chat goes into the list at once, so /chat shows it without waiting for the list", async () => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", title: "New chat", legacyAgentId: "agent-2", core: true } as never);
+    const { qc } = renderPage();
+    let cached: { chats: { id: string; core?: boolean; legacyAgentId?: string | null }[] } | undefined;
+    core.send.mockImplementation(async () => void (cached = qc.getQueryData(["chat-record", "chats"])));
+    await screen.findByTestId("draft-view-choice");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
+    expect(cached?.chats.find((c) => c.id === "chat-7")).toMatchObject({ core: true, legacyAgentId: "agent-2" });
+  });
+
+  it("preview on: the answer to the creation is lost; the repeat takes the empty chat it made, never a second one", async () => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    const list = vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [], enabled: true, coreOn: true });
+    const create = vi.spyOn(api.chatRecord, "createChat").mockImplementation(async () => {
+      // made on the server, but the answer never arrives
+      list.mockResolvedValue({ chats: [rec({ id: "lost-1", core: true })], enabled: true, coreOn: true });
+      throw new Error("Failed to fetch");
+    });
+    renderPage();
+    await screen.findByTestId("draft-view-choice");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(record.draftRejected).toBe(1));
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=lost-1"]));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(core.send).toHaveBeenCalledWith("lost-1", "Sag PONG");
   });
 
   it("preview on, today's view picked: today's chat, made as before", async () => {
@@ -2107,6 +2168,8 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
       mkAgent({ id: "agent-2", name: "Agent Two" }),
     ]);
     vi.spyOn(api.agents, "listHostSessions").mockResolvedValue([]);
+    // The record answers (no chat of the core): further-chat links open as today.
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [], enabled: true });
   });
 
   afterEach(() => {

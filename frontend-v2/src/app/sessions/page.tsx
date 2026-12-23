@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, type RecordChat, type RecordChatList } from "@/lib/api";
 import { useAppStore } from "@/lib/store";
 import { C, alpha } from "@/lib/colors";
 import { SessionSidebar } from "@/components/chat/SessionSidebar";
@@ -15,6 +15,7 @@ import { carryJumpParams, withoutJumpParams } from "@/components/chat/messageJum
 import { AgentChip } from "@/components/chat/AgentChip";
 import { DraftViewChoice, type DraftView } from "@/components/chat/DraftViewChoice";
 import { coreDoorFor, coreViewHref } from "@/lib/chatDoor";
+import { ChatDoorNotice } from "@/components/chat/ChatDoorNotice";
 import { sendIntoCoreChat } from "@/lib/coreChatStart";
 import { useChatViewPreview } from "@/hooks/useChatViewPreview";
 import { defaultNewChatAgent, handOverFirstMessage, newChatChoices } from "@/lib/chatList";
@@ -243,21 +244,35 @@ function SessionsPageContent() {
   // The record's list says which chats live in the chat core (`core`): the
   // door in the URL effect below sends those to the new view. The same
   // query as the chat list's and the draft's — one request serves all.
-  const { data: doorList, isPending: doorListAsked } = useQuery({
+  const {
+    data: doorList,
+    isPending: doorListAsked,
+    error: doorListError,
+    refetch: refetchDoorList,
+  } = useQuery({
     queryKey: RECORD_CHATS_QUERY_KEY,
     queryFn: () => api.chatRecord.listChats(),
     retry: false,
   });
-  // A list that does not answer holds a chat only a moment: after
-  // DOOR_WAIT_MS it opens as today (and still goes on to the new view if
-  // the list answers later and names it as a chat in the core).
+  const chatViewPreview = useChatViewPreview();
+  // Only with the preview on does an address wait for the list (with a sign
+  // that it opens), and then a moment at most: after DOOR_WAIT_MS it opens as
+  // today. With the preview off it opens at once, as before. Either way the
+  // door still moves it on if the list names it as a chat of the core later.
   const [doorWaited, setDoorWaited] = useState(false);
   useEffect(() => {
     if (!doorListAsked) return;
     const timer = setTimeout(() => setDoorWaited(true), DOOR_WAIT_MS);
     return () => clearTimeout(timer);
   }, [doorListAsked]);
-  const doorListPending = doorListAsked && !doorWaited;
+  const doorListPending = doorListAsked && !doorWaited && chatViewPreview.on;
+  // The list could not be read (not: the record is off, 404). A further chat
+  // (`&chat=`) may then live in the core, which today's view cannot read: it
+  // would drop the chat and show another one. So it waits, says so, and
+  // offers to try again.
+  const doorListFailed = !!doorListError && !doorListError.message.startsWith("API 404");
+  const doorAgent = !drafting ? searchParams.get("agent") : null;
+  const doorHold = !doorAgent ? null : doorListPending ? "wait" : doorListFailed && searchParams.get("chat") ? "failed" : null;
   const isAdmin = useIsAdmin();
   const [selected, setSelected] = useState<AgentWithState | null>(null);
   // The group selection deliberately sits NEXT TO the agent selection instead of in a
@@ -673,7 +688,7 @@ function SessionsPageContent() {
     // (replace, so back skips this address). Until the record's list has
     // answered nothing opens; a list that cannot be read opens as before.
     if (agentParam && !drafting) {
-      if (doorListPending) return;
+      if (doorListPending || (doorListFailed && chatParam)) return;
       const door = coreDoorFor(doorList?.chats ?? [], agentParam, chatParam);
       if (door) {
         router.replace(door, { scroll: false });
@@ -768,7 +783,7 @@ function SessionsPageContent() {
       // only the marker goes.
       router.replace(url, { scroll: false });
     }
-  }, [searchParams, agents, groups, router, pathname, doorList, doorListPending, drafting]);
+  }, [searchParams, agents, groups, router, pathname, doorList, doorListPending, doorListFailed, drafting]);
 
   // The chat header's back chevron. On the phone the list is the history
   // entry behind an open chat (see above), so the chevron goes back exactly
@@ -892,7 +907,6 @@ function SessionsPageContent() {
   // The new view's preview (one person's switch, admins only) offers a chat
   // in the core — only while the core runs (`coreOn`), and never a guess:
   // an unread list or setting offers nothing.
-  const chatViewPreview = useChatViewPreview();
   const coreOffered = newChatsOn && chatViewPreview.on && recordList !== undefined && recordList.coreOn === true;
   // Only chat partners: an agent without a chat transcript (Hermes, Jarvis)
   // opens a terminal, not a chat — the chip leaves it out.
@@ -917,6 +931,29 @@ function SessionsPageContent() {
     const run = draftQueue.current.then(() => sendDraftNow(agent, text));
     draftQueue.current = run.catch(() => {});
     return run;
+  }
+
+  /** A chat of the core for this agent. An empty one it has already (the
+   *  answer to an earlier creation was lost, or a first line failed) is taken
+   *  again, so a repeat never leaves two. A new one goes into the list at once:
+   *  `/chat` shows it from the creation's own answer, not after the list. */
+  async function beginInCore(agentId: string): Promise<RecordChat> {
+    const fresh = await qc
+      .fetchQuery({ queryKey: RECORD_CHATS_QUERY_KEY, queryFn: () => api.chatRecord.listChats(), staleTime: 0 })
+      .catch(() => undefined);
+    const empty = fresh?.chats?.find(
+      (c) => c.core === true && c.legacyAgentId === agentId && !c.agentDefault && !c.archived && !c.lastActivityAt,
+    );
+    if (empty) return empty;
+    const made = await api.chatRecord.createChat(agentId, { core: true });
+    const row: RecordChat = { ...made, legacyAgentId: made.legacyAgentId ?? agentId, core: true };
+    qc.setQueryData<RecordChatList>(RECORD_CHATS_QUERY_KEY, (old) => ({
+      enabled: true,
+      coreOn: true,
+      ...old,
+      chats: [row, ...(old?.chats ?? []).filter((c) => c.id !== row.id)],
+    }));
+    return row;
   }
 
   async function sendDraftNow(agent: AgentWithState, text: string): Promise<void> {
@@ -946,7 +983,7 @@ function SessionsPageContent() {
     }
     try {
       if (draftChat.current?.agentId !== agent.id || draftChat.current.core !== intoCore) {
-        const making = intoCore ? api.chatRecord.createChat(agent.id, { core: true }) : api.chatRecord.createChat(agent.id);
+        const making = intoCore ? beginInCore(agent.id) : api.chatRecord.createChat(agent.id);
         const made = withTimeout(making, NEW_CHAT_TIMEOUT_MS).then((c) => c.id);
         const entry = { agentId: agent.id, core: intoCore, chatId: made };
         draftChat.current = entry;
@@ -1063,7 +1100,7 @@ function SessionsPageContent() {
   // list + chat side by side, so every branch below resolves via `md:` classes.
   // A group is also a "chat screen" in the phone stack — otherwise
   // you tap a group and land back in the list.
-  const onChatScreen = !allChats && (drafting || (mobileView === "chat" && (!!selectedLive || !!selectedGroupId || !!selectedHeadId)));
+  const onChatScreen = !allChats && (drafting || !!doorHold || (mobileView === "chat" && (!!selectedLive || !!selectedGroupId || !!selectedHeadId)));
   // On the phone the list screen keeps the last chat mounted but hidden; a
   // live voice call must float there, not dock into the invisible chat.
   const phone = usePhoneViewport();
@@ -1262,6 +1299,10 @@ function SessionsPageContent() {
                   qc.invalidateQueries({ queryKey: ["groups"] });
                 }}
               />
+            ) : doorHold === "wait" ? (
+              <ChatDoorNotice testId="door-wait" text={tChatView("loading")} />
+            ) : doorHold === "failed" ? (
+              <ChatDoorNotice testId="door-failed" text={tChatView("listFailed")} onAgain={() => void refetchDoorList()} />
             ) : isLoading && !selectedLive ? null : (
               // `key` stays on the id, not the object: re-keying on every
               // refetch would remount the chat (and drop its SSE subscription

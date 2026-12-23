@@ -12,15 +12,14 @@
  * and the page says that nothing can be sent.
  */
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import AppShell from "@/components/layout/AppShell";
 import { api } from "@/lib/api";
-import { C } from "@/lib/colors";
 import { ALL_CHATS_HREF } from "@/lib/chatLinks";
+import { ChatDoorNotice as Notice } from "@/components/chat/ChatDoorNotice";
 import { coreViewHref, todaysChatHref } from "@/lib/chatDoor";
 import { rememberChat } from "@/lib/recentChats";
 import { setOpenChat } from "@/components/layout/useChatList";
@@ -31,37 +30,6 @@ const ConversationView = dynamic(
   () => import("@/components/conversation/ConversationView").then((m) => m.ConversationView),
   { ssr: false },
 );
-
-/** A sentence instead of a chat, with the way to the list. */
-function Notice({ text, onAgain, testId }: { text: string; onAgain?: () => void; testId: string }) {
-  const t = useTranslations("chatView");
-  return (
-    <div data-testid={testId} role="status" className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
-      <p className="max-w-sm text-sm" style={{ color: C.textSecondary }}>
-        {text}
-      </p>
-      <div className="flex items-center gap-2">
-        {onAgain && (
-          <button
-            type="button"
-            onClick={onAgain}
-            className="min-h-touch rounded-md px-3 text-sm cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
-            style={{ color: C.textPrimary, border: `1px solid ${C.border}` }}
-          >
-            {t("tryAgain")}
-          </button>
-        )}
-        <Link
-          href={ALL_CHATS_HREF}
-          className="inline-flex items-center min-h-touch rounded-md px-3 text-sm transition-colors hover:bg-[var(--color-bg-hover)]"
-          style={{ color: C.textSecondary }}
-        >
-          {t("toList")}
-        </Link>
-      </div>
-    </div>
-  );
-}
 
 function CoreChat() {
   const t = useTranslations("chatView");
@@ -95,6 +63,9 @@ function CoreChat() {
   if (list.isError || list.data?.enabled === false) {
     return <Notice testId="core-chat-list-failed" text={t("listFailed")} onAgain={() => void list.refetch()} />;
   }
+  // A chat made a moment ago may not be in the list the cache holds yet:
+  // while the list is read again it is "opening", not "not here".
+  if (!chat && list.isFetching) return <Notice testId="core-chat-loading" text={t("loading")} />;
   if (!chat) return <Notice testId="core-chat-not-found" text={t("notFound")} />;
   if (!inCore) {
     return elsewhere ? <Notice testId="core-chat-loading" text={t("loading")} /> : <Notice testId="core-chat-no-place" text={t("noPlace")} />;

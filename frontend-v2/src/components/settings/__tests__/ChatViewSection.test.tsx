@@ -42,7 +42,7 @@ describe("Settings › Chat view", () => {
     for (const v of [null, undefined, {}, { preview: "yes" }, { preview: 1 }, true]) expect(previewOf(v)).toBe(false);
   });
 
-  it("off by default; says it is a preview whose chats can be brought back; a tap stores it for this person", async () => {
+  it("off by default; says what it does, and promises no way back that no button offers; a tap stores it for this person", async () => {
     vi.spyOn(api.settings, "get").mockResolvedValue({ key: "chat.view", value: null });
     const set = vi.spyOn(api.settings, "set").mockResolvedValue({ key: "chat.view", value: { preview: true } });
     const user = userEvent.setup();
@@ -50,7 +50,8 @@ describe("Settings › Chat view", () => {
     const sw = await screen.findByRole("switch", { name: "New chat view (preview)" });
     await waitFor(() => expect(sw).not.toBeDisabled());
     expect(sw).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByText(/A chat begun there can be brought back to today's view\./)).toBeInTheDocument();
+    expect(screen.getByText("New chats begin in the new view.")).toBeInTheDocument();
+    expect(screen.queryByText(/brought back/)).toBeNull();
     await user.click(sw);
     expect(set).toHaveBeenCalledWith("chat.view", { preview: true });
     expect(sw).toHaveAttribute("aria-checked", "true");
