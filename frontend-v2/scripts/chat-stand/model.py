@@ -87,6 +87,8 @@ SCENES = {
     "leaves": [helper("SlowHelper", "Count slowly"), say("I have started a helper and will tell you when it is done."),
                say("The helper is done. It found nothing wrong.")],
     "short": [say("A short answer.")],
+    "permit": [call("bash", command="rm -rf build"), say("It was not allowed.")],
+    "hidden": [call("bash", command="echo \u202e; hs"), say("Done.")],
     "nothing": [{}],
     "fail": [{"think": "I start with the file.", "calls": [("read", {"path": "src/app.ts"})]}, {"status": 400}],
     "many": [*[call("bash", command=f"echo step {n}") for n in range(1, 201)], say("200 steps.")],

@@ -86,6 +86,8 @@ const control = {
 };
 let alive = true;
 let frozen = false;
+let asks = false;
+let slow = false;
 /** The agent dies, or comes back and is ready: a check that ended early must not leave it dead for the next. */
 async function agent(on) {
   if (on === alive) return {};
@@ -139,6 +141,8 @@ const names = new Map();
 const real = {
   reset: async () => {
     if (frozen) await real.silent({ on: false });
+    if (slow) await real.opening({ on: false });
+    if (asks) await real.permissions({ ask: false });
     if (!alive) await agent(true);
     // The daemon holds three further chats at most, and a working one stays open.
     for (const id of new Set([chat, ...names.values()])) await fetch(new URL(`/api/v1/chat-record/chats/${id}/cancel`, TO), { method: "POST", headers: head, body: JSON.stringify({ takeBack: true }) }).catch(() => {});
@@ -158,6 +162,18 @@ const real = {
     return { ...page, received: Array.from({ length: heard }, (_, i) => i) };
   },
   agent: (said) => agent(said.alive),
+  /** From its next start on omp asks before it runs a command, and nobody answers. */
+  permissions: async ({ ask = true }) => {
+    await stand("box", "permissions", ask ? "ask" : "yolo");
+    await agent(false);
+    await agent(true);
+    asks = ask;
+    return {};
+  },
+  /** The program of a further chat takes its time to start. */
+  opening: async ({ on = true } = {}) => (await stand("box", "slow", on ? "8" : ""), (slow = on), {}),
+  /** Said in the chat by somebody who is not the operator. */
+  said: async ({ chat: name, origin, text }) => (await stand("box", "said", names.get(name) ?? chat, origin, text), {}),
   /** The agent is there and says nothing any more. */
   silent: async ({ on }) => (await stand("box", ...(on ? ["freeze", "all"] : ["thaw"])), (frozen = on), {}),
   /** The program under the daemon does not hear it any more: nobody can confirm a stop. */
