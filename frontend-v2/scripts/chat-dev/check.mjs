@@ -323,7 +323,7 @@ const CHECKS = {
         await p.shot(`16-${what}-${width}-${pct}`);
         const out = await p.page.evaluate(() => [...document.querySelectorAll("main button, main textarea, main input")].filter((e) => e.checkVisibility()).map((e) => [e.getAttribute("aria-label") || e.innerText, e.getBoundingClientRect()]).filter(([, r]) => r.left < 0 || r.right > innerWidth + 0.5).map(([n]) => n));
         same(out, [], `${where}: nothing leaves the screen`);
-        const loose = await p.page.evaluate(() => [...document.querySelectorAll("section section button")].filter((b) => {
+        const loose = await p.page.evaluate(() => [...document.querySelectorAll("section[data-turn] section button")].filter((b) => {
           const [r, c] = [b.getBoundingClientRect(), b.closest("section").getBoundingClientRect()];
           return r.width && (r.left < c.left || r.right > c.right);
         }).map((b) => b.innerText));

@@ -97,11 +97,11 @@ function Status({ chat, text, elsewhere, onAnswer, onSkip, skipStops, stopHere, 
   // the conversation keeps its place; Stop stays on top, always in sight.
   return (
     <div className="@container">
-      <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn("flex max-h-[32dvh] min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 text-xs md:px-1", waiting || stopUnconfirmed ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
+      <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn("flex max-h-[32dvh] min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pb-1.5 text-xs md:px-1", waiting || stopUnconfirmed ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
         <div className={cn("flex min-w-0 flex-1 items-center gap-2", stop && "@max-[16rem]:basis-full")}>{line}</div>
         {stop}
         {text && !stopUnconfirmed ? (
-          <div className="flex min-w-0 basis-full flex-wrap items-center gap-1.5 pb-1.5">
+          <div className="flex min-w-0 basis-full flex-wrap items-center gap-1.5">
             {text === "choose" ? <LineButton variant="outline" onClick={onAnswer}>{t("composer.sendAsAnswer")}</LineButton> : null}
             {onSkip ? <LineButton variant="outline" onClick={onSkip}>{t(skipStops ? "composer.stopAndSend" : text === "blocked" ? "composer.skipAndSend" : "composer.asMessage")}</LineButton> : null}
           </div>
