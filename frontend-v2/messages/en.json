@@ -6765,6 +6765,7 @@
       "edit": "Edit",
       "signIn": "Sign in",
       "queued": "Waiting until the agent is done",
+      "down": "Waiting until the agent starts again",
       "takeBack": "Take back",
       "starting": "Starting …",
       "lost": "The agent didn’t get it",

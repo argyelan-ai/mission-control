@@ -211,7 +211,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   else if (status.kind === "queued")
     line = (
       <>
-        <span className="flex items-center gap-1.5"><IconClock aria-hidden className="size-3.5" stroke={STROKE} />{t(kept ? "message.kept" : "message.queued")}</span>
+        <span className="flex items-center gap-1.5"><IconClock aria-hidden className="size-3.5" stroke={STROKE} />{t(kept ? "message.kept" : status.down ? "message.down" : "message.queued")}</span>
         {may ? <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button> : null}
       </>
     );

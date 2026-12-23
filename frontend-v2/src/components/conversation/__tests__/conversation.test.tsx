@@ -1488,7 +1488,38 @@ describe("a message that waits", () => {
     expect(button(M.takeBack)).toBeEnabled();
   });
 
+  const queued = (working: "yes" | "no") => state(2, { working, turn: { status: "idle" }, queue: [{ messageId: "m", origin: "operator", state: "queued", text: "first words" }] });
+  it.each([
+    ["the program is gone", { reason: "error", code: "rpc_error" }, "no", M.down],
+    ["it was started anew", { reason: "interrupted", code: "restarted" }, "no", M.down],
+    ["a helper still works", { reason: "error", code: "rpc_error" }, "yes", M.queued],
+    ["nobody confirmed the stop", { reason: "error", code: "stop_incomplete" }, "no", M.queued],
+    ["it was answered since", { reason: "completed" }, "no", M.queued],
+  ] as const)("nothing of the chat runs and %s: it does not wait for a work that is not there", async (_, last, working, words) => {
+    server.write("t0", turn("ended", { reason: "error", code: "rpc_error" }), { turn: "S" });
+    server.write("t", turn("ended", last), { turn: "T" });
+    server.state = queued(working);
+    await show();
+    expect(document.querySelector("article")).toHaveTextContent(words);
+    expect(button(M.takeBack)).toBeEnabled();
+  });
+
+  it("kept by a stop: that is said, also when the program is gone", async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.state = waits("running");
+    transport = server.transport({ cancel: async () => ({ withdrawn: [], kept: ["m"] }) });
+    await show();
+    fireEvent.click(button(en.conversation.composer.stop)!);
+    await tick();
+    server.write("t", turn("ended", { reason: "error", code: "process_exit" }), { turn: "T" });
+    server.state = queued("no");
+    server.push({ type: "state", state: server.state });
+    await tick();
+    expect(document.querySelector("article")).toHaveTextContent(M.kept);
+  });
+
   it("behind a turn that runs: it says so", async () => {
+    server.write("t0", turn("ended", { reason: "error" }), { turn: "S" });
     server.write("t", turn("running"), { turn: "T" });
     server.state = waits("running");
     await show();

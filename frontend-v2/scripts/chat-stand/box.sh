@@ -1,6 +1,6 @@
 #!/bin/sh
 # Inside the agent's container: setup | model | daemon | ready | kill | heard | weather <fast|slow> | freeze <all|omp> | thaw
-# | permissions <ask|yolo> | slow <seconds> | said <chat> <origin> <text>.
+# | permissions <ask|yolo> | slow <seconds> | broken <yes|> | said <chat> <origin> <text>.
 # As backend/tests/fixtures/real_omp/box.sh, but its folders are where MC looks.
 export HOME=/tmp/box OMP_HOME=/tmp/box/.omp OMP_PROFILE=mc-agent OMP_MODEL_SELECTOR=mc-openai/fake
 export PI_CODING_AGENT_DIR=$OMP_HOME/profiles/mc-agent/agent OMP_ACP_CHAT_SOCKET=/shared/chat.sock
@@ -8,8 +8,8 @@ SESSIONS=/shared/home/.mc/agents/stand/omp-sessions
 case "$1" in
 setup)
     mkdir -p "$PI_CODING_AGENT_DIR" /workspace/chat "$SESSIONS"
-    # In front of omp: it can take its time to start (`slow`).
-    mkdir -p /tmp/bin && printf '#!/bin/sh\n[ -s /tmp/slow ] && sleep "$(cat /tmp/slow)"\nexec %s "$@"\n' "$(command -v omp)" > /tmp/bin/omp
+    # In front of omp: it can take its time to start (`slow`), or not start at all (`broken`).
+    mkdir -p /tmp/bin && printf '#!/bin/sh\n[ -s /tmp/broken ] && exit 1\n[ -s /tmp/slow ] && sleep "$(cat /tmp/slow)"\nexec %s "$@"\n' "$(command -v omp)" > /tmp/bin/omp
     # The way a permission is asked for outside the chat. Here nobody ever answers.
     cat > /tmp/bin/mc <<'N'
 #!/bin/sh
@@ -39,6 +39,8 @@ permissions) # what omp asks for, and what the daemon answers by itself; counts 
     echo "$2" > /tmp/permissions; config="$PI_CODING_AGENT_DIR/config.yml"
     sed -i '/^tools:/d' "$config"; [ "$2" = yolo ] || echo 'tools: {approvalMode: write}' >> "$config" ;;
 slow) printf %s "$2" > /tmp/slow ;;
+broken) # what runs ends, and nothing starts any more
+    printf %s "$2" > /tmp/broken; [ -z "$2" ] || pkill -9 omp ;;
 said) # a message of the agent's own programs (a wake-up, a handoff), as they put it in; `operator` = nobody has a record of it
     python3 /src/acp_chat_ctl.py prompt --json "$(python3 -c 'import json, sys; print(json.dumps({"chatId": sys.argv[1], "origin": sys.argv[2], "text": sys.argv[3]}))' "$2" "$3" "$4")" ;;
 build) printf %s "$2" > /tmp/build ;; # fast: a build that runs ends now

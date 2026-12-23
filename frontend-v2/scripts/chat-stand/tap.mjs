@@ -88,6 +88,7 @@ let alive = true;
 let frozen = false;
 let asks = false;
 let slow = false;
+let broken = false;
 /** The agent dies, or comes back and is ready: a check that ended early must not leave it dead for the next. */
 async function agent(on) {
   if (on === alive) return {};
@@ -142,9 +143,10 @@ const real = {
   reset: async () => {
     if (frozen) await real.silent({ on: false });
     if (slow) await real.opening({ on: false });
+    if (broken) await real.broken({ on: false });
     if (asks) await real.permissions({ ask: false });
     if (!alive) await agent(true);
-    // The daemon holds three further chats at most, and a working one stays open.
+    // The daemon holds a few further chats at most, and a working one stays open.
     for (const id of new Set([chat, ...names.values()])) await fetch(new URL(`/api/v1/chat-record/chats/${id}/cancel`, TO), { method: "POST", headers: head, body: JSON.stringify({ takeBack: true }) }).catch(() => {});
     names.clear();
     chat = JSON.parse(await stand("chat")).chat;
@@ -172,6 +174,8 @@ const real = {
   },
   /** The program of a further chat takes its time to start. */
   opening: async ({ on = true } = {}) => (await stand("box", "slow", on ? "8" : ""), (slow = on), {}),
+  /** The agent's program cannot be started. */
+  broken: async ({ on = true } = {}) => (await stand("box", "broken", on ? "yes" : ""), (broken = on), {}),
   /** Another device gives the chat a name. */
   rename: async ({ chat: name, title }) => {
     const said = await fetch(new URL(`/api/v1/chat-record/chats/${names.get(name) ?? chat}`, TO), { method: "PATCH", headers: head, body: JSON.stringify({ title }) });
@@ -184,10 +188,11 @@ const real = {
   silent: async ({ on }) => (await stand("box", ...(on ? ["freeze", "all"] : ["thaw"])), (frozen = on), {}),
   /** The program under the daemon does not hear it any more: nobody can confirm a stop. */
   stopFails: async ({ on = true }) => (await stand("box", ...(on ? ["freeze", "omp"] : ["thaw"])), (frozen = on), {}),
-  /** Three other chats of the agent work: the daemon has no place for one more. */
+  /** As many other chats of the agent work as it keeps open: the daemon has no place for one more. */
   fill: async () => {
-    for (let n = 0; n < 3; n++) names.set(`busy${n}`, await fresh(`sleep, work number ${n + 1}`, (all) => all.some((e) => e.kind === "tool" && e.status === "running")));
-    return {};
+    const count = 6; // DEFAULT_MAX_OPEN of acp_chat_pool.py
+    for (let n = 0; n < count; n++) names.set(`busy${n}`, await fresh(`sleep, work number ${n + 1}`, (all) => all.some((e) => e.kind === "tool" && e.status === "running")));
+    return { count, called: Array.from({ length: count }, (_, n) => `work number ${n + 1}`) };
   },
   /** Two files a message can name: one in the chat's folder, one outside of it. */
   files: async () => (await stand("box", "files"), {}),
