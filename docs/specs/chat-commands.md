@@ -274,7 +274,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `unsupported` | everywhere | nothing: this chat's agent cannot do that; better not offer it (`capabilities`, `mode`) |
 | 409 | `agent_refused` | everywhere | try again: the agent answered and said no, for a reason no other code has |
 | 409 | `agent_busy` | mode, send | try again in a moment |
-| 409 | `chats_busy` | send, again, mode; `limit` and `chats` are beside it | say how many chats of this agent can work at once and which ones do (`chats`: `[{"chatId", "title"}]`, can be empty), and try again when one is done. A chat at rest makes room by itself |
+| 409 | `chats_busy` | send, again, mode; `limit` and `chats` are beside it | say how many chats of this agent can work at once and which ones do (`chats`: `[{"chatId", "title"}]`, can be empty), and try again when one is done. A chat at rest makes room by itself. A place is for a program: a chat in which a Stop holds messages and no program runs takes none, and can get this answer itself when somebody writes in it |
 | 409 | `nothing_running` | cancel | nothing |
 | 409 | `turn_over` | cancel, with `turn` | nothing: what was to be stopped is over |
 | 409 | `turn_not_alone` | cancel, with `turn` | say that the agent works on the next message now, and offer Stop again (without `turn`) |

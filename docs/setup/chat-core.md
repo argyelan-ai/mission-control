@@ -11,7 +11,7 @@ by default**. Three lines in `.env` switch it. `.env` is the only place.
 
 ## How many chats stay open
 
-`OMP_ACP_CHAT_MAX_OPEN` in `.env`: how many chats beside its own an omp agent keeps open at once. Empty means 6. Each open chat is a
+`OMP_ACP_CHAT_MAX_OPEN` in `.env`: how many chats beside its own an omp agent keeps open at once. Empty means 6. A chat in which a Stop holds messages and no program runs does not count; one whose program still runs does, and it is not ended for another chat (too rare to be worth a further way of ending programs). Each open chat is a
 process of its own; one more closes the idle chat that was used least recently, and when all of them work the new message is refused
 with the names of those chats.
 

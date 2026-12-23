@@ -315,11 +315,132 @@ def test_mcs_own_words_never_set_going_what_waits(chat, monkeypatch, held_by):  
         chat.sess.cancel()
     else:
         assert _wait_until(lambda: chat.sess._tries == 1 and not chat.sess.state()["busy"])
+    if held_by == "an outage":
+        time.sleep(0.15)  # longer than the first pause
+        real, tried = chat.sess._new_client, []
+        monkeypatch.setattr(chat.sess, "_new_client", lambda *a, **k: (tried.append(1), real(*a, **k))[1])
     clock, tries, cards = chat.sess._again, chat.sess._tries, len(chat.cards())
     for _ in range(3):  # its sender tries again by itself
         assert chat.sess.prompt("Wake up.", origin="nudge") == {"ok": False, "error": "busy"}
     assert (chat.sess._again, chat.sess._tries, len(chat.cards())) == (clock, tries, cards)
+    assert held_by != "an outage" or tried == [], "the clock does that"
     assert [j["text"] for j in chat.sess.state()["queue"]] == ["w1"]
+
+
+def _held(chat, *texts):  # noqa: F811
+    gate = works(chat)
+    chat.sess.prompt("stopped", origin="operator")
+    for text in texts:
+        chat.sess.prompt(text, mode="queue", origin="operator")
+    chat.sess.cancel()
+    gate.set()
+    assert chat.sess.wait_idle(8) and [j["text"] for j in chat.sess.state()["queue"]] == list(texts)
+
+
+def test_mcs_word_after_a_stop_runs_beside_what_is_held(chat):  # noqa: F811
+    _held(chat, "a", "b")
+    for n in range(2):
+        assert chat.sess.prompt(f"mail {n}", origin="nudge")["ok"] and chat.sess.wait_idle(8)
+    assert _ran(chat)[-2:] == ["mail 0", "mail 1"] and [j["text"] for j in chat.sess.state()["queue"]] == ["a", "b"]
+    chat.sess.prompt("I am back", origin="operator")
+    assert _wait_until(lambda: _ran(chat)[-3:] == ["a", "b", "I am back"])
+
+
+@pytest.mark.parametrize("then", ["", "Stop", "another wake-up"])
+def test_who_writes_while_mcs_word_runs_lifts_the_stop(chat, then):  # noqa: F811
+    _held(chat, "a")
+    gate = works(chat)
+    assert chat.sess.prompt("mail", origin="nudge")["ok"]
+    if then == "another wake-up":
+        assert chat.sess.prompt("mail", mode="queue", origin="nudge")["ok"]
+    else:
+        assert chat.sess.prompt("I am back", mode="queue", origin="operator")["ok"]
+    if then == "Stop":
+        chat.sess.cancel()
+    gate.set()
+    if then:
+        assert chat.sess.wait_idle(8)
+        time.sleep(0.2)
+        assert [j["text"] for j in chat.sess.state()["queue"]] == ["a", "I am back" if then == "Stop" else "mail"]
+    else:
+        assert _wait_until(lambda: _ran(chat)[-3:] == ["mail", "a", "I am back"]), "first what was held"
+
+
+BUSY = {"ok": False, "error": "busy"}
+
+
+def _wake(chat):  # noqa: F811
+    said = chat.sess.prompt("mail", origin="nudge")
+    assert chat.sess.wait_idle(8)
+    return said
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_wake_up_opens_a_program_that_has_ended_before_it_is_taken(chat, monkeypatch, held):  # noqa: F811
+    """Taken and then not run, it would count as delivered: its sender comes back."""
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.2, 0.2))
+    if held:
+        _held(chat, "a")
+    chat.child().dies()
+    fails(chat, monkeypatch, 2, "no child")
+    said = [_wake(chat) for _ in range(4)]
+    assert said == [BUSY] * 4 and "mail" not in _ran(chat) and len(chat.cards()) == 1, "one card for one outage"
+    time.sleep(0.25)
+    assert _wake(chat) == BUSY and chat.sess._outage, "the second try, and not one for each word"
+    time.sleep(0.25)
+    assert _wake(chat) == BUSY and not chat.sess._outage and _wake(chat)["ok"], "open, and now it is taken"
+    assert _ran(chat)[-1] == "mail" and "a" not in _ran(chat) and len(chat.cards()) == 1
+    assert [j["text"] for j in chat.sess.state()["queue"]] == (["a"] if held else [])
+
+
+def test_a_stop_in_an_outage_that_is_over_leaves_no_deaf_agent(chat, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.2, 60))
+    chat.child().dies()
+    fails(chat, monkeypatch, 2, "no child")
+    for i in range(2):
+        chat.sess.prompt(f"w{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    chat.sess.cancel()
+    time.sleep(0.25)
+    assert _wake(chat) == BUSY and _wake(chat)["ok"]
+    assert _ran(chat) == ["mail"] and [j["text"] for j in chat.sess.state()["queue"]] == ["w1"], "and the Stop holds"
+
+
+@pytest.mark.parametrize("given_up", [False, True])
+def test_who_writes_while_a_wake_up_opens_the_program_has_a_clock(chat, monkeypatch, short, given_up):  # noqa: F811
+    """Also when the clock had given up before."""
+    chat.child().dies()
+    fails(chat, monkeypatch, 6 if given_up else 1, "no child")
+    if given_up:
+        for text in ("fails", "waits"):
+            chat.sess.prompt(text, origin="operator")
+            assert chat.sess.wait_idle(8)
+        assert _wait_until(lambda: _notices(chat) == 1)
+        time.sleep(0.15)
+    gate = opens_not_before(chat, monkeypatch)
+    assert chat.sess.prompt("mail", origin="nudge") == BUSY and chat.sess.state()["busy"]
+    assert chat.sess.prompt("I am back", mode="queue", origin="operator")["ok"]
+    gate.set()
+    assert _wait_until(lambda: _ran(chat)[-1:] == ["I am back"]), "by itself: the wake-up could not open it, the clock does"
+
+
+@pytest.mark.parametrize("stopped_before", [False, True])
+def test_a_wake_up_sets_going_what_only_the_outage_held(chat, monkeypatch, short, stopped_before):  # noqa: F811
+    """The clock has given up. Nobody has stopped anything, or somebody has
+    written since."""
+    if stopped_before:
+        chat.sess.cancel()
+    chat.child().dies()
+    fails(chat, monkeypatch, 6, "no child")
+    for i in range(2):
+        chat.sess.prompt(f"w{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    assert _wait_until(lambda: _notices(chat) == 1)
+    time.sleep(0.15)
+    assert _wake(chat) == BUSY and chat.sess._outage and _notices(chat) == 1, "that it has given up is said once"
+    time.sleep(0.15)
+    assert _wake(chat) == BUSY
+    assert _ran(chat) == ["w1"] and chat.sess.state()["queue"] == [] and _notices(chat) == 1
 
 
 def test_the_chats_of_an_agent_do_not_all_try_at_the_same_moment():
