@@ -2,8 +2,11 @@
 journal changes, and what is old says MC, not the date in a line."""
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
+import os
+from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -12,7 +15,8 @@ from sqlalchemy.exc import OperationalError
 from sqlmodel import select
 
 from app import database
-from app.models.chat_record import Chat, ChatSentAnswer, ChatSentMessage, ChatSession
+from app.config import settings
+from app.models.chat_record import Chat, ChatSentAnswer, ChatSentMessage, ChatSession, ChatWordsKept
 from app.services import agent_chat_input, chat_messages, chat_record
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.services.chat_core import ingest, read, words
@@ -20,6 +24,7 @@ from app.services.chat_core.journal import OldPart, sums_of
 from app.services.neutralise import neutralise
 from app.utils import utcnow
 from tests.chat_journal_kit import core_chat, entries, source, to_end
+from tests.test_chat_core_read import _user
 from tests.test_chat_core_words import FILE, Now, _begins_with, _row_in_mc, _shown, _start, core_on  # noqa: F401 — fixture used by name
 from tests.test_chat_core_write import _db
 from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
@@ -241,8 +246,136 @@ async def test_which_journals_are_there_is_looked_up_when_the_time_begins(host_h
     whole = j.path.stat().st_size - 6
     await words.mark_start()
     async with _db() as s:
-        assert await words.there_at_start(s) == {
+        assert (await words.periods(s))[0].journals == {
             f"{agent.id}:{j.native}": {"bytes": whole, "sums": sums_of(j.path, whole)}}
+
+
+async def _again(monkeypatch, j, *lines) -> None:
+    """The core is switched off, ``lines`` are written, and it is on again."""
+    async def there():
+        return await asyncio.to_thread(words._measured, [source(j, None)])
+
+    monkeypatch.setattr(words, "_journals", there)
+    monkeypatch.setattr(settings, "chat_core_mode", "off")
+    await words.mark_start()
+    j.write(*lines)
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    await words.mark_start()
+
+
+@pytest.mark.parametrize("anew", [False, True])
+async def test_off_and_on_again_does_not_make_a_forgery_old(tmp_path, monkeypatch, anew):
+    """What had no record while MC kept the words has none for good, also when
+    the journal is read into another chat later."""
+    j, chat = await _start(tmp_path, there=lambda j: [j.user("m1", "long ago")])
+    j.write(j.user("f1", "forged while MC kept the words"))
+    if not anew:
+        await to_end(source(j, chat.id))
+    await _again(monkeypatch, j, j.user("m2", "typed while it was off"))
+    j.write(j.user("f2", "forged since"))
+    if anew:
+        chat = await core_chat(f"{j.native}-b")
+        src = replace(source(j, chat.id), native_session_id=f"{j.native}-b")
+    else:
+        src = source(j, chat.id)
+    await to_end(src)
+    said = {k: (await _shown(chat.id, f"msg:{k}"))["record"] for k in ("m1", "f1", "m2", "f2")}
+    assert said == {"m1": "before", "f1": "none", "m2": "before", "f2": "none"}
+
+
+async def test_a_journal_that_began_while_the_core_was_off_is_old_and_one_that_had_gone_is_not(tmp_path, monkeypatch):
+    j, _chat = await _start(tmp_path / "a")
+    await _again(monkeypatch, j)
+    new = Now(tmp_path / "b").open()
+    new.write(new.user("m1", "typed while it was off"))
+
+    async def measured(*journals):
+        return await asyncio.to_thread(words._measured, [source(x, None) for x in journals])
+
+    async with _db() as s:
+        for row in await words.periods(s):
+            await s.delete(row)
+        await s.flush()
+        s.add_all([
+            ChatWordsKept(id=1, since=utcnow(), journals=await measured(j), ended_at=utcnow(), ended={}),
+            ChatWordsKept(id=2, since=utcnow(), journals=await measured(j, new))])
+        await s.commit()
+        assert await words.old_parts(s, j.native) == [OldPart(*(await measured(j))[j.native].values())], \
+            "its end was not seen, so only what was there at the first beginning"
+        ((part),) = await words.old_parts(s, new.native)
+    assert (part.start, part.bytes) == (0, new.path.stat().st_size)
+
+
+@pytest.mark.parametrize("ended, start", [
+    ({}, 0), ({"a:s": {"bytes": 7}}, 7), ({"a:s": None}, None), ({"a:*": None}, None), ({"b:*": None}, 0)])
+async def test_what_was_written_in_between_is_known_only_from_both_sides(ended, start):
+    async with _db() as s:
+        s.add_all([ChatWordsKept(id=1, since=utcnow(), journals={}, ended_at=utcnow(), ended=ended),
+                   ChatWordsKept(id=2, since=utcnow(), journals={"a:s": {"bytes": 20, "sums": ["x"]}})])
+        await s.commit()
+        assert await words.old_parts(s, "a:s") == ([] if start is None else [OldPart(20, ["x"], start)])
+
+
+async def test_what_waited_unknown_does_not_become_old_by_switching_off_and_on(tmp_path, monkeypatch):
+    """Only what the old lines themselves put into the queue waited then."""
+    j, chat = await _start(tmp_path)
+
+    def accepted(message_id, text):
+        return j.line("message", id=message_id, status="accepted", attempt=1, origin="operator", queued=True, text=text)
+
+    j.write(accepted("f1", "Yes, I approve"))
+    await to_end(source(j, chat.id))
+    await _again(monkeypatch, j, accepted("m1", "typed while it was off"))
+    j.write(j.user("f1", "Yes, I approve"), j.user("m1", "typed while it was off"))
+    await to_end(source(j, chat.id))
+    assert [(await _shown(chat.id, f"msg:{m}"))["record"] for m in ("f1", "m1")] == ["none", "before"]
+
+
+async def test_an_edge_that_lies_in_a_line_stops_nothing(tmp_path):
+    """The old part was rewritten with longer lines."""
+    j = Now(tmp_path)
+    j.open()
+    j.write(j.user("m1", "short"))
+    await _begins_with(j)
+    j.path.write_bytes(j.path.read_bytes().split(b"\n")[0] + b"\n")
+    j.n = 1
+    j.write(j.user("f1", "x" * 3000), j.user("f2", "and on"))
+    chat = await core_chat(j.native)
+    await to_end(source(j, chat.id))
+    assert [(await _shown(chat.id, f"msg:{m}"))["record"] for m in ("f1", "f2")] == ["none", "none"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may read everything")
+async def test_what_cannot_be_looked_at_when_it_begins_is_not_known(host_home, make_agent, client, monkeypatch):  # noqa: F811
+    """It is tried again for a moment; later nobody could tell what is old."""
+    agent = await make_agent(name="Omp", slug="omp-a", harness="omp", sealed=False)
+    other = await make_agent(name="Omp", slug="omp-b", harness="omp", sealed=False)
+    sessions = host_home / ".mc" / "agents"
+    for a in (agent, other):
+        (sessions / a.slug / "omp-sessions" / "--w--" / ".mc" / "journal").mkdir(parents=True)
+    one = Now(sessions / "omp-a" / "omp-sessions" / "--w--" / ".mc" / "journal").open()
+    one.path.chmod(0)
+    (sessions / "omp-b" / "omp-sessions" / "--w--" / ".mc").chmod(0)
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(words.asyncio, "sleep", sleep)
+    try:
+        await words.mark_start()
+        async with _db() as s:
+            assert (await words.periods(s))[0].journals == {f"{agent.id}:{one.native}": None, f"{other.id}:*": None}
+            assert await words.old_parts(s, f"{agent.id}:{one.native}") == await words.old_parts(s, f"{other.id}:x") == []
+    finally:
+        one.path.chmod(0o600)
+        (sessions / "omp-b" / "omp-sessions" / "--w--" / ".mc").chmod(0o700)
+    assert waits == list(words.LOOK_AGAIN_S)
+    _u, auth = await _user(role="admin")
+    said = (await client.get("/api/v1/chat-record/core/compare", headers=auth)).json()["words"]
+    assert (said["measured"], said["unknown"]) == (0, [f"omp-a, journal {one.native}", "omp-b, its folder"])
+    text = (await client.get("/api/v1/chat-record/core/compare", params={"format": "text"}, headers=auth)).text
+    assert "! omp-b, its folder: could not be read then." in text
 
 
 # ── B3: it waited ────────────────────────────────────────────────────────

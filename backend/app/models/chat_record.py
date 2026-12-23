@@ -272,12 +272,18 @@ class ChatSentAnswer(SQLModel, table=True):
 
 
 class ChatWordsKept(SQLModel, table=True):
-    """One row: since when MC writes down what the operator sends, and the
-    journals that were there then, ``{Source.name: {bytes, sums}}``
-    (``chat_core/journal.py``, ``OldPart``)."""
+    """A time in which MC writes down what the operator sends: one row from
+    each switching on of the chat core to its switching off. They stay.
+
+    ``journals``: how each journal was at its beginning, ``{Source.name:
+    {bytes, sums}}`` (``chat_core/journal.py``, ``OldPart``); ``ended``: how
+    long at its end. ``null`` instead = it was there and could not be read,
+    so nobody knows what in it is old."""
 
     __tablename__ = "chat_words_kept"
 
     id: int = Field(default=1, sa_column=Column(SmallInteger, primary_key=True, autoincrement=False))
     since: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
     journals: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONType, nullable=False))
+    ended_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    ended: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))

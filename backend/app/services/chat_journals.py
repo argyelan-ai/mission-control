@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import uuid
 from pathlib import Path
@@ -110,18 +111,37 @@ async def open_file_of(chat_id: uuid.UUID, native_session_id: str) -> OpenFile |
 
 async def sources() -> list[Source]:
     """Every journal of every agent that has some."""
+    return (await look())[0]
+
+
+async def look() -> tuple[list[Source], list[str]]:
+    """The same, and what could not be looked at: ``<agent id>:*``."""
     from app.models.agent import Agent
 
     async with database.async_session_maker() as db:
         agents = [agent_snapshot(a) for a in (await db.exec(select(Agent))).all()]
 
-    def look() -> list[Source]:
+    def every() -> tuple[list[Source], list[str]]:
         found: list[Source] = []
+        unseen: list[str] = []
         for agent in agents:
             try:
                 found += _journals_of(agent)
+                if not _can_look(agent):
+                    unseen.append(f"{agent.id}:*")
             except Exception:  # noqa: BLE001 — one agent never hides the others
                 logger.warning("chat journals of %s: not found", agent.slug, exc_info=True)
-        return found
+                unseen.append(f"{agent.id}:*")
+        return found, unseen
 
-    return await asyncio.to_thread(look)
+    return await asyncio.to_thread(every)
+
+
+def _can_look(agent: Any) -> bool:
+    """A folder that may not be read looks like an empty one."""
+    adapter = adapter_for(agent)
+    root = adapter.resolve_transcript_dir(agent) if adapter.journal_files is not None else None
+    if root is None or not root.exists():
+        return True  # it never wrote one
+    folders = [root, *(p for d in ("*", "*/.mc", "*/.mc/journal") for p in root.glob(d) if p.is_dir())]
+    return all(os.access(p, os.R_OK | os.X_OK) for p in folders)

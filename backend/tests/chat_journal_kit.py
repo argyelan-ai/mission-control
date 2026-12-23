@@ -26,9 +26,9 @@ def from_before(monkeypatch):
     alone makes a message. Whose words count has its own tests
     (``test_chat_core_words.py``)."""
     async def all_of_it(*_a):
-        return OldPart(2**62, None)
+        return [OldPart(2**62, None)]
 
-    monkeypatch.setattr(ingest, "_old_part", all_of_it)
+    monkeypatch.setattr(ingest, "_old_parts", all_of_it)
 
 
 def bench():

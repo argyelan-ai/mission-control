@@ -431,9 +431,9 @@ async def fleet(host_home, flag_on, make_agent, monkeypatch, request):  # noqa: 
     if request.param:
         # The recordings are older than MC's own record of the words.
         async def all_of_it(*_a):
-            return OldPart(2**62, None)
+            return [OldPart(2**62, None)]
 
-        monkeypatch.setattr(ingest, "_old_part", all_of_it)
+        monkeypatch.setattr(ingest, "_old_parts", all_of_it)
 
     return SimpleNamespace(agent=agent, root=root, add=add)
 
