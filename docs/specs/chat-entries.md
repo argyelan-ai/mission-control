@@ -99,6 +99,9 @@ with `none` its `origin` is null. **`origin: null` means that nobody knows, neve
   has its own `status` and no `answer`. Say: "Your answer did not arrive."
 - **`question_unproven: true`**: MC had no text of the question of its own when the operator answered, so the one shown is the
   agent's word. A quiet hint: "The question is shown as the agent has it."
+- **`fingerprint`** on every request: MC's own, over the question and its choices, nothing else. A client sends it back with the
+  answer ([chat-commands.md](chat-commands.md)). `question_unchecked: true`: the view that answered did not (today's
+  view). Then nobody knows for sure that he saw this very question; a quiet hint at most.
 - A question that MC has settled stays settled when the journal opens its key once more. It is in no `state.requests` then,
   and the chat does not wait for it.
 - **`withdrawn: true`**: the operator took this message back, and the journal shows that it ran all the same. Say it
