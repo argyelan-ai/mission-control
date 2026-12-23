@@ -965,6 +965,9 @@ export interface ChatHistoryResponse {
   hasMore: boolean;
   /** Absent on older backends — consumers must treat that as "cannot switch". */
   capabilities?: ChatCapabilities | null;
+  /** The agent's own chat belongs to the new chat record, and that is
+   *  switched off: nothing can be sent there. Absent on older backends. */
+  paused?: boolean;
   /** Missing on older backends and then simply empty. Only comes with the
    *  handshake, not over the live stream: a subagent that starts AFTER loading
    *  appears only on the next fetch. */

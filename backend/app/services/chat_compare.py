@@ -223,17 +223,21 @@ async def _without_files(agent: Any, found: set[str]) -> list[ChatReport]:
     return out
 
 
+#: :func:`_one` of a session of another chat than the one asked for.
+_NOT_ASKED = object()
+
+
 async def _one(
     agent: Any, adapter: Any, root: Path, files: _Files, *, only: uuid.UUID | None = None,
-) -> ChatReport | None:
-    """``None``: the chat was deleted, its record is meant to be gone, or it
-    is not the ``only`` one asked for."""
+) -> Any:
+    """``None``: the chat was deleted, or its record is meant to be gone.
+    ``_NOT_ASKED``: it is not the ``only`` one asked for. Else its report."""
     native = files.native
     async with database.async_session_maker() as db:
         chat_id = await chat_journals._bound_chat(db, agent.id, native)
         chat = await db.get(Chat, chat_id) if chat_id else None
     if only is not None and chat_id != only:
-        return None
+        return _NOT_ASKED
     if chat is None:
         return ChatReport("(no chat)", NOT_CHECKED, session=native, why="MC has no chat for this session.")
     if chat.deleted_at is not None or chat.purged_at is not None:
@@ -403,6 +407,8 @@ async def _all(since: datetime, chat_id: uuid.UUID | None, also: Collection[str]
                 one = ChatReport(agent.name or agent.slug, NOT_CHECKED, session=files.native,
                                  why=f"The comparison itself failed ({type(exc).__name__}).")
                 one.chat_id = await _chat_of(agent, files.native) or (str(chat_id) if chat_id else None)
+            if one is _NOT_ASKED:
+                continue
             if one is None:
                 report.deleted += 1
             elif chat_id is None or one.chat_id == str(chat_id):

@@ -897,9 +897,14 @@ async def _chat_of(db: AsyncSession, agent: Any, chat_id: str | None) -> uuid.UU
         Chat.legacy_agent_id == agent.id, Chat.agent_default.is_(True)))).first()
 
 
+#: What the last look said, per agent and chat: a pause that was seen holds
+#: while nobody can look again.
+_SEEN_PAUSED: dict[tuple[Any, str | None], bool] = {}
+
+
 async def refuse_paused(agent: Any, chat_id: str | None) -> None:
     """For a text that comes by agent: :class:`ChatPausedError`. If nobody
-    can look it goes out as ever."""
+    can look it goes out as ever, unless the last look saw the chat paused."""
     if not home.core_rests():
         return
 
@@ -910,11 +915,14 @@ async def refuse_paused(agent: Any, chat_id: str | None) -> None:
             return row is not None and home.paused(row)
 
     agent = agent_snapshot(agent)
+    seen = (getattr(agent, "id", None), chat_id)
     try:
-        there = await _in_time(look())
+        there = _SEEN_PAUSED[seen] = await _in_time(look())
     except Exception:  # noqa: BLE001 — the database is away
         logger.warning("nobody could look whether the chat of %s is paused", agent.slug, exc_info=True)
-        return
+        there = _SEEN_PAUSED.get(seen, False)
+    if len(_SEEN_PAUSED) > 1000:
+        _SEEN_PAUSED.clear()
     if there:
         raise chat_input.ChatPausedError()
 

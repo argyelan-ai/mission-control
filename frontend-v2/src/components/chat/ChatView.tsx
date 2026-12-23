@@ -790,7 +790,7 @@ export function ChatView({
   // The agent's own chat is not read from the record: the refusal says it.
   const shownChat = agent && !draft ? (furtherChat && chatParam ? chatParam : `agent:${agent.id}`) : null;
   const [refusedAsPaused, setRefusedAsPaused] = useState<string | null>(null);
-  const paused = shownChat != null && (refusedAsPaused === shownChat || (furtherChat && !!recordStream.chatPaused));
+  const paused = shownChat != null && (refusedAsPaused === shownChat || (furtherChat ? !!recordStream.chatPaused : !draft && !!stream.paused));
   const recordRow = furtherChat && chatParam ? recordStream.recordChats.find((c) => c.id === chatParam) ?? null : null;
   const pairRuntimeId = head || draft ? null : (recordRow?.runtimeId ?? agent?.runtime_id ?? null);
   const turnRunning = isTurnRunning(statusState, stream.awaitingResponse);
@@ -1001,6 +1001,8 @@ export function ChatView({
         state={stream.state}
         onSend={handleSend}
         onStop={handleStop}
+        // Nothing can be sent while the chat is paused; what is typed stays.
+        sendBlocked={paused}
         prefill={composerPrefill}
         quote={composerQuote}
         placeholder={liveTask ? t("messagePlaceholderTaskRunning") : undefined}

@@ -1121,3 +1121,77 @@ async def test_a_moved_chat_is_compared_at_night_and_goes_back(place):
     assert (await handover.take_back(chat.id))["missing"] == 0
     async with _db() as s:
         assert (await s.get(Chat, chat.id)).core_since is None
+
+
+@pytest.mark.parametrize("copy_then", ["with it", "without it yet"])
+async def test_what_comes_between_the_reading_and_the_lock_is_shown_after_the_way_back(place, monkeypatch, copy_then):
+    """The core ingests a new turn after today's copy was read and before the
+    chat is locked. Its rows are set aside with the core's; today's copy has
+    it, or will have it, from where the reading ended."""
+    first, whole = halves(load("story"), 28)
+    chat = await place.add(first)
+    await place.read_all()
+    await handover.hand_over(chat.id)
+    real = handover._read_copy
+
+    async def and_then_a_turn(*a, **kw):
+        found = await real(*a, **kw)
+        if not wanted:  # once
+            lay(place.root, {**whole, "today": whole["today"] if copy_then == "with it" else first["today"]})
+            await place.read_all()
+            wanted.update(await shown(chat.id))
+        return found
+
+    wanted: Counter = Counter()
+    monkeypatch.setattr(handover, "_read_copy", and_then_a_turn)
+    await handover.take_back(chat.id)
+    monkeypatch.setattr(handover, "_read_copy", real)
+    lay(place.root, whole)
+    await place.read_all()
+    now = Counter(await shown(chat.id))
+    # The agent's helpers report only in its own file and the journal: not
+    # today's, whatever the way back.
+    today = json.dumps(whole["today"])
+    wanted = Counter({t: n for t, n in wanted.items() if json.dumps(t.strip())[1:-1] in today})
+    assert now - wanted == Counter() and wanted - now == Counter(), f"twice: {now - wanted}, gone: {wanted - now}"
+
+
+async def test_a_restore_while_the_way_back_lays_ready_is_went_on(place, monkeypatch):
+    """Somebody restores what the move there set aside, after the way back
+    has planned and before it locks: refused as ``went_on``, and nothing
+    changed, never a raw error of the database."""
+    chat = await moved_case(place)
+    await handover.hand_over(chat.id)
+    there = await last(chat.id, "there")
+    before = Counter(await shown(chat.id))
+    real, done = write.lay_ready, []
+
+    async def and_a_restore(*a, **kw):
+        await real(*a, **kw)
+        if not done:
+            done.append(await handover.restore(there.id, everything=True))
+
+    monkeypatch.setattr(write, "lay_ready", and_a_restore)
+    monkeypatch.setattr(handover, "BETWEEN_S", 0)
+    with pytest.raises(handover.CannotMove, match="went_on"):
+        await handover.take_back(chat.id)
+    assert done[0] > 0 and Counter(await shown(chat.id)) - before != Counter(), "the restore did happen"
+
+
+async def test_the_numbers_of_a_session_given_back_describe_what_stands(place):
+    """A core session MC binds to a chat nobody moved: today's copy is
+    read at once, and the move's numbers count that too."""
+    chat = await moved_case(place)
+    await handover.hand_over(chat.id)
+    async with _db() as s:
+        target = await s.get(Chat, chat.id)
+        target.core_since = None
+        await s.flush()
+        row = (await s.exec(select(ChatSession).where(ChatSession.chat_id == chat.id))).one()
+        await handover.give_back_session(s, row, target)
+        await s.commit()
+    move = await last(chat.id, "session")
+    async with _db() as s:
+        now = await handover._count(s, chat.id)
+    assert move.counts["taken_over"] > 0 and move.counts["after"] == now
+    assert move.counts["after"] == move.counts["before"] - move.counts["set_aside"] + move.counts["taken_over"]

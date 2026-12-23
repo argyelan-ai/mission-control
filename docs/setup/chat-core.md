@@ -172,7 +172,8 @@ also what is there already.
 
 **An older version of MC** cannot be put in place while a chat is moved: `alembic downgrade` refuses, because nobody would write the
 chat any more. Move every chat back first; deleted ones do not count. It also refuses while something is set aside; `alembic -x drop_set_aside=yes downgrade …`
-drops it.
+drops it. Run an older image only after that downgrade: on the newer database it would purge a deleted chat and leave what is
+set aside of it.
 
 **Before you set `CHAT_CORE_MODE` from `on` to anything else, move every chat back.** A moved chat has no other writer: it stands
 still while the core is not `on`, and goes on when it is again. `SELECT id, title FROM chats WHERE core_since IS NOT NULL;`

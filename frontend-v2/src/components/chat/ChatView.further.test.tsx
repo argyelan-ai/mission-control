@@ -450,4 +450,23 @@ describe("ChatView — a paused chat", () => {
     await waitFor(() => expect(screen.getByTestId("chat-paused")).toHaveTextContent(PAUSED));
     expect(screen.getByRole("textbox")).toHaveValue("precious words");
   });
+
+  it("the agent's own chat says it before anything is typed, and sends nothing", async () => {
+    mockChatStream.mockReturnValue(mkStream({ paused: true }));
+    renderView();
+    expect(screen.getByTestId("chat-paused")).toHaveTextContent(PAUSED);
+    await send("precious words");
+    expect(api.chat.sendText).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox")).toHaveValue("precious words");
+    expect(screen.getByTestId("send-button")).toBeDisabled();
+  });
+
+  it("a further chat the record calls paused sends nothing either", async () => {
+    navMock.params = new URLSearchParams("agent=agent-1&chat=chat-2");
+    mockRecord.mockReturnValue(mkRecord({ chatPaused: true }));
+    renderView();
+    await send("precious words");
+    expect(api.chat.sendText).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox")).toHaveValue("precious words");
+  });
 });

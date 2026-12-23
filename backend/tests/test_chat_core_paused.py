@@ -30,6 +30,7 @@ PAUSED = _no(409, "chat_paused")
 
 @pytest.fixture(params=["shadow", "off"])
 async def paused(chat, monkeypatch, request):  # noqa: F811
+    monkeypatch.setattr(chat_messages, "_SEEN_PAUSED", {})
     async with _db() as s:
         (await s.get(Chat, chat.id)).core_since = utcnow()
         await s.commit()
@@ -82,6 +83,7 @@ async def test_the_old_view_and_the_voice_hear_why(paused, daemon, monkeypatch):
 
 async def test_a_database_that_is_away_stops_no_other_chat(chat, daemon, monkeypatch):  # noqa: F811
     monkeypatch.setattr(settings, "chat_core_mode", "off")
+    monkeypatch.setattr(chat_messages, "_SEEN_PAUSED", {})
 
     async def gone(*_a):
         raise OSError("away")
@@ -89,6 +91,37 @@ async def test_a_database_that_is_away_stops_no_other_chat(chat, daemon, monkeyp
     monkeypatch.setattr(chat_messages, "_chat_of", gone)
     await agent_chat_input.send_text(chat.agent, "typed", origin="operator")
     assert [m["text"] for m in daemon.seen] == ["typed"]
+
+
+async def test_a_pause_that_was_seen_holds_while_nobody_can_look(paused, daemon, monkeypatch):  # noqa: F811
+    with pytest.raises(agent_chat_input.ChatPausedError):
+        await agent_chat_input.send_text(paused.agent, "typed", origin="operator")
+
+    async def gone(*_a):
+        raise OSError("away")
+
+    monkeypatch.setattr(chat_messages, "_chat_of", gone)
+    with pytest.raises(agent_chat_input.ChatPausedError):
+        await agent_chat_input.send_text(paused.agent, "typed", origin="operator")
+    assert daemon.seen == []
+
+
+async def test_the_old_view_knows_it_before_anything_is_typed(paused, monkeypatch):  # noqa: F811
+    from app.routers import agent_chat
+
+    async def no_file(_agent_id, _session):
+        return paused.agent, None, None
+
+    monkeypatch.setattr(agent_chat, "_resolve_transcript_path", no_file)
+    monkeypatch.setattr(agent_chat.fresh_session, "marked_at", lambda _a: 1.0)
+    monkeypatch.setattr(agent_chat.fresh_session, "is_stale", lambda *_a: True)
+    async with _db() as s:
+        page = await agent_chat.get_chat_history(paused.agent.id, limit=10, before_uuid=None, current_user=paused.user, session=s)
+        assert page["paused"] is True
+        (await s.get(Chat, paused.id)).core_since = None
+        await s.commit()
+        page = await agent_chat.get_chat_history(paused.agent.id, limit=10, before_uuid=None, current_user=paused.user, session=s)
+        assert page["paused"] is False
 
 
 async def test_it_is_said_at_the_chat(paused, client):  # noqa: F811

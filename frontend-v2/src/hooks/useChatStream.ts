@@ -617,6 +617,8 @@ export interface UseChatStreamResult {
   /** Server-derived harness capabilities (effort levels). `null` while history
    *  is still loading, or on a backend that predates the field. */
   capabilities: ChatCapabilities | null;
+  /** The agent's own chat is paused (`ChatHistoryResponse.paused`). */
+  paused?: boolean;
   /** Locally-rendered messages awaiting their transcript confirmation, oldest
    *  first. Render these AFTER `events`. */
   pendingEchoes: PendingEcho[];
@@ -993,6 +995,7 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
     loading: historyQuery.isLoading,
     error: historyQuery.error as Error | null,
     capabilities: historyQuery.data?.capabilities ?? null,
+    paused: historyQuery.data?.paused === true,
     pendingEchoes,
     echoSent,
     echoFailed,

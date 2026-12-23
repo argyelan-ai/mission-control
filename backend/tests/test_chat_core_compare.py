@@ -574,6 +574,13 @@ async def test_the_report_of_a_good_fleet(fleet, client):
     assert "Why this is fine: Today's chat guesses" in words
 
 
+async def test_one_chat_asked_for_counts_no_other_as_deleted(fleet):
+    one = await fleet.add("story")
+    await fleet.add("tools")
+    report = await _report(chat_id=one.id)
+    assert [c.chat_id for c in report.chats] == [str(one.id)] and report.deleted == 0
+
+
 async def test_only_an_admin_may_read_it(fleet, client):
     _u, auth = await _user(role="operator")
     assert (await client.get(f"{BASE.removesuffix('/chats')}/core/compare", headers=auth)).status_code == 403

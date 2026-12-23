@@ -502,18 +502,22 @@ async def give_back_session(db: AsyncSession, row: ChatSession, target: Chat) ->
     locked = await write.lock_chat(db, target.id)
     move, before = await _begin_move(db, target.id, "session"), await _count(db, target.id)
     aside = await write.set_aside(db, locked, move.id, _entries.c.session_id == row.id, _cores(_entries), ~_mcs_own())
-    await _add_up(db, move, before=before, set_aside=aside, taken_over=0)
     await _to_todays_writers(db, [row.id])
-    left = row.chat_id
+    left, rows = row.chat_id, []
     agent = await db.get(Agent, target.legacy_agent_id) if target.legacy_agent_id else None
     if agent is not None:
         # At once, so that the chat is not empty until the next import.
         agent = agent_snapshot(agent)
         files = await chat_journals.old_copies(agent)
         if (path := files.get(row.native_session_id)) is not None:
-            await write.put_entries(db, locked, row.id, [
-                chat_record.prepared_row(k, ev)
-                for k, ev in chat_record._dedupe(await asyncio.to_thread(lambda: imported_items(agent, files.adapter, path)[0]))])
+            rows = [chat_record.prepared_row(k, ev)
+                    for k, ev in chat_record._dedupe(await asyncio.to_thread(lambda: imported_items(agent, files.adapter, path)[0]))]
+    # Counted where they come from: the copy's rows whose key does not stand.
+    standing = set((await db.execute(select(_entries.c.source_key).where(_entries.c.chat_id == target.id))).scalars())
+    should = sum(r["source_key"] not in standing for r in rows)
+    if rows:
+        await write.put_entries(db, locked, row.id, rows)
+    await _add_up(db, move, before=before, set_aside=aside, taken_over=should)
     await db.refresh(row)
     for chat_id in {left, target.id}:
         await write.refresh_state(db, chat_id)
@@ -554,6 +558,15 @@ class _Plan:
     again: dict[uuid.UUID, list[str]] = field(default_factory=dict)
     #: Rows that stand in the chat and go out of sight: the copy has other ids.
     aside: list[str] = field(default_factory=list)
+    #: How many of the session's rows stood when this was planned: one more
+    #: under the lock (a restore meanwhile) may have the key of a ready row.
+    standing: int = 0
+
+
+def _standing(session_row_id: uuid.UUID, *what: Any) -> Any:
+    """The rows of a session that today's writers wrote and that stand."""
+    return select(*what).where(
+        _entries.c.session_id == session_row_id, chat_record.transcript_rows(_entries.c.source_key), ~_cores(_entries))
 
 
 async def _planned(db: AsyncSession, chat_id: uuid.UUID, copy: _Copy, cleared: datetime | None, since: datetime | None) -> _Plan:
@@ -564,13 +577,13 @@ async def _planned(db: AsyncSession, chat_id: uuid.UUID, copy: _Copy, cleared: d
     if not copy.there:
         return _Plan()  # its entries stay as they are
     # Whatever stands, cleared or not, keeps its key: one more with it is refused.
-    standing = set((await db.execute(select(_entries.c.source_key).where(
-        _entries.c.session_id == copy.row_id, chat_record.transcript_rows(_entries.c.source_key), ~_cores(_entries)))).scalars())
+    standing = set((await db.execute(_standing(copy.row_id, _entries.c.source_key))).scalars())
+    stood = len(standing)
     in_copy = {r["source_key"] for r in copy.rows}
     rows = chat_record.kept_by_clear(cleared, copy.rows)
     if copy.anew is not None:
         # Asked for all the same: the copy as it is, and nothing beside it.
-        return _Plan(ready=[r for r in rows if r["source_key"] not in standing], aside=sorted(standing - in_copy))
+        return _Plan(ready=[r for r in rows if r["source_key"] not in standing], aside=sorted(standing - in_copy), standing=stood)
     aside = ChatSetAside.__table__
     moved = select(ChatMove.id).where(ChatMove.chat_id == chat_id, ChatMove.direction != "back")
     if since is not None:
@@ -578,7 +591,7 @@ async def _planned(db: AsyncSession, chat_id: uuid.UUID, copy: _Copy, cleared: d
     gone = (await db.execute(select(aside.c.move_id, aside.c.source_key, aside.c.ts).where(
         aside.c.session_id == copy.row_id, aside.c.move_id.in_(moved), ~_cores(aside),
         aside.c.payload_hash != chat_record.ONLY_THE_KEY))).all()
-    out = _Plan(ready=[r for r in rows if r["source_key"] not in standing])
+    out = _Plan(ready=[r for r in rows if r["source_key"] not in standing], standing=stood)
     for row in gone:
         # Not in the copy, with the copy's ids: only the database had it.
         if row.source_key not in standing and row.source_key not in in_copy and (
@@ -647,6 +660,9 @@ async def take_back(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
             _sessions.c.chat_id == chat_id, _sessions.c.writer == write.CORE))).scalars())
         if now != {c.row_id for c in copies} or locked.cleared_at != cleared:
             raise CannotMove("went_on")
+        for copy, plan in zip(copies, plans):
+            if copy.there and (await db.execute(_standing(copy.row_id, func.count()))).scalar_one() != plan.standing:
+                raise CannotMove("went_on")  # somebody has restored some of it meanwhile
         before, aside = await _count(db, chat_id), 0
         for copy in copies:
             if copy.there:
