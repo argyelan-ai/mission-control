@@ -6974,7 +6974,13 @@
       "otherFiles": "Files from another tab, not sent",
       "take": "Take it here"
     },
-    "paused": "This chat is paused: nothing can be sent right now. What you type stays here."
+    "paused": "This chat is paused: nothing can be sent right now. What you type stays here.",
+    "busy": {
+      "limit": "{count, plural, one {Only # chat} other {Only # chats}} of this agent can work at once.",
+      "some": "No more chats of this agent can work at once.",
+      "these": "These are working now:",
+      "later": "Try again when one is done."
+    }
   },
   "errorPage": {
     "title": "This page broke",

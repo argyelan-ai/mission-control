@@ -875,6 +875,22 @@ const CHECKS = {
     await until(async () => (await p.field.inputValue()) === "waits and is precious", "the text comes back into the field", 20000);
     same(await p.page.locator("article", { hasText: "waits and is precious" }).count(), 0, "and stands nowhere else");
   },
+  "all places taken SEN-03": async () => {
+    const p = await open("playground");
+    await dev("fill");
+    await p.say("one more");
+    const note = p.page.locator('[data-region="busy"]');
+    await note.waitFor();
+    assert((await note.innerText()).includes("3"), "says how many can work at once");
+    const chats = note.getByRole("listitem").getByRole("button");
+    same(await chats.count(), 3, "and which ones do");
+    assert((await p.text()).includes(T.reason.chats_busy), "the message says why it did not go out");
+    await p.shot("05w-all-places-taken");
+    const was = p.page.url();
+    await chats.first().click();
+    await until(async () => p.page.url() !== was, "one tap leads to one of them");
+    await p.runs();
+  },
   "keyboard alone ALL-12": async () => {
     const p = await open("playground");
     const keys = p.page.keyboard;

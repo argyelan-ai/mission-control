@@ -18,10 +18,16 @@ export interface Stopped {
   kept?: string[];
 }
 
+/** All places of the agent are taken: how many there are, and by whom. */
+export interface Busy {
+  limit: number | null;
+  chats: { chatId: string; title: string | null }[];
+}
+
 export class Refused extends Error {
   /** `beside`: what stands beside the code (the words of a message, with
    *  `outcome_unknown`). */
-  constructor(readonly status: number, readonly reason: string, readonly beside: Partial<Withdrawn> = {}) {
+  constructor(readonly status: number, readonly reason: string, readonly beside: Partial<Withdrawn> = {}, readonly busy: Busy | null = null) {
     super(`refused: ${status} ${reason}`);
   }
 }
@@ -161,7 +167,7 @@ async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_M
   if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`, {}, detailOf(body));
   if (!res.ok) {
     const said = detailOf(body);
-    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...(typeof said.chars === "number" ? { chars: said.chars } : {}), ...("origin" in said ? { origin: whoOf(said) } : {}) });
+    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...(typeof said.chars === "number" ? { chars: said.chars } : {}), ...("origin" in said ? { origin: whoOf(said) } : {}) }, said.reason === "chats_busy" ? busyOf(said) : null);
   }
   return (body ? JSON.parse(body) : undefined) as T;
 }
@@ -174,6 +180,11 @@ function detailOf(body: string): Record<string, unknown> {
     return {};
   }
 }
+
+const busyOf = ({ limit, chats }: Record<string, unknown>): Busy => ({
+  limit: typeof limit === "number" ? limit : null,
+  chats: (Array.isArray(chats) ? chats : []).flatMap((c: { chatId?: unknown; title?: unknown } | null) => (typeof c?.chatId === "string" ? [{ chatId: c.chatId, title: typeof c.title === "string" ? c.title : null }] : [])),
+});
 
 /** An origin this version does not know is nobody known. */
 const withOrigin = (m: Withdrawn): Withdrawn => ("origin" in m ? { ...m, origin: whoOf(m) } : m);

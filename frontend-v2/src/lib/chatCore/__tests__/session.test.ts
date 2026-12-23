@@ -1397,3 +1397,30 @@ describe("a stop that is refused says nothing about the one before it", () => {
     expect(phases(s)).toEqual([["a", "returning", undefined]]);
   });
 });
+
+describe("all places of the agent are taken", () => {
+  const busy = { limit: 3, chats: [{ chatId: "c7", title: "Weather app" }, { chatId: "c8", title: null }] };
+  const taken = async () => { throw new Refused(409, "chats_busy", {}, busy); };
+
+  it("the server's answer names the limit and the chats; what is no chat is left out", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ detail: { reason: "chats_busy", limit: 3, chats: [...busy.chats, { title: "x" }, null] } }), { status: 409 }));
+    await expect(httpTransport("c").setMode("plan")).rejects.toMatchObject({ reason: "chats_busy", busy });
+    vi.unstubAllGlobals();
+  });
+
+  it("sending, trying again and the mode say which chats work, until something goes through", async () => {
+    let full = true;
+    const s = await open({ send: async (m) => (full ? taken() : accepting(m)), again: taken, setMode: taken });
+    s.send("hello");
+    await tick();
+    expect(s.getSnapshot().busy).toEqual(busy);
+    expect(phases(s)).toEqual([["hello", "failed", "chats_busy"]]);
+    s.dismissBusy();
+    await s.setMode("plan");
+    expect(s.getSnapshot()).toMatchObject({ busy, notice: null });
+    full = false;
+    s.retryLocal("id1");
+    await tick();
+    expect(s.getSnapshot().busy).toBeNull();
+  });
+});

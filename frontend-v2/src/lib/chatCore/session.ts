@@ -9,7 +9,7 @@ import { createOutbox, type Outbox, type Draft, type OtherDraft, type OutboxItem
 import { EMPTY, comparePosition, reduce, visibleEntries, type ChatAction, type ChatStore, type Position } from "./store";
 import { buildTimeline, isReadable, waitingOf, type MessageItem, type Timeline } from "./timeline";
 import type { Tab } from "./tab";
-import { Refused, Unreachable, type StreamFrame, type Transport, type Withdrawn, type Stopped } from "./transport";
+import { type Busy, Refused, Unreachable, type StreamFrame, type Transport, type Withdrawn, type Stopped } from "./transport";
 import type { SentAttachment } from "./types";
 
 /** Shorter interruptions are not worth a word. */
@@ -96,6 +96,8 @@ export interface ChatSnapshot {
   answered: ReadonlyMap<string, Record<string, unknown>>;
   /** A command that failed, as a code. */
   notice: Notice | null;
+  /** The last command found no place: these chats work. Until one goes through. */
+  busy: Busy | null;
   /** `/new` or `/clear` opened this chat: go there. */
   newChat: string | null;
 }
@@ -196,6 +198,7 @@ export class ChatSession {
       answered: new Map(),
       told: { incomplete: this.outboxStore.told("incomplete"), plan: this.outboxStore.told("plan") },
       notice: null,
+      busy: null,
       newChat: null,
     };
   }
@@ -558,6 +561,7 @@ export class ChatSession {
     try {
       const { newChat } = await this.transport.send({ messageId: id, text: item.text, attachments: item.attachments });
       this.signedIn();
+      this.dismissBusy();
       if (newChat) {
         this.forget(id);
         return this.set({ newChat: newChat.id });
@@ -568,6 +572,7 @@ export class ChatSession {
       if (isSignedOut(e)) this.signedOut();
       else if (e instanceof Refused) this.signedIn();
       if (e instanceof Refused) {
+        if (e.busy) this.set({ busy: e.busy });
         // This attempt was refused. An earlier one may have arrived all the
         // same; that a message was withdrawn is certain for every attempt.
         if (!item.unsure || e.reason === "message_withdrawn") return this.setItem(id, { phase: "failed", reason: e.reason, unsure: false });
@@ -722,9 +727,10 @@ export class ChatSession {
     this.set({ retrying: new Set(this.snap.retrying).add(id) });
     try {
       const { duplicate } = await this.transport.again(id);
+      this.dismissBusy();
       if (duplicate) this.notify("already_arrived");
     } catch (e) {
-      this.notify(reasonOf(e));
+      this.failed(e);
     } finally {
       const retrying = new Set(this.snap.retrying);
       retrying.delete(id);
@@ -970,8 +976,9 @@ export class ChatSession {
   readonly setMode = async (mode: string): Promise<void> => {
     try {
       await this.transport.setMode(mode);
+      this.dismissBusy();
     } catch (e) {
-      this.notify(reasonOf(e));
+      this.failed(e);
     }
   };
 
@@ -999,5 +1006,13 @@ export class ChatSession {
   private notify(code: string, of?: string) {
     this.set({ notice: { code, at: this.now(), ...(of ? { of } : {}) } });
   }
+  /** Says why. Who has the places stays longer than a notice: it leads there. */
+  private failed(e: unknown) {
+    if (e instanceof Refused && e.busy) this.set({ busy: e.busy });
+    else this.notify(reasonOf(e));
+  }
+  readonly dismissBusy = () => {
+    if (this.snap.busy) this.set({ busy: null });
+  };
   readonly dismissNotice = () => this.set({ notice: null });
 }

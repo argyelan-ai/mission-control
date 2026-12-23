@@ -589,7 +589,7 @@ async function command(req, chat, rest, raw) {
       chat.sent.delete(body.messageId);
       chat.setState();
       await sleep(50);
-      return [409, { reason: "chats_busy", limit: 3, chats: [] }];
+      return [409, { reason: "chats_busy", limit: 3, chats: [{ chatId: "weather-running", title: TEXTS.title }, { chatId: "long", title: "A very long title that does not fit on a phone and has to end in three dots" }, { chatId: "empty", title: null }] }];
     }
     return answered(take(chat, body));
   }
@@ -680,7 +680,7 @@ const server = createServer(async (req, res) => {
   const fault = trouble.faults.find((f) => f.times > 0 && line.includes(f.match));
   if (fault) {
     fault.times--;
-    if (!fault.dropAnswer) return json(res, fault.status, fault.reason ? { detail: { reason: fault.reason } } : { detail: "refused" });
+    if (!fault.dropAnswer) return json(res, fault.status, fault.reason ? { detail: { reason: fault.reason, ...fault.beside } } : { detail: "refused" });
   }
   if (rest[0] === "entries") return json(res, 200, page(chat, url.searchParams));
   if (rest[0] === "attachments" && req.method === "GET") {
