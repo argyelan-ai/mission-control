@@ -33,7 +33,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("flag_on")]
     ("The importer reads the file twice, always, and nobody knew that", "The importer reads the file twice, always, and nobody knew…"),
     ("x" * 80, "x" * 60 + "…"),
     ("a " + "x" * 80, "a " + "x" * 58 + "…"),
-    ("Grüsse 你好 مرحبا 👋", "Grüsse 你好 مرحبا 👋"),
+    ("Çeşme 你好 مرحبا 👋", "Çeşme 你好 مرحبا 👋"),
     ("invoice‮fdp.sh", "invoice⟨U+202E⟩fdp.sh"),
 ])
 async def test_the_beginning_of_a_message(text, name):
