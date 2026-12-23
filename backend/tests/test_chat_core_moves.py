@@ -1250,3 +1250,27 @@ async def test_the_numbers_of_a_session_given_back_describe_what_stands(place):
         now = await handover._count(s, chat.id)
     assert move.counts["taken_over"] > 0 and move.counts["after"] == now
     assert move.counts["after"] == move.counts["before"] - move.counts["set_aside"] + move.counts["taken_over"]
+
+
+def _copied(sides, new: str):
+    """The same session once more under another id, as a harness copies or
+    branches one: its entries keep their ids."""
+    old = next(x["session"] for x in sides["journal"] if x["type"] == "opened")
+    return json.loads(json.dumps(sides).replace(old, new))
+
+
+async def test_the_same_id_in_two_sessions_is_shown_once_after_there_and_after_back(place, capsys):
+    """The database holds an id once in a chat. The way back takes what
+    another session has already, and shows it once, as today's chat does."""
+    chat = await place.add(load("story"))
+    await place.add(_copied(load("story"), "01a29f5a-0000-7000-8000-000000000042"), chat.id)
+    await place.read_all()
+    before = Counter(await shown(chat.id))
+    assert await handover._main("there", str(chat.id), all_the_same=True) == 0
+    there = Counter(await shown(chat.id))
+    out = capsys.readouterr().out
+    assert await handover._main("back", str(chat.id)) == 0
+    assert "(a copied session): the chat shows each once" in capsys.readouterr().out
+    await place.read_all()
+    assert Counter(await shown(chat.id)) == before, "after back as before"
+    assert max(there.values()) == 1 and max(before.values()) == 1, (out, there)

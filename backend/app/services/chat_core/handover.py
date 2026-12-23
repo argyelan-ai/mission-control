@@ -46,7 +46,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import and_, column, func, or_, select, table, update
+from sqlalchemy import and_, column, func, or_, select, table, true, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app import database
@@ -723,6 +723,21 @@ async def _taken_back(
         _step("writes down what today's copy says")
         move, should = await _begin_move(db, chat_id, "back"), 0
         plans = [await _planned(db, chat_id, copy, cleared, since) for copy in copies]
+        # One id is one entry in the whole chat. A session the harness copied
+        # or branched has the ids of another one: what another session keeps,
+        # or another copy brings first, is shown once, as today's chat does.
+        moving = [c.row_id for c in copies if c.there]
+        taken = set((await db.execute(select(_entries.c.source_key).where(
+            _entries.c.chat_id == chat_id,
+            ~and_(_entries.c.session_id.in_(moving), _cores(_entries), ~_mcs_own()) if moving else true()))).scalars())
+        shared = 0
+        for plan in plans:
+            kept = [r for r in plan.ready if r["source_key"] not in taken]
+            shared, plan.ready = shared + len(plan.ready) - len(kept), kept
+            taken |= {r["source_key"] for r in kept}
+            plan.again = {of: kept_keys for of, keys in plan.again.items()
+                          if (kept_keys := [k for k in keys if k not in taken])}
+            taken |= {k for keys in plan.again.values() for k in keys}
         for copy, plan in zip(copies, plans):
             should += len(plan.ready)
             await write.lay_ready(db, chat_id, move.id, copy.row_id, plan.ready)
@@ -761,7 +776,7 @@ async def _taken_back(
         counts = await _add_up(
             db, move, before=before, set_aside=aside, taken_over=should + again, by_itself=sum(x.by_itself for x in lacks),
             broken_off=sum(x.broken_off for x in lacks), unfinished=sum(len(x.unfinished) for x in lacks),
-            missing=sum(len(x.missing) for x in lacks), again=again, anew=sum(c.anew is not None for c in copies),
+            missing=sum(len(x.missing) for x in lacks), again=again, anew=sum(c.anew is not None for c in copies), shared=shared,
             without_copy=sum(not c.there for c in copies))
         if rehearse:
             await db.rollback()
@@ -935,6 +950,7 @@ _TOLD = {
     "broken_off": "answers that a restart cut off are not shown any more: today's chat never had their first half",
     "unfinished": "entries of a turn that is not over are set aside: today's copy does not have them yet",
     "missing": "entries are not in today's copy: they are only set aside now",
+    "shared": "entries have the id of one in another session (a copied session): the chat shows each once",
     "without_copy": "sessions have no copy of today's: their entries stay as they are",
 }
 
