@@ -506,6 +506,22 @@ def test_7a6_the_live_preview_waits_for_what_may_be_an_error_line(tmp_path, monk
     assert [x for x in seen if isinstance(x, str) and x] == live
 
 
+@pytest.mark.parametrize("text, live", [
+    ("404 is", None), ("404 is the number of our room. " * 6, "404 is the number of our room. " * 6),
+    ("Look for raw-http-request in the log", None),
+    ("x" * 200 + " raw-http-request=/tmp/box/1.json", "x" * 200 + "  "), ("All is well.", "All is well.")])
+def test_7a8_a_true_answer_is_held_back_only_briefly(text, live):
+    assert model_errors().live_text(text) == live
+
+
+@pytest.mark.parametrize("text", ["a-" * 100_000, "a/" * 100_000, "token" * 50_000, "x.y" * 60_000])
+def test_7a9_a_huge_error_text_is_cleaned_in_no_time(text):
+    import time
+
+    began = time.monotonic()
+    assert len(model_errors().for_people(text)) <= model_errors().DETAIL_CHARS and time.monotonic() - began < 0.5
+
+
 def test_7a7_an_attempt_that_omp_retried_is_not_the_end(tmp_path):
     """Its line stands there, the one of the answer comes a moment later."""
     lines, _ = run_turn(tmp_path, {

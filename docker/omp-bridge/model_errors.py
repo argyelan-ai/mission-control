@@ -82,6 +82,12 @@ _BARE_TOKENS = re.compile(
     r"|(?<![\w:])[A-Fa-f0-9]{64}(?![\w])"
 )
 
+#: Where omp put the raw request it could not send.
+_RAW_REQUEST_RE = re.compile(r"raw-http-request\s*[=:]\s*\S*", re.IGNORECASE)
+#: The live preview holds a text back that begins like an error line, up to
+#: this length.
+_HELD_BACK_CHARS = 160
+
 #: What of omp's error line is for a log and not for a person: secrets first,
 #: then where it put the raw request, the provider's type, and any path.
 _NOT_FOR_PEOPLE = (
@@ -89,13 +95,16 @@ _NOT_FOR_PEOPLE = (
     (re.compile(r"\b([\w-]*api[_-]?key|\w*token|\w*secret|password|authorization)(\"?\s*[=:]\s*\"?)(?!Bearer|Basic)[^\s\"',;&]+",
                 re.IGNORECASE), r"\1\2…"),
     (_BARE_TOKENS, "…"),
-    (re.compile(r"raw-http-request\s*[=:]\s*\S*", re.IGNORECASE), " "),
+    (_RAW_REQUEST_RE, " "),
     (re.compile(r"\(\s*type\s*=\s*[\w.-]*\s*\)"), " "),
     (re.compile(r"(?<=://)[^/\s@]+@"), ""),
     (re.compile(r"\bfile://\S+", re.IGNORECASE), "…"),
     (re.compile(r"\b[A-Za-z]:\\[^\s\"']+"), "…"),
     (re.compile(r"(?<![\w/.<])~?/(?:[\w.@+-]+/)+[\w.@+-]*"), "…"),
 )
+#: An error line can hold a whole page; only its beginning is ever shown, and
+#: cleaning takes its time.
+_CLEANED_CHARS = 4000
 #: A stop, in omp's own whole sentences (18.14.2), on a line it still calls an
 #: error. The word alone says nothing: a provider aborts requests too.
 _STOPPED_RE = re.compile(
@@ -136,7 +145,7 @@ def _one_line(text: str) -> str:
 def for_people(text: Any) -> str:
     """An error line as a chat may show it: one line, without paths and raw
     requests."""
-    out = str(text or "")
+    out = str(text or "")[:_CLEANED_CHARS]
     for what, instead in _NOT_FOR_PEOPLE:
         out = what.sub(instead, out)
     return _one_line(out)[:DETAIL_CHARS]
@@ -303,13 +312,16 @@ def refusal_data(status: Optional[int]) -> dict:
     return {k: v for k, v in (("status", status), ("refusal", _REFUSALS.get(status))) if v is not None}
 
 
-def could_be_error_line(text: str) -> bool:
-    """Whether a text that is still being written may turn out to be omp's
-    error line. Only a reason not to show it live yet."""
-    begins = text[:60]
-    return "raw-http-request" in text or len(text) < REFUSED_TAIL_CHARS and bool(
-        re.match(r"\s*(?:retry budget exhausted|[45]\d\d\b)", begins, re.IGNORECASE)
-        or MODEL_UNREACHABLE_RE.search(begins) or MODEL_STOPPED_RE.search(begins))
+def live_text(text: str) -> Optional[str]:
+    """A text that is still being written, as the live preview may show it;
+    ``None`` = not yet: it may turn out to be omp's error line. Such a line is
+    short, so a true answer that begins like one waits only that long."""
+    if len(text) < _HELD_BACK_CHARS and (
+            "raw-http-request" in text
+            or re.match(r"\s*(?:retry budget exhausted|[45]\d\d\b)", text, re.IGNORECASE)
+            or MODEL_UNREACHABLE_RE.search(text[:60]) or MODEL_STOPPED_RE.search(text[:60])):
+        return None
+    return _RAW_REQUEST_RE.sub(" ", text) if "raw-http-request" in text else text
 
 
 def _omp_error_line(message: str) -> Optional[str]:

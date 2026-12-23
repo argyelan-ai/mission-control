@@ -144,8 +144,8 @@ _MODEL_UNREACHABLE_NEUTRAL_TEXT = "The model is not answering — check the Runt
 
 #: omp asks the model again by itself, for minutes.
 MODEL_BUSY, MODEL_RETRY = "model_busy", "model_retry"
-_MODEL_BUSY_TEXT = "The model is busy and is asked again. That can take minutes; Stop ends it."
-_MODEL_RETRY_TEXT = "The model did not answer properly and is asked again. That can take minutes; Stop ends it."
+_MODEL_BUSY_TEXT = "The model was busy and was asked again. That can take minutes."
+_MODEL_RETRY_TEXT = "The model did not answer properly and was asked again. That can take minutes."
 
 #: The chat copy could not be written for so long that lines had to be given
 #: up. Only there: the journal says it with a gap of its own.
@@ -3066,10 +3066,14 @@ class ChatSession:
                     self._emit_preview([entry])
                     continue
                 body = entry.get("content") or ""
-                if model_errors.could_be_error_line(body):
-                    # Shown when the turn has ended and omp says what it is.
+                live = model_errors.live_text(body)
+                if live is None:
+                    # Shown when it goes on, or when the turn has ended and
+                    # omp says what it is.
                     self._throttle["pending"] = None
                     continue
+                if live != body:
+                    entry = {**entry, "content": live}
                 if acp_chat_events.preview_flush_due(self._throttle, time.monotonic()):
                     self._throttle["chars"] = len(body)
                     self._throttle["at"] = time.monotonic()
