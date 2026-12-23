@@ -63,8 +63,31 @@ export interface OutboxItem {
   batch?: string;
   /** Its words came back already, without their id. */
   twin?: boolean;
+  /** Only a preview of it is known here: it cannot be called seen. */
+  unshown?: boolean;
   /** It never left this device: there is nothing to take back. */
   unsent?: boolean;
+}
+
+/** The question a text was begun for. */
+export interface Aim {
+  key: string;
+  fingerprint: string | null;
+  /** Nothing older was put before it since: it is the answer by itself. */
+  sure: boolean;
+}
+
+export interface Draft {
+  text: string;
+  /** It was begun as an answer; it never becomes a message silently. */
+  aim?: Aim | null;
+  /** Uploaded already; the server keeps them for a day. */
+  files: SentAttachment[];
+}
+export interface OtherDraft extends Draft {
+  /** `""`: from before every tab had its own. */
+  tab: string;
+  at: number;
 }
 
 export type Told = "incomplete" | "plan";
@@ -75,8 +98,15 @@ export interface Outbox {
   load(): OutboxItem[];
   save(item: OutboxItem): void;
   remove(messageId: string): void;
-  draft(): string;
-  saveDraft(text: string): void;
+  /** What this tab has in its field. */
+  draft(): Draft;
+  saveDraft(draft: Draft): void;
+  /** What stands in the field of other tabs, the newest first. */
+  otherDrafts(): OtherDraft[];
+  /** Taken over by this tab: gone from the other. */
+  dropDraft(tab: string): void;
+  /** Does this change of the storage say that this tab's draft was taken? */
+  isDraftTaken(e: Pick<StorageEvent, "key" | "newValue">): boolean;
   /** Something said once was read on this device: that a part of this chat is
    *  missing, or what plan mode is (once for all chats). */
   told(what: Told): boolean;
@@ -108,11 +138,29 @@ function stored(json: string | null): OutboxItem | null {
   }
 }
 
+const aimOf = (v: unknown): Aim | null => {
+  const a = v as Partial<Aim> | null | undefined;
+  return typeof a?.key === "string" ? { key: a.key, fingerprint: typeof a.fingerprint === "string" ? a.fingerprint : null, sure: a.sure === true } : null;
+};
+
+/** Before every tab had its own, a draft was the bare text. */
+function draftOf(stored: string | null): (Draft & { at: number }) | null {
+  if (!stored) return null;
+  try {
+    const d = JSON.parse(stored) as { text?: unknown; files?: unknown; at?: unknown; aim?: unknown } | null;
+    if (d && typeof d === "object" && typeof d.text === "string") return { text: d.text, files: attachments(d.files), at: Number(d.at) || 0, aim: aimOf(d.aim) };
+  } catch {
+    // the bare text
+  }
+  return { text: stored, files: [], at: 0 };
+}
+
 /** `storage` may be full or forbidden (private window): then the chat works
  *  without surviving a reload. */
-export function createOutbox(chatId: string, storage: Storage | null, userId: string): Outbox {
+export function createOutbox(chatId: string, storage: Storage | null, userId: string, tab: () => string = () => "tab"): Outbox {
   const prefix = `${OUTBOX}${userId}.${chatId}.`;
-  const draftKey = `${DRAFT}${userId}.${chatId}`;
+  const draftBase = `${DRAFT}${userId}.${chatId}`;
+  const draftKey = (of = tab()) => (of ? `${draftBase}.${of}` : draftBase);
   const toldKey = (what: Told) => `${TOLD}${userId}.${what}${what === "plan" ? "" : `.${chatId}`}`;
   const attempt = <T>(fn: (s: Storage) => T, fallback: T): T => {
     try {
@@ -139,7 +187,20 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
     remove: (id) => attempt((s) => s.removeItem(prefix + id), undefined),
     told: (what) => attempt((s) => s.getItem(toldKey(what)) !== null, false),
     setTold: (what) => write((s) => s.setItem(toldKey(what), "1")),
-    draft: () => attempt((s) => s.getItem(draftKey) ?? "", ""),
-    saveDraft: (text) => write((s) => (text ? s.setItem(draftKey, text) : s.removeItem(draftKey))),
+    draft: () => attempt((s) => draftOf(s.getItem(draftKey())), null) ?? { text: "", files: [] },
+    saveDraft: ({ text, files, aim }) => write((s) => (text || files.length ? s.setItem(draftKey(), JSON.stringify({ text, files, at: Date.now(), ...(aim ? { aim } : {}) })) : s.removeItem(draftKey()))),
+    otherDrafts: () =>
+      attempt((s) => {
+        const found: OtherDraft[] = [];
+        for (let i = 0; i < s.length; i++) {
+          const key = s.key(i) ?? "";
+          const of = key === draftBase ? "" : key.startsWith(`${draftBase}.`) ? key.slice(draftBase.length + 1) : null;
+          const draft = of === null || of === tab() ? null : draftOf(s.getItem(key));
+          if (draft && (draft.text.trim() || draft.files.length)) found.push({ ...draft, tab: of! });
+        }
+        return found.sort((a, b) => b.at - a.at);
+      }, []),
+    dropDraft: (of) => write((s) => s.removeItem(draftKey(of))),
+    isDraftTaken: ({ key, newValue }) => key === draftKey() && newValue === null,
   };
 }

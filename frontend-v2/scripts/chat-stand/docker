@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stands in for the docker command inside the stand's backend, which has no way
+# to Docker: `docker exec … python3 …/acp_chat_ctl.py …` runs here, against the
+# chat daemon's socket in the shared volume. Everything else is refused.
+[ "$1" = exec ] || { echo "stand: no docker here" >&2; exit 1; }
+while [ $# -gt 0 ] && [ "$1" != python3 ]; do shift; done
+case "$2" in
+*/acp_chat_ctl.py) shift 2; exec env LANG=C.UTF-8 OMP_ACP_CHAT_SOCKET=/shared/chat.sock python3 /bridge/acp_chat_ctl.py "$@" ;;
+esac
+echo "stand: only the chat daemon can be reached" >&2
+exit 1

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
 
 /**
  * True while the element's content is taller than the element (a clamped
@@ -11,7 +11,8 @@ export function useOverflows<T extends HTMLElement>(watch: unknown) {
   const [el, setEl] = useState<T | null>(null);
   const [overflows, setOverflows] = useState(false);
   const ref = useCallback((node: T | null) => setEl(node), []);
-  useEffect(() => {
+  // Before the first picture: what depends on it must not push the rest later.
+  useLayoutEffect(() => {
     if (!el) {
       setOverflows(false);
       return;

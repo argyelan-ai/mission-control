@@ -1,0 +1,67 @@
+#!/bin/sh
+# Inside the agent's container: setup | model | daemon | ready | kill | heard | weather <fast|slow>.
+# As backend/tests/fixtures/real_omp/box.sh, but its folders are where MC looks.
+export HOME=/tmp/box OMP_HOME=/tmp/box/.omp OMP_PROFILE=mc-agent OMP_MODEL_SELECTOR=mc-openai/fake
+export PI_CODING_AGENT_DIR=$OMP_HOME/profiles/mc-agent/agent OMP_ACP_CHAT_SOCKET=/shared/chat.sock
+SESSIONS=/shared/home/.mc/agents/stand/omp-sessions
+case "$1" in
+setup)
+    mkdir -p "$PI_CODING_AGENT_DIR" /workspace/chat "$SESSIONS"
+    ln -sfn "$SESSIONS" "$PI_CODING_AGENT_DIR/sessions"
+    cat > "$PI_CODING_AGENT_DIR/models.yml" <<'Y'
+providers:
+  mc-openai:
+    name: fake
+    baseUrl: http://127.0.0.1:8901/v1
+    api: openai-completions
+    auth: none
+    models:
+      - {id: fake, name: fake, contextWindow: 200000, maxTokens: 8000, input: [text, image]}
+Y
+    printf 'modelRoles: {default: mc-openai/fake, smol: mc-openai/fake, tiny: mc-openai/fake, task: mc-openai/fake}\nstartup: {setupWizard: false}\nsetupVersion: 1\n' \
+        > "$PI_CODING_AGENT_DIR/config.yml" ;;
+model) exec python3 /stand/model.py 2>/tmp/model.log ;;
+daemon)
+    export OMP_ACP_CHAT_JOURNAL=1 OMP_ACP_PERMISSIONS=yolo OMP_ACP_CWD=/workspace/chat OMP_CHAT_EXT_FILE=/src/mc-chat-ext.mjs
+    export PATH=/tmp/bin:$PATH MC_API_URL=http://backend:8000 MC_AGENT_TOKEN=$(cat /shared/agent.token)
+    cd /src && exec python3 acp_chat.py --serve 2>>/tmp/daemon.log ;;
+build) printf %s "$2" > /tmp/build ;; # fast: a build that runs ends now
+weather) # the files as they are before the agent mends them, and whether the build ends
+    mkdir -p /tmp/bin /workspace/chat/src/components && cd /workspace/chat && printf %s "$2" > /tmp/build
+    cat > /tmp/bin/npm <<'N'
+#!/bin/sh
+case "$1" in
+test) printf '✓ src/components/Forecast.test.tsx (6 tests)\n✓ src/api/weather.test.ts (17 tests)\nTests  23 passed (23)\n' ;;
+*) while [ "$(cat /tmp/build)" = slow ]; do sleep .3; done; printf '✓ 412 modules transformed.\n✓ built in 8.4s\n' ;;
+esac
+N
+    chmod +x /tmp/bin/npm
+    python3 - <<'P'
+from pathlib import Path
+line = lambda n: "\n".join(f"// line {i}" for i in range(1, n + 1))
+Path("src/components/Forecast.tsx").write_text(line(40) + """
+    <div className="forecast-now">
+      <span className="temp">{temp}°</span>
+      <span className="temp sm:hidden">{temp}°</span>
+      <Conditions code={data.code} />
+    </div>
+""")
+Path("src/components/Forecast.test.tsx").write_text(line(12) + "\nit('shows {temp}° once', () => {});\n")
+Path("src/Summary.tsx").write_text("export const Summary = () => <b>{temp}°</b>;\nexport const Small = () => <i>{temp}°</i>;\n")
+P
+    ;;
+ready)
+    said=$(python3 /src/acp_chat_ctl.py state)
+    case "$said" in *'"opening": true'*) exit 1 ;; *'"ok": true'*) ;; *) exit 1 ;; esac ;;
+state) python3 /src/acp_chat_ctl.py state ;;
+kill) pkill -9 -f acp_chat.py; pkill -9 omp; sleep .3; rm -f "$OMP_ACP_CHAT_SOCKET" ;;
+heard) # of one chat, or of the agent's own
+    session=$(python3 - "$SESSIONS" "${2:-}" <<'PY'
+import glob, json, sys
+root, chat = sys.argv[1:]
+files = glob.glob(f"{root}/*/.mc/chats/{chat}/acp-chat-state.json") if chat else glob.glob(f"{root}/*/acp-chat-state.json")
+print(json.load(open(files[0]))["sessionId"] if files else "none")
+PY
+    )
+    cat "$SESSIONS"/*/*"$session"*.jsonl 2>/dev/null | grep -c '"role":"user"' || true ;;
+esac

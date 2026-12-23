@@ -6653,7 +6653,7 @@
     "retryNow": "Try now",
     "loading": "Loading the chat",
     "gone": "This chat is no longer here.",
-    "empty": "No messages yet. Your conversation will appear here.",
+    "empty": "What's next?",
     "loadOlder": "Show earlier entries",
     "earlier": "Earlier part, without turns: shown step by step",
     "toEnd": "To the end",
@@ -6665,8 +6665,12 @@
       "close": "Close",
       "backNew": "Reconnected · everything loaded",
       "signedOut": "Signed out · as shown before",
-      "changed": "The sign-in changed in another tab",
-      "reload": "Load again"
+      "changed": "You signed out and in again in another tab.",
+      "reload": "Load again",
+      "otherPerson": "Another person is signed in on this device now.",
+      "textGoes": "Loading again removes the text in the field.",
+      "copyText": "Copy text",
+      "copied": "Copied"
     },
     "away": "While you were away · {count, plural, one {# new entry} other {# new entries}}",
     "turn": {
@@ -6681,7 +6685,9 @@
       "stopUnconfirmed": "It could not be confirmed that everything has stopped",
       "stopOpen": "Stop not confirmed",
       "silent": "No word from the agent",
-      "byItself": "Went on by itself"
+      "byItself": "Went on by itself",
+      "cutOff": "Worked until the connection broke",
+      "wasWorking": "Was still working"
     },
     "duration": {
       "sec": "{n} sec",
@@ -6759,7 +6765,7 @@
       "starting": "Starting …",
       "lost": "The agent didn’t get it",
       "broken": "Answer interrupted",
-      "brokenSteps": "{count, plural, one {# step} other {# steps}} already done stay as they are.",
+      "brokenSteps": "{count, plural, one {# step already done stays as it is.} other {# steps already done stay as they are.}}",
       "dismiss": "Dismiss",
       "more": "Show more",
       "less": "Show less",
@@ -6774,7 +6780,8 @@
       "differs": "The agent’s record has different words. Shown is what was sent.",
       "doubtful": "Nobody can say whether the agent got it. It may have it already.",
       "withdrawn": "You took this message back. The agent’s record shows that it ran.",
-      "found": "Taken back with the stop"
+      "found": "Taken back with the stop",
+      "seen": "Seen, remove it"
     },
     "reason": {
       "no_connection": "no connection",
@@ -6856,8 +6863,16 @@
       "begunBefore": "The agent asked something while you were typing",
       "sendAsAnswer": "Send as answer",
       "asMessage": "Skip the question and send as a message",
-      "waitsPermission": "The agent waits for something you answer in the other view",
-      "readOnly": "You can read this chat, but not write in it."
+      "waitsPermission": "The agent waits for something you answer in the other view. A message goes out after that.",
+      "readOnly": "You can read this chat, but not write in it.",
+      "sendLater": "Send, it goes out when the agent goes on",
+      "justMessage": "Send as a message",
+      "gone": {
+        "answered": "The question has been answered already. This text was meant as your answer.",
+        "changed": "The question has changed. This text was meant as the answer to the old one.",
+        "closed": "The question is closed. This text was meant as your answer."
+      },
+      "escAgain": "Esc again stops the agent"
     },
     "todo": {
       "progress": "{done} of {total} done",
@@ -6934,7 +6949,10 @@
       "missing": "{count, plural, one {# answer still missing} other {# answers still missing}}",
       "several": "Several possible",
       "optional": "optional",
-      "none": "No answer given yet"
+      "none": "No answer given yet",
+      "below": "Write your answer in the field below.",
+      "orBelow": "Or write your own answer in the field below.",
+      "again": "Please look at the question once more: it came again, and what you chose was for the one before."
     },
     "say": {
       "finished": "Answer finished",
@@ -6955,7 +6973,13 @@
       "voice": "Written by the voice for you, in its own words",
       "request": "Written by an agent, you only approved it",
       "other": "It is not known who wrote this"
-    }
+    },
+    "draft": {
+      "other": "Not sent, from another tab: “{text}”",
+      "otherFiles": "Files from another tab, not sent",
+      "take": "Take it here"
+    },
+    "paused": "This chat is paused: nothing can be sent right now. What you type stays here."
   },
   "errorPage": {
     "title": "This page broke",

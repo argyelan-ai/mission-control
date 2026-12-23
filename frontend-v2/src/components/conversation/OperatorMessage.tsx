@@ -50,8 +50,8 @@ function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean;
 }
 
 /** The line below the bubble; `status` announces its changes. */
-const Line = ({ children }: { children: React.ReactNode }) => (
-  <div role="status" className="flex max-w-full flex-wrap items-center justify-end gap-x-1 text-xs text-ui-muted-foreground touch:min-h-11">{children}</div>
+const Line = ({ stacked, children }: { /** On a phone always the words above the buttons, however short they are. */ stacked?: boolean; children: React.ReactNode }) => (
+  <div role="status" className={cn("flex max-w-[85%] flex-wrap items-center justify-end gap-x-1 text-xs text-ui-muted-foreground touch:min-h-11", stacked && "max-md:flex-col max-md:items-end max-md:pt-1")}>{children}</div>
 );
 
 /** The buttons of a line stay together, also when the line breaks. */
@@ -59,9 +59,9 @@ const Actions = ({ children }: { children: React.ReactNode }) => <span className
 
 function Trouble({ children }: { children: React.ReactNode }) {
   return (
-    <span className="flex items-center gap-1.5 pr-1 text-ui-destructive">
-      <IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} />
-      {children}
+    <span className="flex items-start gap-1.5 text-ui-destructive md:pr-1">
+      <IconAlertCircle aria-hidden className="mt-px size-3.5 shrink-0" stroke={STROKE} />
+      <span className="min-w-0">{children}</span>
     </span>
   );
 }
@@ -98,15 +98,23 @@ export function SignIn() {
   return <Link href={loginHref()} className="flex items-center rounded-md px-2 text-sm font-medium text-ui-foreground hover:bg-ui-muted touch:min-h-11">{t("signIn")}</Link>;
 }
 
-export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscard, onEdit }: { item: OutboxItem; onRetry: (id: string) => void; onDiscard: (id: string) => void; onEdit: (id: string) => void }) {
+export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscard, onEdit, onDismiss }: { item: OutboxItem; onDismiss: (id: string) => void; onRetry: (id: string) => void; onDiscard: (id: string) => void; onEdit: (id: string) => void }) {
   const t = useTranslations("conversation");
   const { phase, reason } = item;
-  if (phase === "found" || ((phase === "returning" || phase === "unreturned") && item.from))
+  const doubt = (
+    <Actions>
+      <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+      {/* Never beside a preview: with it the words would go that nobody has seen. */}
+      {item.unshown ? <Retry onClick={() => onRetry(item.messageId)} /> : <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onDismiss(item.messageId)}>{t("message.seen")}</Button>}
+    </Actions>
+  );
+  if (phase === "found" || ((phase === "returning" || phase === "unreturned" || phase === "doubtful") && item.from))
     return (
       <Foreign origin={item.from} text={item.text} cut={item.cut}>
         <div role="status" className="flex flex-wrap items-center gap-x-1 text-xs">
-          <span>{t(phase === "found" ? "message.found" : phase === "returning" ? "message.returning" : "message.unreturned")}</span>
+          <span>{t(phase === "found" ? "message.found" : phase === "returning" ? "message.returning" : phase === "doubtful" ? "message.doubtful" : "message.unreturned")}</span>
           {phase === "unreturned" ? <Retry onClick={() => onRetry(item.messageId)} /> : null}
+          {phase === "doubtful" ? doubt : null}
           {phase === "found" ? (
             <Actions>
               <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
@@ -122,19 +130,19 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
       {phase === "sending" ? <Line><Sending /></Line> : null}
       {phase === "returning" || phase === "returned" ? <Line><span className="flex items-center gap-1.5"><Spinner className="size-3" /> {t("message.returning")}</span></Line> : null}
       {phase === "unreturned" ? (
-        <Line>
+        <Line stacked>
           <Trouble>{t("message.unreturned")}{reason && reason !== "no_connection" ? ` · ${reasonText(t, reason)}` : ""}</Trouble>
           <Retry onClick={() => onRetry(item.messageId)} />
         </Line>
       ) : null}
       {phase === "doubtful" ? (
-        <Line>
-          <span className="pr-1 text-right">{t("message.doubtful")}</span>
-          <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+        <Line stacked>
+          <span>{t("message.doubtful")}</span>
+          {doubt}
         </Line>
       ) : null}
       {phase === "part" ? (
-        <Line>
+        <Line stacked>
           <Trouble>{t("message.part")}</Trouble>
           <Actions>
             <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
@@ -144,14 +152,14 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
       ) : null}
       {phase === "accepted" ? <Accepted since={item.createdAt} /> : null}
       {phase === "unconfirmed" ? (
-        <Line>
+        <Line stacked>
           <Trouble>{t("message.unconfirmed")}</Trouble>
           <Retry onClick={() => onRetry(item.messageId)} />
-          <span className="w-full text-right">{t("message.unconfirmedHint")}</span>
+          <span>{t("message.unconfirmedHint")}</span>
         </Line>
       ) : null}
       {phase === "failed" ? (
-        <Line>
+        <Line stacked>
           <Trouble>
             {t("message.notSent")}
             {reason && reason !== "no_connection" ? ` · ${reasonText(t, reason)}` : ""}
@@ -210,7 +218,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   else if (status.kind === "empty")
     line = (
       <>
-        <span className="pr-1">{t("message.empty")}</span>
+        <span>{t("message.empty")}</span>
         {status.newest && may ? <Retry onClick={() => onRetry(item)} /> : null}
       </>
     );
@@ -224,15 +232,15 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
           {status.newest && may ? <Retry onClick={() => onRetry(item)} /> : null}
           <Button variant="ghost" size="icon-sm" aria-label={t("message.dismiss")} title={t("message.dismiss")} onClick={() => setClosed(status.attempt)}><IconX aria-hidden stroke={STROKE} /></Button>
         </Actions>
-        {status.newest && status.steps ? <span className="w-full text-right">{t("message.brokenSteps", { count: status.steps })}</span> : null}
+        {status.newest && status.steps ? <span>{t("message.brokenSteps", { count: status.steps })}</span> : null}
       </>
     );
   }
   return (
     <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
       <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />
-      <div className="text-right"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
-      {line ? <Line>{line}</Line> : null}
+      <div className="max-w-[85%]"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
+      {line ? <Line stacked={status.kind === "lost" || status.kind === "broken" || status.kind === "empty"}>{line}</Line> : null}
     </article>
   );
 });

@@ -18,22 +18,39 @@ import { Prose } from "./Prose";
 import { MayWrite } from "./PermissionCard";
 import { choiceLabel, isRequired, questionFields } from "./question";
 
-export type AnswerFn = (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>) => Promise<boolean>;
+export type AnswerFn = (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, question?: string | null) => Promise<boolean>;
 type Value = string | boolean | string[];
 
 const filled = (v: Value | undefined) => typeof v === "boolean" || (Array.isArray(v) ? v.length > 0 : !!v?.trim());
 
 /** `id`: the key of the request's entry; it is answered by it. */
-export function QuestionCard({ id, request, onAnswer }: { id: string; request: RequestEvent; onAnswer: AnswerFn }) {
+export function QuestionCard({ id, request, inField = false, onAnswer }: { id: string; /** It is the one the message field answers. */ inField?: boolean; request: RequestEvent; onAnswer: AnswerFn }) {
   const t = useTranslations("chat.question");
   const more = useTranslations("conversation.question");
   const fields = useMemo(() => questionFields(request), [request]);
-  const [values, setValues] = useState<Record<string, Value>>({});
+  const [chosen, setValues] = useState<Record<string, Value>>({});
+  // It can come anew under the same key: what is no choice any more is not
+  // chosen, and what still is was chosen for the one before.
+  const values = useMemo(() => Object.fromEntries(Object.entries(chosen).flatMap(([key, v]): [string, Value][] => {
+    const f = fields.find((x) => x.key === key || x.otherKey === key);
+    if (!f) return [];
+    if (key === f.otherKey || typeof v === "boolean" || !f.choices.length) return [[key, v]];
+    const still = (x: string) => f.choices.some((c) => c.const === x);
+    return Array.isArray(v) ? [[key, v.filter(still)]] : still(v) ? [[key, v]] : [];
+  })), [chosen, fields]);
+  const print = request.fingerprint ?? null;
+  const [seen, setSeen] = useState(print);
+  const [again, setAgain] = useState(false);
+  if (seen !== print) {
+    setSeen(print);
+    setAgain(Object.values(chosen).some(filled));
+  }
   const [busy, setBusy] = useState(false);
   const may = useContext(MayWrite);
+  const below = inField && may;
   const base = useId();
   const [only] = fields;
-  const oneTap = fields.length === 1 && !only.otherKey && (only.prop.type === "boolean" || (only.prop.type === "string" && only.choices.length > 0));
+  const oneTap = fields.length === 1 && (!only.otherKey || below) && (only.prop.type === "boolean" || (only.prop.type === "string" && only.choices.length > 0));
   const missing = fields.filter((f) => isRequired(request, f, fields.length) && !filled(values[f.key]) && !(f.otherKey !== null && filled(values[f.otherKey]))).length;
   // Nothing has to be answered, but an empty form is no answer.
   const nothing = !Object.values(values).some(filled);
@@ -44,9 +61,10 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
     if (busy) return;
     setBusy(true);
     // It stays closed after a yes: the card goes when the answer is stored.
-    if (!(await onAnswer(id, action, content))) setBusy(false);
+    if (!(await onAnswer(id, action, content, request.fingerprint))) setBusy(false);
   };
   const pick = (key: string, value: string | boolean, many: boolean) => {
+    setAgain(false);
     if (oneTap) return void submit("accept", { [key]: value });
     setValues((v) => {
       if (!many) return { ...v, [key]: value };
@@ -58,13 +76,14 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
   return (
     <section aria-label={t("aria")} className="flex flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4">
       <Prose text={request.message ?? ""} />
+      {again ? <p role="status" className="text-sm text-ui-warn">{more("again")}</p> : null}
       {fields.map((f) => {
         const many = f.prop.type === "array";
         const options = f.prop.type === "boolean" ? [{ const: true, title: t("yes"), description: undefined }, { const: false, title: t("no"), description: undefined }] : f.choices.map((c) => ({ ...c, title: choiceLabel(f, c.const), description: c.description && plain(c.description) }));
         const value = values[f.key];
         return (
           <fieldset key={f.key} disabled={busy || !may} className="flex min-w-0 flex-col gap-2">
-            {f.prop.title || f.prop.description ? <legend className="pb-2 text-sm text-ui-muted-foreground">{plain(f.prop.title ?? f.prop.description ?? "")}{many ? ` · ${more("several")}` : isRequired(request, f, fields.length) ? "" : ` · ${more("optional")}`}</legend> : null}
+            {(f.prop.title ?? f.prop.description ?? request.message ?? "") !== (request.message ?? "") ? <legend className="pb-2 text-sm text-ui-muted-foreground">{plain(f.prop.title ?? f.prop.description ?? "")}{many ? ` · ${more("several")}` : isRequired(request, f, fields.length) ? "" : ` · ${more("optional")}`}</legend> : null}
             {options.length ? (
               <div className="flex flex-col gap-2 md:flex-row md:flex-wrap">
                 {options.map((o) => {
@@ -80,17 +99,19 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
                   );
                 })}
               </div>
+            ) : below ? (
+              <p className="text-sm text-ui-muted-foreground">{more("below")}</p>
             ) : (
               <Input id={`${base}-${f.key}`} aria-label={f.prop.title ?? t("placeholder")} type={numbers.has(f.key) ? "number" : undefined} step={f.prop.type === ("integer" as string) ? 1 : "any"} placeholder={t("placeholder")} value={(value as string) ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} />
             )}
-            {f.otherKey ? <Input aria-label={t("other")} placeholder={t("otherPlaceholder")} value={(values[f.otherKey] as string) ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.otherKey!]: e.target.value }))} /> : null}
+            {f.otherKey && below ? <p className="text-sm text-ui-muted-foreground">{more("orBelow")}</p> : f.otherKey ? <Input aria-label={t("other")} placeholder={t("otherPlaceholder")} value={(values[f.otherKey] as string) ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.otherKey!]: e.target.value }))} /> : null}
           </fieldset>
         );
       })}
       {may ? <div className="flex flex-wrap items-center justify-end gap-2">
-        {busy ? <Spinner className="mr-auto" /> : !oneTap && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
+        {busy ? <Spinner className="mr-auto" /> : !oneTap && !below && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
         <Button variant="ghost" disabled={busy} onClick={() => void submit("cancel")}>{request.plan_approval ? t("cancelStops") : t("skip")}</Button>
-        {oneTap ? null : (
+        {oneTap || below ? null : (
           <Button variant="primary" className="h-auto min-h-9 max-w-full min-w-0 shrink py-1.5 whitespace-normal" disabled={busy || missing > 0 || nothing} onClick={() => void submit("accept", said())}>
             {t("send")}
           </Button>

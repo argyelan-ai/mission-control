@@ -77,6 +77,7 @@ function Sheet({ title, hideTitle, trigger, open, onOpenChange, className, child
 }
 
 export function Dialog(props: OverlayProps) {
+  const t = useTranslations("common");
   const phone = usePhone();
   if (phone) return <Sheet {...props} />;
   const { title, hideTitle, trigger, open, onOpenChange, className, children } = props;
@@ -86,9 +87,12 @@ export function Dialog(props: OverlayProps) {
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop className={cn("ui-scope fixed inset-0 z-100 bg-ui-scrim", FADE)} />
         <DialogPrimitive.Viewport className="ui-scope fixed inset-0 z-100 flex items-center justify-center p-4">
-          <DialogPrimitive.Popup className={cn(PANEL, POP, "max-h-full w-[460px] max-w-full overflow-y-auto rounded-xl p-5", className)}>
-            <DialogPrimitive.Title className={hideTitle ? "sr-only" : "mb-3 text-base font-semibold tracking-tight"}>{title}</DialogPrimitive.Title>
-            {children}
+          <DialogPrimitive.Popup className={cn(PANEL, POP, "flex max-h-full w-[460px] max-w-full flex-col overflow-hidden rounded-xl", className)}>
+            <div className={hideTitle ? "sr-only" : "flex shrink-0 items-center gap-2 pt-3 pr-3 pb-3 pl-5"}>
+              <DialogPrimitive.Title className="min-w-0 flex-1 text-base font-semibold tracking-tight">{title}</DialogPrimitive.Title>
+              {hideTitle ? null : <DialogPrimitive.Close render={<Button variant="ghost" size="icon-sm" aria-label={t("close")} />}><IconX stroke={1.75} /></DialogPrimitive.Close>}
+            </div>
+            <div className={cn("min-h-0 overflow-y-auto px-5 pb-5", hideTitle && "pt-5")}>{children}</div>
           </DialogPrimitive.Popup>
         </DialogPrimitive.Viewport>
       </DialogPrimitive.Portal>

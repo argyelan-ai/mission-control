@@ -253,7 +253,7 @@ describe("text while a question is open", () => {
     expect(screen.queryByText(en.conversation.composer.waitsAbove)).toBeNull();
     fireEvent.click(screen.getAllByRole("button", { name: "Send" }).at(-1)!);
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", content]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", content, null]]);
     expect(send).not.toHaveBeenCalled();
     expect(own).toHaveValue("");
   });
@@ -329,7 +329,7 @@ describe("a form", () => {
     fireEvent.change(card.getByLabelText("How many"), { target: { value: "3" } });
     fireEvent.click(card.getByRole("button", { name: en.chat.question.send }));
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", { n: 3 }]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", { n: 3 }, null]]);
   });
 
   it("shows the words that were chosen, not the values behind them", async () => {
@@ -595,7 +595,7 @@ describe("a text while the agent asks", () => {
     expect(button("Stop")).toBeEnabled();
     fireEvent.click(button(C.sendAsAnswer)!);
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", { a: "everything is fine, go on" }]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", { a: "everything is fine, go on" }, null]]);
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -617,7 +617,7 @@ describe("a text while the agent asks", () => {
     expect(button(C.asMessage)).toBeEnabled();
     fireEvent.keyDown(own(), { key: "Enter" });
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", { a: "blue" }]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", { a: "blue" }, null]]);
   });
 
   it("emptied and begun anew it belongs to the question; the next question asks again", async () => {
@@ -630,11 +630,12 @@ describe("a text while the agent asks", () => {
     server.write("q", asks({ a: { type: "string" } }, { status: "expired" }), { turn: "T" });
     server.write("q2", asks({ a: { type: "string" } }), { turn: "T" });
     await tick();
-    expect(screen.getByText(C.begunBefore)).toBeInTheDocument();
+    expect(screen.getByText(C.gone.closed)).toBeInTheDocument();
+    expect(button(C.sendAsAnswer)).toBeEnabled();
   });
 
   it("a text left over from before the reload is nobody's answer", async () => {
-    window.localStorage.setItem("chat.draft..c", "half a thought");
+    window.localStorage.setItem("chat.draft..c", "half a thought"); // the tab is gone
     server.write("t", turn("running"), { turn: "T" });
     server.write("q", asks({ a: { type: "string" } }), { turn: "T" });
     await show();
@@ -648,12 +649,14 @@ it("a permission: what is to be allowed, where it is answered, and no claim that
   await show();
   const card = within(screen.getByRole("region", { name: en.conversation.request.permission }));
   expect(card.getByText("$ rm -rf build")).toBeInTheDocument();
-  expect(document.querySelector('[data-step="ask"]')).toHaveTextContent("Permission$ rm -rf build");
+  expect(document.querySelector('[data-step="ask"]')).toBeNull(); // its card says it
   expect(card.getByRole("link", { name: en.conversation.request.openOther })).toHaveAttribute("href", "/sessions?all=1");
   fireEvent.change(field(), { target: { value: "no, do not" } });
   expect(screen.queryByText(en.conversation.composer.waitsAbove)).toBeNull();
   expect(screen.getByText(en.conversation.composer.waitsPermission)).toBeInTheDocument();
-  expect(button("Send")).toBeEnabled();
+  // It is taken, but goes out later: the button does not look like "now".
+  expect(button("Send")).toBeNull();
+  expect(button(en.conversation.composer.sendLater)).toBeEnabled();
 });
 
 it("a new, empty chat opens and can be written to, and claims nothing about an agent", async () => {
@@ -892,4 +895,349 @@ describe("a text that is not the operator's own", () => {
     expect(!!button("Take back")).toBe(mayTakeBack);
     expect(button("Try again")).toBeNull();
   });
+});
+
+describe("one place to answer", () => {
+  const begin = async (properties: object) => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("q", asks(properties), { turn: "T" });
+    await show();
+    return within(screen.getByRole("region", { name: en.chat.question.aria }));
+  };
+
+  it("one question in words: the field answers it, its card has 'Skip' only", async () => {
+    const card = await begin({ a: { type: "string" } });
+    expect(card.queryByRole("textbox")).toBeNull();
+    expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual([en.chat.question.skip]);
+    expect(card.getByText(en.conversation.question.below)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: en.conversation.composer.answer })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["several questions", { a: { type: "string", title: "A" }, b: { type: "string", title: "B" } }, 2],
+    ["several choices with an 'other'", { c: { type: "array", items: { anyOf: COLOURS } }, c__other: { type: "string" } }, 1],
+    ["a number", { n: { type: "number" } }, 0],
+  ])("%s keep their own fields in the card", async (_, properties, boxes) => {
+    const card = await begin(properties);
+    expect(card.queryAllByRole("textbox")).toHaveLength(boxes);
+    expect(card.queryByText(en.conversation.question.below)).toBeNull();
+  });
+
+  it("a second question in words keeps its field while the first one has the message field", async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("q", asks({ a: { type: "string" } }), { turn: "T" });
+    server.write("r", asks({ a: { type: "string" } }), { turn: "T" });
+    await show();
+    const [first, second] = screen.getAllByRole("region", { name: en.chat.question.aria }).map((c) => within(c));
+    expect([first.queryAllByRole("textbox").length, second.queryAllByRole("textbox").length]).toEqual([0, 1]);
+  });
+
+  it("the open question does not stand in the chain as well; answered, it does", async () => {
+    await begin({ a: { type: "string" } });
+    expect(document.querySelector('[data-step="ask"]')).toBeNull();
+    server.write("q", asks({ a: { type: "string" } }, { status: "answered", answer: { a: "blue" } }), { turn: "T" });
+    await tick();
+    expect(document.querySelector('[data-step="ask"]')).toHaveTextContent("blue");
+  });
+});
+
+it("the time the operator took is not the agent's work, two questions at once count once", async () => {
+  const at = (n: number) => ({ ts: stamp(n), began: stamp(n) });
+  server.write("t", { ...turn("ended"), began: stamp(0), ended_at: stamp(50) } as EntryEvent, { turn: "T" });
+  server.write("q", asks({ a: { type: "string" } }, { status: "answered", answer: { a: "x" }, ...at(5), ended_at: stamp(35) }), { turn: "T" });
+  server.write("r", asks({ a: { type: "string" } }, { status: "answered", answer: { a: "x" }, ...at(10), ended_at: stamp(30) }), { turn: "T" });
+  await show();
+  expect(button(/^Worked for 20 sec/)).toBeInTheDocument();
+});
+
+describe("Esc", () => {
+  const cancel = vi.fn(async (_: string) => undefined);
+  const running = async () => {
+    cancel.mockClear();
+    transport = server.transport({ cancel });
+    server.write("t", turn("running"), { turn: "T" });
+    await show();
+  };
+  const esc = (on: Element | Window = window, more = {}) => fireEvent.keyDown(on, { key: "Escape", bubbles: true, cancelable: true, ...more });
+
+  const AGAIN = en.conversation.composer.escAgain;
+  it("stops at once, as the button does", async () => {
+    await running();
+    esc(field());
+    await tick();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(AGAIN)).toBeNull();
+  });
+
+  it.each([
+    ["with text in the field", async () => void fireEvent.change(field(), { target: { value: "half" } })],
+    ["at an open question", async () => { server.write("q", asks({ c: { type: "string", oneOf: COLOURS } }), { turn: "T" }); await tick(); }],
+  ])("%s the first one only says what the second does", async (_, prepare) => {
+    await running();
+    await prepare();
+    esc();
+    await tick();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.getByText(AGAIN)).toBeInTheDocument();
+    // Too late: it begins anew.
+    await tick(3_100);
+    expect(screen.queryByText(AGAIN)).toBeNull();
+    esc();
+    expect(cancel).not.toHaveBeenCalled();
+    await tick(1_000);
+    esc();
+    await tick();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes what is open first, the to-do list or a dialog, and ends no word of an IME with a stop", async () => {
+    server.write("p", { kind: "plan", items: [{ content: "one", status: "pending" }] }, { turn: "T" });
+    await running();
+    const list = document.querySelector('[data-region="todo"] button')!;
+    fireEvent.click(list);
+    esc();
+    expect([list.getAttribute("aria-expanded"), cancel.mock.calls.length]).toEqual(["false", 0]);
+    const dialog = document.body.appendChild(Object.assign(document.createElement("div"), { role: "dialog" }));
+    dialog.setAttribute("role", "dialog");
+    esc();
+    dialog.remove();
+    esc(field(), { isComposing: true });
+    expect(cancel).not.toHaveBeenCalled();
+    esc();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing when nothing works", async () => {
+    transport = server.transport({ cancel });
+    cancel.mockClear();
+    await show();
+    esc();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+});
+
+it("another open tab's draft is offered, taken with its files, and does not stand in both", async () => {
+  window.localStorage.setItem("chat.draft..c.other", JSON.stringify({ text: "typed over there", files: [{ id: "f", name: "a.txt" }], at: 5 }));
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { locks: { request: async (_: string, __: object, free: (lock: object) => unknown) => void free({}), query: async () => ({ held: [{ name: "chat.tab.other" }] }) } }));
+  vi.resetModules();
+  const { ConversationView: Fresh } = await import("../ConversationView");
+  render(<NextIntlClientProvider locale="en" messages={en}><Fresh chatId="c" /></NextIntlClientProvider>);
+  await tick();
+  expect(field()).toHaveValue("");
+  fireEvent.click(button(en.conversation.draft.take)!);
+  await tick();
+  expect(field()).toHaveValue("typed over there");
+  expect(screen.getByText("a.txt")).toBeInTheDocument();
+  expect(window.localStorage.getItem("chat.draft..c.other")).toBeNull();
+});
+
+it("a permission that is over names itself in the chain", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("p", { kind: "request", type: "permission", status: "declined", title: "$ rm -rf build" } as EntryEvent, { turn: "T" });
+  await show();
+  expect(document.querySelector('[data-step="ask"]')).toHaveTextContent("Permission$ rm -rf build");
+});
+
+it("older entries above leave what stands there as it is, opened or not", async () => {
+  for (const n of [1, 2, 3, 4]) server.write(`m${n}`, said(`Question ${n}`, `x${n}`));
+  server.write("n", said("from elsewhere", "x5", { origin: "task" }));
+  server.pageSize = 3;
+  await show();
+  const before = [...document.querySelectorAll("article, [data-origin]")];
+  expect(before.map((e) => e.tagName)).toEqual(["ARTICLE", "ARTICLE", "DIV"]);
+  fireEvent.click(button(en.conversation.loadOlder)!);
+  await tick();
+  expect(document.querySelectorAll("article, [data-origin]")).toHaveLength(5);
+  expect(before.map((e) => e.isConnected)).toEqual([true, true, true]);
+});
+
+describe("a text meant as an answer whose question has gone", () => {
+  const send = vi.fn(async (..._: unknown[]) => ({ delivery: null, duplicate: false }));
+  const C = en.conversation.composer;
+  const words = { a: { type: "string" } };
+  beforeEach(() => void send.mockClear());
+  const typedFor = async (answer?: () => Promise<void>) => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("q", asks(words, { fingerprint: "f1" }), { turn: "T" });
+    transport = server.transport({ send, ...(answer ? { answer } : {}) });
+    await show();
+    fireEvent.change(screen.getByRole("textbox", { name: C.answer }), { target: { value: "report.md" } });
+  };
+  const over = async (more: Record<string, unknown>) => {
+    server.write("q", asks(words, more));
+    if (more.status !== "open") server.write("t", turn("ended"));
+    await tick();
+  };
+
+  it.each([
+    ["answered", { status: "answered", answer: { a: "somebody else's" } }],
+    ["closed", { status: "expired" }],
+  ] as const)("%s elsewhere: Enter does nothing, the field says what happened, one tap sends it as a message", async (gone, more) => {
+    await typedFor();
+    await over(more);
+    expect(screen.getByText(C.gone[gone])).toBeInTheDocument();
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await tick();
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(button(C.justMessage)!);
+    await tick();
+    expect(send.mock.calls.map(([m]) => (m as { text: string }).text)).toEqual(["report.md"]);
+    expect(field()).toHaveValue("");
+  });
+
+  it("changed under the same key: it is not the answer to the new one by itself", async () => {
+    await typedFor();
+    await over({ status: "open", fingerprint: "f2" });
+    expect(screen.getByText(C.gone.changed)).toBeInTheDocument();
+    expect(button(C.send)).toBeDisabled();
+    for (const name of [C.sendAsAnswer, C.asMessage]) expect(button(name)).toBeEnabled();
+  });
+
+  it("also after a reload it does not become a message silently", async () => {
+    await typedFor();
+    cleanup();
+    await over({ status: "expired" });
+    await show();
+    expect(field()).toHaveValue("report.md");
+    expect(screen.getByText(C.gone.closed)).toBeInTheDocument();
+    expect(button(C.send)).toBeDisabled();
+  });
+
+  it("answered with this very text, only the confirmation was lost: the field is empty and no error stays", async () => {
+    await typedFor(async () => { throw new Unreachable(); });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: C.answer }), { key: "Enter" });
+    await tick();
+    expect(document.body).toHaveTextContent(en.conversation.reason.no_connection);
+    await over({ status: "answered", answer: { a: "report.md" } });
+    expect(field()).toHaveValue("");
+    expect(document.body).not.toHaveTextContent(en.conversation.reason.no_connection);
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+it("a choice with room for own words: one tap answers, own words go into the message field", async () => {
+  const reply = vi.fn(async (..._: unknown[]) => {});
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("q", asks({ c: { type: "string", oneOf: COLOURS }, c__other: { type: "string", title: "Other (type your own)" } }), { turn: "T" });
+  transport = server.transport({ answer: reply });
+  await show();
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(screen.getByText(en.conversation.question.orBelow)).toBeInTheDocument();
+  fireEvent.click(button("Red")!);
+  await tick();
+  expect(reply.mock.calls).toEqual([["q", "accept", { c: "r1" }, null]]);
+});
+
+it("a paused chat keeps what is typed and sends nothing", async () => {
+  const send = vi.fn(async () => ({ delivery: null, duplicate: false }));
+  server.state = state(1, { paused: true, canSend: true });
+  transport = server.transport({ send });
+  await show();
+  expect(screen.getByText(en.conversation.paused)).toBeInTheDocument();
+  fireEvent.change(field(), { target: { value: "later then" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await tick();
+  expect(send).not.toHaveBeenCalled();
+  expect(field()).toHaveValue("later then");
+});
+
+it("a stop that was not confirmed: one Stop button, not two", async () => {
+  server.write("t", turn("ended", { code: "stop_incomplete", reason: "error" }), { turn: "T" });
+  server.state = state(1, { working: "unknown", lastStop: { turn: "T", outcome: "incomplete", at: stamp(5) } });
+  await show();
+  expect(button(en.conversation.composer.stopAgain)).toBeInTheDocument();
+  expect(button(en.conversation.composer.stop)).toBeNull();
+});
+
+it("no connection: the head of the turn does not claim that it works", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  await show();
+  server.reachable = false;
+  server.cut();
+  await tick(6_000);
+  const head = document.querySelector("section[data-turn] button, section[data-turn]")!;
+  expect(head.closest("section")).toHaveAccessibleName(expect.stringContaining(en.conversation.turn.cutOff));
+  expect(document.querySelector("section[data-turn]")).not.toHaveTextContent(en.conversation.turn.working);
+});
+
+it("two turns that took the same time have different names", async () => {
+  for (const [n, id] of [[1, "A"], [2, "B"]] as const) {
+    server.write(id, turn("ended", { ts: stamp(n), ended_at: stamp(n + 8) }), { turn: id });
+    server.write(`${id}1`, answer("done"), { turn: id });
+  }
+  await show();
+  const names = [...document.querySelectorAll("section[data-turn]")].map((e) => e.getAttribute("aria-label"));
+  expect(new Set(names).size).toBe(2);
+});
+
+it("an error of the provider: the app's word for it, and the provider's own words marked as such", async () => {
+  server.write("m", said("go", "x"));
+  server.write("t", turn("ended", { message: "x", reason: "error", code: "provider_error" }), { turn: "T" });
+  server.write("e", { kind: "error", code: "provider_error", text: "429 quota exceeded" } as EntryEvent, { turn: "T" });
+  await show();
+  fireEvent.click(button(/^Interrupted after/)!);
+  const step = document.querySelector('[data-step="note"]')!;
+  expect(step).toHaveTextContent(en.conversation.code.provider_error);
+  expect(step.querySelector("q")).toHaveTextContent("429 quota exceeded");
+});
+
+describe("a question with several fields that comes again under the same key", () => {
+  const reply = vi.fn(async (..._: unknown[]) => {});
+  const form = (one: object[], many: object[], fingerprint: string) =>
+    asks({ c: { type: "string", oneOf: one }, m: { type: "array", items: { anyOf: many } }, d: { type: "string" } }, { fingerprint, schema_required: ["c"] });
+  const GREEN = { const: "g1", title: "Green" };
+  const DAYS = [{ const: "mo", title: "Monday" }, { const: "tu", title: "Tuesday" }];
+  const card = () => within(screen.getByRole("region", { name: en.chat.question.aria }));
+  const tap = (name: string) => fireEvent.click(card().getByRole("button", { name }));
+  const chosen = async () => {
+    reply.mockClear();
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("q", form(COLOURS, DAYS, "f1"), { turn: "T" });
+    transport = server.transport({ answer: reply });
+    await show();
+    for (const name of ["Red", "Monday", "Tuesday"]) tap(name);
+    fireEvent.change(card().getByRole("textbox"), { target: { value: "why not" } });
+    expect(card().queryByText(en.conversation.question.again)).toBeNull();
+  };
+
+  it("a tick that is no choice any more never goes out as an answer", async () => {
+    await chosen();
+    server.write("q", form([COLOURS[1], GREEN], [DAYS[1]], "f2"));
+    await tick();
+    expect(card().getByText(en.conversation.question.again)).toBeInTheDocument();
+    // What has to be answered is open again: nothing can be sent.
+    expect(card().getByRole("button", { name: en.chat.question.send })).toBeDisabled();
+    tap("Green");
+    tap(en.chat.question.send);
+    await tick();
+    expect(reply.mock.calls).toEqual([["q", "accept", { c: "g1", m: ["tu"], d: "why not" }, "f2"]]);
+  });
+
+  it("the same choices under other words: they stay ticked, and it asks to look again", async () => {
+    await chosen();
+    server.write("q", { ...form(COLOURS, DAYS, "f2"), message: "Which one shall I delete?" } as EntryEvent);
+    await tick();
+    expect(card().getByRole("button", { name: "Red" })).toHaveAttribute("aria-pressed", "true");
+    expect(card().getByText(en.conversation.question.again)).toBeInTheDocument();
+  });
+
+  it("the same question written once more is no news", async () => {
+    await chosen();
+    server.write("q", form(COLOURS, DAYS, "f1"));
+    await tick();
+    expect(card().queryByText(en.conversation.question.again)).toBeNull();
+  });
+});
+
+it("while it is on its way and stands in the queue already, a message is seen once", async () => {
+  server.state = state(1);
+  transport = server.transport({ send: () => new Promise(() => {}) });
+  await show();
+  fireEvent.change(field(), { target: { value: "hello" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await tick();
+  const id = document.querySelector("article")!.getAttribute("data-message")!;
+  server.say(state(2, { working: "yes", queue: [{ messageId: id, origin: "operator", state: "accepted", text: "hello" }] }));
+  await tick();
+  expect(document.querySelectorAll("article")).toHaveLength(1);
 });

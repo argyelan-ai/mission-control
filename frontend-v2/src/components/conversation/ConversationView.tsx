@@ -29,16 +29,18 @@ const STROKE = 1.75;
 const NOTICE_MS = 6_000;
 
 /** Under the header, in the flow: it pushes the chat down, it covers nothing. */
-function LinkStrip({ chat, onClose }: { chat: ChatSnapshot; onClose: () => void }) {
+function LinkStrip({ chat, typed, onClose }: { chat: ChatSnapshot; /** What stands in the field: loading again would lose it. */ typed: string; onClose: () => void }) {
   const t = useTranslations("conversation.link");
   const locale = useLocale();
+  const [copied, setCopied] = useState(false);
   const { link } = chat;
   // Before the chat is loaded its place says why it is not there.
   if (link.kind === "ok" || !chat.store.loaded) return null;
   if (link.kind === "changed")
     return (
-      <div role="status" data-link="changed" className="flex min-h-9 shrink-0 items-center justify-center gap-1 hairline-b bg-ui-sidebar px-4 text-sm touch:min-h-11">
-        <span className="min-w-0 text-ui-warn">{t("changed")}</span>
+      <div role="status" data-link="changed" className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-1 hairline-b bg-ui-sidebar px-4 py-1 text-sm touch:min-h-11">
+        <span className="min-w-0 text-ui-warn">{t(link.other ? "otherPerson" : "changed")}{typed ? ` ${t("textGoes")}` : ""}</span>
+        {typed ? <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => void navigator.clipboard.writeText(typed).then(() => setCopied(true), () => {})}>{t(copied ? "copied" : "copyText")}</Button> : null}
         <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => window.location.reload()}>{t("reload")}</Button>
       </div>
     );
@@ -121,9 +123,12 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
   const title = plain(chat.store.state?.title ?? "") || (!chat.store.loaded ? "" : chat.timeline.items.length || chat.outbox.length ? t("untitled") : t("newChat"));
   const files = (e: React.DragEvent) => [...e.dataTransfer.types].includes("Files");
 
+  // When the room is not enough for all: first the conversation gives way, then
+  // the notes scroll in themselves. The message field and Stop always stay: what
+  // still does not fit leaves at the top (`justify-end`), never at the bottom.
   return (
     <main
-      className="ui-scope relative flex h-dvh min-w-0 flex-col bg-ui-background antialiased"
+      className="ui-scope relative flex h-dvh min-w-0 flex-col justify-end overflow-hidden bg-ui-background antialiased"
       style={{ paddingBottom: "var(--keyboard-inset, 0px)" }}
       onDragOver={(e) => {
         if (!files(e)) return;
@@ -143,12 +148,15 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
         <h1 title={title} className="min-w-0 flex-1 truncate px-1 text-sm font-medium md:px-0">{title}</h1>
         {actions}
       </header>
-      <LinkStrip chat={chat} onClose={session.dismissLink} />
+      <LinkStrip chat={chat} typed={draft.text.trim()} onClose={session.dismissLink} />
       <Incomplete session={session} chat={chat} />
+      {chat.store.state?.paused ? <p role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{t("paused")}</p> : null}
       <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Thread session={session} chat={chat} /></MayWrite.Provider></ChatId.Provider>
       <Announcer chat={chat} />
-      <Messages session={session} chat={chat} />
+      <div className="min-h-0 shrink overflow-y-auto [&:has(p,button)]:min-h-8">
+        <Messages session={session} chat={chat} />
       {chat.timeline.plan ? <Guard of={chat.timeline.plan} instead={<p className="px-4 text-center text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><TodoStrip todo={chat.timeline.plan} /></Guard> : null}
+      </div>
       <Composer session={session} chat={chat} draft={draft} />
       {over ? <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ui-foreground/30 bg-ui-background/90 text-sm">{t("composer.drop")}</div> : null}
     </main>

@@ -23,7 +23,7 @@ const ORIGIN = ["operator", "task", "nudge", "handoff", "voice", "request", "oth
 const WRITTEN = ["mc", "place", "before", "none"] as const satisfies readonly Written[];
 const recorded = (raw: Raw) => ({ record: WRITTEN.find((w) => w === raw.record) ?? null, differs: raw.differs === true, withdrawn: raw.withdrawn === true });
 /** Without a record nobody knows, whatever it says of itself. */
-const whoOf = (raw: Raw): Origin => (raw.record === "none" && raw.origin === "operator" ? "other" : oneOf(raw.origin, ORIGIN, "other"));
+export const whoOf = (raw: { record?: unknown; origin?: unknown }): Origin => (raw.record === "none" && raw.origin === "operator" ? "other" : oneOf(raw.origin, ORIGIN, "other"));
 const PLAN_STATUS = ["pending", "in_progress", "completed"] as const;
 const REQUEST_STATUS = ["open", "answered", "declined", "cancelled", "expired"] as const satisfies readonly RequestEvent["status"][];
 const KNOWN = ["yes", "no", "unknown"] as const satisfies readonly Known[];
@@ -44,6 +44,7 @@ function tool(ev: Raw): Omit<ToolEvent, "kind"> {
   return {
     status: oneOf(ev.status, TOOL_STATUS, "unfinished"),
     tool_kind: oneOf(ev.tool_kind, TOOL_KINDS, "other"),
+    call: str(ev.call),
     name: str(ev.name),
     title: str(ev.title),
     input: isObject(ev.input) ? ev.input : null,
@@ -112,7 +113,7 @@ function cleaned(raw: unknown): EntryEvent {
         ...(raw.beginning === "unknown" ? { beginning: "unknown" as const } : {}),
       } satisfies TurnEvent;
     case "request":
-      return { ...base, ...recorded(raw), kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, answer: raw.answer, reason: str(raw.reason) };
+      return { ...base, ...recorded(raw), kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, answer: raw.answer, ended_at: str(raw.ended_at), fingerprint: str(raw.fingerprint), call: str(raw.call), reason: str(raw.reason) };
     case "compaction":
       return { ...base, kind, text };
     case "gap":
@@ -164,6 +165,7 @@ export function cleanState(raw: unknown): ChatStateDoc | null {
     mode: isObject(mode) ? { value: str(mode.value), options: objects(mode.options).flatMap((o) => (str(o.value) ? [{ value: o.value as string, name: str(o.name) ?? (o.value as string) }] : [])) } : null,
     context: isObject(context) ? { usedPct: num(context.usedPct) } : null,
     ...(typeof raw.canSend === "boolean" ? { canSend: raw.canSend } : {}),
+    ...(raw.paused === true ? { paused: true } : {}),
     record: isObject(record) ? { complete: record.complete !== false } : null,
     capabilities: isObject(capabilities)
       ? {

@@ -9,10 +9,15 @@
  */
 import { BASE_URL, getToken } from "@/lib/authToken";
 import { withStreamTicket } from "@/lib/streamTicket";
-import { attachments } from "./clean";
-import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, LivePart, SentAttachment } from "./types";
+import { attachments, whoOf } from "./clean";
+import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, LivePart, Origin, SentAttachment } from "./types";
 
 /** The server answered "no". `reason` is a code the view translates. */
+export interface Stopped {
+  withdrawn?: Withdrawn[];
+  kept?: string[];
+}
+
 export class Refused extends Error {
   /** `beside`: what stands beside the code (the words of a message, with
    *  `outcome_unknown`). */
@@ -21,7 +26,13 @@ export class Refused extends Error {
   }
 }
 /** No answer: the request may or may not have arrived. */
-export class Unreachable extends Error {}
+export class Unreachable extends Error {
+  /** `beside`: texts a stop had in its hand when nobody knew its outcome any
+   *  more (`stop_unknown`). They may stand nowhere else. */
+  constructor(message?: string, readonly beside: Stopped = {}, readonly said: Record<string, unknown> = {}) {
+    super(message);
+  }
+}
 
 export type StreamFrame =
   | { type: "entry"; entry: ChatEntry }
@@ -57,6 +68,12 @@ export interface Withdrawn {
   messageId: string | null;
   text?: string | null;
   attachments?: SentAttachment[] | null;
+  /** Whose words they are; `null` = nobody knows. Missing: the server does not
+   *  say it yet. */
+  origin?: Origin | null;
+  /** `text` is only the beginning of so many characters: the server never had
+   *  more. */
+  chars?: number | null;
 }
 
 export interface Transport {
@@ -72,24 +89,31 @@ export interface Transport {
   send(message: OutgoingMessage): Promise<Taken>;
   /** `null` = the server does not know this message. */
   message(messageId: string): Promise<{ delivery: Delivery | null } | null>;
-  /** Answers a request by the key of its entry (`req:…`). */
-  answer(key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<void>;
+  /** Answers a request by the key of its entry (`req:…`). `question`: the
+   *  `fingerprint` it had when the operator saw it, if it had one; the server
+   *  refuses with `question_changed` when it is another one by now. */
+  answer(key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, question?: string | null): Promise<void>;
   /** Delivers a message of the server once more, with the server's own text. */
   again(messageId: string): Promise<Taken>;
   /** Takes back a message the agent does not have yet; refused otherwise. Can
    *  be asked again: the same answer, with the full text. An id the server does
    *  not know is withdrawn from then on (no text). */
   retract(messageId: string): Promise<Withdrawn | undefined>;
+  /** "I have seen it": takes a message out of the queue of which nobody can say
+   *  what became of it (`outcome_unknown`). */
+  dismiss(messageId: string): Promise<void>;
   /** Stops first, then takes back what waits. `stopId`: one per tap; the same
    *  id again gives the same answer and stops nothing a second time (a server
    *  that does not know it yet ignores it). No answer also when the server says
    *  that nobody knows its outcome (503 `stop_unknown`). */
-  cancel(stopId: string): Promise<{ withdrawn?: Withdrawn[]; kept?: string[] } | undefined>;
+  cancel(stopId: string): Promise<Stopped | undefined>;
   setMode(mode: string): Promise<void>;
   upload(file: File, signal: AbortSignal): Promise<SentAttachment>;
 }
 
 const PAGE = 200;
+/** Going back in a long chat goes in larger pieces. */
+const OLDER_PAGE = 500;
 const TIMEOUT_MS = 15_000;
 /** A repeated stop waits up to 20 s for the answer of the first one. */
 const STOP_TIMEOUT_MS = 25_000;
@@ -134,10 +158,10 @@ async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_M
   }
   // A server that broke, or a proxy answering for one: the request may have
   // been carried out all the same.
-  if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`);
+  if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`, {}, detailOf(body));
   if (!res.ok) {
     const said = detailOf(body);
-    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments) });
+    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...(typeof said.chars === "number" ? { chars: said.chars } : {}), ...("origin" in said ? { origin: whoOf(said) } : {}) });
   }
   return (body ? JSON.parse(body) : undefined) as T;
 }
@@ -151,6 +175,9 @@ function detailOf(body: string): Record<string, unknown> {
   }
 }
 
+/** An origin this version does not know is nobody known. */
+const withOrigin = (m: Withdrawn): Withdrawn => ("origin" in m ? { ...m, origin: whoOf(m) } : m);
+
 const chatPath = (chatId: string) => `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`;
 /** Where a sent file can be read again (with the token in the header). */
 export const attachmentUrl = (chatId: string, id: string) => `${BASE_URL}${chatPath(chatId)}/attachments/${encodeURIComponent(id)}`;
@@ -161,7 +188,7 @@ export function httpTransport(chatId: string): Transport {
   const messagePath = (id: string) => `${base}/messages/${encodeURIComponent(id)}`;
   return {
     newest: () => call(`${base}/entries?limit=${PAGE}`),
-    older: (before) => call(`${base}/entries?limit=${PAGE}&before=${encodeURIComponent(before)}`),
+    older: (before) => call(`${base}/entries?limit=${OLDER_PAGE}&before=${encodeURIComponent(before)}`),
     probe: (rev) => call(`${base}/entries?limit=1&after_rev=${rev}`),
     stream: (afterRev, handlers) => openStream(`${BASE_URL}${base}/events?after_rev=${afterRev}`, handlers),
     send: ({ messageId, text, attachments }) => post("/messages", { messageId, text, attachments: attachments.map((a) => a.id) }),
@@ -174,9 +201,24 @@ export function httpTransport(chatId: string): Transport {
       }
     },
     again: (id) => call(`${messagePath(id)}/again`, { method: "POST" }),
-    retract: (id) => call(messagePath(id), { method: "DELETE" }),
-    cancel: (stopId) => post("/cancel", { takeBack: true, stopId }, STOP_TIMEOUT_MS),
-    answer: (key, action, content) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content }),
+    retract: async (id) => {
+      const back = await call<Withdrawn | undefined>(messagePath(id), { method: "DELETE" });
+      return back && withOrigin(back);
+    },
+    dismiss: (id) => call(`${messagePath(id)}/dismiss`, { method: "POST" }),
+    cancel: async (stopId) => {
+      const texts = (said: Stopped): Stopped => ({ withdrawn: Array.isArray(said.withdrawn) ? said.withdrawn.filter((m) => m && typeof m === "object").map(withOrigin) : [], kept: Array.isArray(said.kept) ? said.kept.filter((k) => typeof k === "string") : [] });
+      try {
+        const said = await post<Stopped | undefined>("/cancel", { takeBack: true, stopId }, STOP_TIMEOUT_MS);
+        return said && texts(said);
+      } catch (e) {
+        if (!(e instanceof Unreachable)) throw e;
+        // Its id could not be stored, so nobody was asked: nothing is stopped.
+        if (e.said.reason === "not_stored") throw new Refused(503, "not_stored");
+        throw e.said.reason === "stop_unknown" ? new Unreachable(e.message, texts(e.said), e.said) : e;
+      }
+    },
+    answer: (key, action, content, question) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content, ...(question ? { question } : {}) }),
     setMode: (mode) => post("/mode", { mode }),
     upload: (file, signal) => {
       const form = new FormData();

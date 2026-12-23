@@ -5,12 +5,17 @@
  * as soon as they scroll up (GES-15). Growth of any kind counts: a new entry,
  * a growing answer, the keyboard, a rotated phone.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ScrollAnchor } from "@/components/chat/useScrollAnchor";
 
-const NEAR = 24;
+/** Called by a part that has changed its height by itself, before it is
+ *  painted: the line being read stays. */
+export const Grown = createContext<() => void>(() => {});
 
-export function useFollow(firstKey: string | null) {
+const NEAR = 24;
+const HELD = 4;
+
+export function useFollow() {
   const box = useRef<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement | null>(null);
   const [atEnd, setAtEnd] = useState(true);
@@ -26,41 +31,67 @@ export function useFollow(firstKey: string | null) {
     setAtEnd(true);
   }, []);
 
+  /** The first part in sight and those behind it, and where they stand. More
+   *  than one: the topmost can be half a turn, cut by the page it came with. It
+   *  is made anew when the other half arrives, and its place is lost. */
+  const lines = useRef<{ el: Element; top: number }[]>([]);
+  const note = useCallback(() => {
+    const el = box.current;
+    const parts = content.current?.children;
+    if (!el || !parts) return;
+    const edge = el.getBoundingClientRect().top;
+    let [low, high] = [0, parts.length - 1];
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (parts[mid].getBoundingClientRect().bottom > edge) high = mid;
+      else low = mid + 1;
+    }
+    // Not the button for older entries: it stays at the top, whatever comes under it.
+    lines.current = Array.from(parts).slice(low, low + HELD).filter((part) => part.tagName !== "BUTTON").map((part) => ({ el: part, top: part.getBoundingClientRect().top }));
+  }, []);
+  const keep = useCallback(() => {
+    const el = box.current;
+    if (!el || following.current) return;
+    const line = lines.current.find((l) => l.el.isConnected);
+    if (line) {
+      const moved = line.el.getBoundingClientRect().top - line.top;
+      if (Math.abs(moved) > 0.5) el.scrollTop += moved;
+    }
+    last.current = { top: el.scrollTop, height: el.scrollHeight };
+    note();
+  }, [note]);
+
   useEffect(() => {
     const el = box.current;
     const inner = content.current;
     if (!el || !inner) return;
     toEnd();
     const onScroll = () => {
+      // Its own correction: what grew meanwhile still has to be evened out, so
+      // the places held stay the old ones.
+      const own = Math.abs(el.scrollTop - last.current.top) < 1;
       const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
       // Up, although nothing got shorter: that was the reader.
       if (el.scrollTop < last.current.top - 1 && el.scrollHeight >= last.current.height && gap > NEAR / 4) following.current = false;
       else if (gap <= NEAR) following.current = true;
       last.current = { top: el.scrollTop, height: el.scrollHeight };
       setAtEnd(following.current);
+      if (!own) note();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
-    const grown = new ResizeObserver(() => following.current && toEnd());
+    const grown = new ResizeObserver(() => (following.current ? toEnd() : keep()));
     grown.observe(el);
     grown.observe(inner);
     return () => {
       el.removeEventListener("scroll", onScroll);
       grown.disconnect();
     };
-  }, [toEnd]);
+  }, [toEnd, keep, note]);
 
-  // Older entries came in above: the reader keeps their line. Browsers that
+  // Whoever reads further up keeps their line, whatever comes or goes above
+  // it: older entries, a picture, the button that led there. Browsers that
   // anchor by themselves are switched off for this box (`overflow-anchor`).
-  const before = useRef({ key: firstKey, height: 0 });
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    if (before.current.key !== null && before.current.key !== firstKey && !following.current) {
-      el.scrollTop += el.scrollHeight - before.current.height;
-      last.current = { top: el.scrollTop, height: el.scrollHeight };
-    }
-    before.current = { key: firstKey, height: el.scrollHeight };
-  });
+  useLayoutEffect(keep);
 
   // Something is opened or closed: the tapped row, not the end, is what the
   // reader looks at now.
@@ -78,9 +109,10 @@ export function useFollow(firstKey: string | null) {
       last.current = { top: el.scrollTop, height: el.scrollHeight };
       following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
       setAtEnd(following.current);
+      note();
     },
-  }), []);
+  }), [note]);
 
   const isReading = useCallback(() => !following.current, []);
-  return { box, content, atEnd, toEnd, isReading, anchor };
+  return { box, content, atEnd, toEnd, isReading, anchor, keep };
 }

@@ -115,6 +115,7 @@ export class FakeServer {
       message: () => reach(() => null),
       again: () => reach(() => ({ delivery: null, duplicate: false })),
       retract: () => reach(() => undefined),
+      dismiss: () => reach(() => undefined),
       cancel: () => reach(() => undefined),
       answer: () => reach(() => undefined),
       setMode: () => reach(() => undefined),
