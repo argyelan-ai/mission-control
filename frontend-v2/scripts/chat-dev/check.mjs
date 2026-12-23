@@ -1044,7 +1044,7 @@ const CHECKS = {
     await p.shot("05n-accepted");
     // The server can only tell once the agent is back, and when it is asked.
     await dev("agent", { chat: "playground", alive: true });
-    for (const x of [p, q]) await until(async () => (await x.phase("anybody there")) === "lost", "both devices see that the agent did not get it", 30000);
+    for (const x of [p, q]) await until(async () => (await x.phase("anybody there")) === "lost", "both devices see that the agent did not get it", server.real ? 90000 : 30000); // the real one waits a minute first
     await p.shot("05o-agent-did-not-get-it");
     await dev("delay", { ms: 500 });
     await Promise.all([p.btn(T.message.retry).click(), q.btn(T.message.retry).click()]);
