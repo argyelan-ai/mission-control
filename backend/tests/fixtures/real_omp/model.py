@@ -20,6 +20,11 @@ QUESTIONS = {"i": "Asking", "questions": [
     {"id": "name", "header": "Name", "question": "What is it called?", "options": []}]}
 
 
+def _call_id():
+    """As a real model gives them: never the same twice. Today's record knows a step by it."""
+    return f"call_{time.time_ns():x}"
+
+
 def text_of(message):
     content = message.get("content")
     return content if isinstance(content, str) else "\n".join(p.get("text", "") for p in content or [])
@@ -48,7 +53,7 @@ class Model(BaseHTTPRequestHandler):
         self._head("text/event-stream")
         text = json.dumps(given)
         size = max(1, len(text) // 70)
-        pieces = [{"index": 0, "id": "t1", "type": "function", "function": {"name": name, "arguments": ""}}]
+        pieces = [{"index": 0, "id": _call_id(), "type": "function", "function": {"name": name, "arguments": ""}}]
         pieces += [{"index": 0, "function": {"arguments": text[i:i + size]}} for i in range(0, len(text), size)]
         for delta, finish in [({"tool_calls": [p]}, None) for p in pieces] + [({}, "tool_calls")]:
             self.wfile.write(("data: " + json.dumps({"id": "c", "object": "chat.completion.chunk", "model": "fake", "choices": [
@@ -81,7 +86,7 @@ class Model(BaseHTTPRequestHandler):
             return self._writes_slowly(*call)
         if call:
             self._head("text/event-stream")
-            step = {"index": 0, "id": "t1", "type": "function", "function": {"name": call[0], "arguments": json.dumps(call[1])}}
+            step = {"index": 0, "id": _call_id(), "type": "function", "function": {"name": call[0], "arguments": json.dumps(call[1])}}
             for delta, finish in (({"role": "assistant", "tool_calls": [step]}, None), ({}, "tool_calls")):
                 self.wfile.write(("data: " + json.dumps({"id": "c", "object": "chat.completion.chunk", "model": "fake", "choices": [
                     {"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n").encode())

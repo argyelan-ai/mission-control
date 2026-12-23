@@ -21,6 +21,7 @@ Y
         >> "$PI_CODING_AGENT_DIR/config.yml" ;;
 daemon)
     export OMP_ACP_CHAT_JOURNAL=1 OMP_ACP_PERMISSIONS=$(cat /tmp/permissions 2>/dev/null || echo yolo) OMP_ACP_CWD=/workspace/chat OMP_ACP_CHAT_SOCKET=/tmp/chat.sock
+    export MC_API_URL=http://127.0.0.1:8902 MC_AGENT_TOKEN=x
     export OMP_CHAT_EXT_FILE=/src/mc-chat-ext.mjs
     cd /src && exec python3 acp_chat.py --serve 2>/tmp/daemon.log ;;
 kill) pkill -9 -f acp_chat.py; pkill -9 omp; sleep .3; rm -f /tmp/chat.sock ;;

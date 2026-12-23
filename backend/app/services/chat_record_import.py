@@ -266,6 +266,7 @@ async def _session_row_for(db: AsyncSession, agent: Any, adapter: Any, path: Pat
         cwd = adapter.session_cwd(path) if hasattr(adapter, "session_cwd") else None
     except Exception:
         cwd = None
+    await chat_record._leave_to_core(db, chat, native)
     row = await chat_record.ensure_session(
         db,
         chat,

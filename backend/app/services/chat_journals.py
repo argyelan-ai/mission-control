@@ -23,6 +23,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app import database
 from app.services import chat_media, chat_record
+from app.services.acp_chat_transport import AcpChatUnreachableError, transport_for
 from app.services.chat_core.ingest import Source
 from app.services.chat_core.journal import Cut, CutUnknown, _parse, parse_ts
 from app.services.chat_core.live import OpenFile
@@ -48,6 +49,56 @@ async def _bound_chat(db: AsyncSession, agent_id: uuid.UUID, native: str) -> uui
     return (
         await db.exec(select(Chat.id).where(Chat.legacy_agent_id == agent_id, Chat.agent_default.is_(True)))
     ).first()
+
+
+class NoJournal(Exception):
+    """``reason``: ``no_journal``, or ``agent_unreachable``: nobody could ask."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+async def writes_one(agent: Any) -> None:
+    """Does the program that runs NOW write a journal of its chats? Asked
+    before a chat begins in the core: one without a journal would stay empty.
+    An agent's image can be older than what its harness is declared to do."""
+    from app.services.agent_chat_input import InputNotSupportedError
+
+    if adapter_for(agent).journal_files is None:
+        raise NoJournal("no_journal")
+    try:
+        said = await transport_for(agent).state()
+    except InputNotSupportedError as exc:
+        raise NoJournal("no_journal") from exc
+    except AcpChatUnreachableError as exc:
+        raise NoJournal("agent_unreachable") from exc
+    if not said.get("ok"):
+        raise NoJournal("agent_unreachable")
+    # One that is broken now is broken in the agent's own chat, not in the new one.
+    if said.get("messageIds") is not True or not isinstance(said.get("journal"), dict):
+        raise NoJournal("no_journal")
+
+
+async def leave_to_core(db: AsyncSession, chat: Any, native: str) -> None:
+    """For today's writers, before they write the first row of a session: in
+    a chat of the core a session with a journal is the core's from its first
+    line. Without a journal nobody else would write it, so it stays theirs."""
+    from app.models.agent import Agent
+    from app.models.chat_record import ChatSession
+    from app.services.chat_core import handover
+
+    if chat.core_since is None or chat.legacy_agent_id is None:
+        return
+    if (await db.exec(select(ChatSession.id).where(
+            ChatSession.chat_id == chat.id, ChatSession.native_session_id == native[:200]))).first() is not None:
+        return
+    row = await db.get(Agent, chat.legacy_agent_id)
+    if row is None:
+        return
+    for source in await asyncio.to_thread(_journals_of, agent_snapshot(row)):
+        if source.native_session_id == native:
+            await handover.take_over_session(db, chat.id, native, source.cut)
 
 
 def _source(agent: Any, path: Path) -> Source:

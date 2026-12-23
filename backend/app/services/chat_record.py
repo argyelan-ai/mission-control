@@ -541,6 +541,7 @@ class LiveRecorder:
         self._deleted_seen[chat.id] = (_DELETE_GENERATION, time.monotonic(), chat.deleted_at is not None)
         if chat.deleted_at is not None:
             return None
+        await _leave_to_core(db, chat, native)
         row = await ensure_session(
             db,
             chat,
@@ -677,10 +678,18 @@ def harness_name(agent: Any) -> str:
     return adapter_for(agent).name
 
 
-async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: str | None = None) -> Chat:
+async def _leave_to_core(session: AsyncSession, chat: Chat, native: str) -> None:
+    from app.services import chat_journals
+
+    await chat_journals.leave_to_core(session, chat, native)
+
+
+async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: str | None = None, core: bool = False) -> Chat:
     """A further chat on ``agent``'s harness, owned by ``user``. Claude Code
     gets its native session id now (MC starts the CLI with it); omp gets it
-    from ``session/new`` later (:func:`pin_native_session`). Does not commit."""
+    from ``session/new`` later (:func:`pin_native_session`). ``core``: it is
+    the chat core's from the start; the caller has made sure that the agent's
+    program writes a journal (``chat_journals.writes_one``). Does not commit."""
     harness = harness_name(agent)
     style = RESUME_STYLE.get(harness)
     if style is None:
@@ -695,6 +704,7 @@ async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: st
         # LOCAL_AUTH_TOKEN's synthetic admin has no users row (FK).
         if await session.get(User, owner) is None:
             owner = None
+    now = utcnow()
     chat = Chat(
         id=uuid.uuid4(),
         title=((title or "").strip() or getattr(agent, "name", None) or "Chat")[:200],
@@ -710,7 +720,8 @@ async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: st
         native_session_id=str(uuid.uuid4()) if style == "cli" else None,
         next_seq=1,
         pinned=False,
-        created_at=utcnow(),
+        created_at=now,
+        core_since=now if core else None,
     )
     session.add(chat)
     await session.flush()
@@ -778,6 +789,14 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
     ).all()
     moved = touched = 0
     table = ChatEvent.__table__
+    if strays and own is None and chat.core_since is not None:
+        # What today's writers read of it stays outside.
+        await _leave_to_core(session, chat, native)
+        own = (
+            await session.exec(
+                select(ChatSession).where(ChatSession.chat_id == chat.id, ChatSession.native_session_id == native)
+            )
+        ).first()
     if strays:
         # The receiving chat first, then the ones that give (chat_core.write).
         await core_write.lock_chat(session, chat.id)
@@ -1377,6 +1396,7 @@ def chat_out(chat: Chat, *, model: str | None = None) -> dict[str, Any]:
         "pinned": chat.pinned,
         "archived": chat.archived_at is not None,
         "deleted": chat.deleted_at is not None,
+        "core": chat.core_since is not None,
         "paused": _paused(chat),
         "clearedAt": chat.cleared_at.isoformat() if chat.cleared_at else None,
         "lastActivityAt": chat.last_activity_at.isoformat() if chat.last_activity_at else None,

@@ -90,6 +90,8 @@ class Report:
     words: dict[str, Any] | None = None
     #: Moved chats that stand still, because the core is not ``on``.
     paused: list[tuple[uuid.UUID, str]] = field(default_factory=list)
+    #: Chats that began in the core: there is no other record to compare with.
+    core_alone: int = 0
 
     @property
     def ready(self) -> bool:
@@ -227,13 +229,16 @@ async def _without_files(agent: Any, found: set[str]) -> list[ChatReport]:
 TURN_OPEN = "An answer is still being written, or was never closed."
 #: :func:`_one` of a session of another chat than the one asked for.
 _NOT_ASKED = object()
+#: ... and of one that has no other record.
+_CORE_ALONE = object()
 
 
 async def _one(
     agent: Any, adapter: Any, root: Path, files: _Files, *, only: uuid.UUID | None = None,
 ) -> Any:
     """``None``: the chat was deleted, or its record is meant to be gone.
-    ``_NOT_ASKED``: it is not the ``only`` one asked for. Else its report."""
+    ``_NOT_ASKED``: it is not the ``only`` one asked for. ``_CORE_ALONE``:
+    there is nothing to compare it with. Else its report."""
     native = files.native
     async with database.async_session_maker() as db:
         chat_id = await chat_journals._bound_chat(db, agent.id, native)
@@ -244,6 +249,8 @@ async def _one(
         return ChatReport("(no chat)", NOT_CHECKED, session=native, why="MC has no chat for this session.")
     if chat.deleted_at is not None or chat.purged_at is not None:
         return None
+    if home.began_there(chat):
+        return _CORE_ALONE
     out = ChatReport(chat.title or agent.name or agent.slug, NOT_CHECKED, str(chat.id), native)
     if files.journal is None:
         out.verdict, out.why = NOT_EXPLAINED, "This session went on without a journal: the new record has nothing of it."
@@ -376,6 +383,7 @@ async def _all(since: datetime, chat_id: uuid.UUID | None, also: Collection[str]
     async with database.async_session_maker() as db:
         agents = [agent_snapshot(a) for a in (await db.exec(select(Agent).order_by(Agent.slug))).all()]
         report.paused = await home.paused_chats(db)
+        report.core_alone = await home.began_there_count(db)
         periods = await words.periods(db)
         report.words = _measured(periods, {str(a.id): a.slug for a in agents})
         kept = _utc(periods[-1].since) if report.words else None
@@ -409,7 +417,7 @@ async def _all(since: datetime, chat_id: uuid.UUID | None, also: Collection[str]
                 one = ChatReport(agent.name or agent.slug, NOT_CHECKED, session=files.native,
                                  why=f"The comparison itself failed ({type(exc).__name__}).")
                 one.chat_id = await _chat_of(agent, files.native) or (str(chat_id) if chat_id else None)
-            if one is _NOT_ASKED:
+            if one is _NOT_ASKED or one is _CORE_ALONE:
                 continue
             if one is None:
                 report.deleted += 1
@@ -455,7 +463,7 @@ def as_dict(report: Report) -> dict[str, Any]:
     return {
         "ready": report.ready, "madeAt": report.made_at, "since": report.since, "mode": report.mode,
         "verdicts": dict(Counter(c.verdict for c in report.chats)), "notChanged": report.unchanged,
-        "deleted": report.deleted, "withoutJournal": report.without_journal, "delaySeconds": _delay(report),
+        "deleted": report.deleted, "coreAlone": report.core_alone, "withoutJournal": report.without_journal, "delaySeconds": _delay(report),
         "words": report.words, "paused": [{"chatId": str(i), "title": title} for i, title in report.paused],
         "chats": [{
             "title": c.title, "chatId": c.chat_id, "session": c.session, "verdict": c.verdict, "why": c.why,
@@ -502,6 +510,9 @@ def as_text(report: Report) -> str:
         out.append(f"How long until the new record has an entry: usually {d['median']} s, 95 of 100 within {d['p95']} s, "
                    f"the slowest {d['max']} s ({d['entries']} entries).")
     out.append(f"Not looked at: {report.unchanged} that did not change, {report.deleted} deleted.")
+    if report.core_alone:
+        n = report.core_alone
+        out.append(f"{n} {'lives' if n == 1 else 'live'} in the new record alone: begun there, so there is nothing to compare.")
     if (w := said["words"]) is None:
         out.append("MC does not keep the operator's words yet: start the backend with the new record switched on.")
     else:

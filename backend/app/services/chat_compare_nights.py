@@ -121,7 +121,7 @@ def _told(report: compare.Report, apart: dict[str, str]) -> dict[str, Any]:
             "differences": [{"count": n, "kind": kind, "what": what} for (kind, what), n in Counter(
                 (d.kind, d.what) for d in c.differences if d.reason is None).items()],
         } for c in counted if c.verdict not in (compare.SAME, compare.EXPLAINED)],
-        "deleted": report.deleted, "unheard": sorted(report.unheard), "notCovered": sorted(report.not_covered),
+        "deleted": report.deleted, "coreAlone": report.core_alone, "unheard": sorted(report.unheard), "notCovered": sorted(report.not_covered),
         "lastCopy": sorted(report.last_copy),
         "leftOut": [{"chatId": c.chat_id, "verdict": c.verdict, "reason": apart[c.chat_id]} for c in report.chats if c.chat_id in apart],
         # A place can write anything there.
@@ -187,6 +187,8 @@ async def as_text(days: int, now: datetime | None = None) -> str:
         counted = ", ".join(f"{n} {word}" for word, n in sorted((said.get("verdicts") or {}).items()))
         out.append(f"{line}  ({said.get('compared', 0)} compared{': ' + counted if counted else ''}; {said['seconds']} s; "
                    f"code {said.get('code')}{', omp ' + ', '.join(said['programs']) if said.get('programs') else ''})")
+        if said.get("coreAlone"):
+            out.append(f"    {said['coreAlone']} in the new record alone: begun there, nothing to compare")
         if said.get("why"):
             out.append(f"    Why: {said['why']}")
         for chat in said.get("chats") or []:

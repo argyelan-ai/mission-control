@@ -12,7 +12,7 @@ import logging
 import uuid
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app import database
@@ -36,6 +36,18 @@ async def in_record(db: AsyncSession, chat_id: uuid.UUID) -> bool:
 
 async def handed_over(db: AsyncSession, chat_id: uuid.UUID) -> bool:
     return (await db.execute(select(_chats.c.core_since).where(_chats.c.id == chat_id))).scalar_one_or_none() is not None
+
+
+def began_there(chat: Any) -> bool:
+    """The core has written it from its first word: today's writers never had
+    it. ``create_chat`` writes both times from one look at the clock; a chat
+    that moved is older than its move."""
+    return chat.core_since is not None and chat.core_since == chat.created_at
+
+
+async def began_there_count(db: AsyncSession) -> int:
+    return (await db.execute(select(func.count()).select_from(_chats).where(
+        _chats.c.core_since == _chats.c.created_at, _chats.c.deleted_at.is_(None)))).scalar_one()
 
 
 def session(record: bool) -> AsyncSession:
