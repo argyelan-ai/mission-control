@@ -412,7 +412,7 @@ const dev = {
   /** Whose server this is: `check.mjs` asks before it touches anything. */
   token: () => ({ token: arg("--token", null), real: false }),
   reset: () => {
-    Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, opening: false, doubt: false });
+    Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, opening: false, doubt: false, full: false });
     reset();
   },
   /** Nobody answers, and every open connection breaks. */
@@ -420,6 +420,8 @@ const dev = {
     trouble.down = on;
     if (on) for (const c of chats.values()) for (const s of [...c.streams]) s.cut();
   },
+  /** Three other chats of the agent work: there is no place for one more. */
+  fill: () => void (trouble.full = true),
   /** From now on a stop cannot be confirmed. */
   stopFails: ({ on = true }) => void (trouble.stopFails = on),
   opening: () => void (trouble.opening = true),
@@ -575,6 +577,19 @@ async function command(req, chat, rest, raw) {
       const id = `new-${randomUUID().slice(0, 8)}`;
       chats.set(id, new Chat(id, null));
       return [201, { messageId: body.messageId, duplicate: false, delivery: null, newChat: { id } }];
+    }
+    if (trouble.full) {
+      // As the real one does it: written down first, refused then, and gone again.
+      trouble.full = false;
+      chat.sent.set(body.messageId, { text: body.text, attachments: [], state: "accepted", attempt: 1, reason: null });
+      chat.queue.push(body.messageId);
+      chat.setState();
+      await sleep(300);
+      chat.queue = chat.queue.filter((q) => q !== body.messageId);
+      chat.sent.delete(body.messageId);
+      chat.setState();
+      await sleep(50);
+      return [409, { reason: "chats_busy", limit: 3, chats: [] }];
     }
     return answered(take(chat, body));
   }

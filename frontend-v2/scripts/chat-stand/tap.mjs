@@ -155,6 +155,11 @@ const real = {
     return { ...page, received: Array.from({ length: heard }, (_, i) => i) };
   },
   agent: (said) => agent(said.alive),
+  /** Three other chats of the agent work: the daemon has no place for one more. */
+  fill: async () => {
+    for (let n = 0; n < 3; n++) names.set(`busy${n}`, await fresh("sleep", (all) => all.some((e) => e.kind === "tool" && e.status === "running")));
+    return {};
+  },
   /** The build of the weather chat ends, and the agent goes on to its answer. */
   finish: async () => (await stand("box", "build", "fast"), {}),
 };

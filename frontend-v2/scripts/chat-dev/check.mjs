@@ -846,6 +846,34 @@ const CHECKS = {
     await q.page.reload();
     await until(async () => (await q.field.inputValue()) === "left behind", "of a tab that is gone it comes back by itself");
   },
+  "refused late SEN-03": async () => {
+    const p = await open("playground");
+    await dev("fill");
+    const words = "a long and precious thought";
+    await p.say(words);
+    await until(async () => (await p.phase(words)) === "failed", "refused after it had stood there for a moment: it is back");
+    await sleep(1500);
+    same([await p.phase(words), await p.messages()], ["failed", 1], "and it stays, once");
+    assert((await p.text()).includes(T.reason.chats_busy), "with the reason");
+    await p.shot("05x-refused-late");
+    await p.page.reload();
+    await p.field.waitFor();
+    await until(async () => (await p.page.locator("article", { hasText: words }).count()) === 1, "also after a reload");
+  },
+  "stop repeated by the browser EIN-03 EIN-04": async () => {
+    const p = await open("playground");
+    await p.say("sleep");
+    await p.runs();
+    await p.say("waits and is precious");
+    await until(async () => (await p.phase("waits and is precious")) === "queued", "waits");
+    // The first one is carried out, its connection breaks, and every repetition is refused.
+    await dev("fault", { match: "POST /cancel", dropAnswer: true });
+    await dev("fault", { match: "POST /cancel", status: 429, times: 2 });
+    await p.btn(T.composer.stop).first().click();
+    await p.ended(1);
+    await until(async () => (await p.field.inputValue()) === "waits and is precious", "the text comes back into the field", 20000);
+    same(await p.page.locator("article", { hasText: "waits and is precious" }).count(), 0, "and stands nowhere else");
+  },
   "keyboard alone ALL-12": async () => {
     const p = await open("playground");
     const keys = p.page.keyboard;
