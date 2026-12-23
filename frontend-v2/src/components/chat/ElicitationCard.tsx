@@ -68,11 +68,15 @@ function choicesOf(prop: ElicitationProperty): ElicitationChoice[] {
 
 export function fieldsOf(ev: ElicitationEvent): Field[] {
   const props = ev.schema.properties;
+  // omp sends a question without choices as the twin alone: then that is the
+  // field. Is it the only question, its words are the message, and the title
+  // ("Other") says nothing; beside others the title is all there is.
+  const alone = (key: string) => key.endsWith(OTHER_SUFFIX) && !(key.slice(0, -OTHER_SUFFIX.length) in props);
   return Object.keys(props)
-    .filter((key) => !key.endsWith(OTHER_SUFFIX))
+    .filter((key) => !key.endsWith(OTHER_SUFFIX) || alone(key))
     .map((key) => ({
       key,
-      prop: props[key],
+      prop: alone(key) && Object.keys(props).length === 1 ? { ...props[key], title: undefined } : props[key],
       choices: choicesOf(props[key]),
       otherKey: `${key}${OTHER_SUFFIX}` in props ? `${key}${OTHER_SUFFIX}` : null,
     }));
