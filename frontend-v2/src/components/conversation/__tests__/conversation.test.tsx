@@ -1412,3 +1412,42 @@ it("an empty chat asks what it is about; its name for a screen reader stays", as
   await tick();
   expect(field()).toHaveAttribute("placeholder", en.conversation.composer.placeholder);
 });
+
+describe("plan mode could not be switched on again", () => {
+  const E = en.chat.error;
+  const modes = vi.fn(async (_: string) => {});
+  const refused = async (over: Partial<Transport> = {}) => {
+    modes.mockClear();
+    server.state = state(1, { mode: { value: "default", options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] } });
+    server.write("m", said("go", "x"));
+    server.write("t", turn("ended", { message: "x", reason: "error", code: "mode_not_set" }), { turn: "T" });
+    server.write("e", { kind: "error", code: "mode_not_set", text: "…" } as EntryEvent, { turn: "T" });
+    transport = server.transport({ setMode: modes, ...over });
+    await show();
+  };
+
+  it("the message was not given to the agent: that is said, with both ways on", async () => {
+    const again = vi.fn(async (_: string) => ({ delivery: null, duplicate: false }));
+    await refused({ again });
+    const bubble = document.querySelector("article")!;
+    expect(bubble).toHaveTextContent(`${en.conversation.message.lost} · ${en.conversation.code.mode_not_set}`);
+    expect(bubble).not.toHaveTextContent(en.conversation.message.broken);
+    expect(modes).not.toHaveBeenCalled();
+    fireEvent.click(button(E.planOff)!);
+    await tick();
+    expect(modes.mock.calls).toEqual([["default"]]);
+    expect(bubble).toHaveTextContent(E.planIsOff);
+    expect(button(E.planOff)).toBeNull();
+    fireEvent.click(button(en.conversation.message.retry)!);
+    await tick();
+    expect(again).toHaveBeenCalledWith("x");
+  });
+
+  it("switching it off failed: nothing is claimed, and it can be tried again", async () => {
+    await refused({ setMode: async () => { throw new Unreachable(); } });
+    fireEvent.click(button(E.planOff)!);
+    await tick();
+    expect(document.querySelector("article")).not.toHaveTextContent(E.planIsOff);
+    expect(button(E.planOff)).toBeEnabled();
+  });
+});

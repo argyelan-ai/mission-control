@@ -76,6 +76,22 @@ function Retry({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** The way out of a plan mode the agent does not take on any more. Only a tap
+ *  does it: it changes what the agent may do. */
+function PlanOff({ onPlanOff }: { onPlanOff: () => Promise<boolean> }) {
+  const t = useTranslations("chat.error");
+  const [state, setState] = useState<"on" | "asking" | "off">("on");
+  if (state === "off") return <span>{t("planIsOff")}</span>;
+  return (
+    <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={state === "asking"} onClick={() => {
+      setState("asking");
+      void onPlanOff().then((off) => setState(off ? "off" : "on"));
+    }}>
+      {t("planOff")}
+    </Button>
+  );
+}
+
 function Sending() {
   const t = useTranslations("conversation.message");
   return (
@@ -176,7 +192,7 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
   );
 });
 
-export const SentMessage = memo(function SentMessage({ item, kept, retrying, onRetry, onTakeBack }: { item: MessageItem; kept: boolean; retrying: boolean; onRetry: (item: MessageItem) => void; onTakeBack: (id: string, to?: "field" | "bin") => Promise<unknown> }) {
+export const SentMessage = memo(function SentMessage({ item, kept, retrying, onRetry, onTakeBack, onPlanOff }: { item: MessageItem; onPlanOff: () => Promise<boolean>; kept: boolean; retrying: boolean; onRetry: (item: MessageItem) => void; onTakeBack: (id: string, to?: "field" | "bin") => Promise<unknown> }) {
   const t = useTranslations("conversation");
   const { status } = item;
   const may = useContext(MayWrite);
@@ -224,12 +240,15 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
     );
   else if (status.kind === "broken" && closed !== status.attempt) {
     const why = wordOf(t, "code", status.code);
+    // The agent never had it: that is no answer that broke off.
+    const never = status.code === "mode_not_set";
     line = (
       <>
-        <Trouble><span className="wrap-anywhere">{t("message.broken")}{why ? ` · ${why}` : ""}</span></Trouble>
+        <Trouble><span className="wrap-anywhere">{t(never ? "message.lost" : "message.broken")}{why ? ` · ${why}` : ""}</span></Trouble>
         {!why && status.detail ? <span className="wrap-anywhere">{t("step.fromAgent")} <q className="italic">{plain(status.detail)}</q></span> : null}
         <Actions>
           {status.newest && may ? <Retry onClick={() => onRetry(item)} /> : null}
+          {status.newest && may && never ? <PlanOff onPlanOff={onPlanOff} /> : null}
           <Button variant="ghost" size="icon-sm" aria-label={t("message.dismiss")} title={t("message.dismiss")} onClick={() => setClosed(status.attempt)}><IconX aria-hidden stroke={STROKE} /></Button>
         </Actions>
         {status.newest && status.steps ? <span>{t("message.brokenSteps", { count: status.steps })}</span> : null}

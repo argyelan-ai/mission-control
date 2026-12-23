@@ -985,14 +985,20 @@ export class ChatSession {
     }
   };
 
-  readonly setMode = async (mode: string): Promise<void> => {
+  /** `false`: it did not go through, and that is said. */
+  readonly setMode = async (mode: string): Promise<boolean> => {
     try {
       await this.transport.setMode(mode);
       this.dismissBusy();
+      return true;
     } catch (e) {
       this.failed(e);
+      return false;
     }
   };
+
+  /** Always taken, also when the agent offers no modes any more. */
+  readonly planOff = (): Promise<boolean> => this.setMode("default");
 
   readonly upload = (file: File, signal: AbortSignal) => this.transport.upload(file, signal);
 
