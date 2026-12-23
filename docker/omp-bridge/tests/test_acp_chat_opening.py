@@ -347,6 +347,31 @@ def test_a_stop_while_it_is_tried_again_leaves_the_pause_to_what_it_did_not_mean
     assert _wait_until(lambda: waiting[-1] in _ran(chat))
 
 
+def test_taken_back_in_an_outage_what_a_stop_holds_is_held_again(chat, monkeypatch, short):  # noqa: F811
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.3,) * 6)
+    chat.child().dies()
+    real, broken = chat.sess._new_client, [True]
+
+    def new(*a, **k):
+        if broken[0]:
+            raise acp_client.ACPError("cannot start")
+        return real(*a, **k)
+
+    monkeypatch.setattr(chat.sess, "_new_client", new)
+    for text in ("one", "two"):
+        chat.sess.prompt(text, mode="queue", origin="operator", message_id=text)
+    at_rest = lambda: chat.sess._again is not None and not chat.sess.state()["busy"]  # noqa: E731
+    assert _wait_until(at_rest)
+    chat.sess.cancel()
+    waits = [q["text"] for q in chat.sess.state()["queue"]]
+    chat.sess.prompt("b", mode="queue", origin="operator", message_id="b")
+    assert _wait_until(at_rest)
+    assert acp_chat.dispatch(chat.sess, {"op": "withdraw", "messageId": "b"})["ok"]
+    broken[0] = False
+    time.sleep(0.8)
+    assert _ran(chat) == [] and [q["text"] for q in chat.sess.state()["queue"]] == waits and chat.sess._next_try is None
+
+
 def test_what_is_written_after_a_stop_in_an_outage_has_a_clock(chat, monkeypatch, short):  # noqa: F811
     """Its program dies while the stop is at work, and does not come back at
     once. The first message says so with a card, the one behind it waits."""

@@ -1049,8 +1049,7 @@ class ChatSession:
         if job is not None:
             acp_chat_delivery.taken_back.keep(self._state_dir, message_id, job["text"])
             self._queue.remove(job)
-            if not self._queue:
-                self._nobody_tries_locked()
+            self._only_what_a_stop_holds_locked()
         self._journal_do("message_withdrawn", message_id)
         return row
 
@@ -1108,9 +1107,20 @@ class ChatSession:
                 self._record_reset(VIA_NEW_SESSION, RESET_WITHDRAWN, previous=self._session_id,
                                    request_id=job.get("requestId"))
             taken.append(job)
+        self._only_what_a_stop_holds_locked()
+        return taken, kept, lost
+
+    def _only_what_a_stop_holds_locked(self) -> None:
+        """Something was taken back. When nothing waits any more that came
+        after the Stop, what had set the queue going is gone, and what the
+        Stop holds is held again. Caller holds `_lock`."""
         if not self._queue:
             self._nobody_tries_locked()
-        return taken, kept, lost
+        elif (self._goes_on or not self._busy) and all(
+                j["id"] in self._held_jobs or j["kind"] == "prompt" and j.get("origin") in _MC_ORIGINS for j in self._queue) \
+                and any(j["id"] in self._held_jobs for j in self._queue):
+            self._goes_on, self._held_by_stop = False, True
+            self._nobody_tries_locked()
 
     def take_back_early(self, jobs: list[dict], mine: Optional[Collection[str]] = None, others: Optional[Collection[str]] = None,
                         ) -> tuple[list[dict], list[dict], list[str]]:
@@ -1215,12 +1225,21 @@ class ChatSession:
             self.settle_early()
             early, self._early = self._early or [], None
             for request in early:
-                answer = self._prompt_now(**{**request, "mode": MODE_QUEUE})
+                stopped = request.pop("held", False)
+                answer = self.hold({**request, "messageId": request["message_id"]}) if stopped \
+                    else self._prompt_now(**{**request, "mode": MODE_QUEUE})
                 self._early_kept.done()
                 if not answer.get("ok"):
                     refused.append(self.early_refused(request["message_id"], request["text"], answer))
         if refused:
             self._report_lost_queue(refused)
+
+    def hold(self, job: dict) -> dict:
+        """A message that comes in after a Stop: it waits, as one that waited
+        here when Stop was pressed. Caller holds `_lock`."""
+        return self._enqueue_locked("prompt", job.get("text") or "", _origin_of(job.get("origin")),
+                                    context=_context_of(job.get("context")), message_id=job.get("messageId"),
+                                    before_the_stop=True)
 
     def early_refused(self, message_id: Optional[str], text: str, answer: dict) -> dict:
         """Its sender was told that it is taken, and now it cannot be: a job
@@ -2677,6 +2696,9 @@ class ChatSession:
             if take_back is not False:
                 taken, kept, lost = self._take_back_locked(None if take_back is True else frozenset(take_back), others)
                 answer.update(taken_back(taken, kept, lost))
+            for request in self._early or []:  # not open yet: they come in and wait (`_run_early`)
+                if others is None or request["message_id"] in {j.get("messageId") for j in kept}:
+                    request["held"] = True
             here = {j["id"] for j in self._queue}
             self._held_jobs &= here
             self._held_jobs |= here if others is None else {j["id"] for j in kept if "id" in j}

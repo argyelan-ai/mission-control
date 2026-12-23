@@ -317,6 +317,38 @@ def test_what_waited_for_the_opening_when_stop_was_pressed_does_not_undo_it(tmp_
     sess.close()
 
 
+@pytest.mark.parametrize("over", [False, True], ids=["while the stop is at work", "beside what it holds"])
+@pytest.mark.parametrize("how", ["one by one", "by the list of a stop"])
+def test_what_set_it_going_is_taken_back_and_the_held_ones_stay(tmp_path, over, how):
+    """A Stop holds m-1. Somebody writes b and takes it back before the
+    stopped turn has ended: nobody wants anything any more."""
+    sess, client, gate = held(tmp_path, True, n=1)
+    sess.cancel()
+    if over:  # that turn is over, and a word of MC's own runs beside m-1; its time is up
+        sess._stop_requested, sess._beside, sess._stop_is_over = False, True, True
+    for message_id in ("b", "c"):
+        assert sess.prompt(message_id, mode="queue", origin="operator", message_id=message_id)["queued"]
+        if how == "one by one":
+            assert ask(sess, "withdraw", message_id)["ok"]
+        else:
+            said = acp_chat.dispatch(sess, {"op": "cancel_turn", "turn": "t-0", "takeBack": [message_id], "others": []})
+            assert [m["messageId"] for m in said["withdrawn"]] == [message_id]
+    assert ends(sess, client, gate) == ["m0"] and [q["text"] for q in sess.state()["queue"]] == ["m1"]
+    sess.prompt("and now", mode="queue", origin="operator")
+    assert wait_for(lambda: prompts(client) == ["m0", "m1", "and now"]) and sess.wait_idle(5)
+    sess.close()
+
+
+def test_one_of_two_is_taken_back_and_the_other_still_sets_it_going(tmp_path):
+    sess, client, gate = held(tmp_path, n=1)
+    sess.cancel()
+    for message_id in ("b", "c"):
+        sess.prompt(message_id, mode="queue", origin="operator", message_id=message_id)
+    assert ask(sess, "withdraw", "b")["ok"]
+    assert ends(sess, client, gate) == ["m0", "m1", "c"]
+    sess.close()
+
+
 def test_what_was_held_before_runs_first(tmp_path):
     sess, client, gate = held(tmp_path, n=2)
     sess.cancel()
@@ -1064,6 +1096,35 @@ def test_an_opening_chat_goes_on_only_with_what_no_stop_has_meant(pool, monkeypa
     assert h.chat(A).wait_idle(5) and prompts(h.clients[-1]) == ran
 
 
+def test_an_opening_chat_stays_held_when_what_came_later_is_taken_back(pool, monkeypatch):
+    reached, go_on, begin = threading.Event(), threading.Event(), FakeClient.initialize
+    h = pool()
+    monkeypatch.setattr(FakeClient, "initialize", lambda self, *a, **k: (reached.set(), go_on.wait(10), begin(self, *a, **k))[2])
+    assert send(h, "a", "m-a")["ok"] and reached.wait(5)
+    h.send({"op": "cancel", "chatId": A})
+    assert send(h, "b", "m-b")["ok"] and one(h, "withdraw", "m-b")["ok"]
+    go_on.set()
+    assert wait_for(lambda: h.chat(A) is not None)
+    time.sleep(0.2)
+    assert h.chat(A).wait_idle(5) and prompts(h.clients[-1]) == [] and [q["text"] for q in h.chat(A).state()["queue"]] == ["a"]
+
+
+@pytest.mark.parametrize("first, stop, more, ran", [
+    ("operator", True, "c", ["a", "c"]), ("task", False, None, ["a"])], ids=["another one came later too", "only a word of MC, and no stop"])
+def test_an_opening_chat_goes_on_when_something_else_does(pool, monkeypatch, first, stop, more, ran):
+    reached, go_on, begin = threading.Event(), threading.Event(), FakeClient.initialize
+    h = pool()
+    monkeypatch.setattr(FakeClient, "initialize", lambda self, *a, **k: (reached.set(), go_on.wait(10), begin(self, *a, **k))[2])
+    assert h.send({"op": "prompt", "text": "a", "messageId": "m-a", "origin": first, "chatId": A})["ok"] and reached.wait(5)
+    if stop:
+        h.send({"op": "cancel", "chatId": A})
+    for m in filter(None, ("b", more)):
+        assert send(h, m, f"m-{m}")["ok"]
+    assert one(h, "withdraw", "m-b")["ok"]
+    go_on.set()
+    assert wait_for(lambda: h.chat(A) is not None and prompts(h.clients[-1]) == ran) and h.chat(A).wait_idle(5)
+
+
 def test_a_late_stop_in_a_chat_nobody_has_open(pool):
     said = pool().send({"op": "cancel_turn", "turn": "t-1", "chatId": A, "takeBack": ["m-a"], "others": []})
     assert (said["ok"], said["stopped"], said["reason"], said["withdrawn"]) == (True, False, "turn_over", [])
@@ -1097,6 +1158,266 @@ def test_a_stop_before_the_agents_own_chat_is_open(tmp_path):
     assert (said["withdrawn"], said["lost"]) == ([{"messageId": "m-a", "text": "a"}], ["m-b"])
     assert sess.open_until_done(threading.Event())
     assert sess.state()["turn"] == 0 and ask(sess, "delivery", "m-b")["delivery"]["reason"] == "cancelled"
+    sess.close()
+
+
+def own_chat_that_opens(tmp_path, journal, *messages):
+    client = FakeClient(session_result=SESSION_RESULT)
+    sess = make_session(tmp_path, client, journal=journal)
+    sess.open_later()
+    for m in messages:
+        assert sess.prompt(m, mode="queue", origin="operator", message_id=m)["ok"]
+    return sess, client
+
+
+def opens(sess):
+    assert sess.open_until_done(threading.Event())
+    time.sleep(0.05)
+    assert sess.wait_idle(5)
+
+
+@pytest.mark.parametrize("journal", [False, True])
+@pytest.mark.parametrize("later,ran", [
+    (None, []), ("operator", ["a", "b", "c"]), (sorted(acp_chat._MC_ORIGINS)[0], ["c"]),
+], ids=["nobody", "a person", "MC"])
+def test_a_plain_stop_before_the_agents_own_chat_is_open_holds_what_waits(tmp_path, journal, later, ran):
+    """Without lists, as the voice and today's view send it: it has said "ok"."""
+    sess, client = own_chat_that_opens(tmp_path, journal, "a", "b")
+    assert sess.cancel() == {"ok": True}
+    if later is not None:
+        assert sess.prompt("c", mode="queue", origin=later, message_id="c")["ok"]
+    opens(sess)
+    assert prompts(client) == ran
+    waits = [m for m in ("a", "b") if m not in ran]
+    assert [j["text"] for j in sess.state()["queue"]] == waits
+    assert {ask(sess, "delivery", m)["delivery"]["state"] for m in waits} <= {"queued"}
+    if waits:  # the next message sets them going, in the order they were written
+        client.calls.clear()
+        assert sess.prompt("d", mode="queue", origin="operator", message_id="d")["ok"]
+        assert wait_for(lambda: prompts(client) == ["a", "b", "d"])
+    sess.close()
+
+
+def test_what_came_after_that_stop_is_taken_back_and_nothing_runs(tmp_path):
+    sess, client = own_chat_that_opens(tmp_path, True, "a", "b")
+    sess.cancel()
+    sess.prompt("c", mode="queue", origin="operator", message_id="c")
+    assert ask(sess, "withdraw", "c")["ok"]
+    opens(sess)
+    assert prompts(client) == [] and [j["text"] for j in sess.state()["queue"]] == ["a", "b"]
+    sess.close()
+
+
+def test_with_lists_what_came_later_runs_before_the_agents_own_chat_is_open_too(tmp_path):
+    sess, client = own_chat_that_opens(tmp_path, True, "a", "b", "later")
+    assert sess.cancel(take_back=["a"], others=["b"])["lost"] == ["b"]
+    opens(sess)
+    assert prompts(client) == ["later"]
+    sess.close()
+
+
+def test_what_could_not_be_taken_back_there_is_held(tmp_path, monkeypatch):
+    sess, client = own_chat_that_opens(tmp_path, True, "a", "later")
+
+    def full(*_):
+        raise acp_chat_delivery.NotRecorded("disk full")
+
+    monkeypatch.setattr(sess._early_kept, "withdraw", full)
+    said = sess.cancel(take_back=["a"], others=[])
+    assert said["kept"] == ["a"]
+    assert ask(sess, "delivery", "a")["delivery"]["state"] != "ended"
+    monkeypatch.undo()
+    assert [bool(e.get("held")) for e in sess._early] == [True, False]
+    opens(sess)
+    assert prompts(client) == ["a", "later"], "first what was held, then the one that sets it going"
+    sess.close()
+
+
+@pytest.mark.parametrize("stop,then,ran,waits", [
+    (False, None, ["A", "B", "C"], []), (True, None, ["A", "B", "C"], []),
+    (True, "taken back", ["A"], ["B"]), (False, "taken back", ["A", "B"], []),
+], ids=["no stop", "a stop before it", "taken back again", "taken back, no stop"])
+def test_who_writes_while_messages_are_handed_over_joins_behind_them(pool, monkeypatch, stop, then, ran, waits):
+    """The order written is the order run. Between two messages of the hand-over
+    a person presses Stop and writes."""
+    gate, said = threading.Event(), []
+
+    class Slow(FakeClient):
+        def initialize(self, *a, **k):
+            opened.wait(5)
+            return super().initialize(*a, **k)
+
+        def prompt(self, sid, text, timeout=600.0):
+            if text == "A":
+                begun.set()
+                gate.wait(5)
+            return super().prompt(sid, text, timeout)
+
+    opened, begun, h = threading.Event(), threading.Event(), pool(client_class=Slow)
+
+    def person():
+        assert begun.wait(5)
+        if stop:
+            said.append(h.send({"op": "cancel", "chatId": A}))
+        said.append(send(h, "C", "C"))
+        if then:
+            said.append(one(h, "withdraw", "C"))
+
+    class Line(list):
+        """The hand-over looks at it before each message; before the second
+        one the person has the chat's lock first."""
+        looks = 0
+
+        def __bool__(self):
+            self.looks += 1
+            if self.looks == 2:
+                chat = h.pool._chats[A]
+                chat._lock.release()
+                who = threading.Thread(target=person)
+                who.start()
+                who.join(5)
+                assert not who.is_alive()
+                chat._lock.acquire()
+            return len(self) > 0
+
+    real_over = acp_chat_pool.ChatPool._hand_over
+
+    def over(chat, waiting):
+        h.pool._handing_over[A] = line = Line(waiting)
+        real_over(chat, line)
+
+    monkeypatch.setattr(acp_chat_pool.ChatPool, "_hand_over", staticmethod(over))
+    assert send(h, "A", "A")["ok"] and send(h, "B", "B")["ok"]
+    opened.set()
+    assert wait_for(lambda: len(said) == 1 + stop + bool(then))
+    assert all(a["ok"] for a in said), said
+    wrote = said[int(stop)]
+    assert (wrote["messageId"], wrote["delivery"]["state"], "opening" in wrote) == ("C", "queued", False)
+    gate.set()
+    assert wait_for(lambda: prompts(h.clients[0]) == ran) and h.chat(A).wait_idle(5)
+    assert prompts(h.clients[0]) == ran and [j["text"] for j in h.chat(A).state()["queue"]] == waits
+
+
+def joins(sess, *waiting, held=False, **job):
+    """What a message is told, and the line, when these are not handed over yet."""
+    line = [{"op": "prompt", "text": m, "messageId": m, "origin": "operator", **({"_held": True} if held else {})} for m in waiting]
+    for m in waiting:
+        assert sess.keep_early(m, m) is None
+    sess.early_hold = held
+    said = acp_chat_pool.ChatPool._join(sess, line, {"op": "prompt", "text": "new", "messageId": "new", "origin": "operator", **job})
+    return said, [j["messageId"] for j in line]
+
+
+def test_who_joins_the_line_of_the_hand_over_and_what_it_does_to_a_stop(tmp_path):
+    sess, _client, gate = held(tmp_path, True, n=0)
+    assert joins(sess) == (None, []), "nobody waits there: it goes into the chat"
+    said, line = joins(sess, "a", held=True, origin=sorted(acp_chat._MC_ORIGINS)[0])
+    assert said["ok"] and line == ["a", "new"] and sess.early_hold is True, "MC's word sets nothing going"
+    gate.set()
+    assert sess.wait_idle(5)
+    sess.close()
+
+
+@pytest.mark.parametrize("text,said", [("m0", None), ("other words", "message_id_conflict")])
+def test_a_repeat_of_one_that_is_at_work_already_does_not_join(tmp_path, text, said):
+    """Its request came twice. It is no new attempt while others wait there."""
+    sess, client, gate = held(tmp_path, True, n=0)
+    line = [{"op": "prompt", "text": "b", "messageId": "b", "origin": "operator"}]
+    assert sess.keep_early("b", "b") is None
+    repeat = {"op": "prompt", "text": text, "messageId": "m-0", "origin": "operator", "mode": "queue"}
+    assert acp_chat_pool.ChatPool._join(sess, line, repeat) is None and [j["messageId"] for j in line] == ["b"]
+    answer = acp_chat.dispatch(sess, repeat)
+    assert answer.get("error") == said and (said or answer["duplicate"] is True and answer["delivery"]["attempt"] == 1)
+    assert ask(sess, "withdraw", "m-0")["error"] == "already_running"
+    gate.set()
+    assert sess.wait_idle(5) and prompts(client) == ["m0"]
+    sess.close()
+
+
+MC = sorted(acp_chat._MC_ORIGINS)[0]
+
+
+def hands_over(sess, line, *held):
+    for job in line:
+        assert sess.keep_early(job["text"], job["messageId"]) is None
+        if job["messageId"] in held:
+            job["_held"] = True
+    acp_chat_pool.ChatPool._hand_over(sess, line)
+
+
+def word(text, origin="operator"):
+    return {"op": "prompt", "text": text, "messageId": text, "origin": origin, "mode": "queue"}
+
+
+@pytest.mark.parametrize("busy", [False, True], ids=["idle", "a stopped turn ends"])
+@pytest.mark.parametrize("way", ["open chat", "hand-over"])
+def test_a_word_of_mcs_own_after_a_stop_does_the_same_on_both_ways(tmp_path, way, busy):
+    """Beside what the Stop holds, or, while the stopped turn still ends, behind it."""
+    if busy:
+        sess, client, gate = held(tmp_path, True, n=0)
+    else:
+        client = FakeClient(session_result=SESSION_RESULT)
+        sess = make_session(tmp_path, client, journal=True)
+        sess.start()
+    sess.hold = acp_chat.ChatSession.hold.__get__(sess)
+    sess.cancel()
+    sess.early_hold = way == "hand-over"
+    if way == "hand-over":
+        hands_over(sess, [word("a"), word("c", MC)], "a")
+    else:
+        with sess._lock:
+            assert sess.hold(word("a"))["ok"]
+        assert acp_chat.dispatch(sess, word("c", MC))["ok"]
+    if busy:
+        gate.set()
+    assert sess.wait_idle(5)
+    assert prompts(client) == (["m0"] if busy else ["c"])
+    assert [q["text"] for q in sess.state()["queue"]] == (["a", "c"] if busy else ["a"])
+    sess.close()
+
+
+@pytest.mark.parametrize("later, ran", [(None, ["m0"]), ("later", ["m0", "x", "later"])], ids=["nobody later", "somebody later"])
+def test_what_a_stop_named_and_could_not_take_back_in_the_hand_over_is_held(tmp_path, monkeypatch, later, ran):
+    sess, client, gate = held(tmp_path, True, n=0)
+    sess.early_hold, line = False, [word("x"), *([word(later)] if later else [])]
+    for job in line:
+        assert sess.keep_early(job["text"], job["messageId"]) is None
+
+    def full(*_):
+        raise acp_chat_delivery.NotRecorded("disk full")
+
+    monkeypatch.setattr(sess._early_kept, "withdraw", full)
+    said = acp_chat_pool.ChatPool._waiting_message(sess, line, {"op": "cancel", "takeBack": ["x"], "others": []})
+    monkeypatch.undo()
+    assert said["kept"] == ["x"] and sess.early_hold is (later is None)
+    acp_chat_pool.ChatPool._hand_over(sess, line)
+    gate.set()
+    assert sess.wait_idle(5)
+    assert prompts(client) == ran and [q["text"] for q in sess.state()["queue"]] == ([] if later else ["x"])
+    sess.close()
+
+
+def test_one_that_was_lost_may_join_as_a_new_attempt(tmp_path):
+    sess, _client, gate = held(tmp_path, True, n=1)
+    assert acp_chat.dispatch(sess, {"op": "cancel", "takeBack": [], "others": ["m-1"]})["lost"] == ["m-1"]
+    said, line = joins(sess, "a", text="m1", messageId="m-1", again=True)
+    assert said["delivery"]["attempt"] == 2 and line == ["a", "m-1"]
+    gate.set()
+    assert sess.wait_idle(5)
+    sess.close()
+
+
+def test_one_taken_back_there_stops_nothing_that_goes_on(tmp_path):
+    """No Stop has meant what is left."""
+    sess, _client, gate = held(tmp_path, True, n=0)
+    line = [{"op": "prompt", "text": m, "messageId": m, "origin": "operator"} for m in ("a", "b")]
+    for m in ("a", "b"):
+        assert sess.keep_early(m, m) is None
+    sess.early_hold = False  # as in every further chat
+    assert acp_chat_pool.ChatPool._waiting_message(sess, line, {"op": "withdraw", "messageId": "b"})["ok"]
+    assert [j["messageId"] for j in line] == ["a"] and sess.early_hold is False
+    gate.set()
+    assert sess.wait_idle(5)
     sess.close()
 
 

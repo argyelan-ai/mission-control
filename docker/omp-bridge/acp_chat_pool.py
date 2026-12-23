@@ -287,13 +287,6 @@ class PinnedChatSession(acp_chat.ChatSession):
             return bool(self._queue) and not self._busy and self._again is None and not self.inflight \
                 and (self._session_id is None or not self._client_alive())
 
-    def hold(self, job: dict) -> dict:
-        """A message that comes in after a Stop: it waits, as one that waited
-        here when Stop was pressed. Caller holds `_lock`."""
-        return self._enqueue_locked("prompt", job.get("text") or "", acp_chat._origin_of(job.get("origin")),
-                                    context=acp_chat._context_of(job.get("context")), message_id=job.get("messageId"),
-                                    before_the_stop=True)
-
     # -- files: the chat's own pointer AND state mirror ------------------
 
     @property
@@ -995,6 +988,10 @@ class ChatPool:
                         if op == "cancel" and _came_later(opening.pending):
                             opening.held = False
                             opening.wake.set()
+                        elif op == "withdraw" and said.get("ok") and any(j.get("_held") for j in opening.pending) \
+                                and not _came_later(opening.pending):
+                            opening.held = True  # what had set it going is taken back
+                            opening.wake.set()
                         if not opening.pending:
                             opening.wake.set()
                         return {**said, "chatId": chat_id}
@@ -1006,7 +1003,8 @@ class ChatPool:
                 try:
                     answer = self._waiting_message(chat, rest, inner) \
                         if rest is not None and op in _WAITING_OPS \
-                        else acp_chat.dispatch(chat, inner)
+                        else rest is not None and op == "prompt" and self._join(chat, rest, inner) \
+                        or acp_chat.dispatch(chat, inner)
                 finally:
                     with self._lock:
                         chat.inflight -= 1
@@ -1031,6 +1029,22 @@ class ChatPool:
                 return _accepted(chat_id, opening.chat, inner)
             return _not_open(op, chat_id, opening=True)
         return {"ok": False, "error": "chat_opening"}
+
+    @staticmethod
+    def _join(chat: PinnedChatSession, waiting: list[dict], job: dict) -> Optional[dict]:
+        """Written while others are still handed over: it goes behind them.
+        None: nothing waits here any more, or the chat has this message and it
+        is no new attempt: it goes into the chat."""
+        with chat._lock:
+            if not waiting or chat._repeat_locked(job.get("messageId"), str(job.get("text") or "")) is not None:
+                return None
+            refused = _keep(chat, job)
+            if refused is not None:
+                return refused
+            waiting.append(job)
+            if job.get("origin") not in acp_chat._MC_ORIGINS:
+                chat.early_hold = False  # a person: what a Stop held goes on, in its order
+            return {k: v for k, v in chat.early_accepted(job.get("messageId")).items() if k != "opening"}
 
     @staticmethod
     def _waiting_message(chat: PinnedChatSession, waiting: list[dict], request: dict) -> dict:
@@ -1071,8 +1085,8 @@ class ChatPool:
                     if chat._session_id is None:
                         chat.end_ahead(back, others)
                     _hold_all(kept)
-                    if op == "cancel" and _came_later(waiting):
-                        chat.early_hold = False
+                    if op == "cancel":  # what it named and could not end is held, too
+                        chat.early_hold = not _came_later(waiting) and (chat.early_hold or bool(kept))
                 else:
                     _hold_all(waiting)
                 more = acp_chat.taken_back(taken, kept, lost)
@@ -1085,6 +1099,8 @@ class ChatPool:
             answer = chat.early_message_op(op, message_id)
             if op == "withdraw" and answer["ok"]:
                 waiting[:] = [j for j in waiting if j.get("messageId") != message_id]
+                if any(j.get("_held") for j in waiting) and not _came_later(waiting):
+                    chat.early_hold = True  # what had set it going is taken back
             return answer
 
     def _closed_message(self, chat_id: str, request: dict) -> dict:
@@ -1266,7 +1282,7 @@ class ChatPool:
                     chat.settle_early()
                     break
                 job = waiting[0]
-                if job.get("op") == "prompt" and chat.early_hold:
+                if job.get("op") == "prompt" and chat.early_hold and job.get("_held"):
                     answer = chat.hold(job)
                     waiting.pop(0)
                     chat._early_kept.done()
