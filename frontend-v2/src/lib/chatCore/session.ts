@@ -815,13 +815,24 @@ export class ChatSession {
     const order = waiting.map((m) => m.messageId);
     const place = (id: string) => now + order.indexOf(id);
     const hold = (m: Waiting, more: Partial<OutboxItem> = {}) => this.takeBack({ messageId: m.messageId, text: m.text, cut: m.cut, attachments: m.attachments, from: m.from }, { to: "field", batch, createdAt: place(m.messageId), ...more });
+    // This device holds what waits before the stop leaves it, over a reload too:
+    // from then on nobody else may have the words.
+    const own = new Map(this.snap.outbox.map((i) => [i.messageId, i]));
+    for (const m of waiting) hold(m);
+    const letGo = (id: string) => {
+      if (this.itemOf(id)?.batch !== batch) return;
+      this.forget(id);
+      const before = own.get(id);
+      if (before) this.keep(before);
+    };
     let answer: Awaited<ReturnType<Transport["cancel"]>>;
+    let unanswered = false;
     try {
       answer = await this.transport.cancel(batch).catch((e: unknown) => {
         if (e instanceof Refused) throw e;
-        // No answer: from here on this device holds what waited, then the same
-        // stop is asked for once more. It brings back also what has no id.
-        for (const m of waiting) hold(m);
+        // No answer: the same stop is asked for once more. It brings back also
+        // what has no id.
+        unanswered = true;
         return this.transport.cancel(batch);
       });
     } catch (e) {
@@ -830,16 +841,16 @@ export class ChatSession {
       clearTimeout(this.stopTimer);
       this.set({ stopping: null });
       if (isSignedOut(e)) this.signedOut();
-      else if (!fine) this.notify(e instanceof Refused ? e.reason : "stop_unanswered");
-      // Refused for another reason: nothing was stopped, and nothing taken.
-      if (e instanceof Refused && !fine) {
-        for (const m of waiting) if (this.itemOf(m.messageId)?.batch === batch) this.forget(m.messageId);
-        return;
-      }
+      else if (!fine) this.notify(e instanceof Refused && !unanswered ? e.reason : "stop_unanswered");
+      // Nothing was stopped and nothing taken: that is true only when the first
+      // attempt was refused. After one without an answer the stop may have been
+      // carried out, whatever a second one is told; then every message is asked
+      // for by its id.
+      if (e instanceof Refused && !fine && !unanswered) return waiting.forEach((m) => letGo(m.messageId));
     }
     const { withdrawn = [], kept = [] } = answer ?? {};
     if (kept.length) {
-      for (const id of kept) if (this.itemOf(id)?.batch === batch) this.forget(id);
+      kept.forEach(letGo);
       this.set({ kept: new Set([...this.snap.kept, ...kept]) });
       this.notify("kept");
     }

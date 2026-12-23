@@ -812,12 +812,48 @@ describe("after a stop every waiting message is accounted for", () => {
     expect(s.getSnapshot().timeline.work).not.toBeNull();
   });
 
-  it("the second time refused: nothing was taken, everything stands where it was", async () => {
-    server.state = waiting("a");
-    let n = 0;
-    const s = await open({ cancel: async () => { throw n++ ? new Refused(429, "too_many") : new Unreachable(); } });
+  it.each([[409, "agent_refused"], [429, "too_many"], [403, "not_allowed"], [401, "signed_out"]])("no answer, and the second attempt is refused (%s %s): the first may have stopped it, so no text is let go", async (status, reason) => {
+    server.state = waiting("a", "b");
+    let [n, out] = [0, status === 401];
+    const over = { cancel: async () => {
+      if (n++) throw new Refused(status, reason);
+      server.say(state(2, { working: "no" })); // carried out: the queue is empty now
+      throw new Unreachable();
+    }, retract: async (id: string) => {
+      if (out) throw new Refused(401, "signed_out");
+      return whole(id);
+    } };
+    let s = await open(over);
     await s.cancel();
-    expect([s.getSnapshot().outbox, texts(s)]).toEqual([[], ["text a"]]);
+    await tick();
+    if (out) {
+      expect(phases(s).map(([, phase]) => phase)).toEqual(["returning", "returning"]);
+      s.stop();
+      out = false;
+      s = await open(over); // signed in again
+      await tick();
+    } else expect(s.getSnapshot().notice?.code).toBe("stop_unanswered");
+    expect(back(s)).toEqual([["whole a", "returned"], ["whole b", "returned"]]);
+  });
+
+  it("the texts are on this device before the stop leaves it", async () => {
+    server.state = waiting("a", "b");
+    const stored = () => Object.keys(storage).filter((k) => k.startsWith("chat.outbox")).length;
+    let before = 0;
+    const s = await open({ cancel: () => ((before = stored()), new Promise(() => {})) });
+    void s.cancel();
+    expect(before).toBe(2);
+    s.stop();
+    expect((await open({ retract: whole })).getSnapshot().outbox.map((i) => i.text)).toEqual(["whole a", "whole b"]);
+  });
+
+  it("the first attempt refused: what this device had sent stands as before", async () => {
+    server.state = state(1, { working: "yes" });
+    const s = await open({ send: async () => ({ delivery: null, duplicate: false }), cancel: async () => { throw new Refused(429, "too_many"); } });
+    s.send("on its way");
+    await tick();
+    await s.cancel();
+    expect(phases(s)).toEqual([["on its way", "accepted", undefined]]);
   });
 
   it("what the operator did not write never lands in the field", async () => {
