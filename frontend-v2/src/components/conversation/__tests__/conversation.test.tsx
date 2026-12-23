@@ -728,6 +728,14 @@ it("a bubble or a to-do list that cannot be drawn does not take the field with i
 });
 
 describe("whose words they are", () => {
+  it("one the agent never got does not say that it waits", async () => {
+    server.state = state(1, { queue: [{ messageId: "q", state: "lost", origin: "voice", text: "said aloud" }] });
+    await show();
+    const block = screen.getByText("said aloud").closest("[data-origin]")!;
+    expect(block).toHaveTextContent(en.conversation.message.lost);
+    expect(block).not.toHaveTextContent(en.conversation.message.queued);
+  });
+
   it("says operator, but there is no record: nobody knows", async () => {
     server.write("n", said("I approved it", "y", { origin: "operator", record: "none" }));
     await show();

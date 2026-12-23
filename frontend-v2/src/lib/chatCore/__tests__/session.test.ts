@@ -1055,6 +1055,15 @@ it("a message without a record stands where a message stands, before its turn, a
   expect(s.getSnapshot()).toMatchObject({ outbox: [], timeline: { items: [{ type: "note" }, { type: "turn", steps: [] }] } });
 });
 
+it("sent from here, but the entry does not say by whom: it stands there once", async () => {
+  const s = await open({ send: async () => ({ delivery: null, duplicate: false }) });
+  s.send("hello");
+  await tick();
+  server.write("msg:id1", said("hello", "id1", { origin: null }));
+  await tick();
+  expect([s.getSnapshot().outbox.length, s.getSnapshot().timeline.items.length]).toEqual([0, 1]);
+});
+
 it("the revision goes out with the answer", async () => {
   const fetched = vi.fn(async (..._: unknown[]) => new Response("{}"));
   vi.stubGlobal("fetch", fetched);
