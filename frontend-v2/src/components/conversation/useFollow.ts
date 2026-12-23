@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ScrollAnchor } from "@/components/chat/useScrollAnchor";
 
 const NEAR = 24;
+const HELD = 4;
 
 export function useFollow() {
   const box = useRef<HTMLDivElement | null>(null);
@@ -26,8 +27,10 @@ export function useFollow() {
     setAtEnd(true);
   }, []);
 
-  /** The first part in sight, and where it stands. */
-  const line = useRef<{ el: Element; top: number } | null>(null);
+  /** The first part in sight and those behind it, and where they stand. More
+   *  than one: the topmost can be half a turn, cut by the page it came with. It
+   *  is made anew when the other half arrives, and its place is lost. */
+  const lines = useRef<{ el: Element; top: number }[]>([]);
   const note = useCallback(() => {
     const el = box.current;
     const parts = content.current?.children;
@@ -39,14 +42,15 @@ export function useFollow() {
       if (parts[mid].getBoundingClientRect().bottom > edge) high = mid;
       else low = mid + 1;
     }
-    const part = parts[low];
-    line.current = part ? { el: part, top: part.getBoundingClientRect().top } : null;
+    // Not the button for older entries: it stays at the top, whatever comes under it.
+    lines.current = Array.from(parts).slice(low, low + HELD).filter((part) => part.tagName !== "BUTTON").map((part) => ({ el: part, top: part.getBoundingClientRect().top }));
   }, []);
   const keep = useCallback(() => {
     const el = box.current;
     if (!el || following.current) return;
-    if (line.current?.el.isConnected) {
-      const moved = line.current.el.getBoundingClientRect().top - line.current.top;
+    const line = lines.current.find((l) => l.el.isConnected);
+    if (line) {
+      const moved = line.el.getBoundingClientRect().top - line.top;
       if (Math.abs(moved) > 0.5) el.scrollTop += moved;
     }
     last.current = { top: el.scrollTop, height: el.scrollHeight };

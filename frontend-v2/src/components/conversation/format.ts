@@ -39,3 +39,7 @@ export const wordOf = (t: T, group: string, code: string | null | undefined): st
 /** The reason for a refusal. A code without words is named as it is: it is the
  *  only thing the operator could pass on. */
 export const reasonText = (t: T, code: string | null | undefined): string => wordOf(t, "reason", code) ?? (code ? t("reason.refused_code", { code: code.slice(0, 40) }) : t("reason.failed"));
+
+/** How many of `keys`, in the order of the chat, came behind the last one that
+ *  was known. What stands before it was loaded later, but is older. */
+export const newBehind = (keys: string[], known: ReadonlySet<string>): number => keys.length - 1 - keys.findLastIndex((k) => known.has(k));

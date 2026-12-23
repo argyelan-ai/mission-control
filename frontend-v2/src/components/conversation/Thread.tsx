@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useContext, useEffect, useMemo, useRef } from "react";
+import { Fragment, memo, useContext, useEffect, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { IconArrowDown } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
@@ -17,7 +17,7 @@ import { NoteText } from "./StepRow";
 import { Turn } from "./Turn";
 import { waitsForRest } from "./useDraft";
 import { useFollow } from "./useFollow";
-import { reasonText } from "./format";
+import { newBehind, reasonText } from "./format";
 
 /** Placeholder in the shape of what comes: message, header, lines. */
 function Loading({ label }: { label: string }) {
@@ -82,7 +82,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
   else {
     const said = timeline.items.flatMap((i) => (i.type === "turn" ? [...i.answers.map((a) => a.key), ...i.waiting.map((w) => w.key)] : []));
     known.current ??= new Set(said);
-    fresh = said.filter((key) => !known.current!.has(key)).length;
+    fresh = newBehind(said, known.current);
   }
 
   const silent = timeline.working === "unknown";
@@ -125,10 +125,11 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
         const moves = runs || item.steps.some((s) => s.status === "running" || s.helpers?.some((h) => h.status === "running"));
         return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} fieldQuestion={item.waiting.some((w) => w.key === fieldQuestion) ? fieldQuestion : null} /></Guard>;
       }
-      const divider = away?.firstKey === item.key ? <Divider key="away">{away.label}</Divider> : null;
-      if (item.type === "note") return [divider, <Guard key={item.key} of={item} instead={part}>{"code" in item.note && item.note.code === "no_record" ? <Foreign origin="none" text={item.note.text} /> : item.note.kind === "message" ? <Foreign origin={item.note.origin} text={item.note.text} cut={item.waits?.cut} waits={item.waits?.state} differs={item.note.differs} withdrawn={item.note.withdrawn}><TakeBack item={item} onTakeBack={session.retract} /></Foreign> : <p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>}</Guard>];
-      // The same key as on the way out: the bubble stays where it is.
-      return [divider, <Guard key={item.messageId ?? item.key} of={item} instead={part}><SentMessage item={item} kept={!!item.messageId && chat.kept.has(item.messageId)} retrying={!!item.messageId && chat.retrying.has(item.messageId)} onRetry={session.tryAgain} onTakeBack={session.retract} /></Guard>];
+      const divider = away?.firstKey === item.key ? <Divider>{away.label}</Divider> : null;
+      if (item.type === "note") return <Fragment key={item.key}>{divider}<Guard of={item} instead={part}>{"code" in item.note && item.note.code === "no_record" ? <Foreign origin="none" text={item.note.text} /> : item.note.kind === "message" ? <Foreign origin={item.note.origin} text={item.note.text} cut={item.waits?.cut} waits={item.waits?.state} differs={item.note.differs} withdrawn={item.note.withdrawn}><TakeBack item={item} onTakeBack={session.retract} /></Foreign> : <p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>}</Guard></Fragment>;
+      // A key of its own, not the place in a list: what is loaded above must not
+      // make every message below anew.
+      return <Fragment key={item.messageId ?? item.key}>{divider}<Guard of={item} instead={part}><SentMessage item={item} kept={!!item.messageId && chat.kept.has(item.messageId)} retrying={!!item.messageId && chat.retrying.has(item.messageId)} onRetry={session.tryAgain} onTakeBack={session.retract} /></Guard></Fragment>;
     });
 
   return (

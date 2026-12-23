@@ -1015,3 +1015,16 @@ it("a permission that is over names itself in the chain", async () => {
   await show();
   expect(document.querySelector('[data-step="ask"]')).toHaveTextContent("Permission$ rm -rf build");
 });
+
+it("older entries above leave what stands there as it is, opened or not", async () => {
+  for (const n of [1, 2, 3, 4]) server.write(`m${n}`, said(`Question ${n}`, `x${n}`));
+  server.write("n", { ...said("from elsewhere", "x5"), code: "no_record" } as never);
+  server.pageSize = 3;
+  await show();
+  const before = [...document.querySelectorAll("article, [data-origin]")];
+  expect(before).toHaveLength(3);
+  fireEvent.click(button(en.conversation.loadOlder)!);
+  await tick();
+  expect(document.querySelectorAll("article, [data-origin]")).toHaveLength(5);
+  expect(before.map((e) => e.isConnected)).toEqual([true, true, true]);
+});
