@@ -8,13 +8,15 @@
 #   scripts/chat-stand/stand.sh chat          a new chat, as JSON
 #   scripts/chat-stand/stand.sh heard <chat>  how many messages omp itself wrote down
 #   scripts/chat-stand/stand.sh long <chat> <turns> <from>  makes that chat long, out of a recorded turn
+#   scripts/chat-stand/stand.sh handover <chat>  hands it over to the core with the real command
 #   scripts/chat-stand/stand.sh logs | psql <sql> | box <kill|daemon|state>
 #
 # Everything has the prefix below, its own closed network (no internet, no LAN,
 # no Docker socket) and limits. Only one port is open, on 127.0.0.1.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-REPO=$(cd "$HERE/../../.." && pwd)
+# Another checkout can give the backend and the daemon.
+REPO=${CHAT_STAND_REPO:-$(cd "$HERE/../../.." && pwd)}
 NAME=${CHAT_STAND:-chatstand}
 PORT=${CHAT_STAND_PORT:-18100}
 OUT=${CHAT_STAND_OUT:-${TMPDIR:-/tmp}/$NAME}
@@ -68,6 +70,7 @@ MC_SEALED_WATCH=0
 CHAT_RECORD_ENABLED=true
 CHAT_CORE_MODE=on
 OMP_ACP_CHAT_JOURNAL=1
+STAND_OWN_HANDOVER=${CHAT_STAND_HANDOVER:-0}
 ENV
     docker network create --internal "$NAME-in" >/dev/null
     docker network create "$NAME-out" >/dev/null
@@ -117,11 +120,12 @@ heard) docker exec "$NAME-box" sh /stand/box.sh heard "${2:-}" ;;
 logs) for c in backend ingester; do echo "== $c"; docker logs --tail "${2:-40}" "$NAME-$c" 2>&1; done; docker exec "$NAME-box" tail -20 /tmp/daemon.log ;;
 psql) docker exec "$NAME-db" psql -U mc -d mission_control -At -c "$2" ;;
 box) if [ "$2" = daemon ]; then docker exec -d "$NAME-box" sh /stand/box.sh daemon; else shift; docker exec "$NAME-box" sh /stand/box.sh "$@"; fi ;;
+handover) docker exec -e MC_SKIP_MIGRATIONS=1 -e PYTHONPATH=/app "$NAME-backend" python -m app.services.chat_core.handover there "$2" ;;
 long) # the recorded turn: of the chat <from>, which has just one
     from=$(docker exec "$NAME-db" psql -U mc -d mission_control -At -c "select native_session_id from chat_sessions where chat_id = '$4'")
     new=$(python3 -c 'import uuid; print(uuid.uuid4())')
     docker exec "$NAME-box" python3 /stand/long.py "$from" "$new" "$2" "$3"
     # Whose journal it is; everything in it comes from the ingester.
     docker exec "$NAME-db" psql -U mc -d mission_control -Atq -c "insert into chat_sessions (id, chat_id, native_session_id) values (gen_random_uuid(), '$2', '$new')" ;;
-*) sed -n '2,15p' "$0"; exit 2 ;;
+*) sed -n '2,16p' "$0"; exit 2 ;;
 esac

@@ -6,6 +6,7 @@ session of the stand's agent gets its row as soon as it exists; that it is the
 core's says a trigger (`seed.py`)."""
 import asyncio
 import logging
+import os
 
 from sqlmodel import select
 
@@ -44,7 +45,8 @@ async def main() -> None:
     await ingest.journal_ingester.start()
     while True:
         try:
-            await hand_over()
+            if os.environ.get("STAND_OWN_HANDOVER") != "1":
+                await hand_over()
         except Exception:  # noqa: BLE001 — the next round tries again
             logger.warning("not handed over", exc_info=True)
         await asyncio.sleep(0.25)

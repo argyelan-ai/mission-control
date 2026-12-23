@@ -88,7 +88,7 @@ export function Dialog(props: OverlayProps) {
         <DialogPrimitive.Backdrop className={cn("ui-scope fixed inset-0 z-100 bg-ui-scrim", FADE)} />
         <DialogPrimitive.Viewport className="ui-scope fixed inset-0 z-100 flex items-center justify-center p-4">
           <DialogPrimitive.Popup className={cn(PANEL, POP, "flex max-h-full w-[460px] max-w-full flex-col overflow-hidden rounded-xl", className)}>
-            <div className={hideTitle ? "sr-only" : "flex shrink-0 items-center gap-2 pt-3 pr-3 pb-1 pl-5"}>
+            <div className={hideTitle ? "sr-only" : "flex shrink-0 items-center gap-2 pt-3 pr-3 pb-3 pl-5"}>
               <DialogPrimitive.Title className="min-w-0 flex-1 text-base font-semibold tracking-tight">{title}</DialogPrimitive.Title>
               {hideTitle ? null : <DialogPrimitive.Close render={<Button variant="ghost" size="icon-sm" aria-label={t("close")} />}><IconX stroke={1.75} /></DialogPrimitive.Close>}
             </div>

@@ -1,6 +1,7 @@
 """One operator, one omp agent and its chat. Prints what a client needs as JSON."""
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -21,10 +22,10 @@ async def main() -> None:
         got.raise_for_status()
         login = got.json()
     async with async_session_maker() as db:
-        # Nothing hands a session over to the core yet (docs/setup/chat-core.md).
-        # Here every session is the core's from the first moment: the old writer
+        # Nothing hands a session over to the core by itself (docs/setup/chat-core.md).
+        # Unless the stand is there to try the real command (CHAT_STAND_HANDOVER=1), here every session is the core's from the first moment: the old writer
         # makes the row too, and would put everything into the chat a second time.
-        for line in (
+        for line in () if os.environ.get("STAND_OWN_HANDOVER") == "1" else (
             "CREATE FUNCTION stand_core() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.writer := 'core'; RETURN NEW; END $$",
             "CREATE TRIGGER stand_core BEFORE INSERT ON chat_sessions FOR EACH ROW EXECUTE FUNCTION stand_core()",
         ):
