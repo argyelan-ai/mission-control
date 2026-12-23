@@ -222,14 +222,22 @@ messages back, so that none of them begins the next turn.
 `key` is the key of the request's entry (`req:…`). It can hold any character, percent-encoded.
 
 ```json
-{"action": "accept", "content": {"colour": "Red"}}
+{"action": "accept", "content": {"colour": "Red"}, "question": "9f2c…"}
 ```
+
+**`question`: the `fingerprint` of the entry the operator saw** when he answered. The server compares and stores in one step,
+so an answer is never for a question that was put in its place meanwhile. A client of the chat core always sends it. Without
+it the answer is taken, and its entry says `question_unchecked`.
 
 `action`: `accept` (with the fields of the question's schema in `content`) · `decline` · `cancel` (skipped; at a plan
 approval it stops the agent).
 
 - **200** `{}`: taken. The card goes when the entry says so.
 - **409** `conflict`: it is not open any more, somebody else was faster or its turn is over.
+- **409** `question_changed`: another question or other choices stand there now, or the entry is gone. The agent was not
+  asked. The client shows the question as it is and lets the operator decide again; it never sends the old answer again
+  by itself.
+- **503** `not_stored`: nobody could compare, so nothing was sent.
 - **422** `bad_answer`: `content` is missing with `accept`, or does not fit the question. It is still open.
 - **409** `unsupported`: a permission (`req:perm:…`), until the stage that shows its card (ADR-117 §3).
 
@@ -262,6 +270,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `already_running` | take back | nothing: the agent has it |
 | 409 | `too_early` | dismiss | nothing yet: the message can still arrive; offer it again after a minute |
 | 409 | `outcome_unknown` | take back; `text` and `attachments` are beside it | offer the text for the field, and say that the agent may have it already |
+| 409 | `question_changed` | answer | show the question as it is now, ask again |
 | 409 | `message_id_conflict` | send: this id was used for other words | send it as a new message |
 | 409 | `message_withdrawn` | send, again | send it as a new message |
 | 409 | `queue_full` | send, again | try again |

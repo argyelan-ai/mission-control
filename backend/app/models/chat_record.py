@@ -266,6 +266,8 @@ class ChatSentAnswer(SQLModel, table=True):
     content: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
     #: The question with its choices, as it stood in the chat at that moment.
     asked: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    #: The view said which question it showed, and it was this one.
+    checked: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
     #: The agent's program said that it took it.
     taken: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
     at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))

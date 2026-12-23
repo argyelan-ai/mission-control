@@ -107,7 +107,7 @@ FORM = {
         message=text, plan_approval=flag, title=maybe(text), tool_kind=one_of(*TOOL), call=maybe(text), input=maybe(command_input),
         schema=maybe(fields(type_=one_of("object"), properties_=lambda p: isinstance(p, dict) and p and all(
             prop(x) for x in p.values()), required=each(text))),
-        choices=each(fields(id_=text, name_=text, kind=maybe(text))), answer=anything, reason=maybe(text), ended_at=maybe(when), **BASE),
+        choices=each(fields(id_=text, name_=text, kind=maybe(text))), answer=anything, reason=maybe(text), ended_at=maybe(when), fingerprint=text, **BASE),
     "turn": fields(
         kind_=text, status_=one_of("running", "ended"), trigger=maybe(one_of("message", "harness")), message=maybe(text),
         attempt=maybe(number), cause=maybe(fields(kind=maybe(text), text=maybe(text), native_ref=maybe(text))), model=maybe(text),

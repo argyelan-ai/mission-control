@@ -1,0 +1,190 @@
+"""An answer is for the question the operator saw: the view sends back the
+fingerprint it had with it (``docs/specs/chat-commands.md``)."""
+from __future__ import annotations
+
+
+import asyncio
+
+import pytest
+from sqlalchemy.exc import OperationalError
+from sqlmodel import select
+
+from app.models.chat_record import Chat, ChatSentAnswer, ChatSession
+from app.services import chat_messages, chat_record
+from app.services.chat_core import write
+from tests.chat_journal_kit import core_chat, entries, source, to_end
+from tests.test_chat_core_answers import KEEP, WIPE
+from tests.test_chat_core_read import _user
+from tests.test_chat_core_words import Now, core_on  # noqa: F401 — fixture used by name
+from tests.test_chat_core_write import _db
+from tests.test_chat_messages import BASE, _no, daemon  # noqa: F401 — fixture used by name
+from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("flag_on", "host_home", "core_on")]
+
+KEY = "req:el-0123456789ab"
+CHANGED = _no(409, "question_changed")
+
+
+@pytest.fixture
+async def ask(make_agent, client, daemon, tmp_path):  # noqa: F811
+    agent = await make_agent(name="Omp", slug="omp-a", harness="omp", sealed=False)
+    _u, auth = await _user(role="admin")
+    j = Now(tmp_path)
+    j.open()
+    chat = await core_chat(j.native, harness="omp", legacy_agent_id=agent.id, agent_default=True)
+    taken = []
+
+    async def answer(*a):
+        taken.append(a)
+        return {"ok": True, "status": "answered"}
+
+    daemon.answer = answer
+
+    class Ask:
+        id, session, journal, answers = chat.id, chat.session, j, taken
+
+        async def feed(self, *lines) -> str:
+            for line in lines:
+                j.write(line)
+            await to_end(source(j, self.id))
+            return (await self.shown())["fingerprint"]
+
+        async def shown(self) -> dict:
+            return next(e["event"] for e in await entries(self.id) if e["key"] == KEY)
+
+        def opened(self, data=KEEP, **more):
+            return j.line("request_opened", key=KEY, turn="t1", request="question", data=data, **more)
+
+        async def answer(self, seen=None):
+            body = {"action": "accept", "content": {"q": "Yes"}} | ({} if seen is None else {"question": seen})
+            got = await client.post(f"{BASE}/{self.id}/requests/{KEY}/answer", headers=auth, json=body)
+            return got.status_code, got.json()
+
+    return Ask()
+
+
+async def _answers() -> list[ChatSentAnswer]:
+    async with _db() as s:
+        return list((await s.exec(select(ChatSentAnswer))).all())
+
+
+async def test_the_question_that_was_seen_is_answered(ask):
+    seen = await ask.feed(ask.opened())
+    assert await ask.answer(seen) == (200, {}) and len(ask.answers) == 1
+    (row,) = await _answers()
+    assert (row.asked, row.checked) == ({"type": "question", **KEEP}, True)
+    await ask.feed(ask.journal.line("request_closed", key=KEY, turn="t1", status="answered", answer={"q": "Yes"}))
+    said = await ask.shown()
+    assert said["record"] == "mc" and "question_unchecked" not in said
+
+
+@pytest.mark.parametrize("other", [
+    WIPE, KEEP | {"schema": {"type": "object", "properties": {"q": {"type": "string", "enum": ["Yes"]}}}}])
+async def test_another_question_or_other_choices_are_not_answered(ask, other):
+    seen = await ask.feed(ask.opened())
+    now = await ask.feed(ask.opened(other))
+    assert now != seen and await ask.answer(seen) == CHANGED
+    assert ask.answers == [] and await _answers() == [], "the agent was not asked, nothing is stored"
+    assert await ask.answer(now) == (200, {}), "seen again, it can be answered"
+
+
+async def test_a_change_elsewhere_in_the_entry_does_not_refuse(ask):
+    seen = await ask.feed(ask.opened())
+    now = await ask.feed(ask.journal.line("ref", turn="t1", keys=[KEY], native_ref="n1", role="assistant"), ask.opened())
+    assert now == seen and await ask.answer(seen) == (200, {})
+
+
+async def test_there_and_back_is_the_question_that_was_seen(ask):
+    seen = await ask.feed(ask.opened())
+    await ask.feed(ask.opened(WIPE))
+    assert await ask.feed(ask.opened()) == seen and await ask.answer(seen) == (200, {})
+
+
+async def test_the_place_cannot_write_the_fingerprint(ask):
+    true = await ask.feed(ask.opened())
+    assert await ask.feed(ask.opened(WIPE | {"fingerprint": true})) != true
+    assert await ask.answer(true) == CHANGED
+
+
+@pytest.mark.parametrize("seen", ["", "x", "0" * 32])
+async def test_an_entry_that_is_not_there_or_a_made_up_fingerprint(ask, seen):
+    assert await ask.answer(seen) == CHANGED
+    await ask.feed(ask.opened())
+    assert await ask.answer(seen) == CHANGED and ask.answers == []
+
+
+async def test_a_view_that_sends_nothing_is_answered_and_it_says_so(ask):
+    """Today's view: it does not say which question it showed."""
+    await ask.feed(ask.opened())
+    assert await ask.answer() == (200, {})
+    assert [r.checked for r in await _answers()] == [False]
+    await ask.feed(ask.journal.line("request_closed", key=KEY, turn="t1", status="answered", answer={"q": "Yes"}))
+    said = await ask.shown()
+    assert (said["record"], said["question_unchecked"]) == ("mc", True) and "question_unproven" not in said
+
+
+async def test_the_question_keeps_its_fingerprint_when_the_session_moves(ask):
+    seen = await ask.feed(ask.opened())
+    async with _db() as s:
+        old = await s.get(Chat, ask.id)
+        agent_id, old.agent_default, old.legacy_agent_id = old.legacy_agent_id, False, None
+        s.add(old)
+        await s.flush()
+        target = Chat(title="b", harness="omp", legacy_agent_id=agent_id, agent_default=True)
+        s.add(target)
+        await s.flush()
+        await chat_record._move_session(s, await s.get(ChatSession, ask.session), target)
+        await s.commit()
+        ask.id = target.id
+    assert await ask.answer(seen) == (200, {})
+
+
+async def test_what_cannot_be_checked_is_not_answered(ask, monkeypatch):
+    seen = await ask.feed(ask.opened())
+
+    async def gone(*_a):
+        raise OperationalError("x", {}, Exception("gone"))
+
+    monkeypatch.setattr(write, "lock_chat", gone)
+    assert await ask.answer(seen) == _no(503, "not_stored") and ask.answers == []
+
+
+async def test_a_check_that_takes_too_long_sends_and_stores_nothing(ask, monkeypatch):
+    seen = await ask.feed(ask.opened())
+    gate, real = asyncio.Event(), chat_messages._keep_with_question
+
+    async def hangs(*a):
+        await gate.wait()
+        await real(*a)
+
+    monkeypatch.setattr(chat_messages, "_keep_with_question", hangs)
+    monkeypatch.setattr(chat_messages, "KEEP_S", 0.05)
+    assert await ask.answer(seen) == _no(503, "not_stored")
+    gate.set()
+    while chat_messages.LATER:
+        await asyncio.gather(*chat_messages.LATER)
+    assert ask.answers == [] and await _answers() == []
+
+
+@pytest.mark.postgres
+async def test_the_question_is_checked_and_stored_in_one_step(ask):
+    """A new question that arrives at this moment waits for the chat's lock."""
+    seen = await ask.feed(ask.opened())
+    async with _db() as s:
+        await write.lock_chat(s, ask.id)
+        answering = asyncio.create_task(ask.answer(seen))
+        await asyncio.sleep(0.3)
+        assert not answering.done() and ask.answers == [], "it waits for whoever writes the chat"
+        await s.rollback()
+    assert await asyncio.wait_for(answering, 5) == (200, {})
+
+
+async def test_with_the_core_off_the_check_is_done_and_nothing_is_stored(ask, monkeypatch):
+    from app.config import settings
+
+    seen = await ask.feed(ask.opened())
+    monkeypatch.setattr(settings, "chat_core_mode", "off")
+    assert await ask.answer("0" * 32) == CHANGED and await ask.answer(seen) == (200, {})
+    assert await _answers() == []
+

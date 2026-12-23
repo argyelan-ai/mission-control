@@ -1008,28 +1008,51 @@ class KeptAnswer:
     pending: asyncio.Task | None = None
 
 
-async def keep_answer(agent: Any, chat_id: str | None, key: str, action: str, content: dict | None) -> KeptAnswer | None:
-    """What the operator answers, before it goes out. Never raises. Then
-    :func:`answer_went_out` or :func:`forget_answer`."""
-    if not words.keeping():
+async def keep_answer(
+    agent: Any, chat_id: str | None, key: str, action: str, content: dict | None, *, seen: str | None = None,
+) -> KeptAnswer | None:
+    """What the operator answers, before it goes out. Then
+    :func:`answer_went_out` or :func:`forget_answer`. ``seen``: the
+    fingerprint of the question that was shown. :class:`Refused`: another one
+    stands there now, or nobody could look. Without it this never raises."""
+    if seen is None and not words.keeping():
         return None
     agent = agent_snapshot(agent)  # as in ``keep_for_agent``
     row = ChatSentAnswer(request_key=key, action=action, content=content if action == "accept" else None, at=utcnow())
     try:
-        await _in_time(_keep_with_question(agent, chat_id, row))
+        await _in_time(_keep_with_question(agent, chat_id, row, seen))
+    except Refused:
+        raise
     except Exception as exc:  # noqa: BLE001
+        pending = exc.task if isinstance(exc, _TooSlow) else None
+        kept = KeptAnswer(agent, chat_id, row, False, pending)
+        if seen is not None:
+            await forget_answer(kept)  # it is not sent, so it must not be stored later
+            raise Refused("not_stored") from exc
         logger.warning("an answer to %s goes out before it is stored", key, exc_info=True)
-        return KeptAnswer(agent, chat_id, row, False, exc.task if isinstance(exc, _TooSlow) else None)
-    return KeptAnswer(agent, chat_id, row, True)
+        return kept
+    return KeptAnswer(agent, chat_id, row, True) if words.keeping() else None
 
 
-async def _keep_with_question(agent: Any, chat_id: str | None, row: ChatSentAnswer) -> None:
+async def _keep_with_question(agent: Any, chat_id: str | None, row: ChatSentAnswer, seen: str | None) -> None:
+    """The question is looked at and stored with its answer in one step,
+    under the chat's lock: no line of the journal comes in between."""
+    from app.services.chat_core import ingest
+
     async with database.async_session_maker() as db:
         chat = await _chat_of(db, agent, chat_id)
-    if chat is not None:
-        # A place can put another question under the key later.
-        row.asked = await words.question_in(chat, row.request_key)
-    await _keep_answer(agent, chat_id, row)
+    if chat is None:
+        if seen is not None:
+            raise Refused("question_changed")
+        return
+    async with ingest.new_session() as db:
+        row.asked = await ingest.question_in(db, chat, row.request_key)
+        if seen is not None and (row.asked is None or words.fingerprint(row.asked) != seen):
+            raise Refused("question_changed")
+        row.checked = seen is not None
+        if words.keeping():
+            db.add(ChatSentAnswer(**{**row.model_dump(), "chat_id": chat}))
+            await db.commit()
 
 
 async def answer_went_out(kept: KeptAnswer | None, *, taken: bool) -> None:
