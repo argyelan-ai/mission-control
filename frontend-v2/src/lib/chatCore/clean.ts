@@ -65,7 +65,7 @@ const choices = (v: unknown): ElicitationChoice[] =>
 
 /** Of a permission. One without an id is no button: nobody knows what it would do. */
 const buttons = (v: unknown): PermissionChoice[] =>
-  objects(v).flatMap((c) => (str(c.id) ? [{ id: c.id as string, name: str(c.name) || (c.id as string), kind: str(c.kind), lasts: c.lasts === true, covers: isObject(c.covers) ? { tool: str(c.covers.tool) } : null }] : []));
+  objects(v).flatMap((c) => (str(c.id) ? [{ id: c.id as string, name: str(c.name) || (c.id as string), kind: str(c.kind), lasts: c.lasts === true, covers: isObject(c.covers) ? { tool: str(c.covers.tool), until: str(c.covers.until) } : null }] : []));
 
 /** `null` = nothing in it that could be answered. */
 function schema(v: unknown): ElicitationSchema | null {

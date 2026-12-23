@@ -315,6 +315,98 @@ const CHECKS = {
     for (const name of [T.composer.sendAsAnswer, T.composer.asMessage, T.composer.stop]) assert(await p.btn(name, line).isEnabled(), `offers "${name}"`);
     await p.shot("04k-text-begun-before");
   },
+  "two permissions, tapped twice GES-16": async () => {
+    const P = M.chat.permission;
+    let under = 0;
+    for (const pause of [0, 120, 250, 500, 900]) {
+      await dev("reset");
+      if (server.real) await dev("permissions");
+      const p = await open("playground");
+      // Room below, so that every place can be brought under the finger.
+      await p.page.addStyleTag({ content: "[data-scroller] > div:last-child { padding-bottom: 800px !important }" });
+      // Both cards do not fit: the first one goes, and the second moves to where it was.
+      await p.page.setViewportSize(PHONE ? { width: 390, height: 520 } : { width: 1280, height: 480 });
+      for (const n of [1, 2, 3, 4]) {
+        await p.say(`hello ${n}`);
+        await p.ended(n);
+      }
+      await p.say("both now");
+      const cards = p.page.getByRole("region", { name: P.heading });
+      await until(async () => (await cards.count()) === 2, "both ask at once");
+      const allow = cards.first().getByRole("button", { name: P.allow, exact: true });
+      const open_ = (l) => until(async () => !(await l.getAttribute("aria-disabled")), "the buttons open", 5_000);
+      await open_(allow);
+      const b = await allow.boundingBox();
+      const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+      // The worst case, made sure: as soon as the first card is gone, the yes of the
+      // next one stands exactly under the finger.
+      await p.page.evaluate(([y, name]) => {
+        const box = document.querySelector("[data-scroller]");
+        let frames = 0;
+        const each = () => {
+          const open = [...document.querySelectorAll("[data-permission-open]")];
+          if (open.length !== 1) return requestAnimationFrame(each);
+          const b = [...open[0].querySelectorAll("button")].find((e) => e.textContent === name).getBoundingClientRect();
+          // For a while: the view itself holds the line that is being read.
+          box.scrollTop += b.top + b.height / 2 - y;
+          if (frames++ < 20) requestAnimationFrame(each);
+        };
+        requestAnimationFrame(each);
+      }, [y, P.allow]);
+      const press = () => (PHONE ? p.page.touchscreen.tap(x, y) : p.page.mouse.click(x, y));
+      if (!pause && !PHONE) await p.page.mouse.dblclick(x, y);
+      else {
+        await press();
+        if (pause) await sleep(pause);
+        // What a second tap would hit: the path proves something only if it is the next card's yes.
+        const hit = p.page.evaluate(([x, y]) => [document.elementFromPoint(x, y)?.closest("button")?.textContent ?? "", document.elementFromPoint(x, y)?.closest("section")?.textContent ?? ""], [x, y]);
+        await press();
+        const [name, card] = await hit;
+        console.log(`      ${pause} ms: under the second tap was "${name}"${card.includes("rm -rf build") ? " of the second card" : ""}`);
+        if (name.includes(P.allow) && card.includes("rm -rf build")) under += 1;
+      }
+      await sleep(1_500);
+      const asked = (await p.look()).entries.map((e) => e.event).filter((e) => e.kind === "request");
+      const of = (command) => asked.find((e) => e.input.command === command);
+      same([of("ls build").status, of("rm -rf build").status], ["answered", "open"], `${pause} ms: only the first one is answered`);
+      const next = cards.first().getByRole("button", { name: P.allow, exact: true });
+      await open_(next);
+      if (pause === 900) await p.shot("04o-permission-second-card");
+      await cards.first().getByRole("button", { name: P.reject, exact: true }).click();
+      await p.ended(5);
+      await p.page.close();
+    }
+    console.log(`      the next card's yes was under the second tap ${under} times`);
+    assert(under > 0, "the second tap did hit the next card's yes, and it did nothing");
+  },
+  "a permission in little room GES-16 ALL-12": async () => {
+    if (server.real || !PHONE) throw new NotThere("one size of a phone after the other, put there one by one");
+    const P = M.chat.permission;
+    for (const [width, height, pct, later] of [[390, 480, 100, false], [390, 480, 100, true], [390, 844, 200, false], [320, 640, 150, false]]) {
+      const where = `${width}×${height}, ${pct} %${later ? ", the keyboard opens afterwards" : ""}`;
+      await dev("reset");
+      const p = await open("playground");
+      await p.page.setViewportSize({ width, height: later ? 844 : height });
+      await p.page.evaluate((x) => (document.documentElement.style.fontSize = `${x}%`), pct);
+      await p.say("permit this");
+      const card = p.page.getByRole("region", { name: P.heading });
+      await card.waitFor();
+      if (later) await p.page.setViewportSize({ width, height });
+      await sleep(1_500);
+      const at = await card.evaluate((e) => {
+        const box = e.closest("[data-scroller]").getBoundingClientRect();
+        const w = e.querySelector("[data-wanted]").getBoundingClientRect();
+        return [Math.round(e.getBoundingClientRect().top - box.top), Math.round(box.bottom - w.bottom)];
+      });
+      // With the keyboard coming later it was read before: then nobody is moved.
+      if (!later) assert(at[0] >= -1 && at[1] >= -1, `${where}: it begins in sight, with the command (${at})`);
+      await p.shot(`04q-permission-little-room-${width}-${height}-${pct}${later ? "-later" : ""}`);
+      const box = p.page.locator("[data-scroller]");
+      await box.evaluate((e) => (e.scrollTop = e.scrollHeight));
+      await until(async () => !(await card.getByRole("button", { name: P.reject, exact: true }).getAttribute("aria-disabled")), `${where}: and its buttons open`, 5_000);
+      await p.page.close();
+    }
+  },
   "permission for a very long command GES-16 ALL-12": async () => {
     if (server.real) throw new NotThere("the model asks for a short one");
     const P = M.chat.permission;
@@ -332,6 +424,13 @@ const CHECKS = {
       // Nothing of it lies in a box of its own that would have to be scrolled first.
       const hidden = await card.evaluate((e) => [...e.querySelectorAll("*")].some((x) => x.scrollHeight > x.clientHeight + 2 && getComputedStyle(x).overflowY !== "visible" && x.clientHeight > 2));
       assert(!hidden, `${where}: the command is not folded away`);
+      const yes = card.getByRole("button", { name: P.allow, exact: true });
+      const start = async () => (await card.locator("[data-wanted]").boundingBox()).y - (await p.page.locator("[data-scroller]").boundingBox()).y;
+      await until(async () => (await start()) >= -1, `${where}: it is shown from its beginning`, 5_000);
+      await p.shot(`04n-permission-long-start-${width}-${height}-${pct}`);
+      await sleep(1_300);
+      same([await yes.getAttribute("aria-disabled"), await card.getByRole("button", { name: P.reject, exact: true }).getAttribute("aria-disabled")], ["true", null], `${where}: unread there is no yes, but a no`);
+      assert(await card.getByText(P.readFirst).isVisible(), `${where}: and it says why`);
       const middle = async (l) => {
         // As a person does it: to where the whole of it is in the middle of the chat.
         // The way to the end takes room as soon as it is there: so both are measured each time.
@@ -350,6 +449,15 @@ const CHECKS = {
       };
       for (const name of [P.allow, P.reject]) assert((await middle(card.getByRole("button", { name, exact: true }))).includes(name), `${where}: "${name}" can be reached`);
       assert((await middle(card.getByRole("button", { name: P.allowLasting }))).includes(P.allCommands), `${where}: and what a lasting yes covers stands at it`);
+      // Read to its end: the last word stands on the screen for a moment.
+      await card.locator("[data-wanted]").evaluate((e) => {
+        const box = e.closest("[data-scroller]");
+        const r = box.getBoundingClientRect();
+        box.scrollTop += e.getBoundingClientRect().bottom - (r.top + r.height / 2);
+      });
+      await sleep(500);
+      await middle(yes);
+      await until(async () => !(await yes.getAttribute("aria-disabled")), `${where}: read to its end, the yes opens`, 5_000);
       const [end, first] = await Promise.all([card.locator("[data-wanted]"), card.getByRole("button").first()].map((l) => l.boundingBox()));
       assert(first.y >= end.y + end.height - 1, `${where}: the last word of the command stands above the buttons`);
       assert((await card.innerText()).includes("/the/very/last/word"), `${where}: all of it is there`);

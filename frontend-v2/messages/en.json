@@ -5068,6 +5068,17 @@
       "noCommands": "Refuses every command in this chat from now on, without asking",
       "noUses": "Refuses every use of “{tool}” in this chat from now on, without asking",
       "again": "Please look once more: what is to be allowed has changed.",
+      "field": {
+        "path": "File",
+        "content": "Content",
+        "folder": "Folder",
+        "url": "Address",
+        "pattern": "Pattern",
+        "query": "Search",
+        "timeout": "Time limit",
+        "code": "Code"
+      },
+      "readFirst": "Scroll through all of it first, then you can allow it.",
       "unseen": "Not all of what it wants to do is known here, so it can only be rejected.",
       "done": {
         "allow": "Allowed once",
@@ -7017,7 +7028,8 @@
     "say": {
       "finished": "Answer finished",
       "stopped": "Stopped",
-      "waits": "The agent asks you something"
+      "waits": "The agent asks you something",
+      "permits": "The agent asks for permission"
     },
     "broken": {
       "part": "This part cannot be shown.",

@@ -11,6 +11,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { IconAlertCircle, IconArrowUp, IconClockUp, IconFile, IconListCheck, IconPlayerStopFilled, IconPlus, IconRefresh, IconX } from "@tabler/icons-react";
+import { answeredHere } from "@/hooks/useSteadyTap";
 import { Button } from "@/components/foundation/Button";
 import { LiveDot, Ring, Spinner } from "@/components/foundation/Indicators";
 import { HarnessIcon } from "@/components/shared/HarnessIcon";
@@ -354,6 +355,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     if (!ready || !ask || !free) return;
     setAnswering(true);
     session.sentHere();
+    answeredHere();
     // The words stay in the field until the question has them.
     if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() }, ask.request.fingerprint)) draft.clear();
     setAnswering(false);

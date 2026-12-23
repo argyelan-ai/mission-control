@@ -372,6 +372,42 @@ describe("text while a question is open", () => {
   });
 });
 
+it("says aloud that a permission is asked for, and of a question that it is one", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  await show();
+  const said = () => document.querySelector('[data-region="say"]')!.textContent;
+  await act(async () => void server.write("q", asks({ a: { type: "string", oneOf: COLOURS } }), { turn: "T" }));
+  await tick();
+  expect(said()).toBe(en.conversation.say.waits);
+  await act(async () => void server.write("p", { kind: "request", type: "permission", status: "open", title: "$ x", input: { command: "x" }, fingerprint: "f", choices: [] } as EntryEvent, { turn: "T" }));
+  await tick();
+  expect(said()).toBe(en.conversation.say.permits);
+  await act(async () => void server.write("q2", asks({ b: { type: "string", oneOf: COLOURS } }), { turn: "T" }));
+  await tick();
+  expect(said()).toBe(en.conversation.say.waits); // the permission is not new
+});
+
+it("a choice of an unknown kind, answered elsewhere: its name is written out in the row", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("p", { kind: "request", type: "permission", status: "answered", title: "$ x", input: { command: "x" }, answer: { choice: "z" }, choices: [{ id: "z", name: "Fine\u001b[2K", kind: "other" }] } as EntryEvent, { turn: "T" });
+  await show();
+  expect(document.body).toHaveTextContent("Fine⟨U+001B⟩[2K");
+});
+
+it("an answer written into the field shuts the permissions beside it for a moment", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("q", asks({ name: { type: "string" } }), { turn: "T" });
+  server.write("p", { kind: "request", type: "permission", status: "open", title: "$ x", input: { command: "x" }, fingerprint: "f", choices: [{ id: "a", name: "Allow", kind: "allow_once" }] } as EntryEvent, { turn: "T" });
+  await show();
+  await tick(1100);
+  const allow = button(en.chat.permission.allow)!;
+  expect(allow).not.toHaveAttribute("aria-disabled");
+  fireEvent.change(screen.getByRole("textbox", { name: en.conversation.composer.answer }), { target: { value: "this" } });
+  fireEvent.click(button(en.conversation.composer.send)!);
+  await tick();
+  expect(allow).toHaveAttribute("aria-disabled", "true");
+});
+
 it("a question that has changed says so instead of taking the answer", async () => {
   transport = server.transport({ answer: async () => { throw new Refused(409, "question_changed"); } });
   server.write("t", turn("running"), { turn: "T" });
@@ -380,6 +416,7 @@ it("a question that has changed says so instead of taking the answer", async () 
   fireEvent.click(button("Red")!);
   await tick();
   expect(screen.getByText(en.conversation.notice.question_changed)).toBeInTheDocument();
+  await tick(1100);
   expect(button("Red")).toBeEnabled();
 });
 
@@ -943,17 +980,18 @@ describe("a text while the agent asks", () => {
   });
 });
 
-it("a permission: what is to be allowed, where it is answered, and no claim that the answer is above", async () => {
+it("a permission without choices: what is wanted, a no, and no claim that the answer is above", async () => {
   server.write("t", turn("running"), { turn: "T" });
   server.write("p", { kind: "request", type: "permission", status: "open", title: "$ rm -rf build", input: { command: "rm -rf build" } } as EntryEvent, { turn: "T" });
   await show();
   const card = within(screen.getByRole("region", { name: en.chat.permission.heading }));
   expect(card.getByText("rm -rf build")).toBeInTheDocument();
   expect(document.querySelector('[data-step="ask"]')).toBeNull(); // its card says it
-  expect(card.getByRole("link", { name: en.conversation.request.openOther })).toHaveAttribute("href", "/sessions?all=1");
+  expect(card.queryByRole("link")).toBeNull();
+  expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual([en.chat.permission.reject]);
   fireEvent.change(field(), { target: { value: "no, do not" } });
   expect(screen.queryByText(en.conversation.composer.waitsAbove)).toBeNull();
-  expect(screen.getByText(en.conversation.composer.waitsPermission)).toBeInTheDocument();
+  expect(screen.getByText(en.conversation.composer.waitsAllow)).toBeInTheDocument();
   // It is taken, but goes out later: the button does not look like "now".
   expect(button("Send")).toBeNull();
   expect(button(en.conversation.composer.sendLater)).toBeEnabled();
@@ -1368,8 +1406,11 @@ describe("a permission", () => {
       expect(b).not.toHaveFocus();
       expect(b).not.toHaveAttribute("aria-pressed");
     }
-    expect(new Set(buttons.slice(0, 2).map((b) => b.className)).size).toBe(1); // neither is preferred
-    expect(buttons[2].className).not.toBe(buttons[0].className);
+    expect(new Set(buttons.map((b) => b.className)).size).toBe(1); // none is preferred, and none looks shut
+    // What tells those that last apart: their own part of the card, and what they cover.
+    expect(buttons[2].closest("[data-lasting]")).toBe(buttons[3].closest("[data-lasting]"));
+    expect(buttons[0].closest("[data-lasting]")).toBeNull();
+    expect(buttons[2].closest("[data-lasting]")).not.toBeNull();
   });
 
   it("`lasts` counts more than the kind and the name", async () => {
@@ -1404,9 +1445,14 @@ describe("a permission", () => {
     expect(card.getByText("ls⟨U+0007⟩ x⟨U+000D⟩; rm y⟨U+001B⟩[8m")).toBeInTheDocument();
   });
 
-  it("a choice of a kind nobody knows has its own name, as the agent's words", async () => {
-    const card = await shown({ choices: [{ id: "x", name: "Ask my boss", kind: "ask_boss" }] });
-    expect(card.getByText("Ask my boss").tagName).toBe("Q");
+  it("a choice of a kind nobody knows is not offered: its name can say the opposite", async () => {
+    const card = await shown({ choices: [{ id: "x", name: P.reject, kind: "ask_boss" }, { id: "y", name: "Ask my boss" }] });
+    expect(card.queryByText("Ask my boss")).toBeNull();
+    expect(card.getAllByRole("button")).toHaveLength(1);
+    await tick(1100);
+    fireEvent.click(card.getByRole("button", { name: P.reject }));
+    await tick();
+    expect(reply.mock.calls).toEqual([["req:perm:1", "decline", undefined, "f1"]]);
   });
 
   it.each([
@@ -1414,6 +1460,7 @@ describe("a permission", () => {
     [P.reject, ["req:perm:1", "accept", { choice: "r1" }, "f1"]],
   ])("sends the choice with the fingerprint, once: %s", async (name, call) => {
     const card = await shown();
+    await tick(1100);
     fireEvent.click(card.getByRole("button", { name }));
     fireEvent.click(card.getByRole("button", { name }));
     await tick();
@@ -1422,6 +1469,7 @@ describe("a permission", () => {
 
   it("a no is there also when the agent offers none for this time", async () => {
     const card = await shown({ choices: FOUR.filter((c) => c.id !== "r1") });
+    await tick(1100);
     fireEvent.click(card.getByRole("button", { name: P.reject }));
     await tick();
     expect(reply.mock.calls).toEqual([["req:perm:1", "decline", undefined, "f1"]]);
@@ -1443,11 +1491,16 @@ describe("a permission", () => {
 
   it("changed under the finger: it says so, and takes no tap for a moment", async () => {
     const card = await shown();
+    await tick(1100);
+    expect(card.getByRole("button", { name: P.allow })).not.toHaveAttribute("aria-disabled");
     server.write("req:perm:1", wants({ input: { command: "rm -rf /" }, fingerprint: "f2" }), { turn: "T" });
     await tick();
     expect(card.getByText(P.again)).toBeInTheDocument();
     const allow = card.getByRole("button", { name: P.allow });
-    expect(allow).toBeDisabled();
+    expect(allow).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(allow);
+    await tick();
+    expect(reply).not.toHaveBeenCalled();
     await tick(1100);
     fireEvent.click(allow);
     await tick();
@@ -1467,10 +1520,15 @@ describe("a permission", () => {
   it.each([
     ["no fingerprint", { fingerprint: null }],
     ["no choices", { choices: [{ name: "Allow", kind: "allow_once" }] }],
-  ])("sends to the other view with %s", async (_, more) => {
+    ["no choices at all", { choices: null }],
+  ])("with %s it can be refused, and not allowed", async (_, more) => {
     const card = await shown(more);
-    expect(card.getByRole("link", { name: en.conversation.request.openOther })).toBeInTheDocument();
-    expect(card.queryByRole("button")).toBeNull();
+    await tick(1100);
+    expect(card.queryByRole("button", { name: new RegExp(`^(${P.allow}|${P.allowLasting})`) })).toBeNull();
+    fireEvent.click(card.getByRole("button", { name: P.reject }));
+    await tick();
+    expect(reply).toHaveBeenCalledTimes(1);
+    expect(reply.mock.calls[0][1] === "decline" || reply.mock.calls[0][2]).toBeTruthy();
   });
 
   it.each([

@@ -5068,6 +5068,17 @@
       "noCommands": "Lehnt ab jetzt jeden Befehl in diesem Chat ab, ohne zu fragen",
       "noUses": "Lehnt ab jetzt jede Verwendung von „{tool}“ in diesem Chat ab, ohne zu fragen",
       "again": "Bitte schau nochmals hin: Was erlaubt werden soll, hat sich geändert.",
+      "field": {
+        "path": "Datei",
+        "content": "Inhalt",
+        "folder": "Ordner",
+        "url": "Adresse",
+        "pattern": "Muster",
+        "query": "Suche",
+        "timeout": "Zeitlimit",
+        "code": "Code"
+      },
+      "readFirst": "Scroll zuerst durch alles, dann kannst du es erlauben.",
       "unseen": "Hier ist nicht alles bekannt, was er tun will. Darum lässt es sich nur ablehnen.",
       "done": {
         "allow": "Einmal erlaubt",
@@ -7017,7 +7028,8 @@
     "say": {
       "finished": "Antwort fertig",
       "stopped": "Gestoppt",
-      "waits": "Der Agent fragt dich etwas"
+      "waits": "Der Agent fragt dich etwas",
+      "permits": "Der Agent bittet um eine Erlaubnis"
     },
     "broken": {
       "part": "Dieser Teil lässt sich nicht anzeigen.",

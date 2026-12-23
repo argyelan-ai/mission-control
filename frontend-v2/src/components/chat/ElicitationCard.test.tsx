@@ -173,7 +173,7 @@ describe("ElicitationCard", () => {
     const COMMAND = `echo ${"harmless ".repeat(60)}; rm -rf <b>*x*</b> /`;
     const wants = (more: Partial<ElicitationEvent> = {}): ElicitationEvent => ({
       ...card({ type: "object", required: ["choice"], properties: { choice: { type: "string", oneOf: [
-        { const: "a1", title: "Allow once", kind: "allow_once" }, { const: "a2", title: "Always allow", kind: "allow_always", lasts: true, covers: { tool: "bash" } },
+        { const: "a1", title: "Allow once", kind: "allow_once" }, { const: "a2", title: "Always allow", kind: "allow_always", lasts: true, covers: { tool: "bash", until: "session" } },
         { const: "r1", title: "Reject", kind: "reject_once" },
       ] } } }, `$ ${COMMAND.slice(0, 198)}`),
       permission: true, input: { command: COMMAND }, fingerprint: "f1", ...more,
@@ -185,6 +185,7 @@ describe("ElicitationCard", () => {
       expect(screen.getByRole("group", { name: "The agent asks for permission" })).toBeInTheDocument();
       expect(screen.getByTestId("permission-wanted").textContent).toBe(COMMAND);
       expect(labels()).toEqual(["Allow once", "Reject this time", "Always allowAllows every command in this chat from now on, without asking again"]);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Allow once" })).not.toHaveAttribute("aria-disabled"), { timeout: 3000 });
       fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
       await waitFor(() => expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "accept", { choice: "a1" }, undefined, "f1"));
       expect(await screen.findByTestId("elicitation-outcome")).toHaveTextContent("Allowed once");

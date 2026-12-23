@@ -21,15 +21,16 @@
  * Signal: warning frame only while the card waits for the operator ("needs
  * you", K8); once settled it is a quiet row.
  */
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { MessageCircleQuestion } from "lucide-react";
 import { useTranslations } from "next-intl";
 
+import { answeredHere, useJustAnswered, useSteadyTap } from "@/hooks/useSteadyTap";
 import { api } from "@/lib/api";
 import { C } from "@/lib/colors";
 import { notify } from "@/lib/notify";
 import { exact } from "@/lib/chatCore/steps";
-import { askedFor, isLasting, isWhole, needsName, reachOf, verbOf, type PermissionChoice } from "@/lib/permission";
+import { askedFor, fieldWord, isLasting, isWhole, needsName, offeredOf, reachOf, verbOf, type PermissionChoice } from "@/lib/permission";
 import { countedOf, fieldsOf, summarize, type Field } from "@/lib/questionFields";
 import {
   isElicitationNotPendingError,
@@ -85,6 +86,7 @@ function useAnswer({ ev, result, agentId, chatId }: ElicitationCardProps) {
 
   async function submit(action: "accept" | "decline" | "cancel", content?: Answers) {
     if (!agentId || sending) return;
+    answeredHere();
     setSending(true);
     try {
       // The chat id only for a further chat: the agent's own chat keeps its call.
@@ -119,34 +121,48 @@ function PermissionElicitation(props: ElicitationCardProps) {
   // Without its fingerprint the server takes no yes.
   const whole = isWhole(ev) && !!ev.fingerprint;
   const all: PermissionChoice[] = fieldsOf(ev).flatMap((f) => (f.key === "choice" ? f.choices : [])).map((c) => ({ id: c.const, name: c.title, kind: c.kind, lasts: c.lasts, covers: c.covers }));
-  const offered = all.filter((c) => whole || verbOf(c)?.startsWith("reject"));
+  const offered = offeredOf(all, whole);
+  const tap = useSteadyTap(ev.fingerprint ?? ev.elicitationId, interactive);
+  const why = useId();
+  const [seen, setSeen] = useState(ev.fingerprint);
+  const [changed, setChanged] = useState(false);
+  if (seen !== ev.fingerprint) {
+    setSeen(ev.fingerprint);
+    setChanged(true);
+  }
   const verb = verbOf(all.find((c) => c.id === content?.choice) ?? {});
   const outcome = status === "answered" ? (verb ? t(`done.${verb}`) : t("done.other")) : status === "expired" ? t("not.other") : status ? t("done.reject") : null;
-  const button = (key: string, label: string, lasts: string | null, name: string | null, onClick: () => void) => (
+  const button = (key: string, label: string, lasts: string | null, name: string | null, yes: boolean, then: () => void) => (
     <button
       key={key}
       type="button"
       data-testid="permission-choice"
       disabled={sending}
-      onClick={onClick}
-      className="min-h-11 md:min-h-9 rounded-md border px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-      style={{ borderColor: lasts ? "transparent" : C.borderActive, color: C.textPrimary }}
+      // Shut without `disabled`: a key's place in the card is not lost by it.
+      aria-disabled={tap.shut || (yes && !tap.read) || undefined}
+      aria-describedby={yes && !tap.read && tap.long ? why : undefined}
+      onClick={tap.press(yes, then)}
+      className="min-h-11 md:min-h-9 rounded-md border px-3 py-2 text-left text-sm transition-[color,opacity] duration-150 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+      style={{ borderColor: C.borderActive, color: C.textPrimary }}
     >
       <span className="block break-words">{label}</span>
-      {lasts && <span className="block text-xs" style={{ color: C.warning }}>{lasts}</span>}
+      {lasts && <span className="block text-xs" style={{ color: C.textMuted }}>{lasts}</span>}
       {name && <span className="block break-words text-xs" style={{ color: C.textMuted }}><q>{exact(name)}</q></span>}
     </button>
   );
   const choice = (c: PermissionChoice) => {
-    const does = verbOf(c);
-    const reach = reachOf(c, ev.input);
-    return button(c.id, does ? t(does) : exact(c.name), isLasting(c) ? t(reach.words, { tool: reach.tool }) : null, does && needsName(c, all) ? c.name : null, () => void submit("accept", { choice: c.id }));
+    const does = verbOf(c)!;
+    const yes = !does.startsWith("reject");
+    const reach = reachOf(c);
+    return button(c.id, t(does), isLasting(c) ? t(reach.words, { tool: reach.tool }) : null, needsName(c, offered) ? c.name : null, yes, () => void submit("accept", { choice: c.id }));
   };
   const once = offered.filter((c) => !isLasting(c));
   const lasting = offered.filter(isLasting);
   return (
     <div className={TIMELINE_CARD_GUTTER}>
       <div
+        ref={tap.card as React.RefObject<HTMLDivElement | null>}
+        data-permission-open={interactive || undefined}
         data-testid="elicitation-card"
         data-status={status ?? "open"}
         role="group"
@@ -155,19 +171,24 @@ function PermissionElicitation(props: ElicitationCardProps) {
         style={{ border: `1px solid ${interactive ? C.warning : C.border}`, background: interactive ? C.bgElevated : "transparent" }}
       >
         <p className="text-sm" style={{ color: C.textPrimary }}>{t("heading")}</p>
-        <div data-testid="permission-wanted" className="flex flex-col gap-2 whitespace-pre-wrap break-words font-mono text-xs [overflow-wrap:anywhere]" style={{ color: C.textPrimary }}>
+        <div ref={tap.wanted} data-testid="permission-wanted" className="flex flex-col gap-2 whitespace-pre-wrap break-words font-mono text-xs [overflow-wrap:anywhere]" style={{ color: C.textPrimary }}>
           {title && <p>{title}</p>}
           {command && <p className="rounded-md px-3 py-2" style={{ background: C.bgBase }}>{command}</p>}
-          {rest.map(([name, value]) => <p key={name}><span style={{ color: C.textMuted }}>{name}: </span>{value}</p>)}
+          {rest.map(([name, value]) => <p key={name}><span style={{ color: C.textMuted }}>{fieldWord(name) ? t(`field.${fieldWord(name)!}`) : name}: </span>{value}</p>)}
         </div>
         {interactive && !whole && <p className="text-xs" style={{ color: C.warning }}>{t("unseen")}</p>}
+        {interactive && changed && <p role="status" className="text-xs" style={{ color: C.warning }}>{t("again")}</p>}
         {interactive && (
+          <div data-buttons ref={tap.buttons} {...tap.watch} className="flex flex-col gap-3">
           <div className="flex flex-wrap items-start gap-2">
             {once.map(choice)}
-            {!once.some((c) => verbOf(c) === "reject") && button("no", t("reject"), null, null, () => void submit("decline"))}
+            {!once.some((c) => verbOf(c) === "reject") && button("no", t("reject"), null, null, false, () => void submit("decline"))}
+          </div>
+          {lasting.length > 0 && <div className="flex flex-wrap items-start gap-2 border-t pt-3" style={{ borderColor: C.border }}>{lasting.map(choice)}</div>}
           </div>
         )}
-        {interactive && lasting.length > 0 && <div className="flex flex-wrap items-start gap-2 border-t pt-3" style={{ borderColor: C.border }}>{lasting.map(choice)}</div>}
+        {/* Under the buttons, so that it moves none of them; its place stays when it has been read. */}
+        {interactive && tap.long && whole && <p id={why} className={tap.read ? "invisible text-xs" : "text-xs"} style={{ color: C.warning }}>{t("readFirst")}</p>}
         {outcome && <p data-testid="elicitation-outcome" className="text-xs" style={{ color: C.textMuted }}>{outcome}</p>}
       </div>
     </div>
@@ -177,7 +198,9 @@ function PermissionElicitation(props: ElicitationCardProps) {
 function QuestionElicitation(props: ElicitationCardProps) {
   const { ev, agentId } = props;
   const t = useTranslations("chat.question");
-  const { status, open, interactive, sending, submit, content: said } = useAnswer(props);
+  const { status, open, interactive, sending: under, submit, content: said } = useAnswer(props);
+  const just = useJustAnswered();
+  const sending = under || just;
   const fields = useMemo(() => fieldsOf(ev), [ev]);
   const oneTap = isOneTap(fields);
   const count = countedOf(ev);

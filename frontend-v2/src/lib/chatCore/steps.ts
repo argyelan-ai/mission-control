@@ -124,7 +124,8 @@ export function requestStep(key: string, ev: RequestEvent, turnRuns: boolean): S
     status: ev.status !== "open" ? "done" : turnRuns ? "waiting" : "unfinished",
     began: ev.began ?? ev.ts ?? null,
     ended: ev.ended_at,
-    text: plain(ev.message || ev.title || ""),
+    // What was decided about reads afterwards as it did in the card.
+    text: (ev.type === "permission" ? exact : plain)(ev.message || ev.title || ""),
     request: ev,
   };
 }

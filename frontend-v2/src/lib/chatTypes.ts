@@ -602,7 +602,7 @@ export interface ElicitationChoice {
   /** Of a permission: what the choice does, and whether it counts for more than this time. */
   kind?: string;
   lasts?: boolean;
-  covers?: { tool?: string | null } | null;
+  covers?: { tool?: string | null; until?: string | null } | null;
 }
 
 /** One field of a question, already cut down by the chat daemon to what the
