@@ -10,7 +10,7 @@ import { isForThisView, placeAfter } from "@/lib/chatCore/timeline";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { Foreign } from "./Foreign";
 import { Guard } from "./Guard";
-import { LocalMessage, SentMessage, SignIn, Unrecorded } from "./OperatorMessage";
+import { LocalMessage, SentMessage, SignIn } from "./OperatorMessage";
 import { OtherViewLink } from "./PermissionCard";
 import { NoteText } from "./StepRow";
 import { Turn } from "./Turn";
@@ -95,7 +95,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
         return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} /></Guard>;
       }
       const divider = away?.firstKey === item.key ? <Divider key="away">{away.label}</Divider> : null;
-      if (item.type === "note") return [divider, <Guard key={item.key} of={item} instead={part}>{"code" in item.note && item.note.code === "no_record" ? <Unrecorded text={item.note.text} /> : item.note.kind === "message" ? <Foreign origin={item.note.origin} text={item.note.text} cut={item.waits?.cut} waits={!!item.waits} /> : <p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>}</Guard>];
+      if (item.type === "note") return [divider, <Guard key={item.key} of={item} instead={part}>{"code" in item.note && item.note.code === "no_record" ? <Foreign origin="none" text={item.note.text} /> : item.note.kind === "message" ? <Foreign origin={item.note.origin} text={item.note.text} cut={item.waits?.cut} waits={!!item.waits} /> : <p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>}</Guard>];
       // The same key as on the way out: the bubble stays where it is.
       return [divider, <Guard key={item.messageId ?? item.key} of={item} instead={part}><SentMessage item={item} kept={!!item.messageId && chat.kept.has(item.messageId)} retrying={!!item.messageId && chat.retrying.has(item.messageId)} onRetry={session.tryAgain} onTakeBack={session.retract} /></Guard>];
     });

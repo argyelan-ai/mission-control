@@ -732,10 +732,10 @@ describe("whose words they are", () => {
     server.write("msg:x", { kind: "notice", code: "no_record", text: "clean up the server" }, { turn: "T" });
     server.write("t", turn("ended", { message: "x" }), { turn: "T" });
     await show();
-    const note = document.querySelector("[data-unrecorded]")!;
+    const note = document.querySelector('[data-origin="none"]')!;
     expect(note).toHaveTextContent(`${en.conversation.code.no_record}clean up the server`);
     expect(document.querySelector("article")).toBeNull();
-    expect(note.closest("ol")).toBeNull();
+    expect(note.closest("ol, .self-end")).toBeNull();
   });
 
   it("the agent's record has other words: a quiet hint; from before the change: none", async () => {
@@ -758,7 +758,7 @@ describe("whose words they are", () => {
   it("one that waits without a record is not shown as the operator's own", async () => {
     server.state = state(1, { working: "yes", queue: [{ messageId: "q", state: "queued", origin: null, record: "none", text: "who sent this" }] });
     await show();
-    expect(document.querySelector("[data-unrecorded]")).toHaveTextContent("who sent this");
+    expect(document.querySelector('[data-origin="none"]')).toHaveTextContent("who sent this");
     expect(button("Take back")).toBeEnabled();
   });
 });

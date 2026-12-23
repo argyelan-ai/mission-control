@@ -17,7 +17,8 @@ import type { MessageItem } from "@/lib/chatCore/timeline";
 import type { SentAttachment } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
 import { Clamp } from "./Clamp";
-import { plain, plainProse } from "@/lib/chatCore/steps";
+import { Foreign } from "./Foreign";
+import { plain } from "@/lib/chatCore/steps";
 import { reasonText, wordOf } from "./format";
 import { MayWrite } from "./PermissionCard";
 import { SentFile } from "./Picture";
@@ -44,18 +45,6 @@ function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean;
           <p className="whitespace-pre-wrap wrap-anywhere">{text}{cut ? " …" : ""}</p>
         </Clamp>
       ) : null}
-    </div>
-  );
-}
-
-/** A message nobody has a record of. That can have a harmless reason, so it is
- *  said plainly; but it is not shown as the operator's own words either. */
-export function Unrecorded({ text }: { text: string }) {
-  const t = useTranslations("conversation");
-  return (
-    <div data-unrecorded className="flex max-w-[85%] min-w-0 flex-col gap-1 self-end rounded-xl hairline px-3.5 py-2 not-first:mt-4">
-      <p className="text-xs text-ui-muted-foreground">{t("code.no_record")}</p>
-      <Clamp more={t("message.more")} less={t("message.less")}><p className="text-base leading-relaxed whitespace-pre-wrap wrap-anywhere">{plainProse(text)}</p></Clamp>
     </div>
   );
 }
@@ -226,7 +215,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   }
   return (
     <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
-      {item.unrecorded ? <Unrecorded text={item.cut ? `${item.text} …` : item.text} /> : <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />}
+      {item.unrecorded ? <Foreign origin="none" text={item.text} cut={item.cut} /> : <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />}
       {item.differs ? <p className="text-right text-xs text-ui-muted-foreground">{t("message.differs")}</p> : null}
       {line ? <Line>{line}</Line> : null}
     </article>

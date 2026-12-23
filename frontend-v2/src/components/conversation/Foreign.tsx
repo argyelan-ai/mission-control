@@ -13,13 +13,15 @@ import { plain } from "@/lib/chatCore/steps";
 import type { Origin } from "@/lib/chatCore/types";
 import { Clamp } from "./Clamp";
 
-export function Foreign({ origin, text, cut, waits }: { origin: Origin | null | undefined; text: string; cut?: boolean; waits?: boolean }) {
+/** `none`: nobody has a record of it. That can have a harmless reason, so it is
+ *  said plainly and accuses nobody. */
+export function Foreign({ origin, text, cut, waits }: { origin: Origin | "none" | null | undefined; text: string; cut?: boolean; waits?: boolean }) {
   const t = useTranslations("conversation");
   return (
     <div data-origin={origin ?? "other"} className="flex min-w-0 flex-col gap-1 self-stretch border-l-2 py-0.5 pl-3 text-sm text-ui-muted-foreground">
       <p className="flex items-start gap-1.5 text-xs font-medium text-ui-foreground">
         <IconArrowBarToRight aria-hidden className="mt-px size-3.5 shrink-0" stroke={1.75} />
-        <span className="min-w-0">{t(`origin.${origin ?? "other"}`)}{waits ? ` · ${t("message.queued")}` : ""}</span>
+        <span className="min-w-0">{origin === "none" ? t("code.no_record") : t(`origin.${origin ?? "other"}`)}{waits ? ` · ${t("message.queued")}` : ""}</span>
       </p>
       <Clamp more={t("message.more")} less={t("message.less")} lines="max-h-40">
         <p className="whitespace-pre-wrap wrap-anywhere">{plain(text)}{cut ? " …" : ""}</p>
