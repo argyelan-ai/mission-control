@@ -65,7 +65,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
         const value = values[f.key];
         return (
           <fieldset key={f.key} disabled={busy || !may} className="flex min-w-0 flex-col gap-2">
-            {f.prop.title || f.prop.description ? <legend className="pb-2 text-sm text-ui-muted-foreground">{plain(f.prop.title ?? f.prop.description ?? "")}{many ? ` · ${more("several")}` : isRequired(request, f, fields.length) ? "" : ` · ${more("optional")}`}</legend> : null}
+            {(f.prop.title ?? f.prop.description ?? request.message ?? "") !== (request.message ?? "") ? <legend className="pb-2 text-sm text-ui-muted-foreground">{plain(f.prop.title ?? f.prop.description ?? "")}{many ? ` · ${more("several")}` : isRequired(request, f, fields.length) ? "" : ` · ${more("optional")}`}</legend> : null}
             {options.length ? (
               <div className="flex flex-col gap-2 md:flex-row md:flex-wrap">
                 {options.map((o) => {
