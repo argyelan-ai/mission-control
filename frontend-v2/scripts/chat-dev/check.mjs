@@ -327,7 +327,7 @@ const CHECKS = {
       // Both cards do not fit: the first one goes, and the second moves to where it was.
       await p.page.setViewportSize(PHONE ? { width: 390, height: 520 } : { width: 1280, height: 480 });
       for (const n of [1, 2, 3, 4]) {
-        await p.say(`hello ${n}`);
+        await p.say(`short, number ${n}`); // runs no command, so nothing is asked for
         await p.ended(n);
       }
       await p.say("both now");
