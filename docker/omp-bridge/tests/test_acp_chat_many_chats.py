@@ -758,6 +758,24 @@ def test_a_chat_in_which_messages_wait_keeps_its_place(tmp_path, monkeypatch):
         h.close()
 
 
+def test_held_chats_that_are_written_in_at_once_take_their_places_at_once(tmp_path, monkeypatch):
+    """Two places and four held chats: only two get a program."""
+    ids = [f"{i}aaaaaaa-0000-4000-8000-00000000000{i}" for i in range(1, 5)]
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (60,))
+    monkeypatch.setattr(acp_chat_pool, "WRITTEN_AGAIN_S", 0.3)
+    monkeypatch.setattr(DeadClient, "broken", True)
+    h = Harness(tmp_path, FakeMc(known=ids), client_class=DeadClient, max_open=2)
+    try:
+        for i in ids:
+            assert h.send({"op": "prompt", "text": "held", "chatId": i})["ok"]
+            h.send({"op": "cancel", "chatId": i})
+            assert _soon(lambda: h.pool._opening[i].resting)
+        said = [h.send({"op": "prompt", "text": "go", "chatId": i}) for i in ids]
+        assert [x["ok"] for x in said] == [True, True, False, False] and said[2]["chats"] == ids[:2]
+    finally:
+        h.close()
+
+
 @pytest.mark.parametrize("opened", [True, False])
 def test_a_held_chat_without_a_program_takes_no_place(tmp_path, monkeypatch, opened):
     monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (60,))

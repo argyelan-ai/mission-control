@@ -531,6 +531,12 @@ class ChatSession:
         self._goes_on = self._stop_is_over = False
         #: The turn that runs is a word of MC beside what a Stop holds.
         self._beside = False
+        #: What waits waits because of a Stop, and not only for an outage's end.
+        self._held_by_stop = False
+        #: When a session last failed to open, and how often MC's words have
+        #: tried it since somebody wrote (`_probe_locked`).
+        self._shut_at: Optional[float] = None
+        self._probes = 0
         # The agent does not answer to Stop: who ends its process, and what
         # came of it (`_watch_stop`).
         self._hung: Optional[dict] = None
@@ -2379,6 +2385,8 @@ class ChatSession:
         # a Stop they run beside it, else the agent would hear nothing from MC
         # until somebody writes. In an outage each would start the program.
         beside = bool(self._queue) and origin in _MC_ORIGINS
+        if origin not in _MC_ORIGINS:
+            self._held_by_stop, self._probes = False, 0
         if self._busy or held or beside and self._outage:
             if (mode == MODE_QUEUE or held) and not self._closed:
                 # A switch MC is about to send holds the chat
@@ -2393,7 +2401,7 @@ class ChatSession:
                 # (one every 5 s while a reply ran, up to 206 a day) and
                 # each one flushed the open thought and text segment,
                 # cutting the running reply into pieces (22.10.2026).
-                return {"ok": False, "error": "busy"}, None
+                return {"ok": False, "error": "busy"}, None if self._busy or held else self._probe_locked()
             # Rejected, and the operator sees why — silently dropping a
             # typed message is the worst possible failure here.
             self._emit_error(
@@ -2403,6 +2411,10 @@ class ChatSession:
             return {"ok": False, "error": "busy"}, None
         if self._closed or self._client is None:
             return {"ok": False, "error": "not_started"}, None
+        if origin in _QUIET_BUSY_ORIGINS and not (self._session_id and self._client_alive()):
+            # The program has ended. Taken now, this word would be lost if it
+            # does not start again; its sender comes back, so it is opened first.
+            return {"ok": False, "error": "busy"}, self._probe_locked()
         if self._queue and not beside:
             # Idle with messages still held (a Stop ended the run before
             # they ran): they were typed first, so they run first, and
@@ -2422,6 +2434,41 @@ class ChatSession:
             _job("prompt", text, origin, context=context, message_id=message_id), False))
         self._beside = beside
         return {"ok": True, "turn": job["turn"]}, job
+
+    def _probe_locked(self) -> Optional[dict]:
+        """MC has a word for the agent and no session is open. While a clock
+        runs, that one opens it. Else (a Stop turned it off, or it has given
+        up) MC's words do, not more often than in the clock's rhythm."""
+        if self._again is not None or self._closed or self._client is None:
+            return None
+        pause = OPEN_AGAIN_S[min(self._probes, len(OPEN_AGAIN_S) - 1)]
+        if self._shut_at is not None and time.monotonic() - self._shut_at < pause:
+            return None
+        self._probes += 1
+        held = self._held_by_stop
+        job = self._claim_locked(_job("open", ""))
+        self._beside = held
+        return job
+
+    def _probe(self) -> dict:
+        """The job for that. An outage that is known is not said again."""
+        cards: list = []
+        with self._opens():
+            opened = self._reopen_if_dead(cards=cards)
+        if self._note_opening(opened):
+            cards = []
+        for card in cards:
+            card()
+        return {"notOpened": not opened}
+
+    def _note_opening(self, opened: bool) -> bool:
+        """How the last try went. True: it was an outage before too."""
+        with self._lock:
+            before, self._outage = self._outage, not opened
+            self._shut_at = None if opened else time.monotonic()
+            if opened:
+                self._tries = self._probes = 0
+        return before
 
     def new_session(self, mode: str = MODE_NOW, request_id: Any = None) -> dict:
         """`/new` and `/clear`: open a fresh ACP session (`session/new`) with
@@ -2510,6 +2557,7 @@ class ChatSession:
             # Whoever stops now means what waits as well, also what he wrote
             # a moment ago.
             self._goes_on = False
+            self._held_by_stop = True
             self._nobody_tries_locked()
             if busy:
                 self._stop_requested = True
@@ -3122,7 +3170,7 @@ class ChatSession:
             # the turn itself starts no later than before.
             self._omp_mark = self._omp_file_mark()
         # An idle Stop is no reply a restart could cut off.
-        self._current = _current_entry(job) if job["kind"] != "stop" else None
+        self._current = _current_entry(job) if job["kind"] not in ("stop", "open") else None
         self._turn_began = time.monotonic()
         return job
 
@@ -3149,6 +3197,8 @@ class ChatSession:
                 elif job["kind"] == "stop":
                     # A model omp woke by itself; its helpers end below.
                     self._client.cancel(self._session_id)
+                elif job["kind"] == "open":
+                    outcome = self._probe()
                 else:
                     outcome = self._run_turn(
                         job["text"], job["turn"], job.get("origin"), job.get("context"),
@@ -3180,6 +3230,7 @@ class ChatSession:
                     # A retired session records nothing: the file is the next
                     # daemon's now, and it reads the open row as broken off.
                     self._deliveries.finish(job["messageId"], _ended_reason(outcome))
+                probed = job["kind"] == "open"
                 # The job is over; the next queued one (if any) is current.
                 self._current = None
                 stopped = pressed = self._stop_requested
@@ -3197,7 +3248,7 @@ class ChatSession:
                 if closed or not self._queue or self._hold_queue_locked() or stopped:
                     self._busy = False
                     job = None
-                    if self._outage and self._queue and not pressed and not still_held and not closed:
+                    if self._outage and self._queue and not pressed and not still_held and not closed and not probed:
                         self._open_again_later_locked()
                     refused, self._plan_refused = self._plan_refused, None
                     if refused is not None and self._mode_in != (self._client, self._session_id):
@@ -3400,9 +3451,8 @@ class ChatSession:
                 cards: list = []
                 restart_failed = not_opened = not self._reopen_if_dead(
                     offer=text if origin == ORIGIN_OPERATOR else None, cards=cards)
+            before = self._note_opening(not not_opened)
             with self._lock:
-                before, self._outage = self._outage, not_opened
-                self._tries = self._tries if not_opened else 0
                 if not_opened and before and may_wait and not self._stop_requested:
                     # Still the same outage, and it has been said. Nothing of
                     # this message is in the chat yet: it waits.

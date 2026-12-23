@@ -842,7 +842,7 @@ class _Opening:
         self.pending.append(job)
         if job.get("op") == "prompt" and job.get("origin") not in acp_chat._MC_ORIGINS:  # a setting is no message
             with self.chat._lock:
-                self.anew, self.held = True, False
+                self.anew, self.held, self.resting = True, False, False  # it takes its place at once
             self.wake.set()
 
     def try_again(self, chat: PinnedChatSession, exc: Exception, stopping: threading.Event,
@@ -864,12 +864,11 @@ class _Opening:
                     # Not a start for each message: several are often written
                     # one after the other.
                     self.anew, self.tries, until = False, 0, tried + WRITTEN_AGAIN_S
-                held = self.held
+                held = self.resting = self.held
             if not held and until is None:
                 if self.tries >= len(acp_chat.OPEN_AGAIN_S):
                     return False
                 until, self.tries = tried + acp_chat.open_again_in(self.tries), self.tries + 1
-            self.resting = held
             left = None if held else until - time.monotonic()
             say("process_exit", None if held else acp_chat._iso_in(left))
             if left is not None and left <= 0:
