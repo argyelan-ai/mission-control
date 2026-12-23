@@ -817,14 +817,18 @@ The event has the `fingerprint` of the request, the same as the entry of the cha
 with another one, the answer is 409 `question_changed`. `decline` and `cancel` need none. The same call asked again is another request
 with an id of its own (`perm:<turn>:<call>:2`), so an answer that is still on its way for the first is `elicitation_not_pending`.
 
-**What `ask` covers** (`OMP_ACP_PERMISSIONS=ask` together with omp's `approvalMode: write`). No agent is set to it yet, and none may be
-before the first point is done:
+**What `ask` covers** (`OMP_ACP_PERMISSIONS=ask` together with omp's `approvalMode: write`). No agent is set to it yet:
 
-- **`eval` and `task` do not come this way.** omp asks about them with an ordinary question ("Approve / Approve … for this session /
-  Deny"), and its text is cut without a sign. Such a card is not a permission: nobody can see all of what he approves.
+- **`eval` and `task`**: omp asks about them with an ordinary question ("Allow tool: eval …", with "Approve", "Approve eval for this session" and
+  "Deny"), and its text ends in the middle. The daemon makes a permission of it: `input` is the whole input of the step, which omp announces
+  before it asks. It is certain which step is meant only when exactly one step of the tool runs that has not asked, no helper works, and, for
+  `eval`, the code in the question is the beginning of the step's code. omp's text about `task` says nothing of the job, so there nothing
+  more can be compared. Else there is no `input`, and only the "no" is left: two `eval` steps at once, or one while a helper works, can only
+  be refused, and the agent has to ask again when it is alone.
+  Nobody's answer is "Deny". A question that does not have exactly this form stays a question.
 - **`ask` guards against mistakes, not against a program that wants to get around it.** What an agent can do at the worst is decided by the
-  walls of its place. The chat daemon, omp and everything omp starts run
-  as one user, and so all of it reaches the daemon's socket, which takes every answer. Two ways to change that were weighed on 23 December
+  walls of its place. The chat daemon, omp and everything omp starts run as one user, and so all of it
+  reaches the daemon's socket, which takes every answer. Two ways to change that were weighed on 23 December
   2026, and neither is built:
   - **The daemon under a user of its own.** The agent no longer reaches its socket, the journal and the state file. It is the larger change:
     the daemon must start omp as another user and still be able to end it, both need the session folder, and both images, the entrypoint and

@@ -665,20 +665,38 @@ class JournalMapper:
 
     # -- requests --------------------------------------------------------------
 
-    def permission_opened(self, params: dict, *, auto: bool, tool_name: Optional[str] = None) -> Optional[str]:
+    def permission_opened(self, params: dict, *, auto: bool) -> Optional[str]:
         """``auto``: a rule answers and nobody is asked, so there is no
         request (the approvals stage writes what a rule decided)."""
         if auto:
             return None
-        tool = params.get("toolCall") or {}
-        turn, call = self.prompt or self.own, tool.get("toolCallId")
+        call = (params.get("toolCall") or {}).get("toolCallId")
+        return self.permission_asked(wire.permission_asked(params, None), call)
+
+    def asked_step(self, tool: str, message: str) -> tuple[Optional[str], Any]:
+        """The call a question about ``tool`` is for, and its input; nothing
+        when that is not certain. omp announces the step before it asks, so
+        it is certain when exactly one step of this tool runs that has not
+        asked. A helper's steps are not announced here, and it can ask too:
+        while one works, or may have begun to, nothing is certain."""
+        running = {call: step["data"] for turn in self._turns() for call, step in turn["tools"].items()
+                   if step["data"]["status"] == "running"}
+        asks = [call for call, data in running.items() if data["name"] == tool and call not in self._named]
+        if len(asks) != 1 or self.open_helpers() \
+                or any(data["name"] == wire.HELPERS_TOOL for call, data in running.items() if call != asks[0]) \
+                or not wire.is_asked_about(tool, running[asks[0]]["input"], message):
+            return None, None
+        self._named.add(asks[0])  # a call asks once
+        return asks[0], running[asks[0]]["input"]
+
+    def permission_asked(self, asked: dict, call: Optional[str]) -> str:
+        turn = self.prompt or self.own
         # The id goes into an address, so it has only signs that may stand there.
         request_id = f"perm:{turn['id']}:{re.sub(r'[^A-Za-z0-9_.:-]', '_', str(call))}"[:180] \
             if turn and call else f"perm-{self._new_id()}"
         # Asked again for the same call it is another request: an answer that
         # is still on its way was for the first one. Only the same line twice,
         # while the first is open, is one.
-        asked = wire.permission_asked(params, tool_name)
         last, before = self._asked.get(request_id, (None, None))
         if last in self._requests and before == asked:
             return last

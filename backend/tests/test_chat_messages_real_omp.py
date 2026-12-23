@@ -873,3 +873,38 @@ async def test_a_restart_while_omp_waits_for_a_permission(chat, daemon, box):  #
     last = _asked(box)[-1]
     assert (last["status"], last["reason"]) == ("expired", "restarted")
     assert box._exec("ls /workspace/chat/made.txt 2>/dev/null") == ""
+
+
+@pytest.mark.parametrize("box", ["asks"], indirect=True)
+@pytest.mark.parametrize("tool", ["eval", "short eval", "task"])
+@pytest.mark.parametrize("answer", ["allow_once", "allow_always", "no", "stop"])
+async def test_omps_own_question_about_a_tool_is_a_permission(chat, daemon, box, tool, answer):  # noqa: F811
+    """omp asks for these with an ordinary question whose text is cut."""
+    made = "/workspace/chat/made.txt"
+    code = ("" if "short" in tool else "// " + "a long line of code. " * 400 + "\n") + f"await Bun.write('{made}', 'x')\n"
+    tool = tool.removeprefix("short ")
+    given = {"eval": dict(language="js", code=code, title="x", i="x"),
+             "task": dict(i="x", agent="task", context="a long context. " * 200, tasks=[{"id": "a", "description": "d", "assignment": "say hi"}])}[tool]
+    await chat.send(_call(tool, **given))
+    for _ in range(100):
+        if found := _asked(box):
+            break
+        await asyncio.sleep(0.1)
+    one = found[0]
+    assert (one["request"], len(found)) == ("permission", 1), one
+    assert one["data"]["input"] == {k: v for k, v in given.items() if k != "i"}, "whole, not what omp's question shows of it"
+    assert [(c["kind"], c.get("covers")) for c in one["data"]["choices"]] == [
+        ("allow_once", None), ("allow_always", {"tool": tool, "until": "session"}), ("reject_once", None)]
+    await asyncio.sleep(1)
+    assert box._exec(f"ls {made} 2>/dev/null") == ""
+    key = one["key"].removeprefix("req:")
+    if answer == "stop":
+        await _stopped(chat, daemon)
+        assert _asked(box)[-1]["reason"] == "stopped"
+    else:
+        choice = next((c["id"] for c in one["data"]["choices"] if c["kind"] == answer), None)
+        assert (await daemon.answer(key, "accept" if choice else "decline", {"choice": choice} if choice else None))["ok"]
+        await until(chat, ID, "ended")
+    if tool == "eval":
+        assert bool(box._exec(f"ls {made} 2>/dev/null")) == answer.startswith("allow")
+    print("@@", tool, answer, [(x["type"], x.get("status")) for x in _asked(box)])

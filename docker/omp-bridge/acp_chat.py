@@ -3046,10 +3046,9 @@ class ChatSession:
             if options is None:
                 client.respond(pending["rpcId"], reply)
             elif action == "accept":
-                client.permit(pending["rpcId"], content["choice"])
+                self._tell(client, pending, content["choice"])
             else:  # "no" in omp's own words, else no choice at all
-                no = next((o["const"] for o in options if o["kind"] == acp_client.REJECT_ONCE), None)
-                client.permit(pending["rpcId"], no) if no else client.refuse(pending["rpcId"])
+                self._tell(client, pending, next((o["const"] for o in options if o["kind"] == acp_client.REJECT_ONCE), None))
         except Exception as exc:  # noqa: BLE001 — omp gone: the card is dead
             logger.warning("elicitation reply failed: %s", exc)
             self._journal_do("request_closed", elicitation_id, "expired", reason="agent_gone")
@@ -4064,9 +4063,7 @@ class ChatSession:
         tool = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
         if self._permission_policy == "yolo":
             return self._on_permission(params)  # nobody watches: no card, also for a kind that is refused
-        options = [{"const": o["optionId"], "title": str(o.get("name") or o["optionId"])[:200], "kind": str(o.get("kind") or "")}
-                   for o in params.get("options") or [] if isinstance(o, dict) and isinstance(o.get("optionId"), str) and o["optionId"]]
-        if not options:
+        if not any(isinstance(o, dict) and isinstance(o.get("optionId"), str) and o["optionId"] for o in params.get("options") or []):
             logger.warning("a permission without a choice is refused")
             return acp_client.REJECT_ONCE
         call = str(tool.get("toolCallId") or "") or None
@@ -4078,23 +4075,38 @@ class ChatSession:
             self._expire_elicitations(only=other)
         # omp asks before it says which tool the call is of, but its own file
         # has it already.
-        tool_name = self._resolve_tool_name(call) if call else None
-        asked = acp_chat_events.permission_asked(params, tool_name)
-        covers = {c["id"]: c["covers"] for c in asked["choices"] if "covers" in c}
-        request_id = self._journal_do("permission_opened", params, auto=False, tool_name=tool_name) or f"perm-{uuid.uuid4().hex[:12]}"
-        schema = {"type": "object", "required": ["choice"], "properties": {"choice": {
-            "type": "string", "oneOf": [
-                {**o, **({"lasts": True, "covers": covers[o["const"]]} if o["const"] in covers else {})} for o in options]}}}
+        self._ask_permission(rpc_id, acp_chat_events.permission_asked(params, self._resolve_tool_name(call) if call else None), call)
+        return None
+
+    def _ask_permission(self, rpc_id: Any, asked: dict, call: Optional[str], *, by_question: bool = False) -> None:
+        """The card, its clock and both records. ``by_question``: omp asked
+        with an ordinary question and hears the answer as one."""
+        request_id = self._journal_do("permission_asked", asked, call) or f"perm-{uuid.uuid4().hex[:12]}"
+        options = [{"const": c["id"], "title": str(c.get("name") or c["id"])[:200], "kind": str(c.get("kind") or ""),
+                    **({"lasts": True, "covers": c["covers"]} if "covers" in c else {})}
+                   for c in asked["choices"] if isinstance(c["id"], str) and c["id"]]
+        schema = {"type": "object", "required": ["choice"], "properties": {"choice": {"type": "string", "oneOf": options}}}
         waits = threading.Timer(self.PERMISSION_WAITS_S, self._expire_elicitations, kwargs={"reason": "timeout", "only": request_id})
         waits.daemon = True
         with self._lock:
             self._elicitations[request_id] = {
-                "id": request_id, "rpcId": rpc_id, "message": asked["title"], "schema": schema,
-                "at": _now_iso(), "planApproval": False, "options": options, "call": call, "timer": waits}
+                "id": request_id, "rpcId": rpc_id, "message": asked["title"], "schema": schema, "at": _now_iso(),
+                "planApproval": False, "options": options, "call": call, "timer": waits, "byQuestion": by_question}
         waits.start()
         self._emit_transcript(self._mapper.map_elicitation(request_id, asked["title"], schema, permission=True, asked=asked))
         self._write_state()
-        return None
+
+    @staticmethod
+    def _tell(client: Any, item: dict, choice: Optional[str]) -> None:
+        """The answer to a permission in the form it was asked in. ``None``:
+        nobody has chosen, and that is a "no" in omp's own words where it has one."""
+        no = next((o["const"] for o in item["options"] if o["kind"] == acp_client.REJECT_ONCE), None)
+        if item["byQuestion"]:
+            client.respond(item["rpcId"], {"action": "accept", "content": {"value": choice or no}})
+        elif choice is not None:
+            client.permit(item["rpcId"], choice)
+        else:
+            client.refuse(item["rpcId"])
 
     def _refuse_quietly(self, item: dict) -> None:
         """Close an open request towards omp without a choice of anybody."""
@@ -4103,7 +4115,7 @@ class ChatSession:
             return
         try:
             if "options" in item:
-                client.refuse(item["rpcId"])
+                self._tell(client, item, None)
             else:
                 client.respond(item["rpcId"], {"action": "cancel"})
         except Exception:  # noqa: BLE001 — best effort, omp may be gone
@@ -4215,6 +4227,13 @@ class ChatSession:
                            params.get("mode"))
             if client is not None:
                 client.respond(rpc_id, {"action": "decline"})
+            return
+        about = acp_chat_events.tool_question(params.get("message"), schema)
+        if about is not None:
+            # Its text ends in the middle of long code. What is allowed is the
+            # step's input, whole; when it is not certain which step, only "no".
+            call, given = self._journal_do("asked_step", about, params["message"]) or (None, None)
+            self._ask_permission(rpc_id, acp_chat_events.tool_question_asked(about, params["message"], call, given), call, by_question=True)
             return
         elicitation_id = "el-" + uuid.uuid4().hex[:12]
         message = str(params.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]

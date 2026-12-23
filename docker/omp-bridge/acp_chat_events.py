@@ -749,6 +749,57 @@ def permission_asked(params: dict[str, Any], tool_name: Optional[str]) -> dict[s
     }
 
 
+#: The tool that starts helpers.
+HELPERS_TOOL = "task"
+
+_TOOL_QUESTION = re.compile(r"Allow tool: ([A-Za-z0-9_.:-]{1,80})(?:\n|$)")
+
+
+def tool_question(message: Any, schema: dict[str, Any]) -> Optional[str]:
+    """The tool omp asks about with an ordinary question instead of
+    `session/request_permission` (18.14.2: `eval` and `task`). THE one place
+    that recognises it: the first line AND the choices, exactly."""
+    found = _TOOL_QUESTION.match(message) if isinstance(message, str) else None
+    properties = (schema or {}).get("properties") or {}
+    if found is None or set(properties) != {"value"} or properties["value"].get("enum") != _tool_choices(found[1]):
+        return None
+    return found[1]
+
+
+def _tool_choices(tool: str) -> list[str]:
+    return ["Approve", f"Approve {tool} for this session", "Deny"]
+
+
+def tool_question_asked(tool: str, message: str, call: Optional[str], given: Any) -> dict[str, Any]:
+    """The same as :func:`permission_asked`. The message ends in the middle
+    of long code, so what is allowed is the input of the step."""
+    once, always, no = _tool_choices(tool)
+    return {
+        "title": ACPEventMapper.tool_title({"title": message}), "tool_kind": None, "call": call, "input": given,
+        "choices": [{"id": once, "name": once, "kind": "allow_once"},
+                    {"id": always, "name": always, "kind": "allow_always", "covers": {"tool": tool, "until": "session"}},
+                    {"id": no, "name": no, "kind": "reject_once"}],
+    }
+
+
+#: omp's question about `eval`: what stands before the code, the code, and the
+#: mark when it does not show all of it.
+_CODE_ASKED = re.compile(r"Allow tool: eval\n(?:[^\n]*\n)*?Code:\n(.+?)(\[\u2026\d+ch elided\u2026\])?", re.DOTALL)
+
+
+def is_asked_about(tool: str, given: Any, message: str) -> bool:
+    """Can the message be about this input? `eval`: the code it shows is the
+    beginning of the step's, or all of it when nothing is left out. `task`:
+    omp says nothing of the job itself, so nothing can be compared, and that
+    there is only one such step has to be enough. Any other tool: no."""
+    if tool != "eval":
+        return tool == HELPERS_TOOL
+    code, asked = given.get("code") if isinstance(given, dict) else None, _CODE_ASKED.fullmatch(message)
+    if not isinstance(code, str) or asked is None:
+        return False
+    return code.startswith(asked[1]) if asked[2] else code.strip() == asked[1].strip()
+
+
 def _whole_or_not(asked: dict[str, Any]) -> dict[str, Any]:
     """Whole or not at all: whoever allows half of a command allows the other
     half too, without having seen it."""
