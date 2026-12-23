@@ -39,7 +39,8 @@ Contract (docs/specs/chat-over-acp.md, "The model is not answering"):
 5. The engine stopped mid-request (omp's OWN error line: "stream timed
    out", "stream stalled", "socket connection was closed") -> the same
    card; never from the text alone and never in the task path.
-   Any other error (401, 429, ...) -> as before S1-R6 (its own card later).
+   Any other ``error`` line (400, 401, 429, ...) -> the card
+   ``provider_error``, by omp's field alone.
 6. Only when omp's file gives no answer (missing, unreadable, no final
    line in time): the END of the text (300 characters) must match AND the
    ACP stop reason is ``refusal`` OR the reply has no ``usage`` at all
@@ -417,14 +418,124 @@ def test_6b_the_error_wording_inside_the_models_words_is_never_cut(tmp_path):
 # ── 7–8. other errors and aborts ────────────────────────────────────────────
 
 
-def test_7_an_auth_error_line_is_unchanged(tmp_path):
-    """401/429 get their own card later (plan §14) — here: as before."""
+RAW = "\nraw-http-request=/tmp/box/.omp/profiles/mc-agent/logs/http-400-requests/17-x.json"
+
+
+@pytest.mark.parametrize("line, detail", [
+    ("400 The model says no. (type=invalid_request_error)" + RAW, "400 The model says no."),
+    (AUTH_TEXT, AUTH_TEXT),
+    ("429 Too many requests, slow down." + RAW, "429 Too many requests, slow down."),
+    ("Retry budget exhausted after 10 retries: 429 Slow down.", "429 Slow down."),
+    ("The template refused it, see /srv/engine/logs/today.txt for more", "The template refused it, see … for more"),
+    ("raw-http-request=/tmp/x/y.json", "the provider gave no reason"),
+])
+def test_7_what_omp_calls_an_error_is_a_card_and_no_answer(tmp_path, line, detail):
+    """By omp's own field, whatever the words are. No path, no raw request."""
+    lines, sess = run_turn(tmp_path, {
+        "chunks": [line], "stopReason": "end_turn", "omp": [omp_assistant("error", error=line)]})
+    assert replies(lines) == [] and codes(lines) == ["provider_error"]
+    assert cards(lines)[0]["data"]["detail"] == detail
+    assert "raw-http-request" not in json.dumps(lines) and "/srv/" not in json.dumps(lines)
+    assert cards(lines)[0]["data"]["retryText"] == PROMPT, "his own message can be sent again"
+
+
+@pytest.mark.parametrize("line, code", [
+    ("Unable to connect: The operation was aborted", "model_unreachable"),
+    ("ECONNREFUSED (request aborted)", "model_unreachable"),
+    ("stream timed out, request aborted after 600 s", "model_unreachable"),
+    ("400 upstream aborted the request (type=server_error)" + RAW, "provider_error"),
+    ("409 Transaction aborted by policy", "provider_error"),
+    ("502 Bad reply: request was aborted by rule 7", "provider_error"),
+    ("The operation was aborted.", None), ("Request aborted by user", None),
+])
+def test_7a_the_word_abort_alone_is_no_stop(tmp_path, line, code):
     lines, _ = run_turn(tmp_path, {
-        "chunks": [AUTH_TEXT], "stopReason": "end_turn",
-        "omp": [omp_assistant("error", error=AUTH_TEXT)],
-    })
-    assert replies(lines) == [AUTH_TEXT]
-    assert codes(lines) == []
+        "chunks": [line], "stopReason": "end_turn", "omp": [omp_assistant("error", error=line)]})
+    assert codes(lines) == ([code] if code else []) and replies(lines) == ([] if code else [line])
+
+
+@pytest.mark.parametrize("status, refusal", [
+    (400, "request"), (401, "access"), (403, "access"), (429, "limit"), (402, "limit"), (500, None), (None, None), (True, None)])
+def test_7a2_the_kind_of_refusal_comes_from_omps_status_field(tmp_path, status, refusal):
+    """The words say 401 every time."""
+    own = omp_assistant("error", error=AUTH_TEXT)
+    own["message"]["errorStatus"] = status
+    lines, _ = run_turn(tmp_path, {"chunks": [AUTH_TEXT], "stopReason": "end_turn", "omp": [own]})
+    data = cards(lines)[0]["data"]
+    assert data.get("refusal") == refusal and data.get("status") == (status if type(status) is int else None)
+
+
+@pytest.mark.parametrize("text", [
+    "key sk-proj-ABCDEF1234567890abcdef is wrong", "Bearer eyJhbGciOiJIUzI1NiJ9.abc.def refused",
+    "OPENAI_API_KEY=abc123secret is wrong", '{"api_key": "abc123secret"}', "x-api-key: abc123secret",
+    "http://user:abc123secret@10.0.0.5:8000/v1 said no", "see file:///home/agent/x/y.json", "C:\\Users\\agent\\x.json",
+    "path=/home/agent/.omp/logs/x.json", "'/home/agent/x.json'", "raw-http-request: /home/agent/b.json", "request:/home/agent/logs/x.json"])
+def test_7a3_no_secret_and_no_path(text):
+    shown = model_errors().for_people("401 " + text)
+    assert shown.startswith("401") and not any(
+        w in shown for w in ("sk-proj", "eyJhb", "abc123secret", "home/agent", "Users")), shown
+
+
+@pytest.mark.parametrize("text", ["see http://10.0.0.5:8000/v1/models", "either/or, 3/4 of it", "use a token or a key", "a/b"])
+def test_7a4_what_is_neither_stays(text):
+    assert model_errors().for_people(text) == text
+
+
+def test_7a5_the_tokens_are_the_ones_the_backend_knows():
+    """One pattern, two images."""
+    import re
+
+    path = ROOT.parents[1] / "backend" / "app" / "services" / "heads" / "redact.py"
+    module = next(n for n in ast.parse(path.read_text()).body
+                  if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "_BARE_TOKENS")
+    assert model_errors()._BARE_TOKENS.pattern == ast.literal_eval(module.value.args[0])
+    assert re.compile(model_errors()._BARE_TOKENS.pattern)
+
+
+@pytest.mark.parametrize("chunks, live", [(["401 no" + RAW], []), (["ECONNREFUSED: Unable to connect"], []), (["All is well."], ["All is well."])])
+def test_7a6_the_live_preview_waits_for_what_may_be_an_error_line(tmp_path, monkeypatch, chunks, live):
+    seen, real = [], acp_chat_events.PreviewEventSink.write
+
+    def write(self, rows):
+        seen.extend(json.loads(x).get("content") for x in rows)
+        return real(self, rows)
+
+    monkeypatch.setattr(acp_chat_events.PreviewEventSink, "write", write)
+    run_turn(tmp_path, {"chunks": chunks, "stopReason": "end_turn", "usage": USAGE,
+                        "omp": [omp_assistant("stop" if live else "error", error="" if live else chunks[0])]})
+    assert [x for x in seen if isinstance(x, str) and x] == live
+
+
+def test_7a7_an_attempt_that_omp_retried_is_not_the_end(tmp_path):
+    """Its line stands there, the one of the answer comes a moment later."""
+    lines, _ = run_turn(tmp_path, {
+        "chunks": ["All done."], "stopReason": "end_turn", "usage": USAGE, "omp": [omp_assistant("error", error="429 slow down")]})
+    assert codes(lines) == [] and replies(lines) == ["All done."]
+
+
+def test_7b_the_models_own_words_before_the_error_stay(tmp_path):
+    lines, _ = run_turn(tmp_path, {
+        "chunks": ["Half an answer.", AUTH_TEXT], "stopReason": "end_turn",
+        "omp": [omp_assistant("error", error=AUTH_TEXT)]})
+    assert replies(lines) == ["Half an answer."] and codes(lines) == ["provider_error"]
+
+
+@pytest.mark.parametrize("text", [
+    AUTH_TEXT, "The log says 429 Too many requests.", "It ends with raw-http-request=/tmp/a/b.json",
+    "ECONNREFUSED means that nobody listens there."])
+def test_7c_an_answer_about_errors_stays_an_answer(tmp_path, text):
+    lines, _ = run_turn(tmp_path, {
+        "chunks": [text], "stopReason": "end_turn", "usage": USAGE,
+        "omp": [omp_assistant("stop", content=[{"type": "text", "text": text}])]})
+    assert replies(lines) == [text] and codes(lines) == []
+
+
+def test_7d_an_ordinary_answer_waits_for_no_file(tmp_path, monkeypatch):
+    waited = []
+    monkeypatch.setattr(acp_chat.time, "sleep", waited.append)
+    lines, _ = run_turn(tmp_path, {
+        "chunks": ["All done."], "stopReason": "end_turn", "usage": USAGE}, omp_file=False)
+    assert replies(lines) == ["All done."] and acp_chat.ChatSession._OMP_LINE_WAIT_S not in waited
 
 
 @pytest.mark.parametrize("wording", ["Operation aborted", "Interrupted by user"])
@@ -836,3 +947,78 @@ def test_18_model_errors_is_standard_library_only():
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0])
     assert imported <= {"__future__", "json", "re", "typing", "dataclasses"}, imported
+
+
+# ── The copy that takes no writes ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize("room", [10 ** 6, 200])
+def test_a_copy_that_takes_no_writes_goes_on_by_itself(tmp_path, monkeypatch, room):
+    """No new line has to come for it, and a loss is said in the chat."""
+    from test_acp_chat_interrupted import wait_for
+
+    monkeypatch.setattr(acp_chat.ChatSession, "COPY_RETRY_S", 0.05)
+    monkeypatch.setattr(acp_chat_events.ChatEventSink, "MAX_WAITING_BYTES", room)
+    sess = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT, turns=[{"chunks": ["The answer."], "usage": USAGE}]))
+    sess.start()
+    path = sess.transcript_path
+    kept = path.read_bytes()
+    path.unlink()
+    path.mkdir()
+    sess.prompt(PROMPT, origin=OPERATOR)
+    assert sess.wait_idle(timeout=5)
+    assert sess.state()["copy"]["problem"]["waiting"] > 0
+    path.rmdir()
+    path.write_bytes(kept)
+    assert wait_for(lambda: "copy" not in sess.state())
+    lines = read_lines(path)
+    if room > 200:
+        assert replies(lines) == ["The answer."] and codes(lines) == []
+    else:
+        assert codes(lines) == ["copy_incomplete"]
+    sess.close()
+
+
+# ── What the operator has to know before he sends again ─────────────────────
+
+
+@pytest.mark.parametrize("ran", [True, False])
+def test_the_card_says_that_steps_had_run(tmp_path, ran):
+    sess = make_session(tmp_path, OmpClient(tmp_path / "sessions", turns=[{
+        "chunks": [AUTH_TEXT], "stopReason": "end_turn", "omp": [omp_assistant("error", error=AUTH_TEXT)]}]))
+    sess.start()
+    client, real = sess._client, sess._client.prompt
+
+    def prompt(*a, **kw):
+        if ran:
+            sess._on_event({"update": {"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "x", "rawInput": {}}})
+            assert json.loads(sess.state_file.read_text())["current"]["ran"] is True, "also for the card after a crash"
+        return real(*a, **kw)
+
+    client.prompt = prompt
+    sess.prompt(PROMPT, origin=OPERATOR)
+    assert sess.wait_idle(timeout=5)
+    data = cards(read_lines(sess.transcript_path))[0]["data"]
+    assert data["retryText"] == PROMPT and data.get("ran") is (True if ran else None)
+    sess.close()
+
+
+@pytest.mark.parametrize("report, waited, said", [
+    ({"status": 429}, True, ["model_busy"]), ({"status": 500}, True, ["model_retry"]), ({}, True, ["model_retry"]),
+    ({"status": 429}, False, []), ({"status": 429, "session": "a helper"}, True, [])])
+def test_asking_the_model_again_is_said_once(tmp_path, monkeypatch, report, waited, said):
+    """omp does that by itself, for minutes, and nothing of it is on ACP."""
+    monkeypatch.setattr(acp_chat.ChatSession, "RETRY_SAID_AFTER_S", 0.0 if waited else 60.0)
+    gate = threading.Event()
+    sess = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT, turns=[{"chunks": ["ok"], "gate": gate}]))
+    sess.start()
+    told = {"type": "retry", "session": sess._session_id, "attempt": 1, "max": 10} | report
+    sess._on_report(told)  # no turn: nobody waits
+    sess.prompt(PROMPT, origin=OPERATOR)
+    for n in range(3):
+        sess._on_report(told | {"attempt": n + 1})
+    gate.set()
+    assert sess.wait_idle(timeout=5)
+    lines = read_lines(sess.transcript_path)
+    assert [x["data"]["code"] for x in entries_of_type(lines, "custom_message", acp_chat_events.CHAT_NOTICE_CUSTOM_TYPE)] == said
+    sess.close()

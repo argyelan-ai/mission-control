@@ -38,6 +38,7 @@ import Link from "next/link";
 import { Check, Square } from "lucide-react";
 import { useTranslations } from "next-intl";
 
+import { sectionHref } from "@/components/settings/sections";
 import { C } from "@/lib/colors";
 import type { MessageEvent } from "@/lib/chatTypes";
 import { ClampedContent } from "./ClampedContent";
@@ -114,14 +115,16 @@ export function ChatErrorCard({ ev }: ChatErrorCardProps) {
   const code = ev.error?.code ?? "generic";
   // A code for which we have no text must not land in the chat as a raw
   // dotted path — the catch-all term is the more honest statement.
-  const labelKey = `error.${code}`;
+  const refusal = code === "provider_error" && ev.error?.refusal ? `error.${code}_${ev.error.refusal}` : null;
+  const labelKey = refusal && t.has(refusal) ? refusal : `error.${code}`;
   const label = t.has(labelKey) ? t(labelKey) : t("error.generic");
   const detail = ev.error?.detail?.trim() || ev.text;
   const rawDetail = ev.error?.detail?.trim() ?? "";
 
   // The sentence in the operator's language; the raw detail only as small
   // print, and only where it carries a cause (K3: never twice, no counters).
-  const { bodyKey, small: smallDetail } = cardText(code, rawDetail, (key) => t.has(key));
+  const named = refusal && t.has(`${refusal}Body`) ? { bodyKey: `${refusal}Body`, small: rawDetail } : null;
+  const { bodyKey, small: smallDetail } = named ?? cardText(code, rawDetail, (key) => t.has(key));
   const body = bodyKey ? t(bodyKey) : null;
 
   const retryText = retryTextOf(ev);
@@ -209,7 +212,12 @@ export function ChatErrorCard({ ev }: ChatErrorCardProps) {
             >
               {body}
             </p>
-            {smallDetail && (
+            {named && smallDetail ? (
+              // The provider's own line, short and without paths.
+              <p data-testid="chat-error-detail" className="m-0 pl-4 break-words text-xs leading-normal" style={{ color: C.textMuted }}>
+                {smallDetail}
+              </p>
+            ) : smallDetail && (
               // The raw cause (an exception can run to 4000 characters):
               // behind a small disclosure, clamped, line breaks kept.
               <details data-testid="chat-error-details" className="pl-4 text-xs">
@@ -240,6 +248,11 @@ export function ChatErrorCard({ ev }: ChatErrorCardProps) {
             </ClampedContent>
           )
         )}
+        {showResend && ev.error?.ran && (
+          <p data-testid="chat-error-ran" className="m-0 pl-4 break-words text-xs leading-normal" style={{ color: C.textSecondary }}>
+            {t("error.ran")}
+          </p>
+        )}
         {showResend && retryText !== null && (
           // What the button sends, word for word. After a model change the
           // restart opens a NEW conversation, so the operator's own bubble is
@@ -254,14 +267,14 @@ export function ChatErrorCard({ ev }: ChatErrorCardProps) {
             {t("error.resendQuote", { text: retryText })}
           </ClampedContent>
         )}
-        {showLink && (
+        {(showLink || refusal?.endsWith("_access")) && (
           <Link
-            href="/runtimes"
-            data-testid="chat-error-runtimes-link"
+            href={showLink ? "/runtimes" : sectionHref("apikeys")}
+            data-testid={showLink ? "chat-error-runtimes-link" : "chat-error-keys-link"}
             className="ml-4 inline-flex min-h-11 md:min-h-0 items-center text-xs underline underline-offset-2"
             style={{ color: C.textMuted }}
           >
-            {t("error.runtimesLink")}
+            {t(showLink ? "error.runtimesLink" : "error.keysLink")}
           </Link>
         )}
       </div>

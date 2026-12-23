@@ -34,6 +34,7 @@ from typing import Any, Callable, Optional
 
 import acp_chat_events as wire
 import chat_journal
+import model_errors
 
 #: Texts longer than this are cut in the middle; ``chars`` then says how long
 #: the whole one was.
@@ -83,6 +84,9 @@ def _unfinished(turn: Optional[dict]) -> Optional[dict]:
     and with them every write of the open state would grow with the turn."""
     if turn is None:
         return None
+    if turn["text"] and "raw-http-request" in turn["text"]["text"]:
+        # omp's error line, on its way to be cut off: nobody reads along.
+        turn = {**turn, "text": {**turn["text"], "text": model_errors.for_people(turn["text"]["text"])}}
     return {**turn, "tools": {c: s for c, s in turn["tools"].items() if s["data"]["status"] == "running"}}
 
 
@@ -865,7 +869,9 @@ class JournalMapper:
     def _ref(self, turn_id: Optional[str], keys: list, report: dict) -> None:
         """One line per stored message: its id, and what only the harness
         knows about it."""
-        facts = {k: report.get(k) for k in ("usage", "model", "duration_ms", "stop", "error")}
+        facts = {k: report.get(k) for k in ("usage", "model", "duration_ms", "stop")}
+        if report.get("error"):
+            facts["error"] = model_errors.for_people(report["error"])
         self.journal.write({"type": "ref", "turn": turn_id, "keys": keys,
                             "native_ref": report["id"], "native_parent": report.get("parent"),
                             "role": report.get("role"),
@@ -969,7 +975,7 @@ class JournalMapper:
             return
         turn["replied"] = True
         if stop == "error":
-            self._own_failed = (str(report.get("error") or "error"),
+            self._own_failed = (model_errors.for_people(report.get("error")) or "error",
                                 self.journal._clock() + OWN_RETRY_MS)
             return
         self._own_end = ({"aborted": CANCELLED}.get(stop, COMPLETED), stop)

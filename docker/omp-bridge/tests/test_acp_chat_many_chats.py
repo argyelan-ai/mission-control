@@ -386,7 +386,8 @@ def test_all_chats_busy_refuses_instead_of_dropping(tmp_path):
         _wait(h.chat(A))
         h.clients[0].turns.append({"gate": gate})
         h.send({"op": "prompt", "text": "a2", "chatId": A})
-        assert h.send({"op": "prompt", "text": "b1", "chatId": B}) == {"ok": False, "error": "chats_busy"}
+        assert h.send({"op": "prompt", "text": "b1", "chatId": B}) == {
+            "ok": False, "error": "chats_busy", "limit": 1, "chats": [A]}
         gate.set()
         _wait(h.chat(A))
     finally:
@@ -514,7 +515,8 @@ def test_a_chat_in_use_is_never_closed_to_make_room(tmp_path):
         _wait(chat)
         with h.pool._lock:
             chat.inflight += 1  # an op of A between lookup and dispatch
-        assert h.send({"op": "prompt", "text": "b1", "chatId": B}) == {"ok": False, "error": "chats_busy"}
+        assert h.send({"op": "prompt", "text": "b1", "chatId": B}) == {
+            "ok": False, "error": "chats_busy", "limit": 1, "chats": [A]}
         assert not h.clients[0].closed
         with h.pool._lock:
             chat.inflight -= 1

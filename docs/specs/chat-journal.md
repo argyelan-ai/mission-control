@@ -330,7 +330,7 @@ section with the code) and is shown until then by its English `text`.
 | Where | Values |
 |---|---|
 | `error.code` | `busy` · `chat_load_failed` · `chat_open_failed` · `chat_pin_failed` · `empty_turn` · `harness_error` · `model_unreachable` · `new_session_failed` · `process_exit` · `provider_error` · `queue_full` · `queue_lost` · `rpc_error` · `session_held` (only in the old copy: the journal is the other process's) · `session_reset` · `stop_incomplete` · `switch_refused` · `turn_interrupted` |
-| `notice.code` | `background_result` · `chat_started_fresh` · `harness_message` · `model_change_failed` · `model_change_timeout` · `model_fallback` · `new_conversation` · `sink_migration_skipped` · `tool_result` |
+| `notice.code` | `background_result` · `chat_started_fresh` · `harness_message` · `model_change_failed` · `model_change_timeout` · `model_busy` · `model_fallback` · `model_retry` · `new_conversation` · `sink_migration_skipped` · `tool_result` |
 | `turn_ended.reason` | `completed` · `cancelled` · `error` · `interrupted` |
 | `turn_ended.code` | `empty_turn` (only tools, no text; reason `completed`) · `job_failed` · `model_unreachable` · `no_end_seen` · `not_ended` · `process_exit` · `provider_error` · `restarted` · `rpc_error` · `session_replaced` · `stop_incomplete` |
 | `turn_ended.by` | `harness` · `adapter` · `next_start` |

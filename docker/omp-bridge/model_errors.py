@@ -68,9 +68,51 @@ DETAIL_CHARS = 240
 _RETRY_BUDGET_RE = re.compile(r"^\s*retry budget exhausted after \d+ retr(?:y|ies)\s*:\s*",
                               re.IGNORECASE)
 
+#: Tokens as they look by themselves. The same pattern as the backend's
+#: (``app/services/heads/redact.py``, ``_BARE_TOKENS``), which is not in this
+#: image; a test holds the two together.
+_BARE_TOKENS = re.compile(
+    r"\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}"
+    r"|hf_[A-Za-z0-9]{30,}|eyJ[\w-]+\.[\w-]+\.[\w-]+"
+    r"|xox[abprs]-[A-Za-z0-9-]{10,}|[rsp]k_(?:live|test)_[A-Za-z0-9]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16}"
+    r"|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}"
+    r"|gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9+/=]{16,}|tskey-[a-z]+-[A-Za-z0-9-]{10,}"
+    r"|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|do[pro]_v1_[a-f0-9]{32,}|AGE-SECRET-KEY-1[0-9A-Z]{20,})\b"
+    r"|hooks\.slack\.com/services/[A-Za-z0-9/]{20,}"
+    r"|(?<![\w:])[A-Fa-f0-9]{64}(?![\w])"
+)
+
+#: What of omp's error line is for a log and not for a person: secrets first,
+#: then where it put the raw request, the provider's type, and any path.
+_NOT_FOR_PEOPLE = (
+    (re.compile(r"\b(Bearer|Basic)\s+[\w.~+/=-]+", re.IGNORECASE), r"\1 …"),
+    (re.compile(r"\b([\w-]*api[_-]?key|\w*token|\w*secret|password|authorization)(\"?\s*[=:]\s*\"?)(?!Bearer|Basic)[^\s\"',;&]+",
+                re.IGNORECASE), r"\1\2…"),
+    (_BARE_TOKENS, "…"),
+    (re.compile(r"raw-http-request\s*[=:]\s*\S*", re.IGNORECASE), " "),
+    (re.compile(r"\(\s*type\s*=\s*[\w.-]*\s*\)"), " "),
+    (re.compile(r"(?<=://)[^/\s@]+@"), ""),
+    (re.compile(r"\bfile://\S+", re.IGNORECASE), "…"),
+    (re.compile(r"\b[A-Za-z]:\\[^\s\"']+"), "…"),
+    (re.compile(r"(?<![\w/.<])~?/(?:[\w.@+-]+/)+[\w.@+-]*"), "…"),
+)
+#: A stop, in omp's own whole sentences (18.14.2), on a line it still calls an
+#: error. The word alone says nothing: a provider aborts requests too.
+_STOPPED_RE = re.compile(
+    r"\s*(?:the |this )?(?:request|operation) (?:was )?aborted(?: by (?:the )?(?:user|caller))?\.?\s*|\s*interrupted by user\.?\s*",
+    re.IGNORECASE)
+
 #: ``ChatTurnVerdict.kind``: the chat card's code, and "the turn was aborted".
 MODEL_UNREACHABLE = "model_unreachable"
+#: The model's side answered, and the answer was no: omp calls the turn's last
+#: message an ``error`` (400, 401, 429, 500 …).
+PROVIDER_ERROR = "provider_error"
 ABORTED = "aborted"
+
+#: A reason to wait for omp's line, never one to call it an error: the end
+#: of the text could be a refusal of the provider ("400 …").
+_LOOKS_REFUSED_RE = re.compile(r"(?<!\d)[45]\d\d(?!\d)|raw-http-request")
+REFUSED_TAIL_CHARS = 1000
 
 #: ``retryRecovery.status`` of an attempt omp retried: not the turn's end.
 _RETRIED = ("superseded", "recovered")
@@ -89,6 +131,15 @@ def unreachable_line(text: Any, *, keep_end: bool = False) -> Optional[str]:
 
 def _one_line(text: str) -> str:
     return " ".join(text.split())
+
+
+def for_people(text: Any) -> str:
+    """An error line as a chat may show it: one line, without paths and raw
+    requests."""
+    out = str(text or "")
+    for what, instead in _NOT_FOR_PEOPLE:
+        out = what.sub(instead, out)
+    return _one_line(out)[:DETAIL_CHARS]
 
 
 def _cut_end(text: str, line: str) -> Optional[str]:
@@ -212,6 +263,7 @@ class ChatTurnVerdict:
     detail: str = ""
     reply: Optional[str] = None
     cut_forms: Optional[tuple] = None
+    status: Optional[int] = None
 
     @property
     def hide_reply(self) -> bool:
@@ -223,16 +275,41 @@ NOTHING = ChatTurnVerdict()
 
 
 def needs_omp_line(stop_reason: str, final_text: str, error_text: str) -> bool:
-    """Whether omp's session file has to be asked about this turn: only a
-    turn whose text names a lost model somewhere (omp sends its error line
-    as the turn's text) or that has no text at all — an ordinary answer
-    never waits for the file. A prompt error decides on its own; a stopped
+    """Whether the chat WAITS for omp's line of this turn in its session
+    file: only for a turn whose text looks like omp's error line (it sends
+    that as the turn's text) or that has no text at all. An ordinary answer
+    never waits; the chat only looks whether the line is there already. A prompt error decides on its own; a stopped
     turn is the operator's decision."""
     if error_text or stop_reason == "cancelled":
         return False
     text = final_text or ""
     return (not text.strip() or bool(MODEL_UNREACHABLE_RE.search(text))
-            or bool(MODEL_STOPPED_RE.search(text)))
+            or bool(MODEL_STOPPED_RE.search(text))
+            or bool(_LOOKS_REFUSED_RE.search(text[-REFUSED_TAIL_CHARS:])))
+
+
+#: What a person can do about a refusal, by the provider's HTTP status:
+#: ``access`` — look at the key or the sign-in; ``limit`` — wait, or take
+#: another model; ``request`` — this request will be refused again.
+_REFUSALS = {401: "access", 403: "access", 402: "limit", 429: "limit", 400: "request", 413: "request", 422: "request"}
+
+
+def _status(value: Any) -> Optional[int]:
+    return value if isinstance(value, int) and 100 <= value <= 599 else None
+
+
+def refusal_data(status: Optional[int]) -> dict:
+    """Beside the card ``provider_error``; empty when omp named no status."""
+    return {k: v for k, v in (("status", status), ("refusal", _REFUSALS.get(status))) if v is not None}
+
+
+def could_be_error_line(text: str) -> bool:
+    """Whether a text that is still being written may turn out to be omp's
+    error line. Only a reason not to show it live yet."""
+    begins = text[:60]
+    return "raw-http-request" in text or len(text) < REFUSED_TAIL_CHARS and bool(
+        re.match(r"\s*(?:retry budget exhausted|[45]\d\d\b)", begins, re.IGNORECASE)
+        or MODEL_UNREACHABLE_RE.search(begins) or MODEL_STOPPED_RE.search(begins))
 
 
 def _omp_error_line(message: str) -> Optional[str]:
@@ -241,7 +318,7 @@ def _omp_error_line(message: str) -> Optional[str]:
     mid-request (only here, on omp's own line) — else None."""
     if not MODEL_UNREACHABLE_RE.search(message) and not MODEL_STOPPED_RE.search(message):
         return None
-    return _one_line(message)[:DETAIL_CHARS]
+    return for_people(message)
 
 
 def classify_chat_turn(*, stop_reason: str, final_text: str, error_text: str = "",
@@ -255,10 +332,11 @@ def classify_chat_turn(*, stop_reason: str, final_text: str, error_text: str = "
     3. omp's final line of the turn (``omp_line``, its ``message``) decides
        when it is there: ``aborted`` -> ABORTED; ``error`` whose
        ``errorMessage`` matches MODEL_UNREACHABLE_RE or MODEL_STOPPED_RE ->
-       MODEL_UNREACHABLE, with omp's line cut off the END of the reply (in
-       any of its forms, ``omp_line_forms`` with ``omp_retried``: the
-       attempts' lines of this turn); anything else (a real answer, 401,
-       429, an ``error`` line that merely says "aborted") -> nothing.
+       MODEL_UNREACHABLE, any other ``error`` line -> PROVIDER_ERROR, both
+       with omp's line cut off the END of the reply (in any of its forms,
+       ``omp_line_forms`` with ``omp_retried``: the attempts' lines of this
+       turn); anything else (a real answer, an ``error`` line that merely
+       says "aborted") -> nothing.
     4. Fallback, only without omp's line (file missing, unreadable, not
        written in time): the END of the text matches MODEL_UNREACHABLE_RE
        AND (the stop reason is ``refusal`` — omp's error path — OR the reply
@@ -278,14 +356,22 @@ def classify_chat_turn(*, stop_reason: str, final_text: str, error_text: str = "
             return ChatTurnVerdict(ABORTED)
         message = omp_line.get("errorMessage")
         message = message if isinstance(message, str) else ""
-        line = _omp_error_line(message) if stop == "error" else None
-        if line is None:
+        if stop != "error" or not message.strip():
             return NOTHING
+        line, kind = _omp_error_line(message), MODEL_UNREACHABLE
+        if line is None and _STOPPED_RE.fullmatch(message):
+            return NOTHING
+        if line is None:
+            line, kind = for_people(_RETRY_BUDGET_RE.sub("", message)) or "the provider gave no reason", PROVIDER_ERROR
         forms = omp_line_forms(message, omp_retried)
         reply = reply_without_omp_line(text, forms)
-        return ChatTurnVerdict(MODEL_UNREACHABLE, line,
+        if kind == PROVIDER_ERROR and text.strip() and reply == text:
+            # omp sends its last error as text. This one is of an attempt it
+            # retried, and the answer that came then is not in the file yet.
+            return NOTHING
+        return ChatTurnVerdict(kind, line,
                                reply=None if reply == text else reply,
-                               cut_forms=forms)
+                               cut_forms=forms, status=_status(omp_line.get("errorStatus")))
     line = unreachable_line(text[-UNREACHABLE_TAIL_CHARS:], keep_end=True)
     if line is None:
         return NOTHING

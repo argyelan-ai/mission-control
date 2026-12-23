@@ -35,7 +35,7 @@ from app.services.acp_chat_transport import AcpChatUnreachableError, headless_ch
 from app.services.chat_core import read
 from app.services.chat_place import Place, Refused, place_of
 from app.services.chat_reset_audit import CHAT_SESSION_RESET_EVENT, actor_label, actor_of
-from app.services.claude_chat_runner import ClaudeChatRunnerError
+from app.services.claude_chat_runner import MAX_WARM_CHATS, ClaudeChatRunnerError
 from app.services.reference_cleanup import CHAT_DRAFT
 from app.services.reference_ingest import ReferenceIngestError, ReferenceTooLargeError, store_reference
 
@@ -72,7 +72,7 @@ router = APIRouter(prefix="/api/v1/chat-record/chats/{chat_id}", tags=["chat-rec
 
 
 @asynccontextmanager
-async def _said_as_a_code() -> AsyncIterator[None]:
+async def _said_as_a_code(place: Place | None = None) -> AsyncIterator[None]:
     """Every "no" of the services below in the words of the contract."""
     try:
         yield
@@ -93,9 +93,13 @@ async def _said_as_a_code() -> AsyncIterator[None]:
     except chat_input.AcpChatRefusedError as exc:
         if chat_messages.not_open(exc):
             raise _no("agent_unreachable") from exc
+        if exc.code == "chats_busy" and place is not None:
+            raise _no("chats_busy", **await chat_messages.who_is_busy(place, exc.answer)) from exc
         logger.info("chat command refused by the agent: %s", exc.code)
         raise _no("agent_refused") from exc
     except (AcpChatUnreachableError, chat_input.BossDeliveryError, ClaudeChatRunnerError) as exc:
+        if isinstance(exc, ClaudeChatRunnerError) and exc.code == "chats_busy":
+            raise _no("chats_busy", limit=MAX_WARM_CHATS, chats=[]) from exc  # before anything was typed
         # It may have arrived: nobody can say "nothing was done".
         logger.warning("chat command: no answer from the agent: %s", str(exc)[:300])
         raise _no("agent_unreachable") from exc
@@ -141,7 +145,7 @@ async def send_message(
     (``services/chat_messages.py``), and the same id again never makes a
     second one. ``/new`` and ``/clear`` answer 201 with the new chat."""
     message_id = str(body.messageId)
-    async with _said_as_a_code():
+    async with _said_as_a_code(place):
         try:
             sent = await chat_messages.send(place, current_user, message_id, body.text, body.attachments)
         except SQLAlchemyError as exc:
@@ -174,7 +178,7 @@ async def _record_new_chat(session: AsyncSession, place: Place, sent: chat_messa
 async def send_again(message_id: uuid.UUID, place: Place = Depends(acting_on)) -> dict[str, Any]:
     """Once more, with the words and files MC has: for a message that was
     lost or whose turn broke off. ``duplicate``: it is on its way or done."""
-    async with _said_as_a_code():
+    async with _said_as_a_code(place):
         sent = await chat_messages.again(place, str(message_id))
     return {"messageId": str(message_id), "duplicate": sent.duplicate, "delivery": sent.delivery}
 
@@ -183,7 +187,7 @@ async def send_again(message_id: uuid.UUID, place: Place = Depends(acting_on)) -
 async def get_message(message_id: uuid.UUID, place: Place = Depends(acting_on)) -> dict[str, Any]:
     """What became of a message. 404 ``message_unknown``: it was never
     accepted, for certain."""
-    async with _said_as_a_code():
+    async with _said_as_a_code(place):
         return {"messageId": str(message_id), "delivery": await chat_messages.look_up(place, str(message_id))}
 
 
@@ -191,7 +195,7 @@ async def get_message(message_id: uuid.UUID, place: Place = Depends(acting_on)) 
 async def take_message_back(message_id: uuid.UUID, place: Place = Depends(holding_the_words)) -> dict[str, Any]:
     """Takes back a message the agent does not have, for good, and gives the
     whole text back, as often as it is asked. 409 ``already_running``."""
-    async with _said_as_a_code():
+    async with _said_as_a_code(place):
         return await chat_messages.take_back(place, str(message_id))
 
 
@@ -199,7 +203,7 @@ async def take_message_back(message_id: uuid.UUID, place: Place = Depends(holdin
 async def dismiss_message(message_id: uuid.UUID, place: Place = Depends(holding_the_words)) -> dict[str, Any]:
     """The operator has seen that nobody knows what became of this message
     (``outcome_unknown``): it leaves the queue. Repeatable."""
-    async with _said_as_a_code():
+    async with _said_as_a_code(place):
         await chat_messages.dismiss(place, str(message_id))
     return {}
 
@@ -226,12 +230,12 @@ async def cancel(
     await release_session(session, route=request.url.path)
     if body.stopId is None:
         return await _stop(place, body.takeBack)
-    async with _said_as_a_code():
+    async with _said_as_a_code(place):
         return await chat_stops.once(place.chat.id, body.stopId, lambda: _stop(place, body.takeBack))
 
 
 async def _stop(place: Place, take_back: bool) -> dict[str, Any]:
-    async with _said_as_a_code():
+    async with _said_as_a_code(place):
         if headless_chat_kind(place.agent) is None:
             await chat_input.send_keys(place.agent, ["Escape"], **place.chat_kw)
             return {"withdrawn": [], "kept": []}
@@ -269,7 +273,7 @@ async def answer(key: str, body: AnswerBody, place: Place = Depends(acting_on)) 
         raise _no("conflict")  # no such request is open
     if body.content is not None and len(json.dumps(body.content, ensure_ascii=False).encode()) > _MAX_ANSWER_BYTES:
         raise _no("bad_answer")
-    async with _said_as_a_code():
+    async with _said_as_a_code(place):
         try:
             await chat_input.answer_elicitation(
                 place.agent, question.group(1), body.action, body.content, **place.chat_kw)
@@ -287,7 +291,7 @@ async def set_mode(body: ModeBody, place: Place = Depends(acting_on)) -> dict[st
     """Switches to one of ``state.mode.options``. 409 ``agent_busy`` while a
     turn runs or a question is open, ``unsupported`` for a mode this chat
     does not offer."""
-    async with _said_as_a_code():
+    async with _said_as_a_code(place):
         try:
             await chat_input.set_mode(place.agent, body.mode, **place.chat_kw)
         except ValueError as exc:

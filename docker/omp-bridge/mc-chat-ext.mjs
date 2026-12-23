@@ -93,10 +93,12 @@ export default function mcChatExtension(api) {
   // The runs of a sub-agent are counted by its own instance of this function.
   let run = `${boot}-${++runs}`;
   let queue = Promise.resolve(); // reports leave in the order of the messages
+  let status; // HTTP status of the last attempt that failed
   api.on("agent_start", () => { run = `${boot}-${++runs}`; });
   api.on("message_end", (event, ctx) => {
     const message = event && event.message, mine = run, session = ctx && ctx.sessionManager;
     if (!message || !session) return undefined;
+    if (message.role === "assistant") status = message.errorStatus;
     queue = queue.then(async () => {
       try {
         for (const ms of LOOK_MS) {
@@ -107,6 +109,14 @@ export default function mcChatExtension(api) {
       } catch (_e) { /* never the chat's problem */ }
       return undefined;
     });
+    return undefined;
+  });
+  // omp asks the model again by itself. Nothing of that is on the wire.
+  api.on("auto_retry_start", (event, ctx) => {
+    const session = ctx && ctx.sessionManager;
+    try {
+      if (event && session) send({ type: "retry", session: session.getSessionId(), attempt: event.attempt, max: event.maxAttempts, status });
+    } catch (_e) { /* never the chat's problem */ }
     return undefined;
   });
   api.on("session_compact", (event, ctx) => {

@@ -20,8 +20,8 @@ const ctx = { sessionManager: { getSessionId: () => "s1", getEntries: () => entr
 const store = (id, message, parentId = null, wait = 0) =>
   setTimeout(() => entries.push({ type: "message", id, parentId, message: { ...message } }), wait);
 
-check("listens to nothing but what omp stores",
-  Object.keys(handlers).sort().join() === "agent_start,message_end,session_compact");
+check("listens to nothing but what omp stores, and that it asks the model again",
+  Object.keys(handlers).sort().join() === "agent_start,auto_retry_start,message_end,session_compact");
 handlers.agent_start({}, ctx);
 const user = { role: "user", timestamp: 1, content: "hi" };
 const reply = { role: "assistant", timestamp: 2, stopReason: "toolUse", usage: { input: 3, output: 4 },
@@ -63,6 +63,11 @@ const k = reports()[4];
 check("a compaction, without its pictures and the whole summary", k.type === "compaction" && k.id === "k1" && k.at === 2000
   && k.first_kept === "a1" && k.tokens_before === 900 && k.tokens_after === 100 && k.summary === "short"
   && !JSON.stringify(k).includes("AAAA") && !JSON.stringify(k).includes("THE WHOLE"));
+
+handlers.message_end({ message: { role: "assistant", timestamp: 9, stopReason: "error", errorStatus: 429, content: [] } }, ctx);
+check("it may ask again without a word", handlers.auto_retry_start({ attempt: 2, maxAttempts: 10, delayMs: 5 }, ctx) === undefined);
+check("and then says which try it is, and what the last one got",
+  JSON.stringify(reports().at(-1)) === JSON.stringify({ type: "retry", session: "s1", attempt: 2, max: 10, status: 429 }));
 
 const count = reports().length;
 handlers.session_compact(undefined, ctx);

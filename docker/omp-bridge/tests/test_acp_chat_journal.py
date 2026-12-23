@@ -22,6 +22,7 @@ import acp_chat  # noqa: E402
 import acp_chat_journal  # noqa: E402
 import acp_chat_pool  # noqa: E402
 import acp_client  # noqa: E402
+import model_errors  # noqa: E402
 import chat_journal  # noqa: E402
 from test_acp_chat import FakeClient, SESSION_RESULT, make_session, read_lines, user_texts  # noqa: E402
 from test_acp_chat_interrupted import wait_for  # noqa: E402
@@ -273,6 +274,23 @@ def test_every_turn_ends_and_says_how(tmp_path, turn, reason, code):
         assert (last["kind"], last["data"]["code"], last["turn"]) == ("error", code, end["turn"])
         assert last["n"] < end["n"]
     assert not [x for x in found if x["type"] == "entry" and "ECONNREFUSED" in x["data"].get("text", "")]
+    sess.close()
+
+
+def test_a_refusal_of_the_provider_ends_the_turn_as_an_error(tmp_path):
+    """omp says it in its own file. Neither the path nor the raw request is
+    written anywhere."""
+    said = "400 The model says no. (type=invalid_request_error)\nraw-http-request=/tmp/box/logs/17.json"
+    own = {"role": "assistant", "content": [], "stopReason": "error", "errorMessage": said}
+    sess = start(tmp_path, FakeClient(session_result=SESSION_RESULT, turns=[{"chunks": ["Half. ", said]}]))
+    sess._omp_turn_line = lambda *_a, **_k: model_errors.OmpTurnEnd(own)
+    run(sess)
+    found = lines(tmp_path)
+    end = [x for x in found if x["type"] == "turn_ended"][-1]
+    assert (end["reason"], end["code"], end["detail"]) == ("error", "provider_error", "400 The model says no.")
+    texts = [x["data"].get("text") for x in found if x["type"] == "entry" and x["kind"] == "message"]
+    assert texts[-1] == "Half."
+    assert "raw-http-request" not in json.dumps(found) and "/tmp/box" not in json.dumps(found)
     sess.close()
 
 
