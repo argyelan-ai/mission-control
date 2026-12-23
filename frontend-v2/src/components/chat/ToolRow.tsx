@@ -12,9 +12,9 @@ import { LocationChips } from "./LocationChips";
 import { ToolDiffView } from "./ToolDiffView";
 import { ToolImages } from "./ToolImages";
 import { useToolOutput } from "./toolOutputStore";
-import { useAnchoredToggle } from "./useScrollAnchor";
+import { useAnchoredToggle } from "@/hooks/useScrollAnchor";
 import { useIsToolRunning } from "./runningTool";
-import { splitToolTitle } from "./toolTitle";
+import { splitToolTitle } from "@/lib/toolTitle";
 import type { DetailLevel } from "./chatOptions";
 
 /* Claude Code names its tools in PascalCase, omp/ACP in lower case (the

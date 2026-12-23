@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeDanglingMarkdown, splitStableMarkdown } from "./streamingMarkdown";
+import { closeDanglingMarkdown, splitStableMarkdown } from "@/lib/streamingMarkdown";
 
 describe("closeDanglingMarkdown", () => {
   it("leaves complete markdown untouched", () => {

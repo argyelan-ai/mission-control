@@ -4,8 +4,8 @@ import { memo, useMemo } from "react";
 import { MarkdownContent } from "./MarkdownContent";
 import { ASSISTANT_ROW_CLASS, ASSISTANT_TEXT_CLASS } from "./ChatMessage";
 import { QuoteReplySpacer } from "./QuoteReplyButton";
-import { closeDanglingMarkdown, splitStableMarkdown } from "./streamingMarkdown";
-import { useSmoothReveal } from "./useSmoothReveal";
+import { closeDanglingMarkdown, splitStableMarkdown } from "@/lib/streamingMarkdown";
+import { useSmoothReveal } from "@/hooks/useSmoothReveal";
 
 /** Finished blocks do not change any more — parsed once, not on every frame. */
 const StableBlocks = memo(function StableBlocks({ content }: { content: string }) {

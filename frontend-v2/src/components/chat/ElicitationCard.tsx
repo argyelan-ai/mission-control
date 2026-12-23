@@ -28,6 +28,7 @@ import { useTranslations } from "next-intl";
 import { api } from "@/lib/api";
 import { C } from "@/lib/colors";
 import { notify } from "@/lib/notify";
+import { fieldsOf, summarize, type Field } from "@/lib/questionFields";
 import {
   isElicitationNotPendingError,
   type ElicitationChoice,
@@ -38,8 +39,6 @@ import {
 import { ClampedContent } from "./ClampedContent";
 import { MarkdownContent } from "./MarkdownContent";
 import { TIMELINE_CARD_GUTTER } from "./timelineCard";
-
-const OTHER_SUFFIX = "__other";
 
 interface ElicitationCardProps {
   ev: ElicitationEvent;
@@ -52,58 +51,11 @@ interface ElicitationCardProps {
 
 type Answers = Record<string, string | boolean | string[]>;
 
-interface Field {
-  key: string;
-  prop: ElicitationProperty;
-  choices: ElicitationChoice[];
-  /** The ask tool's free-text twin (`<key>__other`), if offered. */
-  otherKey: string | null;
-}
-
-function choicesOf(prop: ElicitationProperty): ElicitationChoice[] {
-  if (prop.type === "array") return prop.items?.anyOf ?? [];
-  if (prop.oneOf?.length) return prop.oneOf;
-  return (prop.enum ?? []).map((value) => ({ const: value, title: value }));
-}
-
-export function fieldsOf(ev: ElicitationEvent): Field[] {
-  const props = ev.schema.properties;
-  // omp sends a question without choices as the twin alone: then that is the
-  // field. Is it the only question, its words are the message, and the title
-  // ("Other") says nothing; beside others the title is all there is.
-  const alone = (key: string) => key.endsWith(OTHER_SUFFIX) && !(key.slice(0, -OTHER_SUFFIX.length) in props);
-  return Object.keys(props)
-    .filter((key) => !key.endsWith(OTHER_SUFFIX) || alone(key))
-    .map((key) => ({
-      key,
-      prop: alone(key) && Object.keys(props).length === 1 ? { ...props[key], title: undefined } : props[key],
-      choices: choicesOf(props[key]),
-      otherKey: `${key}${OTHER_SUFFIX}` in props ? `${key}${OTHER_SUFFIX}` : null,
-    }));
-}
-
 /** One tap answers it: exactly one question, and it is a choice or yes/no. */
 function isOneTap(fields: Field[]): boolean {
   if (fields.length !== 1) return false;
   const { prop, choices } = fields[0];
   return prop.type === "boolean" || (prop.type === "string" && choices.length > 0);
-}
-
-/** What the operator answered, in words — for the settled card. */
-export function summarize(
-  content: Record<string, unknown> | null | undefined,
-  yes: string,
-  no: string,
-): string {
-  if (!content) return "";
-  return Object.values(content)
-    .map((v) => {
-      if (typeof v === "boolean") return v ? yes : no;
-      if (Array.isArray(v)) return v.filter((x) => typeof x === "string").join(", ");
-      return typeof v === "string" || typeof v === "number" ? String(v).trim() : "";
-    })
-    .filter(Boolean)
-    .join(" · ");
 }
 
 function hasValue(v: unknown): boolean {

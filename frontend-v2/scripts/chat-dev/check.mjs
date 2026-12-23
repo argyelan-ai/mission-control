@@ -548,7 +548,7 @@ const CHECKS = {
     await dev("delay", { ms: 500 });
     await p.btn(T.composer.stop).click();
     await p.btn(T.composer.stopping).waitFor();
-    assert((await p.text()).includes(T.turn.stopping), "says that it is stopping, not that it has");
+    assert((await p.text()).includes(T.composer.stopping), "says that it is stopping, not that it has");
     await p.shot("04a-stopping");
     await dev("delay", { ms: 0 });
     await p.ended(1);
@@ -1044,7 +1044,7 @@ const CHECKS = {
     await until(async () => (await p.page.locator('[data-link="back"]').count()) === 1, "back again", 20000);
     await sleep(3000);
     same(userEntries(await p.look()).length, 1, "nothing was sent by itself");
-    await p.btn(T.link.close).click();
+    await p.btn(M.common.close).click();
     await p.shot("05b-not-sent");
     await p.page.close();
     const again = await open("weather-done", { on: own });
@@ -1202,7 +1202,7 @@ const CHECKS = {
     same(await p.page.locator('[data-step="command"]').last().getAttribute("data-status"), "done", "the old step got its result");
     await p.page.locator("[data-scroller]").evaluate((e) => e.scrollBy(0, -200));
     await p.shot("13b-reconnected-in-chain");
-    await p.btn(T.link.close).click();
+    await p.btn(M.common.close).click();
     same([await sep.count(), await p.page.locator("[data-link]").count()], [0, 0], "closing takes strip and line away");
   },
   "dead zone, turn ended FUN-01 FUN-02": async () => {
@@ -1248,7 +1248,7 @@ const CHECKS = {
     const g = await open("gaps", { wait: false });
     await until(async () => (await g.text()).includes(T.gap.incomplete), "says once that something is missing");
     await g.shot("02c-something-missing");
-    await g.btn(T.link.close).click();
+    await g.btn(M.common.close).click();
     await g.page.reload();
     await g.field.waitFor();
     await sleep(500);

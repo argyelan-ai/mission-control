@@ -6,7 +6,7 @@
  * a growing answer, the keyboard, a rotated phone.
  */
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ScrollAnchor } from "@/components/chat/useScrollAnchor";
+import type { ScrollAnchor } from "@/hooks/useScrollAnchor";
 
 /** Called by a part that has changed its height by itself, before it is
  *  painted: the line being read stays. */

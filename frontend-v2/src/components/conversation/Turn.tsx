@@ -30,7 +30,7 @@ function useLabel(item: TurnItem, stopping: boolean, silent: boolean, lost: "con
   const t = useTranslations("conversation");
   const { turn } = item;
   if (!turn) return "";
-  if (turn.status === "running") return stopping ? t("turn.stopping") : item.waiting.length ? t("turn.waiting") : lost ? t(lost === "connection" ? "turn.cutOff" : "turn.wasWorking") : silent ? t("turn.silent") : t("turn.working");
+  if (turn.status === "running") return stopping ? t("composer.stopping") : item.waiting.length ? t("composer.waiting") : lost ? t(lost === "connection" ? "turn.cutOff" : "turn.wasWorking") : silent ? t("turn.silent") : t("turn.working");
   if (turn.code === "stop_incomplete") return t("turn.stopOpen");
   const ms = turn.beginning === "unknown" ? null : between(turn.began ?? turn.ts, turn.ended_at);
   if (ms === null) return t("turn.workedNoTime");

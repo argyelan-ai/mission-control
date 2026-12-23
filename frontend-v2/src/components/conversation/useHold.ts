@@ -6,7 +6,7 @@
  * and provides the anchor (`useFollow`); the mechanism is the old chat's.
  */
 import { useCallback } from "react";
-import { useAnchoredAction } from "@/components/chat/useScrollAnchor";
+import { useAnchoredAction } from "@/hooks/useScrollAnchor";
 
 export function useHold(): (el: HTMLElement | null, change: () => void) => void {
   const { ref, run } = useAnchoredAction();

@@ -6662,7 +6662,6 @@
       "lost": "Keine Verbindung · Stand {time}",
       "back": "Wieder verbunden · nichts verpasst",
       "backReloaded": "Wieder verbunden · Verlauf neu geladen",
-      "close": "Schliessen",
       "backNew": "Wieder verbunden · alles nachgeladen",
       "signedOut": "Abgemeldet · Stand von vorhin",
       "changed": "Du hast dich in einem anderen Tab ab- und wieder angemeldet.",
@@ -6675,8 +6674,6 @@
     "away": "Während du weg warst · {count, plural, one {# neuer Eintrag} other {# neue Einträge}}",
     "turn": {
       "working": "Arbeitet",
-      "waiting": "Wartet auf dich",
-      "stopping": "Stoppt …",
       "worked": "Gearbeitet {duration}",
       "workedNoTime": "Fertig",
       "stopped": "Gestoppt nach {duration}",
@@ -6720,7 +6717,6 @@
       "images": "{count, plural, one {# Bild} other {# Bilder}}",
       "waiting": "wartet auf dich",
       "showAll": "Ganz zeigen",
-      "showLess": "Weniger zeigen",
       "noOutput": "Keine Ausgabe",
       "cut": "Von der Änderung ist nur ein Teil gespeichert.",
       "unknown": "Ein Eintrag, den diese Version nicht zeigen kann ({name})",
@@ -6961,8 +6957,7 @@
     },
     "broken": {
       "part": "Dieser Teil lässt sich nicht anzeigen.",
-      "view": "Dieser Chat lässt sich gerade nicht anzeigen.",
-      "again": "Neu laden"
+      "view": "Dieser Chat lässt sich gerade nicht anzeigen."
     },
     "notHere": "Dieser Chat öffnet sich noch in der anderen Ansicht.",
     "unsent": "Nicht gesendet, noch hier:",

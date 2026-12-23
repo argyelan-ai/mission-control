@@ -31,7 +31,7 @@ import { C } from "@/lib/colors";
 import { benchResultHrefOfTask } from "@/lib/benchLinks";
 import type { ChatTaskStub } from "@/lib/chatTypes";
 import type { DetailLevel } from "../chatOptions";
-import { useScrollAnchor } from "../useScrollAnchor";
+import { useScrollAnchor } from "@/hooks/useScrollAnchor";
 import type { TaskStepsState } from "./stepsState";
 import { buildTaskUnits, rowMs, type TaskUnit } from "./buildTaskUnits";
 import type { MergedEntry } from "./mergeTimeline";

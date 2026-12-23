@@ -31,6 +31,7 @@ const NOTICE_MS = 6_000;
 /** Under the header, in the flow: it pushes the chat down, it covers nothing. */
 function LinkStrip({ chat, typed, onClose }: { chat: ChatSnapshot; /** What stands in the field: loading again would lose it. */ typed: string; onClose: () => void }) {
   const t = useTranslations("conversation.link");
+  const close = useTranslations("common");
   const locale = useLocale();
   const [copied, setCopied] = useState(false);
   const { link } = chat;
@@ -57,7 +58,7 @@ function LinkStrip({ chat, typed, onClose }: { chat: ChatSnapshot; /** What stan
     <div role="status" data-link={link.kind} className="flex h-9 shrink-0 items-center justify-center gap-2 hairline-b bg-ui-sidebar text-sm touch:h-11">
       <Sign aria-hidden className={back ? "size-4 text-ui-ok" : "size-4 text-ui-muted-foreground"} stroke={STROKE} />
       <span className="truncate">{back ? t(link.reloaded ? "backReloaded" : chat.away ? "backNew" : "back") : t("lost", { time: formatClockTime(new Date(link.since).toISOString(), locale) ?? "" })}</span>
-      {back ? <Button variant="ghost" size="icon-sm" aria-label={t("close")} onClick={onClose}><IconX aria-hidden stroke={STROKE} /></Button> : null}
+      {back ? <Button variant="ghost" size="icon-sm" aria-label={close("close")} onClick={onClose}><IconX aria-hidden stroke={STROKE} /></Button> : null}
     </div>
   );
 }
@@ -66,11 +67,12 @@ function LinkStrip({ chat, typed, onClose }: { chat: ChatSnapshot; /** What stan
  *  loaded it says so itself, in its place. */
 function Incomplete({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
   const t = useTranslations("conversation");
+  const close = useTranslations("common");
   if (!chat.timeline.incomplete || chat.told.incomplete) return null;
   return (
     <div role="status" data-region="incomplete" className="flex min-h-9 shrink-0 items-center justify-center gap-2 hairline-b bg-ui-sidebar pl-4 text-sm text-ui-muted-foreground touch:min-h-11">
       <span className="min-w-0">{t("gap.incomplete")}</span>
-      <Button variant="ghost" size="icon-sm" aria-label={t("link.close")} onClick={() => session.setTold("incomplete")}><IconX aria-hidden stroke={STROKE} /></Button>
+      <Button variant="ghost" size="icon-sm" aria-label={close("close")} onClick={() => session.setTold("incomplete")}><IconX aria-hidden stroke={STROKE} /></Button>
     </div>
   );
 }
@@ -98,6 +100,8 @@ function Messages({ session, chat }: { session: ChatSession; chat: ChatSnapshot 
   );
 }
 
+/** It fills the box it is put into: a whole page, or a panel beside one. The
+ *  box has a height; the page around it has the `<main>`. */
 export interface ConversationViewProps {
   chatId: string;
   /** Leaves the chat on a phone; without it there is no back button. */
@@ -127,8 +131,10 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
   // the notes scroll in themselves. The message field and Stop always stay: what
   // still does not fit leaves at the top (`justify-end`), never at the bottom.
   return (
-    <main
-      className="ui-scope relative flex h-dvh min-w-0 flex-col justify-end overflow-hidden bg-ui-background antialiased"
+    <section
+      aria-label={title || undefined}
+      data-conversation
+      className="ui-scope relative flex h-full min-h-0 min-w-0 flex-col justify-end overflow-hidden bg-ui-background antialiased"
       style={{ paddingBottom: "var(--keyboard-inset, 0px)" }}
       onDragOver={(e) => {
         if (!files(e)) return;
@@ -159,19 +165,19 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
       </div>
       <Composer session={session} chat={chat} draft={draft} />
       {over ? <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ui-foreground/30 bg-ui-background/90 text-sm">{t("composer.drop")}</div> : null}
-    </main>
+    </section>
   );
 }
 
 /** Nothing of the chat could be drawn: what is typed is stored, a new try is
  *  one tap away. */
 function Broken({ onAgain }: { onAgain: () => void }) {
-  const t = useTranslations("conversation.broken");
+  const t = useTranslations("conversation");
   return (
-    <main className="ui-scope flex h-dvh flex-col items-center justify-center gap-3 bg-ui-background p-4 text-center text-sm text-ui-muted-foreground">
-      <p role="alert">{t("view")}</p>
-      <Button onClick={onAgain}>{t("again")}</Button>
-    </main>
+    <section data-conversation className="ui-scope flex h-full flex-col items-center justify-center gap-3 bg-ui-background p-4 text-center text-sm text-ui-muted-foreground">
+      <p role="alert">{t("broken.view")}</p>
+      <Button onClick={onAgain}>{t("link.reload")}</Button>
+    </section>
   );
 }
 
