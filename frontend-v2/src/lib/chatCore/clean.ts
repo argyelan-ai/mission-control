@@ -23,7 +23,7 @@ const ORIGIN = ["operator", "task", "nudge", "handoff", "voice", "request", "oth
 const WRITTEN = ["mc", "place", "before", "none"] as const satisfies readonly Written[];
 const recorded = (raw: Raw) => ({ record: WRITTEN.find((w) => w === raw.record) ?? null, differs: raw.differs === true, withdrawn: raw.withdrawn === true });
 /** Without a record nobody knows, whatever it says of itself. */
-const whoOf = (raw: Raw): Origin => (raw.record === "none" && raw.origin === "operator" ? "other" : oneOf(raw.origin, ORIGIN, "other"));
+export const whoOf = (raw: { record?: unknown; origin?: unknown }): Origin => (raw.record === "none" && raw.origin === "operator" ? "other" : oneOf(raw.origin, ORIGIN, "other"));
 const PLAN_STATUS = ["pending", "in_progress", "completed"] as const;
 const REQUEST_STATUS = ["open", "answered", "declined", "cancelled", "expired"] as const satisfies readonly RequestEvent["status"][];
 const KNOWN = ["yes", "no", "unknown"] as const satisfies readonly Known[];

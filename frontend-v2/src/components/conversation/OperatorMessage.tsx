@@ -98,15 +98,22 @@ export function SignIn() {
   return <Link href={loginHref()} className="flex items-center rounded-md px-2 text-sm font-medium text-ui-foreground hover:bg-ui-muted touch:min-h-11">{t("signIn")}</Link>;
 }
 
-export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscard, onEdit }: { item: OutboxItem; onRetry: (id: string) => void; onDiscard: (id: string) => void; onEdit: (id: string) => void }) {
+export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscard, onEdit, onDismiss }: { item: OutboxItem; onDismiss: (id: string) => void; onRetry: (id: string) => void; onDiscard: (id: string) => void; onEdit: (id: string) => void }) {
   const t = useTranslations("conversation");
   const { phase, reason } = item;
-  if (phase === "found" || ((phase === "returning" || phase === "unreturned") && item.from))
+  const doubt = (
+    <Actions>
+      <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+      <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onDismiss(item.messageId)}>{t("message.seen")}</Button>
+    </Actions>
+  );
+  if (phase === "found" || ((phase === "returning" || phase === "unreturned" || phase === "doubtful") && item.from))
     return (
       <Foreign origin={item.from} text={item.text} cut={item.cut}>
         <div role="status" className="flex flex-wrap items-center gap-x-1 text-xs">
-          <span>{t(phase === "found" ? "message.found" : phase === "returning" ? "message.returning" : "message.unreturned")}</span>
+          <span>{t(phase === "found" ? "message.found" : phase === "returning" ? "message.returning" : phase === "doubtful" ? "message.doubtful" : "message.unreturned")}</span>
           {phase === "unreturned" ? <Retry onClick={() => onRetry(item.messageId)} /> : null}
+          {phase === "doubtful" ? doubt : null}
           {phase === "found" ? (
             <Actions>
               <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
@@ -130,7 +137,7 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
       {phase === "doubtful" ? (
         <Line>
           <span className="pr-1">{t("message.doubtful")}</span>
-          <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+          {doubt}
         </Line>
       ) : null}
       {phase === "part" ? (

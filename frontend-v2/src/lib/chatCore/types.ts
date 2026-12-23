@@ -250,7 +250,7 @@ export interface SentAttachment {
 
 /** What became of a sent message; `null` = it is accepted, more is not known. */
 export interface Delivery {
-  state: "accepted" | "queued" | "starting" | "handed_over" | "ended" | "lost" | "withdrawn";
+  state: "accepted" | "queued" | "starting" | "handed_over" | "ended" | "lost" | "withdrawn" | "dismissed";
   attempt?: number;
   reason?: string | null;
 }

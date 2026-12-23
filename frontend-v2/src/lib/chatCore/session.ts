@@ -115,6 +115,11 @@ const isReturning = (i: OutboxItem) => RETURNING.has(i.phase);
 /** Its turn has begun after all. */
 const hasEntry = (s: ChatStore, messageId: string) => [...s.entries.values()].some((e) => e.key === `msg:${messageId}`);
 
+/** Whose a text is that came back: the server's word, else what is known here.
+ *  `undefined` = the operator's own. */
+const whoseIs = (said: Pick<Withdrawn, "origin"> | undefined, known: OutboxItem["from"]): OutboxItem["from"] =>
+  said?.origin === undefined ? known : said.origin === "operator" ? undefined : (said.origin ?? "other");
+
 /** What is known of a message that waits: enough to ask for the rest. */
 type Waiting = Pick<OutboxItem, "messageId" | "text" | "cut" | "attachments" | "from">;
 
@@ -198,6 +203,7 @@ export class ChatSession {
       answer: check((...a: Parameters<Transport["answer"]>) => t.answer(...a)),
       again: check((id: string) => t.again(id)),
       retract: check((id: string) => t.retract(id)),
+      dismiss: check((id: string) => t.dismiss(id)),
       cancel: check((stopId: string) => t.cancel(stopId)),
       setMode: check((mode: string) => t.setMode(mode)),
       upload: check((file: File, signal: AbortSignal) => t.upload(file, signal)),
@@ -551,6 +557,7 @@ export class ChatSession {
     if (!item) return;
     if (!known) return this.setItem(messageId, { phase: "failed", reason: "no_connection", unsure: false });
     if (known.delivery?.state === "withdrawn") return this.setItem(messageId, { phase: "failed", reason: "message_withdrawn", unsure: false });
+    if (known.delivery?.state === "dismissed") return this.forget(messageId);
     // Its turn is over and its entry stands on an older page.
     if (known.delivery?.state === "ended" && this.now() - item.createdAt > ACCEPTED_KEPT_MS) return this.forget(messageId);
     this.setItem(messageId, { phase: "accepted", reason: undefined, unsure: false });
@@ -708,6 +715,21 @@ export class ChatSession {
     void this.bringBack(messageId);
   };
 
+  /** "I have seen it": the message whose outcome nobody knows goes. */
+  readonly dismiss = async (messageId: string): Promise<void> => {
+    try {
+      await this.transport.dismiss(messageId);
+      this.forget(messageId);
+    } catch (e) {
+      if (isSignedOut(e)) this.signedOut();
+      const reason = reasonOf(e);
+      // By now somebody can tell: its turn began, or it can be taken back.
+      if (reason === "already_running" || reason === "message_unknown") this.forget(messageId);
+      else if (reason === "unsupported") this.returnAgain(messageId);
+      else this.notify(reason);
+    }
+  };
+
   /** The first try is waited for, further ones go on by themselves. */
   private async bringBack(messageId: string, tries = 0): Promise<void> {
     const current = this.claim(messageId);
@@ -725,7 +747,7 @@ export class ChatSession {
           return item.batch ? undefined : this.notify("already_arrived");
         }
         if (e.reason === "outcome_unknown" && item.to !== "chat")
-          return this.setItem(messageId, { phase: "doubtful", text: e.beside.text || item.text, cut: item.cut && !e.beside.text, attachments: e.beside.attachments?.length ? e.beside.attachments : item.attachments });
+          return this.setItem(messageId, { phase: "doubtful", text: e.beside.text || item.text, cut: item.cut && !e.beside.text, attachments: e.beside.attachments?.length ? e.beside.attachments : item.attachments, from: whoseIs(e.beside, item.from) });
         return this.notReturned(item, e.reason);
       }
       if (tries >= RETURN_TRIES) return this.notReturned(item, reasonOf(e));
@@ -744,14 +766,14 @@ export class ChatSession {
     this.withdrawn.add(messageId);
     if (item.to === "chat") return this.asNew(item);
     if (item.twin) return this.forget(messageId);
-    const whole: OutboxItem = { ...item, text: back?.text || item.text, attachments: back?.attachments?.length ? back.attachments : item.attachments, cut: item.cut && !back?.text, phase: "returned" };
+    const whole: OutboxItem = { ...item, text: back?.text || item.text, attachments: back?.attachments?.length ? back.attachments : item.attachments, cut: item.cut && !back?.text, phase: "returned", from: whoseIs(back, item.from) };
     if (item.to === "bin") {
       this.forget(messageId);
       return this.toBin(whole.cut ? { ...whole, phase: "part" } : whole);
     }
     // The server had no words, and here is only their beginning: that is said,
     // it does not pass for the whole.
-    this.setItem(messageId, item.from ? { ...whole, phase: "found" } : whole.cut ? { ...whole, phase: "part" } : whole);
+    this.setItem(messageId, whole.from ? { ...whole, phase: "found" } : whole.cut ? { ...whole, phase: "part" } : whole);
   }
 
   /** The field has it now. */
@@ -829,6 +851,7 @@ export class ChatSession {
      *  says to be theirs is not taken for it; sent from the field it would go
      *  out in their name. */
     const whose = (m: Withdrawn): OutboxItem["from"] => {
+      if (m.origin !== undefined) return whoseIs(m, undefined);
       const known = m.messageId ? waiting.find((w) => w.messageId === m.messageId) : waiting.find((w) => !w.from && isText(w, m.text ?? ""));
       return known ? known.from : (nameless.find((n) => isText(n, m.text ?? ""))?.from ?? "other");
     };

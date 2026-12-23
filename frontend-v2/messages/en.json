@@ -6770,7 +6770,8 @@
       "differs": "The agent’s record has different words. Shown is what was sent.",
       "doubtful": "Nobody can say whether the agent got it. It may have it already.",
       "withdrawn": "You took this message back. The agent’s record shows that it ran.",
-      "found": "Taken back with the stop"
+      "found": "Taken back with the stop",
+      "seen": "Seen, remove it"
     },
     "reason": {
       "no_connection": "no connection",

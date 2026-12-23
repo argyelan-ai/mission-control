@@ -1121,3 +1121,52 @@ it("the fingerprint of the question goes back unchanged, and nothing when there 
   expect(bodies.map((b) => JSON.parse(b))).toEqual([{ action: "accept", content: { a: 1 }, question: "f-9" }, { action: "cancel" }]);
   vi.unstubAllGlobals();
 });
+
+describe("whose a text is that came back", () => {
+  const stopped = async (item: object) => {
+    server.state = state(1, { working: "yes", queue: [{ messageId: "m", origin: "operator", state: "queued", text: "words" }] });
+    const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: "m", text: "words", ...item }] }) });
+    await s.cancel();
+    return s.getSnapshot().outbox.map((i) => [i.phase, i.from]);
+  };
+  it.each([
+    [{ origin: "operator" }, "returned", undefined],
+    [{ origin: "voice" }, "found", "voice"],
+    [{ origin: null }, "found", "other"],
+    [{}, "returned", undefined], // a server that does not say it yet: what the queue said
+  ])("the server's word counts: %o", async (item, phase, from) => {
+    expect(await stopped(item)).toEqual([[phase, from]]);
+  });
+
+  it("the answer of taking back says it too, and an unknown word is nobody known", async () => {
+    server.state = state(1, { queue: [{ messageId: "m", origin: "operator", state: "queued", text: "words" }] });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ messageId: "m", text: "words", origin: "made up" })));
+    const s = await open({ retract: httpTransport("c").retract });
+    await s.retract("m");
+    expect(s.getSnapshot().outbox).toMatchObject([{ phase: "found", from: "other" }]);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("seen: a message whose outcome nobody knows", () => {
+  const doubtful = async (dismiss: Transport["dismiss"], retract?: Transport["retract"]) => {
+    server.state = state(1, { queue: [{ messageId: "m", origin: "operator", state: "accepted", text: "words" }] });
+    let n = 0;
+    const s = await open({ dismiss, retract: async (id) => { if (n++ && retract) return retract(id); throw new Refused(409, "outcome_unknown", { text: "words" }); } });
+    await s.retract("m");
+    await s.dismiss("m");
+    await tick();
+    return s;
+  };
+  it("goes", async () => {
+    expect((await doubtful(async () => undefined)).getSnapshot().outbox).toEqual([]);
+  });
+  it("somebody can tell by now: it is taken back after all", async () => {
+    const s = await doubtful(async () => { throw new Refused(409, "unsupported"); }, async (id) => ({ messageId: id, text: "words" }));
+    expect(phases(s)).toEqual([["words", "returned", undefined]]);
+  });
+  it("no answer: it stays, and that is said", async () => {
+    const s = await doubtful(async () => { throw new Unreachable(); });
+    expect(s.getSnapshot()).toMatchObject({ outbox: [{ phase: "doubtful" }], notice: { code: "no_connection" } });
+  });
+});

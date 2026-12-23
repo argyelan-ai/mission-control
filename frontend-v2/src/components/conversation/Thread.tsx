@@ -117,7 +117,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
   else if (!items.length) body = <Centered>{t("empty")}</Centered>;
   else
     body = items.map((item) => {
-      if (!("type" in item)) return <Guard key={item.messageId} of={item} instead={part}><LocalMessage item={item} onRetry={item.phase === "unreturned" ? session.returnAgain : session.retryLocal} onDiscard={session.discard} onEdit={session.edit} /></Guard>;
+      if (!("type" in item)) return <Guard key={item.messageId} of={item} instead={part}><LocalMessage item={item} onRetry={item.phase === "unreturned" ? session.returnAgain : session.retryLocal} onDiscard={session.discard} onEdit={session.edit} onDismiss={session.dismiss} /></Guard>;
       if (item.type === "turn") {
         const mine = away && (item.steps.some((s) => s.key === away.firstKey) || item.answers.some((a) => a.key === away.firstKey));
         const runs = item.turn?.status === "running";

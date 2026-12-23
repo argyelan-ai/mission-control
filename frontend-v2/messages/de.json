@@ -6770,7 +6770,8 @@
       "differs": "In den Aufzeichnungen des Agenten steht ein anderer Text. Gezeigt ist, was gesendet wurde.",
       "doubtful": "Niemand kann sagen, ob der Agent sie bekommen hat. Vielleicht hat er sie schon.",
       "withdrawn": "Du hast diese Nachricht zurückgezogen. Die Aufzeichnungen des Agenten zeigen, dass sie trotzdem lief.",
-      "found": "Mit dem Stopp zurückgenommen"
+      "found": "Mit dem Stopp zurückgenommen",
+      "seen": "Gesehen, entfernen"
     },
     "reason": {
       "no_connection": "keine Verbindung",

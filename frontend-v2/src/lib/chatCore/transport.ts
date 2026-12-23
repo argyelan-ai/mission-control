@@ -9,8 +9,8 @@
  */
 import { BASE_URL, getToken } from "@/lib/authToken";
 import { withStreamTicket } from "@/lib/streamTicket";
-import { attachments } from "./clean";
-import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, LivePart, SentAttachment } from "./types";
+import { attachments, whoOf } from "./clean";
+import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, LivePart, Origin, SentAttachment } from "./types";
 
 /** The server answered "no". `reason` is a code the view translates. */
 export class Refused extends Error {
@@ -57,6 +57,9 @@ export interface Withdrawn {
   messageId: string | null;
   text?: string | null;
   attachments?: SentAttachment[] | null;
+  /** Whose words they are; `null` = nobody knows. Missing: the server does not
+   *  say it yet. */
+  origin?: Origin | null;
 }
 
 export interface Transport {
@@ -82,6 +85,9 @@ export interface Transport {
    *  be asked again: the same answer, with the full text. An id the server does
    *  not know is withdrawn from then on (no text). */
   retract(messageId: string): Promise<Withdrawn | undefined>;
+  /** "I have seen it": takes a message out of the queue of which nobody can say
+   *  what became of it (`outcome_unknown`). */
+  dismiss(messageId: string): Promise<void>;
   /** Stops first, then takes back what waits. `stopId`: one per tap; the same
    *  id again gives the same answer and stops nothing a second time (a server
    *  that does not know it yet ignores it). No answer also when the server says
@@ -141,7 +147,7 @@ async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_M
   if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`);
   if (!res.ok) {
     const said = detailOf(body);
-    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments) });
+    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...("origin" in said ? { origin: whoOf(said) } : {}) });
   }
   return (body ? JSON.parse(body) : undefined) as T;
 }
@@ -154,6 +160,9 @@ function detailOf(body: string): Record<string, unknown> {
     return {};
   }
 }
+
+/** An origin this version does not know is nobody known. */
+const withOrigin = (m: Withdrawn): Withdrawn => ("origin" in m ? { ...m, origin: whoOf(m) } : m);
 
 const chatPath = (chatId: string) => `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`;
 /** Where a sent file can be read again (with the token in the header). */
@@ -178,8 +187,15 @@ export function httpTransport(chatId: string): Transport {
       }
     },
     again: (id) => call(`${messagePath(id)}/again`, { method: "POST" }),
-    retract: (id) => call(messagePath(id), { method: "DELETE" }),
-    cancel: (stopId) => post("/cancel", { takeBack: true, stopId }, STOP_TIMEOUT_MS),
+    retract: async (id) => {
+      const back = await call<Withdrawn | undefined>(messagePath(id), { method: "DELETE" });
+      return back && withOrigin(back);
+    },
+    dismiss: (id) => call(`${messagePath(id)}/dismiss`, { method: "POST" }),
+    cancel: async (stopId) => {
+      const said = await post<{ withdrawn?: Withdrawn[]; kept?: string[] } | undefined>("/cancel", { takeBack: true, stopId }, STOP_TIMEOUT_MS);
+      return said && { ...said, withdrawn: said.withdrawn?.map(withOrigin) };
+    },
     answer: (key, action, content, question) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content, ...(question ? { question } : {}) }),
     setMode: (mode) => post("/mode", { mode }),
     upload: (file, signal) => {
