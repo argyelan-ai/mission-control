@@ -33,6 +33,11 @@ class Omp(FakeClient):
     #: How it takes `mode`: "yes", "no" (an error), "silent" (no word of it),
     #: "lies" (it answers, and stays as it was), "push" (says it by itself).
     takes = "yes"
+    loads_in = 0.0
+
+    def load_session(self, *a, **kw):
+        time.sleep(self.loads_in)
+        return super().load_session(*a, **kw)
 
     def __init__(self, sid="sid-1", **kw):
         super().__init__(session_result={"sessionId": sid, "configOptions": self.options("default", "high")}, **kw)
@@ -88,7 +93,7 @@ def chat(tmp_path, monkeypatch):
     def make():
         time.sleep(where.slow)
         children.append(Omp())
-        children[-1].takes = where.takes
+        children[-1].takes, children[-1].loads_in = where.takes, where.slow
         return children[-1]
 
     def start():
@@ -345,3 +350,97 @@ def test_a_switch_of_the_model_with_a_handover(tmp_path, monkeypatch, takes, ran
             assert chat.wait_idle(5) and back.ran_in == [("on the old one", "plan")]
     finally:
         p.close()
+
+
+def test_a_disk_that_takes_nothing_means_that_it_is_not_on(chat, monkeypatch):
+    """Kept only in memory it would be gone with the next start, silently."""
+    real = acp_chat.os.replace
+
+    def full(a, b):
+        if str(b).endswith("acp-chat.json"):
+            raise OSError(28, "No space left on device")
+        return real(a, b)
+
+    with monkeypatch.context() as m:
+        m.setattr(acp_chat.os, "replace", full)
+        said = chat.sess.config("mode", "plan")
+        assert (said["ok"], said["error"]) == (False, "mode_not_set") and "disk" in said["detail"]
+        assert chat.value("mode") == "default" and chat.child().now["mode"] == "default"
+    chat.again()
+    assert chat.send() == [("go", "default")]
+
+
+@pytest.mark.parametrize("wait", [0, 0.05, 0.15, 0.3])
+def test_a_tap_and_a_message_on_a_dead_child(chat, wait):
+    """The message comes while the switch is just opening it."""
+    chat.child().dies()
+    chat.slow = 0.2
+    tap = threading.Thread(target=chat.sess.config, args=("mode", "plan"))
+    tap.start()
+    time.sleep(wait)
+    chat.sess.prompt("go", origin="operator")
+    assert chat.sess.wait_idle(5)
+    tap.join(5)
+    assert chat.cards() == [] and len([x for c in chat.children for x in c.ran_in]) == 1 and len(chat.children) == 2
+
+
+def test_the_way_out_when_the_agent_offers_no_mode(chat, monkeypatch):
+    chat.sess.config("mode", "plan")
+    with_mode = Omp.options
+    monkeypatch.setattr(Omp, "options", staticmethod(lambda *a: with_mode(*a)[1:]))
+    chat.takes = "no"
+    chat.again()
+    assert chat.send("one") == []
+    before = len(chat.cards())
+    assert chat.sess.config("mode", "default")["ok"] and len(chat.cards()) == before
+    assert len(chat.send("two")) == 1
+
+
+def test_a_pick_that_did_not_fit_once_never_comes_back(chat):
+    chat.sess.pick_model("mc/b")
+    for selector in ("mc/other", "mc/a"):
+        chat.selector[0] = selector
+        chat.again()
+    assert chat.value("model") != "mc/b" and "model" not in json.loads(chat.file.read_text())["choices"]
+
+
+def test_a_level_the_model_does_not_know_is_no_error_card(chat, monkeypatch):
+    chat.sess.config("thinking", "low")
+    with_low = Omp.options
+
+    def without(mode, thinking, model="mc/a"):
+        rows = with_low(mode, thinking, model)
+        rows[-1]["options"] = [{"value": "high", "name": "high"}]
+        return rows
+
+    monkeypatch.setattr(Omp, "options", staticmethod(without))
+    chat.again()
+    chat.again()
+    assert chat.cards() == [] and not [c for c in chat.child().calls if c[0] == "set_config_option" and c[2] == "thinking"]
+
+
+def test_a_level_the_agent_refuses_is_asked_for_once(chat, monkeypatch):
+    chat.sess.config("thinking", "low")
+    real = Omp.set_config_option
+
+    def refuses(self, sid, key, value, timeout=30.0):
+        if key == "thinking":
+            self.calls.append(("set_config_option", sid, key, value))
+            raise acp_client.ACPError("invalid value")
+        return real(self, sid, key, value, timeout)
+
+    monkeypatch.setattr(Omp, "set_config_option", refuses)
+    chat.again()
+    chat.again()
+    assert chat.cards() == [] and not [c for c in chat.child().calls if c[2:3] == ("thinking",)]
+
+
+def test_a_chat_without_plan_mode_waits_for_nothing(chat, monkeypatch):
+    monkeypatch.setattr(acp_chat, "MODE_WORD_S", 5)
+    chat.sess.config("mode", "plan")
+    chat.sess.config("mode", "default")
+    chat.takes = "silent"
+    began = time.monotonic()
+    chat.again()
+    assert chat.send() and chat.send() and time.monotonic() - began < 2
+    assert len([c for c in chat.child().calls if c[2:3] == ("mode",)]) == 1

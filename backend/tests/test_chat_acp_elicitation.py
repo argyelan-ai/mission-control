@@ -209,8 +209,15 @@ async def test_no_switch_without_two_reported_modes(acp_agent, monkeypatch):
     t = _install(monkeypatch, _Transport(), only_default)
     assert await agent_chat_input.mode_capabilities(acp_agent) == {"modeOptions": [], "mode": None}
     with pytest.raises(agent_chat_input.InputNotSupportedError):
+        await agent_chat_input.set_mode(acp_agent, "plan")
+    assert t.calls == []
+    # Out of plan mode there is always a way: the daemon keeps every message
+    # back until the operator lets it go.
+    for state in (only_default, None, {"configOptions": []}):
+        t = _install(monkeypatch, _Transport(), state)
         await agent_chat_input.set_mode(acp_agent, "default")
-    _install(monkeypatch, t, None)
+        assert t.calls == [("config", "mode", "default")]
+    t = _install(monkeypatch, _Transport(), None)
     assert await agent_chat_input.mode_capabilities(acp_agent) == {"modeOptions": [], "mode": None}
     assert await agent_chat_input.mode_capabilities(_StubAgent(harness="claude")) == {
         "modeOptions": [], "mode": None}

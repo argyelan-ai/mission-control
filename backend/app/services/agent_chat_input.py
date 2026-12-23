@@ -1564,6 +1564,12 @@ async def answer_elicitation(
     raise AcpChatRefusedError(str(error or "unknown"))  # _raise_for_acp_refusal only returns for card refusals
 
 
+#: The mode without plan. Going back to it is never refused here: a chat
+#: whose agent offers no modes any more would keep every message out
+#: (docs/specs/chat-over-acp.md, "What the operator chose holds").
+RESTING_MODE = "default"
+
+
 async def set_mode(agent, mode: str, *, chat_id: str | None = None) -> None:
     """Plan mode on/off (P3): ``config id=mode``. Only values the agent
     reports itself in ``configOptions[id=mode]`` (omp: ``default`` and — when
@@ -1575,9 +1581,9 @@ async def set_mode(agent, mode: str, *, chat_id: str | None = None) -> None:
     state = await _acp_state(agent, chat_id) if chat_id else None
     options, _current = _acp_config_option(state or await _acp_state(agent), "mode")
     values = [o["value"] for o in options]
-    if len(values) < 2:
+    if len(values) < 2 and mode != RESTING_MODE:
         raise InputNotSupportedError()
-    if mode not in values:
+    if mode not in values and mode != RESTING_MODE:
         raise ValueError(f"mode not offered by this agent: {mode!r}")
     answer = await _control_transport(agent, chat_id).config("mode", mode)
     if not answer.get("ok"):

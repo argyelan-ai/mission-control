@@ -448,3 +448,16 @@ async def test_a_new_conversation_keeps_plan_mode(chat, daemon):  # noqa: F811
     await chat.send("This is the second message.")
     await until(chat, ID, "ended")
     assert _set_to(await daemon.state())["mode"] == "plan"
+
+
+@pytest.mark.parametrize("gap", [0, 0.1, 0.3, 0.8])
+async def test_a_tap_on_the_switch_and_a_message_while_the_child_is_dead(chat, daemon, box, gap):  # noqa: F811
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    box._exec("pkill -9 omp")
+    await asyncio.sleep(1)
+    tap = asyncio.create_task(daemon.config("mode", "plan"))
+    await asyncio.sleep(gap)
+    await chat.send("This is the second message.")
+    assert (await until(chat, ID, "ended"))["reason"] == "answered"
+    await tap

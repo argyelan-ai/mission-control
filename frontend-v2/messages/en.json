@@ -5076,7 +5076,7 @@
       "plan": "Plan",
       "default": "Standard",
       "switchTo": "Switch to {mode} mode",
-      "planHint": "Plan mode: the agent only reads and drafts a plan; you approve it before any change.",
+      "planHint": "Plan mode: the agent is asked to plan only. Its file tools are blocked, but commands can still run and change things.",
       "failed": "Mode not switched — try again.",
       "busy": "The agent is busy — switch the mode when the reply has ended.",
       "questionOpen": "Answer the open question first, then switch the mode."
@@ -6837,7 +6837,7 @@
       "waiting": "Waiting for you",
       "uploading": "{name} is uploading",
       "remove": "Remove {name}",
-      "planOn": "Plan mode is on: the agent only reads and drafts a plan",
+      "planOn": "Plan mode is on: the agent is asked to plan only. Its file tools are blocked, but commands can still run.",
       "planOff": "Plan mode is off",
       "model": "Model {name}",
       "context": "Context {pct} % full",

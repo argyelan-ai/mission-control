@@ -5076,7 +5076,7 @@
       "plan": "Plan",
       "default": "Standard",
       "switchTo": "In den Modus {mode} wechseln",
-      "planHint": "Plan-Modus: der Agent liest nur und entwirft einen Plan; du gibst ihn frei, bevor etwas geändert wird.",
+      "planHint": "Plan-Modus: Der Agent soll nur planen. Seine Datei-Werkzeuge sind gesperrt, aber Befehle können weiterhin laufen und etwas ändern.",
       "failed": "Modus nicht gewechselt — bitte nochmal versuchen.",
       "busy": "Der Agent arbeitet gerade — wechsle den Modus, wenn die Antwort fertig ist.",
       "questionOpen": "Erst die offene Rückfrage beantworten, dann den Modus wechseln."
@@ -6837,7 +6837,7 @@
       "waiting": "Wartet auf dich",
       "uploading": "{name} wird hochgeladen",
       "remove": "{name} entfernen",
-      "planOn": "Plan-Modus ist an: Der Agent liest nur und entwirft einen Plan",
+      "planOn": "Plan-Modus ist an: Der Agent soll nur planen. Seine Datei-Werkzeuge sind gesperrt, aber Befehle können weiterhin laufen.",
       "planOff": "Plan-Modus ist aus",
       "model": "Modell {name}",
       "context": "Kontext {pct} % voll",

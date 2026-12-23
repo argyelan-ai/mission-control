@@ -898,6 +898,10 @@ When `OMP_DRIVER=acp`, `start_native` additionally opens tmux window 3 `win3`: `
 
 ### What the operator chose holds
 
+What plan mode is in omp 18.14.2 (tried): the agent is asked to plan; `write` and `edit` are refused outside the plan file;
+helpers it starts then get reading tools only (`read`, `grep`, `glob`, `web_search`). **`bash` and `eval` still run**, and they
+can change anything. So no text in MC may promise that nothing changes.
+
 omp keeps a session's thinking level in its file and **forgets its mode**: a session that is opened again stands on
 `default` (18.14.2, tried: the child died, the daemon started anew). A picked model is the daemon's own knowledge and was gone
 with it. So the daemon keeps `choices` in the pointer's file: `{"mode", "thinking", "model": {"value", "over"}}`.
@@ -908,10 +912,11 @@ with it. So the daemon keeps `choices` in the pointer's file: `{"mode", "thinkin
 - It ends with the operator's own switch, which works even when the agent answers nothing, or when omp leaves plan mode after an
   approved plan. What a session says while it is being opened is no choice.
 - `/new` and a chat switch take the mode along; a handoff turn that cannot have it does not run (the switch fails, F6).
-- `config` opens a child that died while the chat rested.
+- `config` opens a child that died while the chat rested. A message that comes meanwhile waits for that child.
+- A disk that does not take `choices` means that plan mode is not on: `config` answers `mode_not_set`.
 - Without `choices` (the first start after an update) the mode in the old state mirror counts.
 - A picked model holds as long as the agent's own selector is `over`, the one it was picked over. After a runtime switch the
-  chat follows again.
+  chat follows again, for good: a pick that did not fit once is forgotten.
 
 Other harnesses on this daemon: Hermes has no plan mode; its option of the category `mode` (`edit_approval_policy`) has another
 id and is neither offered nor kept. Claude Code's further chats run without this daemon and have no plan mode in MC.

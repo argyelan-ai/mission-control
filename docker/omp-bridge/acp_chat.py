@@ -365,7 +365,8 @@ class SessionLoadRefused(Exception):
         self.data = dict(data or {})
 
 
-#: The mode in which the agent reads and drafts, and changes nothing.
+#: The mode in which the agent is asked to plan: omp blocks its file tools and
+#: its helpers get reading tools only. `bash` and `eval` still run (18.14.2).
 PLAN_MODE = "plan"
 #: So long the agent may take to say its mode when its answer does not.
 MODE_WORD_S = 2.0
@@ -1603,14 +1604,17 @@ class ChatSession:
         if isinstance(pick, dict) and isinstance(pick.get("value"), str) and self._model_resolver is not None \
                 and pick.get("over") == self._resolve_selector():
             self._model, self._model_resolver = pick["value"], None
+        elif pick is not None:
+            self._choose(model=None)  # for good: the runtime may come back, the pick does not
 
-    def _choose(self, **choices: Any) -> None:
+    def _choose(self, **choices: Any) -> bool:
         """Remembered at once; None forgets one. Never touches the pointer
-        beside it: during a chat switch that still names the old session."""
+        beside it: during a chat switch that still names the old session.
+        False: the disk did not take it, so it ends with this daemon."""
         with self._lock:
             kept = {k: v for k, v in {**self._choices, **choices}.items() if v is not None}
             if self._closed or kept == self._choices:
-                return
+                return True
             self._choices = kept
             payload = {**_read_json_object(self.persist_file), "choices": kept}
             tmp = self.persist_file.with_suffix(".json.tmp")
@@ -1621,6 +1625,8 @@ class ChatSession:
                 os.replace(tmp, self.persist_file)
             except OSError:
                 logger.warning("the operator's choices are not persisted: %s", self.persist_file)
+                return False
+        return True
 
     def _remember_pick(self) -> None:
         """The model this session runs, when it is an explicit pin."""
@@ -1635,8 +1641,13 @@ class ChatSession:
     def _as_chosen(self) -> None:
         """A session was opened: set again what it has forgotten."""
         level, option = self._choices.get("thinking"), self._thinking_option_id()
-        if level is not None and option and self._config_value(option) not in (None, level):
-            self.config(option, level)
+        # A level this model does not know is no fault to show at every opening.
+        known = {v.get("value") for o in self._config_options if o.get("id") == option
+                 for v in o.get("options") or [] if isinstance(v, dict)}
+        if level in known and self._config_value(option) not in (None, level):
+            with self._config_lock:
+                if not self._config_locked(option, level, quiet=True).get("ok"):
+                    self._choose(thinking=None)
         self._confirm_mode()
 
     def _confirm_mode(self) -> Optional[str]:
@@ -1645,6 +1656,9 @@ class ChatSession:
         an agent that acts where a plan was wanted cannot be undone."""
         with self._config_lock:
             why = self._ask_for_mode()
+            if self._choices.get("mode") != PLAN_MODE:
+                with self._lock:  # asked once; nothing waits for the answer
+                    self._mode_in = (self._client, self._session_id)
         if why is None or self._choices.get("mode") != PLAN_MODE:
             return None
         with self._lock:
@@ -1673,7 +1687,7 @@ class ChatSession:
         except Exception as exc:  # noqa: BLE001
             return f"{exc}" or type(exc).__name__
         said = next((o.get("currentValue") for o in reply or [] if o.get("id") == "mode"), None)
-        deadline = time.monotonic() + MODE_WORD_S
+        deadline = time.monotonic() + (MODE_WORD_S if wanted == PLAN_MODE else 0)
         while said is None and time.monotonic() < deadline:
             with self._lock:
                 said = self._mode_said[1] if self._mode_said and self._mode_said[0] == here else None
@@ -2461,21 +2475,33 @@ class ChatSession:
         once — the operator's chip while `_pin_model` runs — a thinking
         reply built before a model switch could land after the model reply
         and bring back the old model and its ladder."""
-        if option_id == "mode" and value != PLAN_MODE and self._config_value("mode") == value:
+        shown = self._config_value("mode")
+        if option_id == "mode" and value != PLAN_MODE and shown in (value, None):
             # Plan mode could not be set again, and the operator lets it go:
-            # that always works, whatever the agent answers.
+            # that always works, whatever the agent answers or offers.
             self._choose(mode=value)
+            if shown is None:
+                return {"ok": True, "configOptions": self.state()["configOptions"]}
         if not self._reopen_if_dead(only_at_rest=True):
             return {"ok": False, "error": "process_exit"}
-        before = self._choices.get("mode")
+        before, resting = self._choices.get("mode"), shown
         with self._config_lock:
             answer = self._config_locked(option_id, value)
         if option_id == "mode" and answer.get("ok") and (why := self._confirm_mode()) is not None:
             self._choose(mode=before)  # he is told that it is not on
             return {"ok": False, "error": MODE_NOT_SET, "detail": why}
+        if option_id == "mode" and value == PLAN_MODE and answer.get("ok") and not self._stored("mode", value):
+            # It would be gone with the next start, without a word.
+            with self._config_lock:
+                self._config_locked("mode", resting if resting not in (None, PLAN_MODE) else "default")
+            return {"ok": False, "error": MODE_NOT_SET, "detail": "the disk does not take it"}
         return answer
 
-    def _config_locked(self, option_id: str, value: Any) -> dict:
+    def _stored(self, name: str, value: Any) -> bool:
+        held = _read_json_object(self.persist_file).get("choices")
+        return isinstance(held, dict) and held.get(name) == value
+
+    def _config_locked(self, option_id: str, value: Any, *, quiet: bool = False) -> dict:
         """config() body. Caller holds `_config_lock`, not `_lock`."""
         if option_id == "model" and self._is_alias(value):
             # An alias restores an old session; the engine does not serve
@@ -2497,6 +2523,8 @@ class ChatSession:
         except Exception as exc:  # noqa: BLE001 — any failure is chat-visible
             detail = f"{exc}"
             code = "provider_error" if _PROVIDER_ERROR_RE.search(detail) else "rpc_error"
+            if quiet:
+                return {"ok": False, "error": code, "detail": detail}
             self._emit_error(code, detail,
                              text=f"Einstellung {option_id}={value!r} abgelehnt: {detail}")
             return {"ok": False, "error": code, "detail": detail}
@@ -2925,9 +2953,8 @@ class ChatSession:
             # The child died while idle (SIGTERM, recycler): nothing of this
             # turn is lost yet — reload the session quietly, then prompt.
             # A prompt to a dead child would only fail (incident 13.11.2026).
-            if not self._client_alive():
-                logger.info("omp child gone before turn %d — reloading the session", turn)
-                restart_failed = not self._reopen_if_dead()
+            # Asked under the lock: the operator's switch may just be opening it.
+            restart_failed = not self._reopen_if_dead()
             # The runtime may have moved on since the session was opened.
             self._follow_runtime_model()
             # A prompt Mission Control wrote is its event in the chat, not
@@ -3200,8 +3227,11 @@ class ChatSession:
         with self._reopen_lock:
             with self._lock:
                 there, busy = self._client is not None and self._session_id is not None, self._busy
-            if not there or self._client_alive() or (only_at_rest and busy):
+            if self._client is not None and self._client_alive() and (there or not only_at_rest):
                 return True
+            if only_at_rest and (busy or not there):
+                return True
+            logger.info("omp child gone — reloading the session")
             return self._restart_child()
 
     def _restart_child(self) -> bool:

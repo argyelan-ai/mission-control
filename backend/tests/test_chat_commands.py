@@ -279,7 +279,9 @@ async def test_not_while_something_runs_and_not_where_there_is_no_choice(ask, wi
     wire.says["config"] = {"ok": False, "error": "other"}
     assert await ask(place.own, "/mode", {"mode": "plan"}) == _no(409, "agent_refused")
     wire.states[None] = _modes("default")
-    assert await ask(place.own, "/mode", {"mode": "default"}) == _no(409, "unsupported")
+    assert await ask(place.own, "/mode", {"mode": "plan"}) == _no(409, "unsupported")
+    wire.says["config"] = {"ok": True}
+    assert await ask(place.own, "/mode", {"mode": "default"}) == (200, {}), "out of plan mode there is always a way"
 
 
 # ── Files ────────────────────────────────────────────────────────────────

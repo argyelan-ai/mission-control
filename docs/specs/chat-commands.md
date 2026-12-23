@@ -247,6 +247,7 @@ approval it stops the agent).
 
 - **200** `{}`; the switch follows `state.mode.value`, never this answer.
 - **409** `agent_busy`: not while a turn runs or a question is open. **409** `unsupported`: this chat does not offer it.
+  `default` is always taken: it is the way out of a plan mode that cannot be set again.
 
 ## Every refusal
 
