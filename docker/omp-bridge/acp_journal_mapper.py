@@ -47,6 +47,8 @@ MAX_CAUSE_CHARS = 8000
 MAX_DETAILS_CHARS = 16 * 1024
 #: The extension cuts a text here (mc-chat-ext.mjs, LIMIT).
 REPORT_CHARS = 128 * 1024
+#: So much of the end of a message is kept to know it again.
+ASKED_CHARS = 500
 #: How often the growing part is written to the open-state file.
 OPEN_STATE_INTERVAL_MS = 250
 #: omp tries again by itself when the model does not answer (measured: 10
@@ -325,7 +327,7 @@ class JournalMapper:
         message_id = message_id or f"local-{self._new_id()}"
         turn = self.prompt = _Turn.new(f"t-{self._new_id()}", message_id)
         self.accepted.pop(message_id, None)
-        turn["last"] = self.journal.tick()
+        turn["last"], turn["asked"] = self.journal.tick(), (text or "").strip()[-ASKED_CHARS:]
         self.journal.write({"type": "turn_started", "turn": turn["id"], "trigger": "message",
                             "message": message_id, "attempt": attempt,
                             "model": model, "effort": effort,
@@ -834,11 +836,12 @@ class JournalMapper:
             return self._own_begins(report)
         if role == "user":
             self._own_is_over("no_end_seen")
-            for turn in (prompt, ended):
-                if turn is not None and not turn["user_seen"]:
-                    turn["user_seen"] = True
-                    return turn
-            return None
+            waiting = [t for t in (prompt, ended) if t is not None and not t["user_seen"]]
+            # Reported so late that the next message is out: its words tell.
+            waiting.sort(key=lambda t: not self._asks(t, report))
+            if waiting:
+                waiting[0]["user_seen"] = True
+            return waiting[0] if waiting else None
         if role == "custom":
             return prompt if asked and prompt["user_seen"] else self._own_begins(report)
         for turn in (prompt, ended):
@@ -847,6 +850,13 @@ class JournalMapper:
         if asked and prompt["user_seen"]:
             return prompt
         return own or self._own_begins(report)
+
+    @staticmethod
+    def _asks(turn: _Turn, report: dict) -> bool:
+        """Are these the words of this turn's message? MC puts context in
+        front of them."""
+        words = _squeeze(turn.get("asked"))
+        return bool(words) and _squeeze(report.get("text")).endswith(words)
 
     def missing_reports(self) -> int:
         """How many messages of the open turn nobody has reported yet."""
