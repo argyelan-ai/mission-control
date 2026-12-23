@@ -285,6 +285,28 @@ async def test_copy_ids_changed(place, capsys):
         assert (await s.get(Chat, chat.id)).core_since is None
 
 
+async def test_a_count_that_fails_leaves_the_refusal_as_it_is(place, capsys, monkeypatch):
+    """The dry run meets a database error (a deadlock): the refusal says its
+    reason and what helps, only without the numbers."""
+    from sqlalchemy.exc import OperationalError
+
+    from app.services.chat_core import write
+
+    chat = await moved_case(place, "story")
+    await handover.hand_over(chat.id)
+    path = chat.paths["today"]
+    path.write_text(path.read_text().replace("acp", "bcp"))
+
+    async def dead(*a, **kw):
+        raise OperationalError("UPDATE", {}, Exception("deadlock detected"))
+
+    with monkeypatch.context() as m:
+        m.setattr(write, "refresh_state", dead)
+        out = await says_no(capsys, "back", chat.id, "copy_ids_changed")
+    assert "With --all-the-same," not in out and "OperationalError" not in out, out
+    await foretold(capsys, "back", chat.id, "copy_ids_changed")
+
+
 async def test_old_copy_incomplete(place, capsys):
     chat = await moved_case(place, "story")
     await handover.hand_over(chat.id)

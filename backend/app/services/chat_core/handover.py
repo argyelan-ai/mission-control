@@ -447,7 +447,8 @@ async def _rehearsed(*args: Any, **more: int) -> dict[str, Any] | None:
     try:
         with _quiet():
             return await _move(*args, rehearse=True, **more)
-    except CannotMove:
+    except Exception:  # noqa: BLE001 — a refusal is said all the same, only without the numbers
+        logger.warning("the numbers of --all-the-same could not be counted", exc_info=True)
         return None
 
 
@@ -480,14 +481,10 @@ async def _move(
             raise CannotMove("message_waits")
         rows = [r for r in (await db.execute(select(_shadow_sessions).where(
             _shadow_sessions.c.chat_id == chat_id))).mappings().all() if r["native_session_id"] in cuts]
-        # Today's writers wrote on after the cuts were read: what came is in
-        # no cut, and the core may not have it yet. The next round reads it
-        # all again. By what came, not by sizes: a copy can become shorter.
-        came = (await db.execute(select(_sessions.c.native_session_id, _entries.c.source_key).join(
-            _sessions, _sessions.c.id == _entries.c.session_id).where(
-            _entries.c.chat_id == chat_id, _entries.c.rev >= came_since, _sessions.c.native_session_id.in_(list(cuts)),
-            chat_record.transcript_rows(_entries.c.source_key)))).all()
-        if any(key not in cuts[native].all for native, key in came):
+        # Somebody wrote into the chat after the cuts were read (today's import,
+        # its live writer, MC itself): what came is in no cut, and the core
+        # may not have it yet. The next round reads it all again.
+        if (await db.execute(select(Chat.__table__.c.next_rev).where(Chat.__table__.c.id == chat_id))).scalar_one() != came_since:
             return None
         move, before = await _begin_move(db, chat_id, "there"), await _count(db, chat_id)
         move.copies = {n: fp for r in rows if (fp := cuts[n := r["native_session_id"]].fingerprint()) is not None}
@@ -709,8 +706,8 @@ async def take_back(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
     try:
         with _quiet():
             refused.then = await _taken_back(chat_id, copies, cleared, since, rehearse=True)
-    except CannotMove:
-        pass
+    except Exception:  # noqa: BLE001 — a refusal is said all the same, only without the numbers
+        logger.warning("the numbers of --all-the-same could not be counted", exc_info=True)
     raise refused
 
 

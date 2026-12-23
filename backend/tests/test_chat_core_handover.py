@@ -19,7 +19,7 @@ from app.config import settings
 from app.models.chat_record import Chat, ChatEvent, ChatSentMessage, ChatSession
 from app.services import chat_compare, chat_journals, chat_messages, chat_record
 from app.services.chat_core import handover, ingest, shadow, write
-from app.services.chat_record_import import import_all
+from app.services.chat_record_import import agent_snapshot, import_all, imported_items
 from app.utils import utcnow
 from tests.chat_journal_kit import entries, from_before, to_end, words_kept  # noqa: F401 — fixture used by name
 from tests.test_chat_core_compare import lay, load
@@ -643,8 +643,10 @@ async def test_the_way_back_works_when_the_core_is_switched_off(place, monkeypat
     assert not (await picture(chat.id))["core"]
 
 
-async def test_what_todays_writer_brings_between_the_cut_and_the_lock_comes_once(place, monkeypatch):
-    """The agent goes on just after the cut was read: today's import has its
+@pytest.mark.parametrize("who", ["import", "live writer"])
+async def test_what_todays_writer_brings_between_the_cut_and_the_lock_comes_once(place, monkeypatch, who):
+    """The agent goes on just after the cut was read: today's import, or its
+    live writer row by row (``LiveRecorder``, which notes no size), has its
     turn, the core's ingester not yet. After the move and the ingester, the
     chat has every entry once, as the core has them."""
     first, whole = halves(load("story"), 28)
@@ -656,8 +658,16 @@ async def test_what_todays_writer_brings_between_the_cut_and_the_lock_comes_once
         cut = await real(*a, **kw)
         if not done:
             done.append(lay(place.root, whole))
-            async with _db() as s:
-                assert not (await import_all(s)).errors
+            if who == "import":
+                async with _db() as s:
+                    assert not (await import_all(s)).errors
+            else:
+                files = await chat_journals.old_copies(place.agent)
+                for key, ev in imported_items(agent_snapshot(place.agent), files.adapter, files[chat.native])[0]:
+                    async with _db() as s:
+                        row = (await s.exec(select(ChatSession).where(ChatSession.native_session_id == chat.native))).one()
+                        await chat_record.upsert_events(s, row.chat_id, row.id, [(key, ev)])
+                        await s.commit()
         return cut
 
     monkeypatch.setattr(handover, "BETWEEN_S", 0)
