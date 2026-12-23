@@ -24,7 +24,7 @@ export type SentStatus =
   | { kind: "starting" }
   | { kind: "lost"; /** By a stop, before the agent had it. */ stopped?: boolean }
   /** The turn broke off; `code` says why, `detail` in the source's words. */
-  | { kind: "broken"; code: string | null; detail: string | null; steps: number; attempt: number; newest: boolean }
+  | { kind: "broken"; code: string | null; detail: string | null; steps: number; attempt: number; newest: boolean; /** The agent did nothing with it: sending it once more does no work twice. */ untouched: boolean }
   /** The turn ran to its end without a word. Trying again is a new message. */
   | { kind: "empty"; newest: boolean };
 
@@ -197,6 +197,10 @@ function sameItem(a: TimelineItem, b: TimelineItem): boolean {
   return a.turn === o.turn && sameList(a.steps, o.steps) && sameList(a.waiting, o.waiting) && sameList(a.answers, o.answers);
 }
 
+/** Something the agent did in a turn, whatever became of it. */
+const isWork = (ev: ChatEntry["event"]): boolean =>
+  ev.kind === "tool" || ev.kind === "thinking" || ev.kind === "plan" || ev.kind === "request" || (ev.kind === "message" && ev.role === "assistant");
+
 /** `before`: the timeline shown until now. An item that did not change stays
  *  the same object, so a long chat draws only what moves. */
 export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
@@ -211,19 +215,25 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   /** Messages that are not the operator's, by id: they stand before the turn
    *  they began, like the operator's, so that nobody has to unfold it. */
   const foreign = new Map<string, ChatEntry>();
-  let newestMessage: string | null = null;
+  /** Every turn of a message, in their order: one for each attempt. */
+  const attempts = new Map<string, ChatEntry[]>();
+  /** The turns in which the agent did anything at all. */
+  const worked = new Set<string>();
   let plan: { event: PlanEvent; turn: string | null } | null = null;
   for (const e of stored) {
     const ev = e.event;
+    if (e.turn && isWork(ev)) worked.add(e.turn);
     if (ev.kind === "turn" && e.turn) {
       turns.set(e.turn, ev);
       if (ev.status === "running") running.push(ev);
-      if (ev.message) turnOfMessage.set(ev.message, { id: e.turn, turn: ev });
+      if (ev.message) {
+        turnOfMessage.set(ev.message, { id: e.turn, turn: ev });
+        attempts.set(ev.message, [...(attempts.get(ev.message) ?? []), e]);
+      }
     } else if (ev.kind === "plan") plan = { event: ev, turn: e.turn };
     else if (isUnrecorded(e)) unrecorded.set(e.key, e);
     else if (ev.kind === "message" && isOperator(ev)) {
-      if (ev.message) messages.set(ev.message, e);
-      newestMessage = e.key;
+      messages.set(ev.message ?? e.key, e);
     } else if (ev.kind === "message" && ev.role === "user" && ev.message) foreign.set(ev.message, e);
   }
   const runs = (turn: string | null) => turn !== null && turns.get(turn)?.status === "running";
@@ -237,7 +247,35 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   const begins = s.state?.turn?.status === "unknown" && !running.length;
   const waitsAs = (of: QueuedMessage["state"]) => (of === "handed_over" || (of === "queued" && begins) ? "starting" : of);
 
+  const waitingAs = (q: QueuedMessage): SentStatus => {
+    const state = waitsAs(q.state);
+    return state === "lost" ? { kind: "lost", stopped: q.reason === "cancelled" } : state === "queued" ? { kind: "queued", down } : { kind: state as "accepted" | "starting" };
+  };
   const down = s.state?.working === "no" && PROGRAM_GONE.has([...turns.values()].at(-1)?.code ?? "");
+
+  // A message that was sent again stands where it is tried now. An attempt the
+  // agent did nothing with says nothing any more then. What had begun to work
+  // stays, and its message with it.
+  const waits = new Set((s.state?.queue ?? []).flatMap((q) => (q.messageId ? [q.messageId] : [])));
+  const over = new Set<string>();
+  /** Of a message that moved: the attempt it stands at; `null` = it waits, behind everything. */
+  const movedTo = new Map<string, ChatEntry | null>();
+  for (const [message, tries] of attempts) {
+    if (!messages.has(message)) continue;
+    const waiting = waits.has(message) && turns.get(tries.at(-1)!.turn!)?.status === "ended";
+    const gone = (waiting ? tries : tries.slice(0, -1)).filter((e) => !worked.has(e.turn!));
+    if (!gone.length) continue;
+    for (const e of gone) over.add(e.turn!);
+    movedTo.set(message, tries.find((e) => !over.has(e.turn!)) ?? null);
+  }
+  const placeOf = (e: ChatEntry, message?: string | null): Position => {
+    const to = message ? movedTo.get(message) : undefined;
+    return to === undefined ? e : to ?? { ts: null, seq: Number.MAX_SAFE_INTEGER };
+  };
+  const newestMessage = [...messages].reduce<{ key: string; at: Position } | null>((last, [id, e]) => {
+    const at = placeOf(e, id);
+    return !last || comparePosition(at, last.at) > 0 ? { key: e.key, at } : last;
+  }, null)?.key;
 
   const items: TimelineItem[] = [];
   const turnItems = new Map<string, TurnItem>();
@@ -264,20 +302,21 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     item.answers = [];
     item.steps.push(step);
   };
-  const addMessage = (e: ChatEntry, ev: MessageEvent) => {
+  const addMessage = (e: ChatEntry, ev: MessageEvent, waiting?: SentStatus) => {
     loose = null;
     placed.add(e.key);
+    const place = waiting ? { ts: null, seq: items.length } : placeOf(e, ev.message);
     items.push({
       ...refOf(e),
       type: "message",
       key: e.key,
-      at: { ts: e.ts, seq: e.seq },
+      at: { ts: place.ts, seq: place.seq },
       messageId: ev.message ?? null,
       text: ev.text,
       attachments: ev.attachments ?? [],
       differs: ev.differs,
       withdrawn: ev.withdrawn,
-      status: statusOf(ev.message ? turnOfMessage.get(ev.message) : undefined, newestMessage === e.key, stored),
+      status: waiting ?? statusOf(ev.message ? turnOfMessage.get(ev.message) : undefined, newestMessage === e.key, stored, worked),
     });
   };
 
@@ -289,6 +328,12 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
 
   for (const e of entries) {
     const ev = e.event;
+    if (ev.kind === "message" && isOperator(ev)) {
+      // One that moved comes with the attempt it stands at.
+      if (!placed.has(e.key) && !(ev.message && movedTo.has(ev.message))) addMessage(e, ev);
+      continue;
+    }
+    if (e.turn && over.has(e.turn)) continue;
     if (ev.kind === "turn") {
       loose = null;
       // The message stands a moment behind the turn it began: it comes first.
@@ -302,10 +347,6 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     if (ev.kind === "plan" || placed.has(e.key)) continue;
     if (isUnrecorded(e)) {
       addNote(e);
-      continue;
-    }
-    if (ev.kind === "message" && isOperator(ev)) {
-      addMessage(e, ev);
       continue;
     }
     if (ev.kind === "message" && ev.role === "assistant") {
@@ -348,6 +389,8 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
 
   const messageIds = new Set([...messages.keys(), ...foreign.keys(), ...[...unrecorded.keys()].flatMap((k) => (k.startsWith("msg:") ? [k.slice(4)] : []))]);
   for (const [n, q] of (s.state?.queue ?? []).entries()) {
+    const known = q.messageId && movedTo.get(q.messageId) === null ? messages.get(q.messageId) : undefined;
+    if (known && !placed.has(known.key)) addMessage(known, known.event as MessageEvent, waitingAs(q));
     if (q.messageId && messageIds.has(q.messageId)) continue;
     if (q.origin !== "operator") {
       if (q.messageId) messageIds.add(q.messageId);
@@ -356,7 +399,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     }
     if (q.messageId) messageIds.add(q.messageId);
     // It has no place yet: behind everything that has one.
-    items.push({ id: null, nativeRef: null, type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: q.state === "lost" ? { kind: "lost", stopped: q.reason === "cancelled" } : waitsAs(q.state) === "queued" ? { kind: "queued", down } : { kind: waitsAs(q.state) } });
+    items.push({ id: null, nativeRef: null, type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: waitingAs(q) });
   }
 
   const unheard = s.state?.turn?.status === "unknown";
@@ -393,14 +436,14 @@ function addFile(item: TurnItem, edit: NonNullable<ToolEvent["diffs"]>[number]) 
   else item.files.push({ path: edit.path, edits: [edit] });
 }
 
-function statusOf(of: { id: string; turn: TurnEvent } | undefined, newest: boolean, entries: ChatEntry[]): SentStatus {
+function statusOf(of: { id: string; turn: TurnEvent } | undefined, newest: boolean, entries: ChatEntry[], worked: ReadonlySet<string>): SentStatus {
   const turn = of?.turn;
   if (!turn || turn.status === "running") return { kind: "sent" };
   if (turn.code === "empty_turn") return { kind: "empty", newest };
   // The operator stopped it; that nobody could confirm it is said elsewhere.
   if (turn.code === "stop_incomplete" || (turn.reason !== "error" && turn.reason !== "interrupted")) return { kind: "sent" };
   const steps = entries.filter((e) => e.turn === of!.id && e.event.kind === "tool").length;
-  return { kind: "broken", code: turn.code ?? null, detail: turn.detail ?? null, steps, attempt: turn.attempt ?? 1, newest };
+  return { kind: "broken", code: turn.code ?? null, detail: turn.detail ?? null, steps, attempt: turn.attempt ?? 1, newest, untouched: !worked.has(of!.id) };
 }
 
 /** Local messages stand where they were sent: after everything that was there. */

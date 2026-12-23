@@ -15,6 +15,8 @@ interface Heard {
   ask: string;
   notSent: ReadonlySet<string>;
   running: ReadonlySet<string>;
+  /** Nobody could say that everything has stopped. */
+  unconfirmed: boolean;
   /** The last turn there was: one behind it is new, one before it was only loaded. */
   last: Position | null;
 }
@@ -38,6 +40,7 @@ export function Announcer({ chat }: { chat: ChatSnapshot }) {
     ask: chat.timeline.items.flatMap((i) => (i.type === "turn" ? i.waiting.map((w) => w.key) : [])).join(" "),
     notSent: new Set(chat.outbox.flatMap((i) => (i.phase === "failed" ? [i.messageId] : []))),
     running: new Set(turns.flatMap((x) => (x.turn.status === "running" ? [x.id] : []))),
+    unconfirmed: chat.timeline.stopUnconfirmed,
     last: turns.at(-1)?.at ?? null,
   };
   const was = useRef<Heard | null>(null);
@@ -48,6 +51,7 @@ export function Announcer({ chat }: { chat: ChatSnapshot }) {
       const ended = turns.findLast((x) => x.turn.status === "ended" && (before.running.has(x.id) || !before.last || comparePosition(x.at, before.last) > 0));
       if (now.ask && now.ask !== before.ask) said.current = t("say.waits");
       else if (ended) said.current = t(wordsOf(ended.turn));
+      else if (before.unconfirmed && !now.unconfirmed && !now.work) said.current = t("say.stopped");
       else if ([...now.notSent].some((id) => !before.notSent.has(id))) said.current = t("message.notSent");
       else if (!before.work && now.work) said.current = "";
     }

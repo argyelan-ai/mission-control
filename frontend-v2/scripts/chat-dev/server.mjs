@@ -315,7 +315,9 @@ const MARKDOWN = `## What I found
 ${Array.from({ length: 100 }, (_, i) => `const line${i + 1} = "code that is wider than a phone screen, on purpose, and also wider than the reading column of a desktop screen, line ${i + 1}";`).join("\n")}
 \`\`\`
 
-> Done, and nothing jumped.`;
+> Done, and nothing jumped.[^1]
+
+[^1]: Measured, not guessed.`;
 
 async function shortTurn(a) {
   await a.grow("A short one. I look and then answer.", true);

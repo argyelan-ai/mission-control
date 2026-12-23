@@ -250,7 +250,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
         <Trouble><span className="wrap-anywhere">{t(never ? "message.lost" : "message.broken")}{why ? ` · ${why}` : ""}</span></Trouble>
         {!why && status.detail ? <span className="wrap-anywhere">{t("step.fromAgent")} <q className="italic">{plain(status.detail)}</q></span> : null}
         <Actions>
-          {status.newest && may ? <Retry onClick={() => onRetry(item)} /> : null}
+          {(status.newest || status.untouched) && may ? <Retry onClick={() => onRetry(item)} /> : null}
           {status.newest && may && never ? <PlanOff onPlanOff={onPlanOff} /> : null}
           <Button variant="ghost" size="icon-sm" aria-label={t("message.dismiss")} title={t("message.dismiss")} onClick={() => setClosed(status.attempt)}><IconX aria-hidden stroke={STROKE} /></Button>
         </Actions>

@@ -6,7 +6,8 @@
  * built once at module level so a re-render never remounts text somebody is
  * selecting, and code and tables scroll in themselves, never the page.
  */
-import { createContext, memo, useContext, useMemo } from "react";
+import { createContext, memo, useContext, useId, useMemo } from "react";
+import { useTranslations } from "next-intl";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { closeDanglingMarkdown, splitStableMarkdown } from "@/lib/streamingMarkdown";
@@ -63,7 +64,8 @@ const COMPONENTS: Components = {
   h3: ({ children }) => <h4 className="text-base font-medium">{children}</h4>,
   h4: ({ children }) => <h5 className="text-sm font-medium">{children}</h5>,
   p: ({ children }) => <p>{children}</p>,
-  ul: ({ children }) => <ul className="flex list-disc flex-col gap-1 pl-5 marker:text-ui-muted-foreground">{children}</ul>,
+  // A list of tasks has its boxes, and no dots beside them.
+  ul: ({ children, className }) => <ul className={className?.includes("contains-task-list") ? "flex list-none flex-col gap-1 [&_input]:mr-1.5 [&_input]:align-[-0.1em]" : "flex list-disc flex-col gap-1 pl-5 marker:text-ui-muted-foreground"}>{children}</ul>,
   ol: ({ children, start }) => <ol start={start} className="flex list-decimal flex-col gap-1 pl-6 marker:text-ui-muted-foreground">{children}</ol>,
   pre: ({ children }) => (
     <InPre.Provider value={true}>
@@ -76,13 +78,14 @@ const COMPONENTS: Components = {
       <table className="w-full text-sm wrap-normal [&_code]:wrap-normal">{children}</table>
     </div>
   ),
-  th: ({ children }) => <th className="min-w-16 hairline-b bg-ui-card px-3 py-2 text-left font-medium">{children}</th>,
-  td: ({ children }) => <td className="hairline-b px-3 py-2 align-top">{children}</td>,
+  // `style`: how the author aligned the column.
+  th: ({ children, style }) => <th style={style} className="min-w-16 hairline-b bg-ui-card px-3 py-2 text-left font-medium">{children}</th>,
+  td: ({ children, style }) => <td style={style} className="hairline-b px-3 py-2 align-top">{children}</td>,
   blockquote: ({ children }) => <blockquote className="flex flex-col gap-3 border-l-2 pl-3 text-ui-muted-foreground">{children}</blockquote>,
   hr: () => <hr className="hairline-t" />,
-  a: ({ href, children, node }) => (
-    <Address href={href} said={textOf(node)}>{children}</Address>
-  ),
+  a: ({ href, children, node, ...rest }) =>
+    // To a footnote and back: a place in this text, not somewhere else.
+    href?.startsWith("#") ? <a id={rest.id} href={href} aria-label={rest["aria-label"]} aria-describedby={rest["aria-describedby"]} className="underline underline-offset-2">{children}</a> : <Address href={href} said={textOf(node)}>{children}</Address>,
   // A picture is not fetched by itself: opening the chat would tell its owner
   // so, and could carry out whatever stands in the address.
   img: ({ src, alt }) => {
@@ -93,8 +96,12 @@ const COMPONENTS: Components = {
 const PLUGINS = [remarkGfm];
 
 const Markdown = memo(function Markdown({ text }: { text: string }) {
+  const t = useTranslations("conversation.prose");
+  const id = useId();
+  // Every text has footnotes of its own: the first of two answers is not the other's.
+  const rehype = useMemo(() => ({ clobberPrefix: `${id}-`, footnoteLabel: t("footnotes"), footnoteBackLabel: (n: number) => t("footnoteBack", { n: n + 1 }) }), [id, t]);
   return (
-    <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS}>
+    <ReactMarkdown remarkPlugins={PLUGINS} remarkRehypeOptions={rehype} components={COMPONENTS}>
       {text}
     </ReactMarkdown>
   );
