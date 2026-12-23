@@ -373,9 +373,6 @@ export type RecordChat = {
   /** The chat lives in the chat core (ADR-117) and opens in the new chat
    *  view (`lib/chatDoor.ts`). Missing on an older backend = false. */
   core?: boolean;
-  /** Nothing new reaches this chat while the core is not on (its entries
-   *  can still be read; a send is refused with `chat_paused`). */
-  paused?: boolean;
 };
 
 /** The record's chat list. `enabled: false` while the record is off;
