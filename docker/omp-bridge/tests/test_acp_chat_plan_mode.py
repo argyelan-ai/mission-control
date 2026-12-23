@@ -366,6 +366,8 @@ def test_a_disk_that_takes_nothing_means_that_it_is_not_on(chat, monkeypatch):
         said = chat.sess.config("mode", "plan")
         assert (said["ok"], said["error"]) == (False, "mode_not_set") and "disk" in said["detail"]
         assert chat.value("mode") == "default" and chat.child().now["mode"] == "default"
+        chat.child().dies()
+        assert chat.send("now") == [("now", "default")]
     chat.again()
     assert chat.send() == [("go", "default")]
 
@@ -444,3 +446,58 @@ def test_a_chat_without_plan_mode_waits_for_nothing(chat, monkeypatch):
     chat.again()
     assert chat.send() and chat.send() and time.monotonic() - began < 2
     assert len([c for c in chat.child().calls if c[2:3] == ("mode",)]) == 1
+
+
+@pytest.mark.parametrize("wait", [0.05, 0.3])
+def test_plan_tapped_first_holds_for_the_message_behind_it(chat, wait):
+    chat.child().dies()
+    chat.slow = 0.4
+    said = []
+    tap = threading.Thread(target=lambda: said.append(chat.sess.config("mode", "plan")))
+    tap.start()
+    time.sleep(wait)
+    assert chat.send("go", origin="operator") == [("go", "plan")]
+    tap.join(5)
+    assert said[0]["ok"], said
+
+
+def test_plan_tapped_first_and_it_cannot_be_set(chat):
+    """The switch says no, and the message behind it stays out."""
+    chat.child().dies()
+    chat.slow, chat.takes = 0.3, "no"
+    said = []
+    tap = threading.Thread(target=lambda: said.append(chat.sess.config("mode", "plan")))
+    tap.start()
+    time.sleep(0.1)
+    assert chat.send("go", origin="operator") == []
+    tap.join(5)
+    assert not said[0]["ok"] and chat.cards()[-1]["code"] == "mode_not_set"
+
+
+def test_a_tap_while_a_turn_runs_is_refused_and_not_remembered(chat):
+    gate = threading.Event()
+    chat.child().turns = [{"chunks": ["x"], "gate": gate}]
+    chat.sess.prompt("long")
+    assert chat.sess.config("mode", "plan") == {"ok": False, "error": "busy"}
+    gate.set()
+    assert chat.sess.wait_idle(5)
+    assert chat.send() == [("go", "default")]
+
+
+@pytest.mark.parametrize("opened_by", ["the switch", "the message"])
+def test_stop_holds_up_a_message_that_waits_for_the_opening(chat, opened_by):
+    chat.child().dies()
+    chat.slow = 0.4
+    tap = threading.Thread(target=chat.sess.config, args=("thinking", "low"))
+    if opened_by == "the switch":
+        tap.start()
+        time.sleep(0.1)
+    chat.sess.prompt("go", message_id="m-1")
+    time.sleep(0.1)
+    began = time.monotonic()
+    chat.sess.cancel()
+    assert time.monotonic() - began < 0.3 and chat.sess.wait_idle(5)
+    if opened_by == "the switch":
+        tap.join(5)
+    assert [x for c in chat.children for x in c.ran_in] == []
+    assert chat.send("next")[0][0] == "next", "and the chat goes on"

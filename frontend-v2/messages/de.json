@@ -6837,7 +6837,7 @@
       "waiting": "Wartet auf dich",
       "uploading": "{name} wird hochgeladen",
       "remove": "{name} entfernen",
-      "planOn": "Plan-Modus ist an: Der Agent soll nur planen. Seine Datei-Werkzeuge sind gesperrt, aber Befehle können weiterhin laufen.",
+      "planOn": "Plan-Modus ist an: Der Agent soll nur planen. Seine Datei-Werkzeuge sind gesperrt, aber Befehle können weiterhin laufen und etwas ändern.",
       "planOff": "Plan-Modus ist aus",
       "model": "Modell {name}",
       "context": "Kontext {pct} % voll",

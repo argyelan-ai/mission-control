@@ -2475,8 +2475,10 @@ class ChatSession:
         once — the operator's chip while `_pin_model` runs — a thinking
         reply built before a model switch could land after the model reply
         and bring back the old model and its ladder."""
+        if option_id == "mode" and value == PLAN_MODE:
+            return self._plan_mode_on()
         shown = self._config_value("mode")
-        if option_id == "mode" and value != PLAN_MODE and shown in (value, None):
+        if option_id == "mode" and shown in (value, None):
             # Plan mode could not be set again, and the operator lets it go:
             # that always works, whatever the agent answers or offers.
             self._choose(mode=value)
@@ -2484,22 +2486,34 @@ class ChatSession:
                 return {"ok": True, "configOptions": self.state()["configOptions"]}
         if not self._reopen_if_dead(only_at_rest=True):
             return {"ok": False, "error": "process_exit"}
-        before, resting = self._choices.get("mode"), shown
         with self._config_lock:
-            answer = self._config_locked(option_id, value)
-        if option_id == "mode" and answer.get("ok") and (why := self._confirm_mode()) is not None:
-            self._choose(mode=before)  # he is told that it is not on
-            return {"ok": False, "error": MODE_NOT_SET, "detail": why}
-        if option_id == "mode" and value == PLAN_MODE and answer.get("ok") and not self._stored("mode", value):
-            # It would be gone with the next start, without a word.
-            with self._config_lock:
-                self._config_locked("mode", resting if resting not in (None, PLAN_MODE) else "default")
-            return {"ok": False, "error": MODE_NOT_SET, "detail": "the disk does not take it"}
-        return answer
+            return self._config_locked(option_id, value)
 
-    def _stored(self, name: str, value: Any) -> bool:
-        held = _read_json_object(self.persist_file).get("choices")
-        return isinstance(held, dict) and held.get(name) == value
+    def _plan_mode_on(self) -> dict:
+        """The operator switches it on. Remembered first, then set: a message
+        that comes while the child is being opened finds the choice and waits
+        for it (`_confirm_mode`). What the disk does not take would be gone
+        with the next start, without a word, so it does not count."""
+        with self._lock:
+            if self._elicitations:
+                return {"ok": False, "error": "question_open"}
+            if self._busy:
+                return {"ok": False, "error": "busy"}
+            before = self._choices.get("mode")
+            if not self._choose(mode=PLAN_MODE):
+                self._choices = {k: v for k, v in {**self._choices, "mode": before}.items() if v is not None}
+                return {"ok": False, "error": MODE_NOT_SET, "detail": "the disk does not take it"}
+            self._mode_in = None
+        opened = self._reopen_if_dead(only_at_rest=True)
+        why = self._confirm_mode() if opened else "the agent's process could not be opened"
+        with self._lock:
+            if why is None:
+                return {"ok": True, "configOptions": json.loads(json.dumps(self._config_options))}
+            if not self._busy:
+                # He is told that it is not on. A message on its way was
+                # sent after the tap: for that one the choice holds.
+                self._choose(mode=before)
+        return {"ok": False, "error": MODE_NOT_SET, "detail": why}
 
     def _config_locked(self, option_id: str, value: Any, *, quiet: bool = False) -> dict:
         """config() body. Caller holds `_config_lock`, not `_lock`."""
@@ -3167,6 +3181,8 @@ class ChatSession:
         if (why := self._confirm_mode()) is not None:
             raise ModeNotSet(why)
         with self._lock:
+            if self._stop_requested:
+                return acp_client.PromptResult(stopReason="cancelled")  # not even sent
             if message_id is not None and not self._closed:
                 # BEFORE the text goes out: omp confirms nothing, so a crash
                 # right after this line leaves "not confirmed", never
@@ -3183,9 +3199,6 @@ class ChatSession:
         takes it. Stop ends the waiting (and omp's own work)."""
         deadline = time.monotonic() + self._prompt_timeout
         waited = False
-        with self._lock:
-            if self._journal is not None and self._stop_requested:
-                return acp_client.PromptResult(stopReason="cancelled")  # not even sent
         while True:
             try:
                 return client.prompt(sid, text, timeout=max(1.0, deadline - time.monotonic())

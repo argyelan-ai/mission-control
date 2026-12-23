@@ -912,8 +912,10 @@ with it. So the daemon keeps `choices` in the pointer's file: `{"mode", "thinkin
 - It ends with the operator's own switch, which works even when the agent answers nothing, or when omp leaves plan mode after an
   approved plan. What a session says while it is being opened is no choice.
 - `/new` and a chat switch take the mode along; a handoff turn that cannot have it does not run (the switch fails, F6).
-- `config` opens a child that died while the chat rested. A message that comes meanwhile waits for that child.
-- A disk that does not take `choices` means that plan mode is not on: `config` answers `mode_not_set`.
+- The switch is remembered before anything else happens, so it holds for a message that is sent right behind it, also while
+  the child is still being opened. What the disk does not take does not count: `config` answers `mode_not_set`.
+- `config` opens a child that died while the chat rested. A message that comes meanwhile waits for that child, and a Stop in
+  that time keeps it out: it stands in the chat as stopped.
 - Without `choices` (the first start after an update) the mode in the old state mirror counts.
 - A picked model holds as long as the agent's own selector is `over`, the one it was picked over. After a runtime switch the
   chat follows again, for good: a pick that did not fit once is forgotten.

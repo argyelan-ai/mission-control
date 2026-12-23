@@ -6837,7 +6837,7 @@
       "waiting": "Waiting for you",
       "uploading": "{name} is uploading",
       "remove": "Remove {name}",
-      "planOn": "Plan mode is on: the agent is asked to plan only. Its file tools are blocked, but commands can still run.",
+      "planOn": "Plan mode is on: the agent is asked to plan only. Its file tools are blocked, but commands can still run and change things.",
       "planOff": "Plan mode is off",
       "model": "Model {name}",
       "context": "Context {pct} % full",

@@ -460,4 +460,6 @@ async def test_a_tap_on_the_switch_and_a_message_while_the_child_is_dead(chat, d
     await asyncio.sleep(gap)
     await chat.send("This is the second message.")
     assert (await until(chat, ID, "ended"))["reason"] == "answered"
-    await tap
+    said = await tap
+    if gap:  # with none, the message may have been the first
+        assert said["ok"] and _set_to(await daemon.state())["mode"] == "plan", "tapped first, it holds"

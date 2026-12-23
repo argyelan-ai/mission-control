@@ -565,6 +565,7 @@ def test_mode_switch_is_refused_while_a_question_is_open_or_a_turn_runs(tmp_path
     assert sess.config("mode", "default") == {"ok": False, "error": "busy"}
     client.ask(33, PLAN_PARAMS)
     assert sess.config("mode", "default") == {"ok": False, "error": "question_open"}
+    assert sess.config("mode", "plan") == {"ok": False, "error": "question_open"}
     assert not any(c[0] == "set_config_option" and c[2] == "mode" for c in client.calls)
     # other options stay switchable (the thinking chip works mid-turn)
     assert sess.config("thinking", "high")["ok"] is True
