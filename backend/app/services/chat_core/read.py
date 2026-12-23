@@ -206,7 +206,7 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
         "requested_model": (chat.model or "").strip() or follows, "begins_with": begins_with,
     }
     shut = await _not_open(session, chat) if queue and facts is None else None
-    await _ask_after(session, chat, user, queue, facts, given_up=shut is not None and shut["reason"] == "chat_open_failed")
+    await _ask_after(session, chat, user, queue, given_up=shut is not None and shut["reason"] == "chat_open_failed")
     if facts is None:
         if shut is not None and shut["reason"] == "chat_open_failed":
             # The program has given them up. Sent again, each is a new try.
@@ -231,10 +231,10 @@ _WAITS = ("accepted", "queued", "starting")
 
 
 async def _ask_after(
-    session: AsyncSession, chat: Chat, user: Any, queue: list[dict[str, Any]], facts: dict[str, Any] | None,
-    *, given_up: bool,
+    session: AsyncSession, chat: Chat, user: Any, queue: list[dict[str, Any]], *, given_up: bool,
 ) -> None:
-    """What a message waits for that only MC still says waits. ``given_up``:
+    """What a message waits for that MC still says waits, also one that the
+    journal's queue shows: a program that died knows it no more. ``given_up``:
     the program has just said it gave up the messages of a chat that did not
     open, in a note that is gone once the chat opens: they are asked after
     at once, while somebody can still tell, and their word stays in MC's
@@ -242,9 +242,7 @@ async def _ask_after(
     to catch what nobody said."""
     from app.services.chat_core import words
 
-    known = {q["messageId"] for q in facts["queue"]} if facts else set()
-    ids = [m["messageId"] for m in queue
-           if m["messageId"] not in known and m.get("record") == words.MC and m.get("state") in _WAITS]
+    ids = [m["messageId"] for m in queue if m.get("record") == words.MC and m.get("state") in _WAITS]
     if user is None or not ids:
         return
     rows = (await session.exec(select(ChatSentMessage.message_id, ChatSentMessage.attempt, ChatSentMessage.asked_at).where(

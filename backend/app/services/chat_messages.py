@@ -489,7 +489,8 @@ async def waiting(session: AsyncSession, chat_id: uuid.UUID, known: list[dict[st
     known = [q for q in known if (row := mine.get(q["messageId"])) is None or row.state not in (WITHDRAWN, DISMISSED)]
     seen = [({k: v for k, v in q.items() if k != "before"}, q.get("before") is True) for q in known]
     out = [
-        {**q, "origin": mine[q["messageId"]].origin, **_words(mine[q["messageId"]])} if q["messageId"] in mine
+        {**q, "origin": mine[q["messageId"]].origin, **_words(mine[q["messageId"]]), **_forgotten(q, mine[q["messageId"]])}
+        if q["messageId"] in mine
         else {**q, "record": words.BEFORE} if was_there
         else {**q, "origin": None, "record": words.NONE} if q["origin"] in ("operator", None)
         else {**q, "record": words.PLACE} for q, was_there in seen
@@ -505,6 +506,12 @@ async def waiting(session: AsyncSession, chat_id: uuid.UUID, known: list[dict[st
             "at": row.accepted_at.replace(tzinfo=row.accepted_at.tzinfo or timezone.utc).isoformat(), **_words(row),
         })
     return out
+
+
+def _forgotten(q: dict[str, Any], row: ChatSentMessage) -> dict[str, Any]:
+    """The program says it lost the attempt that the journal still shows as
+    waiting: its word counts, unless the journal knows a newer attempt."""
+    return {"state": "lost"} if row.state == "lost" and row.attempt >= q.get("attempt", 1) else {}
 
 
 def _words(row: ChatSentMessage) -> dict[str, Any]:
@@ -528,7 +535,7 @@ def _never_came(said: dict[str, Any], row: ChatSentMessage) -> bool:
     handed to one that keeps ids, and none that does not ran here since."""
     since = parse_ts(said.get("since"))
     asked = _utc(row.asked_at)
-    return (said.get("certain") is True and row.state is None and row.ids_confirmed
+    return (said.get("certain") is True and row.state in (None, "queued") and row.ids_confirmed
             and "since" in said and (said["since"] is None or since is not None and asked - since > _CLOCKS))
 
 
@@ -546,6 +553,8 @@ async def look_up(place: Place, message_id: str) -> dict[str, Any]:
         if row.state == UNPROVEN and _is_withdrawn(said):
             return delivery_of(row)  # MC has told it so, and that proves nothing
         known = said.get("delivery")
+        if _said(known).get("attempt", row.attempt) < row.attempt and _may_still_arrive(row):
+            return delivery_of(row)  # it knows an older attempt only: the newer one is on its way
     elif said.get("error") == "message_unknown" and _never_came(said, row) and not _may_still_arrive(row):
         # MC stopped, or the daemon did, before it was handed over. Unless the
         # chat shows it: then the daemon has forgotten it, not the agent.
