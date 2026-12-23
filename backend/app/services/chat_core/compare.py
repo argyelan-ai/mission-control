@@ -28,8 +28,9 @@ from datetime import datetime, timedelta
 from functools import cached_property
 from typing import Any
 
-from app.services.chat_core import values
+from app.services.chat_core import values, words
 from app.services.chat_core.journal import Entry, parse_ts
+from app.services.neutralise import neutralise
 
 #: Two clocks reads of the same moment, one in the harness, one in the adapter.
 SLACK = timedelta(seconds=2)
@@ -99,6 +100,8 @@ def core_items(entries: dict[str, Entry], last_word: dict[str, datetime]) -> lis
         elif kind == "request":
             data["id"] = key.removeprefix("req:")
             kind, text = ("question", p.get("message")) if p.get("type") == "question" else ("permission", p.get("title"))
+        elif kind == "notice" and p.get("code") == words.NO_RECORD:
+            kind = "operator"  # said, by whom MC does not know: that is a finding of its own
         elif kind in ("error", "notice"):
             kind = "card"
         kind = _CORE_TEXT.get(kind, kind)
@@ -227,6 +230,8 @@ HELPER = "The turn is over, but a helper works on. Today's chat takes that for i
 LIST_GUESSES = "The chat list guesses from the age of a file. The chat service itself agrees with the new record."
 SENT_AGAIN = "Sent again after a new conversation had begun. It stays one bubble, at its first place."
 FAILED_TRY = "A try of the model that failed or was broken off without a word. There is nothing to show."
+BEFORE = "From before MC wrote down what the operator sends. The words are the agent's."
+FOR_THE_MODEL = "A note of the program to the model, or its own bookkeeping. It was decided that a chat does not show it."
 OWN_FILE_ONLY = "The result was sent in another form; the agent's own file has what the new record has."
 
 
@@ -262,6 +267,7 @@ def compare(core: list[Item], today: list[Item], own: list[Item], *,
             row = out.counts.setdefault(item.kind, {"core": 0, "today": 0, "own": 0})
             row[side] += 1
     turns = {i.turn: i for i in core if i.kind == "turn"}
+    _whose_words(out.differences.append, core)
     with_own = _against_own(out, core, own, turns, silences)
     _against_today(out, core, today, turns, with_own)
     return out
@@ -281,6 +287,36 @@ def _by_itself(item: Item, turns: dict[str | None, Item]) -> bool:
     return turn is not None and turn.data.get("trigger") == "harness"
 
 
+# -- 0. the operator's words are MC's --------------------------------------
+
+
+def _whose_words(add, core: list[Item]) -> None:
+    for item in core:
+        example = _short(item.text)
+        if item.data.get("differs"):
+            add(Difference(item.kind, "has MC's words, and the agent heard others", None, example))
+        if item.data.get("withdrawn"):
+            add(Difference(item.kind, "was taken back, and the agent ran it", None, example))
+        if item.data.get("record") == words.NONE:
+            add(Difference(item.kind, "has no record in MC, and came after MC kept them", None, example))
+        elif item.data.get("record") == words.BEFORE:
+            add(Difference(item.kind, "has no record in MC", BEFORE, example))
+
+
+_FILE_LINE = re.compile(r"^\[Anhang: .+\]$", re.MULTILINE)
+
+
+def _same_message(mine: Item, other: Item) -> bool:
+    """MC keeps files beside the words; the agent got one line for each."""
+    if same_text(mine, other) or mine.kind == "operator" and other.words == _words(neutralise(mine.text)):
+        return True  # a sealed place's side is defused
+    files = mine.data.get("attachments") if mine.kind == "operator" else None
+    if not files or len(_FILE_LINE.findall(other.text)) != len(files):
+        return False
+    rest = _words(_FILE_LINE.sub("", other.text))
+    return rest.endswith(mine.words) or rest.endswith(_words(neutralise(mine.text)))
+
+
 # -- 1. nothing the harness knows is missing ------------------------------
 
 
@@ -298,6 +334,8 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
     for item in own:
         if item.kind == "failed":
             add(Difference("agent", "a try without a word", FAILED_TRY, item.data["what"]))
+        elif item.kind == "left out":
+            add(Difference("left out", "is only in the agent's file", FOR_THE_MODEL, item.data["what"]))
         elif item.kind == "other":
             loss(item, "a sort of line in the agent's file that this comparison does not know")
         elif item.kind == "report":
@@ -316,7 +354,7 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
             def says_it(i: Item) -> bool:
                 if item.kind == "compaction":
                     return i.ref == item.ref
-                return same_text(i, item) or (
+                return _same_message(i, item) or (
                     item.kind == "operator" and bool(i.words) and item.words.endswith(i.words))
 
             mine = _pick(pairs, item, lambda i: i.ref == item.ref and says_it(i)) or _pick(pairs, item, says_it)
@@ -453,7 +491,7 @@ def _same_as_today(mine: Item, item: Item) -> bool:
         if "size" not in known:
             known.pop("used", None)  # the turn's own tokens, not the context
         return all(mine.data.get(k) == v for k, v in known.items())
-    return same_text(mine, item)
+    return _same_message(mine, item)
 
 
 def _parts_of(item: Item, left: list[Item]) -> list[Item]:

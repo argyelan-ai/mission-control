@@ -171,7 +171,7 @@ def tui(monkeypatch):
         rec["keys"].append(list(keys))
         rec["state"] = {"status": "idle", "aliveness": "active"}
 
-    async def _text(agent, text):
+    async def _text(agent, text, **_kw):
         rec["text"].append(text)
 
     monkeypatch.setattr(agent_chat_input, "send_keys", _keys)

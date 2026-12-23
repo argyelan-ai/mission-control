@@ -6845,6 +6845,7 @@
       "tool_result": "Result of an earlier step",
       "unknown_kind": "An entry of an unknown kind",
       "unknown_role": "A message from an unknown sender",
+      "no_record": "No record of this message being sent from here",
       "unknown_request": "A request of an unknown kind"
     },
     "gap": {

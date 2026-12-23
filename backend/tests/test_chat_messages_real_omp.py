@@ -221,3 +221,37 @@ async def test_thrown_away_before_it_arrives(chat, daemon, box):  # noqa: F811
     assert await chat.send("This is the second message.") == _no(409, "message_withdrawn")
     await asyncio.sleep(2)
     assert box.heard() == 0
+
+
+async def test_the_entry_has_mcs_words_and_files_and_a_stranger_has_no_name(chat, daemon, box, tmp_path, monkeypatch):  # noqa: F811
+    """From the send through the real journal to what a client gets."""
+    from app.config import settings
+    from app.models.chat_record import ChatSession
+    from app.services.chat_core import words, write
+    from tests.chat_journal_kit import entries, source, to_end
+
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    await words.mark_start()
+    file = (await chat.call("POST", "/attachments", files={"file": ("a.txt", b"x", "text/plain")}))[1]
+    await chat.send("This is the second message.", attachments=[file["id"]])
+    await until(chat, ID, "ended")
+    # Somebody at the agent's socket who says he is the operator.
+    assert (await daemon.prompt("This is the second message.", mode="queue", origin="operator", message_id=LATER))["ok"]
+    for _ in range(100):
+        if ((await daemon.delivery(LATER)).get("delivery") or {}).get("state") == "ended":
+            break
+        await asyncio.sleep(0.2)
+    found = box._exec("ls /tmp/box/.omp/profiles/mc-agent/agent/sessions/*/.mc/journal/*.jsonl | grep -v open")
+    journal = tmp_path / Path(found).name
+    journal.write_text(box._exec(f"cat '{found}'") + "\n")
+    async with _db() as s:
+        s.add(ChatSession(chat_id=chat.id, native_session_id=journal.stem, writer=write.CORE))
+        await s.commit()
+    await to_end(source(journal, chat.id))
+    shown = {e["key"]: e["event"] for e in await entries(chat.id)}
+    mine, strange = shown[f"msg:{ID}"], shown[f"msg:{LATER}"]
+    assert (mine["text"], mine["origin"], mine["record"], mine["attachments"]) == (
+        "This is the second message.", "operator", "mc", [file])
+    assert "differs" not in mine, "the line MC adds for the file is no difference"
+    assert (strange["kind"], strange["code"], strange["record"]) == ("notice", "no_record", "none") and "origin" not in strange
+    assert await chat.queue() == []

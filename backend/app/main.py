@@ -261,6 +261,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error("Telegram topic purge loop failed to schedule: %s", e, exc_info=True)
 
+    # ── The operator's words (ADR-117 §5.1) ───────────────────────────
+    # Since when MC keeps what is sent. This process is the one that sends.
+    try:
+        from app.services.chat_core import words as _words
+        await _words.mark_start()
+    except Exception as e:
+        logger.error("chat core: not marked since when the words are kept: %s", e, exc_info=True)
+
     # ── Vertical background loops (ADR-044) ───────────────────────────
     # Loops a vertical registered in hooks.background_loops (e.g. the bench
     # orphan sweep). API process only, unconditional: the worker does not

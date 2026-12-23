@@ -44,9 +44,11 @@ from app import database
 from app.config import settings
 from app.models.chat_record import ChatEvent, ChatSession
 from app.services import chat_record
-from app.services.chat_core import shadow, state, write
+from app.services.chat_core import shadow, state, words, write
 from app.services.chat_core.journal import (
     FILE_GONE,
+    FILE_REPLACED,
+    FILE_SHORTENED,
     LINE_UNREADABLE,
     PIECE_LINES,
     Entry,
@@ -90,6 +92,12 @@ class Source:
     #: Makes a line fit to be stored (a sealed place's links and pictures) and
     #: keeps the pictures it names. Runs in a thread, before the transaction.
     prepare: Callable[[dict[str, Any]], dict[str, Any]] = lambda line: line
+    #: What tells it from every other journal, of every place.
+    name: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.name:
+            object.__setattr__(self, "name", self.native_session_id)
 
 
 class NotNow(Exception):
@@ -153,9 +161,10 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
             await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(
                 journal_offset=0, journal_n=0, journal_tail=None, journal_state=state.empty()))
             start = Position()
+        old = await _old_part(db, source, row_id)
         await db.commit()
 
-    piece = await asyncio.to_thread(_read, source, start, lines)
+    piece = await asyncio.to_thread(_read, source, start, lines, old)
     if piece is None:
         return False
     if skip_bad:
@@ -163,20 +172,34 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
             Gap(f"gap:{source.native_session_id}:b{start.offset}", LINE_UNREADABLE)], piece.more)
 
     async with new_session() as db:
-        done = await _store(db, chat_id, row_id, piece)
+        done = await _store(db, chat_id, row_id, piece, old=start.offset < old)
         await db.commit()
     return piece.more or not done
 
 
-def _read(source: Source, start: Position, lines: int) -> Piece | None:
-    piece = read_piece(source.path, start, session=source.native_session_id, lines=lines)
+async def _old_part(db: AsyncSession, source: Source, row_id: uuid.UUID) -> int:
+    """How many bytes of the journal were there when MC began to keep the
+    operator's words."""
+    began = await words.since(db)
+    held = (await db.execute(select(_sessions.c.words_from, _sessions.c.words_since).where(_sessions.c.id == row_id))).one()
+    if held.words_from is not None and chat_record._aware(held.words_since) == began:
+        return held.words_from
+    there = (await words.there_at_start(db)).get(source.name, 0)
+    await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(words_from=there, words_since=began))
+    return there
+
+
+def _read(source: Source, start: Position, lines: int, until: int | None = None) -> Piece | None:
+    piece = read_piece(source.path, start, session=source.native_session_id, lines=lines, until=until)
     if piece is None:
         return None
     items = [i if isinstance(i, Gap) else source.prepare(i) for i in piece.items]
     return Piece(piece.start, piece.end, items, piece.more)
 
 
-async def _store(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, piece: Piece) -> bool:
+async def _store(
+    db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, piece: Piece, *, old: bool = False,
+) -> bool:
     """Entries and place in one transaction, under the chat's lock. ``False``:
     somebody else was faster, nothing was written."""
     chat = await write.lock_chat(db, chat_id)
@@ -187,51 +210,105 @@ async def _store(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, piece:
     if chat.deleted_at is not None and chat.purged_at is None:
         # It may be restored: the journal keeps what comes meanwhile.
         raise NotNow("deleted")
-    if chat.purged_at is None:
-        await _store_entries(db, chat, row_id, piece)
     place = {
         "journal_offset": piece.end.offset, "journal_n": piece.end.n, "journal_tail": piece.end.tail,
     }
+    if any(isinstance(i, Gap) and i.reason in (FILE_SHORTENED, FILE_REPLACED) for i in piece.items):
+        # Another file under the old name: nothing in it is old.
+        old, place["words_from"] = False, 0
+    held = (await db.execute(select(_sessions.c.journal_state).where(_sessions.c.id == row_id))).scalar_one()
+    if chat.purged_at is None:
+        waited = frozenset(m["messageId"] for m in (held or {}).get("queue", []) if m.get("before"))
+        await _store_entries(db, chat, row_id, piece, words.Old(old, waited))
     if any(isinstance(i, Gap) for i in piece.items):
         place |= {"last_error": INCOMPLETE, "last_error_at": utcnow()}
     if chat.purged_at is None:
-        held = (await db.execute(select(_sessions.c.journal_state).where(_sessions.c.id == row_id))).scalar_one()
-        place["journal_state"] = state.fold(held, piece.items)
+        place["journal_state"] = facts = state.fold(held, piece.items)
+        if old:
+            facts["queue"] = [{**m, "before": True} for m in facts["queue"]]
     await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(**place))
     if chat.purged_at is None:
         await write.refresh_state(db, chat.id)
     return True
 
 
-async def _store_entries(db: AsyncSession, chat: write.LockedChat, row_id: uuid.UUID, piece: Piece) -> None:
+async def _store_entries(
+    db: AsyncSession, chat: write.LockedChat, row_id: uuid.UUID, piece: Piece, old: words.Old,
+) -> None:
     keys = keys_of(piece.items)
     if not keys:
         return
-    stored = {
+    stored = await _stored(db, chat.id, keys)
+    held = {k: e.payload for k, e in stored.items()}
+    fold = Fold(stored, last_ts=chat_record._aware(await write.last_ts(db, chat.id)), now=utcnow())
+    for item in piece.items:
+        fold.apply(item)
+    changed = fold.changed()
+    await words.put_in(db, chat.id, changed, held, old=old)
+    rows = chat_record.kept_by_clear(chat.cleared_at, _rows_of(changed))
+    if rows:
+        await write.put_entries(db, chat, row_id, rows, last_state_counts=True)
+        await chat_record.touch_activity(db, chat.id, rows)
+
+
+async def reword(chat_id: uuid.UUID, key: str) -> None:
+    """MC's record came after the entry (``words.settle``)."""
+    async with new_session() as db:
+        row_id = (await db.execute(select(_entries.c.session_id).where(
+            _entries.c.chat_id == chat_id, _entries.c.source_key == key))).scalar_one_or_none()
+        if row_id is not None and await _ask_again(db, chat_id, row_id, {key}):
+            await db.commit()
+
+
+async def ask_again(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID) -> None:
+    """The session has come to this chat: what MC had no record of in the
+    other one it may have in this. Does not commit."""
+    rows = (await db.execute(select(_entries.c.source_key, _entries.c.payload).where(
+        _entries.c.session_id == row_id, _entries.c.kind.in_(("notice", "request"))))).all()
+    keys = {r.source_key for r in rows if r.payload.get("record") == words.NONE}
+    if keys:
+        await _ask_again(db, chat_id, row_id, keys)
+
+
+async def _ask_again(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, keys: set[str]) -> bool:
+    chat = await write.lock_chat(db, chat_id)
+    if chat.deleted_at is not None or await write.writer_of(db, chat, row_id) != write.CORE:
+        return False
+    stored = await _stored(db, chat_id, keys)
+    await words.put_in(db, chat_id, stored, {k: e.payload for k, e in stored.items()})
+    await write.put_entries(db, chat, row_id, _rows_of(stored), last_state_counts=True)
+    return True
+
+
+async def payload_of(chat_id: uuid.UUID, key: str) -> dict[str, Any] | None:
+    async with new_session() as db:
+        return (await db.execute(select(_entries.c.payload).where(
+            _entries.c.chat_id == chat_id, _entries.c.source_key == key))).scalar_one_or_none()
+
+
+async def _stored(db: AsyncSession, chat_id: uuid.UUID, keys: set[str]) -> dict[str, Entry]:
+    return {
         r.source_key: Entry(chat_record._aware(r.ts), r.payload, r.turn_id, r.native_ref)
         for r in (
             await db.execute(
                 select(_entries.c.source_key, _entries.c.ts, _entries.c.payload,
                        _entries.c.turn_id, _entries.c.native_ref)
-                .where(_entries.c.chat_id == chat.id, _entries.c.source_key.in_(sorted(keys)))
+                .where(_entries.c.chat_id == chat_id, _entries.c.source_key.in_(sorted(keys)))
             )
         ).all()
     }
-    fold = Fold(stored, last_ts=chat_record._aware(await write.last_ts(db, chat.id)), now=utcnow())
-    for item in piece.items:
-        fold.apply(item)
+
+
+def _rows_of(changed: dict[str, Entry]) -> list[dict[str, Any]]:
     rows = []
-    for key, entry in fold.changed().items():
+    for key, entry in changed.items():
         row = chat_record.prepared_row(key, entry.payload)
         said = f"{row['payload_hash']}|{entry.turn}|{entry.native_ref}"
         rows.append({
             **row, "ts": entry.ts, "turn_id": entry.turn, "native_ref": entry.native_ref,
             "payload_hash": hashlib.sha256(said.encode()).hexdigest(),
         })
-    rows = chat_record.kept_by_clear(chat.cleared_at, rows)
-    if rows:
-        await write.put_entries(db, chat, row_id, rows, last_state_counts=True)
-        await chat_record.touch_activity(db, chat.id, rows)
+    return rows
 
 
 async def report_gone(source: Source) -> None:

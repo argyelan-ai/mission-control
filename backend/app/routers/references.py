@@ -168,6 +168,7 @@ async def delete_reference(
     ref = await session.get(ReferenceFile, reference_id)
     if not ref:
         raise HTTPException(404, "Reference not found")
-    from app.services.reference_cleanup import _delete_rows
-    await _delete_rows(session, [ref])
+    from app.services.reference_cleanup import delete_reference_rows, remove_files
+    await delete_reference_rows(session, [ref])
     await session.commit()
+    await remove_files(session)

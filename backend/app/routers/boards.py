@@ -320,7 +320,7 @@ async def delete_project(
     )
 
     # Reference files (ADR-053): delete the project references (rows + files) too.
-    from app.services.reference_cleanup import delete_references_for
+    from app.services.reference_cleanup import delete_references_for, remove_files
     await delete_references_for(session, project_id=project_id)
 
     # Collect task IDs for cascading delete
@@ -359,3 +359,4 @@ async def delete_project(
 
     await session.delete(project)
     await session.commit()
+    await remove_files(session)

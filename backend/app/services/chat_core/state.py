@@ -118,6 +118,8 @@ def _message(f: dict[str, Any], line: dict[str, Any]) -> None:
         "origin": origin if isinstance(origin, str) and origin in ("operator", "task", "nudge", "handoff") else None,
         "at": values.when(line.get("at")), "text": said[:TEXT_CHARS],
         **({"chars": len(said)} if len(said) > TEXT_CHARS else {}),
+        # It waited when MC began to keep the words (``ingest._store``).
+        **({"before": True} if held is not None and held.get("before") else {}),
     })
 
 

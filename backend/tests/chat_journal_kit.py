@@ -9,6 +9,7 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from sqlmodel import select
 
 from app.models.chat_record import Chat, ChatEvent, ChatSession
@@ -16,6 +17,17 @@ from app.services.chat_core import ingest, read, write
 from tests.test_chat_core_write import _db
 
 BRIDGE = Path(__file__).resolve().parents[2] / "docker" / "omp-bridge"
+
+
+@pytest.fixture
+def from_before(monkeypatch):
+    """Every line is from before MC kept the operator's words, so a journal
+    alone makes a message. Whose words count has its own tests
+    (``test_chat_core_words.py``)."""
+    async def all_of_it(*_a):
+        return 2**62
+
+    monkeypatch.setattr(ingest, "_old_part", all_of_it)
 
 
 def bench():

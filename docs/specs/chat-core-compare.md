@@ -37,6 +37,13 @@ daemon's state file and the chat list.
 "GOOD" needs every chat to be "same" or "different, explained", and at least one chat. An empty report proves nothing.
 A line in the agent's file of a sort the comparison does not know is never passed over: it is "NOT explained".
 
+Decided lines of omp's file: `launch-completion`, `fileMention` (name and number of lines, never the content) and a `branch_summary`
+with text must be a notice in the new record. An empty `branch_summary`, notes to the model (`custom`, `developer`, hidden ones,
+`ttsr_injection`) and `model_usage` are not shown in a chat; the report counts them as "a note for the model".
+
+The operator's words are MC's: a message or answer without a record in MC, or with other words than the agent heard, is "NOT
+explained", and so is one that was taken back and ran. One from before MC kept them is explained.
+
 The end of the report says how long an entry takes from the journal to the new record (gate T4).
 
 ## What it cannot see

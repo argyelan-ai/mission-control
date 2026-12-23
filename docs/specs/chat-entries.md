@@ -45,7 +45,7 @@ for the state document.
 
 | Kind | Always there | Fields and their form |
 |---|---|---|
-| `message` | `role`, `text` | text: `text`, `message` · `role`: `user` `assistant` · `origin`: `operator` `task` `nudge` `handoff` or null · number: `chars` · yes/no: `incomplete` |
+| `message` | `role`, `text` | text: `text`, `message` · `role`: `user` `assistant` · `origin`: `operator` `task` `nudge` `handoff` or null · number: `chars` · yes/no: `incomplete`. From MC alone: `record`, `differs`, `withdrawn`, `attachments`, and the `origin` `voice` and `request` (below) |
 | `thinking` | `text` | text: `text` · number: `duration_ms`, `chars` · yes/no: `incomplete` |
 | `tool` | `status` | `status`: `running` `done` `failed` `stopped` `unfinished`, any other word is `unfinished` · `tool_kind` (in the journal `kind`): the nine words of [chat-journal.md](chat-journal.md), any other is `other` · text or null: `name`, `title`, `call`, `result` · number or null: `result_chars`, `exit_code` · yes/no: `details_cut` · time or null: `ended_at` · `found`: `{matches, files}`, numbers · `input`, `details`: an object; in `input` a `command`, `path`, `url` or `pattern` is a text · `locations`: texts · `diffs`: `{path, oldText, newText}`, texts or null, `truncated` · `images`: only with a real `sha256` · `helpers`: `{id, status}` always, `status` one of `running` `done` `failed` `stopped` `interrupted`, any other is `interrupted` |
 | `plan` | `items` | `items`: `{content, status}`, `content` a text, `status`: `pending` `in_progress` `completed`, any other is `pending` |
@@ -71,8 +71,41 @@ journal's table; the ingester stores nothing else, and a client can rely on it:
   `request_closed`. `origin` is one of the list or `null`.
 - `error` and `notice`: `code`, `text`, and in `data` single values for the sentence. They are the place's words:
   plain text, no links. `retryText` is not stored. A client offers "send again" for the message of the turn, by its id.
-- What it still can claim: that the operator said something (`msg:`) or answered. That ends when MC writes
-  those entries itself (ADR-117 §5.1).
+- It cannot claim that the operator said or answered something: see the next section.
+
+## Whose words they are
+
+What the operator says or answers is what MC wrote down before it was sent (`chat_sent_messages`, `chat_sent_answers`).
+The journal only says **when** its turn began. Every message of the `user` and every answered or declined request says
+in `record` where its words are from:
+
+| `record` | What it means | What a client shows |
+|---|---|---|
+| `mc` | MC's own words, sender and `attachments` (`[{id, name, size, mime}]`). `differs: true`: the agent's record has other words, or another answer | the message. With `differs` a hint: "The agent's record has different words. Shown is what was sent." |
+| `place` | a wake-up, a task or a handoff that the agent's own program put in, under that `origin`, never `operator` | as before |
+| `before` | from before MC kept the words: it lay in a journal that was there when MC began, or waited then. MC noted how long each journal was at that moment; the time written in a line counts for nothing | the message, without a hint, or with a quiet "from before the change". **Never** "confirmed" |
+| `none` | MC has no record of it: storing failed, or it came another way. Nobody knows which | a message becomes a `notice` with the code **`no_record`** and its `text`, without `role` and `origin`. A neutral line: "MC has no record of this message." **Never** say that somebody forged it |
+
+An entry with `none` becomes `mc` when the record comes late (the database was away while the message went out), or when
+its session moves to the chat that has the record; its `key` and its place stay. `state.queue` says `record` too, and
+with `none` its `origin` is null. **`origin: null` means that nobody knows, never "the operator".**
+
+- **What is settled stays.** No later line of the journal changes the text, the question or the answer of an entry with `mc`
+  or `before`. With `mc` it sets `differs`, and that stays too.
+- **An answer belongs to its question.** MC keeps the question as it stood in the chat when the operator answered, and
+  shows that one. If the journal puts another question or another answer under the key: MC's, with `differs`. The
+  `status` is that of MC's answer then. `answer` is null unless the `status` is `answered`.
+- **`withdrawn: true`**: the operator took this message back, and the journal shows that it ran all the same. Say it
+  beside the message: "You took this message back. The agent's record shows that it ran."
+- **`origin`** of MC's own words: `operator` typed it · `voice`: the voice model wrote it for the operator, in its own words ·
+  `request`: an agent wrote it and the operator approved it · `task` `nudge` `handoff` · null.
+- The journal of a sealed place is defused (links, pictures) before it is stored. That alone is no `differs`.
+
+Known limits: a journal cuts a text at 128 Ki characters, so a longer message gets `differs`; its whole text is MC's. A
+message that the agent's program took without an id (its book of ids cannot be written) has a row in MC that cannot
+be matched: its entry says `no_record`.
+
+`GET …/attachments/{id}` gives a file of a message ([chat-commands.md](chat-commands.md)).
 
 ## `gap.reason`
 
@@ -95,15 +128,14 @@ counts like a failed import. It stays: what is missing does not come back.
 begins, then whenever it changes. The whole document each time. It comes from the chat's journals and from
 nothing else; a client keeps no flag of its own for anything in it.
 
-`null` = no journal of this chat was read, and MC holds no message for it. **Nothing is known then**: show nothing,
-not "idle". Once MC holds a message there is a document, and what it does not know says so: `working`, `canStop` and
-`turn.status` are `unknown`, `background` is `null`.
+Every chat has one, a new one too, so that a client knows what it can do there. While no journal of the chat was read
+it says so: `working`, `canStop` and `turn.status` are `unknown`, `background` is `null`. Show nothing then, not "idle".
 
 ```json
 {"rev":57,"title":"…","harness":"omp","working":"yes","canStop":"yes",
  "turn":{"status":"running","turns":[{"id":"t-9c…","trigger":"message","messageId":"m-17","startedAt":"…"}]},
  "background":{"running":1,"steps":["tool:t-9c…:call_1"]},
- "queue":[{"messageId":"m-18","state":"queued","attempt":1,"origin":"operator","at":"…","text":"…"}],
+ "queue":[{"messageId":"m-18","state":"queued","attempt":1,"origin":"operator","record":"mc","attachments":[],"at":"…","text":"…"}],
  "requests":[{"key":"req:el-3f…","type":"question","turn":"t-9c…","at":"…"}],
  "lastStop":{"turn":"t-8b…","outcome":"stopped","at":"…"},
  "model":{"confirmed":"mc-openai/x","requested":null},"effort":{"confirmed":"high","requested":null},
@@ -111,7 +143,7 @@ not "idle". Once MC holds a message there is a document, and what it does not kn
  "context":{"used":9639,"size":1048576,"usedPct":0.9,"at":"…"},
  "adapter":{"alive":"yes","heardAt":"…","version":"18.14.2"},"record":{"complete":true},
  "capabilities":{"cancel":"yes","queue":"adapter","messageIds":true,"attachments":["file","image"],
-                 "attachmentLimits":{"bytes":26214400,"count":20}}}
+                 "attachmentLimits":{"bytes":26214400,"count":20}},"canSend":true}
 ```
 
 | Field | Answers |
@@ -128,6 +160,7 @@ not "idle". Once MC holds a message there is a document, and what it does not kn
 | `context` | the reading after the last turn that had one, and when that was |
 | `adapter` | is the program that writes the journal there? `no`: it said that it ended |
 | `record.complete` | `false`: something of this chat is missing, see the `gap` entries |
+| `canSend` | whether **this reader** may write here: an admin, the chat is not archived, and its agent exists. `false`: no field and no send button. The server decides on its own with every command |
 | `capabilities` | what this chat can do, declared by its adapter (ADR-117 §9). `cancel`: `yes` (with everything the turn started) · `turn-boundary` · `no`. `queue`: `native` · `adapter` · `no`. `messageIds`: its program confirms a message by its id; only such a chat is for a client of these pages. `attachments`: the kinds of files, `attachmentLimits`: the size of one and the number per message. `null` = not declared. A client follows these words, never `harness` |
 
 **Unknown is an answer, and there are two of them:**

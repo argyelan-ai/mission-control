@@ -640,6 +640,17 @@ def test_an_unreadable_mirror_proves_nothing(tmp_path):
     assert run_once(tmp_path)[0] is not None
 
 
+def test_a_missing_mirror_beside_a_book_of_ids_proves_nothing(tmp_path):
+    """Somebody ran here; who, nobody can say any more."""
+    sess = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT))
+    sess.start()
+    assert sess.prompt("x", message_id="m-1")["ok"] and sess.wait_idle(5)
+    sess.close()
+    sess.state_file.unlink()
+    since, _ = run_once(tmp_path)
+    assert since is not None and run_once(tmp_path)[0] == since
+
+
 def test_a_chat_nobody_has_opened_says_it_too(tmp_path):
     _, mirror = run_once(tmp_path)
     closed = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT))

@@ -126,13 +126,14 @@ async def _can(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
     }
 
 
-async def state_of(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
-    """The chat's state document as of now (``state.document``)."""
+async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[str, Any]:
+    """The chat's state document as of now (``state.document``), also for a
+    chat of which nothing is known yet: what it can do is. ``user``: whose
+    ``canSend`` it says."""
     from app.services import chat_messages
+    from app.services.chat_place import may_command
 
     queue = await chat_messages.waiting(session, chat.id, chat.state["queue"] if chat.state else [])
-    if chat.state is None and not queue:
-        return None
     broken = (
         await session.exec(
             select(ChatSession.id).where(ChatSession.chat_id == chat.id, ChatSession.last_error.isnot(None)).limit(1)
@@ -143,9 +144,9 @@ async def state_of(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
         # MC's own knowledge, not the journal's: the pick, else nothing.
         "requested_model": (chat.model or "").strip() or None,
     }
-    if chat.state is None:
-        return state.unknown_document(queue, **known)
-    return state.document({**chat.state, "queue": queue}, rev=chat.state_rev, **known)
+    doc = state.unknown_document(queue, **known) if chat.state is None else state.document(
+        {**chat.state, "queue": queue}, rev=chat.state_rev, **known)
+    return doc | {"canSend": await may_command(session, user, chat)}
 
 
 @dataclass(frozen=True)

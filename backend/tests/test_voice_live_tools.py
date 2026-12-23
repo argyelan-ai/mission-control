@@ -295,7 +295,7 @@ async def test_delivery_failure_is_said_honestly(
 
     exc_type = getattr(agent_chat_input, exc_name)
 
-    async def _boom(_agent, _text):
+    async def _boom(_agent, _text, **_kw):
         raise exc_type() if exc_name != "BossDeliveryError" else exc_type("no ack")
 
     monkeypatch.setattr(agent_chat_input, "send_text", _boom)
@@ -313,11 +313,12 @@ async def test_failed_send_is_not_remembered_as_duplicate(auth_client, voice_on,
     real = agent_chat_input.send_text
     calls = {"n": 0}
 
-    async def _first_fails(agent, text):
+    async def _first_fails(agent, text, **kw):
+        assert kw == {"written_by": "voice"}, "MC's record says who wrote it"
         calls["n"] += 1
         if calls["n"] == 1:
             raise agent_chat_input.AgentStartingError()
-        await real(agent, text)
+        await real(agent, text, **kw)
 
     monkeypatch.setattr(agent_chat_input, "send_text", _first_fails)
     agent, ref = await _call(make_agent)
