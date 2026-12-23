@@ -342,6 +342,7 @@ describe("the operator's message", () => {
     const waiting = (st: "queued" | "starting" | "lost") => ({ messageId: "q1", state: st, origin: "operator" as const, text: "later" });
     server.state = state(1, { queue: [waiting("queued"), { ...waiting("queued"), messageId: "n", origin: "nudge" }] });
     expect(messages(load(server)).map((m) => [m.text, m.status.kind])).toEqual([["later", "queued"]]);
+    expect(buildTimeline(load(server)).items.at(-1)).toMatchObject({ type: "note", note: { origin: "nudge" }, waits: { messageId: "n" } });
     expect(buildTimeline(load(server)).messageIds.has("q1")).toBe(true);
     server.write("msg:q1", said("later", "q1"));
     expect(messages(load(server)).map((m) => m.status.kind)).toEqual(["sent"]);

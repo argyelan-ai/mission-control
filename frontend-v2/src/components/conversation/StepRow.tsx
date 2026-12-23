@@ -14,6 +14,7 @@ import { maskSecrets } from "@/lib/maskSecrets";
 import { cn } from "@/lib/utils";
 import { Clamp } from "./Clamp";
 import { Counts, Diff } from "./Diff";
+import { Foreign } from "./Foreign";
 import { Prose } from "./Prose";
 import { between, clock, duration, wordOf } from "./format";
 import { answerWords } from "./question";
@@ -129,7 +130,7 @@ export function NoteText({ note }: { note: Note }) {
     case "compaction":
       return <>{t("step.summarised")}</>;
     case "message":
-      return <>{t("step.sentBy")} · {plain(note.text)}</>;
+      return <Foreign origin={note.origin} text={note.text} />;
     case "error":
     case "notice": {
       const words = wordOf(t, "code", note.code);
@@ -169,6 +170,7 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
   let opens = false;
   if (step.kind === "think") body = <div className="py-1"><Thought step={step} /></div>;
   else if (step.kind === "say") body = <div className="py-1"><Prose text={step.text ?? ""} /></div>;
+  else if (step.kind === "note" && step.note?.kind === "message") body = <div className="py-1"><NoteText note={step.note} /></div>;
   else if (step.kind === "note") body = <p className="py-1 text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={step.note!} /></p>;
   else {
     // What was read or found is a long text the row already sums up; a failed

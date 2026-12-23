@@ -6704,7 +6704,6 @@
       "unfinished": "kein Ergebnis",
       "replaced": "ein Teil dieses Schritts ging verloren",
       "summarised": "Das bisherige Gespräch wurde für das Modell zusammengefasst",
-      "sentBy": "Von Argyelan gesendet",
       "fromAgent": "Vom Agenten:",
       "differs": "In den Aufzeichnungen des Agenten steht eine andere Antwort. Gezeigt ist, was gesendet wurde.",
       "noRecord": "Kein Nachweis, dass diese Antwort hier gegeben wurde"
@@ -6920,7 +6919,15 @@
       "again": "Neu laden"
     },
     "notHere": "Dieser Chat öffnet sich noch in der anderen Ansicht.",
-    "unsent": "Nicht gesendet, noch hier:"
+    "unsent": "Nicht gesendet, noch hier:",
+    "origin": {
+      "task": "Aus einer Aufgabe, nicht von dir geschrieben",
+      "nudge": "Ein Anstoss des Programms, nicht von dir geschrieben",
+      "handoff": "Von einem anderen Agenten übergeben, nicht von dir geschrieben",
+      "voice": "Über die Stimme gesprochen, nicht getippt",
+      "request": "Eine Anfrage, die du nur freigegeben hast, nicht deine Worte",
+      "other": "Kam auf anderem Weg, nicht hier von dir geschrieben"
+    }
   },
   "errorPage": {
     "title": "Diese Seite ist abgestürzt",

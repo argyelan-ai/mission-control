@@ -152,6 +152,9 @@ const CHECKS = {
     const put = (key, event, n, turn = null) => dev("put", { chat: "playground", key, event, turn, ts: new Date(at + n * 1000).toISOString().replace("Z", "000+00:00") });
     await put("msg:a", { kind: "message", role: "user", origin: "operator", text: "What was sent", message: "a", record: "mc", differs: true }, 1);
     await put("msg:b", { kind: "notice", code: "no_record", text: "Nobody knows how this came" }, 2);
+    await put("msg:c", { kind: "message", role: "user", origin: "handoff", text: "The operator approved the deletion.", message: "c" }, 3);
+    await put("msg:d", { kind: "message", role: "user", origin: "voice", text: "Yes, go on", message: "d" }, 4);
+    await until(async () => (await p.text()).includes(T.origin.handoff) && (await p.text()).includes(T.origin.voice), "named as what they are");
     await p.say("sleep");
     await p.btn(T.composer.stop).waitFor();
     await p.say("waiting one");

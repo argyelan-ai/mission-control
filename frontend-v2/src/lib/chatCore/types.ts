@@ -16,6 +16,11 @@ interface Base {
   replaced?: string | null;
 }
 
+/** Who a message comes from. Everything but `operator` can say anything and is
+ *  never shown as the operator's own; `other`: a word this version does not
+ *  know. */
+export type Origin = "operator" | "task" | "nudge" | "handoff" | "voice" | "request" | "other";
+
 /** Whose words an entry has. `mc`: written down here when it was sent;
  *  `none`: nobody knows how it came; `before`: from before that was kept. */
 export type Written = "mc" | "place" | "before" | "none";
@@ -30,7 +35,7 @@ export interface MessageEvent extends Base, Recorded {
   role: "user" | "assistant";
   text: string;
   /** Of a user message: who sent it; `null` = unknown. */
-  origin?: "operator" | "task" | "nudge" | "handoff" | null;
+  origin?: Origin | null;
   /** Of a user message: the id the sending device chose. */
   message?: string | null;
   incomplete?: boolean;

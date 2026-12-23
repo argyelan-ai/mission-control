@@ -804,7 +804,11 @@ export class ChatSession {
         return;
       }
     }
-    const { withdrawn = [], kept = [] } = answer ?? {};
+    const { withdrawn: all = [], kept = [] } = answer ?? {};
+    // What the operator did not write never lands in the field: sent from
+    // there it would be in the operator's name.
+    const others = items.flatMap((i) => (i.type === "note" && i.waits && i.note.kind === "message" ? [{ id: i.waits.messageId, cut: i.waits.cut, text: i.note.text }] : []));
+    const withdrawn = all.filter((m) => !others.some((o) => (m.messageId ? o.id === m.messageId : o.id === null && (o.cut ? !!m.text?.startsWith(o.text) : o.text === m.text))));
     if (kept.length) {
       for (const id of kept) if (this.itemOf(id)?.batch === batch) this.forget(id);
       this.set({ kept: new Set([...this.snap.kept, ...kept]) });
