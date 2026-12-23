@@ -317,10 +317,9 @@ async def test_todays_card_has_the_same_fingerprint_and_needs_it_too(permit, cli
     assert (await _today(permit, client, yes | {"question": now}))[0] == 200 and len(permit.asked.answers) == 1
 
 
-async def test_a_yes_to_an_older_plan_is_refused_from_todays_card_too(ask, client):
-    """Card, journal and the way through the route; the plan changes in between."""
-    from app.services.omp_chat import _elicitation_event
-
+@pytest.fixture
+def todays(ask, client):
+    """A plan on today's card, and the yes through its route."""
     choices = [{"const": "Approve and execute", "title": "Approve and execute", "code": "plan_approve"},
                {"const": "Refine plan", "title": "Refine plan", "code": "plan_refine"}]
 
@@ -329,14 +328,22 @@ async def test_a_yes_to_an_older_plan_is_refused_from_todays_card_too(ask, clien
         return ({"elicitationId": KEY[4:], "planApproval": True, "planWhole": True, "planTitle": "Notes", "recorded": True, **both},
                 {"plan_approval": True, "plan_whole": True, "plan_title": "Notes", **both})
 
-    async def yes(**more):
+    async def yes(key=KEY, **more):
         async with _db() as s:
             agent = (await s.get(Chat, ask.id)).legacy_agent_id
         _u, auth = await _user(role="admin")
-        got = await client.post(f"/api/v1/agents/{agent}/chat/elicitation/{KEY[4:]}", headers=auth,
+        got = await client.post(f"/api/v1/agents/{agent}/chat/elicitation/{key[4:]}", headers=auth,
                                 json={"action": "accept", "content": {"value": "Approve and execute"}, **more})
         return got.status_code, got.json()
 
+    return plan, yes
+
+
+async def test_a_yes_to_an_older_plan_is_refused_from_todays_card_too(ask, todays):
+    """Card, journal and the way through the route; the plan changes in between."""
+    from app.services.omp_chat import _elicitation_event
+
+    plan, yes = todays
     line, data = plan("Keep the notes.")
     seen = await ask.feed(ask.opened(data))
     assert _elicitation_event({"data": line}, "x", None, "")["fingerprint"] == seen
@@ -345,6 +352,42 @@ async def test_a_yes_to_an_older_plan_is_refused_from_todays_card_too(ask, clien
     assert _elicitation_event({"data": line}, "x", None, "")["fingerprint"] == now != seen
     assert await yes(question=seen) == (409, {"reason": "question_changed"}) and ask.answers == [] and await _answers() == []
     assert (await yes(question=now))[0] == 200 and len(ask.answers) == 1
+
+
+@pytest.mark.parametrize("why", ["not read yet", "no chat", "the database is gone", "it takes too long", "something else stands there"])
+async def test_a_fault_of_the_core_takes_no_plan_away_from_todays_chat(ask, todays, monkeypatch, why):
+    """Nobody there knows the question. Then the agent's program decides: it
+    compares the plan's file itself."""
+    _plan, yes = todays
+    gate, real = asyncio.Event(), write.lock_chat
+
+    async def fails(*a):
+        if why == "it takes too long":
+            await gate.wait()
+            return await real(*a)
+        raise OperationalError("x", {}, Exception("gone"))
+
+    if why in ("the database is gone", "it takes too long"):
+        monkeypatch.setattr(write, "lock_chat", fails)
+        monkeypatch.setattr(chat_messages, "KEEP_S", 0.05)
+    elif why == "no chat":
+        async def none(*_a):
+            return None
+        monkeypatch.setattr(chat_messages, "_chat_of", none)
+    elif why == "something else stands there":
+        await ask.feed_only(ask.journal.line("request_opened", key=KEY, turn="t1", request="a new kind", data={}))
+    assert (await yes(question="0" * 32))[0] == 200 and len(ask.answers) == 1
+    gate.set()
+    while chat_messages.LATER:
+        await asyncio.gather(*chat_messages.LATER)
+    assert not any(a.checked for a in await _answers()), "nobody has compared it"
+
+
+async def test_that_is_for_todays_card_of_a_plan_alone(ask, todays, permit):
+    """A permission needs the comparison, and so does the new view."""
+    _plan, yes = todays
+    assert await yes(PERM, question="0" * 32) == (409, {"reason": "question_changed"})
+    assert await ask.answer("0" * 32) == CHANGED and ask.answers == []
 
 
 @pytest.mark.parametrize("cut, long", [(True, False), (None, False), (None, True)], ids=["said to be cut", "nothing said", "cut here"])

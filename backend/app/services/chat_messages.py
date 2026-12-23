@@ -1089,23 +1089,28 @@ class KeptAnswer:
 
 async def keep_answer(
     agent: Any, chat_id: str | None, key: str, action: str, content: dict | None, *, seen: str | None = None,
+    if_known: bool = False,
 ) -> KeptAnswer | None:
     """What the operator answers, before it goes out. Then
     :func:`answer_went_out` or :func:`forget_answer`. ``seen``: the
     fingerprint of the question that was shown. :class:`Refused`: another one
-    stands there now, or nobody could look. Without it this never raises."""
+    stands there now, or nobody could look. Without it this never raises.
+    ``if_known``: only a question that is known here and another one refuses;
+    when nobody could look, the agent's program decides alone. Never for a
+    permission."""
+    must = seen is not None and not (if_known and not chat_input.is_permission(key.removeprefix("req:")))
     if seen is None and not words.keeping():
         return None
     agent = agent_snapshot(agent)  # as in ``keep_for_agent``
     row = ChatSentAnswer(request_key=key, action=action, content=content if action == "accept" else None, at=utcnow())
     try:
-        await _in_time(_keep_with_question(agent, chat_id, row, seen))
+        await _in_time(_keep_with_question(agent, chat_id, row, seen, must))
     except (Refused, chat_input.ElicitationNotPendingError):
         raise
     except Exception as exc:  # noqa: BLE001
         pending = exc.task if isinstance(exc, _TooSlow) else None
         kept = KeptAnswer(agent, chat_id, row, False, pending)
-        if seen is not None:
+        if must:
             await forget_answer(kept)  # it is not sent, so it must not be stored later
             raise Refused("not_stored") from exc
         logger.warning("an answer to %s goes out before it is stored", key, exc_info=True)
@@ -1113,24 +1118,26 @@ async def keep_answer(
     return KeptAnswer(agent, chat_id, row, True) if words.keeping() else None
 
 
-async def _keep_with_question(agent: Any, chat_id: str | None, row: ChatSentAnswer, seen: str | None) -> None:
+async def _keep_with_question(agent: Any, chat_id: str | None, row: ChatSentAnswer, seen: str | None, must: bool) -> None:
     """The question is looked at and stored with its answer in one step,
-    under the chat's lock: no line of the journal comes in between."""
+    under the chat's lock: no line of the journal comes in between. ``must``:
+    without the comparison nothing goes out."""
     from app.services.chat_core import home, ingest
 
     async with database.async_session_maker() as db:
         chat = await _chat_of(db, agent, chat_id)
     if chat is None:
-        if seen is not None:
+        if must:
             raise Refused("question_changed")
         return
     async with await home.session_of(chat) as db:
         row.asked, over = await ingest.question_in(db, chat, row.request_key)
         if over and row.request_key.startswith("req:perm"):
             raise chat_input.ElicitationNotPendingError()  # the agent's program is not even asked
-        if seen is not None and (row.asked is None or words.fingerprint(row.asked) != seen):
+        known = row.asked is not None
+        if seen is not None and (words.fingerprint(row.asked) != seen if known else must):
             raise Refused("question_changed")
-        row.checked = seen is not None
+        row.checked = seen is not None and known
         if words.keeping():
             db.add(ChatSentAnswer(**{**row.model_dump(), "chat_id": chat}))
             await db.commit()

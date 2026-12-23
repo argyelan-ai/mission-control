@@ -1704,7 +1704,8 @@ async def post_chat_elicitation_answer(
     ``input_not_supported`` for agents without an ACP chat (or an image
     without the op); 409 ``question_changed`` when the card shows something
     else than ``question`` names, or a permission is to be allowed without
-    it, and 503 ``not_stored`` when nobody could compare; 502
+    it. When nobody could compare, a permission is refused (``question_changed``,
+    or 503 ``not_stored``), and any other answer goes to the agent; 502
     ``acp_unreachable`` when the daemon does not
     answer. ``chatId``: the further chat the card belongs to — its own
     session holds the question; same routing and refusals as
@@ -1722,7 +1723,10 @@ async def post_chat_elicitation_answer(
         return refused
     try:
         outcome = await answer_elicitation(
-            agent, elicitation_id, body.action, body.content, seen=body.question, **_chat_kw(chat_id)
+            agent, elicitation_id, body.action, body.content, seen=body.question,
+            # The chat core is beside this view: a fault of it takes nothing away
+            # here. For a plan the agent's program compares the file itself.
+            if_known=True, **_chat_kw(chat_id)
         )
     except chat_place.Refused as e:
         return JSONResponse(status_code=e.status, content={"reason": e.reason})

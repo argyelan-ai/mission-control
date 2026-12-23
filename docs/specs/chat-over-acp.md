@@ -836,7 +836,8 @@ omp's session ends. `tool` is null when nobody knows it.
 
 A plan's event has a `fingerprint` as well, the same as the entry of the chat core, when the server can compare it: the daemon has written the
 question into the journal (`recorded: true`) and MC reads journals. Sent back with the yes, another plan is refused (409 `question_changed`).
-Without it the daemon still compares the file.
+When MC does not know the question (the chat core is behind, cannot read, or is not there), today's route passes the yes on, and the daemon decides: it
+compares the file in any case. A permission is never allowed without the comparison.
 
 A permission's event has the `fingerprint` of the request, the same as the entry of the chat core. `accept` sends it back as `question`; without it, or
 with another one, the answer is 409 `question_changed`. `decline` and `cancel` need none. The same call asked again is another request

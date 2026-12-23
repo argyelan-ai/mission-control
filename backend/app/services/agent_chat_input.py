@@ -1525,7 +1525,7 @@ def is_permission(request_id: str) -> bool:
 
 async def answer_elicitation(
     agent, elicitation_id: str, action: str, content: dict | None = None,
-    *, chat_id: str | None = None, seen: str | None = None,
+    *, chat_id: str | None = None, seen: str | None = None, if_known: bool = False,
 ) -> dict:
     """The operator's answer to a question card (P3) -> ``answer`` op
     of the chat daemon -> JSON-RPC answer to omp. Returns the status
@@ -1540,7 +1540,8 @@ async def answer_elicitation(
     session holds the question); None = the agent's own chat. A further
     chat whose session is not open (``chat_not_open``) holds no open card
     either — the same ``ElicitationNotPendingError``. ``seen``: which
-    question was shown (``chat_messages.keep_answer``, its refusals)."""
+    question was shown (``chat_messages.keep_answer``, its refusals, and
+    ``if_known``)."""
     if headless_chat_kind(agent) is None:
         raise InputNotSupportedError()
     if action not in ELICITATION_ACTIONS:
@@ -1553,7 +1554,7 @@ async def answer_elicitation(
     if is_permission(elicitation_id) and action == "accept" and seen is None:
         # Whichever way it comes: nobody allows what he may not have seen.
         raise chat_messages.Refused("question_changed")
-    kept = await chat_messages.keep_answer(agent, chat_id, f"req:{elicitation_id}", action, content, seen=seen)
+    kept = await chat_messages.keep_answer(agent, chat_id, f"req:{elicitation_id}", action, content, seen=seen, if_known=if_known)
     try:
         answer = await _control_transport(agent, chat_id).answer(
             elicitation_id, action, content if action == "accept" else None
