@@ -249,6 +249,8 @@ class PinnedChatSession(acp_chat.ChatSession):
         # The pinned session could not be loaded: this chat runs nothing
         # until it is opened again (the pool drops it, a card says why).
         self.load_refused = False
+        #: The agent's own chat, whose state file MC reads for the agent.
+        self.default: Optional[acp_chat.ChatSession] = None
         self.last_used = time.monotonic()
         # Ops running on this chat right now (the pool's eviction skips it).
         self.inflight = 0
@@ -273,6 +275,12 @@ class PinnedChatSession(acp_chat.ChatSession):
     def _migrate_sinks(self) -> Optional[str]:
         # The default session moved the old copies at daemon start.
         return None
+
+    def _tell_new_chat(self) -> None:
+        with self._lock:
+            options = json.loads(json.dumps(self._config_options))
+        if self.default is not None:
+            self.default.note_new_chat(options)
 
     def _earlier_chat_exists(self) -> bool:
         # A further chat is new on purpose — no "started fresh" card.
@@ -1235,7 +1243,7 @@ def build_pool(default: acp_chat.ChatSession, *, mc: Optional[McChats] = None,
             max_open = DEFAULT_MAX_OPEN
 
     def factory(chat_id: str) -> PinnedChatSession:
-        return PinnedChatSession(
+        chat = PinnedChatSession(
             chat_id, mc,
             client_factory=factory_of_client,
             cwd=default._cwd,
@@ -1251,5 +1259,7 @@ def build_pool(default: acp_chat.ChatSession, *, mc: Optional[McChats] = None,
             jobs_command=default._jobs_command,
             journal=default._journal is not None,
         )
+        chat.default = default
+        return chat
 
     return ChatPool(default, factory, max_open=max_open)

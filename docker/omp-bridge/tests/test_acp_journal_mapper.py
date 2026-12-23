@@ -367,6 +367,208 @@ def test_a_request_ends_with_its_turn_and_an_answer_after_that_is_none(m):
         ("req:el-1", "answered", {"q": "red"}), (f"req:{key}", "expired", None)]
 
 
+# ---- a question and the call that asks it --------------------------------------
+
+COLOUR = {"id": "c", "header": "Colour", "question": "Which colour?", "options": [{"label": "Red", "description": "warm"}, {"label": "Blue"}]}
+NAME = {"id": "n", "header": "Name", "question": "What is it called?", "options": []}
+WHEN = {"id": "w", "question": "When?", "multi": True, "options": [{"label": "Now"}, {"label": "At night"}]}
+OWN = {"type": "string", "title": "Other (type your own)"}
+
+
+def _form(*questions):
+    """What omp 18.14.2 makes of the questions of one call."""
+    out = {}
+    for i, q in enumerate(questions):
+        choices = [{"const": o["label"], "title": o["label"], **({"description": o["description"]} if "description" in o else {})} for o in q["options"]]
+        if choices:
+            more = {"description": q["header"]} if "header" in q else {}
+            out[f"q{i}"] = {"type": "array", "title": q["question"], **more, "items": {"anyOf": choices}} if q.get("multi") \
+                else {"type": "string", "title": q["question"], **more, "oneOf": choices}
+        out[f"q{i}__other"] = dict(OWN)
+    return {"type": "object", "properties": out}
+
+
+def _asks(m, *questions, message=None, form=None):
+    m.question_opened("el-1", message or (questions[0]["question"] if len(questions) == 1 else f"Answer {len(questions)} questions"),
+                      form or _form(*questions))
+
+
+def _calls(m, *questions, call="c1"):
+    m.update({"sessionId": "s", "update": {"sessionUpdate": "tool_call", "toolCallId": call, "kind": "other", "name": "ask",
+                                            "title": "Asking", "status": "pending", "rawInput": {"questions": list(questions)}}})
+
+
+def _opened(m):
+    return [x["data"] for x in written(m, "request_opened")]
+
+
+@pytest.mark.parametrize("call_first", [True, False])
+def test_a_question_is_written_once_with_its_call_and_all_words(m, call_first):
+    m.turn_started("go")
+    (_calls if call_first else _asks)(m, COLOUR, NAME, WHEN)
+    assert _opened(m) == []
+    (_asks if call_first else _calls)(m, COLOUR, NAME, WHEN)
+    m.question_due("el-1")
+    (one,) = _opened(m)
+    assert one["call"] == "c1" and one["message"] == "Answer 3 questions"
+    fields = one["schema"]["properties"]
+    assert fields["q1__other"] == {"type": "string", "title": "What is it called?", "description": "Name"}
+    assert {k: v for k, v in fields.items() if k != "q1__other"} == \
+        {k: v for k, v in _form(COLOUR, NAME, WHEN)["properties"].items() if k != "q1__other"}, "nothing that omp said is changed"
+
+
+def test_a_question_without_its_call_is_written_as_it_is_and_stays_so(m):
+    m.turn_started("go")
+    _asks(m, COLOUR, NAME)
+    assert _opened(m) == []
+    m.question_due("el-1")
+    m.question_due("el-1")
+    _calls(m, COLOUR, NAME)
+    (one,) = _opened(m)
+    assert "call" not in one and one["schema"] == _form(COLOUR, NAME), "added later it would be another question"
+
+
+@pytest.mark.parametrize("asked", [
+    (COLOUR,), (COLOUR, WHEN), (COLOUR | {"question": "Which car?"}, NAME), (NAME, COLOUR),
+    (COLOUR | {"options": [{"label": "Red"}, {"label": "Green"}]}, NAME), (COLOUR, NAME, NAME), (COLOUR, "x"), ()])
+def test_another_call_gives_it_no_words(m, asked):
+    m.turn_started("go")
+    _asks(m, COLOUR, NAME)
+    _calls(m, *asked)
+    m.question_due("el-1")
+    (one,) = _opened(m)
+    assert "call" not in one and one["schema"] == _form(COLOUR, NAME)
+
+
+def test_one_question_without_choices_is_known_by_its_words(m):
+    m.turn_started("go")
+    form = _form(NAME)
+    _calls(m, NAME | {"question": "What is its price?"}, call="c1")
+    _asks(m, NAME, form=form)
+    _calls(m, NAME, call="c2")
+    assert [d["call"] for d in _opened(m)] == ["c2"]
+    assert form == _form(NAME), "the daemon checks the answer by it"
+
+
+def test_two_calls_that_fit_are_no_answer(m):
+    m.turn_started("go")
+    _calls(m, COLOUR, NAME)
+    _calls(m, COLOUR, NAME | {"question": "What is its price?"}, call="c2")
+    _asks(m, COLOUR, NAME)
+    m.question_due("el-1")
+    (one,) = _opened(m)
+    assert "call" not in one and one["schema"] == _form(COLOUR, NAME)
+
+
+def _free(*words):
+    return [{"id": w, "question": w, "options": []} for w in words]
+
+
+def _fields(m):
+    return {x["key"][4:]: (x["data"].get("call"), [f.get("title") for f in x["data"]["schema"]["properties"].values()])
+            for x in written(m, "request_opened")}
+
+
+OTHER = "Other (type your own)"
+
+
+def _ask_as(m, request_id, questions):
+    m.question_opened(request_id, f"Answer {len(questions)} questions", _form(*questions))
+
+
+def test_a_call_asks_only_once(m):
+    """The first one still waits for its answer, and looks the same."""
+    m.turn_started("go")
+    server, file = _free("Name of the server?", "Its port?"), _free("Which file to delete?", "Why?")
+    _ask_as(m, "el-1", server)
+    _calls(m, *server, call="c1")
+    _ask_as(m, "el-2", file)
+    assert list(_fields(m)) == ["el-1"]
+    _calls(m, *file, call="c2")
+    assert _fields(m) == {"el-1": ("c1", ["Name of the server?", "Its port?"]), "el-2": ("c2", ["Which file to delete?", "Why?"])}
+
+
+@pytest.mark.parametrize("due", [False, True])
+def test_two_that_look_alike_get_no_words(m, due):
+    """Which call belongs to which, nobody can say: also when the first has
+    waited its time and gone without."""
+    m.turn_started("go")
+    one, two = _free("A1", "A2"), _free("B1", "B2")
+    _ask_as(m, "el-1", one)
+    if due:
+        m.question_due("el-1")
+    _ask_as(m, "el-2", two)
+    _calls(m, *two, call="cB")
+    _calls(m, *one, call="cA")
+    m.question_due("el-1")
+    m.question_due("el-2")
+    assert _fields(m) == {"el-1": (None, [OTHER, OTHER]), "el-2": (None, [OTHER, OTHER])}
+
+
+def test_a_call_that_came_first_is_not_given_away_twice(m):
+    m.turn_started("go")
+    one, two = _free("A1", "A2"), _free("B1", "B2")
+    _calls(m, *one, call="cA")
+    _ask_as(m, "el-1", one)
+    _ask_as(m, "el-2", two)
+    m.question_due("el-2")
+    assert _fields(m)["el-2"] == (None, [OTHER, OTHER])
+
+
+def test_a_late_call_is_not_given_to_the_next_question(m):
+    m.turn_started("go")
+    one, two = _free("A1", "A2"), _free("B1", "B2")
+    _ask_as(m, "el-1", one)
+    m.question_due("el-1")
+    _calls(m, *one, call="cA")
+    _ask_as(m, "el-2", two)
+    m.question_due("el-2")
+    assert _fields(m)["el-2"] == (None, [OTHER, OTHER])
+
+
+def test_a_question_outside_every_turn_ends_with_its_process(m):
+    _asks(m, COLOUR)
+    m.interrupt("next_start")
+    m.turn_started("next")
+    m.turn_ended("completed")
+    assert [x["type"] for x in written(m) if x["type"].startswith("request_")] == ["request_opened", "request_closed"]
+
+
+def test_a_call_that_is_over_asks_nothing(m):
+    m.turn_started("go")
+    _calls(m, COLOUR)
+    m.update({"sessionId": "s", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed", "rawOutput": "x"}})
+    _asks(m, COLOUR)
+    _calls(m, COLOUR, call="c2")
+    assert [d["call"] for d in _opened(m)] == ["c2"]
+
+
+def test_what_is_no_ask_form_waits_for_nobody(m):
+    m.turn_started("go")
+    _asks(m, message="Delete it?", form={"type": "object", "properties": {"value": {"type": "boolean"}}})
+    assert len(_opened(m)) == 1
+
+
+@pytest.mark.parametrize("ends", [lambda m: m.request_closed("el-1", "answered", answer={"q0": "Red"}), lambda m: m.turn_ended("cancelled"),
+                                  lambda m: m.interrupt("next_start")])
+def test_a_question_that_ends_while_it_waits_is_written_before_its_end(m, ends):
+    m.turn_started("go")
+    _asks(m, COLOUR)
+    ends(m)
+    lines = [x["type"] for x in written(m) if x["type"] in ("request_opened", "request_closed", "turn_ended")]
+    assert lines[:2] == ["request_opened", "request_closed"] and lines.count("request_opened") == 1
+
+
+def test_the_recorded_question_names_its_call(scenarios, tmp_path):
+    ops = scenarios["11-question-form"].ops
+    journal = JournalSide(tmp_path, scenarios["11-question-form"])
+    for op in ops:
+        journal.apply(op)
+    (one,) = [x for x in chat_journal.read_lines(journal._map.journal.path) if x["type"] == "request_opened"]
+    call = next(op.payload["update"]["toolCallId"] for op in ops if op.kind == "update" and op.payload["update"].get("name") == "ask")
+    assert one["data"]["call"] == call
+
+
 def test_the_state_line_has_only_what_changed(m):
     options = [{"id": "model", "currentValue": "a"}]
     m.state(model="a", effort="low", options=options)

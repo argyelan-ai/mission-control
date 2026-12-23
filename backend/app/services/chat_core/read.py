@@ -12,6 +12,7 @@ one statement and are older than the entries read here. That order matters:
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from collections.abc import Iterable
@@ -126,6 +127,33 @@ async def _can(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
     }
 
 
+async def _begins_with(session: AsyncSession, chat: Chat) -> tuple[dict[str, Any] | None, str | None]:
+    """The settings of a chat whose program has not started, and its model as
+    MC knows it. A chat's program starts with its first message; what it will
+    begin with is what this agent's last new chat began with, as long as that
+    ran the same model: an agent can have got another one since. Otherwise only
+    what there is to choose from is said."""
+    from app.models.agent import Agent
+    from app.services.acp_chat_transport import headless_chat_kind, read_acp_chat_state
+    from app.services.agent_chat_input import runs_model
+    from app.services.chat_record import follow_models
+
+    agent = await session.get(Agent, chat.legacy_agent_id) if chat.legacy_agent_id else None
+    if agent is None or headless_chat_kind(agent) is None:
+        return None, None
+    model = (await follow_models(session, [chat])).get(chat.id)
+    said = await asyncio.to_thread(read_acp_chat_state, agent) or {}
+    # The agent's own chat has a program, and that one says so itself.
+    last = said.get("configOptions" if chat.agent_default else "newChat")
+    last = last if isinstance(last, list) else []
+    if last:
+        begun = state.settings_from(last, current=True)
+        if runs_model(begun["model"], model):
+            return begun, model
+    offered = last or said.get("configOptions")
+    return state.settings_from(offered, current=False) if isinstance(offered, list) and offered else None, model
+
+
 async def _still_open(session: AsyncSession, chat_id: uuid.UUID, requests: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A journal can open a request once more that MC has settled. Its entry
     stays what it is, so nobody could answer it, and nobody is asked to."""
@@ -151,10 +179,13 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
             select(ChatSession.id).where(ChatSession.chat_id == chat.id, ChatSession.last_error.isnot(None)).limit(1)
         )
     ).first()
+    begins_with, follows = None, None
+    if not state.reports_settings(chat.state):
+        begins_with, follows = await _begins_with(session, chat)
     known = {
         "now": state.now_utc(), "harness": chat.harness, "complete": broken is None, "capabilities": await _can(session, chat),
         # MC's own knowledge, not the journal's: the pick, else nothing.
-        "requested_model": (chat.model or "").strip() or None,
+        "requested_model": (chat.model or "").strip() or follows, "begins_with": begins_with,
     }
     doc = state.unknown_document(queue, **known) if facts is None else state.document(
         {**facts, "queue": queue}, rev=chat.state_rev, **known)

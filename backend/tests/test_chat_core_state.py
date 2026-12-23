@@ -535,3 +535,72 @@ async def test_the_ingester_never_takes_the_open_file_for_a_journal(growing):
     _open_state(j, text="x")
     assert [s.path for s in await chat_journals.sources()] == [j.path]
     assert ingest.JournalIngester is not None
+
+
+# ── A chat that nobody has written to ────────────────────────────────────
+
+MODES = {"id": "mode", "name": "Mode", "category": "mode", "currentValue": "default", "options": [
+    {"value": "default", "name": "Default"}, {"value": "plan", "name": "Plan"}]}
+LEVELS = {"id": "thinking", "name": "Thinking", "category": "thought_level", "currentValue": "high", "options": [
+    {"value": "off", "name": "Off"}, {"value": "high", "name": "High"}]}
+MODEL = {"id": "model", "name": "Model", "category": "model", "currentValue": "mc-openai/big", "options": [
+    {"value": "mc-openai/big", "name": "big"}]}
+
+
+@pytest.fixture
+def new_chat(make_agent, client, monkeypatch):
+    async def ask(said, *, model="big", harness="omp", **chat):
+        from app.services import acp_chat_transport
+
+        agent = await make_agent(name="Omp", slug="omp-a", harness=harness, model=model, sealed=False)
+        monkeypatch.setattr(acp_chat_transport, "read_acp_chat_state", lambda _a: said)
+        async with _db() as s:
+            row = Chat(title="new", harness=harness, legacy_agent_id=agent.id, **chat)
+            s.add(row)
+            await s.commit()
+        _u, auth = await _user()
+        return (await client.get(f"{BASE}/{row.id}/entries", headers=auth)).json()["state"]
+
+    return ask
+
+
+async def test_a_new_chat_says_what_it_will_begin_with(new_chat):
+    other = {**LEVELS, "currentValue": "off"}
+    doc = await new_chat({"newChat": [MODES, LEVELS, MODEL], "configOptions": [MODES, other, MODEL]})
+    assert doc["model"] == {"confirmed": "mc-openai/big", "requested": "big"}
+    assert doc["effort"]["confirmed"] == "high", "the agent's own chat is set to another level"
+    assert doc["mode"]["value"] == "default" and [o["value"] for o in doc["mode"]["options"]] == ["default", "plan"]
+    assert [o["id"] for o in doc["options"]] == ["mode", "thinking", "model"] and doc["settingsFrom"] == "agent"
+    assert doc["working"] == "unknown", "nothing else is claimed"
+
+
+@pytest.mark.parametrize("said, chat", [
+    ({"newChat": [MODES, LEVELS, MODEL]}, {"model": "mc-openai/other"}),
+    ({"newChat": [], "configOptions": [MODES, LEVELS, MODEL]}, {}),
+    ({"configOptions": [MODES, LEVELS, MODEL]}, {}),
+    ({"newChat": [MODES, LEVELS, {**MODEL, "currentValue": "other/big"}]}, {}),
+    ({"newChat": [MODES, LEVELS, {**MODEL, "currentValue": "other/big"}]}, {"model": "mc-openai/big"}),
+    ({"configOptions": [MODES, LEVELS, {**MODEL, "currentValue": "mc-openai/old"}]}, {"agent_default": True}),
+])
+async def test_what_is_not_known_of_it_is_not_claimed(new_chat, said, chat):
+    doc = await new_chat(said, **chat)
+    assert (doc["model"]["confirmed"], doc["effort"]["confirmed"], doc["mode"]["value"]) == (None, None, None)
+    assert doc["model"]["requested"] == chat.get("model", "big") and len(doc["mode"]["options"]) == 2
+    assert all(o["value"] is None and o["choices"] for o in doc["options"]) and doc["settingsFrom"] == "agent"
+
+
+@pytest.mark.parametrize("said, harness", [(None, "omp"), ({}, "omp"), ({"newChat": "junk", "configOptions": 5}, "omp"), ({"newChat": [MODES]}, "claude")])
+async def test_an_agent_that_says_nothing(new_chat, said, harness):
+    doc = await new_chat(said, harness=harness)
+    assert doc["mode"] is None and doc["options"] == [] and doc["settingsFrom"] is None
+
+
+async def test_the_agents_own_chat_is_set_to_what_it_is_set_to(new_chat):
+    doc = await new_chat({"newChat": [MODES, LEVELS, MODEL], "configOptions": [MODES, {**LEVELS, "currentValue": "off"}, MODEL]}, agent_default=True)
+    assert doc["effort"]["confirmed"] == "off"
+
+
+async def test_what_the_chat_says_itself_counts(told):
+    told.say("state", model="a/b", options=[MODES])
+    doc = told.doc(begins_with={"options": [], "model": "x/y", "effort": "high", "mode": "plan"})
+    assert (doc["model"]["confirmed"], doc["effort"]["confirmed"], doc["mode"]["value"], doc["settingsFrom"]) == ("a/b", None, "default", "chat")

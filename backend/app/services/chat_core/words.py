@@ -276,9 +276,11 @@ _ENDS = {"accept": "answered", "decline": "declined", "cancel": "cancelled"}
 
 
 def asked_of(payload: dict[str, Any]) -> dict[str, Any]:
-    """The question itself, without what became of it."""
+    """The question itself, without what became of it. Which step asks a
+    question is no part of it."""
     fields = values.ASKED.get(payload.get("type")) or {}
-    return {k: payload[k] for k in ("type", *fields) if k in payload}
+    beside = ("call",) if payload.get("type") == "question" else ()
+    return {k: payload[k] for k in ("type", *fields) if k in payload and k not in beside}
 
 
 #: What MC says about an answer.

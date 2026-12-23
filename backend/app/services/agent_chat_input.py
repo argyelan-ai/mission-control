@@ -809,6 +809,17 @@ def _model_tail(value: str) -> str:
     return value.split("/", 1)[1] if "/" in value else value
 
 
+def runs_model(reported: str | None, wanted: str | None) -> bool:
+    """Is what a program reports the model MC has in mind? MC often holds the
+    bare name; then the provider must be one MC rendered, because another one
+    can have a model of the same name."""
+    if not reported or not wanted:
+        return False
+    if _model_provider(wanted):
+        return reported == wanted
+    return _model_tail(reported) == wanted and _model_provider(reported).startswith(_MC_MODEL_PROVIDER_PREFIX)
+
+
 def _acp_model_offer(state: dict | None) -> tuple[list[dict], str | None]:
     """``([{"value", "label"}, ...], current)`` — the models a headless
     agent may switch to, with an operator-facing label. One source for the

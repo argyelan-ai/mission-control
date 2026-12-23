@@ -346,3 +346,34 @@ async def test_a_busy_model_is_asked_again_and_the_chat_says_so(chat, daemon, bo
     assert notices == ["model_busy"]
     assert (await chat.stop())[0] == 202
     assert (await until(chat, ID, "ended"))["reason"] == "cancelled"
+
+
+async def test_a_question_names_its_step_and_has_all_words(chat, daemon, box):  # noqa: F811
+    """omp leaves out the words of a question without choices, and asks
+    before it names the step. The answer reaches the right question."""
+    def lines():
+        return [json.loads(x) for x in box._exec(
+            "cat /tmp/box/.omp/profiles/mc-agent/agent/sessions/*/.mc/journal/*.jsonl").splitlines()]
+
+    await chat.send("Please ask me two things.")
+    for _ in range(100):
+        if asked := [x for x in lines() if x["type"] == "request_opened"]:
+            break
+        await asyncio.sleep(0.2)
+    (one,) = asked
+    step = next(x for x in lines() if x.get("kind") == "tool")
+    assert one["data"]["call"] == step["data"]["call"] and step["n"] < one["n"]
+    fields = one["data"]["schema"]["properties"]
+    assert (fields["q0"]["title"], fields["q1__other"]["title"], fields["q1__other"]["description"]) == (
+        "Which colour?", "What is it called?", "Name")
+    key = one["key"].removeprefix("req:")
+    assert (await daemon.answer(key, "accept", {"q0": "Red", "q1__other": "Rover"}))["ok"] is True
+    assert (await until(chat, ID, "ended"))["reason"] == "answered"
+    said = [x for x in lines() if x.get("kind") == "tool"][-1]["data"]["result"]
+    assert "Red" in said and "Rover" in said and len([x for x in lines() if x["type"] == "request_opened"]) == 1
+
+
+async def test_the_agent_says_what_a_new_chat_begins_with(chat, daemon):  # noqa: F811
+    new = {o["id"]: o for o in (await daemon.state())["newChat"]}
+    assert new["model"]["currentValue"] == "mc-openai/fake" and new["thinking"]["currentValue"]
+    assert {"default", "plan"} == {o["value"] for o in new["mode"]["options"]}

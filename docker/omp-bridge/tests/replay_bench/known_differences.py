@@ -68,6 +68,10 @@ KNOWN_DIFFERENCES: list[KnownDifference] = [
           recordings=("10-subagent", "26-stop-with-nested-subagent", "27-wake-up-after-the-reply",
                       "29-two-helpers-one-after-the-other", "33-four-helpers-two-end-together",
                       "34-helper-of-a-helper", "35-helper-woken-again")),
+    *_all(("tool:extra", "tool:missing"),
+          "omp asks before it says which call asks; the journal's question waits for the call, so the "
+          "step stands before its question and the question can name it",
+          recordings=("11-question-form",)),
     *_all(("usage:extra",),
           "a turn that ended without a text still used tokens; the old sink writes no line for it",
           recordings=("10-subagent",)),

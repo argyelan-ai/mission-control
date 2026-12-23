@@ -230,6 +230,21 @@ def _settings_of(options: list[Any]) -> list[dict[str, Any]]:
     return out
 
 
+def reports_settings(facts: dict[str, Any] | None) -> bool:
+    """Has the chat's own program said what it is set to?"""
+    return any(k in (facts or {}).get("settings", {}) for k in ("model", "effort", "mode", "options"))
+
+
+def settings_from(options: list[Any], *, current: bool) -> dict[str, Any]:
+    """The settings of a program's own list of them. ``current``: also what
+    each is set to; else only what there is to choose from."""
+    rows = _settings_of(options)
+    if not current:
+        rows = [{**o, "value": None} for o in rows]
+    value = {o["category"]: o["value"] for o in reversed(rows)}
+    return {"options": rows, "model": value.get("model"), "effort": value.get("thought_level"), "mode": value.get("mode")}
+
+
 _LINES = {
     "opened": _opened, "closed": _closed, "message": _message, "alive": _still_open,
     "turn_started": _turn_started, "turn_ended": _turn_ended, "entry": _entry, "helper": _helper, "stopped": _stopped,
@@ -281,8 +296,11 @@ def _without_time(value: Any) -> Any:
 def document(
     state: dict[str, Any] | None, *, rev: int | None, now: datetime, harness: str | None,
     requested_model: str | None, complete: bool, capabilities: dict[str, Any] | None = None,
+    begins_with: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """The state document; ``None`` = nothing is known about this chat."""
+    """The state document; ``None`` = nothing is known about this chat.
+    ``begins_with``: the settings its agent gives a new chat
+    (:func:`settings_from`), for one that has reported none itself."""
     if state is None:
         return None
 
@@ -302,6 +320,9 @@ def document(
     else:
         working = "unknown" if turns or helpers or state["unsure"] else "no"
     settings, context = state["settings"], state["context"]
+    own = reports_settings(state)
+    if not own and begins_with:
+        settings = {**settings, **begins_with}
     size = context.get("size") if context else None
     options = settings.get("options") or []
     mode = next((o for o in options if o["category"] == "mode"), None)
@@ -331,6 +352,7 @@ def document(
         "mode": {"value": settings.get("mode") or (mode or {}).get("value"),
                  "options": (mode or {}).get("choices") or []} if mode or settings.get("mode") else None,
         "options": options,
+        "settingsFrom": "chat" if own else "agent" if begins_with else None,
         "context": {**context, "usedPct": round(100 * context["used"] / size, 1) if size else None} if context else None,
         "adapter": {"alive": alive, "heardAt": state["heard"], "version": state["version"]},
         "record": {"complete": complete},
