@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearToken, signOut } from "@/lib/api";
-import { ChatSession, LOST_GRACE_MS, STOP_PATIENCE_MS, UNCONFIRMED_AFTER_MS, UNDO_MS } from "../session";
+import { ChatSession, HIDDEN_MS, LOST_GRACE_MS, STOP_PATIENCE_MS, UNCONFIRMED_AFTER_MS, UNDO_MS } from "../session";
 import { placeAfter } from "../timeline";
 import { Refused, Unreachable, httpTransport, type OutgoingMessage, type Transport } from "../transport";
 import { FakeServer, answer, command, said, state, thought, turn } from "./fakeServer";
@@ -173,6 +173,69 @@ describe("connection", () => {
       expect(opened.mock.calls.length).toBeLessThan(20); // in 200 seconds
     });
 
+    it("an answer that comes late does not take back what the stream has said since", async () => {
+      const queue = (of: "queued" | "accepted") => state(5, { working: "yes", queue: [{ messageId: "m1", origin: "operator", state: of, text: "precious" }] });
+      let late = () => {};
+      const real = server.transport();
+      const s = await open({ stream: mute, changes: async (rev) => {
+        const page = await real.changes(rev);
+        await new Promise<void>((r) => { late = r; });
+        return { ...page, state: queue("accepted") };
+      } });
+      await tick(4_100); // asked, and no answer yet
+      (s as unknown as { onFrame(f: unknown): void }).onFrame({ type: "state", state: queue("queued") });
+      await tick();
+      late();
+      await tick();
+      expect(s.getSnapshot().store.state?.queue?.[0].state).toBe("queued");
+    });
+
+    it("after sending it asks at once, not with the next pause", async () => {
+      const s = await open({ stream: mute });
+      await tick(20_000);
+      s.send("hello", []);
+      await tick(50);
+      server.write("a", answer("Hello to you."));
+      await tick(1_000);
+      expect(s.getSnapshot().store.entries.size).toBe(2);
+    });
+
+    it("a quiet chat is asked about less and less often, and often again as soon as something happens", async () => {
+      const changes = vi.fn(server.transport().changes);
+      const s = await open({ stream: () => () => {}, changes });
+      await tick(600_000);
+      const night = changes.mock.calls.length;
+      expect(night).toBeLessThan(16); // ten minutes
+      server.write("m", said("from another device", "x9"));
+      server.state = state(2, { working: "yes" });
+      await tick(61_000);
+      expect(texts(s)).toEqual(["from another device"]);
+      const before = changes.mock.calls.length;
+      await tick(60_000);
+      expect(changes.mock.calls.length - before).toBeGreaterThanOrEqual(11);
+    });
+
+    it("after something new, and after work that has ended, the pauses begin small again", async () => {
+      const changes = vi.fn(server.transport().changes);
+      const s = await open({ stream: () => () => {}, changes });
+      /** Until it is seen here, then how often it is asked in the next 16 seconds. */
+      const after = async (seen: () => boolean) => {
+        for (let i = 0; i < 70 && !seen(); i++) await tick(1_000);
+        expect(seen()).toBe(true);
+        const before = changes.mock.calls.length;
+        await tick(16_000);
+        return changes.mock.calls.length - before;
+      };
+      await tick(600_000);
+      server.write("m", said("from another device", "x9"));
+      expect(await after(() => texts(s).length === 1)).toBe(1);
+      await tick(600_000);
+      server.state = state(2, { working: "yes" });
+      expect(await after(() => s.getSnapshot().timeline.working === "yes")).toBe(3);
+      server.state = state(3);
+      expect(await after(() => s.getSnapshot().timeline.working === "no")).toBe(1);
+    });
+
     it("a stream that spoke and falls silent without closing", async () => {
       let dumb = false;
       const real = server.transport();
@@ -220,6 +283,103 @@ describe("connection", () => {
       server.resetRev = server.nextRev - 1;
       await tick(20_000);
       expect(texts(s)).toEqual(["two"]);
+    });
+  });
+
+  describe("a tab nobody looks at", () => {
+    const counted = () => {
+      const real = server.transport();
+      const now = { open: 0, changes: 0 };
+      return { now, over: {
+        stream: (after, h) => {
+          now.open++;
+          const stop = real.stream(after, h);
+          const beat = setInterval(() => h.onFrame({ type: "ping" }), 15_000);
+          return () => (now.open--, clearInterval(beat), stop());
+        },
+        changes: (rev) => (now.changes++, real.changes(rev)),
+      } as Partial<Transport> };
+    };
+
+    it("gives its stream back after a while, asks nothing, and claims no lost connection", async () => {
+      const { now, over } = counted();
+      const s = await open(over);
+      s.seen(false);
+      await tick(HIDDEN_MS - 100);
+      expect(now.open).toBe(1);
+      await tick(200);
+      expect(now).toEqual({ open: 0, changes: 0 });
+      await tick(600_000);
+      s.wake(); // the network came back: still nobody looks
+      await tick(600_000);
+      expect(now).toEqual({ open: 0, changes: 0 });
+      expect(s.getSnapshot().link).toEqual({ kind: "ok" });
+    });
+
+    it("seen again it has what it had at once, and what it missed with one request", async () => {
+      server.write("m", said("one", "x1"));
+      const { now, over } = counted();
+      const s = await open(over);
+      s.seen(false);
+      await tick(HIDDEN_MS + 100);
+      server.write("a", answer("meanwhile"));
+      s.seen(true);
+      expect(texts(s)).toEqual(["one"]);
+      expect(s.getSnapshot().store.loaded).toBe(true);
+      await tick(50);
+      expect(s.getSnapshot().store.entries.size).toBe(2);
+      expect(now).toEqual({ open: 1, changes: 1 });
+      expect(s.getSnapshot()).toMatchObject({ link: { kind: "ok" }, away: null });
+    });
+
+    it("asks nothing about other chats either, and goes on when it is seen", async () => {
+      const works = vi.fn(async () => "yes" as const);
+      const { over } = counted();
+      const s = await open({ ...over, works, setMode: async () => { throw new Refused(409, "chats_busy", {}, { limit: 1, chats: [{ chatId: "2", title: "x" }] }); } });
+      await s.setMode("plan");
+      s.seen(false);
+      await tick(HIDDEN_MS + 100);
+      works.mockClear();
+      await tick(120_000);
+      expect(works).not.toHaveBeenCalled();
+      s.seen(true);
+      await tick(6_000);
+      expect(works).toHaveBeenCalledTimes(1);
+    });
+
+    it("a short look away changes nothing", async () => {
+      const { now, over } = counted();
+      const s = await open(over);
+      s.seen(false);
+      await tick(10_000);
+      s.seen(true);
+      await tick(HIDDEN_MS * 2);
+      expect(now.open).toBe(1);
+    });
+
+    it("seen again without a network it says so", async () => {
+      const s = await open();
+      s.seen(false);
+      await tick(HIDDEN_MS + 100);
+      server.reachable = false;
+      s.seen(true);
+      await tick(LOST_GRACE_MS + 200);
+      expect(s.getSnapshot().link).toMatchObject({ kind: "lost" });
+    });
+
+    it.each([
+      ["a message on its way", (s: ChatSession) => void s.send("hello", []), (_: ChatSession) => void server.write("msg:id1", said("hello", "id1"))],
+      ["words in the field", (s: ChatSession) => void s.saveDraft({ text: "half a thought", files: [] }), (s: ChatSession) => void s.saveDraft({ text: "", files: [] })],
+    ])("keeps its stream while there is %s", async (_, begin, settle) => {
+      const { now, over } = counted();
+      const s = await open({ ...over, send: () => new Promise(() => {}) });
+      begin(s);
+      s.seen(false);
+      await tick(120_000);
+      expect(now.open).toBe(1);
+      settle(s);
+      await tick(10_000);
+      expect(now.open).toBe(0);
     });
   });
 

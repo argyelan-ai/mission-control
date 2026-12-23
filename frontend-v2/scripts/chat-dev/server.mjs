@@ -541,7 +541,7 @@ function page(chat, query) {
 const nameOf = (text) => { const line = text.trim().split("\n")[0]; return line.length > 60 ? `${line.slice(0, 59)}…` : line; };
 function take(chat, { messageId, text, attachments }) {
   const known = chat.sent.get(messageId);
-  const fine = known && (["queued", "handed_over"].includes(known.state) || ["answered", "cancelled", "withdrawn", "empty_turn", "stop_incomplete"].includes(known.reason));
+  const fine = known && known.state !== "lost" && (["queued", "handed_over"].includes(known.state) || ["answered", "cancelled", "withdrawn", "empty_turn", "stop_incomplete"].includes(known.reason));
   if (fine) return { messageId, duplicate: true, delivery: known };
   chat.sent.set(messageId, { text, attachments: attachments.map((id) => chat.files.get(id)), state: "queued", attempt: (known?.attempt ?? 0) + 1, reason: null });
   if (!chat.queue.includes(messageId)) chat.queue.push(messageId);

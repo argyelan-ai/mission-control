@@ -771,6 +771,40 @@ const CHECKS = {
       await p.page.close();
     }
   },
+  "a tab nobody looks at EIN-06 ALL-10": async () => {
+    const other = await context();
+    const p = await open("playground");
+    await p.say("short, before");
+    await p.ended(1);
+    const look = (seen) => p.page.evaluate((v) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: v });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, seen ? "visible" : "hidden");
+    const streams = async () => (await dev("streams")).open;
+    same(await streams(), 1, "one stream while it is looked at");
+    // Something unsent: it keeps its stream.
+    await p.field.fill("half a thought");
+    await sleep(700);
+    await look(false);
+    await sleep(34_000);
+    same(await streams(), 1, "words in the field: the stream stays");
+    await p.field.fill("");
+    await until(async () => (await streams()) === 0, "nothing open any more: it gives the stream back", 15_000);
+    const q = await open("playground", { on: other });
+    await q.say("short, meanwhile");
+    await q.ended(2);
+    assert(!(await p.text()).includes("short, meanwhile"), "nothing arrives in the hidden tab");
+    const [text] = await Promise.all([p.page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      return document.querySelector("main").innerText;
+    })]);
+    assert(text.includes("short, before"), "what it had is there at once, no empty chat");
+    await until(async () => (await p.text()).includes("short, meanwhile"), "and what it missed a moment later", 5_000);
+    same(await p.page.locator('[data-link="lost"], [data-link="back"]').count(), 0, "without a word about a connection");
+    await until(async () => (await streams()) === 2, "with a stream again");
+    await other.close();
+  },
   "stop not confirmed EIN-03": async () => {
     const p = await open("playground");
     if (!server.real) await dev("stopFails");
