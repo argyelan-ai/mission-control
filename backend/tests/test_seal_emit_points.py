@@ -341,6 +341,7 @@ ADAPTER_FOR_SITES: dict[tuple[str, str], str] = {
     ("services/chat_journals.py", "_journals_of"): "finds journals; each line passes seal_event in _source",
     ("services/chat_journals.py", "old_copies"): "non-emitting: finds today's copies; the import reads and seals them",
     ("services/chat_journals.py", "_keys_of"): "snapshot; reads keys only, no text leaves it",
+    ("services/chat_journals.py", "writes_one"): "non-emitting: whether the harness has journals; of the program's answer only yes or no is used",
     ("services/chat_journals.py", "_can_look"): "non-emitting: whether the folders of the journals may be read",
     ("models/agent.py", "tasks_in_own_session"): "non-emitting: capability flag of the row",
     ("routers/agent_chat.py", "_resolve_transcript_path"): "row (main-chat history and stream)",
