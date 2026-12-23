@@ -57,6 +57,10 @@ const HIDDEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\
 const TURNING = /[\u202a-\u202e\u2066-\u2069]/g;
 const written = (c: string) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
 export const plain = (s: string): string => s.replace(HIDDEN, written);
+/** The same signs as the server writes out (`_HIDDEN` in chat_core/values.py),
+ *  control signs too: for what a person decides about. */
+const DECEPTIVE = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\u00ad]/g;
+export const exact = (s: string): string => s.replace(DECEPTIVE, written);
 export const plainProse = (s: string): string => s.replace(TURNING, written);
 
 const fileName = (path: string) => path.split("/").pop() || path;

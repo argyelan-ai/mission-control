@@ -599,6 +599,10 @@ export interface ElicitationChoice {
   const: string;
   title: string;
   description?: string;
+  /** Of a permission: what the choice does, and whether it counts for more than this time. */
+  kind?: string;
+  lasts?: boolean;
+  covers?: { tool?: string | null } | null;
 }
 
 /** One field of a question, already cut down by the chat daemon to what the
@@ -638,6 +642,14 @@ export interface ElicitationEvent {
   planApproval?: boolean;
   /** `message` only counts the questions: the card says it in its own words. */
   counted?: boolean;
+  /** The agent asks whether it may do something: `input` is all of it, `message`
+   *  a title that can be cut. */
+  permission?: boolean;
+  input?: Record<string, unknown> | null;
+  /** It was too long to be sent. */
+  inputCut?: boolean;
+  /** Names what is asked for as it stands: goes back with a yes. */
+  fingerprint?: string | null;
 }
 
 export type ElicitationStatus = "answered" | "declined" | "cancelled" | "expired";

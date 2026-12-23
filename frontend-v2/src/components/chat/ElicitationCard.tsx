@@ -28,6 +28,8 @@ import { useTranslations } from "next-intl";
 import { api } from "@/lib/api";
 import { C } from "@/lib/colors";
 import { notify } from "@/lib/notify";
+import { exact } from "@/lib/chatCore/steps";
+import { askedFor, isLasting, isWhole, needsName, reachOf, verbOf, type PermissionChoice } from "@/lib/permission";
 import { countedOf, fieldsOf, summarize, type Field } from "@/lib/questionFields";
 import {
   isElicitationNotPendingError,
@@ -64,14 +66,13 @@ function hasValue(v: unknown): boolean {
   return typeof v === "string" && v.trim().length > 0;
 }
 
-export function ElicitationCard({ ev, result, agentId, chatId }: ElicitationCardProps) {
+export function ElicitationCard(props: ElicitationCardProps) {
+  return props.ev.permission === true ? <PermissionElicitation {...props} /> : <QuestionElicitation {...props} />;
+}
+
+/** One question to the server at a time, and what became of it. */
+function useAnswer({ ev, result, agentId, chatId }: ElicitationCardProps) {
   const t = useTranslations("chat.question");
-  const fields = useMemo(() => fieldsOf(ev), [ev]);
-  const oneTap = isOneTap(fields);
-  const count = countedOf(ev);
-  const heading = count ? t("count", { count }) : ev.message;
-  const [answers, setAnswers] = useState<Answers>({});
-  const [otherOpen, setOtherOpen] = useState<Record<string, boolean>>({});
   const [sending, setSending] = useState(false);
   /** Set locally when the daemon said "no longer open" before the transcript did. */
   const [gone, setGone] = useState(false);
@@ -88,7 +89,9 @@ export function ElicitationCard({ ev, result, agentId, chatId }: ElicitationCard
     try {
       // The chat id only for a further chat: the agent's own chat keeps its call.
       const chatArg: [] | [string] = chatId ? [chatId] : [];
-      const res = await api.chat.answerElicitation(agentId, ev.elicitationId, action, content, ...chatArg);
+      const res = ev.permission === true && action === "accept"
+        ? await api.chat.answerElicitation(agentId, ev.elicitationId, action, content, chatId, ev.fingerprint)
+        : await api.chat.answerElicitation(agentId, ev.elicitationId, action, content, ...chatArg);
       setSent({ status: res.status, content });
     } catch (err) {
       if (isElicitationNotPendingError(err)) {
@@ -101,6 +104,86 @@ export function ElicitationCard({ ev, result, agentId, chatId }: ElicitationCard
       setSending(false);
     }
   }
+  return { status, open, interactive, sending, submit, content: result?.content ?? sent?.content };
+}
+
+/**
+ * The agent asks whether it may do something. All of it stands as it is, not
+ * as markdown and not folded: only what was read can be allowed.
+ */
+function PermissionElicitation(props: ElicitationCardProps) {
+  const { ev } = props;
+  const t = useTranslations("chat.permission");
+  const { status, interactive, sending, submit, content } = useAnswer(props);
+  const { title, command, rest } = askedFor(ev.message, ev.input);
+  // Without its fingerprint the server takes no yes.
+  const whole = isWhole(ev) && !!ev.fingerprint;
+  const all: PermissionChoice[] = fieldsOf(ev).flatMap((f) => (f.key === "choice" ? f.choices : [])).map((c) => ({ id: c.const, name: c.title, kind: c.kind, lasts: c.lasts, covers: c.covers }));
+  const offered = all.filter((c) => whole || verbOf(c)?.startsWith("reject"));
+  const verb = verbOf(all.find((c) => c.id === content?.choice) ?? {});
+  const outcome = status === "answered" ? (verb ? t(`done.${verb}`) : t("done.other")) : status === "expired" ? t("not.other") : status ? t("done.reject") : null;
+  const button = (key: string, label: string, lasts: string | null, name: string | null, onClick: () => void) => (
+    <button
+      key={key}
+      type="button"
+      data-testid="permission-choice"
+      disabled={sending}
+      onClick={onClick}
+      className="min-h-11 md:min-h-9 rounded-md border px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+      style={{ borderColor: lasts ? "transparent" : C.borderActive, color: C.textPrimary }}
+    >
+      <span className="block break-words">{label}</span>
+      {lasts && <span className="block text-xs" style={{ color: C.warning }}>{lasts}</span>}
+      {name && <span className="block break-words text-xs" style={{ color: C.textMuted }}><q>{exact(name)}</q></span>}
+    </button>
+  );
+  const choice = (c: PermissionChoice) => {
+    const does = verbOf(c);
+    const reach = reachOf(c, ev.input);
+    return button(c.id, does ? t(does) : exact(c.name), isLasting(c) ? t(reach.words, { tool: reach.tool }) : null, does && needsName(c, all) ? c.name : null, () => void submit("accept", { choice: c.id }));
+  };
+  const once = offered.filter((c) => !isLasting(c));
+  const lasting = offered.filter(isLasting);
+  return (
+    <div className={TIMELINE_CARD_GUTTER}>
+      <div
+        data-testid="elicitation-card"
+        data-status={status ?? "open"}
+        role="group"
+        aria-label={t("heading")}
+        className="flex flex-col gap-3 rounded-lg px-3 py-3"
+        style={{ border: `1px solid ${interactive ? C.warning : C.border}`, background: interactive ? C.bgElevated : "transparent" }}
+      >
+        <p className="text-sm" style={{ color: C.textPrimary }}>{t("heading")}</p>
+        <div data-testid="permission-wanted" className="flex flex-col gap-2 whitespace-pre-wrap break-words font-mono text-xs [overflow-wrap:anywhere]" style={{ color: C.textPrimary }}>
+          {title && <p>{title}</p>}
+          {command && <p className="rounded-md px-3 py-2" style={{ background: C.bgBase }}>{command}</p>}
+          {rest.map(([name, value]) => <p key={name}><span style={{ color: C.textMuted }}>{name}: </span>{value}</p>)}
+        </div>
+        {interactive && !whole && <p className="text-xs" style={{ color: C.warning }}>{t("unseen")}</p>}
+        {interactive && (
+          <div className="flex flex-wrap items-start gap-2">
+            {once.map(choice)}
+            {!once.some((c) => verbOf(c) === "reject") && button("no", t("reject"), null, null, () => void submit("decline"))}
+          </div>
+        )}
+        {interactive && lasting.length > 0 && <div className="flex flex-wrap items-start gap-2 border-t pt-3" style={{ borderColor: C.border }}>{lasting.map(choice)}</div>}
+        {outcome && <p data-testid="elicitation-outcome" className="text-xs" style={{ color: C.textMuted }}>{outcome}</p>}
+      </div>
+    </div>
+  );
+}
+
+function QuestionElicitation(props: ElicitationCardProps) {
+  const { ev, agentId } = props;
+  const t = useTranslations("chat.question");
+  const { status, open, interactive, sending, submit, content: said } = useAnswer(props);
+  const fields = useMemo(() => fieldsOf(ev), [ev]);
+  const oneTap = isOneTap(fields);
+  const count = countedOf(ev);
+  const heading = count ? t("count", { count }) : ev.message;
+  const [answers, setAnswers] = useState<Answers>({});
+  const [otherOpen, setOtherOpen] = useState<Record<string, boolean>>({});
 
   function pick(field: Field, value: string | boolean) {
     if (oneTap) {
@@ -135,8 +218,8 @@ export function ElicitationCard({ ev, result, agentId, chatId }: ElicitationCard
 
   const settledText = (() => {
     if (status === "answered") {
-      const said = summarize(result?.content ?? sent?.content, t("yes"), t("no"));
-      return said ? t("answeredWith", { answer: said }) : t("answered");
+      const words = summarize(said, t("yes"), t("no"));
+      return words ? t("answeredWith", { answer: words }) : t("answered");
     }
     if (status === "declined") return t("declined");
     if (status === "cancelled") return ev.planApproval ? t("cancelledStopped") : t("cancelled");

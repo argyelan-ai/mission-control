@@ -1285,6 +1285,8 @@ export const api = {
       action: "accept" | "decline" | "cancel",
       content?: Record<string, unknown>,
       chatId?: string,
+      /** Of a permission: its fingerprint, so that nobody allows what he did not see. */
+      question?: string | null,
     ) =>
       request<{ status: string; stopped?: boolean }>(
         `/api/v1/agents/${agentId}/chat/elicitation/${encodeURIComponent(elicitationId)}`,
@@ -1293,6 +1295,7 @@ export const api = {
           body: JSON.stringify({
             ...(action === "accept" ? { action, content } : { action }),
             ...(chatId ? { chatId } : {}),
+            ...(question ? { question } : {}),
           }),
         },
       ),

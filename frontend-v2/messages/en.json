@@ -5056,6 +5056,34 @@
       "withdraw": "Take back queued message",
       "edit": "Edit queued message"
     },
+    "permission": {
+      "heading": "The agent asks for permission",
+      "allow": "Allow once",
+      "allowLasting": "Always allow",
+      "reject": "Reject this time",
+      "rejectLasting": "Always reject",
+      "lasts": "Counts from now on, not only this time. It is not known for how much.",
+      "allCommands": "Allows every command in this chat from now on, without asking again",
+      "allUses": "Allows every use of “{tool}” in this chat from now on, without asking again",
+      "noCommands": "Refuses every command in this chat from now on, without asking",
+      "noUses": "Refuses every use of “{tool}” in this chat from now on, without asking",
+      "again": "Please look once more: what is to be allowed has changed.",
+      "unseen": "Not all of what it wants to do is known here, so it can only be rejected.",
+      "done": {
+        "allow": "Allowed once",
+        "allowLasting": "Allowed from now on",
+        "reject": "Rejected",
+        "rejectLasting": "Rejected from now on",
+        "other": "Answered"
+      },
+      "not": {
+        "timeout": "Not allowed: nobody answered in time",
+        "stopped": "Not allowed: stopped",
+        "gone": "Not allowed: the agent was gone",
+        "ended": "Not allowed: the answer ended first",
+        "other": "Not allowed: no answer came"
+      }
+    },
     "question": {
       "aria": "Question from the agent",
       "send": "Send answer",
@@ -6879,6 +6907,7 @@
       "sendAsAnswer": "Send as answer",
       "asMessage": "Skip the question and send as a message",
       "stopHeld": "Stop is sent as soon as there is a connection",
+      "waitsAllow": "The agent waits for your permission above. A message goes out after that.",
       "waitsPermission": "The agent waits for something you answer in the other view. A message goes out after that.",
       "readOnly": "You can read this chat, but not write in it.",
       "sendLater": "Send, it goes out when the agent goes on",
@@ -6901,7 +6930,6 @@
       "open": "open"
     },
     "request": {
-      "permission": "The agent asks for a permission",
       "question": "The agent asks something",
       "unnamed": "It did not say for what.",
       "answeredThere": "It cannot be answered here yet, only in the other view.",

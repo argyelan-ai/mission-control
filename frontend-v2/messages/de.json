@@ -5056,6 +5056,34 @@
       "withdraw": "Eingereihte Nachricht zurückziehen",
       "edit": "Eingereihte Nachricht bearbeiten"
     },
+    "permission": {
+      "heading": "Der Agent bittet um eine Erlaubnis",
+      "allow": "Einmal erlauben",
+      "allowLasting": "Immer erlauben",
+      "reject": "Dieses Mal ablehnen",
+      "rejectLasting": "Immer ablehnen",
+      "lasts": "Gilt ab jetzt, nicht nur dieses Mal. Für wie viel, ist nicht bekannt.",
+      "allCommands": "Erlaubt ab jetzt jeden Befehl in diesem Chat, ohne nochmals zu fragen",
+      "allUses": "Erlaubt ab jetzt jede Verwendung von „{tool}“ in diesem Chat, ohne nochmals zu fragen",
+      "noCommands": "Lehnt ab jetzt jeden Befehl in diesem Chat ab, ohne zu fragen",
+      "noUses": "Lehnt ab jetzt jede Verwendung von „{tool}“ in diesem Chat ab, ohne zu fragen",
+      "again": "Bitte schau nochmals hin: Was erlaubt werden soll, hat sich geändert.",
+      "unseen": "Hier ist nicht alles bekannt, was er tun will. Darum lässt es sich nur ablehnen.",
+      "done": {
+        "allow": "Einmal erlaubt",
+        "allowLasting": "Ab jetzt erlaubt",
+        "reject": "Abgelehnt",
+        "rejectLasting": "Ab jetzt abgelehnt",
+        "other": "Beantwortet"
+      },
+      "not": {
+        "timeout": "Nicht erlaubt: niemand hat rechtzeitig geantwortet",
+        "stopped": "Nicht erlaubt: gestoppt",
+        "gone": "Nicht erlaubt: der Agent war weg",
+        "ended": "Nicht erlaubt: die Antwort endete vorher",
+        "other": "Nicht erlaubt: es kam keine Antwort"
+      }
+    },
     "question": {
       "aria": "Rückfrage des Agenten",
       "send": "Antwort senden",
@@ -6879,6 +6907,7 @@
       "sendAsAnswer": "Als Antwort senden",
       "asMessage": "Frage überspringen und als Nachricht senden",
       "stopHeld": "Stopp wird gesendet, sobald es wieder eine Verbindung gibt",
+      "waitsAllow": "Der Agent wartet oben auf deine Erlaubnis. Eine Nachricht geht erst danach hinaus.",
       "waitsPermission": "Der Agent wartet auf etwas, das du in der anderen Ansicht beantwortest. Eine Nachricht geht erst danach hinaus.",
       "readOnly": "Du kannst diesen Chat lesen, aber nicht darin schreiben.",
       "sendLater": "Senden, geht hinaus, wenn der Agent weitermacht",
@@ -6901,7 +6930,6 @@
       "open": "offen"
     },
     "request": {
-      "permission": "Der Agent bittet um eine Erlaubnis",
       "question": "Der Agent fragt etwas",
       "unnamed": "Wofür, hat er nicht gesagt.",
       "answeredThere": "Das lässt sich hier noch nicht beantworten, nur in der anderen Ansicht.",

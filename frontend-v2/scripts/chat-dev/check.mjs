@@ -315,19 +315,81 @@ const CHECKS = {
     for (const name of [T.composer.sendAsAnswer, T.composer.asMessage, T.composer.stop]) assert(await p.btn(name, line).isEnabled(), `offers "${name}"`);
     await p.shot("04k-text-begun-before");
   },
+  "permission for a very long command GES-16 ALL-12": async () => {
+    if (server.real) throw new NotThere("the model asks for a short one");
+    const P = M.chat.permission;
+    const command = `${Array.from({ length: 160 }, (_, n) => `echo step ${n + 1} && \\`).join("\n")}\nrm -rf /the/very/last/word`;
+    for (const [width, height, pct] of PHONE ? [[390, 844, 100], [390, 480, 100], [320, 700, 200]] : [[1440, 900, 100], [768, 600, 200]]) {
+      await dev("reset");
+      await dev("put", { chat: "playground", key: "turn:e", turn: "e", event: { kind: "turn", status: "running", trigger: "harness" } });
+      await dev("put", { chat: "playground", key: "req:perm:e", turn: "e", event: { kind: "request", type: "permission", status: "open", fingerprint: "f", title: `$ ${command.slice(0, 198)}`, input: { command }, choices: [
+        { id: "a", name: "Allow once", kind: "allow_once" }, { id: "b", name: "Always allow", kind: "allow_always", lasts: true, covers: { tool: "bash", until: "session" } }, { id: "c", name: "Reject", kind: "reject_once" }] } });
+      const p = await open("playground");
+      await p.page.setViewportSize({ width, height });
+      await p.page.evaluate((x) => (document.documentElement.style.fontSize = `${x}%`), pct);
+      const card = p.page.getByRole("region", { name: P.heading });
+      const where = `${width}×${height}, ${pct} %`;
+      // Nothing of it lies in a box of its own that would have to be scrolled first.
+      const hidden = await card.evaluate((e) => [...e.querySelectorAll("*")].some((x) => x.scrollHeight > x.clientHeight + 2 && getComputedStyle(x).overflowY !== "visible" && x.clientHeight > 2));
+      assert(!hidden, `${where}: the command is not folded away`);
+      const middle = async (l) => {
+        // As a person does it: to where the whole of it is in the middle of the chat.
+        // The way to the end takes room as soon as it is there: so both are measured each time.
+        for (let i = 0; i < 80; i++) {
+          const thread = await p.page.locator("[data-scroller]").boundingBox();
+          if (!i) await p.page.mouse.move(thread.x + thread.width / 2, thread.y + thread.height / 2);
+          const b = await l.boundingBox();
+          const off = b.y + b.height / 2 - (thread.y + thread.height / 2);
+          if (Math.abs(off) < 12) break;
+          await p.page.mouse.wheel(0, Math.max(-200, Math.min(200, off)));
+          await sleep(60);
+        }
+        const b = await l.boundingBox();
+        await p.shot(`04n-permission-long-buttons-${width}-${height}-${pct}`);
+        return p.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button, [data-wanted]")?.textContent ?? "", [b.x + b.width / 2, b.y + b.height / 2]);
+      };
+      for (const name of [P.allow, P.reject]) assert((await middle(card.getByRole("button", { name, exact: true }))).includes(name), `${where}: "${name}" can be reached`);
+      assert((await middle(card.getByRole("button", { name: P.allowLasting }))).includes(P.allCommands), `${where}: and what a lasting yes covers stands at it`);
+      const [end, first] = await Promise.all([card.locator("[data-wanted]"), card.getByRole("button").first()].map((l) => l.boundingBox()));
+      assert(first.y >= end.y + end.height - 1, `${where}: the last word of the command stands above the buttons`);
+      assert((await card.innerText()).includes("/the/very/last/word"), `${where}: all of it is there`);
+      await p.shot(`04n-permission-long-${width}-${height}-${pct}`);
+      await p.page.close();
+    }
+  },
   "permission GES-16": async () => {
     if (server.real) await dev("permissions");
     const p = await open("playground");
+    const P = M.chat.permission;
+    const card = p.page.getByRole("region", { name: P.heading });
     await p.say("permit this");
-    const card = p.page.getByRole("region", { name: T.request.permission });
     await card.waitFor();
     assert((await card.innerText()).includes("rm -rf build"), "names what is to be allowed");
-    same(await card.getByRole("link").getAttribute("href"), "/sessions?all=1", "the way to the other view");
+    same(await card.getByRole("link").count(), 0, "it is answered here");
+    const lasting = card.locator("[data-lasting]");
+    for (const name of [P.allowLasting, P.rejectLasting]) assert((await lasting.getByRole("button", { name }).innerText()).includes(name === P.allowLasting ? P.allCommands : P.noCommands), `"${name}" says what it covers`);
+    same(await card.locator('[aria-pressed="true"], :focus').count(), 0, "nothing is chosen beforehand");
     await p.field.fill("no, do not");
     const line = await p.page.locator('[data-region="working"]').innerText();
     assert(await p.btn(T.composer.sendLater).isEnabled(), "the button says that it goes out later");
-    assert(line.includes(T.composer.waitsPermission) && !line.includes(T.composer.waitsAbove), `claims no answer above (${line})`);
+    assert(line.includes(T.composer.waitsAllow) && !line.includes(T.composer.waitsAbove), `the field claims no answer (${line})`);
     await p.shot("04l-permission");
+    await p.field.fill("");
+    await card.getByRole("button", { name: P.reject, exact: true }).click();
+    await p.ended(1);
+    const asked = async () => (await p.look()).entries.filter((e) => e.event.kind === "request").map((e) => [e.event.status, e.event.answer?.choice ?? null]);
+    const [[status, choice]] = await asked();
+    assert(status === "answered" && /reject/.test(choice), `rejected (${status}, ${choice})`);
+    assert((await p.text()).includes("It was not allowed."), "and the agent heard it");
+    await p.say("permit this");
+    await card.waitFor();
+    await card.getByRole("button", { name: P.allow, exact: true }).click();
+    await p.ended(2);
+    assert(/allow/.test((await asked())[1][1]), "allowed once");
+    const head = p.turns.last().getByRole("button").first();
+    if ((await head.getAttribute("aria-expanded")) === "false") await head.click();
+    await until(async () => (await p.text()).includes(P.done.allow), "the row says what came of it");
+    await p.shot("04m-permission-over");
   },
   "whose words SEN-04": async () => {
     const p = await open("playground");
@@ -1439,19 +1501,19 @@ const CHECKS = {
     await dev("delay", { ms: 300 });
     await card.getByRole("button", { name: /Red/ }).click();
     await other.click();
-    await until(async () => (await q.text()).includes(T.notice.already_answered), "the second device hears it is answered");
+    // Both are on their way at once: which one arrives first is the line's business.
+    const late = async () => ((await q.text()).includes(T.notice.already_answered) ? "q" : (await p.text()).includes(T.notice.already_answered) ? "p" : null);
+    const loser = await until(late, "the other device hears that it is answered");
     await dev("delay", { ms: 0 });
     await p.ended(1);
-    assert((await p.text()).includes("You chose Red"), "the first answer counts");
+    assert((await p.text()).includes(`You chose ${loser === "q" ? "Red" : "Blue"}`), "the first answer counts");
     await p.say("form");
     await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
     const send = p.btn(M.chat.question.send);
     assert(await send.isDisabled(), "not complete yet");
     // The agent's program heads several questions by counting them, in English.
-    if (!onlyDev("a heading that only counts, in the person's language")) {
-      const words = await p.page.getByRole("region", { name: M.chat.question.aria }).innerText();
-      assert(words.startsWith(LANG === "de" ? "3 Fragen" : "3 questions") && !words.includes("Answer 3"), "a heading that only counts, in the person's language");
-    }
+    const heading = await p.page.getByRole("region", { name: M.chat.question.aria }).innerText();
+    assert(heading.startsWith(`${server.real ? 2 : 3} ${LANG === "de" ? "Fragen" : "questions"}`) && !heading.includes("Answer "), `a heading that only counts, in the person's language (${heading.slice(0, 40)})`);
     await p.btn(/On the box/).click();
     await p.btn(/Now/).click();
     await p.btn(/At night/).click();
