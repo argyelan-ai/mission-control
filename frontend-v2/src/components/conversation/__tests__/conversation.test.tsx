@@ -2145,3 +2145,20 @@ it.each(["agent_ended_by_stop", "memory_cut"] as const)("%s: seen without openin
   expect(said()).toHaveLength(1);
   expect(document.body).not.toHaveTextContent(en.conversation.code[code]);
 });
+
+describe("a single line break is one", () => {
+  const show = (text: string, growing = false) => render(<NextIntlClientProvider locale="en" messages={en}><Prose text={text} growing={growing} /></NextIntlClientProvider>).container;
+
+  it("in a paragraph, in a point of a list and in a quote", () => {
+    const box = show("9. Look\n\nStep 10: build\nStep 11: test\n\n- one\n  and more\n\n> a\n> b");
+    expect(box.querySelectorAll("br")).toHaveLength(3);
+    expect([...box.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Step 10: build\nStep 11: test", "a\nb"]);
+  });
+
+  it("not in code, and not in a table", () => {
+    const box = show("```\na\nb\n```\n\n| x | y |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |");
+    expect(box.querySelectorAll("br")).toHaveLength(0);
+    expect(box.querySelector("pre")).toHaveTextContent("a b");
+    expect(box.querySelectorAll("tbody tr")).toHaveLength(2);
+  });
+});
