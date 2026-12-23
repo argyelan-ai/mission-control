@@ -1,5 +1,5 @@
 #!/bin/sh
-# Inside the agent's container: setup | model | daemon | ready | kill | heard.
+# Inside the agent's container: setup | model | daemon | ready | kill | heard | weather <fast|slow>.
 # As backend/tests/fixtures/real_omp/box.sh, but its folders are where MC looks.
 export HOME=/tmp/box OMP_HOME=/tmp/box/.omp OMP_PROFILE=mc-agent OMP_MODEL_SELECTOR=mc-openai/fake
 export PI_CODING_AGENT_DIR=$OMP_HOME/profiles/mc-agent/agent OMP_ACP_CHAT_SOCKET=/shared/chat.sock
@@ -23,8 +23,32 @@ Y
 model) exec python3 /stand/model.py 2>/tmp/model.log ;;
 daemon)
     export OMP_ACP_CHAT_JOURNAL=1 OMP_ACP_PERMISSIONS=yolo OMP_ACP_CWD=/workspace/chat OMP_CHAT_EXT_FILE=/src/mc-chat-ext.mjs
-    export MC_API_URL=http://backend:8000 MC_AGENT_TOKEN=$(cat /shared/agent.token)
+    export PATH=/tmp/bin:$PATH MC_API_URL=http://backend:8000 MC_AGENT_TOKEN=$(cat /shared/agent.token)
     cd /src && exec python3 acp_chat.py --serve 2>>/tmp/daemon.log ;;
+weather) # the files as they are before the agent mends them, and whether the build ends
+    mkdir -p /tmp/bin /workspace/chat/src/components && cd /workspace/chat && printf %s "$2" > /tmp/build
+    cat > /tmp/bin/npm <<'N'
+#!/bin/sh
+case "$1" in
+test) printf '✓ src/components/Forecast.test.tsx (6 tests)\n✓ src/api/weather.test.ts (17 tests)\nTests  23 passed (23)\n' ;;
+*) [ "$(cat /tmp/build)" = slow ] && exec sleep 300; printf '✓ 412 modules transformed.\n✓ built in 8.4s\n' ;;
+esac
+N
+    chmod +x /tmp/bin/npm
+    python3 - <<'P'
+from pathlib import Path
+line = lambda n: "\n".join(f"// line {i}" for i in range(1, n + 1))
+Path("src/components/Forecast.tsx").write_text(line(40) + """
+    <div className="forecast-now">
+      <span className="temp">{temp}°</span>
+      <span className="temp sm:hidden">{temp}°</span>
+      <Conditions code={data.code} />
+    </div>
+""")
+Path("src/components/Forecast.test.tsx").write_text(line(12) + "\nit('shows {temp}° once', () => {});\n")
+Path("src/Summary.tsx").write_text("export const Summary = () => <b>{temp}°</b>;\nexport const Small = () => <i>{temp}°</i>;\n")
+P
+    ;;
 ready)
     said=$(python3 /src/acp_chat_ctl.py state)
     case "$said" in *'"opening": true'*) exit 1 ;; *'"ok": true'*) ;; *) exit 1 ;; esac ;;

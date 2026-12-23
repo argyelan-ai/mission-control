@@ -35,7 +35,6 @@ const M = catalog(LANG);
 const T = M.conversation;
 if (OUT) mkdirSync(OUT, { recursive: true });
 
-let realChat = null;
 /** The real stand cannot do this: the path does not apply there. */
 class NotThere extends Error {}
 const dev = async (what, body = {}) => {
@@ -43,7 +42,6 @@ const dev = async (what, body = {}) => {
   if (got.status === 501) throw new NotThere((await got.json()).error);
   if (!got.ok) throw new Error(`/__dev/${what}: ${(await got.text()).slice(0, 300)}`);
   const said = await got.json();
-  if (what === "reset") realChat = said.chat ?? null;
   return said;
 };
 const TOKEN = arg("--token", null);
@@ -103,8 +101,9 @@ async function open(chat, { on = ctx, wait = true } = {}) {
   page.on("pageerror", (e) => page.errors.push(e.stack ?? e.message));
   page.on("console", (m) => m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text()) && page.errors.push(m.text().slice(0, 900)));
   await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "nextjs-portal{display:none!important}" }))));
-  if (server.real && chat !== "playground") throw new NotThere(`the real stand has no chat "${chat}"`);
-  await page.goto(`${APP}/conversation?chat=${server.real ? realChat : chat}`);
+  // The real stand has none ready: its agent works the chat through now.
+  const id = server.real ? (await dev("prepare", { name: chat })).chat : chat;
+  await page.goto(`${APP}/conversation?chat=${id}`);
   // Its name says what the text will be: a message or an answer.
   const field = page.getByRole("textbox", { name: T.composer.placeholder }).or(page.getByRole("textbox", { name: T.composer.answer }));
   await field.waitFor();
@@ -132,6 +131,8 @@ async function open(chat, { on = ctx, wait = true } = {}) {
   if (wait && chat !== "empty" && chat !== "playground") await page.locator("article, section[data-turn]").first().waitFor();
   return p;
 }
+/** From here on the real stand cannot do it; what came before counts. */
+const onlyDev = (what) => server.real && (console.log(`      not checked here: ${what}`), true);
 const userEntries = (l) => l.entries.filter((e) => e.event.kind === "message" && e.event.role === "user");
 const turnEntries = (l) => l.entries.filter((e) => e.event.kind === "turn");
 
@@ -163,10 +164,14 @@ const CHECKS = {
     same(userEntries(await p.look()).length, 3, "and no message of its own");
   },
   "text begun before the question GES-16 EIN-07": async () => {
-    const p = await open("weather-running");
+    const p = await open(server.real ? "playground" : "weather-running");
     const line = p.page.locator('[data-region="working"]');
+    if (server.real) {
+      await p.say("later"); // the real agent asks by itself after a while
+      await p.runs();
+    }
     await p.field.fill("everything is fine, go on");
-    await dev("put", { chat: "weather-running", key: "req:late", turn: "weather", event: { kind: "request", type: "question", status: "open", message: "Which folder may I delete?", schema: { type: "object", properties: { a: { type: "string" } } } } });
+    if (!server.real) await dev("put", { chat: "weather-running", key: "req:late", turn: "weather", event: { kind: "request", type: "question", status: "open", message: "Which folder may I delete?", schema: { type: "object", properties: { a: { type: "string" } } } } });
     await until(async () => (await line.innerText()).includes(T.composer.begunBefore), "says that the agent asked meanwhile");
     await p.field.press("Enter");
     await sleep(300);
@@ -274,7 +279,7 @@ const CHECKS = {
         same(out, { wide: 0, bad: [] }, `${pct} % ${text ? "with text" : "empty"}`);
       }
       const shows = (text) => p.page.locator("[data-composer] span:not(:has(span:not(.sr-only)))", { hasText: text }).last().evaluate((e) => e.getBoundingClientRect().width > 4);
-      same([await shows(M.common.effortLevel.high), await shows("Opus 5.5")], [!PHONE && pct < 200, !PHONE || pct < 200], "the effort word goes first, the model's name last");
+      if (!server.real) same([await shows(M.common.effortLevel.high), await shows("Opus 5.5")], [!PHONE && pct < 200, !PHONE || pct < 200], "the effort word goes first, the model's name last");
       const rows = await p.page.locator("[data-step]").evaluateAll((l) => Math.max(...l.map((e) => Math.max(...[...e.querySelectorAll("*")].map((x) => x.getBoundingClientRect().right)))));
       assert(rows <= 390 || !PHONE, `no step sticks out of the screen (${rows})`);
       const size = await p.field.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
@@ -390,7 +395,7 @@ const CHECKS = {
     same(await p.page.locator("[data-step]").evaluateAll((l) => l.map((e) => e.dataset.step)), ["think", "read", "think", "search", "read", "think", "edit", "command", "command"], "chain in order");
     const clock = async () => /(\d+):(\d\d)/.exec(await p.page.locator('[data-region="working"]').innerText()).slice(1).reduce((m, s) => m * 60 + +s, 0);
     const a = await clock();
-    assert(a >= 108, `clock counts from the start (${a})`);
+    assert(a >= (server.real ? 0 : 108), `clock counts from the start (${a})`);
     await p.page.reload();
     await p.page.locator('[data-region="working"]').waitFor();
     assert((await clock()) >= a, "clock does not restart on reload");
@@ -615,6 +620,7 @@ const CHECKS = {
     const sent = p.page.locator('article img[alt="picture.png"]');
     await until(async () => (await sent.evaluate((e) => e.naturalWidth)) > 0, "the bubble shows the picture");
     await p.shot("02c-picture-sent");
+    if (onlyDev("a model without pictures")) return;
     await dev("state", { chat: "playground", state: { capabilities: { cancel: "yes", queue: "adapter", attachments: ["file"] } } });
     await sleep(200);
     await pick([{ name: "photo.png", mimeType: "image/png", buffer: Buffer.alloc(10) }]);
@@ -692,6 +698,7 @@ const CHECKS = {
     same(await p.page.locator("[data-step]").count(), 0, "both folded by themselves");
     await p.turns.nth(0).getByRole("button").first().click();
     same([await p.turns.nth(0).locator("[data-step]").count(), await p.turns.nth(1).locator("[data-step]").count()], [2, 0], "each on its own");
+    if (onlyDev("what is being read stays in place when the turn ends")) return;
     await dev("put", { chat: "playground", key: "turn:R", event: { kind: "turn", status: "running" }, turn: "R" });
     for (let i = 0; i < 40; i++) await dev("put", { chat: "playground", key: `r${i}`, event: { kind: "thinking", text: `Thought ${i}` }, turn: "R" });
     await until(async () => (await p.text()).includes("Thought 39"), "chain is there");
@@ -708,9 +715,14 @@ const CHECKS = {
     const box = p.page.locator("[data-scroller]");
     const gap = () => box.evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
     await until(async () => (await gap()) <= 1, "opens at the end");
-    const put = (n) => dev("put", { chat: "long", key: `n${n}`, event: { kind: "message", role: "assistant", text: `New ${n}` } });
+    const q = server.real && (await open("long"));
+    const put = async (n) => {
+      if (!q) return dev("put", { chat: "long", key: `n${n}`, event: { kind: "message", role: "assistant", text: `New ${n}` } });
+      await q.say("short"); // from a second page, so that this one only watches
+      await until(async () => (await q.page.getByText("A short answer.", { exact: true }).count()) === n, `answer ${n}`, 20000);
+    };
     await put(1);
-    await until(async () => (await p.text()).includes("New 1"), "arrives");
+    await until(async () => (await p.text()).includes(server.real ? "A short answer." : "New 1"), "arrives");
     await until(async () => (await gap()) <= 1, "follows");
     await box.evaluate((e) => e.scrollBy(0, -600));
     await until(async () => (await p.btn(T.toEnd).count()) === 1, "the button is there");
@@ -736,6 +748,7 @@ const CHECKS = {
   "going back in a very long chat GES-15 GES-03": async () => {
     const p = await open("very-long");
     const box = p.page.locator("[data-scroller]");
+    const first = p.page.getByText("Question 1", { exact: true });
     // Notes every movement of what is read that the reader did not cause.
     await box.evaluate((e) => {
       window.jumps = [];
@@ -744,17 +757,19 @@ const CHECKS = {
         const mid = e.getBoundingClientRect().top + e.clientHeight / 2;
         if (seen?.el.isConnected && !window.moving) {
           const now = seen.el.getBoundingClientRect().top;
-          if (Math.abs(now - seen.top) > 1) window.jumps.push(Math.round(now - seen.top));
+          if (Math.abs(now - seen.top) > 1) window.jumps.push([Math.round(now - seen.top), Math.round(e.scrollTop), e.scrollHeight, e.clientHeight].join("/"));
         }
-        const el = [...e.querySelectorAll("article")].find((x) => x.getBoundingClientRect().bottom > mid) ?? null;
+        const el = [...e.querySelectorAll("section[data-turn]")].find((x) => x.getBoundingClientRect().bottom > mid) ?? null;
         seen = window.moving ? null : el && { el, top: el.getBoundingClientRect().top };
-        requestAnimationFrame(look);
+        next();
       };
+      // After the frame: what was painted, with every correction made before it.
+      const next = () => requestAnimationFrame(() => setTimeout(look));
       look();
     });
     const start = Date.now();
     let steps = 0;
-    for (; steps < 400 && !(await p.page.locator('article[data-message="l0"]').count()); steps++) {
+    for (; steps < 400 && !(await first.count()); steps++) {
       await box.evaluate((e) => new Promise((done) => {
         window.moving = true;
         e.scrollTop = Math.max(1, e.scrollTop - 2500);
@@ -764,9 +779,10 @@ const CHECKS = {
     }
     const ms = Date.now() - start;
     await sleep(500);
-    same(await p.page.locator('article[data-message="l0"]').count(), 1, `the first message is reached by scrolling alone (${steps} steps)`);
+    same(await first.count(), 1, `the first message is reached by scrolling alone (${steps} steps)`);
     same(await p.page.evaluate(() => window.jumps), [], "what is read never moves by itself");
     console.log(`      back to the first of 3,750 entries by scrolling: ${ms} ms, ${steps} steps (development build)`);
+    assert(!/\d/.test(await p.page.getByRole("button", { name: new RegExp(`^${T.toEnd}`) }).innerText()), "what is older is not called new");
     const typing = Date.now();
     await p.field.pressSequentially("twenty one characters");
     console.log(`      21 letters with all of it loaded: ${Date.now() - typing} ms`);
@@ -813,10 +829,12 @@ const CHECKS = {
     const p = await open("long");
     await p.shot("05j-long-texts");
     assert((await p.page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, "no sideways scrolling");
-    const msg = p.page.locator('article[data-message="l148"]');
+    // The long chat of the real stand is a journal alone: its questions stand there as nobody's.
+    const msg = server.real ? p.page.locator("[data-origin]", { hasText: "x".repeat(300) }) : p.page.locator('article[data-message="l148"]');
     const h = (await msg.boundingBox()).height;
     await p.btn(T.message.more, msg).click();
     assert((await msg.boundingBox()).height > h * 2, "show more shows it all");
+    if (onlyDev("a long title, a new title, a turn of twelve seconds")) return;
     const title = p.page.getByRole("heading", { level: 1 });
     assert(!PHONE || (await title.evaluate((e) => e.scrollWidth > e.clientWidth)), "the title is cut, not wrapped");
     await dev("state", { chat: "long", state: { title: "Renamed elsewhere" } });
@@ -909,7 +927,7 @@ const CHECKS = {
     await again.btn(T.message.retry).click();
     await again.ended(2);
     const l = await again.look();
-    same([userEntries(l).length, l.received.length], [2, 1], "exactly one arrived");
+    same([userEntries(l).length, l.received.length], [2, server.real ? 2 : 1], "exactly one arrived"); // the real agent was asked the first one too
     await own.close();
   },
   "answer lost SEN-02": async () => {

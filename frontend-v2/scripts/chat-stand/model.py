@@ -44,30 +44,55 @@ def helper(name, task):
 
 MARKDOWN = "# Done\n\nAll **parts** are there:\n\n- one\n- two with `code`\n\n| File | Lines |\n|---|---|\n| `a.ts` | 3 |\n\n```ts\nconst x = 1;\n```\n"
 
+TEXTS = json.load(open("/tmp/texts.json"))
+FORECAST = "src/components/Forecast.tsx"
+
+
+def patch(path, *ops):
+    """An edit as omp wants it: the file with the tag its last reading or writing gave."""
+    def step(heard):
+        tag = next(m[1] for m in (re.search(rf"\[{re.escape(path)}(#[0-9A-F]{{4}})\]", t) for t in reversed(heard)) if m)
+        return {"calls": [("edit", {"i": "change it", "input": "\n".join([f"[{path}{tag}]", *ops])})]}
+    return step
+
+
+def weather():
+    """The conversation of the accepted prototype, with real files and commands (`box.sh weather`)."""
+    t1, t2, t3 = TEXTS["thoughts"]
+    size = patch(FORECAST, "PUT 42.=43:", '+      <span className="temp text-4xl sm:text-6xl">', "+        {temp}°", "+      </span>")
+    return [{"think": t1, "calls": [("read", {"path": FORECAST})]},
+            {"think": t2, "calls": [("grep", {"pattern": r"\{temp\}°", "path": "src"})]},
+            {"calls": [("read", {"path": "src/components/Forecast.test.tsx"})]},
+            {"after": lambda heard: {"think": t3, **size(heard)}},
+            call("bash", command="npm test"), call("bash", command="npm run build", timeout=400), say(TEXTS["answer"])]
+
+
 SCENES = {
+    TEXTS["question"].lower(): weather(),
     # The helper's own task comes first: its text must not start a scene of the operator's.
     "count slowly": [call("bash", command="sleep 6; echo counted"), say("I counted. Nothing is wrong.")],
     "look at the styles": [call("bash", command="sleep 2; echo styles"), say("The styles are fine.")],
     "sleep": [{"think": "This takes a while.", "calls": [("bash", {"command": "sleep 300", "timeout": 400})]}, say("Woke up.")],
     "ask": [ask({"id": "colour", "header": "Colour", "question": "Which colour do you prefer?", "options": [option("Red", "Warm"), option("Blue")]}),
-            {"after": lambda heard: say(f"You chose **{'Red' if 'Red' in heard else 'Blue' if 'Blue' in heard else 'nothing'}**.")}],
+            {"after": lambda heard: say(f"You chose **{'Red' if 'Red' in heard[-1] else 'Blue' if 'Blue' in heard[-1] else 'nothing'}**.")}],
     "form": [ask({"id": "where", "header": "Where", "question": "Where should it run?", "options": [option("On this machine"), option("On the box")]},
                  {"id": "when", "header": "When", "question": "When?", "multi": True, "options": [option("Now"), option("At night")]}),
              say("Thanks, I have what I need.")],
     "one word": [ask({"id": "name", "header": "Name", "question": "What shall the file be called?", "options": []}),
-                 {"after": lambda heard: say(f"It is called {'report.md' if 'report.md' in heard else 'nothing'} now.")}],
+                 {"after": lambda heard: say(f"It is called {'report.md' if 'report.md' in heard[-1] else 'nothing'} now.")}],
     "later": [call("bash", command="sleep 6"), ask({"id": "folder", "header": "Folder", "question": "Which folder?", "options": []}), say("Good.")],
     "todo": [todo(0), call("bash", command="sleep 1.5"), todo(1), call("bash", command="sleep 1.5"), todo(2), call("bash", command="sleep 1.5"),
              todo(3), say("All three are done.")],
     "helpers": [helper("StyleReader", "Look at the styles"), say("The helper found it.")],
     "leaves": [helper("SlowHelper", "Count slowly"), say("I have started a helper and will tell you when it is done."),
                say("The helper is done. It found nothing wrong.")],
+    "short": [say("A short answer.")],
     "nothing": [{}],
     "fail": [{"think": "I start with the file.", "calls": [("read", {"path": "src/app.ts"})]}, {"status": 400}],
     "many": [*[call("bash", command=f"echo step {n}") for n in range(1, 201)], say("200 steps.")],
     "long answer": [say(" ".join(f"word{i}" for i in range(1500)), 0.004)],
     "change a file": [call("write", path="greeting.ts", content="export const hello = 1;\nexport const bye = 2;\n"),
-                      call("edit", path="greeting.ts", old_string="hello = 1", new_string="hello = 11"), say("The file is changed.")],
+                      {"after": patch("greeting.ts", "PUT 1.=1:", "+export const hello = 11;")}, say("The file is changed.")],
     "kinds": [think("Every kind of step once."), call("read", path="missing.ts"), call("write", path="sub/a.txt", content="needle\nhay\n"),
               call("grep", pattern="needle", path="sub"), call("grep", pattern="nowhere", path="sub"), call("glob", pattern="sub/*.txt"),
               call("bash", command="echo it went wrong; exit 3"), call("bash", command="seq 10000 && " + "echo a-very-long-command " * 9),
@@ -93,11 +118,11 @@ def step_of(messages):
     asked = max((i for i, m in enumerate(messages) if m["role"] == "user" and words_of(m)), default=-1)
     behind = messages[asked + 1:]
     words = words_of(messages[asked]) if asked >= 0 else ""
-    scene = next((s for word, s in SCENES.items() if re.search(rf"\b{word}\b", words)), SHORT)
+    scene = next((s for word, s in SCENES.items() if re.search(rf"\b{re.escape(word)}(?!\w)", words)), SHORT)
     at = sum(m["role"] == "assistant" for m in behind)
     step = scene[min(at, len(scene) - 1)]
     if "after" in step:
-        step = step["after"](next((text_of(m) for m in reversed(behind) if m["role"] == "tool"), ""))
+        step = step["after"]([text_of(m) for m in behind if m["role"] == "tool"])
     return step
 
 

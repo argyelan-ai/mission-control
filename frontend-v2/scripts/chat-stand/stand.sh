@@ -7,6 +7,7 @@
 #   scripts/chat-stand/stand.sh down    removes every trace
 #   scripts/chat-stand/stand.sh chat          a new chat, as JSON
 #   scripts/chat-stand/stand.sh heard <chat>  how many messages omp itself wrote down
+#   scripts/chat-stand/stand.sh long <chat> <turns> <from>  makes that chat long, out of a recorded turn
 #   scripts/chat-stand/stand.sh logs | psql <sql> | box <kill|daemon|state>
 #
 # Everything has the prefix below, its own closed network (no internet, no LAN,
@@ -86,6 +87,7 @@ ENV
         -v "$NAME-shared:/shared" -v "$HERE:/stand:ro" -v "$REPO/docker/omp-bridge:/src:ro" \
         --entrypoint sh "$OMP" -c 'sh /stand/box.sh setup && exec sleep infinity' >/dev/null
     until_ok "the agent's folder" 20 docker exec "$NAME-box" test -d /shared/home/.mc/agents/stand/omp-sessions
+    docker exec -i "$NAME-box" sh -c 'cat > /tmp/texts.json' < "${CHAT_STAND_TEXTS:-$HERE/../chat-dev/texts.json}"
     docker exec -d "$NAME-box" sh /stand/box.sh model
 
     until_ok "the database" 40 docker exec "$NAME-db" pg_isready -U mc -d mission_control -h 127.0.0.1
@@ -114,6 +116,12 @@ chat)
 heard) docker exec "$NAME-box" sh /stand/box.sh heard "${2:-}" ;;
 logs) for c in backend ingester; do echo "== $c"; docker logs --tail "${2:-40}" "$NAME-$c" 2>&1; done; docker exec "$NAME-box" tail -20 /tmp/daemon.log ;;
 psql) docker exec "$NAME-db" psql -U mc -d mission_control -At -c "$2" ;;
-box) if [ "$2" = daemon ]; then docker exec -d "$NAME-box" sh /stand/box.sh daemon; else docker exec "$NAME-box" sh /stand/box.sh "$2"; fi ;;
-*) sed -n '2,14p' "$0"; exit 2 ;;
+box) if [ "$2" = daemon ]; then docker exec -d "$NAME-box" sh /stand/box.sh daemon; else shift; docker exec "$NAME-box" sh /stand/box.sh "$@"; fi ;;
+long) # the recorded turn: of the chat <from>, which has just one
+    from=$(docker exec "$NAME-db" psql -U mc -d mission_control -At -c "select native_session_id from chat_sessions where chat_id = '$4'")
+    new=$(python3 -c 'import uuid; print(uuid.uuid4())')
+    docker exec "$NAME-box" python3 /stand/long.py "$from" "$new" "$2" "$3"
+    # Whose journal it is; everything in it comes from the ingester.
+    docker exec "$NAME-db" psql -U mc -d mission_control -Atq -c "insert into chat_sessions (id, chat_id, native_session_id) values (gen_random_uuid(), '$2', '$new')" ;;
+*) sed -n '2,15p' "$0"; exit 2 ;;
 esac

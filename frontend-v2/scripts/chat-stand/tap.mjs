@@ -17,6 +17,7 @@
  */
 import { createServer, request } from "node:http";
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,18 +96,62 @@ async function agent(on) {
   alive = on;
   return {};
 }
+const TEXTS = JSON.parse(readFileSync(process.env.CHAT_STAND_TEXTS ?? join(HERE, "../chat-dev/texts.json"), "utf8"));
+const head = { authorization: `Bearer ${STAND?.token}`, "content-type": "application/json" };
+/** A new chat; `text` is sent to it, and `until` says when it is as far as it should be. */
+async function fresh(text, until) {
+  const id = JSON.parse(await stand("chat")).chat;
+  if (!text) return id;
+  await fetch(new URL(`/api/v1/chat-record/chats/${id}/messages`, TO), { method: "POST", headers: head, body: JSON.stringify({ messageId: randomUUID(), text, attachments: [] }) });
+  for (let i = 0; i < 120; i++) {
+    const page = await call(`/api/v1/chat-record/chats/${id}/entries?limit=1000`);
+    if (until(page.entries.map((e) => e.event), page)) return id;
+    await sleep(250);
+  }
+  throw new Error(`the stand's agent did not come so far: ${text}`);
+}
+const ended = (events) => events.some((e) => e.kind === "turn" && e.status === "ended");
+async function long(turns) {
+  const id = await fresh();
+  await stand("long", id, String(turns), await fresh("short", ended));
+  for (let i = 0; i < 240; i++) {
+    const { entries } = await call(`/api/v1/chat-record/chats/${id}/entries?limit=10`);
+    if (entries.some((e) => (e.event.text ?? "").startsWith(`Answer ${turns}.`))) return id;
+    await sleep(500);
+  }
+  throw new Error("the long chat was not read in");
+}
+class NotHere extends Error {}
+/** The chats the development server has ready: here the real agent works them through. */
+const PREPARED = {
+  playground: () => chat,
+  empty: () => fresh(),
+  "weather-done": async () => (await stand("box", "weather", "fast"), fresh(TEXTS.question, ended)),
+  "weather-running": async () => (await stand("box", "weather", "slow"), fresh(TEXTS.question, (all) => all.some((e) => e.kind === "tool" && e.status === "running" && /npm run build/.test(e.title)))),
+  long: () => long(150),
+  "very-long": () => long(1250),
+};
+/** Of this check: name -> the chat it stands for. */
+const names = new Map();
 /** The rest, on the real stand. */
 const real = {
   reset: async () => {
     if (!alive) await agent(true);
     // The daemon holds three further chats at most, and a working one stays open.
-    await fetch(new URL(`/api/v1/chat-record/chats/${chat}/cancel`, TO), { method: "POST", headers: { authorization: `Bearer ${STAND.token}`, "content-type": "application/json" }, body: JSON.stringify({ takeBack: true }) }).catch(() => {});
+    for (const id of new Set([chat, ...names.values()])) await fetch(new URL(`/api/v1/chat-record/chats/${id}/cancel`, TO), { method: "POST", headers: head, body: JSON.stringify({ takeBack: true }) }).catch(() => {});
+    names.clear();
     chat = JSON.parse(await stand("chat")).chat;
     return { chat };
   },
-  look: async () => {
-    const page = await call(`/api/v1/chat-record/chats/${chat}/entries?limit=1000`);
-    const heard = Number(await stand("heard", chat));
+  prepare: async ({ name }) => {
+    if (!PREPARED[name]) throw new NotHere(`chat "${name}"`);
+    if (!names.has(name)) names.set(name, await PREPARED[name]());
+    return { chat: names.get(name) };
+  },
+  look: async (said) => {
+    const id = names.get(said.chat) ?? chat;
+    const page = await call(`/api/v1/chat-record/chats/${id}/entries?limit=1000`);
+    const heard = Number(await stand("heard", id));
     return { ...page, received: Array.from({ length: heard }, (_, i) => i) };
   },
   agent: (said) => agent(said.alive),
@@ -126,7 +171,7 @@ const server = createServer(async (req, res) => {
     if (control[own]) return json(200, control[own](said) ?? {});
     if (STAND) {
       if (!real[own]) return json(501, { error: `the real stand has no "${own}"` });
-      return real[own](said).then((r) => json(200, r), (e) => json(500, { error: String(e.stderr ?? e) }));
+      return real[own](said).then((r) => json(200, r), (e) => json(e instanceof NotHere ? 501 : 500, { error: e instanceof NotHere ? `the real stand has no ${e.message}` : String(e.stderr || e) }));
     }
   } else {
     if (trouble.down) return req.socket.destroy();
