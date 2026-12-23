@@ -516,6 +516,7 @@ class DeadClient(FakeClient):
 def outage(tmp_path, monkeypatch):
     monkeypatch.setattr(DeadClient, "broken", True)
     monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.1, 0.1, 0.1))
+    monkeypatch.setattr(acp_chat_pool, "WRITTEN_AGAIN_S", 0.1)
     h = Harness(tmp_path, FakeMc(), client_class=DeadClient)
     h.pauses = lambda *s: monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", s)
     h.say = lambda text, **k: h.send({"op": "prompt", "text": text, "chatId": A, "messageId": f"m-{text}", **k})
@@ -598,6 +599,107 @@ def test_a_further_message_tries_a_new_chat_at_once(outage):
     assert chat is not None and _soon(lambda: user_texts(read_lines(chat.transcript_path)) == ["one", "two"])
 
 
+def test_who_writes_on_uses_up_no_tries(outage, monkeypatch):
+    """Eight messages within a second."""
+    monkeypatch.setattr(acp_chat_pool, "WRITTEN_AGAIN_S", 1.0)
+    outage.pauses(60)
+    for i in range(8):
+        assert outage.say(f"t{i}")["ok"]
+        time.sleep(0.05)
+    assert len(outage.clients) == 1, "not a start for each of them"
+    assert _soon(lambda: len(outage.clients) == 2) and outage.pool._opening
+    DeadClient.broken = False
+    outage.say("last")
+    chat = outage.chat(A)
+    assert _soon(lambda: user_texts(read_lines(chat.transcript_path)) == [f"t{i}" for i in range(8)] + ["last"])
+
+
+@pytest.mark.parametrize("ops", [("queue_clear", "cancel"), ("cancel", "queue_clear")])
+def test_the_message_of_a_deleted_chat_never_runs(outage, ops):
+    """What MC sends when a chat is deleted."""
+    outage.pauses(0.3, 60)
+    outage.say("one")
+    assert _soon(lambda: len(outage.clients) == 1 and outage.clients[0].closed)
+    said = {op: outage.send({"op": op, "chatId": A}) for op in ops}
+    assert [d["text"] for d in said["queue_clear"]["dropped"]] == ["one"] and said["cancel"]["ok"]
+    DeadClient.broken = False
+    assert _soon(lambda: not outage.pool._opening)
+    time.sleep(0.5)
+    assert outage.pool.get(A) is None and outage.of("one")["reason"] == "withdrawn"
+
+
+def test_a_stop_holds_what_waits_in_a_new_chat_until_somebody_writes(outage):
+    outage.pauses(0.3, 60)
+    outage.say("one")
+    assert _soon(lambda: len(outage.clients) == 1 and outage.clients[0].closed)
+    assert outage.send({"op": "cancel", "chatId": A})["ok"]
+    DeadClient.broken = False
+    time.sleep(0.5)
+    assert outage.pool._opening and len(outage.clients) == 1
+    assert outage.say("wake-up", origin="nudge")["ok"]
+    time.sleep(0.3)
+    assert outage.send({"op": "config", "id": "thinking", "value": "low", "chatId": A})["ok"]
+    time.sleep(0.3)
+    assert len(outage.clients) == 1, "MC's words set nothing going, nor does a setting"
+    outage.say("two", origin="operator")
+    chat = outage.chat(A)
+    assert _soon(lambda: user_texts(read_lines(chat.transcript_path))[:1] == ["one"])
+    _wait(chat)
+    assert chat.state()["queue"] == []
+
+
+def test_a_stop_while_the_program_starts_after_all_holds_too(outage, monkeypatch):
+    gate, begun, real = threading.Event(), threading.Event(), DeadClient.initialize
+    DeadClient.broken = False
+    monkeypatch.setattr(DeadClient, "initialize", lambda self, **kw: (begun.set(), gate.wait(5), real(self))[2])
+    for text in ("one", "two"):
+        outage.say(text)
+    assert begun.wait(5) and outage.send({"op": "cancel", "chatId": A})["ok"]
+    gate.set()
+    chat = outage.chat(A)
+    time.sleep(0.2)
+    assert [j["text"] for j in chat.state()["queue"]] == ["one", "two"] and not chat.state()["busy"]
+    outage.say("three")
+    assert _soon(lambda: user_texts(read_lines(chat.transcript_path)) == ["one", "two", "three"])
+
+
+@pytest.mark.parametrize("exc, waits", [(OSError(12, "Cannot allocate memory"), True), (OSError(35, "Resource temporarily unavailable"), None),
+                                        (FileNotFoundError(2, "omp"), False)])
+def test_a_full_machine_is_an_outage_and_a_missing_program_is_none(outage, monkeypatch, exc, waits):
+    def no(self):
+        if DeadClient.broken:
+            raise exc
+
+    monkeypatch.setattr(DeadClient, "_ensure_process", no, raising=False)
+    outage.say("one")
+    if waits is None:  # the number has another meaning on another system
+        waits = exc.errno in acp_chat._MACHINE_FULL
+    assert _soon(lambda: len(outage.clients) >= 2, 0.6) == waits
+    DeadClient.broken = False
+    assert (outage.chat(A) is not None) == waits
+
+
+def test_a_chat_in_which_messages_wait_keeps_its_place(tmp_path, monkeypatch):
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (60,))
+    monkeypatch.setattr(DeadClient, "broken", False)
+    h = Harness(tmp_path, FakeMc(), client_class=DeadClient, max_open=1)
+    try:
+        h.send({"op": "prompt", "text": "hello", "chatId": A})
+        chat = h.chat(A)
+        _wait(chat)
+        monkeypatch.setattr(DeadClient, "broken", True)
+        monkeypatch.setattr(chat, "_client_alive", lambda: False)
+        for text in ("fails", "waits"):
+            h.send({"op": "prompt", "text": text, "chatId": A})
+            _wait(chat)
+        assert h.send({"op": "prompt", "text": "other", "chatId": B}) == {"ok": False, "error": "chats_busy", "limit": 1, "chats": [A]}
+        assert h.pool.get(A) is chat and [j["text"] for j in chat.state()["queue"]] == ["waits"]
+        h.send({"op": "cancel", "takeBack": True, "chatId": A})
+        assert h.send({"op": "prompt", "text": "other", "chatId": B})["ok"], "taken back, the place is free"
+    finally:
+        h.close()
+
+
 @pytest.mark.parametrize("how", ["taken back", "the daemon ends"])
 def test_a_new_chat_in_an_outage_does_not_go_on_for_nothing(outage, how):
     outage.pauses(60)
@@ -619,7 +721,7 @@ def test_a_chat_that_cannot_open_says_so_with_the_text_to_send_again(tmp_path):
         assert h.send({"op": "prompt", "text": "lost?", "chatId": A})["ok"]
         assert h.chat(A) is None
         # no session of its own yet: the card stands in the agent's main chat
-        cards = _cards(h.default.transcript_path, "chat_open_failed")
+        cards = _soon(lambda: _cards(h.default.transcript_path, "chat_open_failed"))
         assert cards and "lost?" in json.dumps(cards[0])
         assert mc.pins == {}
         # the next message tries again

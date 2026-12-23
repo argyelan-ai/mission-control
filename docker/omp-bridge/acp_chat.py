@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import functools
 import json
 import logging
@@ -174,9 +175,19 @@ STOP_SETTLE_SECONDS = 5.0
 #: nothing; 0.4 s with a seventh of a processor. So one that does not answer
 #: hangs, and one that is only slow does answer.
 STOP_ANSWER_S = 5.0
+#: No process can be made now, which says nothing about the program.
+_MACHINE_FULL = (errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE)
 #: While messages wait because no session opens, the daemon tries it again by
 #: itself after these pauses, eleven minutes in all. Then it says so and stops.
 OPEN_AGAIN_S = (15.0, 30.0, 60.0, 120.0, 210.0, 240.0)
+
+
+def open_again_in(tries: int) -> float:
+    """The next pause, with some chance: the chats of an agent lose its
+    program together, and must not start it at the same moment."""
+    return OPEN_AGAIN_S[tries] * random.uniform(0.9, 1.1)
+
+
 #: The notice for that.
 STILL_CLOSED = "still_closed"
 _STILL_CLOSED_TEXT = (
@@ -1234,7 +1245,7 @@ class ChatSession:
             client._ensure_process()
             client.initialize()
         except Exception as exc:
-            exc.broke_off = self._broke_off(client, exc)  # type: ignore[attr-defined]
+            exc.broke_off = self._broke_off(client, exc) or getattr(exc, "errno", None) in _MACHINE_FULL  # type: ignore[attr-defined]
             try:
                 client.close()  # a half-started child must not linger
             except Exception:  # noqa: BLE001
@@ -2341,7 +2352,10 @@ class ChatSession:
         """prompt() body: the answer, and the job to start now (or None).
         Caller holds `_lock`."""
         held = self._hold_queue_locked()
-        if self._busy or held:
+        # What waits here was held by a Stop, or by an outage that has its own
+        # clock. A person who writes sets it going; MC's words never do.
+        others = bool(self._queue) and origin in _MC_ORIGINS
+        if self._busy or held or others:
             if (mode == MODE_QUEUE or held) and not self._closed:
                 # A switch MC is about to send holds the chat
                 # (`_hold_queue_locked`): nothing starts on the old pair,
@@ -3175,7 +3189,7 @@ class ChatSession:
         self._idle.set()
 
     def _not_again_locked(self) -> None:
-        timer, self._again = self._again, None
+        timer, self._again = self._again, None  # one that has just rung finds that it is over
         if timer is not None:
             timer.cancel()
 
@@ -3186,12 +3200,15 @@ class ChatSession:
         if self._tries >= len(OPEN_AGAIN_S):
             self._emit_notice(STILL_CLOSED, _STILL_CLOSED_TEXT)
             return
-        self._again = threading.Timer(OPEN_AGAIN_S[self._tries], self._open_again)
+        self._again = threading.Timer(open_again_in(self._tries), lambda: self._open_again(mine))
+        mine = self._again
         self._again.daemon = True
         self._again.start()
 
-    def _open_again(self) -> None:
+    def _open_again(self, mine: Any) -> None:
         with self._lock:
+            if self._again is not mine:
+                return  # a Stop came while it rang
             self._again = None
             if self._closed or self._busy or not self._outage or not self._queue or self._hold_queue_locked():
                 return

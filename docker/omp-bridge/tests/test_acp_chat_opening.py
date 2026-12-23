@@ -281,6 +281,45 @@ def test_nothing_is_tried_any_more(chat, monkeypatch, short, by):  # noqa: F811
     assert _ran(chat) == []
 
 
+def test_a_stop_at_the_moment_the_clock_rings(chat, monkeypatch):  # noqa: F811
+    """The clock waits for the lock that the Stop holds."""
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.1, 60))
+    chat.child().dies()
+    fails(chat, monkeypatch, 2, "no child")
+    for i in range(2):
+        chat.sess.prompt(f"w{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    with chat.sess._lock:
+        time.sleep(0.4)
+        chat.sess.cancel()
+    time.sleep(0.4)
+    assert _ran(chat) == [] and [j["text"] for j in chat.sess.state()["queue"]] == ["w1"]
+
+
+@pytest.mark.parametrize("held_by", ["a Stop", "an outage"])
+def test_mcs_own_words_never_set_going_what_waits(chat, monkeypatch, held_by):  # noqa: F811
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.1, 60, 60))
+    chat.child().dies()
+    fails(chat, monkeypatch, 1000, "no child")
+    for i in range(2):
+        chat.sess.prompt(f"w{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    if held_by == "a Stop":
+        chat.sess.cancel()
+    else:
+        assert _wait_until(lambda: chat.sess._tries == 1 and not chat.sess.state()["busy"])
+    clock, tries, cards = chat.sess._again, chat.sess._tries, len(chat.cards())
+    for _ in range(3):  # its sender tries again by itself
+        assert chat.sess.prompt("Wake up.", origin="nudge") == {"ok": False, "error": "busy"}
+    assert (chat.sess._again, chat.sess._tries, len(chat.cards())) == (clock, tries, cards)
+    assert [j["text"] for j in chat.sess.state()["queue"]] == ["w1"]
+
+
+def test_the_chats_of_an_agent_do_not_all_try_at_the_same_moment():
+    pauses = {acp_chat.open_again_in(0) for _ in range(20)}
+    assert len(pauses) > 10 and all(0.9 <= p / acp_chat.OPEN_AGAIN_S[0] <= 1.1 for p in pauses)
+
+
 def test_every_outage_has_all_its_tries(chat, monkeypatch):  # noqa: F811
     monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.05, 0.05))
     real = chat.sess._new_client
@@ -308,11 +347,12 @@ def test_somebody_who_writes_begins_the_pauses_anew(chat, monkeypatch, short):  
 
 def test_the_clock_starts_nothing_beside_a_turn_that_runs(chat):  # noqa: F811
     """Somebody was quicker by a hair: the outage is over, one runs, one waits."""
-    chat.slow = 0.5
+    chat.slow = 1
     chat.sess.prompt("one", origin="operator")
     chat.sess.prompt("two", mode="queue", origin="operator")
     chat.sess._outage = True
-    chat.sess._open_again()
+    chat.sess._again = ring = object()
+    chat.sess._open_again(ring)
     assert [j["text"] for j in chat.sess.state()["queue"]] == ["two"]
     assert chat.sess.wait_idle(8) and _ran(chat) == ["one", "two"]
 
@@ -335,7 +375,7 @@ def test_a_stop_while_it_tries_holds_the_rest(chat, monkeypatch, short):  # noqa
 
 def test_no_outage_no_trying(chat, monkeypatch, short):  # noqa: F811
     """What a Stop holds is held."""
-    chat.slow = 0.2
+    chat.slow = 1
     chat.sess.prompt("one", origin="operator")
     chat.sess.prompt("two", mode="queue", origin="operator")
     chat.sess.cancel()
