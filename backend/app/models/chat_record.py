@@ -91,6 +91,9 @@ class Chat(SQLModel, table=True):
     #: number of the change counter at its last real change.
     state: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
     state_rev: int | None = Field(default=None, sa_column=Column(BigInteger, nullable=True))
+    #: Since when the chat core writes this chat into the record
+    #: (``chat_core/home.py``). ``None`` = today's writers do.
+    core_since: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     last_activity_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )

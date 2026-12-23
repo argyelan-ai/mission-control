@@ -28,7 +28,7 @@ from app.config import settings
 from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services import chat_journals, chat_turn_state, sealed_chat_mirror
 from app.services.chat_core import compare as cc
-from app.services.chat_core import ingest, read, words, write
+from app.services.chat_core import home, read, words, write
 from app.services.chat_core.journal import Entry, parse_ts
 from app.services.chat_record_import import _read_events, agent_snapshot, session_files
 from app.services.neutralise import seal_event
@@ -147,7 +147,7 @@ def _whole(path: Path) -> int:
 async def _core_side(chat_id: uuid.UUID, native: str) -> tuple[ChatSession, list[ChatEvent], list[ChatEvent]] | None:
     """The session, its entries, and the operator's messages that stand in
     another session of the chat (a message sent again stays where it was)."""
-    async with ingest.new_session() as db:
+    async with await home.session_of(chat_id) as db:
         row = (
             await db.exec(select(ChatSession).where(
                 ChatSession.chat_id == chat_id, ChatSession.native_session_id == native,
@@ -240,7 +240,7 @@ async def _state(agent: Any, adapter: Any, root: Path, chat: Chat, native: str) 
     before = await asyncio.to_thread(adapter.todays_state, root, further)
     if before is None or before["session"] != native:
         return []
-    async with ingest.new_session() as db:
+    async with await home.session_of(chat.id) as db:
         mine = await db.get(Chat, chat.id)
         doc = await read.state_of(db, mine) if mine is not None else None
     async with database.async_session_maker() as db:

@@ -15,6 +15,7 @@ from sqlmodel import select
 from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services.chat_core import ingest, read, words, write
 from app.services.chat_core.journal import OldPart
+from app.utils import utcnow
 from tests.test_chat_core_write import _db
 
 BRIDGE = Path(__file__).resolve().parents[2] / "docker" / "omp-bridge"
@@ -89,7 +90,7 @@ class Journal:
 
 async def core_chat(native: str, *, writer: str | None = write.CORE, **chat) -> SimpleNamespace:
     async with _db() as s:
-        row = Chat(title="t", **chat)
+        row = Chat(title="t", **({"core_since": utcnow()} if writer == write.CORE else {}) | chat)
         s.add(row)
         await s.flush()
         sess = ChatSession(chat_id=row.id, native_session_id=native, writer=writer)
