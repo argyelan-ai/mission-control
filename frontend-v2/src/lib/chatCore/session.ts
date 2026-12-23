@@ -9,7 +9,7 @@ import { createOutbox, type Outbox, type Draft, type OtherDraft, type OutboxItem
 import { EMPTY, comparePosition, reduce, visibleEntries, type ChatAction, type ChatStore, type Position } from "./store";
 import { buildTimeline, isReadable, waitingOf, type MessageItem, type Timeline } from "./timeline";
 import type { Tab } from "./tab";
-import { type Busy, Refused, Unreachable, type StreamFrame, type Transport, type Withdrawn, type Stopped } from "./transport";
+import { type Busy, Refused, Unreachable, type StreamFrame, type Transport, type Withdrawn, type Stop, type Stopped } from "./transport";
 import type { SentAttachment } from "./types";
 
 /** Shorter interruptions are not worth a word. */
@@ -59,6 +59,8 @@ const BUSY_MS = 5_000;
 export const HIDDEN_MS = 30_000;
 /** Something of this tab is still on its way: so often it is looked at again. */
 const HIDDEN_AGAIN_MS = 5_000;
+/** So often a stop that could not leave is tried again. */
+const HELD_MS = 5_000;
 const FRAME_MS = 16;
 const RETRY_BASE_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
@@ -111,6 +113,9 @@ export interface ChatSnapshot {
   /** Of what works, a stop went out and nobody knows whether it arrived
    *  (`Timeline.work`): until that is over, or a stop is answered. */
   stopOpen: string | null;
+  /** What a stop was asked for that could not leave the device: it goes out with
+   *  the first connection, for exactly this turn (`Timeline.work`). */
+  stopHeld: string | null;
   /** What was said once and read on this device. */
   told: Record<Told, boolean>;
   /** Requests whose entry shows the answer this device gave, by their key:
@@ -182,6 +187,12 @@ export class ChatSession {
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   /** So many times in a row there was nothing new. */
   private quiet = 0;
+  /** A stop that waits for a connection. */
+  private held: Stop | null = null;
+  private heldSince = 0;
+  /** It has been given a new id already. */
+  private heldAnew = false;
+  private heldTimer: ReturnType<typeof setTimeout> | undefined;
   private hiddenTimer: ReturnType<typeof setTimeout> | undefined;
   /** Hidden, and without a stream on purpose. */
   private resting = false;
@@ -229,6 +240,7 @@ export class ChatSession {
       kept: new Set(),
       stopping: null,
       stopOpen: null,
+      stopHeld: null,
       answered: new Map(),
       told: { incomplete: this.outboxStore.told("incomplete"), plan: this.outboxStore.told("plan") },
       notice: null,
@@ -259,7 +271,7 @@ export class ChatSession {
       again: check((id: string) => t.again(id)),
       retract: check((id: string) => t.retract(id)),
       dismiss: check((id: string) => t.dismiss(id)),
-      cancel: check((stopId: string) => t.cancel(stopId)),
+      cancel: check((stop: Stop) => t.cancel(stop)),
       setMode: check((mode: string) => t.setMode(mode)),
       upload: check((file: File, signal: AbortSignal) => t.upload(file, signal)),
     };
@@ -394,6 +406,10 @@ export class ChatSession {
       // What was to be stopped is over: that is the answer.
       if (this.snap.notice?.code === "stop_unanswered") patch.notice = null;
     }
+    if (this.snap.stopHeld && !this.held?.turn?.split(" ").some((id) => timeline.work?.split(" ").includes(id))) {
+      this.held = null;
+      patch.stopHeld = null;
+    }
     // Over when nothing of it works any more, or when a new word about a stop
     // came: it can also say that nobody could confirm it, once more.
     if (this.snap.stopping && (timeline.work !== this.snap.stopping || lastStopOf(store) !== this.stopSeen)) {
@@ -436,6 +452,7 @@ export class ChatSession {
     clearTimeout(this.undoTimer);
     clearTimeout(this.backTimer);
     clearTimeout(this.stopTimer);
+    clearTimeout(this.heldTimer);
     clearTimeout(this.busyTimer);
     for (const id of this.watching.values()) clearTimeout(id);
     this.watching.clear();
@@ -469,7 +486,7 @@ export class ChatSession {
   private isSettled(): boolean {
     const { outbox, stopping, retrying, link, store, discarded } = this.snap;
     const draft = this.outboxStore.draft();
-    return store.loaded && link.kind === "ok" && !outbox.length && !stopping && !retrying.size && !discarded && !this.tried.size && !draft.text.trim() && !draft.files.length;
+    return store.loaded && link.kind === "ok" && !outbox.length && !stopping && !this.held && !retrying.size && !discarded && !this.tried.size && !draft.text.trim() && !draft.files.length;
   }
 
   private readonly rest = () => {
@@ -720,6 +737,7 @@ export class ChatSession {
     const after = this.end();
     const item: OutboxItem = { messageId: this.newId(), text, attachments, after, createdAt: this.now(), triedAt: this.now(), phase: "sending" };
     this.outboxStore.save(item);
+    this.outboxStore.wrote(item.messageId);
     this.set({ outbox: [...this.snap.outbox, item] });
     void this.post(item);
     // Whoever writes on has seen what came in meanwhile.
@@ -1027,7 +1045,7 @@ export class ChatSession {
    */
   readonly cancel = async (): Promise<void> => {
     const { work, items } = this.snap.timeline;
-    if (!work || this.snap.stopping === work) return;
+    if (!work || this.snap.stopping === work || this.snap.stopHeld) return;
     this.stopSeen = lastStopOf(this.snap.store);
     this.set({ stopping: work });
     clearTimeout(this.stopTimer);
@@ -1035,14 +1053,12 @@ export class ChatSession {
       this.stopUnanswered();
     }, STOP_PATIENCE_MS);
     const waits = new Set(["queued", "accepted", "starting"]);
+    const own = new Set(this.outboxStore.written());
     let waiting: Waiting[] = [
-      // In the order of the queue. What is not the operator's own is accounted
-      // for as well, but never put into the field.
-      ...items.flatMap((i): Waiting[] => {
-        const other = waitingOf(i);
-        if (other) return other.messageId && other.state !== "lost" ? [{ messageId: other.messageId, text: other.text, cut: other.cut, attachments: [], from: other.from }] : [];
-        return i.type === "message" && i.messageId && waits.has(i.status.kind) ? [{ messageId: i.messageId, text: i.text, cut: i.cut, attachments: i.attachments }] : [];
-      }),
+      // In the order of the queue, and only what was written on this device. The
+      // rest stays in the chat as not sent, for whoever wrote it.
+      ...items.flatMap((i): Waiting[] =>
+        i.type === "message" && i.messageId && own.has(i.messageId) && waits.has(i.status.kind) ? [{ messageId: i.messageId, text: i.text, cut: i.cut, attachments: i.attachments }] : []),
       ...this.snap.outbox.filter((i) => i.phase === "accepted"),
     ];
     /** Of this tap: names the stop, and what comes back with it. */
@@ -1053,16 +1069,19 @@ export class ChatSession {
     const hold = (m: Waiting, more: Partial<OutboxItem> = {}) => this.takeBack({ messageId: m.messageId, text: m.text, cut: m.cut, attachments: m.attachments, from: m.from }, { to: "field", batch, createdAt: place(m.messageId), ...more });
     // This device holds what waits before the stop leaves it, over a reload too:
     // from then on nobody else may have the words.
-    const own = new Map(this.snap.outbox.map((i) => [i.messageId, i]));
+    const mine = new Map(this.snap.outbox.map((i) => [i.messageId, i]));
     for (const m of waiting) hold(m);
     const letGo = (id: string) => {
       if (this.itemOf(id)?.batch !== batch) return;
       this.forget(id);
-      const before = own.get(id);
+      const before = mine.get(id);
       if (before) this.keep(before);
     };
     let answer: Awaited<ReturnType<Transport["cancel"]>>;
     let unanswered = false;
+    const stop: Stop = { stopId: batch, own: order };
+    /** The turn to stop late, if it comes to that. A helper that works on has none. */
+    const turn = work === "background" ? undefined : work.split(" ").at(-1);
     /** What an attempt without an outcome had in its hand. */
     const beside: Required<Stopped> = { withdrawn: [], kept: [] };
     const note = (e: unknown) => {
@@ -1071,13 +1090,13 @@ export class ChatSession {
       beside.kept.push(...(e.beside.kept ?? []));
     };
     try {
-      answer = await this.transport.cancel(batch).catch((e: unknown) => {
+      answer = await this.transport.cancel(stop).catch((e: unknown) => {
         if (e instanceof Refused) throw e;
         // No answer: the same stop is asked for once more. It brings back also
         // what has no id.
         unanswered = true;
         note(e);
-        return this.transport.cancel(batch);
+        return this.transport.cancel(stop);
       });
     } catch (e) {
       note(e);
@@ -1097,6 +1116,11 @@ export class ChatSession {
         waiting = waiting.filter((_, n) => !stays[n]);
         if (unanswered || waiting.length) this.stopUnanswered();
         else if (!isSignedOut(e)) this.notify(e.reason);
+      } else if (!fine && turn && e instanceof Unreachable && !e.said.reason) {
+        // It did not get through, or its answer did not. It is asked for again
+        // when somebody answers: the same stop, and only for this turn.
+        this.heldAnew = false;
+        this.hold({ ...stop, turn }, this.now());
       } else if (!fine) this.stopUnanswered();
     }
     if (answer) this.set({ stopOpen: null });
@@ -1136,6 +1160,55 @@ export class ChatSession {
     for (const m of missing) hold(m, { twin: isTwin(m) });
     for (const m of missing) void this.bringBack(m.messageId);
   };
+
+  /** Tried again by itself every few seconds. */
+  private hold(stop: Stop, since: number) {
+    this.held = stop;
+    this.heldSince = since;
+    this.set({ stopHeld: this.snap.timeline.work });
+    clearTimeout(this.heldTimer);
+    this.heldTimer = setTimeout(() => void this.sendHeld(), HELD_MS);
+  }
+
+  /** The stop that could not leave goes out, if what it was meant for still runs. */
+  private async sendHeld() {
+    const { held, heldSince } = this;
+    if (!held) return;
+    clearTimeout(this.heldTimer);
+    this.held = null;
+    const { work } = this.snap.timeline;
+    if (!work?.split(" ").includes(held.turn!)) return this.set({ stopHeld: null });
+    this.stopSeen = lastStopOf(this.snap.store);
+    this.set({ stopHeld: null, stopping: work });
+    clearTimeout(this.stopTimer);
+    this.stopTimer = setTimeout(() => this.stopUnanswered(), STOP_PATIENCE_MS);
+    try {
+      const said = await this.transport.cancel(held);
+      // What has an id is asked for by it (`bringBack`); the rest stands only here.
+      for (const m of said?.withdrawn ?? []) if (!m.messageId) this.keep({ messageId: this.newId(), text: m.text ?? "", attachments: m.attachments ?? [], after: this.end(), createdAt: this.now(), phase: "found", from: whoseIs(m, "other") ?? "other" });
+    } catch (e) {
+      clearTimeout(this.stopTimer);
+      this.set({ stopping: null });
+      if (isSignedOut(e)) return this.signedOut();
+      // `turn_over`, `nothing_running`: what was to be stopped has ended by itself.
+      // This chat cannot stop one turn alone: whether to stop what runs now is the operator's word.
+      if (e instanceof Refused && e.reason === "unsupported") return this.stopUnanswered();
+      if (e instanceof Refused) return ["turn_over", "nothing_running"].includes(e.reason) ? undefined : this.notify(e.reason);
+      if (e instanceof Unreachable && e.said.reason) {
+        // The first try arrived, and nobody knows its outcome; its id says so for
+        // good. Once more under a new one: with its turn named it can end nothing else.
+        if (this.heldAnew) return this.stopUnanswered();
+        this.heldAnew = true;
+        return this.hold({ ...held, stopId: this.newId() }, heldSince);
+      }
+      // There is a connection, and still nobody takes the stop: that is said.
+      if (this.snap.link.kind === "ok" && this.now() - heldSince > STOP_PATIENCE_MS) return this.stopUnanswered();
+      this.hold(held, heldSince);
+    }
+  }
+
+  /** Written on this device. */
+  readonly isOwn = (messageId: string | null): boolean => !!messageId && this.outboxStore.written().includes(messageId);
 
   /** It stands above the field as long as it matters; the notice alone would go. */
   private stopUnanswered() {

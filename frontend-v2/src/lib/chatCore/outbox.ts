@@ -98,6 +98,10 @@ export interface Outbox {
   load(): OutboxItem[];
   save(item: OutboxItem): void;
   remove(messageId: string): void;
+  /** The ids of the messages written on this device: only their words come
+   *  back into its field. */
+  written(): string[];
+  wrote(messageId: string): void;
   /** What this tab has in its field. */
   draft(): Draft;
   saveDraft(draft: Draft): void;
@@ -116,6 +120,9 @@ export interface Outbox {
 const OUTBOX = "chat.outbox.";
 const DRAFT = "chat.draft.";
 const TOLD = "chat.told.";
+const WRITTEN = "chat.written.";
+/** Of one chat: more never wait at the same time. */
+const WRITTEN_KEPT = 200;
 
 /** Changed by every signing out. A chat that is still open somewhere (another
  *  tab, a request under way) holds an older one and writes nothing any more. */
@@ -124,7 +131,7 @@ const FORGOTTEN = "chat.forgotten";
 /** Signing out: no unsent word of anybody stays on this device. */
 export function forgetUnsent(storage: Storage): void {
   storage.setItem(FORGOTTEN, `${Date.now()}.${Math.random()}`);
-  for (const key of Object.keys(storage)) if ([OUTBOX, DRAFT, TOLD].some((p) => key.startsWith(p))) storage.removeItem(key);
+  for (const key of Object.keys(storage)) if ([OUTBOX, DRAFT, TOLD, WRITTEN].some((p) => key.startsWith(p))) storage.removeItem(key);
 }
 
 /** A damaged one is left out, it must not hide the others. */
@@ -159,6 +166,7 @@ function draftOf(stored: string | null): (Draft & { at: number }) | null {
  *  without surviving a reload. */
 export function createOutbox(chatId: string, storage: Storage | null, userId: string, tab: () => string = () => "tab"): Outbox {
   const prefix = `${OUTBOX}${userId}.${chatId}.`;
+  const writtenKey = `${WRITTEN}${userId}.${chatId}`;
   const draftBase = `${DRAFT}${userId}.${chatId}`;
   const draftKey = (of = tab()) => (of ? `${draftBase}.${of}` : draftBase);
   const toldKey = (what: Told) => `${TOLD}${userId}.${what}${what === "plan" ? "" : `.${chatId}`}`;
@@ -169,6 +177,11 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
       return fallback;
     }
   };
+  const written = (): string[] =>
+    attempt((s) => {
+      const ids: unknown = JSON.parse(s.getItem(writtenKey) ?? "[]");
+      return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [];
+    }, []);
   const born = attempt((s) => s.getItem(FORGOTTEN), null);
   const write = (fn: (s: Storage) => void) => attempt((s) => (s.getItem(FORGOTTEN) === born ? fn(s) : undefined), undefined);
   return {
@@ -185,6 +198,8 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
       }, []),
     save: (item) => write((s) => s.setItem(prefix + item.messageId, JSON.stringify(item))),
     remove: (id) => attempt((s) => s.removeItem(prefix + id), undefined),
+    written: () => written(),
+    wrote: (id) => write((s) => s.setItem(writtenKey, JSON.stringify([...written().filter((x) => x !== id), id].slice(-WRITTEN_KEPT)))),
     told: (what) => attempt((s) => s.getItem(toldKey(what)) !== null, false),
     setTold: (what) => write((s) => s.setItem(toldKey(what), "1")),
     draft: () => attempt((s) => draftOf(s.getItem(draftKey())), null) ?? { text: "", files: [] },

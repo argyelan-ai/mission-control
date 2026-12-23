@@ -195,7 +195,7 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
   );
 });
 
-export const SentMessage = memo(function SentMessage({ item, kept, retrying, onRetry, onTakeBack, onPlanOff }: { item: MessageItem; onPlanOff: () => Promise<boolean>; kept: boolean; retrying: boolean; onRetry: (item: MessageItem) => void; onTakeBack: (id: string, to?: "field" | "bin") => Promise<unknown> }) {
+export const SentMessage = memo(function SentMessage({ item, isOwn, kept, retrying, onRetry, onTakeBack, onPlanOff }: { item: MessageItem; /** Written on this device: then a stop of this device would have brought it back into the field. */ isOwn: boolean; onPlanOff: () => Promise<boolean>; kept: boolean; retrying: boolean; onRetry: (item: MessageItem) => void; onTakeBack: (id: string, to?: "field" | "bin") => Promise<unknown> }) {
   const t = useTranslations("conversation");
   const { status } = item;
   const may = useContext(MayWrite);
@@ -227,7 +227,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   else if (status.kind === "lost")
     line = (
       <>
-        {status.stopped ? <span>{t("message.stoppedBefore")}</span> : <Trouble>{t("message.lost")}</Trouble>}
+        {status.stopped ? <span>{t(isOwn ? "message.stoppedElsewhere" : "message.stoppedBefore")}</span> : <Trouble>{t("message.lost")}</Trouble>}
         {may ? <Actions>
           <Retry onClick={() => onRetry(item)} />
           <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} disabled={taking} onClick={() => back("bin")}><IconTrash aria-hidden stroke={STROKE} /></Button>

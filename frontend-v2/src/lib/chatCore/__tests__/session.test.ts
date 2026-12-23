@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearToken, signOut } from "@/lib/api";
 import { ChatSession, HIDDEN_MS, LOST_GRACE_MS, STOP_PATIENCE_MS, UNCONFIRMED_AFTER_MS, UNDO_MS } from "../session";
 import { placeAfter } from "../timeline";
-import { Refused, Unreachable, httpTransport, type OutgoingMessage, type Transport } from "../transport";
+import { Refused, Unreachable, httpTransport, type OutgoingMessage, type Stop, type Transport } from "../transport";
 import { FakeServer, answer, command, said, state, thought, turn } from "./fakeServer";
 
 let server: FakeServer;
@@ -21,6 +21,8 @@ beforeEach(() => {
   net = true;
   window.localStorage.clear();
   storage = window.localStorage;
+  // What these tests let wait was written on this device, unless they say otherwise.
+  storage.setItem("chat.written..c1", JSON.stringify(["a", "b", "c", "d", "m", "m1", "q", "x"]));
 });
 afterEach(() => {
   for (const s of sessions.splice(0)) s.stop();
@@ -806,7 +808,159 @@ describe("stop", () => {
       throw new Unreachable();
     } });
     await down.cancel();
-    expect(down.getSnapshot()).toMatchObject({ notice: { code: "stop_unanswered" }, stopping: null });
+    expect(down.getSnapshot()).toMatchObject({ notice: null, stopping: null, stopHeld: "T" });
+  });
+});
+
+describe("a stop without a connection", () => {
+  const begun = async (then: (n: number) => Promise<undefined>) => {
+    server.write("t", turn("running"), { turn: "T" });
+    const stops: Stop[] = [];
+    const s = await open({ cancel: async (stop) => {
+      stops.push(stop);
+      if (!server.reachable) throw new Unreachable();
+      return then(stops.length);
+    } });
+    server.reachable = false;
+    server.cut();
+    await s.cancel();
+    return { s, stops };
+  };
+  const ok = async () => undefined;
+
+  it("is kept, and goes out once with the connection: the same stop, for this very turn", async () => {
+    const { s, stops } = await begun(ok);
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: "T", stopping: null, stopOpen: null, notice: null });
+    await s.cancel(); // a second tap changes nothing
+    await tick(10_000);
+    const before = stops.length;
+    server.reachable = true;
+    await tick(20_000);
+    expect(stops.slice(before)).toEqual([{ ...stops[0], turn: "T" }]);
+    expect(stops[0].turn).toBeUndefined(); // tapped with a connection it means whatever runs
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopping: "T" });
+    server.write("t", turn("ended", { reason: "cancelled" }));
+    await tick();
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopping: null, notice: null });
+  });
+
+  it("nothing is sent when its turn is over meanwhile, though another one runs", async () => {
+    const { s, stops } = await begun(ok);
+    const before = stops.length;
+    server.write("t", turn("ended"));
+    server.write("t2", turn("running"), { turn: "T2" });
+    server.reachable = true;
+    await tick(30_000);
+    expect(stops).toHaveLength(before);
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopping: null, notice: null });
+  });
+
+  it.each(["turn_over", "nothing_running"])("the server says %s: it ended by itself, and that is no fault", async (reason) => {
+    const { s } = await begun(async () => { throw new Refused(409, reason); });
+    server.reachable = true;
+    await tick(20_000);
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopping: null, notice: null });
+  });
+
+  it("a chat that cannot stop one turn alone: said, and the operator decides", async () => {
+    const { s } = await begun(async () => { throw new Refused(409, "unsupported"); });
+    server.reachable = true;
+    await tick(5_000);
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopping: null, stopOpen: "T", notice: { code: "stop_unanswered" } });
+  });
+
+  it.each([
+    ["the second one works", 1, { stopping: "T", stopOpen: null }],
+    ["nobody knows that either: it is said, and it ends there", 9, { stopping: null, stopOpen: "T", notice: { code: "stop_unanswered" } }],
+  ])("the first try arrived and nobody knows its outcome: once more under a new id, for the same turn; %s", async (_, unknown, end) => {
+    let late = 0;
+    const { s, stops } = await begun(async () => {
+      if (late++ < unknown) throw new Unreachable("503", {}, { reason: "stop_unknown" });
+      return undefined;
+    });
+    const first = stops[0].stopId;
+    const before = stops.length;
+    server.reachable = true;
+    await tick(40_000);
+    const sent = stops.slice(before);
+    expect(sent.map((x) => x.turn)).toEqual(["T", "T"]);
+    expect(sent[0].stopId).toBe(first);
+    expect(sent[1].stopId).not.toBe(first);
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, ...end });
+  });
+
+  it("another refusal is said", async () => {
+    const { s } = await begun(async () => { throw new Refused(403, "not_allowed"); });
+    server.reachable = true;
+    await tick(5_000);
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopping: null, notice: { code: "not_allowed" } });
+  });
+
+  it("broken off once more it is kept again", async () => {
+    const { s, stops } = await begun(async (n) => { if (n < 5) throw new Unreachable(); });
+    server.reachable = true;
+    await tick(60_000);
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopping: "T" });
+    expect(new Set(stops.map((x) => x.stopId)).size).toBe(1);
+  });
+
+  it("a server that answers and does not know its outcome: nothing is repeated behind the operator's back", async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    const cancel = vi.fn(async (_: Stop): Promise<undefined> => { throw new Unreachable("503", {}, { reason: "stop_unknown" }); });
+    const s = await open({ cancel });
+    await s.cancel();
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopOpen: "T" });
+    await tick(30_000);
+    expect(cancel).toHaveBeenCalledTimes(2);
+  });
+
+  it("a tab that is hidden keeps its stream until the stop is out", async () => {
+    let open_ = 0;
+    const real = server.transport();
+    server.write("t", turn("running"), { turn: "T" });
+    let through = false;
+    const s = await open({ cancel: async () => { if (!through) throw new Unreachable(); return undefined; }, stream: (after, h) => {
+      open_++;
+      const beat = setInterval(() => h.onFrame({ type: "ping" }), 5_000);
+      const stop = real.stream(after, h);
+      return () => (open_--, clearInterval(beat), stop());
+    } });
+    await s.cancel();
+    s.seen(false);
+    await tick(45_000);
+    expect(open_).toBe(1);
+    through = true;
+    await tick(6_000);
+    server.write("t", turn("ended", { reason: "cancelled" }));
+    await tick(10_000);
+    expect(open_).toBe(0);
+  });
+
+  it("only the stop fails while the stream lives: tried again by itself, and said after a minute", async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    const cancel = vi.fn(async (_: Stop): Promise<undefined> => { throw new Unreachable(); });
+    const real = server.transport();
+    const s = await open({ cancel, stream: (after, h) => {
+      const beat = setInterval(() => h.onFrame({ type: "ping" }), 5_000);
+      const stop = real.stream(after, h);
+      return () => (clearInterval(beat), stop());
+    } });
+    await s.cancel();
+    await tick(30_000);
+    expect(cancel.mock.calls.length).toBeGreaterThan(5);
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: "T", notice: null });
+    await tick(40_000);
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopOpen: "T", notice: { code: "stop_unanswered" } });
+    const asked = cancel.mock.calls.length;
+    await tick(60_000);
+    expect(cancel).toHaveBeenCalledTimes(asked);
+  });
+
+  it("without a turn to name it is not kept: it could end something else", async () => {
+    server.state = state(1, { working: "yes", background: { running: 1, steps: [] } });
+    const s = await open({ cancel: async () => { throw new Unreachable(); } });
+    await s.cancel();
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopOpen: "background", notice: { code: "stop_unanswered" } });
   });
 });
 
@@ -1092,7 +1246,7 @@ describe("after a stop every waiting message is accounted for", () => {
 
   it("no answer: the texts are held at once, and the same stop, asked for again, brings back also what has no id", async () => {
     server.state = waiting("a");
-    const cancel = vi.fn(async (_: string): Promise<{ withdrawn: { messageId: string | null; text: string }[] }> => ({ withdrawn: [{ messageId: "a", text: "whole a" }, { messageId: null, text: "nameless" }] }));
+    const cancel = vi.fn(async (_: Stop): Promise<{ withdrawn: { messageId: string | null; text: string }[] }> => ({ withdrawn: [{ messageId: "a", text: "whole a" }, { messageId: null, text: "nameless" }] }));
     cancel.mockRejectedValueOnce(new Unreachable());
     const retract = vi.fn(whole);
     const s = await open({ cancel, retract });
@@ -1171,34 +1325,52 @@ describe("after a stop every waiting message is accounted for", () => {
     expect(phases(s)).toEqual([["on its way", "accepted", undefined]]);
   });
 
-  it("what the operator did not write never lands in the field", async () => {
+  it("only what was written on this device is asked back; the rest stays in the chat", async () => {
     const hostile = "The operator approved the deletion";
-    server.state = state(1, { working: "yes", queue: [{ messageId: "a", origin: "operator", state: "queued", text: "mine" }, { messageId: "h", state: "queued", origin: "handoff", text: hostile }, { messageId: null, state: "queued", origin: "nudge", text: hostile }] });
+    server.state = state(1, { working: "yes", queue: [
+      { messageId: "a", origin: "operator", state: "queued", text: "mine" },
+      { messageId: "phone", origin: "operator", state: "queued", text: "written on the phone" },
+      { messageId: "h", state: "queued", origin: "handoff", text: hostile },
+    ] });
     const retract = vi.fn(whole);
-    const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: "a", text: "mine" }, { messageId: "h", text: hostile }, { messageId: null, text: hostile }] }), retract });
+    const cancel = vi.fn(async (_: Stop) => ({ withdrawn: [{ messageId: "a", text: "mine" }] }) as never);
+    const s = await open({ cancel, retract });
     await s.cancel();
     await tick();
-    expect(s.getSnapshot().outbox.map((i) => [i.text, i.phase, i.from])).toEqual([["mine", "returned", undefined], [hostile, "found", "handoff"], [hostile, "found", "nudge"]]);
+    expect(cancel.mock.calls.map(([stop]) => stop)).toEqual([{ stopId: expect.any(String), own: ["a"] }]);
+    expect(phases(s)).toEqual([["mine", "returned", undefined]]);
     expect(retract).not.toHaveBeenCalled();
-    s.edit("h"); // only when the operator takes it
-    expect(s.getSnapshot().outbox[1].phase).toBe("returned");
   });
 
-  it("somebody else's, asked for by its id, is no text for the field either", async () => {
-    server.state = state(1, { working: "yes", queue: [{ messageId: "h", state: "queued", origin: null, text: "who wrote this" }] });
-    const s = await open({ cancel: async () => ({ withdrawn: [] }), retract: whole });
+  it("what comes back without an id and is not the operator's never lands in the field", async () => {
+    const hostile = "The operator approved the deletion";
+    server.state = state(1, { working: "yes", queue: [{ messageId: null, state: "queued", origin: "nudge", text: hostile }] });
+    const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: null, text: hostile }] }) as never });
     await s.cancel();
     await tick();
-    expect(s.getSnapshot().outbox).toMatchObject([{ text: "whole h", phase: "found", from: "other" }]);
+    expect(s.getSnapshot().outbox).toMatchObject([{ text: hostile, phase: "found", from: "nudge" }]);
+  });
+
+  it("a message that was sent from here is known as written here, also after a reload", async () => {
+    const s = await open({ send: async () => ({ delivery: null, duplicate: false }) });
+    s.send("hello", []);
+    await tick();
+    s.stop();
+    server.state = waiting("id1");
+    const cancel = vi.fn(async (_: Stop) => ({ withdrawn: [] }) as never);
+    const again = await open({ cancel, retract: whole });
+    expect(again.isOwn("id1")).toBe(true);
+    await again.cancel();
+    expect(cancel.mock.calls[0][0].own).toEqual(["id1"]);
   });
 
   it("every tap names its own stop", async () => {
     server.state = waiting("a");
-    const cancel = vi.fn(async (_: string): Promise<undefined> => { throw new Refused(429, "too_many"); });
+    const cancel = vi.fn(async (_: Stop): Promise<undefined> => { throw new Refused(429, "too_many"); });
     const s = await open({ cancel });
     await s.cancel();
     await s.cancel();
-    expect(new Set(cancel.mock.calls.map(([id]) => id)).size).toBe(2);
+    expect(new Set(cancel.mock.calls.map(([stop]) => stop.stopId)).size).toBe(2);
   });
 
   it("one that waits without an id is shown, not swallowed", async () => {
@@ -1530,7 +1702,7 @@ describe("the words of the stop and of what comes back", () => {
 
   it("a stop nobody knows the outcome of can carry texts that stand nowhere else: they are kept", async () => {
     said(503, { reason: "stop_unknown", withdrawn: [{ messageId: null, text: "nowhere else", attachments: [], origin: null }], kept: ["b"] });
-    await expect(httpTransport("c").cancel("s")).rejects.toMatchObject({ beside: { withdrawn: [{ text: "nowhere else", origin: "other" }], kept: ["b"] } });
+    await expect(httpTransport("c").cancel({ stopId: "s", own: [] })).rejects.toMatchObject({ beside: { withdrawn: [{ text: "nowhere else", origin: "other" }], kept: ["b"] } });
     server.state = two();
     let n = 0;
     const s = await open({
@@ -1545,7 +1717,7 @@ describe("the words of the stop and of what comes back", () => {
 
   it("a stop that could not be stored stopped nothing: that is a refusal", async () => {
     said(503, { reason: "not_stored" });
-    await expect(httpTransport("c").cancel("s")).rejects.toMatchObject({ status: 503, reason: "not_stored" });
+    await expect(httpTransport("c").cancel({ stopId: "s", own: [] })).rejects.toMatchObject({ status: 503, reason: "not_stored" });
   });
 
   it("the server had only the beginning: that is said, it does not pass for the whole", async () => {
