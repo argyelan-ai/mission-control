@@ -53,13 +53,21 @@ const LineButton = ({ onClick, disabled, variant = "ghost", children }: { onClic
  * - `answer`: it was begun after the question, which takes free words;
  * - `choose`: it was begun before. Nobody may take it for an answer silently,
  *   so the operator says what it is;
- * - `blocked`: the question takes no free words, or there are files with it.
+ * - `blocked`: the question takes no free words, or there are files with it;
+ * - `gone`: it was begun as an answer, and its question is not open any more.
+ *   It does not become a message by itself either.
  */
-type TextFor = "answer" | "choose" | "blocked";
+type TextFor = "answer" | "choose" | "blocked" | "gone";
+type Gone = "answered" | "changed" | "closed";
 
 interface StatusProps {
   chat: ChatSnapshot;
   text: TextFor | null;
+  /** What became of the question the text was an answer to. */
+  gone: Gone;
+  /** The question that is open takes these words. */
+  canAnswer: boolean;
+  asks: boolean;
   /** The agent waits for something this view cannot answer. */
   elsewhere: boolean;
   onAnswer: () => void;
@@ -76,11 +84,13 @@ interface StatusProps {
 /** Above the field while anything of the chat works, also when the answer is
  *  finished and only a helper works on. Silent while the connection is gone:
  *  the strip under the header says what is known then. */
-function Status({ chat, text, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, onStop }: StatusProps) {
+function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, onStop }: StatusProps) {
   const t = useTranslations("conversation");
   const { since, waiting, helpers, work, working, stopUnconfirmed } = chat.timeline;
-  if (chat.link.kind !== "ok" && chat.link.kind !== "back") return null;
-  if (working === "no" && !stopUnconfirmed) return null;
+  if (text !== "gone") {
+    if (chat.link.kind !== "ok" && chat.link.kind !== "back") return null;
+    if (working === "no" && !stopUnconfirmed) return null;
+  }
   const stop = mayStop && (stopHere || stopUnconfirmed) ? (
     <span className="sticky top-0 z-10 ml-auto shrink-0 bg-ui-background @max-[16rem]:-order-1">
       <LineButton disabled={chat.stopping !== null || !work} onClick={onStop}>{chat.stopping ? <Spinner /> : <IconPlayerStopFilled aria-hidden className="size-3" />}{t(chat.stopping ? "composer.stopping" : stopUnconfirmed ? "composer.stopAgain" : "composer.stop")}</LineButton>
@@ -88,8 +98,8 @@ function Status({ chat, text, elsewhere, onAnswer, onSkip, skipStops, stopHere, 
   ) : null;
   const waited = chat.timeline.items.reduce((n, i) => (i.type === "turn" && i.turn?.status === "running" ? n + waitedFor(i.steps, serverNow()) : n), 0);
   let line: ReactNode;
-  if (stopUnconfirmed) line = <><IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} /><span className="min-w-0 flex-1">{t("turn.stopUnconfirmed")}</span></>;
-  else if (text) line = <span className="min-w-0 flex-1">{t(`composer.${{ answer: "isAnswer", choose: "begunBefore", blocked: "waitsAbove" }[text]}`)}</span>;
+  if (stopUnconfirmed && text !== "gone") line = <><IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} /><span className="min-w-0 flex-1">{t("turn.stopUnconfirmed")}</span></>;
+  else if (text) line = <span className="min-w-0 flex-1">{text === "gone" ? t(`composer.gone.${gone}`) : t(`composer.${{ answer: "isAnswer", choose: "begunBefore", blocked: "waitsAbove" }[text]}`)}</span>;
   else if (elsewhere) line = <span className="min-w-0 flex-1">{t("composer.waitsPermission")}</span>;
   else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
   else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} waited={waited} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
@@ -97,13 +107,13 @@ function Status({ chat, text, elsewhere, onAnswer, onSkip, skipStops, stopHere, 
   // the conversation keeps its place; Stop stays on top, always in sight.
   return (
     <div className="@container">
-      <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn("flex max-h-[32dvh] min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pb-1.5 text-xs md:px-1", waiting || stopUnconfirmed ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
+      <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2.5 text-xs md:px-1", text === "choose" || text === "gone" ? "max-h-[45dvh]" : "max-h-[32dvh]", waiting || stopUnconfirmed || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
         <div className={cn("flex min-w-0 flex-1 items-center gap-2", stop && "@max-[16rem]:basis-full")}>{line}</div>
         {stop}
-        {text && !stopUnconfirmed ? (
+        {text && (!stopUnconfirmed || text === "gone") ? (
           <div className="flex min-w-0 basis-full flex-wrap items-center gap-1.5">
-            {text === "choose" ? <LineButton variant="outline" onClick={onAnswer}>{t("composer.sendAsAnswer")}</LineButton> : null}
-            {onSkip ? <LineButton variant="outline" onClick={onSkip}>{t(skipStops ? "composer.stopAndSend" : text === "blocked" ? "composer.skipAndSend" : "composer.asMessage")}</LineButton> : null}
+            {text === "choose" || (text === "gone" && canAnswer) ? <LineButton variant="outline" onClick={onAnswer}>{t("composer.sendAsAnswer")}</LineButton> : null}
+            {onSkip ? <LineButton variant="outline" onClick={onSkip}>{t(!asks ? "composer.justMessage" : skipStops ? "composer.stopAndSend" : text === "blocked" ? "composer.skipAndSend" : "composer.asMessage")}</LineButton> : null}
           </div>
         ) : null}
       </div>
@@ -208,6 +218,8 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [answering, setAnswering] = useState(false);
+  /** Lines of the text are above the field's edge. */
+  const [above, setAbove] = useState(false);
   const { work, items } = chat.timeline;
   const runs = chat.timeline.since !== null;
   const can = chat.store.state?.capabilities;
@@ -220,21 +232,39 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   const open = items.flatMap((i) => (i.type === "turn" ? i.waiting : []));
   const ask = open.find((w) => isAnswerable(w.request)) ?? null;
   const free = ask && draft.files.length === 0 ? freeField(ask.request) : null;
-  /** The question that was open when the text in the field was begun. */
-  const [begunAt, setBegunAt] = useState<string | null>(null);
-  const textFor: TextFor | null = !ask || !something ? null : !free ? "blocked" : begunAt === ask.key ? "answer" : "choose";
+  /** The question the text in the field was begun for. */
+  const { aim, setAim, clear } = draft;
+  const aimed = aim && chat.store.loaded ? [...chat.store.entries.values()].find((e) => e.key === aim.key)?.event : null;
+  const meant = !!ask && aim?.key === ask.key && aim.fingerprint === (ask.request.fingerprint ?? null);
+  const lost = !!aim && chat.store.loaded && !meant;
+  const gone: Gone = ask && aim?.key === ask.key ? "changed" : aimed?.kind === "request" && aimed.status === "answered" ? "answered" : "closed";
+  const isFor: TextFor | null = !something ? null : lost ? "gone" : !ask ? null : !free ? "blocked" : meant && aim?.sure ? "answer" : "choose";
+  // While an answer is under way its question goes: the line stands as it was.
+  const stands = useRef(isFor);
+  if (!answering) stands.current = isFor;
+  const textFor = stands.current;
   const type = (next: string) => {
-    if (!draft.text.trim() || !next.trim()) setBegunAt(next.trim() ? (ask?.key ?? null) : null);
+    if (!next.trim()) setAim(null);
+    else if (!draft.text.trim()) setAim(ask && free ? { key: ask.key, fingerprint: ask.request.fingerprint ?? null, sure: true } : null);
     draft.setText(next);
   };
+  // The answer arrived, only its confirmation did not: the entry shows it.
+  const arrived = aim ? chat.answered.get(aim.key) : undefined;
+  const text = draft.text.trim();
+  useEffect(() => {
+    if (arrived && Object.values(arrived).includes(text)) clear();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `clear` is new with every render
+  }, [arrived, text]);
 
-  const ready = something && isForThisView(chat.store.state) && !draft.uploading && !draft.broken && !answering && chat.store.loaded && !chat.store.gone;
+  const ready = something && isForThisView(chat.store.state) && !draft.uploading && !draft.broken && !answering && chat.store.loaded && !chat.store.gone && !chat.store.state?.paused;
   const canSend = ready && (textFor === "answer" || (!textFor && !locked));
   /** The agent waits for something that is answered elsewhere: a message is
    *  taken, but goes out later. */
   const later = canSend && !ask && open.length > 0;
   const canStop = work !== null && can?.cancel !== "no";
-  const showStop = canStop && !something;
+  const here = chat.link.kind === "ok" || chat.link.kind === "back";
+  // Once is enough: above the field it stands with what became of the first one.
+  const showStop = canStop && !something && !(chat.timeline.stopUnconfirmed && here);
 
   // The operator can write at once: when the chat opens at a desk, and wherever
   // a text came back into the field.
@@ -245,8 +275,6 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   useEffect(() => {
     const el = field.current;
     if (!draft.returned || !el) return;
-    // These words are older than any question that is open now.
-    setBegunAt(null);
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
   }, [draft.returned]);
@@ -259,6 +287,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     const max = line * MAX_ROWS;
     el.style.height = `${Math.min(el.scrollHeight, max)}px`;
     el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
+    setAbove(el.scrollTop > 2);
   }, [draft.text]);
 
   const answer = async () => {
@@ -276,7 +305,11 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   };
   /** Nobody has to answer: the question is dropped, the text is a message. */
   const skip = async () => {
-    if (!ask || !ready) return;
+    if (!ready) return;
+    if (!ask) {
+      session.send(text, draft.ready);
+      return draft.clear();
+    }
     setAnswering(true);
     if (await session.answer(ask.key, "cancel", undefined, ask.request.fingerprint)) {
       session.send(draft.text.trim(), draft.ready);
@@ -284,6 +317,13 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     }
     setAnswering(false);
   };
+  // The button that was tapped goes with its question: back to the field.
+  const asked = open.length;
+  const was = useRef(asked);
+  useEffect(() => {
+    if (asked < was.current && atDesk() && document.activeElement === document.body) field.current?.focus({ preventScroll: true });
+    was.current = asked;
+  }, [asked]);
   const stop = async () => {
     await session.cancel();
     if (atDesk()) field.current?.focus({ preventScroll: true });
@@ -315,7 +355,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   if (chat.store.state?.canSend === false) 
     return (
       <div className="mx-auto w-full max-w-[728px] px-2 pb-safe md:px-6">
-        <Status chat={chat} text={null} elsewhere={false} onAnswer={() => {}} onSkip={null} skipStops={false} stopHere={false} mayStop={false} onStop={() => {}} />
+        <Status chat={chat} text={null} gone="closed" canAnswer={false} asks={false} elsewhere={false} onAnswer={() => {}} onSkip={null} skipStops={false} stopHere={false} mayStop={false} onStop={() => {}} />
         <p className="px-2 py-4 text-center text-sm text-ui-muted-foreground">{t("composer.readOnly")}</p>
       </div>
     );
@@ -324,7 +364,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     <div className="mx-auto w-full max-w-[728px] px-2 pb-safe md:mb-3 md:px-6">
       <OtherDraft draft={draft} />
       <PlanHint session={session} chat={chat} />
-      <Status chat={chat} text={textFor} elsewhere={!ask && open.length > 0} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} onStop={() => void stop()} />
+      <Status chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={!ask && open.length > 0} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} onStop={() => void stop()} />
       <div data-composer className="@container relative z-20 ui-focus-within rounded-xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />
         <textarea
@@ -334,9 +374,10 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
           onChange={(e) => type(e.target.value)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
-          aria-label={t(free && textFor !== "choose" ? "composer.answer" : "composer.placeholder")}
-          placeholder={t(free && textFor !== "choose" ? "composer.answer" : "composer.placeholder")}
-          className="block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-normal text-ui-foreground placeholder:text-ui-muted-foreground"
+          onScroll={(e) => setAbove(e.currentTarget.scrollTop > 2)}
+          aria-label={t(free && textFor !== "choose" && textFor !== "gone" ? "composer.answer" : "composer.placeholder")}
+          placeholder={t(free && textFor !== "choose" && textFor !== "gone" ? "composer.answer" : "composer.placeholder")}
+          className={cn("block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-normal text-ui-foreground placeholder:text-ui-muted-foreground", above && "[mask-image:linear-gradient(to_bottom,transparent,black_2rem)]")}
         />
         <div className="flex items-center gap-0.5 px-1.5 pb-1.5 md:px-2 md:pb-2">
           <input ref={picker} type="file" multiple hidden onChange={(e) => {

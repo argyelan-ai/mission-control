@@ -51,8 +51,9 @@ export type Link =
   /** The sign-in ran out or was ended. Not tried again by itself. */
   | { kind: "signed_out" }
   /** Somebody signed out and in again in another tab, perhaps as another
-   *  person: this page belongs to nobody any more and must be loaded again. */
-  | { kind: "changed" }
+   *  person (`other`): this page belongs to nobody any more and must be loaded
+   *  again. */
+  | { kind: "changed"; other: boolean }
   /** Everything since the interruption is here. `reloaded`: the chat had to be
    *  loaded again, so nothing can be said about what was missed. */
   | { kind: "back"; reloaded: boolean };
@@ -388,8 +389,9 @@ export class ChatSession {
   /** Asking again cannot help: only signing in does. Coming back to the page
    *  (`wake`) tries once more, in case it happened in another tab. */
   private signedOut() {
-    const kind = this.mine() || this.person() === null ? "signed_out" : "changed";
-    if (!this.running || this.snap.link.kind === kind) return;
+    const now = this.person();
+    const link: Link = this.mine() || now === null ? { kind: "signed_out" } : { kind: "changed", other: now !== (this.options.userId ?? "") };
+    if (!this.running || this.snap.link.kind === link.kind) return;
     this.flush();
     this.generation++;
     this.closeStream?.();
@@ -398,7 +400,7 @@ export class ChatSession {
     clearTimeout(this.graceTimer);
     clearTimeout(this.backTimer);
     this.knownAtLoss ??= this.snap.store.loaded ? new Set(this.snap.store.entries.keys()) : null;
-    this.set({ link: { kind }, away: null, ...(this.snap.store.loaded ? {} : { loadFailed: "signed_out" }) });
+    this.set({ link, away: null, ...(this.snap.store.loaded ? {} : { loadFailed: "signed_out" }) });
   }
 
   /** The server took or refused something for another reason: signed in again. */

@@ -630,7 +630,8 @@ describe("a text while the agent asks", () => {
     server.write("q", asks({ a: { type: "string" } }, { status: "expired" }), { turn: "T" });
     server.write("q2", asks({ a: { type: "string" } }), { turn: "T" });
     await tick();
-    expect(screen.getByText(C.begunBefore)).toBeInTheDocument();
+    expect(screen.getByText(C.gone.closed)).toBeInTheDocument();
+    expect(button(C.sendAsAnswer)).toBeEnabled();
   });
 
   it("a text left over from before the reload is nobody's answer", async () => {
@@ -914,7 +915,7 @@ describe("one place to answer", () => {
 
   it.each([
     ["several questions", { a: { type: "string", title: "A" }, b: { type: "string", title: "B" } }, 2],
-    ["a choice with an 'other'", { c: { type: "string", oneOf: COLOURS }, c__other: { type: "string" } }, 1],
+    ["several choices with an 'other'", { c: { type: "array", items: { anyOf: COLOURS } }, c__other: { type: "string" } }, 1],
     ["a number", { n: { type: "number" } }, 0],
   ])("%s keep their own fields in the card", async (_, properties, boxes) => {
     const card = await begin(properties);
@@ -1027,4 +1028,123 @@ it("older entries above leave what stands there as it is, opened or not", async 
   await tick();
   expect(document.querySelectorAll("article, [data-origin]")).toHaveLength(5);
   expect(before.map((e) => e.isConnected)).toEqual([true, true, true]);
+});
+
+describe("a text meant as an answer whose question has gone", () => {
+  const send = vi.fn(async (..._: unknown[]) => ({ delivery: null, duplicate: false }));
+  const C = en.conversation.composer;
+  const words = { a: { type: "string" } };
+  beforeEach(() => void send.mockClear());
+  const typedFor = async (answer?: () => Promise<void>) => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("q", asks(words, { fingerprint: "f1" }), { turn: "T" });
+    transport = server.transport({ send, ...(answer ? { answer } : {}) });
+    await show();
+    fireEvent.change(screen.getByRole("textbox", { name: C.answer }), { target: { value: "report.md" } });
+  };
+  const over = async (more: Record<string, unknown>) => {
+    server.write("q", asks(words, more));
+    if (more.status !== "open") server.write("t", turn("ended"));
+    await tick();
+  };
+
+  it.each([
+    ["answered", { status: "answered", answer: { a: "somebody else's" } }],
+    ["closed", { status: "expired" }],
+  ] as const)("%s elsewhere: Enter does nothing, the field says what happened, one tap sends it as a message", async (gone, more) => {
+    await typedFor();
+    await over(more);
+    expect(screen.getByText(C.gone[gone])).toBeInTheDocument();
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await tick();
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(button(C.justMessage)!);
+    await tick();
+    expect(send.mock.calls.map(([m]) => (m as { text: string }).text)).toEqual(["report.md"]);
+    expect(field()).toHaveValue("");
+  });
+
+  it("changed under the same key: it is not the answer to the new one by itself", async () => {
+    await typedFor();
+    await over({ status: "open", fingerprint: "f2" });
+    expect(screen.getByText(C.gone.changed)).toBeInTheDocument();
+    expect(button(C.send)).toBeDisabled();
+    for (const name of [C.sendAsAnswer, C.asMessage]) expect(button(name)).toBeEnabled();
+  });
+
+  it("also after a reload it does not become a message silently", async () => {
+    await typedFor();
+    cleanup();
+    await over({ status: "expired" });
+    await show();
+    expect(field()).toHaveValue("report.md");
+    expect(screen.getByText(C.gone.closed)).toBeInTheDocument();
+    expect(button(C.send)).toBeDisabled();
+  });
+
+  it("answered with this very text, only the confirmation was lost: the field is empty and no error stays", async () => {
+    await typedFor(async () => { throw new Unreachable(); });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: C.answer }), { key: "Enter" });
+    await tick();
+    expect(document.body).toHaveTextContent(en.conversation.reason.no_connection);
+    await over({ status: "answered", answer: { a: "report.md" } });
+    expect(field()).toHaveValue("");
+    expect(document.body).not.toHaveTextContent(en.conversation.reason.no_connection);
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+it("a choice with room for own words: one tap answers, own words go into the message field", async () => {
+  const reply = vi.fn(async (..._: unknown[]) => {});
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("q", asks({ c: { type: "string", oneOf: COLOURS }, c__other: { type: "string", title: "Other (type your own)" } }), { turn: "T" });
+  transport = server.transport({ answer: reply });
+  await show();
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(screen.getByText(en.conversation.question.orBelow)).toBeInTheDocument();
+  fireEvent.click(button("Red")!);
+  await tick();
+  expect(reply.mock.calls).toEqual([["q", "accept", { c: "r1" }, null]]);
+});
+
+it("a paused chat keeps what is typed and sends nothing", async () => {
+  const send = vi.fn(async () => ({ delivery: null, duplicate: false }));
+  server.state = state(1, { paused: true, canSend: true });
+  transport = server.transport({ send });
+  await show();
+  expect(screen.getByText(en.conversation.paused)).toBeInTheDocument();
+  fireEvent.change(field(), { target: { value: "later then" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await tick();
+  expect(send).not.toHaveBeenCalled();
+  expect(field()).toHaveValue("later then");
+});
+
+it("a stop that was not confirmed: one Stop button, not two", async () => {
+  server.write("t", turn("ended", { code: "stop_incomplete", reason: "error" }), { turn: "T" });
+  server.state = state(1, { working: "unknown", lastStop: { turn: "T", outcome: "incomplete", at: stamp(5) } });
+  await show();
+  expect(button(en.conversation.composer.stopAgain)).toBeInTheDocument();
+  expect(button(en.conversation.composer.stop)).toBeNull();
+});
+
+it("no connection: the head of the turn does not claim that it works", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  await show();
+  server.reachable = false;
+  server.cut();
+  await tick(6_000);
+  const head = document.querySelector("section[data-turn] button, section[data-turn]")!;
+  expect(head.closest("section")).toHaveAccessibleName(expect.stringContaining(en.conversation.turn.cutOff));
+  expect(document.querySelector("section[data-turn]")).not.toHaveTextContent(en.conversation.turn.working);
+});
+
+it("two turns that took the same time have different names", async () => {
+  for (const [n, id] of [[1, "A"], [2, "B"]] as const) {
+    server.write(id, turn("ended", { ts: stamp(n), ended_at: stamp(n + 8) }), { turn: id });
+    server.write(`${id}1`, answer("done"), { turn: id });
+  }
+  await show();
+  const names = [...document.querySelectorAll("section[data-turn]")].map((e) => e.getAttribute("aria-label"));
+  expect(new Set(names).size).toBe(2);
 });

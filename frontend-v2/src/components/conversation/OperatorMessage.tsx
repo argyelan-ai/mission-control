@@ -104,7 +104,8 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
   const doubt = (
     <Actions>
       <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
-      <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onDismiss(item.messageId)}>{t("message.seen")}</Button>
+      {/* Never beside a preview: with it the words would go that nobody has seen. */}
+      {item.unshown ? <Retry onClick={() => onRetry(item.messageId)} /> : <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onDismiss(item.messageId)}>{t("message.seen")}</Button>}
     </Actions>
   );
   if (phase === "found" || ((phase === "returning" || phase === "unreturned" || phase === "doubtful") && item.from))

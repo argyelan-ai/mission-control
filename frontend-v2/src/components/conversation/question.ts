@@ -11,7 +11,7 @@ export const questionFields = (request: RequestEvent): Field[] =>
 
 /**
  * The field that takes free words, if the question has exactly one place for
- * them. A choice takes no others: the chat daemon refuses what was not offered
+ * them: these are written in the message field, its card has none. A choice takes no others: the chat daemon refuses what was not offered
  * (`validate_content`), unless the question brings its own "other" field.
  * With several questions nobody could tell which one a text answers.
  */
@@ -19,14 +19,9 @@ export function freeField(request: RequestEvent): string | null {
   const fields = questionFields(request);
   if (fields.length !== 1) return null;
   const [only] = fields;
+  // Of several choices words of one's own are one more tick: they stay in the card.
+  if (only.prop.type === "array") return null;
   return only.otherKey ?? (only.prop.type === "string" && only.choices.length === 0 ? only.key : null);
-}
-
-/** One question, answered in words: the message field is where it is answered,
- *  so its card has no field of its own. */
-export function isFieldQuestion(request: RequestEvent): boolean {
-  const fields = questionFields(request);
-  return fields.length === 1 && fields[0].prop.type === "string" && fields[0].choices.length === 0;
 }
 
 /** Has to be answered: what the schema asks for, and the only question there

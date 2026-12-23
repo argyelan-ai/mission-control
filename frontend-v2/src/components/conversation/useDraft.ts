@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { remember } from "./Picture";
-import type { OtherDraft, OutboxItem } from "@/lib/chatCore/outbox";
+import type { Aim, OtherDraft, OutboxItem } from "@/lib/chatCore/outbox";
 import { Refused } from "@/lib/chatCore/transport";
 import type { SentAttachment } from "@/lib/chatCore/types";
 
@@ -29,6 +29,8 @@ export const waitsForRest = (i: OutboxItem, all: OutboxItem[]): boolean => !!i.b
 export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   const [kept] = useState(session.draft);
   const [text, setText] = useState(kept.text);
+  /** The question the text was begun for; kept over a reload like the text. */
+  const [aim, setAim] = useState<Aim | null>(kept.aim ?? null);
   const [files, setFiles] = useState<DraftFile[]>(() => asFiles(kept.files));
   const [returned, setReturned] = useState(0);
   /** How many files are here, for the limit. */
@@ -38,7 +40,7 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   useEffect(() => () => uploads.current.forEach((u) => u.abort()), []);
 
   // Stored as it changes, with the ids of what is uploaded already.
-  useEffect(() => session.saveDraft({ text, files: files.flatMap((f) => (f.sent ? [f.sent] : [])) }), [session, text, files]);
+  useEffect(() => session.saveDraft({ text, aim, files: files.flatMap((f) => (f.sent ? [f.sent] : [])) }), [session, text, aim, files]);
 
   const upload = useCallback((key: string, file: File) => {
     const patch = (p: Partial<DraftFile>) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, ...p } : f)));
@@ -72,8 +74,10 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
     setFiles((fs) => fs.filter((f) => f.key !== key));
   }, []);
 
-  /** Puts a message back into the field, before what is already typed. */
-  const putBack = useCallback((old: string, attachments: SentAttachment[]) => {
+  /** Puts a message back into the field, before what is already typed. Older
+   *  words are not the answer to anything that is open now. */
+  const putBack = useCallback((old: string, attachments: SentAttachment[], was: Aim | null = null) => {
+    setAim((now) => { const a = now ?? was; return a && { ...a, sure: false }; });
     setText((now) => (now.trim() ? `${old}\n\n${now}` : old));
     setReturned((n) => n + 1);
     setFiles((fs) => [...asFiles(attachments), ...fs]);
@@ -97,7 +101,7 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   const [other, setOther] = useState<OtherDraft | null>(null);
   const take = useCallback((d: OtherDraft) => {
     session.dropDraft(d.tab);
-    putBack(d.text, d.files);
+    putBack(d.text, d.files, d.aim ?? null);
     setOther(null);
   }, [session, putBack]);
   const isEmpty = useRef(true);
@@ -111,6 +115,7 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
     const taken = (e: StorageEvent) => {
       if (!session.isDraftTaken(e)) return;
       setText("");
+      setAim(null);
       setFiles([]);
     };
     document.addEventListener("visibilitychange", seen);
@@ -126,6 +131,8 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   return {
     text,
     setText,
+    aim,
+    setAim,
     files,
     attach,
     retry,
@@ -142,6 +149,7 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
     uploading: files.some((f) => !f.sent && !f.error),
     clear: () => {
       setText("");
+      setAim(null);
       setFiles([]);
     },
   };

@@ -29,16 +29,18 @@ const STROKE = 1.75;
 const NOTICE_MS = 6_000;
 
 /** Under the header, in the flow: it pushes the chat down, it covers nothing. */
-function LinkStrip({ chat, onClose }: { chat: ChatSnapshot; onClose: () => void }) {
+function LinkStrip({ chat, typed, onClose }: { chat: ChatSnapshot; /** What stands in the field: loading again would lose it. */ typed: string; onClose: () => void }) {
   const t = useTranslations("conversation.link");
   const locale = useLocale();
+  const [copied, setCopied] = useState(false);
   const { link } = chat;
   // Before the chat is loaded its place says why it is not there.
   if (link.kind === "ok" || !chat.store.loaded) return null;
   if (link.kind === "changed")
     return (
-      <div role="status" data-link="changed" className="flex min-h-9 shrink-0 items-center justify-center gap-1 hairline-b bg-ui-sidebar px-4 text-sm touch:min-h-11">
-        <span className="min-w-0 text-ui-warn">{t("changed")}</span>
+      <div role="status" data-link="changed" className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-1 hairline-b bg-ui-sidebar px-4 py-1 text-sm touch:min-h-11">
+        <span className="min-w-0 text-ui-warn">{t(link.other ? "otherPerson" : "changed")}{typed ? ` ${t("textGoes")}` : ""}</span>
+        {typed ? <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => void navigator.clipboard.writeText(typed).then(() => setCopied(true), () => {})}>{t(copied ? "copied" : "copyText")}</Button> : null}
         <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => window.location.reload()}>{t("reload")}</Button>
       </div>
     );
@@ -143,8 +145,9 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
         <h1 title={title} className="min-w-0 flex-1 truncate px-1 text-sm font-medium md:px-0">{title}</h1>
         {actions}
       </header>
-      <LinkStrip chat={chat} onClose={session.dismissLink} />
+      <LinkStrip chat={chat} typed={draft.text.trim()} onClose={session.dismissLink} />
       <Incomplete session={session} chat={chat} />
+      {chat.store.state?.paused ? <p role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{t("paused")}</p> : null}
       <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Thread session={session} chat={chat} /></MayWrite.Provider></ChatId.Provider>
       <Announcer chat={chat} />
       <Messages session={session} chat={chat} />

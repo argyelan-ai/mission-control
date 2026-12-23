@@ -34,7 +34,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
   const below = inField && may;
   const base = useId();
   const [only] = fields;
-  const oneTap = fields.length === 1 && !only.otherKey && (only.prop.type === "boolean" || (only.prop.type === "string" && only.choices.length > 0));
+  const oneTap = fields.length === 1 && (!only.otherKey || below) && (only.prop.type === "boolean" || (only.prop.type === "string" && only.choices.length > 0));
   const missing = fields.filter((f) => isRequired(request, f, fields.length) && !filled(values[f.key]) && !(f.otherKey !== null && filled(values[f.otherKey]))).length;
   // Nothing has to be answered, but an empty form is no answer.
   const nothing = !Object.values(values).some(filled);
@@ -86,7 +86,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
             ) : (
               <Input id={`${base}-${f.key}`} aria-label={f.prop.title ?? t("placeholder")} type={numbers.has(f.key) ? "number" : undefined} step={f.prop.type === ("integer" as string) ? 1 : "any"} placeholder={t("placeholder")} value={(value as string) ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} />
             )}
-            {f.otherKey ? <Input aria-label={t("other")} placeholder={t("otherPlaceholder")} value={(values[f.otherKey] as string) ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.otherKey!]: e.target.value }))} /> : null}
+            {f.otherKey && below ? <p className="text-sm text-ui-muted-foreground">{more("orBelow")}</p> : f.otherKey ? <Input aria-label={t("other")} placeholder={t("otherPlaceholder")} value={(values[f.otherKey] as string) ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.otherKey!]: e.target.value }))} /> : null}
           </fieldset>
         );
       })}

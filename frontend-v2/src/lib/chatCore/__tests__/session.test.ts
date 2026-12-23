@@ -1044,12 +1044,12 @@ describe("a page belongs to one person", () => {
     signOut();
     person = next;
     s.checkPerson();
-    expect(s.getSnapshot().link).toEqual({ kind: "changed" });
+    expect(s.getSnapshot().link).toEqual({ kind: "changed", other: next === "b" });
     s.send("typed in a's page");
     s.wake();
     await tick(5_000);
     expect(send).not.toHaveBeenCalled();
-    expect(s.getSnapshot().link).toEqual({ kind: "changed" });
+    expect(s.getSnapshot().link).toEqual({ kind: "changed", other: next === "b" });
   });
 
   it("another tab only stores a draft: nothing happens", async () => {

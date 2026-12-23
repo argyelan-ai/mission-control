@@ -184,18 +184,18 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
       <>
         <span className={cn("shrink-0", active ? "text-ui-foreground" : "text-ui-foreground/80")}>{word}</span>
         <span className={cn("min-w-0 shrink-[999] truncate text-ui-muted-foreground", MACHINE.has(step.kind) || unknown ? "font-mono text-xs" : "text-sm")}>{step.kind === "ask" ? step.text : unknown ? [step.name, object].filter(Boolean).join(" · ") : object}</span>
-        <span className="ml-auto min-w-0 overflow-hidden pl-2 text-xs whitespace-nowrap text-ui-muted-foreground tabular-nums"><Meta step={step} diffs={diffs} frozen={frozen} /></span>
+        <span className="ml-auto min-w-0 overflow-hidden pl-2 text-xs whitespace-nowrap @max-[13rem]:ml-0 @max-[13rem]:basis-full @max-[13rem]:pl-0 @max-[13rem]:empty:hidden text-ui-muted-foreground tabular-nums"><Meta step={step} diffs={diffs} frozen={frozen} /></span>
       </>
     );
     body = opens ? (
       <>
-        <button type="button" data-opens aria-expanded={open} aria-controls={id} onClick={(e) => hold(e.currentTarget, () => setOpen(!open))} className="flex min-h-7 w-full items-center gap-2 rounded-sm text-left text-sm">
+        <button type="button" data-opens aria-expanded={open} aria-controls={id} onClick={(e) => hold(e.currentTarget, () => setOpen(!open))} className="flex min-h-7 w-full items-center gap-2 rounded-sm text-left text-sm @max-[13rem]:flex-wrap @max-[13rem]:gap-y-0">
           {row}
         </button>
         <div id={id} data-detail hidden={!open}>{open ? <Detail step={step} diffs={diffs} object={object} /> : null}</div>
       </>
     ) : (
-      <div className="flex min-h-7 items-center gap-2 text-sm">{row}</div>
+      <div className="flex min-h-7 items-center gap-2 text-sm @max-[13rem]:flex-wrap @max-[13rem]:gap-y-0">{row}</div>
     );
     const doubt = step.request?.differs ? "differs" : step.request?.record === "none" && step.request.status !== "open" ? "noRecord" : null;
     if (doubt) body = <>{body}<p className="pb-1 text-xs text-ui-muted-foreground">{t(`step.${doubt}`)}</p></>;
@@ -205,7 +205,7 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
       <span className="relative z-10 mt-1 flex size-5 items-center justify-center rounded-full bg-ui-background">
         {step.status === "running" && !frozen ? <Spinner /> : <StepIcon aria-hidden className={cn("size-3.5", active ? "text-ui-foreground" : "text-ui-muted-foreground")} stroke={STROKE} />}
       </span>
-      <div className="min-w-0">{body}</div>
+      <div className="@container min-w-0">{body}</div>
     </li>
   );
 }

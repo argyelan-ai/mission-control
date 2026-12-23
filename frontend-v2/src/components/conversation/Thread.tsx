@@ -12,7 +12,7 @@ import { Foreign } from "./Foreign";
 import { Guard } from "./Guard";
 import { LocalMessage, SentMessage, SignIn } from "./OperatorMessage";
 import { MayWrite, OtherViewLink, isAnswerable } from "./PermissionCard";
-import { isFieldQuestion } from "./question";
+import { freeField } from "./question";
 import { NoteText } from "./StepRow";
 import { Turn } from "./Turn";
 import { waitsForRest } from "./useDraft";
@@ -91,7 +91,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
   const away = useMemo(() => (missed ? { firstKey: missed.firstKey, label: t("away", { count: missed.count }) } : null), [missed, t]);
   // The field answers the first question that can be answered here.
   const asked = timeline.items.flatMap((i) => (i.type === "turn" ? i.waiting : [])).find((w) => isAnswerable(w.request));
-  const fieldQuestion = asked && isFieldQuestion(asked.request) ? asked.key : null;
+  const fieldQuestion = asked && freeField(asked.request) ? asked.key : null;
   const part = <p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>;
 
   let body: React.ReactNode;
@@ -114,16 +114,16 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
       <Loading label={t("loading")} />
     );
   else if (!isForThisView(store.state)) body = <Centered><p>{t("notHere")}</p><OtherViewLink /></Centered>;
-  else if (!items.length) body = <Centered>{t("empty")}</Centered>;
+  else if (!items.length) body = <p className="flex min-h-[50vh] items-center justify-center text-center text-2xl font-semibold tracking-tight md:min-h-0 md:pt-20">{t("empty")}</p>;
   else
     body = items.map((item) => {
-      if (!("type" in item)) return <Guard key={item.messageId} of={item} instead={part}><LocalMessage item={item} onRetry={item.phase === "unreturned" ? session.returnAgain : session.retryLocal} onDiscard={session.discard} onEdit={session.edit} onDismiss={session.dismiss} /></Guard>;
+      if (!("type" in item)) return <Guard key={item.messageId} of={item} instead={part}><LocalMessage item={item} onRetry={item.phase === "unreturned" || item.phase === "doubtful" ? session.returnAgain : session.retryLocal} onDiscard={session.discard} onEdit={session.edit} onDismiss={session.dismiss} /></Guard>;
       if (item.type === "turn") {
         const mine = away && (item.steps.some((s) => s.key === away.firstKey) || item.answers.some((a) => a.key === away.firstKey));
         const runs = item.turn?.status === "running";
         // A helper can work on after its turn: its clock must stand still as well.
         const moves = runs || item.steps.some((s) => s.status === "running" || s.helpers?.some((h) => h.status === "running"));
-        return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} fieldQuestion={item.waiting.some((w) => w.key === fieldQuestion) ? fieldQuestion : null} /></Guard>;
+        return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} lost={runs && chat.link.kind !== "ok" && chat.link.kind !== "back" ? (chat.link.kind === "lost" ? "connection" : "signIn") : null} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} fieldQuestion={item.waiting.some((w) => w.key === fieldQuestion) ? fieldQuestion : null} /></Guard>;
       }
       const divider = away?.firstKey === item.key ? <Divider>{away.label}</Divider> : null;
       if (item.type === "note") return <Fragment key={item.key}>{divider}<Guard of={item} instead={part}>{"code" in item.note && item.note.code === "no_record" ? <Foreign origin="none" text={item.note.text} /> : item.note.kind === "message" ? <Foreign origin={item.note.origin} text={item.note.text} cut={item.waits?.cut} waits={item.waits?.state} differs={item.note.differs} withdrawn={item.note.withdrawn}><TakeBack item={item} onTakeBack={session.retract} /></Foreign> : <p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>}</Guard></Fragment>;

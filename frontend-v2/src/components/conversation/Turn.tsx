@@ -6,7 +6,7 @@
  * its end arrives — read from the turn entry, nothing else (ADR-117 §2.2).
  */
 import { memo, useId, useMemo, useState, type MouseEvent } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { IconChevronDown, IconChevronRight, IconCircleCheck, IconFileDiff, IconHandStop, IconPlayerStop, IconAlertCircle } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { Divider, Spinner } from "@/components/foundation/Indicators";
@@ -26,11 +26,11 @@ import { useHold } from "./useHold";
 
 const STROKE = 1.75;
 
-function useLabel(item: TurnItem, stopping: boolean, silent: boolean): string {
+function useLabel(item: TurnItem, stopping: boolean, silent: boolean, lost: "connection" | "signIn" | null): string {
   const t = useTranslations("conversation");
   const { turn } = item;
   if (!turn) return "";
-  if (turn.status === "running") return stopping ? t("turn.stopping") : item.waiting.length ? t("turn.waiting") : silent ? t("turn.silent") : t("turn.working");
+  if (turn.status === "running") return stopping ? t("turn.stopping") : item.waiting.length ? t("turn.waiting") : lost ? t(lost === "connection" ? "turn.cutOff" : "turn.wasWorking") : silent ? t("turn.silent") : t("turn.working");
   if (turn.code === "stop_incomplete") return t("turn.stopOpen");
   const ms = turn.beginning === "unknown" ? null : between(turn.began ?? turn.ts, turn.ended_at);
   if (ms === null) return t("turn.workedNoTime");
@@ -109,6 +109,8 @@ interface TurnProps {
   item: TurnItem;
   /** Nothing may look as if it moved: no connection, or `silent`. */
   frozen: boolean;
+  /** Nothing new can come: what stands here is as of then. */
+  lost: "connection" | "signIn" | null;
   /** Nobody has heard of this turn for a while. */
   silent: boolean;
   stopping: boolean;
@@ -121,7 +123,7 @@ interface TurnProps {
   fieldQuestion: string | null;
 }
 
-export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, isReading, onAnswer, fieldQuestion }: TurnProps) {
+export const Turn = memo(function Turn({ item, frozen, lost, stopping, silent, away, isReading, onAnswer, fieldQuestion }: TurnProps) {
   const t = useTranslations("conversation");
   const { turn, steps } = item;
   const running = turn?.status === "running";
@@ -134,7 +136,10 @@ export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, i
   const open = !turn || (choice ?? running);
   const id = useId();
   const hold = useHold();
-  const label = useLabel(item, stopping, silent);
+  // Many turns say the same: the time tells them apart, for who only hears them.
+  const locale = useLocale();
+  const at = new Date(turn?.ts ?? item.at.ts ?? 0).toLocaleString(locale === "de" ? "de-CH" : "en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const label = useLabel(item, stopping, silent, lost);
 
   // An open question stands in its card.
   const done = steps.filter((s) => s.status !== "waiting");
@@ -146,7 +151,7 @@ export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, i
   const above = newStep === 0 || (newStep > 0 && !open);
 
   return (
-    <section data-turn={item.turnId ?? ""} data-status={turn?.status} aria-label={label || undefined} className="flex flex-col gap-4">
+    <section data-turn={item.turnId ?? ""} data-status={turn?.status} aria-label={label ? `${label} · ${at}` : undefined} className="flex flex-col gap-4 md:[article+&]:pt-7">
       {away && above ? <Divider>{away.label}</Divider> : null}
       {turn || steps.length ? (
         <div className="flex flex-col">
@@ -162,6 +167,7 @@ export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, i
             >
               <HeaderIcon item={item} frozen={frozen} />
               <span className="truncate">{label}</span>
+              <span className="sr-only"> · {at}</span>
               {done.length ? (
                 <>
                   {open ? <IconChevronDown aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} /> : <IconChevronRight aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} />}
