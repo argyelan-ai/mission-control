@@ -425,6 +425,7 @@ it("a question that has changed says so instead of taking the answer", async () 
   server.write("t", turn("running"), { turn: "T" });
   server.write("q", asks({ a: { type: "string", oneOf: COLOURS } }), { turn: "T" });
   await show();
+  await tick(1100);
   fireEvent.click(button("Red")!);
   await tick();
   expect(screen.getByText(en.conversation.notice.question_changed)).toBeInTheDocument();
@@ -1653,6 +1654,7 @@ it("a choice with room for own words: one tap answers, own words go into the mes
   server.write("q", asks({ c: { type: "string", oneOf: COLOURS }, c__other: { type: "string", title: "Other (type your own)" } }), { turn: "T" });
   transport = server.transport({ answer: reply });
   await show();
+  await tick(1100);
   expect(screen.getAllByRole("textbox")).toHaveLength(1);
   expect(screen.getByText(en.conversation.question.orBelow)).toBeInTheDocument();
   fireEvent.click(button("Red")!);

@@ -56,6 +56,14 @@ describe("what a permission says", () => {
     expect(reachOf(e.choices![0]).words).toBe("allCommands");
   });
 
+  it.each(["allow_everywhere", "allow_", "allow", "ALLOW_ONCE", "reject_forever", "allow_once_always"])("only the four kinds that are known are offered: %s", (kind) => {
+    expect(offeredOf([{ id: "a", name: "Yes", kind }], true)).toEqual([]);
+  });
+
+  it.each(["\u200b", " \u2060\ufeff ", "\u202e"])("a name nobody can see is none: %j", (name) => {
+    expect(offeredOf([{ id: "a", name, kind: "allow_once" }], true)).toEqual([]);
+  });
+
   it("the row of a plan has its name, not all of it", () => {
     const text = (more: object) => requestStep("k", { kind: "request", type: "question", status: "answered", plan_approval: true, message: "Approve it?\n# All of it", ...more } as RequestEvent, false).text;
     expect([text({ plan_title: "Move house" }), text({})]).toEqual(["Move house", "Approve it?"]);

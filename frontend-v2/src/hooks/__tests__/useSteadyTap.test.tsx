@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../../messages/en.json";
+import { ScrollAnchorContext } from "@/hooks/useScrollAnchor";
 import { ElicitationCard } from "@/components/chat/ElicitationCard";
 import { MayWrite, PermissionCard } from "@/components/conversation/PermissionCard";
 import { QuestionCard } from "@/components/conversation/QuestionCard";
@@ -68,6 +69,13 @@ afterEach(() => {
 });
 
 const tick = (ms = 20) => act(() => vi.advanceTimersByTimeAsync(ms));
+/** Scrolls there as a finger does: a part of the room in every frame. */
+const readTo = async (to: number, step = 400) => {
+  while (scrollTop !== to) {
+    scrollTop += Math.max(-step, Math.min(step, to - scrollTop));
+    await tick(17);
+  }
+};
 const page = (children: React.ReactNode) => <NextIntlClientProvider locale="en" messages={en}><div data-box style={{ overflowY: "auto" }}>{children}</div></NextIntlClientProvider>;
 const all = (name: string) => screen.getAllByRole("button", { name });
 /** A finger or a mouse: it goes down, and then up again. */
@@ -168,7 +176,7 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     tap(all(P.allow)[0]);
     fireEvent.click(all("Red")[0]);
     expect(yes).toHaveBeenCalledTimes(1);
-    expect(all("Red")[0]).toBeDisabled();
+    expect(all("Red")[0]).toHaveAttribute("aria-disabled", "true");
     await tick(1100);
     fireEvent.click(all("Red")[0]);
     tap(all(P.allow)[1]);
@@ -210,9 +218,8 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     await tick(1300);
     scrollTop = 990;
     await tick(500);
-    scrollTop = 1995;
+    await readTo(1995);
     await tick(200);
-    await tick(0);
     begin(all(P.allow)[0]);
     await tick(2000); // read by now, and open
     expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
@@ -302,7 +309,7 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     expect(screen.getByText("It also deletes the folder")).toBeInTheDocument();
   });
 
-  it("higher than the room: shown from its beginning, the yes needs both ends seen, the no does not", async () => {
+  it("higher than the room: shown from its beginning, the yes needs all of it seen, the no does not", async () => {
     at = { 1: { text: [1000, 4900], buttons: 4910 } };
     scrollTop = 4310; // a view that goes to its end a frame later, with the end of the text in sight
     render(page(card({ id: "1" })));
@@ -314,7 +321,7 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     expect(screen.getByText(P.readFirst)).toBeVisible();
     tap(all(P.allow)[0]);
     expect(yes).not.toHaveBeenCalled();
-    scrollTop = 4400;
+    await readTo(4400);
     await tick(1100);
     expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
     expect(screen.getByText(P.readFirst)).toHaveClass("invisible"); // its place stays
@@ -327,7 +334,7 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     scrollTop = 980;
     const shown = render(page(card({ id: "1" })));
     await tick(400);
-    scrollTop = 4400;
+    await readTo(4400);
     await tick(1100);
     expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
     shown.rerender(page(card({ id: "1", print: "g" })));
@@ -401,18 +408,6 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     expect(yes).toHaveBeenCalledTimes(1);
   });
 
-  it("an end that only flew by is not seen either", async () => {
-    at = { 1: { text: [1000, 2500], buttons: 2510 } };
-    scrollTop = 990;
-    render(page(card({ id: "1" })));
-    await tick(1300);
-    scrollTop = 2000;
-    await tick(100);
-    scrollTop = 1500;
-    await tick(1300);
-    expect(all(P.allow)[0]).toHaveAttribute("aria-disabled", "true");
-  });
-
   it("so little room that its heading fills it: what is to be allowed stands at the top", async () => {
     at = { 1: { text: [1000, 4950], buttons: 4955, head: 160 } };
     room = 170;
@@ -462,7 +457,7 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     await tick(1300);
     tap(all(P.allow)[0]);
     expect(yes).not.toHaveBeenCalled();
-    scrollTop = 2000;
+    await readTo(2000);
     await tick(1300);
     tap(all(P.allow)[0]);
     expect(yes).toHaveBeenCalledTimes(1);
@@ -484,7 +479,7 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     at = { 1: { text: [4300, 4990], buttons: 4992 } };
     scrollTop = 4400;
     render(page(card({ id: "1" })));
-    await tick(500);
+    await tick(200); // too short to have seen it
     expect(scrollTop).toBe(4280);
     room = 200;
     scrollTop = 4800; // the view goes to its end
@@ -530,6 +525,108 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     await tick(1100);
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByText("run 1")).toBeInTheDocument();
+  });
+});
+
+describe.each(VIEWS)("no blind yes: every part of a long text has to have been in sight, %s", (_, card) => {
+  const long = async () => {
+    at = { 1: { text: [1000, 4900], buttons: 4910 } };
+    scrollTop = 4400;
+    render(page(card({ id: "1" })));
+    await tick(500);
+    expect(scrollTop).toBe(980);
+  };
+  const isShut = () => all(P.allow)[0].getAttribute("aria-disabled") === "true";
+
+  it("one jump to the end leaves a gap: no yes, and the card says why; a no goes", async () => {
+    await long();
+    scrollTop = 4400;
+    await tick(5000);
+    expect(isShut()).toBe(true);
+    expect(screen.getByText(P.readFirst)).not.toHaveClass("invisible");
+    tap(all(P.reject)[0]);
+    expect(yes.mock.calls).toEqual([["1", "accept", "r"]]);
+  });
+
+  it("scrolled through, however fast, it opens a second after it stands still: no waiting for each part", async () => {
+    await long();
+    await readTo(4400, 550);
+    await tick(1100);
+    expect(isShut()).toBe(false);
+  });
+
+  it("a swipe that skips a part leaves a gap, and going back for it closes it", async () => {
+    await long();
+    await readTo(1900);
+    scrollTop = 3000; // 1100 further in one frame, and 600 are in sight
+    await tick(17);
+    await readTo(4400);
+    await tick(1100);
+    expect(isShut()).toBe(true);
+    await readTo(2300);
+    await readTo(4400);
+    await tick(1100);
+    expect(isShut()).toBe(false);
+  });
+
+  it("leaving the end of the view takes some of the room: what was read stays read", async () => {
+    await long();
+    room = 408;
+    vi.spyOn(BOX, "bottom", "get").mockReturnValue(408);
+    await readTo(4500, 300);
+    await tick(1100);
+    expect(isShut()).toBe(false);
+  });
+
+  it("read in parts, up and down: the order does not count once its beginning was there", async () => {
+    await long();
+    await readTo(2500);
+    await readTo(1500);
+    await readTo(4400);
+    await tick(1100);
+    expect(isShut()).toBe(false);
+  });
+});
+
+it.each(VIEWS)("while an answer grows the view follows it, and the place is looked at after that: the buttons open, %s", async (_, card) => {
+  at = { 1: { text: [10, 40], buttons: 50 } };
+  const settle = () => void (scrollTop = at[1].text[0] - 10);
+  render(<ScrollAnchorContext.Provider value={{ capture() {}, restore() {}, settle }}>{page(card({ id: "1" }))}</ScrollAnchorContext.Provider>);
+  for (let n = 0; n < 80; n++) {
+    at = { 1: { text: [10 + n * 9, 40 + n * 9], buttons: 50 + n * 9 } }; // grown above it, before the view has followed
+    await tick(17);
+  }
+  expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
+  tap(all(P.allow)[0]);
+  expect(yes).toHaveBeenCalledTimes(1);
+});
+
+describe.each(Object.keys(QUESTIONS))("a question answered with one tap, %s", (view) => {
+  it("that comes after an answer is shut for a second as well, from the moment it came", async () => {
+    const card = VIEWS.find(([v]) => v === view)![1];
+    const shown = render(page(card({ id: "1" })));
+    await tick(1100);
+    tap(all(P.allow)[0]);
+    await tick(240);
+    shown.rerender(page(QUESTIONS[view]));
+    for (const ms of [0, 400, 450]) {
+      await tick(ms);
+      tap(all("Red")[0]);
+    }
+    expect(yes).toHaveBeenCalledTimes(1);
+    await tick(300);
+    tap(all("Red")[0]);
+    expect(yes).toHaveBeenCalledTimes(2);
+  });
+
+  it("moved under the finger it is shut, and skipping it too", async () => {
+    render(page(QUESTIONS[view]));
+    await tick(1100);
+    at = { 1: { text: [10, 40], buttons: 50 } };
+    scrollTop = 40;
+    tap(all("Red")[0]);
+    tap(all(en.chat.question.skip)[0]);
+    expect(yes).not.toHaveBeenCalled();
   });
 });
 

@@ -273,9 +273,14 @@ function QuestionElicitation(props: ElicitationCardProps) {
   const t = useTranslations("chat.question");
   const { status, open, interactive, sending: under, submit, content: said } = useAnswer(props);
   const just = useJustAnswered();
-  const sending = under || just;
   const fields = useMemo(() => fieldsOf(ev), [ev]);
   const oneTap = isOneTap(fields);
+  // One tap answers it: then it has the guard of a permission. Else only sending
+  // waits a moment.
+  const tap = useSteadyTap(ev.fingerprint ?? ev.elicitationId, interactive && oneTap);
+  const sending = under || (just && !oneTap);
+  const guard = (then: () => void) => (oneTap ? tap.press(false, then) : then);
+  const shut = oneTap && tap.shut;
   const count = countedOf(ev);
   const heading = count ? t("count", { count }) : ev.message;
   const [answers, setAnswers] = useState<Answers>({});
@@ -326,6 +331,7 @@ function QuestionElicitation(props: ElicitationCardProps) {
   return (
     <div className={TIMELINE_CARD_GUTTER}>
       <div
+        ref={tap.card as React.RefObject<HTMLDivElement | null>}
         data-testid="elicitation-card"
         data-status={status ?? "open"}
         role="group"
@@ -357,8 +363,9 @@ function QuestionElicitation(props: ElicitationCardProps) {
           </div>
         </div>
 
-        {interactive &&
-          fields.map((field) => (
+        {interactive && (
+        <div ref={tap.buttons} {...tap.watch} className="flex flex-col gap-3">
+        {fields.map((field) => (
             <FieldInput
               key={field.key}
               field={field}
@@ -371,11 +378,12 @@ function QuestionElicitation(props: ElicitationCardProps) {
               onPick={(v) => pick(field, v)}
               onText={(v) => setAnswers((prev) => ({ ...prev, [field.key]: v }))}
               onOpenOther={() => setOtherOpen((prev) => ({ ...prev, [field.key]: true }))}
+              guard={guard}
+              shut={shut}
               onOther={(v) => field.otherKey && setAnswers((prev) => ({ ...prev, [field.otherKey!]: v }))}
             />
           ))}
 
-        {interactive && (
           <div className="flex flex-wrap items-center gap-2">
             {(!oneTap || Object.values(otherOpen).some(Boolean)) && (
               <button
@@ -394,8 +402,9 @@ function QuestionElicitation(props: ElicitationCardProps) {
               data-testid="elicitation-skip"
               data-stops={ev.planApproval || undefined}
               disabled={sending}
-              onClick={() => void submit("cancel")}
-              className="min-h-11 md:min-h-9 rounded-md px-3 text-sm transition-colors hover:bg-[var(--color-bg-hover)] disabled:opacity-40"
+              aria-disabled={shut || undefined}
+              onClick={guard(() => void submit("cancel"))}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 min-h-11 md:min-h-9 rounded-md px-3 text-sm transition-colors hover:bg-[var(--color-bg-hover)] disabled:opacity-40"
               style={{ color: C.textSecondary }}
             >
               {/* Plan approval: omp reads a plain cancel as "keep planning"
@@ -404,6 +413,7 @@ function QuestionElicitation(props: ElicitationCardProps) {
               {ev.planApproval ? t("cancelStops") : t("skip")}
             </button>
           </div>
+        </div>
         )}
 
         {settledText && (
@@ -425,6 +435,9 @@ interface FieldInputProps {
   disabled: boolean;
   oneTap: boolean;
   onPick: (value: string | boolean) => void;
+  /** One tap answers: only a press that was meant does. */
+  guard: (then: () => void) => (e: React.MouseEvent) => void;
+  shut: boolean;
   onText: (value: string) => void;
   onOpenOther: () => void;
   onOther: (value: string) => void;
@@ -432,7 +445,7 @@ interface FieldInputProps {
 
 function FieldInput({
   field, showTitle, value, otherValue, otherOpen, disabled, oneTap,
-  onPick, onText, onOpenOther, onOther,
+  onPick, guard, shut, onText, onOpenOther, onOther,
 }: FieldInputProps) {
   const t = useTranslations("chat.question");
   const { prop, choices } = field;
@@ -451,8 +464,9 @@ function FieldInput({
         data-testid="elicitation-choice"
         data-recommended={isRecommended || undefined}
         title={hint}
-        onClick={() => onPick(val)}
-        className="min-h-11 md:min-h-9 rounded-md border px-3 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+        aria-disabled={shut || undefined}
+        onClick={guard(() => onPick(val))}
+        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 min-h-11 md:min-h-9 rounded-md border px-3 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40"
         style={{
           borderColor: selected || isRecommended ? C.borderAccent : C.borderActive,
           background: selected ? C.accentSubtle : "transparent",

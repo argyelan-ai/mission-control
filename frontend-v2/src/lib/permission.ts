@@ -3,7 +3,7 @@
  * are the app's, by what a choice does (`kind`, `lasts`), never by its name,
  * which is the agent's own and always in its language.
  */
-import { exact } from "@/lib/chatCore/steps";
+import { exact, isVisible } from "@/lib/chatCore/steps";
 
 export interface PermissionChoice {
   id: string;
@@ -20,10 +20,12 @@ export type Verb = "allow" | "allowLasting" | "reject" | "rejectLasting";
 /** Beyond this one time. In doubt it does. */
 export const isLasting = (c: Pick<PermissionChoice, "kind" | "lasts">): boolean => c.lasts === true || !!c.kind?.endsWith("_always");
 
+const KINDS = { allow_once: "allow", allow_always: "allow", reject_once: "reject", reject_always: "reject" } as const;
+
 /** What a choice does. Null: of a kind this version does not know. Such a one
  *  is not offered: its name is the agent's word, and can say the opposite. */
 export function verbOf(c: Pick<PermissionChoice, "kind" | "lasts">): Verb | null {
-  const base = c.kind?.startsWith("allow_") ? "allow" : c.kind?.startsWith("reject_") ? "reject" : null;
+  const base = c.kind && Object.hasOwn(KINDS, c.kind) ? KINDS[c.kind as keyof typeof KINDS] : null;
   return base && (isLasting(c) ? `${base}Lasting` : base);
 }
 
@@ -35,7 +37,7 @@ const isKnownReach = (c: PermissionChoice): boolean => !!c.covers?.tool && c.cov
 export const offeredOf = (all: PermissionChoice[], mayAllow: boolean): PermissionChoice[] =>
   all.filter((c) => {
     const verb = verbOf(c);
-    return !!verb && !!c.name?.trim() && (mayAllow || verb.startsWith("reject"));
+    return !!verb && isVisible(c.name) && (mayAllow || verb.startsWith("reject"));
   });
 
 /** The agent's own name of a choice is needed beside the app's words: they do

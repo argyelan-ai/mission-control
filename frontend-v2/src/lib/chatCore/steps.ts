@@ -61,6 +61,8 @@ export const plain = (s: string): string => s.replace(HIDDEN, written);
  *  control signs too: for what a person decides about. */
 const DECEPTIVE = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\u00ad]/g;
 export const exact = (s: string): string => s.replace(DECEPTIVE, written);
+/** There is something in it a person can see. */
+export const isVisible = (s: string | null | undefined): boolean => !!s?.replace(DECEPTIVE, "").trim();
 export const plainProse = (s: string): string => s.replace(TURNING, written);
 
 const fileName = (path: string) => path.split("/").pop() || path;
