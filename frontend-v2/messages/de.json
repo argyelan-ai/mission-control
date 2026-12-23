@@ -6944,7 +6944,8 @@
       "optional": "optional",
       "none": "Noch nichts beantwortet",
       "below": "Schreib deine Antwort unten ins Feld.",
-      "orBelow": "Oder schreib unten im Feld eine eigene Antwort."
+      "orBelow": "Oder schreib unten im Feld eine eigene Antwort.",
+      "again": "Bitte schau dir die Frage nochmals an: Sie kam erneut, und deine Auswahl galt der vorherigen."
     },
     "say": {
       "finished": "Antwort fertig",

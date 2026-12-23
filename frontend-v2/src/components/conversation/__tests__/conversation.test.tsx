@@ -1159,3 +1159,51 @@ it("an error of the provider: the app's word for it, and the provider's own word
   expect(step).toHaveTextContent(en.conversation.code.provider_error);
   expect(step.querySelector("q")).toHaveTextContent("429 quota exceeded");
 });
+
+describe("a question with several fields that comes again under the same key", () => {
+  const reply = vi.fn(async (..._: unknown[]) => {});
+  const form = (one: object[], many: object[], fingerprint: string) =>
+    asks({ c: { type: "string", oneOf: one }, m: { type: "array", items: { anyOf: many } }, d: { type: "string" } }, { fingerprint, schema_required: ["c"] });
+  const GREEN = { const: "g1", title: "Green" };
+  const DAYS = [{ const: "mo", title: "Monday" }, { const: "tu", title: "Tuesday" }];
+  const card = () => within(screen.getByRole("region", { name: en.chat.question.aria }));
+  const tap = (name: string) => fireEvent.click(card().getByRole("button", { name }));
+  const chosen = async () => {
+    reply.mockClear();
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("q", form(COLOURS, DAYS, "f1"), { turn: "T" });
+    transport = server.transport({ answer: reply });
+    await show();
+    for (const name of ["Red", "Monday", "Tuesday"]) tap(name);
+    fireEvent.change(card().getByRole("textbox"), { target: { value: "why not" } });
+    expect(card().queryByText(en.conversation.question.again)).toBeNull();
+  };
+
+  it("a tick that is no choice any more never goes out as an answer", async () => {
+    await chosen();
+    server.write("q", form([COLOURS[1], GREEN], [DAYS[1]], "f2"));
+    await tick();
+    expect(card().getByText(en.conversation.question.again)).toBeInTheDocument();
+    // What has to be answered is open again: nothing can be sent.
+    expect(card().getByRole("button", { name: en.chat.question.send })).toBeDisabled();
+    tap("Green");
+    tap(en.chat.question.send);
+    await tick();
+    expect(reply.mock.calls).toEqual([["q", "accept", { c: "g1", m: ["tu"], d: "why not" }, "f2"]]);
+  });
+
+  it("the same choices under other words: they stay ticked, and it asks to look again", async () => {
+    await chosen();
+    server.write("q", { ...form(COLOURS, DAYS, "f2"), message: "Which one shall I delete?" } as EntryEvent);
+    await tick();
+    expect(card().getByRole("button", { name: "Red" })).toHaveAttribute("aria-pressed", "true");
+    expect(card().getByText(en.conversation.question.again)).toBeInTheDocument();
+  });
+
+  it("the same question written once more is no news", async () => {
+    await chosen();
+    server.write("q", form(COLOURS, DAYS, "f1"));
+    await tick();
+    expect(card().queryByText(en.conversation.question.again)).toBeNull();
+  });
+});

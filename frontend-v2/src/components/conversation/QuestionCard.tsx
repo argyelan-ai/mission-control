@@ -28,7 +28,23 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
   const t = useTranslations("chat.question");
   const more = useTranslations("conversation.question");
   const fields = useMemo(() => questionFields(request), [request]);
-  const [values, setValues] = useState<Record<string, Value>>({});
+  const [chosen, setValues] = useState<Record<string, Value>>({});
+  // It can come anew under the same key: what is no choice any more is not
+  // chosen, and what still is was chosen for the one before.
+  const values = useMemo(() => Object.fromEntries(Object.entries(chosen).flatMap(([key, v]): [string, Value][] => {
+    const f = fields.find((x) => x.key === key || x.otherKey === key);
+    if (!f) return [];
+    if (key === f.otherKey || typeof v === "boolean" || !f.choices.length) return [[key, v]];
+    const still = (x: string) => f.choices.some((c) => c.const === x);
+    return Array.isArray(v) ? [[key, v.filter(still)]] : still(v) ? [[key, v]] : [];
+  })), [chosen, fields]);
+  const print = request.fingerprint ?? null;
+  const [seen, setSeen] = useState(print);
+  const [again, setAgain] = useState(false);
+  if (seen !== print) {
+    setSeen(print);
+    setAgain(Object.values(chosen).some(filled));
+  }
   const [busy, setBusy] = useState(false);
   const may = useContext(MayWrite);
   const below = inField && may;
@@ -48,6 +64,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
     if (!(await onAnswer(id, action, content, request.fingerprint))) setBusy(false);
   };
   const pick = (key: string, value: string | boolean, many: boolean) => {
+    setAgain(false);
     if (oneTap) return void submit("accept", { [key]: value });
     setValues((v) => {
       if (!many) return { ...v, [key]: value };
@@ -59,6 +76,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
   return (
     <section aria-label={t("aria")} className="flex flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4">
       <Prose text={request.message ?? ""} />
+      {again ? <p role="status" className="text-sm text-ui-warn">{more("again")}</p> : null}
       {fields.map((f) => {
         const many = f.prop.type === "array";
         const options = f.prop.type === "boolean" ? [{ const: true, title: t("yes"), description: undefined }, { const: false, title: t("no"), description: undefined }] : f.choices.map((c) => ({ ...c, title: choiceLabel(f, c.const), description: c.description && plain(c.description) }));
