@@ -6844,6 +6844,7 @@
       "already_answered": "Already answered.",
       "other": "That did not work: {reason}.",
       "stop_unanswered": "Nobody can say whether the stop arrived. You can stop again.",
+      "stopped_rest_waits": "Stopped. What was waiting still waits, and goes out with your next message.",
       "kept": "Stopped. What still waits could not be taken back.",
       "question_changed": "Please look at the question once more."
     },

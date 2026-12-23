@@ -91,12 +91,15 @@ export interface Withdrawn {
 export interface Stop {
   /** Names the tap: the same one again is the same stop. */
   stopId: string;
-  /** The waiting messages this device wrote: they come back to it. What others
+  /** Without both lists nothing is taken back: what waits is held, and goes out
+   *  with the next message.
+   *
+   *  The waiting messages this device wrote: they come back to it. What others
    *  wrote stays in the chat as not sent. */
-  own: string[];
+  own?: string[];
   /** Those of others that were seen waiting when it was pressed. What is in
    *  neither list was written after it, and runs. */
-  others: string[];
+  others?: string[];
   /** Only this turn, the one seen at the press: a stop can arrive late, and what
    *  runs by then can be another one, which nobody wanted to stop. A helper that
    *  works on has none. */
@@ -248,7 +251,7 @@ export function httpTransport(chatId: string): Transport {
     cancel: async ({ stopId, own, others, turn }) => {
       const texts = (said: Stopped): Stopped => ({ ...(said.stopped === false ? { stopped: false, reason: String(said.reason ?? "") } : {}), withdrawn: Array.isArray(said.withdrawn) ? said.withdrawn.filter((m) => m && typeof m === "object").map(withOrigin) : [], kept: Array.isArray(said.kept) ? said.kept.filter((k) => typeof k === "string") : [] });
       try {
-        const said = await post<Stopped | undefined>("/cancel", { takeBack: own, others, stopId, ...(turn ? { turn } : {}) }, STOP_TIMEOUT_MS);
+        const said = await post<Stopped | undefined>("/cancel", { ...(own ? { takeBack: own, others } : {}), stopId, ...(turn ? { turn } : {}) }, STOP_TIMEOUT_MS);
         return said && texts(said);
       } catch (e) {
         if (!(e instanceof Unreachable)) throw e;

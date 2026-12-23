@@ -6844,6 +6844,7 @@
       "already_answered": "Schon beantwortet.",
       "other": "Das hat nicht geklappt: {reason}.",
       "stop_unanswered": "Niemand kann sagen, ob der Stopp angekommen ist. Du kannst nochmals stoppen.",
+      "stopped_rest_waits": "Gestoppt. Was gewartet hat, wartet noch und geht mit deiner nächsten Nachricht hinaus.",
       "kept": "Gestoppt. Was noch wartet, liess sich nicht zurücknehmen.",
       "question_changed": "Bitte schau dir die Frage nochmals an."
     },

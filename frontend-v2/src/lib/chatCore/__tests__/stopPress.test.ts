@@ -96,7 +96,7 @@ describe("what a stop concerns", () => {
     expect(stops.length).toBeGreaterThan(1);
     for (const stop of stops) {
       expect(stop).toMatchObject({ own: [], others: ["other1"] });
-      expect([...stop.own, ...stop.others]).not.toEqual(expect.arrayContaining(later.length ? later : ["-"]));
+      expect([...stop.own!, ...stop.others!]).not.toEqual(expect.arrayContaining(later.length ? later : ["-"]));
     }
   });
 
@@ -236,7 +236,7 @@ describe("the words this device holds", () => {
   };
 
   it("the server does not know whose it is, this device does: back in the field, from the answer of the stop", async () => {
-    const s = await press({ cancel: async (stop) => ({ withdrawn: stop.own.map(unknown), kept: [] }) });
+    const s = await press({ cancel: async (stop) => ({ withdrawn: stop.own!.map(unknown), kept: [] }) });
     expect(s.getSnapshot().outbox).toMatchObject(own);
   });
 
@@ -246,14 +246,14 @@ describe("the words this device holds", () => {
   });
 
   it("and from an attempt that had no outcome", async () => {
-    const s = await press({ cancel: async (stop) => { throw new Unreachable("503", { withdrawn: stop.own.map(unknown) }, { reason: "stop_unknown" }); } });
+    const s = await press({ cancel: async (stop) => { throw new Unreachable("503", { withdrawn: stop.own!.map(unknown) }, { reason: "stop_unknown" }); } });
     expect(s.getSnapshot().outbox).toMatchObject(own);
   });
 
   it("and with a held stop that goes out after a reload", async () => {
     let through = false;
     const over: Partial<Transport> = {
-      cancel: async (stop) => { if (!through) throw new Unreachable(); return { withdrawn: stop.own.map(unknown), kept: [] }; },
+      cancel: async (stop) => { if (!through) throw new Unreachable(); return { withdrawn: stop.own!.map(unknown), kept: [] }; },
       retract: async (id) => { if (!through) throw new Unreachable(); return unknown(id); },
     };
     const s = await press(over);
@@ -438,6 +438,119 @@ it("an agent that cannot stop one turn alone, and by now another one runs: nothi
   void s.cancel();
   await tick(1_000);
   expect(stops).toHaveLength(1);
+});
+
+describe("a server that does not take the lists", () => {
+  /** As the real one said it to an id that is none: 422, and nothing was stopped. */
+  const strict = (then: () => Promise<undefined> = async () => undefined) => async (stop: Stop) => {
+    stops.push(stop);
+    if (stop.own) throw new Refused(422, "bad_request");
+    return then();
+  };
+  const waiting = async (s: ChatSession) => {
+    window.localStorage.setItem("chat.written..c1", JSON.stringify(["m1"]));
+    server.say(state(server.nextRev - 1, { working: "yes", queue: [{ messageId: "m1", text: "mine", origin: "operator", state: "queued" }, { messageId: "local-7", text: "theirs", origin: "handoff", state: "queued" }] as never }));
+    await tick();
+    return s;
+  };
+
+  it("a stop always stops: once more without them, for the same turn, and what waits stays where it is", async () => {
+    const retract = vi.fn(async () => undefined);
+    const s = await waiting(await open({ cancel: strict(), retract }));
+    await s.cancel();
+    expect(stops).toMatchObject([{ own: ["m1"], others: ["local-7"], turn: "T" }, { turn: "T" }]);
+    expect(stops[1]).not.toHaveProperty("own");
+    expect(stops[1]).not.toHaveProperty("others");
+    expect(stops[1].stopId).not.toBe(stops[0].stopId);
+    await tick(1_000);
+    expect(s.getSnapshot()).toMatchObject({ outbox: [], stopping: "T", stopOpen: null, stopHeld: null, notice: { code: "stopped_rest_waits" } });
+    expect(retract).not.toHaveBeenCalled();
+  });
+
+  it("a refusal without a word of its own is one as well: the status says it", async () => {
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => (String(init.body).includes("takeBack") ? new Response(JSON.stringify({ detail: [{ msg: "not a uuid" }] }), { status: 422 }) : new Response("{}", { status: 202 })));
+    const s = await open({ cancel: httpTransport("c1").cancel });
+    await s.cancel();
+    vi.unstubAllGlobals();
+    expect(s.getSnapshot()).toMatchObject({ stopping: "T", notice: null });
+  });
+
+  it("one that is still on its way goes on its way", async () => {
+    const s = await open({ cancel: strict(), send: () => new Promise(() => {}) });
+    s.send("on its way");
+    await tick(0);
+    await s.cancel();
+    expect(phaseOf(s, "on its way")).toBe("sending");
+  });
+
+  it("nothing waited: then there is nothing to say of it", async () => {
+    const s = await open({ cancel: strict() });
+    await s.cancel();
+    expect(stops).toHaveLength(2);
+    expect(s.getSnapshot()).toMatchObject({ stopping: "T", notice: null });
+  });
+
+  it("neither lists nor turns are known to it: whatever runs, as long as the press is fresh", async () => {
+    const s = await open({ cancel: async (stop) => { stops.push(stop); if (stop.own) throw new Refused(422, "bad_request"); if (stop.turn) throw new Refused(409, "unsupported"); return undefined; } });
+    await s.cancel();
+    expect(stops.map((x) => [!!x.own, x.turn])).toEqual([[true, "T"], [false, "T"], [false, undefined]]);
+    expect(s.getSnapshot().notice).toBeNull();
+  });
+
+  it("another turn runs by now: nothing more is sent", async () => {
+    const s = await open({ cancel: async (stop) => {
+      stops.push(stop);
+      server.write("t", turn("ended"));
+      server.write("t2", turn("running"), { turn: "T2" });
+      await new Promise((r) => setTimeout(r, 100));
+      throw new Refused(422, "bad_request");
+    } });
+    void s.cancel();
+    await tick(1_000);
+    expect(stops).toHaveLength(1);
+  });
+
+  it("a helper that worked without a turn, and by now a turn runs: nothing more is sent", async () => {
+    server.write("t", turn("ended"));
+    server.state = state(1, { working: "no", canStop: "yes", background: { running: 1, steps: [] } } as never);
+    const s = await open({ cancel: async (stop) => {
+      stops.push(stop);
+      server.write("t2", turn("running"), { turn: "T2" });
+      await new Promise((r) => setTimeout(r, 100));
+      throw new Refused(422, "bad_request");
+    } });
+    void s.cancel();
+    await tick(1_000);
+    expect(stops).toHaveLength(1);
+    expect(stops[0].turn).toBeUndefined();
+  });
+
+  it("it is refused without them as well: said, and only once", async () => {
+    const s = await waiting(await open({ cancel: strict(async () => { throw new Refused(422, "bad_request"); }), message: async () => ({ delivery: { state: "queued" } }) as never }));
+    await s.cancel();
+    await tick(100);
+    expect(stops).toHaveLength(2);
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, notice: { code: "bad_request" } });
+  });
+
+  it("a stop that goes out late as well: its turn is named, so it can end nothing else", async () => {
+    const s = await open({ cancel: async (stop) => { reach(); return strict()(stop); } });
+    server.reachable = false;
+    server.cut();
+    await s.cancel();
+    server.reachable = true;
+    await tick(20_000);
+    expect(stops.map((x) => [!!x.own, x.turn])).toEqual([[true, "T"], [false, "T"]]);
+    expect(s.getSnapshot()).toMatchObject({ stopHeld: null, stopping: "T" });
+  });
+
+  it("the server gets no lists then", async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => (bodies.push(JSON.parse(String(init.body))), new Response("{}", { status: 202 })));
+    await httpTransport("c").cancel({ stopId: "s", turn: "T" });
+    vi.unstubAllGlobals();
+    expect(bodies).toEqual([{ stopId: "s", turn: "T" }]);
+  });
 });
 
 it("what is lost already does not wait: it is not named to a stop", async () => {

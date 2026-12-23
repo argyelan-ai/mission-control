@@ -1742,6 +1742,21 @@ const CHECKS = {
       await p.page.close();
     }
   },
+  "a stop whose lists are not taken EIN-03": async () => {
+    const p = await open("playground");
+    await p.say("sleep");
+    await p.runs();
+    await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+    await p.say("short, it waits");
+    await until(async () => (await p.phase("short, it waits")) === "queued", "one waits");
+    await dev("fault", { match: "POST /cancel", status: 422, reason: "bad_request" });
+    await p.btn(T.composer.stop).first().click();
+    await p.ended(1);
+    same(turnEntries(await p.look())[0].event.reason, "cancelled", "it stops all the same");
+    assert((await p.text()).includes(T.notice.stopped_rest_waits), "and says what became of the rest");
+    same([await p.messages(), await p.field.inputValue()], [2, ""], "what waited stays where it was");
+    await p.shot("13h-stopped-the-rest-waits");
+  },
   "stop without a connection EIN-03": async () => {
     const p = await open("playground");
     await p.say("sleep");
