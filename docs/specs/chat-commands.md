@@ -3,15 +3,15 @@
 The other half of [chat-entries.md](chat-entries.md): there a client reads a chat, here it acts on it
 (ADR-117 §8). Every command names a **chat**, never an agent.
 
-Client: `frontend-v2/src/lib/chatCore/transport.ts`, `session.ts`. Backend: `backend/app/routers/chat_commands.py`.
-**In the backend today:** `cancel` (without taking messages back), `requests/{key}/answer`, `mode`, `attachments`.
-**Not yet:** everything under `messages`. For development `frontend-v2/scripts/chat-dev/server.mjs` answers.
+Client: `frontend-v2/src/lib/chatCore/transport.ts`, `session.ts`. Backend: `backend/app/routers/chat_commands.py`,
+`backend/app/services/chat_messages.py`. For development `frontend-v2/scripts/chat-dev/server.mjs` answers too.
 
 All paths under `/api/v1/chat-record/chats/{chat}`. Access as for `…/entries` (a chat that is not yours to see, or
 deleted, is `chat_gone`), and on top of it **admins only**. An archived chat can be read but takes no command.
 
-**For which chats:** those whose program confirms message ids, `capabilities.messageIds: true` in the state. All
-others stay with today's view. A client has no second rule for them.
+**For which chats:** those whose program confirms message ids, `capabilities.messageIds: true` in the state. The program
+that **runs now** says so, not what its harness is declared to do: an agent's image can be older. All others stay with
+today's view. A client has no second rule for them.
 
 ## The rules for every answer
 
@@ -44,6 +44,8 @@ others stay with today's view. A client has no second rule for them.
 **From the moment a message is accepted it is in `state.queue`**, from MC's own table, and it leaves the queue when it
 is an entry or was taken back. So the state document exists as soon as MC holds a message of the chat; what else is
 not known there is `unknown` ([chat-entries.md](chat-entries.md)). Until the device that sent it sees it there, it shows its own bubble.
+A message that stays `accepted` for a minute: the client asks for it (`GET`). Only then the server asks the chat's
+program, and what it hears stands in the queue afterwards.
 **The text in `state.queue` is a preview** (`chars` = the full length): never send it again, never put it into the field.
 
 ### `POST /messages`
@@ -53,11 +55,13 @@ not known there is `unknown` ([chat-entries.md](chat-entries.md)). Until the dev
 ```
 
 The client makes the id before anything leaves the device and never uses it for other words: a message with new words
-is a new id. `text` may be empty if there is at least one attachment.
+is a new id. `text` may be empty if there is at least one attachment. An attachment is a file of the chat's agent, also
+one that was uploaded in another of its chats.
 
 - **200** `{"messageId": "…", "duplicate": false, "delivery": {…}}`: accepted.
-- **200** with `duplicate: true`: this id is on its way or done, **nothing was sent again**. For a request that is
-  repeated because its answer was lost.
+- **200** with `duplicate: true`: the server has this id, and **nothing was sent again**, whatever became of it: also
+  when it is `lost` or its turn broke off. For a request that is repeated because its answer was lost. Only
+  `POST …/again` starts a new attempt.
 - **201** `{"messageId": "…", "duplicate": false, "newChat": {…}}`: `/new` or `/clear`. A new chat is open, as in the chat list; the
   one it was typed in stays as it is. The client goes there and drops its bubble. The same id again names the same chat.
 - **409** `message_id_conflict` · `message_withdrawn` · `queue_full`; **422** `empty` · `too_long` · `bad_text` ·
@@ -85,9 +89,17 @@ Takes a message back that the agent does not have.
 
 - **200** `{"messageId": "…", "text": "…", "attachments": […]}` with the **full** text. It can be repeated: the same
   answer comes again.
-- **200** with an empty text for an id the server does not know: it remembers it as `withdrawn`. So throwing away a
-  message that failed sends this too, and a request that arrives late cannot surprise anybody.
+- **200** for an id the server does not know: the chat's program is asked, and what it had of the text comes back,
+  empty when it does not know the id either. Both remember it as `withdrawn`. So throwing away a message that failed
+  sends this too, and a request that arrives late cannot surprise anybody.
+- **200** also for a `lost` message while the program is away, or when no program can run the chat any more (its agent is
+  gone or has another harness): the server gives back what it has.
+- **409** `outcome_unknown`, when no program can run the chat any more and nobody knows whether the agent got the message.
+  It is not taken back, but **the whole message stands beside the code**, as in the answer above:
+  `{"detail": {"reason": "outcome_unknown", "messageId": "…", "text": "…", "attachments": […]}}`. The client can put it into
+  the field and says that the agent may have it already.
 - **409** `already_running`: the agent has it. **409** `unsupported`: this chat's program cannot take one back.
+- **503** `agent_unreachable`: nobody can say, so it is **not** withdrawn. Ask again later.
 
 ### `POST /attachments`
 
@@ -97,8 +109,39 @@ One file as `multipart/form-data`, field `file`, before the message is sent.
 - **413** `too_large` · **415** `unsupported_file` · **422** `empty_file`.
 
 `capabilities.attachmentLimits` has the size of one file and the number per message. A file that no message has named
-within 24 hours goes; its id is `attachment_unknown` then. `state.queue` and the message's entry carry
-`attachments: [{id, name, size, mime}]`.
+within 24 hours goes; its id is `attachment_unknown` then. `state.queue` carries
+`attachments: [{id, name, size, mime}]`; the message's entry will too.
+
+### When something dies in between
+
+The server keeps this order: **1** the message is on its disk → **2** it goes to the chat's program → **3** that has
+it on its disk → **4** the answer → **5** the server notes it. **Nothing is ever sent again on its own.**
+
+| What dies | What the client gets | What `GET /messages/{id}` says afterwards | Did the agent get it? |
+|---|---|---|---|
+| the server before 1 | no answer | 404 `message_unknown` | no |
+| the database during 1 | 503 `not_stored` | 404, or the message if it was stored after all | no |
+| the server between 1 and 2 | no answer | `accepted` for a minute, then `lost` (unless the chat shows its entry) | no |
+| the chat's program before 3 | 503 `agent_unreachable` | 503 while it is gone, then `lost` | no |
+| the chat's program after 3, before the turn | 503 | `lost` | no |
+| the chat's program after it handed it over | 503, or 200 before | `ended`, `interrupted` | yes, perhaps in part |
+| the server between 3 and 5 | no answer | what the program says | yes |
+| the database at 5 | 200 | what the program says | yes |
+| anything, and the program confirms no ids (an older image, also one that ran only for a moment in between) | 503 or no answer | `accepted`, for good | nobody can say, so it is never handed over again, also not by a newer program: that says since when ids are kept |
+
+After `lost` and `interrupted`, "try again" is a new attempt. In every other case it is a `duplicate`.
+
+What crosses without anything dying:
+
+| What happens at once | What comes of it |
+|---|---|
+| the same id sent twice | one attempt. The second answer is `duplicate`. Is the first one refused, that is its answer, and the message stays, `lost` with the reason `refused` |
+| "try again" on several devices | one attempt, the others get `duplicate` |
+| sent and taken back | the chat's program decides: it runs and `DELETE` says `already_running`, or it never runs and `DELETE` has the whole text |
+| taken back in today's view | it leaves `state.queue` as `withdrawn` |
+| the chat is cleared | the words go with their entries, 30 days later; what was sent before and began after the clear stays |
+| the agent gets another harness, or is deleted | `DELETE` still gives the whole text: with 200 when the message was `lost`, beside `outcome_unknown` when nobody knows |
+| a `lost` message is taken back on one device and sent again on another | one of the two. `DELETE` says 503 when it came second and the program does not answer |
 
 ## While something works
 
@@ -108,15 +151,16 @@ within 24 hours goes; its id is `attachment_unknown` then. `state.queue` and the
 running turn, and helpers that work on after the reply (`state.canStop`). With `takeBack` it then takes the waiting
 messages back, so that none of them begins the next turn.
 
-- **202** `{"withdrawn": [{"messageId", "text", "attachments"}]}`: the stop is under way. That it is over the client learns
+- **202** `{"withdrawn": [{"messageId", "text", "attachments"}], "kept": ["<id>"]}`: the stop is under way. That it is over the client learns
   from the turn entry and `state.lastStop`; until then it says "stopping". Of two devices that press Stop only
   one gets the texts, the other an empty list.
 - **409** `nothing_running`: no error for the client. The server says it only when the state **and** the agent say so,
   and nothing waits that was to be taken back.
 - **No answer:** the texts may be taken back without any device having them. The client sends `DELETE` for each message
   it saw waiting; that brings the text again, however often.
-
-*Until messages are sent by chat, the server has no texts: `withdrawn` is empty and the waiting ones stay in the queue.*
+- `kept`: these could **not** be taken back and still wait, held by the stop: its program is too old for that, or it
+  could not write it down. One whose turn has begun is never in it. They stay in `state.queue`; the client says so and never drops them.
+- A `messageId` can be `null`: that message was sent from today's view without one.
 
 ### `POST /requests/{key}/answer`
 
@@ -160,6 +204,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `nothing_running` | cancel | nothing |
 | 409 | `conflict` | answer | "already answered" |
 | 409 | `already_running` | take back | nothing: the agent has it |
+| 409 | `outcome_unknown` | take back; `text` and `attachments` are beside it | offer the text for the field, and say that the agent may have it already |
 | 409 | `message_id_conflict` | send: this id was used for other words | send it as a new message |
 | 409 | `message_withdrawn` | send, again | send it as a new message |
 | 409 | `queue_full` | send, again | try again |

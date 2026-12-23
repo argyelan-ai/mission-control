@@ -41,7 +41,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
-from app.models.chat_record import Chat, ChatEvent, ChatSession
+from app.models.chat_record import Chat, ChatEvent, ChatSentMessage, ChatSession
 from app.services.chat_core import read as core_read
 from app.services.chat_core import write as core_write
 from app.services.chat_core.read import after_point
@@ -998,6 +998,7 @@ async def purge_chat(session: AsyncSession, chat: Chat) -> None:
         return
     await core_write.lock_chat(session, chat.id)
     await core_write.remove_entries(session, ChatEvent.__table__.c.chat_id == chat.id)
+    await session.execute(delete(ChatSentMessage).where(ChatSentMessage.chat_id == chat.id))
     sessions = ChatSession.__table__
     has_sessions = (
         await session.execute(sa_select(func.count()).select_from(sessions).where(sessions.c.chat_id == chat.id))
@@ -1103,6 +1104,8 @@ async def purge_cleared(session: AsyncSession, *, now: datetime | None = None, d
     """Deletes the events before every clear point older than ``days``.
     Idempotent (a later run finds nothing: an event from before the clear
     point is never written again). Commits; returns the events deleted."""
+    from app.services.chat_messages import has_entry
+
     cutoff = (now or utcnow()) - timedelta(days=days)
     rows = (
         await session.execute(
@@ -1119,6 +1122,11 @@ async def purge_cleared(session: AsyncSession, *, now: datetime | None = None, d
             events.c.chat_id == chat_id,
             or_(events.c.ts <= point, and_(events.c.ts.is_(None), events.c.created_at <= point)),
         )
+        # The words MC sent go with their entries. One that was sent before
+        # the clear and whose turn began after it keeps both.
+        sent = ChatSentMessage.__table__
+        await session.execute(delete(sent).where(
+            sent.c.chat_id == chat_id, sent.c.accepted_at <= point, ~has_entry(session, after=point)))
         # One commit per chat: never hold the locks of several chats.
         await session.commit()
     return deleted

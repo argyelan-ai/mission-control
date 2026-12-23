@@ -87,6 +87,8 @@ _PROVIDER_ERROR_RE = re.compile(
 #: chunk is pointless I/O for a replace-me slot.
 
 _STATE_VERSION = 1
+#: `ChatSession._ids_since` before anybody has looked at the state mirror.
+_NOT_LOOKED = "?"
 
 #: Session updates that only change the daemon's STATE (mirrored into
 #: acp-chat-state.json), never a chat line of their own. While omp replays a
@@ -483,6 +485,7 @@ class ChatSession:
         # `interrupted` meanwhile, so a stop in between never loses it.
         # `{}` = busy without `current` (an image before S1-R5).
         self._unreported: Optional[dict] = None
+        self._ids_since: Optional[str] = _NOT_LOOKED
         # omp's own session file and its size when the running prompt was
         # claimed — the turn's lines start there (S1-R6, `_omp_turn_line`).
         self._omp_mark: tuple[Optional[Path], int] = (None, 0)
@@ -571,6 +574,7 @@ class ChatSession:
         # safety net — the real move runs on the host in the deploy window.
         migration_problem = self._migrate_sinks()
         persisted = self._read_persisted()
+        self._ids_since = self._since_ids()
         # Read BEFORE anything rewrites the mirror: the queue lives in memory,
         # so whatever a previous daemon still held is gone after a restart.
         lost = [j for j in self._previous_queue() if not self._was_withdrawn(j.get("messageId"))]
@@ -859,7 +863,7 @@ class ChatSession:
             row = self._deliveries.get(message_id)
             if row is None and op == "delivery":
                 return {"ok": False, "error": "message_unknown", "messageId": message_id,
-                        "certain": self._deliveries.complete}
+                        "certain": self._deliveries.complete, "since": self._since_ids()}
             job = next((j for j in self._queue if j.get("messageId") == message_id), None)
             if row is not None:
                 delivery = acp_chat_delivery.public(row)
@@ -1317,6 +1321,21 @@ class ChatSession:
                 sum(counts.values()), _format_counts(muted) or "none",
                 f"; applied as state: {_format_counts(kept)}" if kept else "",
             )
+
+    def _since_ids(self) -> Optional[str]:
+        """Since when every message with an id is on record here. The state
+        mirror says who wrote it last: a daemon from before the ids (an older
+        image, also one that ran in between) leaves no `messageIds`, and what
+        it took nobody knows any more."""
+        if self._ids_since is not _NOT_LOOKED:
+            return self._ids_since
+        if not os.path.lexists(self.state_file):
+            return None
+        said = _read_json_object(self.state_file)
+        if said.get("messageIds") is not True:
+            return _now_iso()
+        since = said.get("idsSince")
+        return since if isinstance(since, str) else None
 
     def _previous_queue(self) -> list[dict]:
         """The jobs a previous daemon was holding, from its state mirror.
@@ -2389,6 +2408,12 @@ class ChatSession:
         with self._lock:
             return {
                 "version": _STATE_VERSION,
+                # This daemon delivers one message id once and can say what
+                # became of it (ADR-117 §5.2). An older one says nothing.
+                "messageIds": True,
+                # Since when without a break; None = always. A program before
+                # that ran here and kept no ids.
+                "idsSince": self._since_ids(),
                 "driver": self._driver,
                 "sessionId": self._session_id,
                 "busy": self._busy,

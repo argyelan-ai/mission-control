@@ -734,6 +734,12 @@ async def _acp_session_reset_command(agent, text: str) -> tuple[str, dict | None
     return word, state, own
 
 
+async def resets_the_session(agent, text: str) -> bool:
+    """Would ``send_text`` turn this into a new session of the same chat?"""
+    found = await _acp_session_reset_command(agent, text)
+    return found is not None and not found[2]
+
+
 def _acp_config_option(state: dict | None, option_id: str) -> tuple[list[dict], str | None]:
     """``(options, current value)`` of a ``configOptions`` row from the
     chat daemon's state file. Empty/``None`` if the daemon has not reported this
@@ -931,8 +937,11 @@ class MessageDelivery:
 
 async def send_text(agent, text: str, *, origin: str | None = None,
                     context: str | None = None, chat_id: str | None = None,
-                    message_id: str | None = None) -> ChatReset | MessageDelivery | None:
+                    message_id: str | None = None,
+                    stored: bool = False) -> ChatReset | MessageDelivery | None:
     """Types ``text`` into the agent's live session.
+
+    ``stored``: the caller has the message in ``chat_sent_messages`` already.
 
     ``message_id`` (headless/ACP agents only): the sender's id of this
     message. The chat daemon delivers one id once; the call then returns a
@@ -1059,9 +1068,26 @@ async def send_text(agent, text: str, *, origin: str | None = None,
         # ``context`` only when set: a transport (or test double) without the
         # parameter keeps working, and the wire stays byte-identical.
         extra = {"context": context} if context else {}
-        if message_id:
-            extra["message_id"] = message_id
+        kept = None
+        if not stored:
+            from app.services import chat_messages
+
+            kept = await chat_messages.keep_for_agent(
+                agent, chat_id, text, origin=origin, message_id=message_id)
+        if message_id or kept:
+            extra["message_id"] = message_id or kept[1]
         answer = await transport.prompt(text, mode="queue", origin=origin, **extra)
+        if kept and answer.get("error") == "not_recorded" and not message_id:
+            # Its book of ids cannot be written, so nothing was done, for
+            # certain. The id was MC's idea, not the sender's: without it the
+            # message goes out as it does with the chat core off.
+            extra.pop("message_id")
+            await chat_messages.goes_without_id(kept)
+            answer = await transport.prompt(text, mode="queue", origin=origin, **extra)
+            if not answer.get("ok"):
+                await chat_messages.refused_without_id(kept)
+        elif kept:
+            await chat_messages.noted_for_agent(kept, answer)
         if not answer.get("ok"):
             # The only thing that comes back here is a refusal the daemon already shows
             # as a card (``queue_full``); every other one becomes an exception.
@@ -1204,6 +1230,9 @@ async def clear_queue(agent, *, chat_id: str | None = None) -> list[str]:
             getattr(agent, "slug", None), answer.get("error"),
         )
         return []
+    from app.services import chat_messages
+
+    chat_messages.note_queue_cleared(agent, chat_id, answer.get("dropped") or [])
     texts: list[str] = []
     for job in answer.get("dropped") or []:
         if not isinstance(job, dict):

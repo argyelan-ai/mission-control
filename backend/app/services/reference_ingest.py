@@ -28,6 +28,7 @@ import hashlib
 import logging
 import os
 
+from sqlalchemy import text
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -87,6 +88,16 @@ def serialize_reference(ref: ReferenceFile) -> dict:
         # Absolute path, as agents (same ~/.mc mount) can read it.
         "abs_path": os.path.join(references_root(), ref.rel_path),
     }
+
+
+async def lock_file(session: AsyncSession, rel_path: str) -> None:
+    """Whoever writes or removes a file of the store holds this until its
+    commit. The name on disk is made from the content, so two uploads can
+    share one file: without the lock one could be removed at the moment the
+    other counts on it."""
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:path, 0))"),
+                              {"path": f"reference:{rel_path}"})
 
 
 async def count_references(
@@ -192,6 +203,7 @@ async def store_reference(
     # the target name - an agent reading it sees no
     # error, but a wrong result. os.replace is atomic on the same
     # filesystem.
+    await lock_file(session, os.path.join(rel_dir, fname))
     tmp = f"{target}.part"
     try:
         with open(tmp, "wb") as f:
@@ -219,8 +231,9 @@ async def store_reference(
         uploaded_by=uploaded_by,
     )
     session.add(ref)
-    await session.commit()
+    await session.flush()
     await session.refresh(ref)
+    await session.commit()
 
     # Best-effort: straight into the Files index (instead of waiting for the walker).
     try:

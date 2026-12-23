@@ -90,7 +90,7 @@ def test_what_the_agent_has_is_not_taken_back(tmp_path):
     done = ask(sess, "withdraw", "m-0")
     assert done["error"] == "not_waiting" and done["delivery"]["reason"] in DONE
     assert ask(sess, "delivery", "m-9") == {
-        "ok": False, "error": "message_unknown", "messageId": "m-9", "certain": True}
+        "ok": False, "error": "message_unknown", "messageId": "m-9", "certain": True, "since": None}
     for op in ("withdraw", "delivery"):
         assert ask(sess, op, "../x")["error"] == ask(sess, op, None)["error"] == "bad_message_id"
     sess.close()
@@ -311,7 +311,7 @@ def test_unknown_is_certain_only_while_nothing_was_forgotten(tmp_path, monkeypat
     for i in range(3):
         assert sess.prompt("x", message_id=f"m-{i}")["ok"] and sess.wait_idle(5)
     assert ask(sess, "delivery", "m-0") == {"ok": False, "error": "message_unknown",
-                                            "messageId": "m-0", "certain": False}
+                                            "messageId": "m-0", "certain": False, "since": None}
     sess.close()
     (tmp_path / "state" / LEDGER).write_text("{broken") if (tmp_path / "state").is_dir() \
         else sess._deliveries._path.write_text("{broken")
@@ -606,3 +606,43 @@ def test_the_shim_knows_both_ops():
     import acp_chat_ctl
 
     assert {"withdraw", "delivery"} <= set(acp_chat_ctl.OPS)
+
+
+# ---- since when ids are kept ---------------------------------------------------------------
+
+
+def run_once(tmp_path):
+    sess = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT))
+    sess.start()
+    said = ask(sess, "delivery", "m-9")["since"]
+    assert sess.state()["idsSince"] == said and sess.state()["messageIds"] is True
+    sess.close()
+    return said, sess.state_file
+
+
+def test_a_daemon_says_since_when_it_keeps_ids(tmp_path):
+    """MC takes "I do not know this id" for "it never came" only from then on."""
+    first, mirror = run_once(tmp_path)
+    assert first is None, "nothing ran here before"
+    assert run_once(tmp_path)[0] is None, "a restart changes nothing"
+
+    # An image from before the ids runs in between and writes its own mirror.
+    old = {k: v for k, v in json.loads(mirror.read_text()).items() if k not in ("messageIds", "idsSince")}
+    mirror.write_text(json.dumps(old))
+    since, _ = run_once(tmp_path)
+    assert since is not None and since[:4].isdigit()
+    assert run_once(tmp_path)[0] == since, "it stays the moment it was"
+
+
+def test_an_unreadable_mirror_proves_nothing(tmp_path):
+    _, mirror = run_once(tmp_path)
+    mirror.write_text("{broken")
+    assert run_once(tmp_path)[0] is not None
+
+
+def test_a_chat_nobody_has_opened_says_it_too(tmp_path):
+    _, mirror = run_once(tmp_path)
+    closed = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT))
+    assert closed.closed_message_op("delivery", "m-9")["since"] is None
+    mirror.write_text(json.dumps({"busy": False}))
+    assert closed.closed_message_op("delivery", "m-9")["since"] is not None

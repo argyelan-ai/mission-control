@@ -6765,6 +6765,7 @@
       "nothing_running": "es läuft nichts",
       "agent_busy": "der Agent arbeitet noch",
       "message_id_conflict": "diese Nachricht wurde schon mit anderem Text gesendet",
+      "outcome_unknown": "niemand kann sagen, ob der Agent sie bekommen hat",
       "queue_full": "zu viele Nachrichten warten",
       "too_large": "die Datei ist zu gross",
       "unsupported": "das kann dieser Agent nicht",
