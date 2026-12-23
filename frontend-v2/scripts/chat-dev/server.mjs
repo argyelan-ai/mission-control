@@ -117,6 +117,9 @@ const userMessage = (id, text, attachments) => ({ record: "mc", kind: "message",
 class Stopped extends Error {}
 class Empty extends Error {}
 
+/** What a message can name with `@`, and what the record says of it. */
+const FILES = { "docs/limits.md": "docs/limits.md (3)", "/workspace/outside.md": "outside.md (2)" };
+
 /** One turn: `act` gets the tools to write steps; stop ends it at once. */
 async function runTurn(chat, messageId, act) {
   const id = `t-${randomUUID().slice(0, 12)}`;
@@ -132,6 +135,8 @@ async function runTurn(chat, messageId, act) {
     chat.put(`msg:${messageId}`, userMessage(messageId, sent.text, sent.attachments), { ...at, ts: stamp(Date.now() + 1) });
   }
   chat.setState(messageId ? { lastStop: null } : {});
+  const files = Object.keys(FILES).filter((f) => sent?.text.includes(`@${f}`));
+  if (files.length) chat.put(`f:${id}`, { kind: "notice", code: "file_mention", text: files.map((f) => FILES[f]).join("\n"), data: { files: files.length } }, at);
   let n = 0;
   const wait = async (ms) => {
     for (let left = ms; left > 0; left -= 50) {
@@ -423,6 +428,7 @@ const dev = {
     trouble.down = on;
     if (on) for (const c of chats.values()) for (const s of [...c.streams]) s.cut();
   },
+  files: () => ({}),
   rename: ({ chat, title }) => chats.get(chat).setState({ title }),
   /** Three other chats of the agent work: there is no place for one more. */
   fill: () => void (trouble.full = true),

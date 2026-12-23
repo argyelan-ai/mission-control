@@ -988,6 +988,27 @@ const CHECKS = {
     await until(async () => (await title()) === "Given by a person", "a name given elsewhere arrives by itself");
     await p.shot("18-title");
   },
+  "files read along with a message EIN-01": async () => {
+    const p = await open("playground");
+    await dev("files");
+    const said = "short: @docs/limits.md and @/workspace/outside.md";
+    await p.say(said);
+    await p.ended(1);
+    const words = T.code.file_mention;
+    const line = p.page.getByText(words);
+    const check = async (when) => {
+      await until(async () => (await line.count()) === 1, `${when}: said once, and seen without opening anything`);
+      same((await line.innerText()).replace(/\s+/g, " ").trim(), `${words}: docs/limits.md (3), outside.md (2)`, `${when}: names and numbers of lines, of a file elsewhere only its name`);
+      const [message, note, turn] = await Promise.all([p.page.locator("article").first(), line, p.turns.first()].map((l) => l.boundingBox()));
+      assert(note.y >= message.y + message.height - 1 && note.y + note.height <= turn.y + 1, `${when}: between the message and the answer`);
+      assert(!(await p.text()).includes("secret"), `${when}: nothing of what is in them`);
+    };
+    await check("live");
+    await p.shot("19-files-read-along");
+    await p.page.reload();
+    await p.turns.first().waitFor();
+    await check("after a reload");
+  },
   "keyboard alone ALL-12": async () => {
     const p = await open("playground");
     const keys = p.page.keyboard;
