@@ -89,6 +89,15 @@ async def test_another_question_or_other_choices_are_not_answered(ask, other):
     assert await ask.answer(now) == (200, {}), "seen again, it can be answered"
 
 
+async def test_a_heading_that_only_counts_is_said_and_is_no_part_of_the_question(ask):
+    seen = await ask.feed(ask.opened())
+    assert "counted" not in await ask.shown()
+    assert await ask.feed(ask.opened(KEEP | {"counted": True})) == seen
+    assert (await ask.shown())["counted"] is True and await ask.answer(seen) == (200, {})
+    await ask.feed(ask.opened(KEEP | {"counted": "yes"}))
+    assert (await ask.shown()).get("counted") is None
+
+
 async def test_which_step_asks_is_no_part_of_the_question(ask):
     """An older daemon wrote no ``call``; the same journal is read by both."""
     seen = await ask.feed(ask.opened())

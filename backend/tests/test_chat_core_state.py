@@ -180,6 +180,15 @@ async def test_messages_wait_start_and_get_lost(told):
     told.say("message", id="m2", status="lost")
     assert queue() == [("m2", "lost", 1)], "a lost message is said, it does not just go"
     told.say("message", id="m2", status="accepted", attempt=2, queued=True, text="again")
+    told.say("message", id="m3", status="accepted", attempt=1, queued=True, text="behind it")
+    told.say("message", id="m2", status="accepted", attempt=2, queued=True, text="again")
+    assert [m[0] for m in queue()] == ["m2", "m3"], "it began, the program did not start, and it waits at its place"
+    told.say("message", id="m2", status="lost")
+    told.say("message", id="m2", status="accepted", attempt=3, queued=True, text="again")
+    assert [m[0] for m in queue()] == ["m3", "m2"], "sent again it is behind those that wait"
+    told.say("message", id="m2", status="withdrawn")
+    told.say("message", id="m2", status="accepted", attempt=2, queued=True, text="again")
+    told.say("message", id="m3", status="withdrawn")
     assert queue() == [("m2", "queued", 2)]
     told.say("message", id="m2", status="withdrawn")
     assert queue() == []

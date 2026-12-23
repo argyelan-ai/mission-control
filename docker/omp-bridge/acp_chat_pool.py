@@ -70,6 +70,7 @@ from typing import Any, Callable, Optional
 import acp_chat
 import acp_chat_delivery
 import acp_chat_events
+import acp_client
 import chat_session_lock
 
 logger = logging.getLogger("acp_chat_pool")
@@ -268,6 +269,14 @@ class PinnedChatSession(acp_chat.ChatSession):
         self._hold_timer: Optional[threading.Timer] = None
         # A `done` MC refused while a turn ran: back to MC's session after it.
         self._restore_after_turn: Optional[dict] = None
+        # Stop was pressed before all that waited for the opening had come in.
+        self.early_hold = False
+
+    def hold(self, job: dict) -> dict:
+        """A message that comes in after a Stop: it waits, as one that waited
+        here when Stop was pressed. Caller holds `_lock`."""
+        return self._enqueue_locked("prompt", job.get("text") or "", acp_chat._origin_of(job.get("origin")),
+                                    context=acp_chat._context_of(job.get("context")), message_id=job.get("messageId"))
 
     # -- files: the chat's own pointer AND state mirror ------------------
 
@@ -786,6 +795,11 @@ def _clean_switch(request: dict) -> dict:
     }
 
 
+#: When somebody writes on in a chat that does not open, it is tried again at
+#: once, but not sooner than this after the last try.
+WRITTEN_AGAIN_S = 5.0
+
+
 class _Opening:
     """A further chat between its first message and its open session: the
     messages that arrive meanwhile wait here, in order."""
@@ -799,6 +813,53 @@ class _Opening:
         self.refusal: Optional[dict] = None
         self.follow_agent = False
         self.done = threading.Event()
+        #: The program does not start and it waits to try again: a further
+        #: message, a take-back and the end of the daemon need not wait for it.
+        self.wake = threading.Event()
+        self.waited = False
+        self.tries = 0
+        #: Somebody has written since the last try: the pauses begin anew.
+        self.anew = False
+        #: Stop was pressed: what waits is held until somebody writes.
+        self.held = False
+
+    def add(self, job: dict) -> None:
+        """Caller holds the pool's lock."""
+        self.pending.append(job)
+        if job.get("op") == "prompt" and job.get("origin") not in acp_chat._MC_ORIGINS:  # a setting is no message
+            with self.chat._lock:
+                self.anew, self.held = True, False
+            self.wake.set()
+
+    def try_again(self, chat: PinnedChatSession, exc: Exception, stopping: threading.Event) -> bool:
+        """An outage, as in a chat that is open (`ChatSession._open_again`):
+        what waits is tried again after a pause. False: it is no outage, it has
+        lasted too long, or nothing waits any more."""
+        client, chat._client = chat._client, None
+        broke_off = getattr(exc, "broke_off", False) or chat._broke_off(client, exc)
+        if client is not None:
+            client.close()
+        if not broke_off:
+            return False
+        tried, self.waited = time.monotonic(), True
+        until: Optional[float] = None
+        while self.pending and not stopping.is_set():
+            with chat._lock:
+                if self.anew:
+                    # Not a start for each message: several are often written
+                    # one after the other.
+                    self.anew, self.tries, until = False, 0, tried + WRITTEN_AGAIN_S
+                held = self.held
+            if not held and until is None:
+                if self.tries >= len(acp_chat.OPEN_AGAIN_S):
+                    return False
+                until, self.tries = tried + acp_chat.open_again_in(self.tries), self.tries + 1
+            left = None if held else until - time.monotonic()
+            if left is not None and left <= 0:
+                return True
+            self.wake.wait(left)
+            self.wake.clear()
+        return False
 
 
 #: How long a second request for a chat waits for MC's plan of the first.
@@ -900,10 +961,15 @@ class ChatPool:
                         if refused is not None:
                             refused.setdefault("chatId", chat_id)
                             return refused
-                        opening.pending.append(inner)
-                    elif op in acp_chat.MESSAGE_OPS or _takes_back(inner):
-                        return {**self._waiting_message(opening.chat, opening.pending, inner),
-                                "chatId": chat_id}
+                        opening.add(inner)
+                    elif op in _WAITING_OPS:
+                        if op == "cancel":
+                            with opening.chat._lock:
+                                opening.held = True
+                        said = self._waiting_message(opening.chat, opening.pending, inner)
+                        if not opening.pending:
+                            opening.wake.set()
+                        return {**said, "chatId": chat_id}
                 closed_answer = self._closed_message(chat_id, inner) \
                     if op in acp_chat.MESSAGE_OPS and chat is None and opening is None else None
             if stale is not None:
@@ -911,7 +977,7 @@ class ChatPool:
             if chat is not None:
                 try:
                     answer = self._waiting_message(chat, rest, inner) \
-                        if rest is not None and (op in acp_chat.MESSAGE_OPS or _takes_back(inner)) \
+                        if rest is not None and op in _WAITING_OPS \
                         else acp_chat.dispatch(chat, inner)
                 finally:
                     with self._lock:
@@ -943,6 +1009,17 @@ class ChatPool:
         hand-over (`_hand_over`): a message is here or in the chat, never in
         neither."""
         op, message_id = request["op"], request.get("messageId")
+        if op == "queue_clear":
+            with chat._lock:
+                taken, _ = chat.take_back_early([j for j in waiting if j.get("op") == "prompt"])
+                waiting[:] = [j for j in waiting if j not in taken]
+                dropped = chat.queue_clear()["dropped"] if chat._session_id is not None else []
+                return {"ok": True, "dropped": [*dropped, *(
+                    {"kind": "prompt", "text": j["text"], "messageId": j.get("messageId")} for j in taken)]}
+        if op == "cancel" and not _takes_back(request):
+            with chat._lock:
+                chat.early_hold = True  # what is not in the chat yet comes in and waits
+                return chat.cancel() if chat._session_id is not None else {"ok": True}
         if op == "cancel":
             with chat._lock:
                 answer = chat.cancel(take_back=True) if chat._session_id is not None \
@@ -1072,6 +1149,11 @@ class ChatPool:
                     chat._say_held(exc)
                     if self._stopping.wait(acp_chat.RETRY_HELD_S):
                         raise
+                except (acp_client.ACPError, OSError) as exc:
+                    if not opening.waited:
+                        logger.error("chat %s does not open: %s", chat_id, exc)
+                    if not opening.try_again(chat, exc, self._stopping):
+                        raise
         except BaseException as exc:  # noqa: BLE001 — every failure is a card
             error = exc
         with self._lock:
@@ -1082,9 +1164,11 @@ class ChatPool:
                 self._chats[chat_id] = chat
                 self._handing_over[chat_id] = pending
                 chat.inflight += 1
+                chat.early_hold = opening.held
         try:
             if error is not None or closed:
-                if error is not None and not isinstance(error, acp_chat.SessionLoadRefused):
+                given_up = opening.waited and not pending  # all of it was taken back
+                if error is not None and not given_up and not isinstance(error, acp_chat.SessionLoadRefused):
                     logger.error("chat %s did not open: %s: %s", chat_id,
                                  type(error).__name__, error)
                     self._report_open_failed(chat, error, pending)
@@ -1111,16 +1195,20 @@ class ChatPool:
                     chat.settle_early()
                     break
                 job = waiting[0]
-                if job.get("op") == "prompt":
+                if job.get("op") == "prompt" and chat.early_hold:
+                    answer = chat.hold(job)
+                    waiting.pop(0)
+                    chat._early_kept.done()
+                elif job.get("op") == "prompt":
                     # Behind another one it waits its turn.
                     answer = acp_chat.dispatch(chat, job if first else {**job, "mode": acp_chat.MODE_QUEUE})
                     waiting.pop(0)
                     chat._early_kept.done()
-                    if not answer.get("ok"):
-                        refused.append(chat.early_refused(
-                            job.get("messageId"), str(job.get("text") or ""), answer))
                 else:
                     waiting.pop(0)
+                if job.get("op") == "prompt" and not answer.get("ok"):
+                    refused.append(chat.early_refused(
+                        job.get("messageId"), str(job.get("text") or ""), answer))
             if job.get("op") != "prompt":  # asks the agent: not under the lock
                 answer = acp_chat.dispatch(chat, job)
                 if not answer.get("ok"):
@@ -1158,7 +1246,7 @@ class ChatPool:
 
     def _evict_locked(self) -> bool:
         idle = [c for c in self._chats.values()
-                if not c.inflight and not c.state().get("busy")]
+                if not c.inflight and not (now := c.state()).get("busy") and not now.get("queue")]
         if not idle:
             return False
         victim = min(idle, key=lambda c: c.last_used)
@@ -1172,10 +1260,14 @@ class ChatPool:
         with self._lock:
             self._closed = True
             chats, self._chats = list(self._chats.values()), {}
+            for opening in self._opening.values():
+                opening.wake.set()
         for chat in chats:
             chat.close()
 
 
+#: Ops about what waits; they work before the session is open too.
+_WAITING_OPS = (*acp_chat.MESSAGE_OPS, "cancel", "queue_clear")
 #: Ops that need the chat's session running; the rest only act on an open one.
 _STARTING_OPS = ("prompt", "config")
 
@@ -1247,6 +1339,8 @@ def build_pool(default: acp_chat.ChatSession, *, mc: Optional[McChats] = None,
             max_open = int(os.environ.get("OMP_ACP_CHAT_MAX_OPEN") or DEFAULT_MAX_OPEN)
         except ValueError:
             max_open = DEFAULT_MAX_OPEN
+        if max_open < 1:
+            max_open = DEFAULT_MAX_OPEN  # none at all is no number of chats
 
     def factory(chat_id: str) -> PinnedChatSession:
         chat = PinnedChatSession(

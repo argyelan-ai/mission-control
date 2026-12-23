@@ -765,3 +765,18 @@ async def test_a_helper_that_is_done_begins_a_turn_in_every_mode(chat, daemon, b
         await asyncio.sleep(0.3)
     await asyncio.sleep(2)
     _nothing_twice(_three_sides(box), tmp_path, "async-result")
+
+
+async def test_after_an_outage_the_waiting_message_goes_by_itself(chat, daemon, box):  # noqa: F811
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    box._background("while [ ! -e /tmp/enough ]; do pkill -9 omp; sleep .05; done")
+    await asyncio.sleep(0.5)
+    waits = str(uuid.uuid4())
+    for mid in (ID, waits):
+        await chat.send("This is the second message.", mid)
+        while (await daemon.state())["busy"]:
+            await asyncio.sleep(0.1)
+    assert [q["messageId"] for q in (await daemon.state())["queue"]] == [waits]
+    box._exec("touch /tmp/enough")
+    assert (await until(chat, waits, "ended"))["reason"] == "answered", "15 seconds later, and nobody wrote anything"

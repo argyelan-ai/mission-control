@@ -241,7 +241,9 @@ class ChatSentMessage(SQLModel, table=True):
     attachments: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
     origin: str | None = Field(default=None, max_length=20)
     user_id: uuid.UUID | None = Field(default=None, foreign_key="users.id", nullable=True, ondelete="SET NULL")
-    #: What became of it; ``None`` = stored, nobody has said anything yet.
+    #: What became of it; ``None`` = stored, nobody has said anything yet. The
+    #: last word of the chat's program, so ``starting`` stays when its turn has
+    #: begun: that is told by the entry ``msg:<id>`` (``chat_messages.has_entry``).
     state: str | None = Field(default=None, max_length=20)
     reason: str | None = Field(default=None, max_length=40)
     attempt: int = Field(default=1, sa_column=Column(Integer, nullable=False, server_default="1"))

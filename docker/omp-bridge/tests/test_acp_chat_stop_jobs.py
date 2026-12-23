@@ -254,6 +254,7 @@ def test_the_times_that_count_in_life_leave_a_healthy_agent_room(real_times):
     assert min(answer, command) >= 4 * SLOWEST_S
     # omp itself ends a program that ignores the signal after 1.2 s.
     assert settle >= 3 * 1.2 and words >= 1
+    assert 300 <= sum(acp_chat.OPEN_AGAIN_S) <= 900 and list(acp_chat.OPEN_AGAIN_S) == sorted(acp_chat.OPEN_AGAIN_S)
     assert answer <= 10, "and whoever presses Stop does not wait for ever"
 
 
@@ -500,6 +501,18 @@ def test_the_second_stop_holds_again(chat):
     gate.set()
     assert chat.sess.wait_idle(15)
     assert [j["text"] for j in chat.sess.state()["queue"]] == ["delegate b", "delegate c"]
+
+
+def test_stop_once_more_while_the_new_process_still_opens(chat, soon, monkeypatch):
+    chat.delegate()
+    real, opening = chat.sess._restart_child, threading.Event()
+    monkeypatch.setattr(chat.sess, "_restart_child", lambda *a: (opening.set(), time.sleep(0.6), real(*a))[2])
+    _freeze(chat)
+    chat.sess.cancel()
+    assert opening.wait(5)
+    chat.sess.prompt("next", mode="queue", origin="operator")
+    chat.sess.cancel()
+    assert chat.sess.wait_idle(8) and [j["text"] for j in chat.sess.state()["queue"]] == ["next"]
 
 
 def test_a_message_before_the_stop_is_over_stays_held(chat):

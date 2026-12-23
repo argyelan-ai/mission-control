@@ -342,6 +342,9 @@ def test_plan_approval_flag_reaches_the_card_event():
     assert _parse(line)[0]["planApproval"] is True
     line["data"]["planApproval"] = "yes"  # only a real boolean counts
     assert _parse(line)[0]["planApproval"] is False
+    assert "counted" not in _parse(line)[0]
+    line["data"]["counted"] = True
+    assert _parse(line)[0]["counted"] is True
 
 
 async def test_cancel_on_plan_card_reports_the_stop(acp_agent, monkeypatch):

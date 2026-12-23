@@ -223,6 +223,167 @@ def test_messages_sent_one_after_the_other_in_an_outage_wait_too(chat, monkeypat
     assert chat.sess.queue_clear()["dropped"][0]["text"] == "w1", "and it can be taken back"
 
 
+@pytest.fixture
+def short(monkeypatch):
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.1, 0.1, 0.1))
+
+
+def _wait_until(what, seconds=5):
+    end = time.monotonic() + seconds
+    while not what() and time.monotonic() < end:
+        time.sleep(0.01)
+    return what()
+
+
+def _notices(chat):  # noqa: F811
+    return chat.sess.transcript_path.read_text().count('"still_closed"')
+
+
+def _ran(chat):  # noqa: F811
+    return [x[0] for c in chat.children for x in c.ran_in]
+
+
+def test_what_waits_goes_by_itself_when_the_outage_is_over(chat, monkeypatch, short):  # noqa: F811
+    chat.child().dies()
+    fails(chat, monkeypatch, 4, "no child")
+    for i in range(3):
+        chat.sess.prompt(f"w{i}", message_id=f"m-{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    assert _ran(chat) == [] and _wait_until(lambda: _ran(chat) == ["w1", "w2"]), "in order, and nobody wrote another one"
+    assert chat.sess.wait_idle(5) and chat.sess.state()["queue"] == [] and _notices(chat) == 0
+    assert [c["code"] for c in chat.cards()] == ["process_exit"], "one card, however often it was tried"
+
+
+def test_it_gives_up_and_says_so_once(chat, monkeypatch, short):  # noqa: F811
+    chat.child().dies()
+    fails(chat, monkeypatch, 1000, "no child")
+    for i in range(2):
+        chat.sess.prompt(f"w{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    assert _wait_until(lambda: _notices(chat) == 1)
+    time.sleep(0.5)
+    assert _notices(chat) == 1 and [j["text"] for j in chat.sess.state()["queue"]] == ["w1"] and chat.sess._again is None
+    chat.sess.prompt("w2", origin="operator")
+    assert _wait_until(lambda: _notices(chat) == 2), "somebody is there: it tries as often as before"
+
+
+@pytest.mark.parametrize("by", ["stop", "close", "take back"])
+def test_nothing_is_tried_any_more(chat, monkeypatch, short, by):  # noqa: F811
+    chat.child().dies()
+    fails(chat, monkeypatch, 2, "no child")
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.4,))
+    for i in range(2):
+        chat.sess.prompt(f"w{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    {"stop": chat.sess.cancel, "close": chat.sess.close, "take back": chat.sess.queue_clear}[by]()
+    assert chat.sess._again is None or by == "take back"
+    time.sleep(0.8)
+    assert _ran(chat) == []
+
+
+def test_a_stop_at_the_moment_the_clock_rings(chat, monkeypatch):  # noqa: F811
+    """The clock waits for the lock that the Stop holds."""
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.1, 60))
+    chat.child().dies()
+    fails(chat, monkeypatch, 2, "no child")
+    for i in range(2):
+        chat.sess.prompt(f"w{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    with chat.sess._lock:
+        time.sleep(0.4)
+        chat.sess.cancel()
+    time.sleep(0.4)
+    assert _ran(chat) == [] and [j["text"] for j in chat.sess.state()["queue"]] == ["w1"]
+
+
+@pytest.mark.parametrize("held_by", ["a Stop", "an outage"])
+def test_mcs_own_words_never_set_going_what_waits(chat, monkeypatch, held_by):  # noqa: F811
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.1, 60, 60))
+    chat.child().dies()
+    fails(chat, monkeypatch, 1000, "no child")
+    for i in range(2):
+        chat.sess.prompt(f"w{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    if held_by == "a Stop":
+        chat.sess.cancel()
+    else:
+        assert _wait_until(lambda: chat.sess._tries == 1 and not chat.sess.state()["busy"])
+    clock, tries, cards = chat.sess._again, chat.sess._tries, len(chat.cards())
+    for _ in range(3):  # its sender tries again by itself
+        assert chat.sess.prompt("Wake up.", origin="nudge") == {"ok": False, "error": "busy"}
+    assert (chat.sess._again, chat.sess._tries, len(chat.cards())) == (clock, tries, cards)
+    assert [j["text"] for j in chat.sess.state()["queue"]] == ["w1"]
+
+
+def test_the_chats_of_an_agent_do_not_all_try_at_the_same_moment():
+    pauses = {acp_chat.open_again_in(0) for _ in range(20)}
+    assert len(pauses) > 10 and all(0.9 <= p / acp_chat.OPEN_AGAIN_S[0] <= 1.1 for p in pauses)
+
+
+def test_every_outage_has_all_its_tries(chat, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.05, 0.05))
+    real = chat.sess._new_client
+    for _ in range(2):
+        chat.child().dies()
+        fails(chat, monkeypatch, 3, "no child")
+        for text in ("x", "waits"):
+            chat.sess.prompt(text, origin="operator")
+            assert chat.sess.wait_idle(8)
+        assert _wait_until(lambda: chat.sess.state()["queue"] == [] and not chat.sess.state()["busy"]) and _notices(chat) == 0
+        monkeypatch.setattr(chat.sess, "_new_client", real)
+
+
+def test_somebody_who_writes_begins_the_pauses_anew(chat, monkeypatch, short):  # noqa: F811
+    chat.child().dies()
+    fails(chat, monkeypatch, 1000, "no child")
+    for i in range(2):
+        chat.sess.prompt(f"w{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    assert _wait_until(lambda: _notices(chat) == 1)
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (60, 60, 60))
+    chat.sess.prompt("w2", origin="operator")
+    assert chat.sess.wait_idle(8) and chat.sess._again is not None and _notices(chat) == 1
+
+
+def test_the_clock_starts_nothing_beside_a_turn_that_runs(chat):  # noqa: F811
+    """Somebody was quicker by a hair: the outage is over, one runs, one waits."""
+    chat.slow = 1
+    chat.sess.prompt("one", origin="operator")
+    chat.sess.prompt("two", mode="queue", origin="operator")
+    chat.sess._outage = True
+    chat.sess._again = ring = object()
+    chat.sess._open_again(ring)
+    assert [j["text"] for j in chat.sess.state()["queue"]] == ["two"]
+    assert chat.sess.wait_idle(8) and _ran(chat) == ["one", "two"]
+
+
+def test_a_stop_while_it_tries_holds_the_rest(chat, monkeypatch, short):  # noqa: F811
+    chat.child().dies()
+    fails(chat, monkeypatch, 1000, "no child")
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.05, 60))
+    for i in range(3):
+        chat.sess.prompt(f"w{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    gate = opens_not_before(chat, monkeypatch)
+    assert _wait_until(lambda: chat.sess.state()["busy"])
+    chat.sess.cancel()
+    gate.set()
+    assert chat.sess.wait_idle(8)
+    time.sleep(0.3)
+    assert chat.sess._again is None and [j["text"] for j in chat.sess.state()["queue"]] == ["w2"], "the one it tried was stopped"
+
+
+def test_no_outage_no_trying(chat, monkeypatch, short):  # noqa: F811
+    """What a Stop holds is held."""
+    chat.slow = 1
+    chat.sess.prompt("one", origin="operator")
+    chat.sess.prompt("two", mode="queue", origin="operator")
+    chat.sess.cancel()
+    assert chat.sess.wait_idle(5)
+    time.sleep(0.4)
+    assert [j["text"] for j in chat.sess.state()["queue"]] == ["two"]
+
+
 def test_what_mc_itself_sends_does_not_pile_up_in_an_outage(chat, monkeypatch):  # noqa: F811
     chat.child().dies()
     fails(chat, monkeypatch, 3, "no child")
