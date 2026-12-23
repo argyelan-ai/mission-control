@@ -1451,3 +1451,23 @@ describe("plan mode could not be switched on again", () => {
     expect(button(E.planOff)).toBeEnabled();
   });
 });
+
+describe("a message that waits", () => {
+  const M = en.conversation.message;
+  const waits = (turnStatus: string) => state(1, { working: turnStatus === "running" ? "yes" : "unknown", turn: { status: turnStatus }, queue: [{ messageId: "m", origin: "operator", state: "queued", text: "first words" }] });
+
+  it("while the agent only starts: it does not wait for anything the agent does", async () => {
+    server.state = waits("unknown");
+    await show();
+    expect(document.querySelector("article")).toHaveTextContent(M.starting);
+    expect(document.body).not.toHaveTextContent(M.queued);
+    expect(button(M.takeBack)).toBeEnabled();
+  });
+
+  it("behind a turn that runs: it says so", async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.state = waits("running");
+    await show();
+    expect(document.querySelector("article")).toHaveTextContent(M.queued);
+  });
+});
