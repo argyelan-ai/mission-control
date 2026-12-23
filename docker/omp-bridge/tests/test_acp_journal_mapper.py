@@ -498,6 +498,46 @@ def test_a_note_that_waits_names_its_helpers_at_once(m):
     assert [(x["id"], x["status"]) for x in written(m, "helper")] == [("H", "done")] and _whose(m) == []
 
 
+@pytest.mark.parametrize("noted", [True, False])
+def test_reports_of_the_first_turn_that_come_when_the_second_message_is_out(m, noted):
+    first = m.turn_started("one", message_id="m1")
+    chunk(m, "One.")
+    m.prompt_answered()
+    m.reply_done()
+    m.turn_ended("completed")
+    second = m.turn_started("two", message_id="m2")
+    if noted:
+        _note(m, "n1", "r1")
+    report(m, "user", "u1", run="r1", text="Context of MC.\n\none")
+    report(m, "assistant", "a1", run="r1", text="One.", stop="stop")
+    report(m, "user", "u2", run="r2", text="two")
+    chunk(m, "Two.", wire="w2")
+    report(m, "assistant", "a2", run="r2", text="Two.", stop="stop")
+    m.reply_done()
+    assert {x["native_ref"]: x["turn"] for x in written(m, "ref") if x["role"] != "custom"} == {
+        "u1": first, "a1": first, "u2": second, "a2": second}
+    assert [x["data"]["text"] for x in written(m, "entry")] == ["one", "One.", "two", "Two."] and len(_whose(m)) == 2
+
+
+def test_a_turn_whose_words_nobody_knows_claims_no_message(m):
+    """It was taken over from a daemon that did not keep them."""
+    m.turn_started("one", message_id="m1")
+    m.prompt.pop("asked")
+    m.turn_ended("cancelled")
+    m.turn_started("/skill:demo", message_id="m2")
+    report(m, "custom", "s1", custom="skill-prompt", by="user", text="Do as the skill says.")
+    assert written(m, "ref")[-1]["keys"] == ["msg:m2"]
+
+
+def test_the_same_words_again_are_the_message_that_is_out(m):
+    """The first one was stopped before omp had it."""
+    m.turn_started("go on", message_id="m1")
+    m.turn_ended("cancelled")
+    m.turn_started("go on", message_id="m2")
+    report(m, "user", "u2", text="go on")
+    assert written(m, "ref")[-1]["keys"] == ["msg:m2"]
+
+
 def test_a_message_that_is_reported_when_its_turn_is_over(m):
     turn = m.turn_started("one", message_id="m1")
     _note(m, "n1", "r1")
