@@ -6754,7 +6754,9 @@
       "kept": "Wartet noch, liess sich nicht zurücknehmen",
       "toField": "Ins Feld übernehmen",
       "differs": "In den Aufzeichnungen des Agenten steht ein anderer Text. Gezeigt ist, was gesendet wurde.",
-      "doubtful": "Niemand kann sagen, ob der Agent sie bekommen hat. Vielleicht hat er sie schon."
+      "doubtful": "Niemand kann sagen, ob der Agent sie bekommen hat. Vielleicht hat er sie schon.",
+      "withdrawn": "Du hast diese Nachricht zurückgezogen. Die Aufzeichnungen des Agenten zeigen, dass sie trotzdem lief.",
+      "found": "Mit dem Stopp zurückgenommen"
     },
     "reason": {
       "no_connection": "keine Verbindung",
@@ -6793,15 +6795,15 @@
       "empty": "es gibt nichts zu senden",
       "bad_text": "der Text enthält Zeichen, die sich nicht senden lassen",
       "agent_unreachable": "der Agent antwortet nicht",
-      "not_stored": "die Nachricht konnte nicht gespeichert werden",
-      "outcome_unknown": "niemand kann sagen, ob der Agent sie bekommen hat"
+      "not_stored": "die Nachricht konnte nicht gespeichert werden"
     },
     "notice": {
       "already_arrived": "Schon beim Agenten angekommen.",
       "already_answered": "Schon beantwortet.",
       "other": "Das hat nicht geklappt: {reason}.",
       "stop_unanswered": "Niemand kann sagen, ob der Stopp angekommen ist. Du kannst nochmals stoppen.",
-      "kept": "Gestoppt. Was noch wartet, liess sich nicht zurücknehmen."
+      "kept": "Gestoppt. Was noch wartet, liess sich nicht zurücknehmen.",
+      "question_changed": "Die Frage hat sich geändert. Bitte schau sie nochmals an."
     },
     "composer": {
       "placeholder": "Nachricht an den Agenten …",
@@ -6925,9 +6927,9 @@
       "task": "Aus einer Aufgabe, nicht von dir geschrieben",
       "nudge": "Ein Anstoss des Programms, nicht von dir geschrieben",
       "handoff": "Von einem anderen Agenten übergeben, nicht von dir geschrieben",
-      "voice": "Über die Stimme gesprochen, nicht getippt",
-      "request": "Eine Anfrage, die du nur freigegeben hast, nicht deine Worte",
-      "other": "Kam auf anderem Weg, nicht hier von dir geschrieben"
+      "voice": "Von der Stimme für dich geschrieben, in ihren eigenen Worten",
+      "request": "Von einem Agenten geschrieben, du hast es nur freigegeben",
+      "other": "Es ist nicht bekannt, wer das geschrieben hat"
     }
   },
   "errorPage": {

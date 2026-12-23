@@ -17,8 +17,8 @@ interface Base {
 }
 
 /** Who a message comes from. Everything but `operator` can say anything and is
- *  never shown as the operator's own; `other`: a word this version does not
- *  know. */
+ *  never shown as the operator's own; `other`: nobody knows, or a word this
+ *  version does not know. */
 export type Origin = "operator" | "task" | "nudge" | "handoff" | "voice" | "request" | "other";
 
 /** Whose words an entry has. `mc`: written down here when it was sent;
@@ -28,6 +28,8 @@ interface Recorded {
   record?: Written | null;
   /** The agent's own record has other words. */
   differs?: boolean;
+  /** It had been taken back, and the agent ran it all the same. */
+  withdrawn?: boolean;
 }
 
 export interface MessageEvent extends Base, Recorded {

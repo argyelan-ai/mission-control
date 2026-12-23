@@ -21,7 +21,7 @@ const TOOL_KINDS = ["read", "edit", "delete", "move", "search", "execute", "thin
 const HELPER_STATUS = ["running", "done", "failed", "stopped", "interrupted"] as const satisfies readonly Helper["status"][];
 const ORIGIN = ["operator", "task", "nudge", "handoff", "voice", "request", "other"] as const satisfies readonly Origin[];
 const WRITTEN = ["mc", "place", "before", "none"] as const satisfies readonly Written[];
-const recorded = (raw: Raw) => ({ record: WRITTEN.find((w) => w === raw.record) ?? null, differs: raw.differs === true });
+const recorded = (raw: Raw) => ({ record: WRITTEN.find((w) => w === raw.record) ?? null, differs: raw.differs === true, withdrawn: raw.withdrawn === true });
 const PLAN_STATUS = ["pending", "in_progress", "completed"] as const;
 const REQUEST_STATUS = ["open", "answered", "declined", "cancelled", "expired"] as const satisfies readonly RequestEvent["status"][];
 const KNOWN = ["yes", "no", "unknown"] as const satisfies readonly Known[];
@@ -88,7 +88,7 @@ function cleaned(raw: unknown): EntryEvent {
     case "message":
       if (text === null || (raw.role !== "user" && raw.role !== "assistant")) break;
       // Said to come from somebody nobody knows: then it was not the operator.
-      return { ...base, ...recorded(raw), kind, role: raw.role, text, origin: raw.origin == null ? null : oneOf(raw.origin, ORIGIN, "other"), message: str(raw.message), incomplete: raw.incomplete === true, attachments: attachments(raw.attachments) };
+      return { ...base, ...recorded(raw), kind, role: raw.role, text, ...(raw.role === "user" ? { origin: oneOf(raw.origin, ORIGIN, "other") } : {}), message: str(raw.message), incomplete: raw.incomplete === true, attachments: attachments(raw.attachments) };
     case "thinking":
       if (text === null) break;
       return { ...base, kind, text };
@@ -155,7 +155,7 @@ export function cleanState(raw: unknown): ChatStateDoc | null {
     ...(raw.canStop === undefined ? {} : { canStop: oneOf(raw.canStop, KNOWN, "unknown") }),
     turn: isObject(turn) ? { status: str(turn.status) } : null,
     background: isObject(background) ? { running: num(background.running) ?? 0, steps: strings(background.steps) } : null,
-    queue: objects(raw.queue).flatMap((q): QueuedMessage[] => [{ messageId: str(q.messageId), state: oneOf(q.state, QUEUE_STATE, "accepted"), origin: q.origin == null ? null : oneOf(q.origin, ORIGIN, "other"), record: recorded(q).record, at: str(q.at), text: str(q.text) ?? "", chars: num(q.chars), attachments: attachments(q.attachments) }]),
+    queue: objects(raw.queue).flatMap((q): QueuedMessage[] => [{ messageId: str(q.messageId), state: oneOf(q.state, QUEUE_STATE, "accepted"), origin: oneOf(q.origin, ORIGIN, "other"), record: recorded(q).record, at: str(q.at), text: str(q.text) ?? "", chars: num(q.chars), attachments: attachments(q.attachments) }]),
     lastStop: isObject(lastStop) ? { turn: str(lastStop.turn), outcome: oneOf(lastStop.outcome, ["stopped", "incomplete", "unknown"] as const, "unknown"), at: str(lastStop.at) } : null,
     model: confirmed(raw.model),
     effort: confirmed(raw.effort),

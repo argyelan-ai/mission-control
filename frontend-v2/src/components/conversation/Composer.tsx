@@ -243,7 +243,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     if (!ready || !ask || !free) return;
     setAnswering(true);
     // The words stay in the field until the question has them.
-    if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() })) draft.clear();
+    if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() }, ask.rev)) draft.clear();
     setAnswering(false);
   };
   const send = () => {
@@ -256,7 +256,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   const skip = async () => {
     if (!ask || !ready) return;
     setAnswering(true);
-    if (await session.answer(ask.key, "cancel")) {
+    if (await session.answer(ask.key, "cancel", undefined, ask.rev)) {
       session.send(draft.text.trim(), draft.ready);
       draft.clear();
     }

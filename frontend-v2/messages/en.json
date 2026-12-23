@@ -6754,7 +6754,9 @@
       "kept": "Still waits, it could not be taken back",
       "toField": "Put into the field",
       "differs": "The agent’s record has different words. Shown is what was sent.",
-      "doubtful": "Nobody can say whether the agent got it. It may have it already."
+      "doubtful": "Nobody can say whether the agent got it. It may have it already.",
+      "withdrawn": "You took this message back. The agent’s record shows that it ran.",
+      "found": "Taken back with the stop"
     },
     "reason": {
       "no_connection": "no connection",
@@ -6793,15 +6795,15 @@
       "empty": "there is nothing to send",
       "bad_text": "the text contains characters that cannot be sent",
       "agent_unreachable": "the agent does not respond",
-      "not_stored": "the message could not be stored",
-      "outcome_unknown": "nobody can say whether the agent got it"
+      "not_stored": "the message could not be stored"
     },
     "notice": {
       "already_arrived": "Already with the agent.",
       "already_answered": "Already answered.",
       "other": "That did not work: {reason}.",
       "stop_unanswered": "Nobody can say whether the stop arrived. You can stop again.",
-      "kept": "Stopped. What still waits could not be taken back."
+      "kept": "Stopped. What still waits could not be taken back.",
+      "question_changed": "The question has changed. Please look at it again."
     },
     "composer": {
       "placeholder": "Message the agent …",
@@ -6925,9 +6927,9 @@
       "task": "From a task, not written by you",
       "nudge": "A wake-up from the program, not written by you",
       "handoff": "Handed over by another agent, not written by you",
-      "voice": "Spoken through the voice, not typed",
-      "request": "A request you only approved, not your words",
-      "other": "Came another way, not written by you here"
+      "voice": "Written by the voice for you, in its own words",
+      "request": "Written by an agent, you only approved it",
+      "other": "It is not known who wrote this"
     }
   },
   "errorPage": {

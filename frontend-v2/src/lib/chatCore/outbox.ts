@@ -13,7 +13,7 @@
  */
 import { attachments } from "./clean";
 import type { Position } from "./store";
-import type { SentAttachment } from "./types";
+import type { Origin, SentAttachment } from "./types";
 
 export type OutboxPhase =
   | "sending"
@@ -27,6 +27,9 @@ export type OutboxPhase =
   | "returning"
   /** Nobody answered for a while: `reason` is a code; one tap asks again. */
   | "unreturned"
+  /** Came back with a stop and is not the operator's own (`from`): it is not
+   *  put into the field by itself. */
+  | "found"
   /** Nobody can say whether the agent got it, so it is not taken back. The
    *  whole text is here. */
   | "doubtful"
@@ -52,6 +55,8 @@ export interface OutboxItem {
   /** Of a message being taken back: into the field, thrown away (that can be
    *  undone), or back into the chat as "not sent" (it was undone). */
   to?: "field" | "bin" | "chat";
+  /** Whose it is, when it is not the operator's. */
+  from?: Origin;
   /** `text` is only its beginning. */
   cut?: boolean;
   /** What came back with one stop goes into the field together, in its order. */

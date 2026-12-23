@@ -18,13 +18,13 @@ import { Prose } from "./Prose";
 import { MayWrite } from "./PermissionCard";
 import { choiceLabel, isRequired, questionFields } from "./question";
 
-export type AnswerFn = (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>) => Promise<boolean>;
+export type AnswerFn = (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, rev?: number) => Promise<boolean>;
 type Value = string | boolean | string[];
 
 const filled = (v: Value | undefined) => typeof v === "boolean" || (Array.isArray(v) ? v.length > 0 : !!v?.trim());
 
 /** `id`: the key of the request's entry; it is answered by it. */
-export function QuestionCard({ id, request, onAnswer }: { id: string; request: RequestEvent; onAnswer: AnswerFn }) {
+export function QuestionCard({ id, rev, request, onAnswer }: { id: string; rev: number; request: RequestEvent; onAnswer: AnswerFn }) {
   const t = useTranslations("chat.question");
   const more = useTranslations("conversation.question");
   const fields = useMemo(() => questionFields(request), [request]);
@@ -44,7 +44,7 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
     if (busy) return;
     setBusy(true);
     // It stays closed after a yes: the card goes when the answer is stored.
-    if (!(await onAnswer(id, action, content))) setBusy(false);
+    if (!(await onAnswer(id, action, content, rev))) setBusy(false);
   };
   const pick = (key: string, value: string | boolean, many: boolean) => {
     if (oneTap) return void submit("accept", { [key]: value });

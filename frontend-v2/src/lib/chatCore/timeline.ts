@@ -35,9 +35,16 @@ export interface MessageItem {
   attachments: SentAttachment[];
   /** The agent's own record has other words for it. */
   differs?: boolean;
-  /** Nobody knows how it came: not shown as the operator's own. */
-  unrecorded?: boolean;
+  /** Taken back, and run all the same. */
+  withdrawn?: boolean;
   status: SentStatus;
+}
+
+export interface OpenRequest {
+  key: string;
+  request: RequestEvent;
+  /** The question as it was seen: an answer names it. */
+  rev: number;
 }
 
 export interface TurnItem {
@@ -50,7 +57,7 @@ export interface TurnItem {
   turnId: string | null;
   steps: Step[];
   /** What waits for the operator. */
-  waiting: { key: string; request: RequestEvent }[];
+  waiting: OpenRequest[];
   answers: { key: string; text: string; growing: boolean }[];
   files: FileChange[];
 }
@@ -61,7 +68,7 @@ export interface NoteItem {
   at: Position;
   note: Note;
   /** It waits its turn (a message that is not the operator's own). */
-  waits?: { messageId: string | null; cut: boolean };
+  waits?: { messageId: string | null; cut: boolean; state: "accepted" | "queued" | "starting" | "lost" };
 }
 
 export type TimelineItem = MessageItem | TurnItem | NoteItem;
@@ -102,8 +109,12 @@ export const isReadable = (e: ChatEntry): boolean => !SILENT.has(e.event.kind);
  *  chain: it may well be the operator's own. */
 const isUnrecorded = (e: ChatEntry) => e.event.kind === "notice" && e.event.code === "no_record";
 
-/** Not said to come from somebody else than the operator. */
-const isOperator = (ev: MessageEvent) => ev.role === "user" && (ev.origin ? ev.origin === "operator" : ev.record !== "place");
+/** Said to be the operator's. Not saying it means that nobody knows, and then it
+ *  is not shown as theirs. */
+const isOperator = (ev: MessageEvent) => ev.role === "user" && ev.origin === "operator" && ev.record !== "none";
+
+/** What waits and is not the operator's own, with enough to ask for it. */
+export const waitingOf = (i: TimelineItem) => (i.type === "note" && i.waits && i.note.kind === "message" ? { ...i.waits, text: i.note.text, from: i.note.origin ?? ("other" as const) } : null);
 
 /** May this view open the chat? Only where the program confirms the ids of
  *  messages; every other chat keeps today's view. */
@@ -169,7 +180,7 @@ function sameItem(a: TimelineItem, b: TimelineItem): boolean {
   if (a.type === "note") return a.note === (b as NoteItem).note && !a.waits && !(b as NoteItem).waits;
   if (a.type === "message") {
     const o = b as MessageItem;
-    return a.text === o.text && a.cut === o.cut && a.differs === o.differs && a.unrecorded === o.unrecorded && a.messageId === o.messageId && same(a.status, o.status) && sameList(a.attachments, o.attachments);
+    return a.text === o.text && a.cut === o.cut && a.differs === o.differs && a.withdrawn === o.withdrawn && a.messageId === o.messageId && same(a.status, o.status) && sameList(a.attachments, o.attachments);
   }
   const o = b as TurnItem;
   // The files come from the steps: equal steps, equal files.
@@ -245,6 +256,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
       text: ev.text,
       attachments: ev.attachments ?? [],
       differs: ev.differs,
+      withdrawn: ev.withdrawn,
       status: statusOf(ev.message ? turnOfMessage.get(ev.message) : undefined, newestMessage === e.key, stored),
     });
   };
@@ -297,7 +309,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
       const on = runs(e.turn);
       const step = once(ev, `${on}`, () => requestStep(e.key, ev, on));
       addStep(item, step);
-      if (step.status === "waiting") item.waiting.push({ key: e.key, request: ev });
+      if (step.status === "waiting") item.waiting.push({ key: e.key, request: ev, rev: e.rev });
       continue;
     }
     // What was read along with the message: between it and the answer, also when
@@ -312,16 +324,17 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     else items.push({ type: "note", key: e.key, at: { ts: e.ts, seq: e.seq }, note: ev });
   }
 
-  const messageIds = new Set([...messages.keys(), ...[...unrecorded.keys()].flatMap((k) => (k.startsWith("msg:") ? [k.slice(4)] : []))]);
+  const messageIds = new Set([...messages.keys(), ...foreign.keys(), ...[...unrecorded.keys()].flatMap((k) => (k.startsWith("msg:") ? [k.slice(4)] : []))]);
   for (const [n, q] of (s.state?.queue ?? []).entries()) {
-    if (q.messageId && (messageIds.has(q.messageId) || foreign.has(q.messageId))) continue;
-    if ((q.origin ?? "operator") !== "operator") {
-      items.push({ type: "note", key: `waiting:${q.messageId ?? n}`, at: { ts: null, seq: items.length }, note: { kind: "message", role: "user", text: q.text, origin: q.origin }, waits: { messageId: q.messageId, cut: (q.chars ?? 0) > q.text.length } });
+    if (q.messageId && messageIds.has(q.messageId)) continue;
+    if (q.origin !== "operator" || q.record === "none") {
+      if (q.messageId) messageIds.add(q.messageId);
+      items.push({ type: "note", key: `waiting:${q.messageId ?? n}`, at: { ts: null, seq: items.length }, note: { kind: "message", role: "user", text: q.text, origin: q.origin === "operator" ? "other" : q.origin }, waits: { messageId: q.messageId, cut: (q.chars ?? 0) > q.text.length, state: q.state === "handed_over" ? "starting" : q.state } });
       continue;
     }
     if (q.messageId) messageIds.add(q.messageId);
     // It has no place yet: behind everything that has one.
-    items.push({ type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, unrecorded: q.record === "none", attachments: q.attachments ?? [], status: { kind: q.state === "handed_over" ? "starting" : q.state } });
+    items.push({ type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: { kind: q.state === "handed_over" ? "starting" : q.state } });
   }
 
   const unheard = s.state?.turn?.status === "unknown";

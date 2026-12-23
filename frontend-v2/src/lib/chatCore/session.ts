@@ -7,7 +7,7 @@
  */
 import { createOutbox, type Outbox, type OutboxItem, type Told } from "./outbox";
 import { EMPTY, comparePosition, reduce, visibleEntries, type ChatAction, type ChatStore, type Position } from "./store";
-import { buildTimeline, isReadable, type MessageItem, type Timeline } from "./timeline";
+import { buildTimeline, isReadable, waitingOf, type MessageItem, type Timeline } from "./timeline";
 import { Refused, type StreamFrame, type Transport, type Withdrawn } from "./transport";
 import type { SentAttachment } from "./types";
 
@@ -106,14 +106,14 @@ const reasonOf = (e: unknown): string => (e instanceof Refused ? e.reason : "no_
 const isSignedOut = (e: unknown): boolean => e instanceof Refused && e.status === 401;
 const askDelay = (tries: number) => Math.min(ASK_BASE_MS * 2 ** tries, ASK_MAX_MS);
 /** On their way from the server to the field: not shown as sent any more. */
-const RETURNING = new Set<OutboxItem["phase"]>(["returning", "returned", "unreturned", "part", "doubtful"]);
+const RETURNING = new Set<OutboxItem["phase"]>(["returning", "returned", "unreturned", "part", "doubtful", "found"]);
 const isReturning = (i: OutboxItem) => RETURNING.has(i.phase);
 
 /** Its turn has begun after all. */
 const hasEntry = (s: ChatStore, messageId: string) => [...s.entries.values()].some((e) => e.key === `msg:${messageId}`);
 
 /** What is known of a message that waits: enough to ask for the rest. */
-type Waiting = Pick<OutboxItem, "messageId" | "text" | "cut" | "attachments">;
+type Waiting = Pick<OutboxItem, "messageId" | "text" | "cut" | "attachments" | "from">;
 
 export class ChatSession {
   private snap: ChatSnapshot;
@@ -588,7 +588,7 @@ export class ChatSession {
   readonly discard = (messageId: string): void => {
     const item = this.itemOf(messageId);
     // Unconfirmed: it may have arrived, so there is nothing to promise yet.
-    if (!item || (item.phase !== "failed" && item.phase !== "part")) return;
+    if (!item || !["failed", "part", "found"].includes(item.phase)) return;
     this.forget(messageId);
     this.toBin(item);
     if (item.phase === "failed") void this.withdraw(item);
@@ -606,7 +606,7 @@ export class ChatSession {
     if (!old) return;
     clearTimeout(this.undoTimer);
     this.set({ discarded: null });
-    if (old.phase === "part") return this.keep(old);
+    if (old.phase === "part" || old.phase === "found") return this.keep(old);
     if (old.unsent || this.withdrawn.has(old.messageId)) return this.asNew(old);
     this.keep({ ...old, phase: "returning", to: "chat" });
     void this.bringBack(old.messageId);
@@ -621,7 +621,7 @@ export class ChatSession {
   /** Puts a failed message, or the rest of one, into the field to change it. */
   readonly edit = (messageId: string): void => {
     const item = this.itemOf(messageId);
-    if (!item || !["failed", "part", "doubtful"].includes(item.phase)) return;
+    if (!item || !["failed", "part", "doubtful", "found"].includes(item.phase)) return;
     // Files the server does not know any more cannot go out again.
     this.setItem(messageId, { phase: "returned", to: "field", batch: undefined, ...(item.reason === "attachment_unknown" ? { attachments: [] } : {}) });
     if (item.phase === "failed") void this.withdraw(item);
@@ -676,9 +676,11 @@ export class ChatSession {
    * reload too: an answer that got lost loses no word.
    */
   readonly retract = async (messageId: string, to: "field" | "bin" = "field"): Promise<void> => {
-    const shown = this.snap.timeline.items.find((i): i is MessageItem => i.type === "message" && i.messageId === messageId);
+    const { items } = this.snap.timeline;
+    const other = items.flatMap((i) => waitingOf(i) ?? []).find((w) => w.messageId === messageId);
+    const shown = other ? { ...other, attachments: [] } : items.find((i): i is MessageItem => i.type === "message" && i.messageId === messageId);
     if (!shown || (this.itemOf(messageId) && this.itemOf(messageId)?.phase !== "unreturned")) return;
-    this.takeBack({ messageId, text: shown.text, cut: shown.cut, attachments: shown.attachments }, { to });
+    this.takeBack({ messageId, text: shown.text, cut: shown.cut, attachments: shown.attachments, from: other?.from }, { to });
     await this.bringBack(messageId);
   };
 
@@ -746,7 +748,7 @@ export class ChatSession {
     }
     // The server had no words, and here is only their beginning: that is said,
     // it does not pass for the whole.
-    this.setItem(messageId, whole.cut ? { ...whole, phase: "part" } : whole);
+    this.setItem(messageId, item.from ? { ...whole, phase: "found" } : whole.cut ? { ...whole, phase: "part" } : whole);
   }
 
   /** The field has it now. */
@@ -773,7 +775,13 @@ export class ChatSession {
     }, STOP_PATIENCE_MS);
     const waits = new Set(["queued", "accepted", "starting"]);
     const waiting: Waiting[] = [
-      ...items.flatMap((i): Waiting[] => (i.type === "message" && i.messageId && waits.has(i.status.kind) ? [{ messageId: i.messageId, text: i.text, cut: i.cut, attachments: i.attachments }] : [])),
+      // In the order of the queue. What is not the operator's own is accounted
+      // for as well, but never put into the field.
+      ...items.flatMap((i): Waiting[] => {
+        const other = waitingOf(i);
+        if (other) return other.messageId && other.state !== "lost" ? [{ messageId: other.messageId, text: other.text, cut: other.cut, attachments: [], from: other.from }] : [];
+        return i.type === "message" && i.messageId && waits.has(i.status.kind) ? [{ messageId: i.messageId, text: i.text, cut: i.cut, attachments: i.attachments }] : [];
+      }),
       ...this.snap.outbox.filter((i) => i.phase === "accepted"),
     ];
     /** Of this tap: names the stop, and what comes back with it. */
@@ -781,7 +789,7 @@ export class ChatSession {
     const now = this.now();
     const order = waiting.map((m) => m.messageId);
     const place = (id: string) => now + order.indexOf(id);
-    const hold = (m: Waiting, more: Partial<OutboxItem> = {}) => this.takeBack({ messageId: m.messageId, text: m.text, cut: m.cut, attachments: m.attachments }, { to: "field", batch, createdAt: place(m.messageId), ...more });
+    const hold = (m: Waiting, more: Partial<OutboxItem> = {}) => this.takeBack({ messageId: m.messageId, text: m.text, cut: m.cut, attachments: m.attachments, from: m.from }, { to: "field", batch, createdAt: place(m.messageId), ...more });
     let answer: Awaited<ReturnType<Transport["cancel"]>>;
     try {
       answer = await this.transport.cancel(batch).catch((e: unknown) => {
@@ -804,11 +812,7 @@ export class ChatSession {
         return;
       }
     }
-    const { withdrawn: all = [], kept = [] } = answer ?? {};
-    // What the operator did not write never lands in the field: sent from
-    // there it would be in the operator's name.
-    const others = items.flatMap((i) => (i.type === "note" && i.waits && i.note.kind === "message" ? [{ id: i.waits.messageId, cut: i.waits.cut, text: i.note.text }] : []));
-    const withdrawn = all.filter((m) => !others.some((o) => (m.messageId ? o.id === m.messageId : o.id === null && (o.cut ? !!m.text?.startsWith(o.text) : o.text === m.text))));
+    const { withdrawn = [], kept = [] } = answer ?? {};
     if (kept.length) {
       for (const id of kept) if (this.itemOf(id)?.batch === batch) this.forget(id);
       this.set({ kept: new Set([...this.snap.kept, ...kept]) });
@@ -816,25 +820,34 @@ export class ChatSession {
     }
     // In the order they were sent; one without an id came from the other view.
     const after = this.end();
+    const isText = (m: Pick<Waiting, "text" | "cut">, text: string) => (m.cut ? text.startsWith(m.text) : text === m.text);
+    const nameless = items.flatMap((i) => waitingOf(i) ?? []).filter((w) => !w.messageId);
+    /** Whose text came back: `undefined` = the operator's. What nothing here
+     *  says to be theirs is not taken for it; sent from the field it would go
+     *  out in their name. */
+    const whose = (m: Withdrawn): OutboxItem["from"] => {
+      const known = m.messageId ? waiting.find((w) => w.messageId === m.messageId) : waiting.find((w) => !w.from && isText(w, m.text ?? ""));
+      return known ? known.from : (nameless.find((n) => isText(n, m.text ?? ""))?.from ?? "other");
+    };
     let last = now + waiting.length;
-    for (const m of withdrawn) this.keep({ messageId: m.messageId ?? this.newId(), text: m.text ?? "", attachments: m.attachments ?? [], after, createdAt: m.messageId && order.includes(m.messageId) ? place(m.messageId) : last++, phase: "returned", to: "field", batch });
+    for (const m of withdrawn) this.keep({ messageId: m.messageId ?? this.newId(), text: m.text ?? "", attachments: m.attachments ?? [], after, createdAt: m.messageId && order.includes(m.messageId) ? place(m.messageId) : last++, phase: whose(m) ? "found" : "returned", from: whose(m), to: "field", batch });
     const named = new Set([...withdrawn.map((m) => m.messageId), ...kept]);
     const missing = waiting.filter((m) => !named.has(m.messageId));
     // Words that came without their id may be those of a message that is named
     // in the queue. It is withdrawn all the same, but its words stand there once.
-    const nameless = withdrawn.filter((m) => !m.messageId).map((m) => m.text ?? "");
+    const unnamed = withdrawn.filter((m) => !m.messageId).map((m) => m.text ?? "");
     const isTwin = (m: Waiting) => {
-      const at = nameless.findIndex((text) => (m.cut ? text.startsWith(m.text) : text === m.text));
-      if (at >= 0) nameless.splice(at, 1);
+      const at = unnamed.findIndex((text) => isText(m, text));
+      if (at >= 0) unnamed.splice(at, 1);
       return at >= 0;
     };
     for (const m of missing) hold(m, { twin: isTwin(m) });
     for (const m of missing) void this.bringBack(m.messageId);
   };
 
-  readonly answer = async (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<boolean> => {
+  readonly answer = async (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, rev?: number): Promise<boolean> => {
     try {
-      await this.transport.answer(key, action, content);
+      await this.transport.answer(key, action, content, rev);
       return true;
     } catch (e) {
       if (isSignedOut(e)) this.signedOut();

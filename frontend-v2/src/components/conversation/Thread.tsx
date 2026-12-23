@@ -1,17 +1,17 @@
 "use client";
 
-import { memo, useMemo, useRef } from "react";
+import { memo, useContext, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { IconArrowDown } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { Divider, Skeleton, Spinner } from "@/components/foundation/Indicators";
 import { ScrollAnchorContext } from "@/components/chat/useScrollAnchor";
-import { isForThisView, placeAfter } from "@/lib/chatCore/timeline";
+import { isForThisView, placeAfter, waitingOf, type NoteItem } from "@/lib/chatCore/timeline";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { Foreign } from "./Foreign";
 import { Guard } from "./Guard";
 import { LocalMessage, SentMessage, SignIn } from "./OperatorMessage";
-import { OtherViewLink } from "./PermissionCard";
+import { MayWrite, OtherViewLink } from "./PermissionCard";
 import { NoteText } from "./StepRow";
 import { Turn } from "./Turn";
 import { waitsForRest } from "./useDraft";
@@ -33,6 +33,17 @@ function Loading({ label }: { label: string }) {
   );
 }
 
+/** A task, a wake-up and a handoff are the program's own business; anything else
+ *  that waits may be meant by the operator. */
+const THEIR_OWN = new Set(["task", "nudge", "handoff"]);
+function TakeBack({ item, onTakeBack }: { item: NoteItem; onTakeBack: (id: string) => Promise<void> }) {
+  const t = useTranslations("conversation.message");
+  const waits = waitingOf(item);
+  const id = waits?.messageId;
+  if (!useContext(MayWrite) || !id || THEIR_OWN.has(waits.from)) return null;
+  return <Button variant="ghost" size="sm" className="-ml-2.5 self-start text-ui-foreground touch:-ml-3" onClick={() => void onTakeBack(id)}>{t("takeBack")}</Button>;
+}
+
 const Centered = ({ children }: { children: React.ReactNode }) => <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center text-sm text-ui-muted-foreground">{children}</div>;
 
 /** Drawn again for the chat, not for every letter typed into the field. */
@@ -40,9 +51,12 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
   const t = useTranslations("conversation");
   const { store, timeline, outbox } = chat;
   // On the way back into the field: this device's own bubble says so.
-  const back = new Set(outbox.filter((i) => i.phase === "returning" || i.phase === "returned" || i.phase === "doubtful").map((i) => i.messageId));
+  const back = new Set(outbox.filter((i) => i.phase === "returning" || i.phase === "returned" || i.phase === "doubtful" || i.phase === "found").map((i) => i.messageId));
   const shown = outbox.filter((i) => (i.phase === "returned" ? waitsForRest(i, outbox) : i.phase !== "unreturned" || !timeline.messageIds.has(i.messageId)));
-  const items = placeAfter(back.size ? timeline.items.filter((i) => i.type !== "message" || !i.messageId || !back.has(i.messageId)) : timeline.items, shown);
+  const items = placeAfter(back.size ? timeline.items.filter((i) => {
+        const id = i.type === "message" ? i.messageId : i.type === "note" ? i.waits?.messageId : null;
+        return !id || !back.has(id);
+      }) : timeline.items, shown);
   const [first] = items;
   const { box, content, atEnd, toEnd, isReading, anchor } = useFollow(first ? ("type" in first ? first.key : first.messageId) : null);
 
@@ -95,7 +109,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
         return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} /></Guard>;
       }
       const divider = away?.firstKey === item.key ? <Divider key="away">{away.label}</Divider> : null;
-      if (item.type === "note") return [divider, <Guard key={item.key} of={item} instead={part}>{"code" in item.note && item.note.code === "no_record" ? <Foreign origin="none" text={item.note.text} /> : item.note.kind === "message" ? <Foreign origin={item.note.origin} text={item.note.text} cut={item.waits?.cut} waits={!!item.waits} /> : <p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>}</Guard>];
+      if (item.type === "note") return [divider, <Guard key={item.key} of={item} instead={part}>{"code" in item.note && item.note.code === "no_record" ? <Foreign origin="none" text={item.note.text} /> : item.note.kind === "message" ? <Foreign origin={item.note.origin} text={item.note.text} cut={item.waits?.cut} waits={item.waits?.state} differs={item.note.differs} withdrawn={item.note.withdrawn}><TakeBack item={item} onTakeBack={session.retract} /></Foreign> : <p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>}</Guard>];
       // The same key as on the way out: the bubble stays where it is.
       return [divider, <Guard key={item.messageId ?? item.key} of={item} instead={part}><SentMessage item={item} kept={!!item.messageId && chat.kept.has(item.messageId)} retrying={!!item.messageId && chat.retrying.has(item.messageId)} onRetry={session.tryAgain} onTakeBack={session.retract} /></Guard>];
     });

@@ -17,7 +17,7 @@ import type { MessageItem } from "@/lib/chatCore/timeline";
 import type { SentAttachment } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
 import { Clamp } from "./Clamp";
-import { Foreign } from "./Foreign";
+import { Foreign, RecordHints } from "./Foreign";
 import { plain } from "@/lib/chatCore/steps";
 import { reasonText, wordOf } from "./format";
 import { MayWrite } from "./PermissionCard";
@@ -101,6 +101,21 @@ export function SignIn() {
 export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscard, onEdit }: { item: OutboxItem; onRetry: (id: string) => void; onDiscard: (id: string) => void; onEdit: (id: string) => void }) {
   const t = useTranslations("conversation");
   const { phase, reason } = item;
+  if (phase === "found" || ((phase === "returning" || phase === "unreturned") && item.from))
+    return (
+      <Foreign origin={item.from} text={item.text} cut={item.cut}>
+        <div role="status" className="flex flex-wrap items-center gap-x-1 text-xs">
+          <span>{t(phase === "found" ? "message.found" : phase === "returning" ? "message.returning" : "message.unreturned")}</span>
+          {phase === "unreturned" ? <Retry onClick={() => onRetry(item.messageId)} /> : null}
+          {phase === "found" ? (
+            <Actions>
+              <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+              <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} onClick={() => onDiscard(item.messageId)}><IconTrash aria-hidden stroke={STROKE} /></Button>
+            </Actions>
+          ) : null}
+        </div>
+      </Foreign>
+    );
   return (
     <article data-message={item.messageId} data-phase={phase} className={ARTICLE}>
       <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={["failed", "unconfirmed", "unreturned", "part", "doubtful"].includes(phase) ? "failed" : phase === "sending" || phase === "returning" || phase === "returned" ? "pale" : undefined} />
@@ -215,8 +230,8 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   }
   return (
     <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
-      {item.unrecorded ? <Foreign origin="none" text={item.text} cut={item.cut} /> : <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />}
-      {item.differs ? <p className="text-right text-xs text-ui-muted-foreground">{t("message.differs")}</p> : null}
+      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />
+      <div className="text-right"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
       {line ? <Line>{line}</Line> : null}
     </article>
   );

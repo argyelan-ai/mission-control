@@ -130,7 +130,7 @@ export function NoteText({ note }: { note: Note }) {
     case "compaction":
       return <>{t("step.summarised")}</>;
     case "message":
-      return <Foreign origin={note.origin} text={note.text} />;
+      return <Foreign origin={note.origin} text={note.text} differs={note.differs} withdrawn={note.withdrawn} />;
     case "error":
     case "notice": {
       const words = wordOf(t, "code", note.code);

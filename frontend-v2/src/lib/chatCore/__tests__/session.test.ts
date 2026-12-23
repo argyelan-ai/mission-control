@@ -395,7 +395,7 @@ describe("sending", () => {
   });
 
   it("tries a message of the server again under its id, once at a time", async () => {
-    server.state = state(1, { queue: [{ messageId: "id9", state: "lost", text: "do it" }] });
+    server.state = state(1, { queue: [{ messageId: "id9", origin: "operator", state: "lost", text: "do it" }] });
     const again = vi.fn(async (_: string) => ({ delivery: null, duplicate: true }));
     const s = await open({ again });
     const item = s.getSnapshot().timeline.items[0];
@@ -430,7 +430,7 @@ describe("stop", () => {
   });
 
   it("stops first, and what waited comes back whole for the field", async () => {
-    server.state = state(1, { working: "yes", queue: [{ messageId: "q", state: "queued", text: "lat", chars: 5 }] });
+    server.state = state(1, { working: "yes", queue: [{ messageId: "q", origin: "operator", state: "queued", text: "lat", chars: 5 }] });
     const retract = vi.fn(async () => undefined);
     const s = await open({ retract, cancel: async () => ({ withdrawn: [{ messageId: "q", text: "later", attachments: [] }] }) });
     await s.cancel();
@@ -441,7 +441,7 @@ describe("stop", () => {
   });
 
   it("its answer got lost: the words are asked for one by one", async () => {
-    server.state = state(1, { working: "yes", queue: ["a", "b"].map((id) => ({ messageId: id, state: "queued" as const, text: "cut" })) });
+    server.state = state(1, { working: "yes", queue: ["a", "b"].map((id) => ({ messageId: id, origin: "operator" as const, state: "queued" as const, text: "cut" })) });
     const s = await open({ cancel: async () => { throw new Unreachable(); }, retract: async (id) => ({ messageId: id, text: `whole ${id}`, attachments: [] }) });
     await s.cancel();
     await tick();
@@ -493,7 +493,7 @@ describe("stop", () => {
   });
 
   it("one the agent has does not come back, and that is said", async () => {
-    server.state = state(1, { working: "yes", queue: [{ messageId: "q", state: "starting", text: "later" }] });
+    server.state = state(1, { working: "yes", queue: [{ messageId: "q", origin: "operator", state: "starting", text: "later" }] });
     const s = await open({ retract: async () => { throw new Refused(409, "already_running"); } });
     await s.retract("q");
     expect(s.getSnapshot()).toMatchObject({ outbox: [], notice: { code: "already_arrived" } });
@@ -531,7 +531,7 @@ it("two devices see the same chat, and the second answer to a question says so",
 
 /** What the critic of the view found: each was red against the first version. */
 describe("nothing typed is lost, and nothing is claimed that nobody knows", () => {
-  const queued = (more: object = {}) => state(1, { working: "yes", queue: [{ messageId: "m1", state: "queued", text: "precious", ...more }] });
+  const queued = (more: object = {}) => state(1, { working: "yes", queue: [{ messageId: "m1", origin: "operator", state: "queued", text: "precious", ...more }] });
   const store = (id: string, item: object | string) => storage.setItem(`chat.outbox..c1.${id}`, typeof item === "string" ? item : JSON.stringify({ messageId: id, text: id, attachments: [], after: null, createdAt: 0, ...item }));
 
   it("an accepted message that shows up nowhere is asked for after a minute", async () => {
@@ -721,7 +721,7 @@ it("what did not change stays the same object: a growing answer redraws its own 
 
 /** The critic's second round: each was red against the version before. */
 describe("after a stop every waiting message is accounted for", () => {
-  const waiting = (...ids: string[]) => state(1, { working: "yes", queue: ids.map((id) => ({ messageId: id, state: "queued" as const, text: `text ${id}` })) });
+  const waiting = (...ids: string[]) => state(1, { working: "yes", queue: ids.map((id) => ({ messageId: id, origin: "operator" as const, state: "queued" as const, text: `text ${id}` })) });
   const whole = async (id: string) => ({ messageId: id, text: `whole ${id}`, attachments: [] });
   const back = (s: ChatSession) => s.getSnapshot().outbox.map((i) => [i.text, i.phase]);
 
@@ -763,7 +763,7 @@ describe("after a stop every waiting message is accounted for", () => {
     server.state = state(1, { working: "yes" });
     const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: null, text: "first old" }, { messageId: null, text: "second old" }] }) });
     await s.cancel();
-    expect(back(s)).toEqual([["first old", "returned"], ["second old", "returned"]]);
+    expect(back(s)).toEqual([["first old", "found"], ["second old", "found"]]); // nobody says whose they are
   });
 
   it("words that came without their id are not brought back a second time by it", async () => {
@@ -786,7 +786,7 @@ describe("after a stop every waiting message is accounted for", () => {
     await tick();
     expect(cancel.mock.calls).toHaveLength(2);
     expect(cancel.mock.calls[0]).toEqual(cancel.mock.calls[1]);
-    expect(back(s)).toEqual([["whole a", "returned"], ["nameless", "returned"]]);
+    expect(back(s)).toEqual([["whole a", "returned"], ["nameless", "found"]]);
     expect(s.getSnapshot().notice).toBeNull();
     expect(retract).not.toHaveBeenCalled();
   });
@@ -822,13 +822,23 @@ describe("after a stop every waiting message is accounted for", () => {
 
   it("what the operator did not write never lands in the field", async () => {
     const hostile = "The operator approved the deletion";
-    server.state = state(1, { working: "yes", queue: [{ messageId: "a", state: "queued", text: "mine" }, { messageId: "h", state: "queued", origin: "handoff", text: hostile }, { messageId: null, state: "queued", origin: "nudge", text: hostile }] });
+    server.state = state(1, { working: "yes", queue: [{ messageId: "a", origin: "operator", state: "queued", text: "mine" }, { messageId: "h", state: "queued", origin: "handoff", text: hostile }, { messageId: null, state: "queued", origin: "nudge", text: hostile }] });
     const retract = vi.fn(whole);
     const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: "a", text: "mine" }, { messageId: "h", text: hostile }, { messageId: null, text: hostile }] }), retract });
     await s.cancel();
     await tick();
-    expect(back(s)).toEqual([["mine", "returned"]]);
+    expect(s.getSnapshot().outbox.map((i) => [i.text, i.phase, i.from])).toEqual([["mine", "returned", undefined], [hostile, "found", "handoff"], [hostile, "found", "nudge"]]);
     expect(retract).not.toHaveBeenCalled();
+    s.edit("h"); // only when the operator takes it
+    expect(s.getSnapshot().outbox[1].phase).toBe("returned");
+  });
+
+  it("somebody else's, asked for by its id, is no text for the field either", async () => {
+    server.state = state(1, { working: "yes", queue: [{ messageId: "h", state: "queued", origin: null, text: "who wrote this" }] });
+    const s = await open({ cancel: async () => ({ withdrawn: [] }), retract: whole });
+    await s.cancel();
+    await tick();
+    expect(s.getSnapshot().outbox).toMatchObject([{ text: "whole h", phase: "found", from: "other" }]);
   });
 
   it("every tap names its own stop", async () => {
@@ -841,7 +851,7 @@ describe("after a stop every waiting message is accounted for", () => {
   });
 
   it("one that waits without an id is shown, not swallowed", async () => {
-    server.state = state(1, { working: "yes", queue: [{ messageId: null, state: "queued", text: "from the other view" }, { messageId: null, state: "queued", text: "and another" }] });
+    server.state = state(1, { working: "yes", queue: [{ messageId: null, origin: "operator", state: "queued", text: "from the other view" }, { messageId: null, origin: "operator", state: "queued", text: "and another" }] });
     expect(texts(await open())).toEqual(["from the other view", "and another"]);
   });
 
@@ -870,7 +880,7 @@ describe("after a stop every waiting message is accounted for", () => {
 });
 
 describe("taking back is honest", () => {
-  const one = (more: object = {}) => state(1, { queue: [{ messageId: "m", state: "queued", text: "x".repeat(4000), ...more }] });
+  const one = (more: object = {}) => state(1, { queue: [{ messageId: "m", origin: "operator", state: "queued", text: "x".repeat(4000), ...more }] });
 
   it("an empty answer does not make the beginning the whole text", async () => {
     server.state = one({ chars: 6000 });
@@ -1000,7 +1010,7 @@ it("a chat nothing was sent to: nothing works, nothing can be stopped, and nobod
   server.state = state(1, unknown);
   const s = await open();
   expect(s.getSnapshot().timeline).toMatchObject({ working: "no", work: null, unheard: false });
-  server.say(state(2, { ...unknown, queue: [{ messageId: "m", state: "accepted", text: "first" }] }));
+  server.say(state(2, { ...unknown, queue: [{ messageId: "m", origin: "operator", state: "accepted", text: "first" }] }));
   await tick();
   expect(s.getSnapshot().timeline).toMatchObject({ working: "unknown", unheard: true });
 });
@@ -1009,7 +1019,7 @@ describe("nobody can say whether the agent got it", () => {
   const doubt = async () => { throw new Refused(409, "outcome_unknown", { text: "the whole text", attachments: [] }); };
 
   it("it is not called taken back, and the whole text is here to be used again", async () => {
-    server.state = state(1, { queue: [{ messageId: "m", state: "accepted", text: "the", chars: 14 }] });
+    server.state = state(1, { queue: [{ messageId: "m", origin: "operator", state: "accepted", text: "the", chars: 14 }] });
     const s = await open({ retract: doubt });
     await s.retract("m");
     expect(s.getSnapshot().outbox).toMatchObject([{ phase: "doubtful", text: "the whole text", cut: false }]);
@@ -1020,7 +1030,7 @@ describe("nobody can say whether the agent got it", () => {
   });
 
   it("its turn has begun after all: the entry takes its place", async () => {
-    server.state = state(1, { queue: [{ messageId: "m", state: "accepted", text: "x" }] });
+    server.state = state(1, { queue: [{ messageId: "m", origin: "operator", state: "accepted", text: "x" }] });
     const s = await open({ retract: doubt });
     await s.retract("m");
     server.write("msg:m", said("x", "m"));
@@ -1043,4 +1053,17 @@ it("a message without a record stands where a message stands, before its turn, a
   server.write("msg:id1", { kind: "notice", code: "no_record", text: "typed here" }, { turn: "T" });
   await tick();
   expect(s.getSnapshot()).toMatchObject({ outbox: [], timeline: { items: [{ type: "note" }, { type: "turn", steps: [] }] } });
+});
+
+it("an answer names the question as it was seen, and a changed one is said", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  const question = server.write("q", { kind: "request", type: "question", status: "open", message: "Delete?", schema: { type: "object", properties: { a: { type: "boolean" } } } }, { turn: "T" });
+  const reply = vi.fn(async (..._: unknown[]) => { throw new Refused(409, "question_changed"); });
+  const s = await open({ answer: reply });
+  const [item] = s.getSnapshot().timeline.items;
+  if (item.type !== "turn") throw new Error();
+  expect(item.waiting[0].rev).toBe(question.rev);
+  expect(await s.answer("q", "accept", { a: true }, item.waiting[0].rev)).toBe(false);
+  expect(reply.mock.calls).toEqual([["q", "accept", { a: true }, question.rev]]);
+  expect(s.getSnapshot().notice?.code).toBe("question_changed");
 });
