@@ -381,6 +381,68 @@ def test_new_typed_after_a_stop_goes_before_what_waits(chat):
     assert chat.sess.state()["resets"][-1]["outcome"] == "done"
 
 
+@pytest.fixture
+def new_takes(chat, monkeypatch):
+    """`/new` on the process that serves, and Stop falls into it."""
+    child, inside = chat.children[0], threading.Event()
+    real = child.new_session
+
+    def new_session(*a, **k):
+        inside.set()
+        time.sleep(1.0)
+        return real(*a, **k)
+
+    monkeypatch.setattr(child, "new_session", new_session)
+    chat.delegate()
+    chat.stop()
+    chat.sess.new_session(mode="queue")
+    assert inside.wait(3)
+    return chat
+
+
+def test_stop_in_new_leaves_a_healthy_agent_alone(new_takes, soon):
+    chat, pid = new_takes, new_takes.children[0]._proc.pid
+    chat.stop()
+    assert _lives(pid) and len(chat.children) == 1 and _notices(chat) == [] and cards(chat.sess.transcript_path) == []
+    assert chat.sess.state()["resets"][-1]["outcome"] == "done"
+
+
+def test_stop_in_new_ends_one_that_hangs_and_says_so(new_takes, soon):
+    chat, pid = new_takes, _freeze(new_takes)
+    began = time.monotonic()
+    chat.sess.cancel()
+    time.sleep(0.2)
+    assert _lives(pid), "it has the same time as ever"
+    assert chat.sess.wait_idle(8) and time.monotonic() - began < 5 and not _lives(pid)
+    assert _notices(chat)[-1] == "agent_ended_by_stop"
+    chat.sess.prompt("next")
+    assert chat.sess.wait_idle(5) and chat.end_of_turn() == "stop"
+
+
+def test_the_number_of_a_child_that_is_over_is_somebody_elses():
+    class Over:
+        stdin = stdout = stderr = None
+
+        def __init__(self, pid):
+            self.pid = pid
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+
+    other = subprocess.Popen(["sleep", "30"])
+    client = acp_client.ACPClient(command=["true"])
+    client._proc = Over(other.pid)
+    try:
+        client.end_hard()
+        assert other.poll() is None
+    finally:
+        other.kill()
+        other.wait()
+
+
 def test_two_presses_end_it_once(chat, soon, monkeypatch):
     chat.delegate()
     ended, real = [], chat.children[0].end_hard

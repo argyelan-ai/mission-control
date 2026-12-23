@@ -754,19 +754,23 @@ true until then.
   and omp then wakes the model by itself when that one is done (measured).
 - omp counts a job as ended when it has told it to stop. A process that ignores
   the signal lived about 1.2 s longer until omp killed it (measured).
-- **An agent that hangs.** omp answers `session/cancel` within milliseconds,
-  whatever it does: a command that ignores every signal, one that floods, an
-  endless loop, a silent model, a compaction, helpers, a long chat; with a
-  seventh of a processor its slowest answer took 0.4 s (measured). So 5 s
+- **An agent that hangs.** Measured, omp 18.14.2 answers `session/cancel`
+  within milliseconds in a command that ignores every signal, one that floods,
+  an endless loop, helpers, a compaction, a long chat and with a silent model;
+  with a seventh of a processor its slowest answer took 0.4 s. So 5 s
   without the end of the turn mean that it hangs, not that it is slow. Only the
   time in which the agent has the word counts, and it is counted, not read from
   the clock: a machine that slept held the agent too.
 - **Everything it started** is its family of processes, and on Linux also what
   has left that family (every one inherits `MC_ACP_CHILD`): a server the agent
   had left running in the background goes too. They are held first, ended, and
-  looked for again; only when all are gone the stop is confirmed.
-- **Stop while a session is being opened** ends the process that is tried.
-  Nothing was sent; the next message opens the same session again.
+  looked for again; only when all are gone the stop is confirmed. One that has
+  left the family **and** emptied its environment (`env -i setsid …`) cannot be
+  found, so the chat says "as far as they can be found".
+- **Stop while a session is being opened** ends the new process that is tried.
+  Nothing was sent; the next message opens the same session again. `/new` on
+  the process that serves is left to finish; only when that process does not
+  answer a simple question for 5 s either, it is ended like any other.
 - `/new` typed after a Stop runs at once, before what the Stop holds.
 - Only where the harness has such a command (`ChatSession(jobs_command=)`, set
   in `build_session`). Hermes has none: there Stop is `session/cancel` alone.

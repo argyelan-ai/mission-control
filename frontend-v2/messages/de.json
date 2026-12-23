@@ -5029,7 +5029,7 @@
       "model_fallback": "Das zuvor gewählte Modell {previous} ist nicht mehr verfügbar — es wird {current} verwendet.",
       "model_fallbackLabel": "Modell gewechselt",
       "agent_ended_by_stopLabel": "Der Agent wurde beendet",
-      "agent_ended_by_stop": "Er hat auf Stopp nicht geantwortet. Sein Prozess wurde beendet, mit allem, was er gestartet hatte. Das Gespräch geht mit einem neuen weiter.",
+      "agent_ended_by_stop": "Er hat auf Stopp nicht geantwortet. Sein Prozess wurde beendet, und mit ihm die Programme, die er gestartet hatte, auch im Hintergrund, soweit sie sich finden lassen. Das Gespräch geht mit einem neuen weiter.",
       "memory_cutLabel": "Das Gedächtnis des Agenten ist beschädigt",
       "memory_cut": "Vom eigenen Verlauf des Agenten fehlt der letzte Teil. Der Chat zeigt noch alles, aber der Agent weiss vielleicht nicht mehr alles davon.",
       "model_change_failedLabel": "Modell nicht gewechselt",

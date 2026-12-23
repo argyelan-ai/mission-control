@@ -167,11 +167,11 @@ _JOBS_NONE = "No background jobs running."
 #: above zero, before the agent's process is ended instead.
 STOP_COMMAND_TIMEOUT_SECONDS = 5.0
 STOP_SETTLE_SECONDS = 5.0
-#: How long the agent may take to answer Stop itself. omp needs milliseconds,
-#: whatever it does: a command that ignores every signal, one that floods, an
-#: endless loop, a model that says nothing, a compaction, helpers, a long
-#: chat. With a seventh of a processor: 0.4 s (measured, omp 18.14.2). So one
-#: that does not answer hangs; one that is only slow does.
+#: How long the agent may take to answer Stop itself. Measured, omp 18.14.2:
+#: milliseconds in a command that ignores every signal, one that floods, an
+#: endless loop, helpers, a compaction, a long chat and with a model that says
+#: nothing; 0.4 s with a seventh of a processor. So one that does not answer
+#: hangs, and one that is only slow does answer.
 STOP_ANSWER_S = 5.0
 _STOP_POLL_SECONDS = 0.05
 #: `lastStop.via` in the state: how the background work was ended.
@@ -186,8 +186,9 @@ _MEMORY_CUT_TEXT = (
     "missing. The chat still shows everything, but the agent may not know all of it."
 )
 _AGENT_ENDED_TEXT = (
-    "The agent did not answer to Stop. Its process was ended, with everything "
-    "it had started. The conversation goes on with a new one."
+    "The agent did not answer to Stop. Its process was ended, and with it the "
+    "programs it had started, also in the background, as far as they can be "
+    "found. The conversation goes on with a new one."
 )
 #: The card when it could not be confirmed. Only a confirmed stop ends the
 #: turn as `aborted` in the transcript.
@@ -502,6 +503,7 @@ class ChatSession:
         # Stop ended that (`_opens`).
         self._opening: Optional[dict] = None
         self._asked = 0  # a message, or a setting before it, waits for the agent
+        self._asked_new = False  # it is a new session
         # True once the running job's Stop has ended the background work too
         # (or has failed to), and while it is at it: a second press must not
         # cancel the command that does it.
@@ -2404,6 +2406,8 @@ class ChatSession:
                 taken, kept = self._take_back_locked()
                 answer.update(taken_back(taken, kept))
             settling, moving, opening = self._stop_settled, self._moving, self._opening
+            if opening is not None and opening["client"] is None:
+                opening = None  # no process of its own yet, or `/new` on the one that serves
             if busy and opening is not None:
                 if not opening["over"]:
                     opening["over"] = True
@@ -2434,12 +2438,12 @@ class ChatSession:
         return answer
 
     @contextlib.contextmanager
-    def _opens(self, client: Any = None):
+    def _opens(self):
         """While the worker opens a session: nothing was sent yet, so Stop
         ends the process that is tried, whatever it hangs in. The same
         session is opened again with the next message."""
         with self._lock:
-            self._opening = opening = {"client": client, "over": False}
+            self._opening = opening = {"client": None, "over": False}
         try:
             yield opening
         finally:
@@ -2459,17 +2463,18 @@ class ChatSession:
             hung["done"].set()
 
     @contextlib.contextmanager
-    def _asks(self):
+    def _asks(self, new: bool = False):
         """While the agent has the word. Everything else a turn waits for
         (opening a session, what MC has to say) has its own limit and is no
-        sign of a hanging agent."""
+        sign of a hanging agent. `new`: it opens another session, which can
+        take longer than an answer to Stop; whether it hangs is asked."""
         with self._lock:
-            self._asked += 1
+            self._asked, self._asked_new = self._asked + 1, new
         try:
             yield
         finally:
             with self._lock:
-                self._asked -= 1
+                self._asked, self._asked_new = self._asked - 1, False
 
     def _watch_stop(self, client: Any, sid: str, told: threading.Event) -> None:
         """Send the stop, and see that the agent answers it: one that hangs
@@ -2494,8 +2499,15 @@ class ChatSession:
         # Counted, not read from the clock: a machine that slept, or a
         # container that was held, held the agent too.
         left = max(1, round(STOP_ANSWER_S / _STOP_POLL_SECONDS))
+        heard: Optional[threading.Event] = None
         while left:
             time.sleep(_STOP_POLL_SECONDS)
+            with self._lock:
+                new = self._asked_new
+            if new and heard is None:
+                heard = client.answers()
+            if new and heard.is_set():
+                return  # it works on the new session, and that has its own limit
             with self._lock:
                 if self._stop_settled or self._closed or self._turn != turn \
                         or not self._stop_requested or self._client is not client:
@@ -2974,7 +2986,7 @@ class ChatSession:
         mirror's `current` (S1-R5). Caller holds `_lock`."""
         self._busy = True
         self._stop_settled = False
-        self._hung = None
+        self._hung = self._watched = None
         self._idle.clear()
         if job["kind"] == "prompt":
             self._turn += 1
@@ -3004,9 +3016,7 @@ class ChatSession:
             outcome: Optional[dict] = None
             try:
                 if job["kind"] == "new_session":
-                    with self._lock:
-                        there = self._client
-                    with self._opens(there):
+                    with self._opens():
                         self._renew_session(job)
                 elif job["kind"] == "switch":
                     self._run_switch(job)
@@ -3107,7 +3117,8 @@ class ChatSession:
                     pass
                 with self._lock:
                     self._client = client = fresh
-            new_id = self._new_native_session(client)
+            with self._asks(new=True):
+                new_id = self._new_native_session(client)
         except Exception as exc:  # noqa: BLE001 — the old session keeps serving
             self._record_reset(VIA_NEW_SESSION, RESET_FAILED, previous=previous,
                                request_id=request_id)

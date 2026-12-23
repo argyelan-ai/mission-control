@@ -418,10 +418,13 @@ def _signal(pid: int, number: int) -> None:
         pass  # gone, or not ours: whoever asks looks again
 
 
-def _family(root: Optional[int], tag: str) -> dict[int, str]:
-    """``root`` and all it started, the ones it started through them too:
+def _family(child: Optional[subprocess.Popen], tag: str) -> dict[int, str]:
+    """``child`` and all it started, the ones it started through them too:
     pid -> when it began."""
     running = _processes()
+    # Asked after the look: a child that is over gives its number back, and
+    # then it is somebody else's.
+    root = child.pid if child is not None and child.poll() is None else None
     mine = {pid for pid in running if pid == root or _tagged(pid, tag)} - {os.getpid()}
     while more := {pid for pid, (parent, _) in running.items() if parent in mine and pid not in mine}:
         mine |= more
@@ -1102,7 +1105,25 @@ class ACPClient:
 
     def family(self) -> dict[int, str]:
         """The child and everything it started, for :func:`end_all`."""
-        return _family(self._proc.pid if self._proc is not None else None, self._tag)
+        return _family(self._proc, self._tag)
+
+    def answers(self) -> threading.Event:
+        """Set as soon as the child answers a question that costs it nothing
+        (omp: "method not found", at once also while it opens a session)."""
+        heard = threading.Event()
+
+        def ask() -> None:
+            try:
+                self._request("mc/ping", {}, timeout=60.0)
+            except ACPTimeout:
+                return
+            except ACPError as exc:
+                if "no answer to" in f"{exc}" or "failed:" not in f"{exc}":
+                    return  # the process ended, or it could not be asked
+            heard.set()
+
+        threading.Thread(target=ask, name="acp-ping", daemon=True).start()
+        return heard
 
     def end_hard(self) -> Optional[str]:
         """End the child without asking it, and everything it started. None =

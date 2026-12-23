@@ -118,7 +118,7 @@ describe("Chat-Hinweiskarte (model_fallback)", () => {
   });
 
   it.each([
-    ["agent_ended_by_stop", "It did not answer to Stop. Its process was ended, with everything it had started. The conversation goes on with a new one."],
+    ["agent_ended_by_stop", "It did not answer to Stop. Its process was ended, and with it the programs it had started, also in the background, as far as they can be found. The conversation goes on with a new one."],
     ["memory_cut", "The last part of the agent's own record of this conversation is missing. The chat still shows everything, but the agent may not know all of it."],
   ])("%s: says it in the language of the screen, with the warning dot", (code, sentence) => {
     render(<ChatMessage ev={mkNotice({ text: "daemon text", source: { kind: "notice", title: code }, notice: { code } })} />);
