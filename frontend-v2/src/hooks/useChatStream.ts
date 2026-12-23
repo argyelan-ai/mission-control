@@ -619,6 +619,10 @@ export interface UseChatStreamResult {
   capabilities: ChatCapabilities | null;
   /** The agent's own chat is paused (`ChatHistoryResponse.paused`). */
   paused?: boolean;
+  /** When ``paused`` was last read (ms, this browser's clock). */
+  pausedAt?: number;
+  /** Read the history again now. */
+  readAgain?: () => void;
   /** Locally-rendered messages awaiting their transcript confirmation, oldest
    *  first. Render these AFTER `events`. */
   pendingEchoes: PendingEcho[];
@@ -740,6 +744,10 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
     refetchOnWindowFocus: false,
     refetchOnMount: "always",
   });
+  const refetchHistory = historyQuery.refetch;
+  const readHistoryAgain = useCallback(() => {
+    void refetchHistory();
+  }, [refetchHistory]);
 
   useEffect(() => {
     const data = historyQuery.data;
@@ -996,6 +1004,8 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
     error: historyQuery.error as Error | null,
     capabilities: historyQuery.data?.capabilities ?? null,
     paused: historyQuery.data?.paused === true,
+    pausedAt: historyQuery.dataUpdatedAt,
+    readAgain: readHistoryAgain,
     pendingEchoes,
     echoSent,
     echoFailed,

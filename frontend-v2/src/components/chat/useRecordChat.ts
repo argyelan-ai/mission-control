@@ -244,6 +244,10 @@ export type RecordChatResult = UseChatStreamResult & {
   chatModel: string | null;
   /** The chat stands still: MC takes no message for it. */
   chatPaused?: boolean;
+  /** When ``chatPaused`` was last read (ms, this browser's clock). */
+  chatPausedAt?: number;
+  /** Read the chat again now, not at the next poll. */
+  readAgain?: () => void;
 };
 
 export function useRecordChat(chatId: string | null, active = true, options: RecordChatOptions = {}): RecordChatResult {
@@ -275,6 +279,7 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
   const [awaiting, setAwaiting] = useState(false);
   const [chatModel, setChatModel] = useState<string | null>(null);
   const [chatPaused, setChatPaused] = useState(false);
+  const [chatPausedAt, setChatPausedAt] = useState(0);
   const [turnBusy, setTurnBusy] = useState(false);
   // The turn's last sign of life as the record reported it (server clock).
   // A send remembers the value it saw; a busy turn whose stamp moved on
@@ -316,6 +321,7 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
     if (page.chat) {
       setChatModel(page.chat.model && page.chat.model.trim() ? page.chat.model : null);
       setChatPaused(page.chat.paused === true);
+      setChatPausedAt(Date.now());
       const busy = page.chat.turnState === "busy";
       setTurnBusy(busy);
       // The turn runs and was alive after the send: the agent took it — the
@@ -477,6 +483,9 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
   }, []);
   useSSE(liveUrl, { enabled: !!liveUrl && active && !disabled && !missing, onEvent: onLive });
   const echoesInFlight = echoes.some(inFlight);
+  const readAgain = useCallback(() => {
+    void read(true);
+  }, [read]);
   const pollMs = awaiting || echoesInFlight ? RECORD_CHAT_FAST_POLL_MS : RECORD_CHAT_POLL_MS;
   useEffect(() => {
     if (!chatId || !active || disabled || missing || sessionId) return;
@@ -571,5 +580,7 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
     recordChats,
     chatModel,
     chatPaused,
+    chatPausedAt,
+    readAgain,
   };
 }

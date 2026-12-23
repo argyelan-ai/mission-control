@@ -468,7 +468,7 @@ describe("ChatView — a paused chat", () => {
     await send("precious words");
     await waitFor(() => expect(screen.getByTestId("chat-paused")).toBeInTheDocument());
     const again = (paused: boolean) => {
-      mockRecord.mockReturnValue(mkRecord({ chatPaused: paused }));
+      mockRecord.mockReturnValue(mkRecord({ chatPaused: paused, chatPausedAt: Date.now() + 1 }));
       view.rerender(
         <ChatView agent={AGENT} hasTranscript detailLevel="normal" onDetailLevelChange={() => {}}
           centerView="chat" onCenterViewChange={() => {}} />,
@@ -479,6 +479,44 @@ describe("ChatView — a paused chat", () => {
     again(false); // and then that it goes on: the core is on again, or it came back
     await waitFor(() => expect(screen.queryByTestId("chat-paused")).not.toBeInTheDocument());
     expect(screen.getByTestId("send-button")).not.toBeDisabled();
+  });
+
+  describe("a refusal and the readings after it", () => {
+    const view = () => (
+      <ChatView agent={AGENT} hasTranscript detailLevel="normal" onDetailLevelChange={() => {}}
+        centerView="chat" onCenterViewChange={() => {}} />
+    );
+
+    async function refused(readAgain = vi.fn()) {
+      navMock.params = new URLSearchParams("agent=agent-1&chat=chat-2");
+      mockRecord.mockReturnValue(mkRecord({ chatPaused: false, chatPausedAt: 1, readAgain }));
+      mockSendToChat.mockRejectedValueOnce(new Error('API 409: {"reason":"chat_paused"}'));
+      const shown = renderView();
+      await send("precious words");
+      await waitFor(() => expect(screen.getByTestId("chat-paused")).toBeInTheDocument());
+      return shown;
+    }
+
+    it("asks for a fresh reading at once", async () => {
+      const readAgain = vi.fn();
+      await refused(readAgain);
+      expect(readAgain).toHaveBeenCalled();
+    });
+
+    it("a reading newer than the refusal that says it goes on clears it, without ever saying paused", async () => {
+      const shown = await refused();
+      mockRecord.mockReturnValue(mkRecord({ chatPaused: false, chatPausedAt: Date.now() + 1 }));
+      shown.rerender(view());
+      await waitFor(() => expect(screen.queryByTestId("chat-paused")).not.toBeInTheDocument());
+      expect(screen.getByTestId("send-button")).not.toBeDisabled();
+    });
+
+    it("a reading from before the refusal does not", async () => {
+      const shown = await refused();
+      mockRecord.mockReturnValue(mkRecord({ chatPaused: false, chatPausedAt: 2 }));
+      shown.rerender(view());
+      expect(screen.getByTestId("chat-paused")).toBeInTheDocument();
+    });
   });
 
   it("a further chat the record calls paused sends nothing either", async () => {

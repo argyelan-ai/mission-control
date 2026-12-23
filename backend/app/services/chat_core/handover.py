@@ -379,6 +379,8 @@ async def hand_over(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
         await chat_journals.read_to_end(agent_id, chat_id)
         async with database.async_session_maker() as db:
             seen = await _seen(db, chat_id)
+            # What today's writers write from now on has a higher number.
+            came_since = (await db.execute(select(Chat.__table__.c.next_rev).where(Chat.__table__.c.id == chat_id))).scalar_one()
         # Made now, not looked up: an older one says nothing about what came
         # since.
         _step("compares the two records")
@@ -422,12 +424,14 @@ async def hand_over(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
             refused = CannotMove("compare_not_clean", differ)
         if not all_the_same and (unknown or differ):
             if turn == ROUNDS - 1:
-                refused.then = await _rehearsed(chat_id, seen, cuts, differ=len(unlike), left_alone=len(unknown))
+                refused.then = await _rehearsed(chat_id, seen, cuts, came_since=came_since, differ=len(unlike),
+                                                left_alone=len(unknown))
             continue
         _show(differ)  # who gives the order at once has not been told yet
         _step("moves the chat")
         try:
-            if (counts := await _move(chat_id, seen, cuts, differ=len(unlike), left_alone=len(unknown))) is not None:
+            if (counts := await _move(chat_id, seen, cuts, came_since=came_since, differ=len(unlike),
+                                      left_alone=len(unknown))) is not None:
                 return counts
             refused = CannotMove("went_on")
         except CannotMove as no:
@@ -456,10 +460,12 @@ async def _goes_on_with(chat_id: uuid.UUID) -> str | None:
 
 
 async def _move(
-    chat_id: uuid.UUID, compared: tuple[Any, dict[str, int]], cuts: dict[str, Cut], *, rehearse: bool = False, **more: int,
+    chat_id: uuid.UUID, compared: tuple[Any, dict[str, int]], cuts: dict[str, Cut], *, came_since: int,
+    rehearse: bool = False, **more: int,
 ) -> dict[str, Any] | None:
     """The sessions of ``cuts``. ``None``: it is not what was compared any
-    more. ``rehearse``: only its numbers; nothing stays."""
+    more. ``came_since``: the chat's ``next_rev`` before the cuts were read.
+    ``rehearse``: only its numbers; nothing stays."""
     async with database.async_session_maker() as db:
         locked = await write.lock_chat(db, chat_id)
         chat = await db.get(Chat, chat_id, populate_existing=True)
@@ -474,11 +480,14 @@ async def _move(
             raise CannotMove("message_waits")
         rows = [r for r in (await db.execute(select(_shadow_sessions).where(
             _shadow_sessions.c.chat_id == chat_id))).mappings().all() if r["native_session_id"] in cuts]
-        # Today's import read on after the cut: what it brought is in no cut,
-        # and the core may not have it yet. The next round reads it all again.
-        read = dict((await db.execute(select(_sessions.c.native_session_id, _sessions.c.imported_bytes).where(
-            _sessions.c.chat_id == chat_id, _sessions.c.native_session_id.in_(list(cuts))))).all())
-        if any(cut.bytes is not None and (read.get(n) or 0) > cut.bytes for n, cut in cuts.items()):
+        # Today's writers wrote on after the cuts were read: what came is in
+        # no cut, and the core may not have it yet. The next round reads it
+        # all again. By what came, not by sizes: a copy can become shorter.
+        came = (await db.execute(select(_sessions.c.native_session_id, _entries.c.source_key).join(
+            _sessions, _sessions.c.id == _entries.c.session_id).where(
+            _entries.c.chat_id == chat_id, _entries.c.rev >= came_since, _sessions.c.native_session_id.in_(list(cuts)),
+            chat_record.transcript_rows(_entries.c.source_key)))).all()
+        if any(key not in cuts[native].all for native, key in came):
             return None
         move, before = await _begin_move(db, chat_id, "there"), await _count(db, chat_id)
         move.copies = {n: fp for r in rows if (fp := cuts[n := r["native_session_id"]].fingerprint()) is not None}

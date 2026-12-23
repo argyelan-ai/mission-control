@@ -665,3 +665,17 @@ async def test_what_todays_writer_brings_between_the_cut_and_the_lock_comes_once
     assert (await handover.hand_over(chat.id))["after"] > 0 and done
     await place.read_all()
     assert said(await entries(chat.id)) == said(await entries(chat.id, shadow.shadow_session))
+
+
+async def test_a_copy_that_became_shorter_does_not_hold_the_move_for_ever(place):
+    """Today's copy is written anew, shorter (the same lines, fewer spaces),
+    and today's import has not read it since: it says the longer size. The
+    move goes all the same, because nothing came in."""
+    chat = await moved_case(place, "story")
+    path = chat.paths["today"]
+    lines = [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+    path.write_text("".join(json.dumps(x, separators=(",", ":")) + "\n" for x in lines))
+    async with _db() as s:
+        row = (await s.exec(select(ChatSession).where(ChatSession.chat_id == chat.id))).one()
+        assert row.imported_bytes > path.stat().st_size
+    assert (await handover.hand_over(chat.id))["after"] > 0
