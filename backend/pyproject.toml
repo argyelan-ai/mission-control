@@ -75,6 +75,9 @@ pythonpath = [".", ".."]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 addopts = "-m 'not integration'"
+# A test that stands still prints where every thread is, and the run goes on
+# waiting for it. The slowest test takes a small part of this.
+faulthandler_timeout = 180
 filterwarnings = [
     "ignore::DeprecationWarning",
 ]
