@@ -64,6 +64,7 @@ _WORDS = frozenset({"queued", "starting", "handed_over", "ended", "lost", WITHDR
 _DONE = frozenset({"answered", "cancelled", "empty_turn", "stop_incomplete"})
 
 _rows = ChatSentMessage.__table__
+_answers = ChatSentAnswer.__table__
 
 
 @dataclass(frozen=True)
@@ -225,7 +226,8 @@ async def _files(session: AsyncSession, agent: Any, ids: list[uuid.UUID]) -> lis
     belong to a message (``reference_cleanup.delete_unsent_chat_files``)."""
     rows = {
         r.id: r for r in (await session.exec(select(ReferenceFile).where(
-            ReferenceFile.id.in_(ids), ReferenceFile.agent_id == agent.id).with_for_update())).all()
+            ReferenceFile.id.in_(ids), ReferenceFile.agent_id == agent.id,
+        ).order_by(ReferenceFile.id).with_for_update())).all()  # one order for all who lock files
     } if ids else {}
     if set(ids) - rows.keys():
         raise Refused("attachment_unknown")
@@ -784,11 +786,30 @@ async def keep_answer(agent: Any, chat_id: str | None, key: str, action: str, co
     return KeptAnswer(agent, chat_id, row, True)
 
 
-def answer_went_out(kept: KeptAnswer | None) -> None:
-    """The agent took it, or nobody knows. What could not be stored before is
-    stored now, never earlier: the agent could still have refused it."""
-    if kept is not None and not kept.stored:
+async def answer_went_out(kept: KeptAnswer | None, *, taken: bool) -> None:
+    """``taken``: the agent's program said so; else nobody knows. What could
+    not be stored before is stored now, never earlier: the agent could still
+    have refused it."""
+    if kept is None:
+        return
+    kept.row.taken = taken
+    if not kept.stored:
         _in_background(_answer_later(kept.agent, kept.chat_id, kept.row))
+    elif taken:
+        try:
+            async with database.async_session_maker() as db:
+                chat = (await db.execute(update(_answers).where(_answers.c.id == kept.row.id).values(taken=True)
+                                         .returning(_answers.c.chat_id))).scalar_one_or_none()
+                await db.commit()
+            if chat is not None:
+                _in_background(_answer_has_arrived(chat, kept.row.request_key))
+        except Exception:  # noqa: BLE001
+            logger.warning("not noted that the answer to %s was taken", kept.row.request_key, exc_info=True)
+
+
+async def _answer_has_arrived(chat_id: uuid.UUID, key: str) -> None:
+    """The journal can have been faster, and its entry says otherwise."""
+    await _until_done(f"the entry of the answer to {key}", lambda: words.settle(chat_id, key), (0, *LATER_S))
 
 
 async def _keep_answer(agent: Any, chat_id: str | None, row: ChatSentAnswer) -> uuid.UUID | None:

@@ -266,15 +266,18 @@ class ChatSentAnswer(SQLModel, table=True):
     content: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
     #: The question with its choices, as it stood in the chat at that moment.
     asked: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    #: The agent's program said that it took it.
+    taken: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
     at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
 
 
 class ChatWordsKept(SQLModel, table=True):
     """One row: since when MC writes down what the operator sends, and the
-    journals that were there then, ``{Source.name: bytes}``."""
+    journals that were there then, ``{Source.name: {bytes, sums}}``
+    (``chat_core/journal.py``, ``OldPart``)."""
 
     __tablename__ = "chat_words_kept"
 
     id: int = Field(default=1, sa_column=Column(SmallInteger, primary_key=True, autoincrement=False))
     since: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
-    journals: dict[str, int] = Field(default_factory=dict, sa_column=Column(JSONType, nullable=False))
+    journals: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONType, nullable=False))

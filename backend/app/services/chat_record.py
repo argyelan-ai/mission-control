@@ -784,7 +784,8 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
         await core_write.remove_entries(session, table.c.session_id == row.id)
         if row.writer is not None and own.writer is None:
             # The place in the journal goes with the rows.
-            for column in ("writer", "journal_offset", "journal_n", "journal_tail", "journal_state"):
+            for column in ("writer", "journal_offset", "journal_n", "journal_tail", "journal_state",
+                           "words_from", "words_since"):
                 setattr(own, column, getattr(row, column))
         await session.execute(delete(ChatSession.__table__).where(ChatSession.__table__.c.id == row.id))
         own.imported_bytes = 0
@@ -797,7 +798,10 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
     if touched:
         await session.flush()
         if own is not None and own.writer == core_write.CORE:
+            from app.services.chat_core import ingest
+
             await core_write.refresh_state(session, chat.id)
+            await ingest.ask_again(session, chat.id, own.id)
     return moved, touched
 
 

@@ -76,6 +76,37 @@ class Piece:
     items: list[dict[str, Any] | Gap] = field(default_factory=list)
     #: More complete lines wait behind ``end``.
     more: bool = False
+    #: The lines lie in the old part, and it is what it was (:class:`OldPart`).
+    old: bool = False
+
+
+#: The old part is fingerprinted in blocks of so many bytes.
+CHUNK = 256 * 1024
+
+
+@dataclass(frozen=True)
+class OldPart:
+    """What was in a journal when MC began to keep the operator's words: its
+    length, and a fingerprint of each block, because the file is the place's
+    and it can rewrite it. ``sums`` ``None``: not checked."""
+
+    bytes: int
+    sums: list[str] | None
+
+    def holds(self, path: Path, start: int, data: bytes) -> bool:
+        """Is ``data``, read at ``start``, what stood there then? The blocks
+        it lies in are read once more, and have to say the same."""
+        end = start + len(data)
+        if end > self.bytes:
+            return False
+        if self.sums is None:
+            return True
+        first, last = start // CHUNK, -(-end // CHUNK)
+        with _open(path) as fh:
+            fh.seek(first * CHUNK)
+            block = fh.read(min(last * CHUNK, self.bytes) - first * CHUNK)
+        at = start - first * CHUNK
+        return block[at : at + len(data)] == data and _sums(block) == self.sums[first:last]
 
 
 #: A number no journal reaches; above it the database and a client's language
@@ -113,9 +144,33 @@ def _parse(raw: bytes) -> dict[str, Any] | None:
     return line if isinstance(n, int) and not isinstance(n, bool) and 0 < n < MAX_N else None
 
 
+def _sums(data: bytes) -> list[str]:
+    return [hashlib.sha256(data[i : i + CHUNK]).hexdigest()[:32] for i in range(0, len(data), CHUNK)]
+
+
+def _open(path: Path) -> Any:
+    """The file lies in the place's folder: no link, no pipe that blocks."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    fh = os.fdopen(fd, "rb")
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        fh.close()
+        raise OSError(f"{path.name} is no regular file")
+    return fh
+
+
+def sums_of(path: Path, size: int) -> list[str]:
+    """The fingerprints of the first ``size`` bytes (:class:`OldPart`)."""
+    out: list[str] = []
+    with _open(path) as fh:
+        while size > 0 and (data := fh.read(min(CHUNK, size))):
+            out += _sums(data)
+            size -= len(data)
+    return out
+
+
 def whole_bytes(path: Path) -> int:
     """How far the finished lines of ``path`` reach."""
-    with open(path, "rb") as fh:
+    with _open(path) as fh:
         end = fh.seek(0, os.SEEK_END)
         while end > 0:
             begin = max(0, end - PIECE_BYTES)
@@ -128,17 +183,14 @@ def whole_bytes(path: Path) -> int:
 
 
 def read_piece(
-    path: Path, start: Position, *, session: str, lines: int = PIECE_LINES, until: int | None = None,
+    path: Path, start: Position, *, session: str, lines: int = PIECE_LINES, old: OldPart | None = None,
 ) -> Piece | None:
     """The next complete lines of ``path``; ``None`` = nothing new. ``session``
     only names the gaps. Bytes behind the last newline are no line yet and stay
-    where they are. ``until``: no line behind this byte is taken along with
-    one before it. Raises ``OSError`` when the file cannot be read."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    with os.fdopen(fd, "rb") as fh:
+    where they are. No line behind the ``old`` part is taken along with one
+    in it. Raises ``OSError`` when the file cannot be read."""
+    with _open(path) as fh:
         info = os.fstat(fh.fileno())
-        if not stat.S_ISREG(info.st_mode):
-            raise OSError(f"{path.name} is no regular file")
         items: list[dict[str, Any] | Gap] = []
         pos, lost_place = start, None
         base = max(0, pos.offset - _TAIL_BYTES)
@@ -156,9 +208,9 @@ def read_piece(
             pos, before = Position(), b""
             fh.seek(0)
         data = fh.read(PIECE_BYTES)
-        split = until is not None and pos.offset < until < pos.offset + len(data)
+        split = old is not None and not lost_place and pos.offset < old.bytes < pos.offset + len(data)
         if split:
-            data = data[: until - pos.offset]
+            data = data[: old.bytes - pos.offset]
     if b"\n" not in data:
         if len(data) < PIECE_BYTES:
             return Piece(start, pos, items) if items else None
@@ -198,7 +250,8 @@ def read_piece(
         else:
             items.append(line)
     end = Position(offset + used, n, _tail(before + data[:used]))
-    return Piece(start, end, items, more=split or used < len(whole) or len(data) == PIECE_BYTES)
+    was_there = old is not None and not lost_place and old.holds(path, offset, data[:used])
+    return Piece(start, end, items, more=split or used < len(whole) or len(data) == PIECE_BYTES, old=was_there)
 
 
 # ── Lines -> entries ─────────────────────────────────────────────────────

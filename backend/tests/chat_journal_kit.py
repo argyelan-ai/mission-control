@@ -14,6 +14,7 @@ from sqlmodel import select
 
 from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services.chat_core import ingest, read, write
+from app.services.chat_core.journal import OldPart
 from tests.test_chat_core_write import _db
 
 BRIDGE = Path(__file__).resolve().parents[2] / "docker" / "omp-bridge"
@@ -25,7 +26,7 @@ def from_before(monkeypatch):
     alone makes a message. Whose words count has its own tests
     (``test_chat_core_words.py``)."""
     async def all_of_it(*_a):
-        return 2**62
+        return OldPart(2**62, None)
 
     monkeypatch.setattr(ingest, "_old_part", all_of_it)
 

@@ -231,6 +231,7 @@ LIST_GUESSES = "The chat list guesses from the age of a file. The chat service i
 SENT_AGAIN = "Sent again after a new conversation had begun. It stays one bubble, at its first place."
 FAILED_TRY = "A try of the model that failed or was broken off without a word. There is nothing to show."
 BEFORE = "From before MC wrote down what the operator sends. The words are the agent's."
+NOT_ARRIVED = "The agent could not be reached when the operator answered, and then the question ended. MC says so in the chat."
 FOR_THE_MODEL = "A note of the program to the model, or its own bookkeeping. It was decided that a chat does not show it."
 OWN_FILE_ONLY = "The result was sent in another form; the agent's own file has what the new record has."
 
@@ -295,6 +296,10 @@ def _whose_words(add, core: list[Item]) -> None:
         example = _short(item.text)
         if item.data.get("differs"):
             add(Difference(item.kind, "has MC's words, and the agent heard others", None, example))
+        if item.data.get("question_unproven"):
+            add(Difference(item.kind, "was answered before MC had its text", None, example))
+        if item.data.get("undelivered"):
+            add(Difference(item.kind, "was answered, and the answer did not arrive", NOT_ARRIVED, example))
         if item.data.get("withdrawn"):
             add(Difference(item.kind, "was taken back, and the agent ran it", None, example))
         if item.data.get("record") == words.NONE:

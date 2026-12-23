@@ -126,6 +126,17 @@ async def _can(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
     }
 
 
+async def _still_open(session: AsyncSession, chat_id: uuid.UUID, requests: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A journal can open a request once more that MC has settled. Its entry
+    stays what it is, so nobody could answer it, and nobody is asked to."""
+    if not requests:
+        return requests
+    rows = await session.exec(select(ChatEvent.source_key, ChatEvent.payload).where(
+        ChatEvent.chat_id == chat_id, ChatEvent.source_key.in_([r["key"] for r in requests])))
+    settled = {key for key, payload in rows.all() if payload.get("status") not in (None, "open")}
+    return [r for r in requests if r["key"] not in settled]
+
+
 async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[str, Any]:
     """The chat's state document as of now (``state.document``), also for a
     chat of which nothing is known yet: what it can do is. ``user``: whose
@@ -133,6 +144,7 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
     from app.services import chat_messages
     from app.services.chat_place import may_command
 
+    facts = chat.state and {**chat.state, "requests": await _still_open(session, chat.id, chat.state["requests"])}
     queue = await chat_messages.waiting(session, chat.id, chat.state["queue"] if chat.state else [])
     broken = (
         await session.exec(
@@ -144,8 +156,8 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
         # MC's own knowledge, not the journal's: the pick, else nothing.
         "requested_model": (chat.model or "").strip() or None,
     }
-    doc = state.unknown_document(queue, **known) if chat.state is None else state.document(
-        {**chat.state, "queue": queue}, rev=chat.state_rev, **known)
+    doc = state.unknown_document(queue, **known) if facts is None else state.document(
+        {**facts, "queue": queue}, rev=chat.state_rev, **known)
     return doc | {"canSend": await may_command(session, user, chat)}
 
 

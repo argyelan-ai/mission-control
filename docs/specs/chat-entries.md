@@ -83,7 +83,7 @@ in `record` where its words are from:
 |---|---|---|
 | `mc` | MC's own words, sender and `attachments` (`[{id, name, size, mime}]`). `differs: true`: the agent's record has other words, or another answer | the message. With `differs` a hint: "The agent's record has different words. Shown is what was sent." |
 | `place` | a wake-up, a task or a handoff that the agent's own program put in, under that `origin`, never `operator` | as before |
-| `before` | from before MC kept the words: it lay in a journal that was there when MC began, or waited then. MC noted how long each journal was at that moment; the time written in a line counts for nothing | the message, without a hint, or with a quiet "from before the change". **Never** "confirmed" |
+| `before` | from before MC kept the words: it lay in a journal that was there when MC began, or its very text waited then. MC noted the length and fingerprints of each journal at that moment, so a part that was rewritten since is not old; the time written in a line counts for nothing | the message, without a hint, or with a quiet "from before the change". **Never** "confirmed" |
 | `none` | MC has no record of it: storing failed, or it came another way. Nobody knows which | a message becomes a `notice` with the code **`no_record`** and its `text`, without `role` and `origin`. A neutral line: "MC has no record of this message." **Never** say that somebody forged it |
 
 An entry with `none` becomes `mc` when the record comes late (the database was away while the message went out), or when
@@ -95,6 +95,12 @@ with `none` its `origin` is null. **`origin: null` means that nobody knows, neve
 - **An answer belongs to its question.** MC keeps the question as it stood in the chat when the operator answered, and
   shows that one. If the journal puts another question or another answer under the key: MC's, with `differs`. The
   `status` is that of MC's answer then. `answer` is null unless the `status` is `answered`.
+- **`undelivered: true`** on a request: the operator answered, the agent could not be reached, and then the question ended. It
+  has its own `status` and no `answer`. Say: "Your answer did not arrive."
+- **`question_unproven: true`**: MC had no text of the question of its own when the operator answered, so the one shown is the
+  agent's word. A quiet hint: "The question is shown as the agent has it."
+- A question that MC has settled stays settled when the journal opens its key once more. It is in no `state.requests` then,
+  and the chat does not wait for it.
 - **`withdrawn: true`**: the operator took this message back, and the journal shows that it ran all the same. Say it
   beside the message: "You took this message back. The agent's record shows that it ran."
 - **`origin`** of MC's own words: `operator` typed it · `voice`: the voice model wrote it for the operator, in its own words ·
