@@ -51,17 +51,19 @@ function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean;
 
 /** The line below the bubble; `status` announces its changes. */
 const Line = ({ stacked, children }: { /** On a phone always the words above the buttons, however short they are. */ stacked?: boolean; children: React.ReactNode }) => (
-  <div role="status" className={cn("flex max-w-[85%] flex-wrap items-center justify-end gap-x-1 text-right text-xs text-ui-muted-foreground touch:min-h-11", stacked && "max-md:flex-col max-md:items-end max-md:pt-1")}>{children}</div>
+  <div role="status" className={cn("flex max-w-[85%] flex-wrap items-center justify-end gap-x-1 text-right text-xs text-balance text-ui-muted-foreground touch:min-h-11", stacked && "max-md:flex-col max-md:items-end max-md:pt-1")}>{children}</div>
 );
 
 /** The buttons of a line stay together, also when the line breaks. */
 const Actions = ({ children }: { children: React.ReactNode }) => <span className="flex shrink-0 items-center gap-1">{children}</span>;
 
+/** The sign stands in the text, not beside it: with two lines there would be a
+ *  hole between them. */
 function Trouble({ children }: { children: React.ReactNode }) {
   return (
-    <span className="flex items-start gap-1.5 text-ui-destructive md:pr-1">
-      <IconAlertCircle aria-hidden className="mt-px size-3.5 shrink-0" stroke={STROKE} />
-      <span className="min-w-0">{children}</span>
+    <span className="min-w-0 text-ui-destructive md:pr-1">
+      <IconAlertCircle aria-hidden className="mr-1.5 inline size-3.5 align-[-0.2em]" stroke={STROKE} />
+      {children}
     </span>
   );
 }
@@ -258,7 +260,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   return (
     <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
       <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? (status.stopped ? "pale" : "failed") : status.kind === "queued" ? "pale" : undefined} />
-      <div className="max-w-[85%] text-right"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
+      <div className="max-w-[85%] text-right text-balance"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
       {line ? <Line stacked={status.kind === "lost" || status.kind === "broken" || status.kind === "empty"}>{line}</Line> : null}
     </article>
   );
