@@ -1225,12 +1225,21 @@ class ChatSession:
             self.settle_early()
             early, self._early = self._early or [], None
             for request in early:
-                answer = self._prompt_now(**{**request, "mode": MODE_QUEUE})
+                stopped = request.pop("held", False)
+                answer = self.hold({**request, "messageId": request["message_id"]}) if stopped \
+                    else self._prompt_now(**{**request, "mode": MODE_QUEUE})
                 self._early_kept.done()
                 if not answer.get("ok"):
                     refused.append(self.early_refused(request["message_id"], request["text"], answer))
         if refused:
             self._report_lost_queue(refused)
+
+    def hold(self, job: dict) -> dict:
+        """A message that comes in after a Stop: it waits, as one that waited
+        here when Stop was pressed. Caller holds `_lock`."""
+        return self._enqueue_locked("prompt", job.get("text") or "", _origin_of(job.get("origin")),
+                                    context=_context_of(job.get("context")), message_id=job.get("messageId"),
+                                    before_the_stop=True)
 
     def early_refused(self, message_id: Optional[str], text: str, answer: dict) -> dict:
         """Its sender was told that it is taken, and now it cannot be: a job
@@ -2687,6 +2696,9 @@ class ChatSession:
             if take_back is not False:
                 taken, kept, lost = self._take_back_locked(None if take_back is True else frozenset(take_back), others)
                 answer.update(taken_back(taken, kept, lost))
+            for request in self._early or []:  # not open yet: they come in and wait (`_run_early`)
+                if others is None or request["message_id"] in {j.get("messageId") for j in kept}:
+                    request["held"] = True
             here = {j["id"] for j in self._queue}
             self._held_jobs &= here
             self._held_jobs |= here if others is None else {j["id"] for j in kept if "id" in j}
