@@ -359,6 +359,172 @@ def test_a_run_nobody_asked_for_is_a_turn_of_its_own(m):
     assert (end["turn"], end["reason"], end["usage"]) == (own["turn"], "completed", {"input": 11, "output": 5})
 
 
+def _note(m, id_, run, custom="plan-mode-context"):
+    report(m, "custom", id_, run=run, custom=custom, hidden=True, by="agent", text="Plan mode active.")
+
+
+def _whose(m) -> list[tuple]:
+    return [(x["trigger"], (x.get("cause") or {}).get("kind")) for x in written(m, "turn_started")]
+
+
+def test_a_note_for_the_model_before_the_message_is_part_of_its_turn(m):
+    """As omp 18.14.2 stored it on 23 December: the note 20 ms before the
+    message, in one run; then the reply, a reminder, a second try."""
+    turn = m.turn_started("One word: compass", message_id="m1")
+    _note(m, "e8ab8ac3", "r1")
+    _note(m, "bb", "r1", "goal-mode-context")
+    report(m, "custom", "cc", custom="image-attachment-description", hidden=True, by="user", text="A red square.")
+    report(m, "user", "6b1ce7f3", text="One word: compass")
+    report(m, "custom", "dd", custom="image-attachment-description", hidden=True, by="user", text="A blue one.")
+    chunk(m, "compass", wire="w1")
+    report(m, "assistant", "6dc57d73", text="compass", stop="stop")
+    _note(m, "aa", "r2", "resolve-reminder")
+    report(m, "assistant", "02f827ea", run="r2", text="As I said.", stop="stop")
+    chunk(m, "As I said.", wire="w2")
+    m.prompt_answered()
+    m.reply_done()
+    m.turn_ended("completed")
+    assert _whose(m) == [("message", None)] and [x["turn"] for x in written(m, "turn_ended")] == [turn]
+    assert [(x["kind"], x["data"]["text"]) for x in written(m, "entry")] == [
+        ("message", "One word: compass"), ("message", "compass"), ("message", "As I said.")], "all once, and no note"
+    refs = {x["native_ref"]: x["keys"] for x in written(m, "ref")}
+    assert refs["6b1ce7f3"] == ["msg:m1"] and refs["6dc57d73"] and refs["02f827ea"] and refs["e8ab8ac3"] == refs["aa"] == refs["cc"] == refs["dd"] == []
+
+
+def test_a_note_while_our_prompt_is_out_decides_at_once(m):
+    """What follows it may be reported after the reply has ended."""
+    m.turn_started("one", message_id="m1")
+    report(m, "user", "u1")
+    _note(m, "n1", "r2", "resolve-reminder")
+    m.prompt_answered()
+    report(m, "assistant", "a2", run="r2", stop="aborted")
+    assert _whose(m) == [("message", None)]
+
+
+def test_a_note_that_comes_after_the_last_reply_waits_for_what_follows(m):
+    m.turn_started("one")
+    report(m, "user", "u1")
+    m.prompt_answered()
+    m.turn_ended("completed")
+    _note(m, "n1", "r2")
+    assert len(written(m, "turn_started")) == 1, "nobody can say yet whose run it is"
+    report(m, "custom", "n2", run="r2", custom="async-result", text="done", by="agent")
+    report(m, "assistant", "a2", run="r2", text="It is done.", stop="stop")
+    _note(m, "n3", "r3", "goal-continuation")
+    report(m, "assistant", "a3", run="r3", text="I go on.", stop="stop")
+    assert _whose(m)[1:] == [("harness", "async-result"), ("harness", "goal-continuation")]
+    _note(m, "n4", "r4")
+    report(m, "assistant", "a5", run="r5", text="More.", stop="stop")
+    assert _whose(m)[-1] == ("harness", None), "a note of another run is not its cause"
+    _note(m, "n6", "r6")
+    m.turn_started("two", message_id="m2")
+    report(m, "user", "u2", run="r6")
+    assert len(_whose(m)) == 5
+    assert [(x["native_ref"], x["keys"]) for x in written(m, "ref")][-2:] == [("n6", []), ("u2", ["msg:m2"])]
+
+
+def test_a_helper_that_was_quicker_than_the_message_has_its_own_turn(m):
+    ours = m.turn_started("two", message_id="m2")
+    _note(m, "n1", "r1")
+    report(m, "custom", "n2", run="r1", custom="async-result", text="done", by="agent")
+    report(m, "assistant", "a1", run="r1", text="It is done.", stop="stop")
+    _note(m, "n3", "r2")
+    report(m, "user", "u2", run="r2")
+    report(m, "assistant", "a2", run="r2", text="Two.", stop="stop")
+    chunk(m, "Two.")
+    m.reply_done()
+    assert _whose(m) == [("message", None), ("harness", "async-result")]
+    assert [x["turn"] for x in written(m, "ref") if x["native_ref"] in ("u2", "a2")] == [ours, ours]
+
+
+@pytest.mark.parametrize("noted", [True, False])
+def test_omp_goes_on_by_itself_just_as_our_message_is_out(m, noted):
+    """Its run began with nothing but a note, and is reported late."""
+    ours = m.turn_started("two", message_id="m2")
+    _note(m, "n1", "r1", "goal-continuation")
+    report(m, "assistant", "a1", run="r1", text="I go on with the goal.", stop="stop")
+    if noted:
+        _note(m, "n2", "r2")
+    report(m, "user", "u2", run="r2", text="two")
+    chunk(m, "Two.")
+    report(m, "assistant", "a2", run="r2", text="Two.", stop="stop")
+    m.reply_done()
+    assert _whose(m) == [("message", None), ("harness", "goal-continuation")]
+    assert [x["data"]["text"] for x in written(m, "entry")] == ["two", "I go on with the goal.", "Two."]
+    assert [x["turn"] for x in written(m, "ref") if x["native_ref"] in ("u2", "a2")] == [ours, ours]
+    assert [x["reason"] for x in written(m, "turn_ended")] == ["completed"]
+
+
+def test_an_answer_that_was_on_the_wire_is_ours_without_its_message(m):
+    ours = m.turn_started("one", message_id="m1")
+    _note(m, "n1", "r1")
+    chunk(m, "One.")
+    report(m, "assistant", "a1", text="One.", stop="stop")
+    assert _whose(m) == [("message", None)] and {x["turn"] for x in written(m, "ref")} == {ours}
+
+
+def test_a_note_after_the_last_answer_opens_no_turn(m):
+    m.turn_started("one")
+    report(m, "user", "u1")
+    report(m, "assistant", "a1", text="One.", stop="stop")
+    chunk(m, "One.")
+    m.prompt_answered()
+    _note(m, "n0", "r1")
+    m.reply_done()
+    m.turn_ended("completed")
+    _note(m, "n1", "r1")
+    report(m, "custom", "h1", run="r2", custom="async-result", text="done", by="agent")
+    report(m, "assistant", "a2", run="r2", text="It is done.", stop="stop")
+    _note(m, "n2", "r2")
+    assert len(_whose(m)) == len(written(m, "turn_ended")) == 2, "nothing works any more"
+    m.turn_started("two")
+    report(m, "user", "u2", run="r3")
+    _note(m, "n3", "r2")
+    assert len(_whose(m)) == 3
+
+
+def test_a_note_does_not_keep_a_turn_open_that_has_failed(m):
+    report(m, "custom", "h1", custom="async-result", text="done", by="agent")
+    report(m, "assistant", "a1", stop="error", error="connection refused")
+    _note(m, "n1", "r1")
+    m.now[0] += acp_journal_mapper.OWN_RETRY_MS
+    m.settle_own()
+    assert [x["reason"] for x in written(m, "turn_ended")] == ["error"] and len(_whose(m)) == 1
+
+
+def test_a_note_that_waits_names_its_helpers_at_once(m):
+    m.report({"type": "message", "session": "s1", "run": "r1", "id": "n1", "role": "custom", "custom": "x", "hidden": True,
+              "text": "x", "details": {"jobs": [{"agentId": "H", "type": "task", "status": "completed"}]}})
+    assert [(x["id"], x["status"]) for x in written(m, "helper")] == [("H", "done")] and _whose(m) == []
+
+
+def test_a_message_that_is_reported_when_its_turn_is_over(m):
+    turn = m.turn_started("one", message_id="m1")
+    _note(m, "n1", "r1")
+    m.prompt_answered()
+    m.turn_ended("cancelled")
+    report(m, "user", "u1", run="r1", text="one")
+    assert _whose(m) == [("message", None)] and [(x["turn"], x["keys"]) for x in written(m, "ref")][-1] == (turn, ["msg:m1"])
+
+
+def test_a_note_ends_a_turn_of_omps_own_as_the_message_did(m):
+    report(m, "custom", "n1", custom="async-result", text="done")
+    m.turn_started("next")
+    _note(m, "n2", "r2")
+    report(m, "user", "u2", run="r2")
+    assert [(x["reason"], x["code"]) for x in written(m, "turn_ended")] == [("interrupted", "no_end_seen")] and m.own is None
+
+
+def test_a_skill_the_operator_calls_is_his_message(m):
+    m.turn_started("/skill:demo now", message_id="m1")
+    report(m, "custom", "s1", custom="skill-prompt", by="user", text="Do as the skill says.")
+    report(m, "assistant", "a1", text="Done.", stop="stop")
+    chunk(m, "Done.")
+    m.reply_done()
+    assert _whose(m) == [("message", None)] and written(m, "ref")[0]["keys"] == ["msg:m1"]
+    assert "as the skill says" not in json.dumps(written(m)), "the chat shows what he wrote"
+
+
 def test_the_harness_trying_again_by_itself_stays_one_turn(m):
     report(m, "custom", "n1", run="r1", custom="async-result", text="done")
     for i in range(4):

@@ -128,6 +128,10 @@ in `accepted` and `turn_started`, and `msg:<id>` comes a second time. It is the 
   something nobody asked for and gave no reason. Such a turn can overlap with a turn of trigger `message`; every
   other two turns follow each other. A helper that finishes while a reply is still being written
   belongs to that reply: the harness answers both with one end.
+  A harness also puts **notes for the model alone** into its session, often before the message itself and in the same run (omp: plan
+  mode, a goal, an approved plan, tools that came or went). Alone they begin no turn, they are no
+  entry, and they have a `ref` without `keys`. They are the `cause` only of a turn that nothing else explains. A skill the operator
+  calls (`/skill:…`) is his message, although the harness stores the skill in its place.
 - Every turn that Stop ends is followed by the line `stopped` (below).
 - `code` / `detail` say more; `stop_reason` is the harness's own
   word. **`cancelled` is written only after it was confirmed that nothing the turn
@@ -346,7 +350,7 @@ section with the code) and is shown until then by its English `text`.
 | `state.native_ids_reason` | `not_loaded` · `no_report` |
 
 `harness_message`: the harness said something outside every turn; one message is one entry. `background_result`: a helper finished
-while the reply was still being written. `tool_result`: the result of a call nobody saw begin. All three
+while the reply was still being written (a note for the model alone is none). `tool_result`: the result of a call nobody saw begin. All three
 hold words meant for the model; a surface may fold them away.
 
 `file_mention`: the files the harness read along with a message (`@name`), a line for each with its name and, in

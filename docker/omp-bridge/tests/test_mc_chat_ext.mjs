@@ -53,13 +53,18 @@ handlers.message_end({ message: notice }, ctx);
 await sleep(50);
 const n = reports()[3];
 check("a job's notice names itself and its new run", n.id === "n1" && n.custom === "async-result"
-  && n.text === "job done" && n.run !== u.run);
+  && n.text === "job done" && n.run !== u.run && !("hidden" in n) && !("by" in n));
+entries.push({ type: "custom_message", id: "h1", parentId: "n1", customType: "plan-mode-context", timestamp: new Date(1500).toISOString() });
+handlers.message_end({ message: { role: "custom", customType: "plan-mode-context", timestamp: 1500, content: "x", display: false,
+  attribution: "agent" } }, ctx);
+await sleep(50);
+check("words for the model alone say so, and who caused them", reports()[4].hidden === true && reports()[4].by === "agent");
 
 handlers.session_compact({ compactionEntry: { type: "compaction", id: "k1", parentId: "t1", timestamp: new Date(2000).toISOString(),
   firstKeptEntryId: "a1", tokensBefore: 900, tokensAfter: 100, method: "snapcompact", shortSummary: "short",
   summary: "THE WHOLE", preserveData: { frames: ["AAAA"] } } }, ctx);
 await sleep(20);
-const k = reports()[4];
+const k = reports()[5];
 check("a compaction, without its pictures and the whole summary", k.type === "compaction" && k.id === "k1" && k.at === 2000
   && k.first_kept === "a1" && k.tokens_before === 900 && k.tokens_after === 100 && k.summary === "short"
   && !JSON.stringify(k).includes("AAAA") && !JSON.stringify(k).includes("THE WHOLE"));

@@ -235,6 +235,7 @@ class JournalMapper:
         self._own_failed: Optional[tuple] = None  # (error text, when it is final)
         self._holding_own_end = False
         self._runs: "OrderedDict[str, str]" = OrderedDict()
+        self._notes: list[dict] = []  # what a run began with that says nothing yet about whose it is
         self._loose: Optional[dict] = None  # what the harness says outside every turn
         self._requests: dict[str, dict] = {}
         self._early: dict[str, dict] = {}  # questions that wait for their call
@@ -753,8 +754,13 @@ class JournalMapper:
     # -- reports of the chat extension -----------------------------------------
     #
     # A report belongs to an agent run, and omp works on one run at a time. A
-    # run of our prompt begins with the operator's message (measured); one that
-    # begins with anything else before that message was reported is omp's own.
+    # run of our prompt begins with the operator's message, and one that omp
+    # begins by itself with what a person may read too (a helper is done). But
+    # omp puts notes for the model BEFORE either of them, in the same run: plan
+    # mode, a goal, a plan that was approved, tools that came or went, what an
+    # image shows (18.14.2, `hidden`). Such a note says nothing about whose run
+    # it is, nor that a turn begins: it waits for the next report of its run,
+    # unless that turn is open and has had its message.
 
     def report(self, report: dict) -> None:
         """Something is in the harness's session under ``report["id"]``."""
@@ -767,8 +773,18 @@ class JournalMapper:
         if report.get("type") == "compaction":
             self._compaction(report)
             return
+        if report.get("role") == "custom" and report.get("by") == "user" and not report.get("hidden"):
+            report = {**report, "role": "user"}  # `/skill:…`: omp stores the skill where the message would be
         run, began = report.get("run"), len(self._runs)
+        self._notes = [n for n in self._notes if n.get("run") == run]
+        if report.get("hidden") and not self._at_work_in(run):
+            self._helpers_ended(None, report)
+            self._notes.append(report)
+            return
         turn = self._owner(run, report)
+        notes, self._notes = self._notes, []
+        for note in notes:
+            self._ref(turn["id"] if turn else None, [], note)
         if turn is None:
             self._ref(None, self._unplaced(None, report), report)
             return
@@ -790,6 +806,13 @@ class JournalMapper:
                 keys = self._unplaced(None, report) if more else near["keys"]
             self._ref(turn["id"], keys, report)
         self._touch(True)
+
+    def _at_work_in(self, run: Any) -> bool:
+        """A turn is open, and it is this run's for sure."""
+        known, own, prompt = self._runs.get(run), self.own, self.prompt
+        if own is not None and own["id"] == known:
+            return not own["replied"]
+        return prompt is not None and prompt["user_seen"] and not prompt["answered"] and known in (None, prompt["id"])
 
     def _owner(self, run: Any, report: dict) -> Optional[_Turn]:
         """The turn a report belongs to; begins one where omp did."""
@@ -965,6 +988,8 @@ class JournalMapper:
             return self._told(turn, "message", {"role": "user", "origin": None, "message": None,
                                                 **self._text(text)}, report)
         self._helpers_ended(turn, report)
+        if report.get("hidden"):
+            return []
         return self._told(turn, "notice", {"code": "background_result", **self._text(text, MAX_CAUSE_CHARS),
                                            "data": {"kind": report.get("custom")}}, report)
 
@@ -1077,9 +1102,10 @@ class JournalMapper:
         self._own_is_over("no_end_seen")
         own = self.own = _Turn.new(f"t-{self._new_id()}")
         cause = None
-        if report.get("role") == "custom":
-            cause = {"kind": report.get("custom"), "native_ref": report["id"],
-                     **self._text(str(report.get("text") or ""), MAX_CAUSE_CHARS)}
+        why = report if report.get("role") == "custom" else self._notes[-1] if self._notes else None
+        if why is not None:
+            cause = {"kind": why.get("custom"), "native_ref": why["id"],
+                     **self._text(str(why.get("text") or ""), MAX_CAUSE_CHARS)}
         self.journal.write({"type": "turn_started", "turn": own["id"], "trigger": "harness",
                             "message": None, "cause": cause,
                             "model": self._state.get("model"), "effort": self._state.get("effort"),

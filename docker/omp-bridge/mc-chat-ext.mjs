@@ -91,7 +91,9 @@ function report(session, run, message, entry, cwd) {
     ...(m.role === "toolResult" && { call: m.toolCallId, tool: m.toolName, failed: Boolean(m.isError),
       details: small(m.details) }),
     ...(m.role === "fileMention" && { files: filesOf(m.files, cwd) }),
-    ...(m.role === "custom" && { custom: m.customType, details: small(m.details) }),
+    // `hidden`: words for the model alone. `by`: who caused it ("user": a skill the operator called).
+    ...(m.role === "custom" && { custom: m.customType, details: small(m.details),
+      ...(m.display === false && { hidden: true }), ...(m.attribution && { by: m.attribution }) }),
   });
 }
 
