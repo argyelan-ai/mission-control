@@ -1110,10 +1110,16 @@ class ChatPool:
         if acp_chat_delivery.message_id_of(message_id) is None:
             return {"ok": False, "error": "bad_message_id"}
         chat = self._factory(chat_id)
-        if chat.closed_message_op("delivery", message_id).get("error") == "message_unknown":
+        unknown = chat.closed_message_op("delivery", message_id)
+        if unknown.get("error") == "message_unknown":
             # The agent's own chat has a chat id too, and which one it is only
             # MC knows. An id nobody has seen is remembered in both.
             own = self.default.message_op(op, message_id)
+            if op == "delivery" and own.get("error") == "message_unknown":
+                # Neither knows it: that proves as much as the weaker of the
+                # two can prove, so certain only if both are, and since the later.
+                return {**own, "certain": bool(own.get("certain")) and bool(unknown.get("certain")),
+                        "since": max(filter(None, (own.get("since"), unknown.get("since"))), default=None)}
             if op == "delivery" or not own["ok"]:
                 return own
         return chat.closed_message_op(op, message_id)
