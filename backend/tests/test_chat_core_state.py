@@ -428,11 +428,12 @@ async def test_the_stream_sends_the_state_first_and_when_it_changes(wired, tmp_p
 # ── The half-written answer ──────────────────────────────────────────────
 
 
-def _open_state(j: Journal, *, text: str | None = None, tools: dict | None = None, thought: str | None = None, n=None):
+def _open_state(j: Journal, *, text: str | None = None, tools: dict | None = None, thought: str | None = None, n=None,
+                writing: dict | None = None):
     part = {"ts": 1_797_940_000_000}
     body = {"format": 1, "session": j.native, "n": j.n if n is None else n, "at": _now_iso(), "chat": None, "own": None,
             "prompt": {"id": "t1", "text": {**part, "key": "e:t1:2", "text": text} if text else None,
-                       "thought": {**part, "key": "e:t1:1", "text": thought} if thought else None, "tools": tools or {}}}
+                       "thought": {**part, "key": "e:t1:1", "text": thought} if thought else None, "tools": tools or {}, "writing": writing}}
     tmp = j.path.with_name(f"{j.native}.tmp")
     tmp.write_text(json.dumps(body))
     os.replace(tmp, j.path.with_name(f"{j.native}.open.json"))
@@ -484,6 +485,33 @@ async def test_who_joins_in_the_middle_sees_the_half_written_answer_at_once(grow
     async with _db() as db:
         held = json.dumps((await db.get(Chat, chat.id)).state)
     assert "Half of" not in held, "never stored"
+
+
+@pytest.mark.parametrize("path, shown", [("big\u202e.txt", {"path": "big\u27e8U+202E\u27e9.txt"}), (None, None), (7, None)])
+async def test_a_step_that_is_still_being_written_says_how_much_there_is(growing, path, shown):
+    j, chat = growing
+    step = {"key": "tool:t1:c1", "ts": 1_797_940_000_002, "tool": "write", "path": path, "chars": 4200}
+    _open_state(j, text="I write it.", writing=step)
+    user, _ = await _user()
+    row = await _row(chat.id)
+    async with Open(user, row, row.next_rev - 1) as s:
+        part = (await _next(s, "live"))["data"]["parts"][-1]
+        assert (part["key"], part["turn"]) == ("tool:t1:c1", "t1")
+        assert part["event"] == {"kind": "tool", "status": "writing", "name": "write", "input": shown, "chars": 4200, "ts": part["ts"]}
+        # The step begins: its entry takes the place, under the same key.
+        j.write(j.line("entry", key="tool:t1:c1", turn="t1", kind="tool", native_ref=None, data={"status": "running", "name": "write"}))
+        _open_state(j, tools={"c1": {"key": "tool:t1:c1", "ts": step["ts"], "data": {"status": "running", "name": "write"}}})
+        await to_end(source(j, chat.id))
+        assert (await _next(s, "entry"))["data"]["key"] == "tool:t1:c1"
+        assert [p["event"]["status"] for p in (await _next(s, "live"))["data"]["parts"]] == ["running"]
+
+
+@pytest.mark.parametrize("odd", [{"chars": "9"}, {"chars": True}, {"chars": -1}, {"key": "nothing"}, {"key": None}])
+async def test_an_odd_word_about_a_step_being_written_is_nothing(tmp_path, odd):
+    j = Live(tmp_path).open()
+    file = live.OpenFile(j.path.with_name(f"{j.native}.open.json"), lambda line: line)
+    _open_state(j, writing={"key": "tool:t1:c1", "ts": 1, "tool": "write", "chars": 5, **odd})
+    assert live.read(file).parts == []
 
 
 async def test_text_that_has_become_an_entry_does_not_vanish_before_it_is_there(growing, monkeypatch):

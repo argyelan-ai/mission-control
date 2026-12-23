@@ -3953,6 +3953,8 @@ class ChatSession:
     def _on_report(self, report: dict) -> None:
         if report.get("type") == "retry":
             self._on_retry(report)
+        elif report.get("type") == "writing":
+            self._journal_do("step_being_written", report)
         else:
             self._journal_do("report", report)
 

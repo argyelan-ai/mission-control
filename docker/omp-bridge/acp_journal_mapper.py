@@ -146,13 +146,14 @@ class _Turn(dict):
     waiting for their entry id), ``reports`` (reports waiting for the wire),
     ``answered`` (the prompt has its result, the turn is being finished),
     ``user_seen`` (the harness has our message), ``replied`` (a reply of a
-    turn of its own has ended), ``last`` (the last place given in it)."""
+    turn of its own has ended), ``last`` (the last place given in it),
+    ``writing`` (the step whose input the model is still writing)."""
 
     @classmethod
     def new(cls, turn_id: str, message: Optional[str] = None) -> "_Turn":
         return cls(id=turn_id, message=message, k=0, text=None, thought=None, tools={},
                    said=[], reports=[], reported=False, answered=False,
-                   user_seen=False, replied=False, last=0, usage={})
+                   user_seen=False, replied=False, last=0, usage={}, writing=None)
 
 
 # ── A question and the call that asks it ─────────────────────────────────
@@ -480,6 +481,7 @@ class JournalMapper:
             self._settle_reports(turn)
 
     def _chunk(self, turn: _Turn, thought: bool, wire_id: Any, text: str) -> None:
+        turn["writing"] = None  # it says something else: that step has broken off
         mine, other = ("thought", "text") if thought else ("text", "thought")
         self._end_segment(turn, other)
         segment = turn[mine]
@@ -544,6 +546,26 @@ class JournalMapper:
                     ts=segment["ts"], native_ref=segment["native_ref"])
         self._touch(True)
 
+    def step_being_written(self, report: dict) -> None:
+        """The model writes the input of a step that has not begun. Only in the
+        open state: the step takes its place, and it is stored nowhere."""
+        call, tool, chars = report.get("call"), report.get("tool"), report.get("chars")
+        if report.get("session") != self.journal.session_id or not isinstance(call, str) or not call \
+                or not isinstance(tool, str) or not wire._TOOL_NAME_RE.match(tool) \
+                or not isinstance(chars, int) or isinstance(chars, bool) or chars < 0:
+            return
+        run = self._runs.get(report.get("run"))
+        turn = next((t for t in self._turns() if t["id"] == run), None) or (self.prompt or self.own if run is None else None)
+        if turn is None or call in turn["tools"]:
+            return  # it is told late, and the step has begun
+        key, before = f"tool:{turn['id']}:{call}"[:200], turn["writing"]
+        same = before is not None and before["key"] == key
+        turn["writing"] = {
+            "key": key, "ts": before["ts"] if same else self.journal.tick(), "tool": tool,
+            "path": report["path"][:1000] if isinstance(report.get("path"), str) else before["path"] if same else None,
+            "chars": max(chars, before["chars"]) if same else chars}
+        self._touch(False)
+
     def _tool_begins(self, turn: _Turn, update: dict) -> None:
         call = update.get("toolCallId")
         if not isinstance(call, str) or not call:
@@ -564,6 +586,7 @@ class JournalMapper:
                     kind: Any = None, ts: Optional[int] = None,
                     native_ref: Optional[str] = None) -> dict:
         ts = self.journal.tick() if ts is None else ts
+        turn["writing"] = None
         # The key names the turn too: some engines count their call ids from
         # zero in every request.
         step = turn["tools"][call] = {
@@ -1324,7 +1347,7 @@ class JournalMapper:
         for name in ("prompt", "own"):
             turn = state.get(name)
             if isinstance(turn, dict) and turn.get("id") in left.turns:
-                turn = _Turn({**_Turn.new(turn["id"]), **turn})
+                turn = _Turn({**_Turn.new(turn["id"]), **turn, "writing": None})  # nobody writes it any more
                 for part in ("text", "thought"):
                     if turn[part] and turn[part]["key"] in left.keys:
                         turn[part] = None  # it made it into the journal

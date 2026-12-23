@@ -70,6 +70,7 @@ def read(source: OpenFile) -> Snapshot | None:
             continue
         _add(parts, source, "message", turn.get("text"), {"role": "assistant"})
         _add(parts, source, "thinking", turn.get("thought"), {})
+        _add_writing(parts, source, turn.get("writing"))
         for step in (turn.get("tools") if isinstance(turn.get("tools"), dict) else {}).values():
             _add(parts, source, "tool", step, None)
     n = found.get("n")
@@ -87,6 +88,22 @@ def _add(parts: list[dict[str, Any]], source: OpenFile, kind: str, part: Any, mo
     line = source.prepare({"type": "entry", "key": part["key"], "kind": kind, "data": data})
     event = chat_record.capped_payload(_said(kind, line["data"]))
     parts.append({"key": part["key"], "turn": turn.group(1) if turn else None, "ts": ts, "event": {**event, "ts": ts}})
+
+
+def _add_writing(parts: list[dict[str, Any]], source: OpenFile, part: Any) -> None:
+    """A step whose input the model is still writing: how much there is, never
+    what. ``writing`` is a word of this frame only, no entry has it."""
+    if not isinstance(part, dict) or not _key_ok("entry", part.get("key")):
+        return
+    chars, path = part.get("chars"), part.get("path")
+    if not isinstance(chars, int) or isinstance(chars, bool) or chars < 0:
+        return
+    ts, turn = _time(part.get("ts")), _TURN.match(part["key"])
+    line = source.prepare({"type": "entry", "key": part["key"], "kind": "tool", "data": {
+        "status": "running", "name": part.get("tool"), "input": {"path": path} if isinstance(path, str) and path else None}})
+    said = _said("tool", line["data"])
+    parts.append({"key": part["key"], "turn": turn.group(1) if turn else None, "ts": ts, "event": {
+        "kind": "tool", "status": "writing", "name": said.get("name"), "input": said.get("input"), "chars": chars, "ts": ts}})
 
 
 def _time(value: Any) -> str:

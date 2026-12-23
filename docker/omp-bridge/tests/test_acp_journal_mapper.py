@@ -648,6 +648,68 @@ def test_a_call_named_like_the_second_asking_of_another_gets_an_id_of_its_own(m)
     assert ask("a:2", "mv") == ids[4], "the same line twice, and it is open"
 
 
+def writes(m, chars, call="c1", **more):
+    m.step_being_written({"type": "writing", "session": "s1", "run": "r1", "call": call, "tool": "write", "chars": chars, **more})
+
+
+def now_written(m, turn="prompt"):
+    return ((m.journal.read_open() or {}).get(turn) or {}).get("writing")
+
+
+def test_a_step_that_is_being_written_stands_in_the_open_state_only(m):
+    turn = m.turn_started("go")
+    writes(m, 4200)
+    writes(m, 9000, path="big.txt")
+    one = now_written(m)
+    assert {k: one[k] for k in ("key", "tool", "path", "chars")} == {
+        "key": f"tool:{turn}:c1", "tool": "write", "path": "big.txt", "chars": 9000}
+    writes(m, 100)
+    assert (now_written(m)["chars"], now_written(m)["path"], now_written(m)["ts"]) == (9000, "big.txt", one["ts"]), "it never goes back"
+    lines = written(m)
+    tool(m, "c1", kind="edit", rawInput={"path": "big.txt", "content": "x"})
+    assert now_written(m) is None and written(m)[len(lines):][0]["key"] == one["key"], "the step takes its place"
+    writes(m, 9001)
+    assert now_written(m) is None, "told late"
+    assert not any("writing" in json.dumps(x) for x in written(m)), "stored nowhere"
+
+
+@pytest.mark.parametrize("then", ["another step", "words", "the turn ends"])
+def test_a_step_that_never_comes_is_gone(m, then):
+    m.turn_started("go")
+    writes(m, 4200)
+    if then == "another step":
+        writes(m, 10, "c2")
+        assert (now_written(m)["chars"], now_written(m)["key"][-3:]) == (10, ":c2"), "a new one has a key and a number of its own"
+    elif then == "words":
+        chunk(m, "Something else.")
+        assert now_written(m) is None
+    else:
+        m.turn_ended("cancelled")
+        assert now_written(m) is None
+
+
+@pytest.mark.parametrize("odd", [{"session": "s2"}, {"call": None}, {"call": ""}, {"tool": "no such\nname"}, {"tool": 1}, {"chars": "9"},
+                                 {"chars": True}, {"chars": -1}])
+def test_what_is_odd_or_of_a_sub_agent_is_not_shown(m, odd):
+    m.turn_started("go")
+    m.step_being_written({"session": "s1", "run": "r1", "call": "c1", "tool": "write", "chars": 5, **odd})
+    assert now_written(m) is None
+
+
+def test_without_a_turn_there_is_nothing_to_show(m):
+    writes(m, 5)
+    assert now_written(m) is None and now_written(m, "own") is None
+
+
+def test_the_next_daemon_does_not_say_that_somebody_writes(m, tmp_path):
+    m.turn_started("go")
+    writes(m, 4200)
+    journal = chat_journal.ChatJournal(chat_journal.journal_dir(tmp_path), "s1", clock=lambda: m.now[0])
+    anew = JournalMapper(journal, media=lambda name, data: True, open_interval_ms=0)
+    anew.restore()
+    assert (anew.prompt or {}).get("writing") is None
+
+
 def test_a_request_ends_with_its_turn_and_an_answer_after_that_is_none(m):
     m.turn_started("go")
     chunk(m, "I ask")

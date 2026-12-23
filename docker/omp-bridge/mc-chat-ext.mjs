@@ -12,6 +12,10 @@
 // has ended, omp starts the model again, and nothing of that turn reaches the
 // wire — this line is then the only place its words exist outside omp.
 //
+// And one thing it does not store: while the model writes the input of a step,
+// how much of it there is, at most once a second. omp announces a step only
+// when its input is complete, and a long file takes a model most of a minute.
+//
 // Loaded with `--hook`, next to guard-hook.mjs, for the chat only and only
 // while the chat journal is on. Any failure here is silent: the chat goes on
 // and the journal says that the ids are missing.
@@ -21,6 +25,8 @@ import { basename, isAbsolute, relative, resolve } from "node:path";
 
 const LIMIT = 128 * 1024; // characters per text, as in the journal
 const LOOK_MS = [0, 5, 20, 100, 500]; // omp stores the message right after the event
+
+const WRITING_MS = 1000;
 
 const boot = Math.random().toString(36).slice(2, 10);
 let runs = 0;
@@ -123,6 +129,26 @@ export default function mcChatExtension(api) {
       } catch (_e) { /* never the chat's problem */ }
       return undefined;
     });
+    return undefined;
+  });
+  // For every piece of the answer, so it must cost nothing: 8,000 pieces took
+  // omp 0.02 s longer (measured, 18.14.2).
+  let writing = null;
+  api.on("message_update", (event, ctx) => {
+    try {
+      const piece = event && event.assistantMessageEvent, now = Date.now();
+      if (!piece || typeof piece.type !== "string" || !piece.type.startsWith("toolcall_")) return undefined;
+      if (piece.type === "toolcall_start") writing = { index: piece.contentIndex, chars: 0, told: now };
+      if (!writing || writing.index !== piece.contentIndex) return undefined;
+      if (typeof piece.delta === "string") writing.chars += piece.delta.length;
+      if (piece.type === "toolcall_end") writing = null;
+      else if (now - writing.told >= WRITING_MS) {
+        writing.told = now;
+        const step = event.message.content[piece.contentIndex], path = step.arguments && step.arguments.path;
+        send({ type: "writing", session: ctx.sessionManager.getSessionId(), run, call: step.id, tool: step.name, chars: writing.chars,
+          ...(typeof path === "string" && { path: path.slice(0, 1000) }) });
+      }
+    } catch (_e) { /* never the chat's problem */ }
     return undefined;
   });
   // omp asks the model again by itself. Nothing of that is on the wire.

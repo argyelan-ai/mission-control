@@ -765,6 +765,27 @@ async def test_the_note_about_an_approved_plan_begins_no_turn(chat, daemon, box,
     _nothing_twice(_three_sides(box), tmp_path)
 
 
+async def test_while_the_model_writes_a_long_file_the_chat_says_how_much_there_is(chat, daemon, box):  # noqa: F811
+    text = "a line of the file. " * 400
+    await chat.send(_call("write", path="big.txt", content=text) + " slowly")
+    seen, began = [], None
+    for _ in range(150):
+        found = box._exec("cat /tmp/box/.omp/profiles/mc-agent/agent/sessions/*/.mc/journal/*.open.json 2>/dev/null")
+        turn = (json.loads(found) if found else {}).get("prompt") or {}
+        if (part := turn.get("writing")) and part not in seen:
+            seen.append(part)
+        if steps := [x for x in _three_sides(box)["journal"] if x["type"] == "entry" and x.get("kind") == "tool"]:
+            began = steps[0]
+            break
+        await asyncio.sleep(0.05)
+    print("@@", [(p["tool"], p["path"], p["chars"]) for p in seen])
+    assert 2 <= len(seen) <= 4 and [p["chars"] for p in seen] == sorted(p["chars"] for p in seen) and seen[-1]["chars"] > 4000
+    assert {(p["tool"], p["path"], p["key"]) for p in seen} == {("write", "big.txt", began["key"])}, "the step takes its place"
+    assert "a line of the file" not in json.dumps(seen)
+    await until(chat, ID, "ended")
+    assert not any('"writing"' in json.dumps(x) for x in _three_sides(box)["journal"]), "stored nowhere"
+
+
 async def test_a_skill_the_operator_calls_is_his_message(chat, daemon, box, tmp_path):  # noqa: F811
     box._exec("mkdir -p /workspace/chat/.omp/skills/demo; printf -- '---\\nname: demo\\ndescription: A demo.\\n---\\nSay the "
               "second message.\\n' > /workspace/chat/.omp/skills/demo/SKILL.md")
