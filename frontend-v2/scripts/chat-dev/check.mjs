@@ -358,6 +358,14 @@ const CHECKS = {
         assert(stop.y >= thread.y && stop.y + stop.height <= high, `${where}: stop is in the picture`);
         assert(send.x + send.width <= box.x + box.width && send.y + send.height <= high, `${where}: send stays inside the field`);
         assert(thread.height >= 80, `${where}: the conversation keeps its place (${thread.height})`);
+        // Also for somebody who has scrolled up: then a button to the end stands below it.
+        const scroller = p.page.locator("[data-scroller]");
+        await scroller.evaluate((e) => (e.scrollTop -= 60));
+        await sleep(150);
+        const left = (await scroller.boundingBox()).height;
+        assert(left >= 80, `${where}: the conversation keeps its place beside "${T.toEnd}" (${left})`);
+        await scroller.evaluate((e) => (e.scrollTop = e.scrollHeight));
+        await sleep(150);
         for (const n of names) {
           await p.btn(n, line).scrollIntoViewIfNeeded();
           assert(await p.btn(n, line).isVisible(), `${where}: "${n}" can be reached`);
