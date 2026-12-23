@@ -278,7 +278,10 @@ export class ChatSession {
     if (store === this.snap.store) return;
     const timeline = buildTimeline(store, this.snap.timeline);
     const patch: Partial<ChatSnapshot> = { store, timeline };
-    const arrived = this.snap.outbox.filter((i) => (isReturning(i) ? i.phase === "doubtful" && hasEntry(store, i.messageId) : timeline.messageIds.has(i.messageId)));
+    // Its entry is here: it arrived. A place in the queue proves less: the server
+    // can still refuse it and take the place away. Only once it has said yes
+    // (`accepted`) is that enough to let go of this copy.
+    const arrived = this.snap.outbox.filter((i) => (isReturning(i) && i.phase !== "doubtful" ? false : hasEntry(store, i.messageId) || (i.phase === "accepted" && timeline.messageIds.has(i.messageId))));
     if (arrived.length) {
       for (const i of arrived) this.outboxStore.remove(i.messageId);
       patch.outbox = this.snap.outbox.filter((i) => !arrived.includes(i));
@@ -512,6 +515,14 @@ export class ChatSession {
     this.set({ outbox });
   }
 
+  /** The server has said yes. Does it stand in the chat already, this device
+   *  needs no copy of its own any more. */
+  private accepted(messageId: string) {
+    this.setItem(messageId, { phase: "accepted", reason: undefined, unsure: false });
+    if (this.snap.timeline.messageIds.has(messageId)) return this.forget(messageId);
+    this.watch(messageId, ACCEPTED_KEPT_MS);
+  }
+
   /** Leaves this device: it arrived, or it is in the field again. */
   private forget(messageId: string) {
     clearTimeout(this.watching.get(messageId));
@@ -552,8 +563,7 @@ export class ChatSession {
         return this.set({ newChat: newChat.id });
       }
       if (this.itemOf(id)?.phase !== "sending" && this.itemOf(id)?.phase !== "unconfirmed") return;
-      this.setItem(id, { phase: "accepted", reason: undefined, unsure: false });
-      this.watch(id, ACCEPTED_KEPT_MS);
+      this.accepted(id);
     } catch (e) {
       if (isSignedOut(e)) this.signedOut();
       else if (e instanceof Refused) this.signedIn();
@@ -603,8 +613,7 @@ export class ChatSession {
     if (known.delivery?.state === "dismissed") return this.forget(messageId);
     // Its turn is over and its entry stands on an older page.
     if (known.delivery?.state === "ended" && this.now() - item.createdAt > ACCEPTED_KEPT_MS) return this.forget(messageId);
-    this.setItem(messageId, { phase: "accepted", reason: undefined, unsure: false });
-    this.watch(messageId, ACCEPTED_KEPT_MS);
+    this.accepted(messageId);
   }
 
   /** An accepted message shows up as an entry or in the queue. If it does not,
@@ -842,7 +851,7 @@ export class ChatSession {
       this.notify("stop_unanswered");
     }, STOP_PATIENCE_MS);
     const waits = new Set(["queued", "accepted", "starting"]);
-    const waiting: Waiting[] = [
+    let waiting: Waiting[] = [
       // In the order of the queue. What is not the operator's own is accounted
       // for as well, but never put into the field.
       ...items.flatMap((i): Waiting[] => {
@@ -893,12 +902,17 @@ export class ChatSession {
       clearTimeout(this.stopTimer);
       this.set({ stopping: null });
       if (isSignedOut(e)) this.signedOut();
-      else if (!fine) this.notify(e instanceof Refused && !unanswered ? e.reason : "stop_unanswered");
-      // Nothing was stopped and nothing taken: that is true only when the first
-      // attempt was refused. After one without an answer the stop may have been
-      // carried out, whatever a second one is told; then every message is asked
-      // for by its id.
-      if (e instanceof Refused && !fine && !unanswered) return waiting.forEach((m) => letGo(m.messageId));
+      if (e instanceof Refused && !fine) {
+        // Whatever it says, it says it of this attempt. One before it may have
+        // been carried out: ours without an answer, or one the browser repeated
+        // by itself, of which this page never hears. So the server is asked for
+        // every message: what still waits stays there, the rest is brought back.
+        const stays = await Promise.all(waiting.map((m) => this.transport.message(m.messageId).then((k) => !!k && !["withdrawn", "dismissed"].includes(k.delivery?.state ?? "queued"), () => false)));
+        const left = waiting.filter((_, n) => stays[n]);
+        for (const m of left) letGo(m.messageId);
+        waiting = waiting.filter((_, n) => !stays[n]);
+        if (!isSignedOut(e)) this.notify(unanswered || waiting.length ? "stop_unanswered" : e.reason);
+      } else if (!fine) this.notify("stop_unanswered");
     }
     // The second attempt can bring the same ones again.
     const withdrawn = [...(answer?.withdrawn ?? [])];

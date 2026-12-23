@@ -49,6 +49,9 @@ function TakeBack({ item, onTakeBack }: { item: NoteItem; onTakeBack: (id: strin
 /** How far above the picture older entries are asked for. */
 const AHEAD = 2_000;
 
+/** This device's copy of a message that stands in the chat already: shown once. */
+const HIDDEN = new Set(["sending", "unconfirmed", "failed", "accepted", "unreturned"]);
+
 const Centered = ({ children }: { children: React.ReactNode }) => <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center text-sm text-ui-muted-foreground">{children}</div>;
 
 /** Drawn again for the chat, not for every letter typed into the field. */
@@ -57,7 +60,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
   const { store, timeline, outbox } = chat;
   // On the way back into the field: this device's own bubble says so.
   const back = new Set(outbox.filter((i) => i.phase === "returning" || i.phase === "returned" || i.phase === "doubtful" || i.phase === "found").map((i) => i.messageId));
-  const shown = outbox.filter((i) => (i.phase === "returned" ? waitsForRest(i, outbox) : i.phase !== "unreturned" || !timeline.messageIds.has(i.messageId)));
+  const shown = outbox.filter((i) => (i.phase === "returned" ? waitsForRest(i, outbox) : !HIDDEN.has(i.phase) || !timeline.messageIds.has(i.messageId)));
   const items = placeAfter(back.size ? timeline.items.filter((i) => {
         const id = i.type === "message" ? i.messageId : i.type === "note" ? i.waits?.messageId : null;
         return !id || !back.has(id);
