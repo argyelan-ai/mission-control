@@ -220,7 +220,9 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
 #: A message MC has handed over, and nothing has a trace of it for this long:
 #: its program is asked what became of it (``chat_messages.look_up``), and
 #: that word is written down. The clock says only when to ask, never what.
-UNTRACED_S = 15.0
+UNTRACED_S = 20.0
+#: After that first time, it is asked again at most this often.
+ASK_AGAIN_S = 60.0
 #: When each attempt was last asked after, so that a chat read every few
 #: seconds asks once a while: ``(chat, message, attempt, given up)`` -> monotonic time.
 _asked: dict[tuple[uuid.UUID, str, int, bool], float] = {}
@@ -236,7 +238,8 @@ async def _ask_after(
     the program has just said it gave up the messages of a chat that did not
     open, in a note that is gone once the chat opens: they are asked after
     at once, while somebody can still tell, and their word stays in MC's
-    record. Otherwise only after ``UNTRACED_S``, to catch what nobody said."""
+    record. Otherwise first after ``UNTRACED_S``, then every ``ASK_AGAIN_S``,
+    to catch what nobody said."""
     from app.services.chat_core import words
 
     known = {q["messageId"] for q in facts["queue"]} if facts else set()
@@ -251,14 +254,14 @@ async def _ask_after(
     for message_id, attempt, asked in rows:
         # The note is news: what was asked while it was tried is asked again.
         key = (chat.id, message_id, attempt, given_up)
-        if now - _asked.get(key, -UNTRACED_S) < UNTRACED_S:
+        if now - _asked.get(key, -ASK_AGAIN_S) < ASK_AGAIN_S:
             continue
         if not given_up and (asked if asked.tzinfo else asked.replace(tzinfo=timezone.utc)) > quiet_since:
             continue
         _asked[key] = now
         due.append(message_id)
     if len(_asked) > _ASKED_KEPT:
-        for key in [k for k, at in _asked.items() if now - at > UNTRACED_S]:
+        for key in [k for k, at in _asked.items() if now - at > ASK_AGAIN_S]:
             del _asked[key]
     if due:
         from app.services import chat_messages

@@ -179,3 +179,33 @@ async def test_a_message_just_handed_over_is_not_asked_after(chat, daemon, note)
     await opened(chat)
     await seen(chat)
     assert asked == []
+
+
+async def test_first_asked_after_twenty_seconds_then_once_a_minute(chat, daemon, note):  # noqa: F811
+    asked = []
+    real = daemon.delivery
+
+    async def delivery(message_id):
+        asked.append(message_id)
+        return await real(message_id)
+
+    def later(seconds):  # what was asked, as if it was asked that long ago
+        for key in read._asked:
+            read._asked[key] -= seconds
+
+    daemon.delivery = delivery
+    daemon.busy = True
+    await chat.send("one")
+    await opened(chat)
+    await older(17)
+    await seen(chat)
+    assert asked == [], "17 s without a trace is not yet asked"
+    await older(4)
+    await seen(chat)
+    assert asked == [ID], "21 s is"
+    later(30)
+    await seen(chat)
+    assert asked == [ID], "not again half a minute later"
+    later(31)
+    await seen(chat)
+    assert asked == [ID, ID], "again a minute later"
