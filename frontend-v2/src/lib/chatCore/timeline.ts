@@ -10,9 +10,6 @@ import { comparePosition, visibleEntries, type ChatStore, type Position } from "
 import { requestStep, toolStep, type FileChange, type Note, type Step } from "./steps";
 import type { ChatEntry, ChatStateDoc, Known, MessageEvent, PlanEvent, RequestEvent, SentAttachment, ToolEvent, TurnEvent, QueuedMessage } from "./types";
 
-/** Why a turn broke off when the agent's program is not there any more, or did not come up. */
-const PROGRAM_GONE = new Set(["process_exit", "rpc_error", "restarted", "chat_load_failed", "chat_open_failed"]);
-
 export type SentStatus =
   | { kind: "sent" }
   /** Held back while another turn runs. `down`: nothing runs, the agent's
@@ -245,13 +242,14 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   /** Nobody has heard of the program yet, and nothing of the chat runs: then a
    *  message waits for its start, not behind something the agent does. */
   const begins = s.state?.turn?.status === "unknown" && !running.length;
-  const waitsAs = (of: QueuedMessage["state"]) => (of === "handed_over" || (of === "queued" && begins) ? "starting" : of);
+  /** The program does not start: then nothing is "starting", it waits for that. */
+  const down = !!s.state?.notOpen;
+  const waitsAs = (of: QueuedMessage["state"]) => (down && of !== "lost" && of !== "accepted" ? "queued" : of === "handed_over" || (of === "queued" && begins) ? "starting" : of);
 
   const waitingAs = (q: QueuedMessage): SentStatus => {
     const state = waitsAs(q.state);
     return state === "lost" ? { kind: "lost", stopped: q.reason === "cancelled" } : state === "queued" ? { kind: "queued", down } : { kind: state as "accepted" | "starting" };
   };
-  const down = s.state?.working === "no" && PROGRAM_GONE.has([...turns.values()].at(-1)?.code ?? "");
 
   // A message that was sent again stands where it is tried now. An attempt the
   // agent did nothing with says nothing any more then. What had begun to work
