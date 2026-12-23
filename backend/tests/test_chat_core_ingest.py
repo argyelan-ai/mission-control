@@ -492,7 +492,7 @@ async def test_a_line_the_database_refuses_is_skipped_and_said_alone(tmp_path, m
 
 async def test_a_session_that_is_not_the_cores_is_not_touched(tmp_path):
     j = Journal(tmp_path).open()
-    chat = await core_chat(j.native, writer=None)
+    chat = await core_chat(j.native, writer=None, core_since=utcnow())
     j.write(j.say("e:t1:1", "a"))
     with pytest.raises(ingest.NotNow):
         await ingest.ingest(source(j, chat.id))

@@ -417,7 +417,7 @@ async def fleet(host_home, flag_on, make_agent, monkeypatch, request):  # noqa: 
         sides = sides or load(case)
         native, paths = lay(root, sides)
         async with _db() as s:
-            row = Chat(title=case, legacy_agent_id=agent.id, native_session_id=native, **chat)
+            row = Chat(title=case, legacy_agent_id=agent.id, native_session_id=native, core_since=utcnow(), **chat)
             s.add(row)
             await s.flush()
             s.add(ChatSession(chat_id=row.id, native_session_id=native, writer="core"))

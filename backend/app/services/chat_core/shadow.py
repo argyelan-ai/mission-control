@@ -37,6 +37,10 @@ def shadow_session() -> AsyncSession:
     return session
 
 
+def is_shadow(session: AsyncSession) -> bool:
+    return session.info.get(signal.QUIET) is True
+
+
 def _enter(_session, _transaction, connection) -> None:
     # LOCAL: gone with the transaction, so the pool gets a clean connection back.
     connection.exec_driver_sql(f"SET LOCAL search_path TO {SCHEMA}, public")

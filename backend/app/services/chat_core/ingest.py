@@ -5,8 +5,8 @@ looks at the chat or not. It runs in the worker process, off by default
 (``CHAT_CORE_MODE``):
 
 * ``shadow`` — into the second schema (``shadow``), nobody sees it;
-* ``on`` — into the record, for sessions that are the core's
-  (``chat_sessions.writer``). Nothing hands a session over yet.
+* ``on`` — a chat that was handed over into the record, every other one into
+  the shadow still (``home``). Nothing hands a chat over yet.
 
 **Nothing is lost or doubled** by a restart, or by a second ingester started
 by mistake: how far a journal is read stands in the session's row and is
@@ -45,7 +45,7 @@ from app import database
 from app.config import settings
 from app.models.chat_record import ChatEvent, ChatSession
 from app.services import chat_record
-from app.services.chat_core import shadow, state, words, write
+from app.services.chat_core import home, shadow, state, words, write
 from app.services.chat_core.journal import (
     FILE_GONE,
     FILE_REPLACED,
@@ -112,8 +112,8 @@ NOBODY_KEEPS = "the backend does not keep the operator's words"
 # ── One piece ────────────────────────────────────────────────────────────
 
 
-async def _open(db: AsyncSession, source: Source, chat_id: uuid.UUID) -> uuid.UUID | None:
-    if settings.chat_core_mode == "shadow":
+async def _open(db: AsyncSession, source: Source, chat_id: uuid.UUID, record: bool) -> uuid.UUID | None:
+    if not record:
         return await shadow.open_session(db, chat_id, source.native_session_id, str(source.path))
     return (
         await db.execute(
@@ -124,10 +124,6 @@ async def _open(db: AsyncSession, source: Source, chat_id: uuid.UUID) -> uuid.UU
             )
         )
     ).scalar_one_or_none()
-
-
-def new_session() -> AsyncSession:
-    return shadow.shadow_session() if settings.chat_core_mode == "shadow" else database.async_session_maker()
 
 
 async def _place(db: AsyncSession, row_id: uuid.UUID) -> Position:
@@ -152,10 +148,11 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
     chat and go on behind it."""
     async with database.async_session_maker() as db:
         chat_id = await source.bind(db)
+        record = chat_id is not None and await home.in_record(db, chat_id)
     if chat_id is None:
         raise NotNow("no chat")
-    async with new_session() as db:
-        row_id = await _open(db, source, chat_id)
+    async with home.session(record) as db:
+        row_id = await _open(db, source, chat_id, record)
         if row_id is None:
             raise NotNow("not the core's session")
         start = await _place(db, row_id)
@@ -179,7 +176,7 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
         piece = Piece(piece.start, piece.end, [
             Gap(f"gap:{source.native_session_id}:b{start.offset}", LINE_UNREADABLE)], piece.more, piece.old)
 
-    async with new_session() as db:
+    async with home.session(record) as db:
         if await words.since(db) != began:
             raise NotNow(NOBODY_KEEPS)  # the lines may be from after its end
         done = await _store(db, chat_id, row_id, piece)
@@ -265,7 +262,7 @@ async def _store_entries(
 
 async def reword(chat_id: uuid.UUID, key: str) -> None:
     """MC's record came after the entry (``words.settle``)."""
-    async with new_session() as db:
+    async with await home.session_of(chat_id) as db:
         row_id = (await db.execute(select(_entries.c.session_id).where(
             _entries.c.chat_id == chat_id, _entries.c.source_key == key))).scalar_one_or_none()
         if row_id is not None and await _ask_again(db, chat_id, row_id, {key}):
@@ -294,7 +291,7 @@ async def _ask_again(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, ke
 
 async def question_in(db: AsyncSession, chat_id: uuid.UUID, key: str) -> dict[str, Any] | None:
     """The question as it stands in the chat now, and nobody changes it until
-    ``db`` (:func:`new_session`) commits. ``None``: the core has none."""
+    ``db`` (``home.session_of``) commits. ``None``: the core has none."""
     try:
         await write.lock_chat(db, chat_id)
     except NoResultFound:
@@ -333,10 +330,11 @@ async def report_gone(source: Source) -> None:
     """The journal was there and is not any more: what it still held is lost."""
     async with database.async_session_maker() as db:
         chat_id = await source.bind(db)
+        record = chat_id is not None and await home.in_record(db, chat_id)
     if chat_id is None:
         return
-    async with new_session() as db:
-        row_id = await _open(db, source, chat_id)
+    async with home.session(record) as db:
+        row_id = await _open(db, source, chat_id, record)
         if row_id is None:
             return
         place = await _place(db, row_id)

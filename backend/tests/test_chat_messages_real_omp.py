@@ -246,8 +246,9 @@ async def test_thrown_away_before_it_arrives(chat, daemon, box):  # noqa: F811
 async def test_the_entry_has_mcs_words_and_files_and_a_stranger_has_no_name(chat, daemon, box, tmp_path, monkeypatch):  # noqa: F811
     """From the send through the real journal to what a client gets."""
     from app.config import settings
-    from app.models.chat_record import ChatSession
+    from app.models.chat_record import Chat, ChatSession
     from app.services.chat_core import words, write
+    from app.utils import utcnow
     from tests.chat_journal_kit import entries, source, to_end
 
     monkeypatch.setattr(settings, "chat_core_mode", "on")
@@ -266,6 +267,7 @@ async def test_the_entry_has_mcs_words_and_files_and_a_stranger_has_no_name(chat
     journal.write_text(box._exec(f"cat '{found}'") + "\n")
     async with _db() as s:
         s.add(ChatSession(chat_id=chat.id, native_session_id=journal.stem, writer=write.CORE))
+        (await s.get(Chat, chat.id)).core_since = utcnow()
         await s.commit()
     await to_end(source(journal, chat.id))
     shown = {e["key"]: e["event"] for e in await entries(chat.id)}

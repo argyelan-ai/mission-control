@@ -18,7 +18,7 @@ by default**. Three lines in `.env` switch it. `.env` is the only place.
 | `0` | `shadow` | **Nothing to read.** No error, and no result either |
 | `1` | `shadow` | Both records are kept, the operator sees the old one. This is where they are compared |
 | `0` | `on` | Nothing to read. Every chat stays with today's record |
-| `1` | `on` | **Not yet.** The core writes the real record only for sessions that were handed over to it, and the hand-over is not built. Until then this does the same as reading nothing |
+| `1` | `on` | **Chat by chat.** A chat that was handed over is in the real record. Every other one goes on in the shadow, as with `shadow`. The hand-over is not built yet, so today `on` does the same as `shadow` |
 
 **Condition for `on`:** entries from the time of `shadow` stand in the shadow schema only. The hand-over has to take them
 over into the real record **before** anybody reads it with `on`. Without that MC finds no entry for messages that

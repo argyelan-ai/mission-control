@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import column, delete, exists, func, table, update
+from sqlalchemy import column, delete, exists, func, or_, table, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -30,7 +30,6 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app import database
-from app.config import settings
 from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage
 from app.models.reference_file import ReferenceFile
 from app.services import agent_chat_input as chat_input
@@ -113,20 +112,27 @@ async def _whole_or_cut(db: AsyncSession, row: ChatSentMessage) -> dict[str, Any
 
 
 _events = ChatEvent.__table__
-#: The same table of the shadow (``chat_core/shadow.py``), by its full name.
-_shadow_events = table(_events.name, *[column(c.name, c.type) for c in _events.c], schema=shadow.SCHEMA)
+#: By their full names, so that they mean the same in any session: the
+#: record's table, and the shadow's (``chat_core/shadow.py``).
+_both_events = [
+    table(_events.name, *[column(c.name, c.type) for c in _events.c], schema=schema) for schema in ("public", shadow.SCHEMA)
+]
 
 
 def has_entry(session: AsyncSession, *, after: datetime | None = None):
     """Whether the message's turn has begun: its entry is in the chat. For a
-    query over ``ChatSentMessage``, in any session. In mode ``shadow`` the
-    core writes its entries to the shadow and nowhere else. ``after``: only
-    an entry that a clear at that moment leaves."""
+    query over ``ChatSentMessage``, in any session. The core writes a chat
+    into the shadow until it is handed over (``chat_core/home.py``), so both
+    are asked: begun is begun. ``after``: only an entry that a clear at that
+    moment leaves."""
     postgres = session.bind is None or session.bind.dialect.name == "postgresql"
-    t = _shadow_events if settings.chat_core_mode == "shadow" and postgres else _events
-    left = () if after is None else (
-        (t.c.ts > after) | (t.c.ts.is_(None) & (t.c.created_at > after)),)
-    return exists().where(t.c.chat_id == _rows.c.chat_id, t.c.source_key == "msg:" + _rows.c.message_id, *left)
+
+    def in_(t: Any) -> Any:
+        left = () if after is None else (
+            (t.c.ts > after) | (t.c.ts.is_(None) & (t.c.created_at > after)),)
+        return exists().where(t.c.chat_id == _rows.c.chat_id, t.c.source_key == "msg:" + _rows.c.message_id, *left)
+
+    return or_(*map(in_, _both_events if postgres else [_events]))
 
 
 def _no_entry_yet(session: AsyncSession):
@@ -1038,7 +1044,7 @@ async def keep_answer(
 async def _keep_with_question(agent: Any, chat_id: str | None, row: ChatSentAnswer, seen: str | None) -> None:
     """The question is looked at and stored with its answer in one step,
     under the chat's lock: no line of the journal comes in between."""
-    from app.services.chat_core import ingest
+    from app.services.chat_core import home, ingest
 
     async with database.async_session_maker() as db:
         chat = await _chat_of(db, agent, chat_id)
@@ -1046,7 +1052,7 @@ async def _keep_with_question(agent: Any, chat_id: str | None, row: ChatSentAnsw
         if seen is not None:
             raise Refused("question_changed")
         return
-    async with ingest.new_session() as db:
+    async with await home.session_of(chat) as db:
         row.asked = await ingest.question_in(db, chat, row.request_key)
         if seen is not None and (row.asked is None or words.fingerprint(row.asked) != seen):
             raise Refused("question_changed")

@@ -711,6 +711,9 @@ async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: st
 async def _move_session(session: AsyncSession, row: ChatSession, target: Chat) -> int:
     """Moves one session row and its events into ``target``. Returns the
     events moved."""
+    from app.services.chat_core import ingest
+    from app.services.chat_core import shadow as core_shadow
+
     moved = await core_write.move_entries(session, row.id, target.id, row.id)
     await session.execute(
         update(ChatSession.__table__)
@@ -718,11 +721,13 @@ async def _move_session(session: AsyncSession, row: ChatSession, target: Chat) -
         .values(chat_id=target.id, imported_bytes=0)
     )
     if row.writer == core_write.CORE:
+        if target.core_since is None and not core_shadow.is_shadow(session):
+            # Its entries are the core's and stay in the record.
+            target.core_since = utcnow()
+            session.add(target)
         # What is open there goes with it.
         for chat_id in (row.chat_id, target.id):
             await core_write.refresh_state(session, chat_id)
-        from app.services.chat_core import ingest
-
         await ingest.ask_again(session, target.id, row.id)
     row.chat_id = target.id
     row.imported_bytes = 0
