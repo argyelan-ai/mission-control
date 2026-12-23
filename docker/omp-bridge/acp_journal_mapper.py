@@ -759,8 +759,8 @@ class JournalMapper:
     # omp puts notes for the model BEFORE either of them, in the same run: plan
     # mode, a goal, a plan that was approved, tools that came or went, what an
     # image shows (18.14.2, `hidden`). Such a note says nothing about whose run
-    # it is: while a prompt of ours is out it is that one's, and else the next
-    # report of the run decides.
+    # it is, nor that a turn begins: it waits for the next report of its run,
+    # unless that turn is open and has had its message.
 
     def report(self, report: dict) -> None:
         """Something is in the harness's session under ``report["id"]``."""
@@ -777,7 +777,8 @@ class JournalMapper:
             report = {**report, "role": "user"}  # `/skill:…`: omp stores the skill where the message would be
         run, began = report.get("run"), len(self._runs)
         self._notes = [n for n in self._notes if n.get("run") == run]
-        if report.get("hidden") and run not in self._runs and (self.prompt is None or self.prompt["answered"]):
+        if report.get("hidden") and not self._at_work_in(run):
+            self._helpers_ended(None, report)
             self._notes.append(report)
             return
         turn = self._owner(run, report)
@@ -806,6 +807,13 @@ class JournalMapper:
             self._ref(turn["id"], keys, report)
         self._touch(True)
 
+    def _at_work_in(self, run: Any) -> bool:
+        """A turn is open, and it is this run's for sure."""
+        known, own, prompt = self._runs.get(run), self.own, self.prompt
+        if own is not None and own["id"] == known:
+            return not own["replied"]
+        return prompt is not None and prompt["user_seen"] and not prompt["answered"] and known in (None, prompt["id"])
+
     def _owner(self, run: Any, report: dict) -> Optional[_Turn]:
         """The turn a report belongs to; begins one where omp did."""
         role, prompt, own, ended = report.get("role"), self.prompt, self.own, self._ended
@@ -816,15 +824,7 @@ class JournalMapper:
                 if role != "custom" or not own["replied"]:
                     return own
             elif prompt is not None and prompt["id"] == known and (asked or role != "custom"):
-                if role != "custom" and not prompt["user_seen"]:
-                    self._own_is_over("no_end_seen")
-                    prompt["user_seen"] = True
-                if prompt["user_seen"] or report.get("hidden"):
-                    return prompt
-                # Only notes so far, and now a cause: it was not our message.
-            elif role == "user" and ended is not None and ended["id"] == known and not ended["user_seen"]:
-                ended["user_seen"] = True
-                return ended
+                return prompt
             elif role != "custom" and ended is not None and ended["id"] == known \
                     and (self._fits(ended, report) or self._near(ended, report)
                          or not _has_content(report)):
@@ -840,7 +840,7 @@ class JournalMapper:
                     return turn
             return None
         if role == "custom":
-            return prompt if asked and (prompt["user_seen"] or report.get("hidden")) else self._own_begins(report)
+            return prompt if asked and prompt["user_seen"] else self._own_begins(report)
         for turn in (prompt, ended):
             if turn is not None and self._fits(turn, report):
                 return turn

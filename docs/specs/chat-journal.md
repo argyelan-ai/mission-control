@@ -129,7 +129,7 @@ in `accepted` and `turn_started`, and `msg:<id>` comes a second time. It is the 
   other two turns follow each other. A helper that finishes while a reply is still being written
   belongs to that reply: the harness answers both with one end.
   A harness also puts **notes for the model alone** into its session, often before the message itself and in the same run (omp: plan
-  mode, a goal, an approved plan, tools that came or went). They begin no turn of their own while a message is out, they are no
+  mode, a goal, an approved plan, tools that came or went). Alone they begin no turn, they are no
   entry, and they have a `ref` without `keys`. They are the `cause` only of a turn that nothing else explains. A skill the operator
   calls (`/skill:…`) is his message, although the harness stores the skill in its place.
 - Every turn that Stop ends is followed by the line `stopped` (below).
