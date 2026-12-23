@@ -170,7 +170,7 @@ const server = createServer(async (req, res) => {
     const said = body.length ? JSON.parse(body) : {};
     if (own === "reset") Object.assign(trouble, { down: false, delay: 0, faults: [] });
     if (own === "save") return save(), json(200, {});
-    if (control[own]) return json(200, control[own](said) ?? {});
+    if (control[own]) return json(200, (await control[own](said)) ?? {});
     if (STAND) {
       if (!real[own]) return json(501, { error: `the real stand has no "${own}"` });
       return real[own](said).then((r) => json(200, r), (e) => json(e instanceof NotHere ? 501 : 500, { error: e instanceof NotHere ? `the real stand has no ${e.message}` : String(e.stderr || e) }));
@@ -190,6 +190,8 @@ const server = createServer(async (req, res) => {
   const where = `${req.method} ${template(req.url)}`;
   if (!own && body.length && /json/.test(headers["content-type"] ?? "")) note(`> ${where}`, JSON.parse(body));
   const on = request(new URL(req.url, TO), { method: req.method, headers }, (back) => {
+    // What was under way when the line was cut does not arrive either.
+    if (!own && trouble.down) return back.destroy(), req.socket.destroy();
     if (fault?.dropAnswer) return back.resume().on("end", () => req.socket.destroy());
     const kept = Object.fromEntries(Object.entries(back.headers).filter(([k]) => !k.startsWith("access-control-")));
     res.writeHead(back.statusCode, { ...kept, ...cors });
