@@ -5,8 +5,12 @@
  * as soon as they scroll up (GES-15). Growth of any kind counts: a new entry,
  * a growing answer, the keyboard, a rotated phone.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ScrollAnchor } from "@/components/chat/useScrollAnchor";
+
+/** Called by a part that has changed its height by itself, before it is
+ *  painted: the line being read stays. */
+export const Grown = createContext<() => void>(() => {});
 
 const NEAR = 24;
 const HELD = 4;
@@ -63,13 +67,16 @@ export function useFollow() {
     if (!el || !inner) return;
     toEnd();
     const onScroll = () => {
+      // Its own correction: what grew meanwhile still has to be evened out, so
+      // the places held stay the old ones.
+      const own = Math.abs(el.scrollTop - last.current.top) < 1;
       const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
       // Up, although nothing got shorter: that was the reader.
       if (el.scrollTop < last.current.top - 1 && el.scrollHeight >= last.current.height && gap > NEAR / 4) following.current = false;
       else if (gap <= NEAR) following.current = true;
       last.current = { top: el.scrollTop, height: el.scrollHeight };
       setAtEnd(following.current);
-      note();
+      if (!own) note();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     const grown = new ResizeObserver(() => (following.current ? toEnd() : keep()));
@@ -107,5 +114,5 @@ export function useFollow() {
   }), [note]);
 
   const isReading = useCallback(() => !following.current, []);
-  return { box, content, atEnd, toEnd, isReading, anchor };
+  return { box, content, atEnd, toEnd, isReading, anchor, keep };
 }

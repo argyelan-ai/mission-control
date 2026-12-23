@@ -16,7 +16,7 @@ import { freeField } from "./question";
 import { NoteText } from "./StepRow";
 import { Turn } from "./Turn";
 import { waitsForRest } from "./useDraft";
-import { useFollow } from "./useFollow";
+import { Grown, useFollow } from "./useFollow";
 import { newBehind, reasonText } from "./format";
 
 /** Placeholder in the shape of what comes: message, header, lines. */
@@ -61,7 +61,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
         const id = i.type === "message" ? i.messageId : i.type === "note" ? i.waits?.messageId : null;
         return !id || !back.has(id);
       }) : timeline.items, shown);
-  const { box, content, atEnd, toEnd, isReading, anchor } = useFollow();
+  const { box, content, atEnd, toEnd, isReading, anchor, keep } = useFollow();
 
   // Going up in a long chat brings what is older by itself, before the top is
   // reached. The button stays for the case that it did not come.
@@ -133,7 +133,8 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
     });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // It keeps this much whatever stands above the field (very large fonts).
+    <div className="flex min-h-[84px] flex-1 flex-col">
       <div ref={box} data-scroller className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 [overflow-anchor:none] [scrollbar-width:none] md:px-6">
         <div ref={top} aria-hidden />
         <div ref={content} className="mx-auto flex max-w-[680px] flex-col gap-4 pt-4 pb-6 md:pt-8 md:pb-12">
@@ -143,7 +144,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
               {t("loadOlder")}
             </Button>
           ) : null}
-          <ScrollAnchorContext.Provider value={anchor}>{body}</ScrollAnchorContext.Provider>
+          <ScrollAnchorContext.Provider value={anchor}><Grown.Provider value={keep}>{body}</Grown.Provider></ScrollAnchorContext.Provider>
         </div>
       </div>
       {atEnd ? null : (

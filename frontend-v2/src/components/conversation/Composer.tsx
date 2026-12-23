@@ -103,11 +103,12 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   else if (elsewhere) line = <span className="min-w-0 flex-1">{t("composer.waitsPermission")}</span>;
   else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
   else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} waited={waited} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
-  // With a very large font the words take the whole width and scroll, so that
-  // the conversation keeps its place; Stop stays on top, always in sight.
+  // With a very large font the words take the whole width. What the screen has
+  // no room for scrolls here: the conversation keeps its place, and Stop stays
+  // on top, always in sight.
   return (
-    <div className="@container">
-      <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2.5 text-xs md:px-1", text === "choose" || text === "gone" ? "max-h-[45dvh]" : "max-h-[32dvh]", waiting || stopUnconfirmed || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
+    <div className="@container flex min-h-12 shrink flex-col">
+      <div data-region="working" role={text || stopUnconfirmed ? "status" : undefined} className={cn("flex min-h-0 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2.5 text-xs md:px-1", waiting || stopUnconfirmed || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
         <div className={cn("flex min-w-0 flex-1 items-center gap-2", stop && "@max-[16rem]:basis-full")}>{line}</div>
         {stop}
         {text && (!stopUnconfirmed || text === "gone") ? (
@@ -192,7 +193,7 @@ function PlanHint({ session, chat }: { session: ChatSession; chat: ChatSnapshot 
   const t = useTranslations("conversation");
   if (chat.told.plan || chat.store.state?.mode?.value !== "plan") return null;
   return (
-    <div role="status" data-region="plan-hint" className="flex items-center gap-2 px-2 text-xs text-ui-muted-foreground md:px-1">
+    <div role="status" data-region="plan-hint" className="flex shrink-0 items-center gap-2 px-2 text-xs text-ui-muted-foreground md:px-1">
       <span className="min-w-0 flex-1">{t("composer.planOn")}</span>
       <Button variant="ghost" size="icon-sm" aria-label={t("link.close")} onClick={() => session.setTold("plan")}><IconX aria-hidden stroke={STROKE} /></Button>
     </div>
@@ -205,7 +206,7 @@ function OtherDraft({ draft }: { draft: Draft }) {
   const { other } = draft;
   if (!other) return null;
   return (
-    <div role="status" data-region="other-draft" className="flex items-center gap-2 px-2 text-xs text-ui-muted-foreground md:px-1">
+    <div role="status" data-region="other-draft" className="flex shrink-0 items-center gap-2 px-2 text-xs text-ui-muted-foreground md:px-1">
       <span className="line-clamp-2 min-w-0 flex-1">{other.text.trim() ? t("draft.other", { text: other.text.trim().slice(0, 120) }) : t("draft.otherFiles")}</span>
       <LineButton onClick={draft.takeOther}>{t("draft.take")}</LineButton>
       <Button variant="ghost" size="icon-sm" aria-label={t("link.close")} onClick={draft.dismissOther}><IconX aria-hidden stroke={STROKE} /></Button>
@@ -361,11 +362,11 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     );
 
   return (
-    <div className="mx-auto w-full max-w-[728px] px-2 pb-safe md:mb-3 md:px-6">
+    <div className="mx-auto flex min-h-0 w-full max-w-[728px] flex-col px-2 pb-safe md:mb-3 md:px-6">
       <OtherDraft draft={draft} />
       <PlanHint session={session} chat={chat} />
       <Status chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={!ask && open.length > 0} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} onStop={() => void stop()} />
-      <div data-composer className="@container relative z-20 ui-focus-within rounded-xl hairline bg-ui-card">
+      <div data-composer className="@container relative z-20 shrink-0 ui-focus-within rounded-xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />
         <textarea
           ref={field}

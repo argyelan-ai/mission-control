@@ -445,6 +445,10 @@ const CHECKS = {
     const first = await rows.first().boundingBox();
     await click(first.x + 60, first.y + 14 - 21); // on the thought above it
     same(await opened(), [true, false, false], "21 px above its middle, on text, still opens the first row");
+    const head = await p.turns.first().getByRole("button").first().locator("span").first().boundingBox();
+    const under = await p.page.locator("article").first().locator("> div").first().boundingBox();
+    const gap = head.y - under.y - under.height;
+    assert(PHONE || Math.abs(gap - 57.5) <= 4, `between the message and the agent's part as in the accepted picture (${gap} px)`);
     const done = await open("weather-done");
     await dev("fault", { match: "POST /messages", status: 429 });
     await done.say("not sent");
@@ -812,6 +816,54 @@ const CHECKS = {
     await p.page.close();
     await q.page.reload();
     await until(async () => (await q.field.inputValue()) === "left behind", "of a tab that is gone it comes back by itself");
+  },
+  "keyboard alone ALL-12": async () => {
+    const p = await open("playground");
+    const keys = p.page.keyboard;
+    const at = () => p.page.evaluate(() => (document.activeElement?.getAttribute("aria-label") ?? "") + (document.activeElement?.innerText ?? "") || document.activeElement?.tagName);
+    /** Goes there with the Tab key only. */
+    const go = async (name, key = "Shift+Tab") => {
+      for (let i = 0; i < 40; i++) {
+        if ((await at()).includes(name)) return;
+        await keys.press(key);
+      }
+      throw new Error(`"${name}" cannot be reached with ${key} (now at ${await at()})`);
+    };
+    if (PHONE) await p.field.focus();
+    await until(async () => p.field.evaluate((e) => e === document.activeElement), "the field has the focus from the start");
+    await keys.type("ask me");
+    await keys.press("Enter");
+    await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
+    await go("Red");
+    const ring = await p.page.evaluate(() => { const c = getComputedStyle(document.activeElement); return c.outlineStyle !== "none" || c.boxShadow !== "none"; });
+    assert(ring, "what has the focus is seen");
+    await keys.press("Enter");
+    await p.ended(1);
+    if (PHONE) await p.field.focus();
+    await until(async () => p.field.evaluate((e) => e === document.activeElement), "back in the field after the answer");
+    await keys.type(server.real ? "change a file" : "kinds");
+    await keys.press("Enter");
+    await p.ended(2);
+    await go(T.files.view);
+    await keys.press("Enter");
+    const dialog = p.page.getByRole("dialog");
+    await dialog.waitFor();
+    assert(await dialog.getByRole("button", { name: M.common.close }).isVisible(), "the window has a button that closes it");
+    await sleep(300);
+    await p.shot("17-changes");
+    await keys.press("Escape");
+    await until(async () => (await dialog.count()) === 0, "Esc closes it");
+    await go(T.turn.worked.split(" {")[0]);
+    await keys.press("Enter");
+    await until(async () => (await p.page.locator("[data-step]").count()) > 0, "the chain opens");
+    await go(T.composer.placeholder, "Tab");
+    await keys.type("sleep");
+    await keys.press("Enter");
+    await p.runs();
+    await keys.press("Escape");
+    await p.ended(3);
+    const names = await p.page.locator("section[data-turn]").evaluateAll((l) => l.map((e) => e.getAttribute("aria-label")));
+    same(new Set(names).size, names.length, "every turn has a name of its own");
   },
   "Esc EIN-03": async () => {
     const p = await open("playground");

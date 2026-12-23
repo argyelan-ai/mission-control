@@ -151,7 +151,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, silent, a
   const above = newStep === 0 || (newStep > 0 && !open);
 
   return (
-    <section data-turn={item.turnId ?? ""} data-status={turn?.status} aria-label={label ? `${label} · ${at}` : undefined} className="flex flex-col gap-4 md:[article+&]:pt-7">
+    <section data-turn={item.turnId ?? ""} data-status={turn?.status} aria-label={label ? `${label} · ${at}` : undefined} className="flex flex-col gap-4 md:[article+&]:pt-8">
       {away && above ? <Divider>{away.label}</Divider> : null}
       {turn || steps.length ? (
         <div className="flex flex-col">
@@ -163,10 +163,10 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, silent, a
               aria-controls={done.length ? id : undefined}
               disabled={!done.length}
               onClick={(e) => hold(e.currentTarget, () => setChoice(!open))}
-              className={cn("-ml-1.5 flex h-8 w-fit max-w-full items-center gap-2 rounded-md px-1.5 text-sm touch:h-11", done.length > 0 && "hover:bg-ui-muted", item.waiting.length ? "text-ui-warn" : running ? "text-ui-foreground" : "text-ui-muted-foreground")}
+              className={cn("-ml-1.5 flex min-h-8 w-fit max-w-full items-center gap-2 rounded-md px-1.5 text-left text-sm touch:min-h-11", done.length > 0 && "hover:bg-ui-muted", item.waiting.length ? "text-ui-warn" : running ? "text-ui-foreground" : "text-ui-muted-foreground")}
             >
               <HeaderIcon item={item} frozen={frozen} />
-              <span className="truncate">{label}</span>
+              <span className="min-w-0">{label}</span>
               <span className="sr-only"> · {at}</span>
               {done.length ? (
                 <>
