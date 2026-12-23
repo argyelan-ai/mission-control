@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, exists, func, insert, select, update
+from sqlalchemy import and_, delete, exists, func, insert, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.chat_record import Chat, ChatEvent, ChatSession
@@ -147,6 +147,32 @@ async def refresh_state(session: AsyncSession, chat_id: uuid.UUID) -> None:
     if not state.same(old, new):
         values["state_rev"], _ = await _take(session, chat_id, revs=1)
     await session.execute(update(_chats).where(_chats.c.id == chat_id).values(**values))
+
+
+async def forget_chat(session: AsyncSession, chat_id: uuid.UUID) -> None:
+    """No word of the chat stays: its entries, its name, its state, and where
+    its files are."""
+    await lock_chat(session, chat_id)
+    await remove_entries(session, _entries.c.chat_id == chat_id)
+    await session.execute(update(_sessions).where(_sessions.c.chat_id == chat_id).values(
+        transcript_path=None, cwd=None, last_error=None, journal_state=None))
+    await session.execute(update(_chats).where(_chats.c.id == chat_id).values(title="", state=None, purged_at=utcnow()))
+
+
+async def forget_before(session: AsyncSession, chat_id: uuid.UUID, point: datetime) -> int:
+    """No word from before ``point`` stays. Returns the entries deleted."""
+    gone = await remove_entries(
+        session, _entries.c.chat_id == chat_id,
+        or_(_entries.c.ts <= point, and_(_entries.c.ts.is_(None), _entries.c.created_at <= point)))
+    await lock_chat(session, chat_id)
+    rows = (await session.execute(select(_sessions.c.id, _sessions.c.journal_state).where(
+        _sessions.c.chat_id == chat_id))).all()
+    for row in rows:
+        left = row.journal_state and state.forget_before(row.journal_state, point)
+        if left != row.journal_state:
+            await session.execute(update(_sessions).where(_sessions.c.id == row.id).values(journal_state=left))
+    await refresh_state(session, chat_id)
+    return gone
 
 
 def has_result(payload: Any) -> bool:

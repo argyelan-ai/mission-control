@@ -7,12 +7,15 @@ SAME code as the record, counters and lock included; there is no second write
 path to compare with. Postgres only, like the schema (migration 0236).
 
 A shadow chat has the id of its real one. What the operator does to a chat
-(delete, clear) happens in the record only; :func:`open_chat` brings it over
-before each write.
+(delete, clear) happens in the record; :func:`open_chat` brings it over before
+each write. Only what is deleted for good is deleted here at the same moment
+(:func:`also`): the worker may never look at that chat again.
 """
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from sqlalchemy import event, text
 from sqlmodel import select
@@ -39,9 +42,33 @@ def _enter(_session, _transaction, connection) -> None:
     connection.exec_driver_sql(f"SET LOCAL search_path TO {SCHEMA}, public")
 
 
+async def _alone(db: AsyncSession, chat_id: uuid.UUID) -> None:
+    """Until commit: either the worker brings a chat's marks over, or its
+    words are deleted. In between it would write by marks that are not true
+    any more, and what was deleted for good would come back."""
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:id, 117))"), {"id": f"chat-shadow:{chat_id}"})
+
+
+@asynccontextmanager
+async def also(db: AsyncSession, chat_id: uuid.UUID) -> AsyncIterator[bool]:
+    """Inside, a transaction of the RECORD works on the shadow of this chat,
+    whatever the switches say: words from an earlier time stand there too.
+    ``False``: there is none. No loaded objects in here, only statements."""
+    if db.get_bind().dialect.name != "postgresql":
+        yield False
+        return
+    await _alone(db, chat_id)
+    before = (await db.execute(text("SHOW search_path"))).scalar_one()
+    await db.execute(text(f"SET LOCAL search_path TO {SCHEMA}, public"))
+    yield (await db.execute(text("SELECT 1 FROM chats WHERE id = :id"), {"id": chat_id})).first() is not None
+    # After an error the transaction is over, and the path with it.
+    await db.execute(text("SELECT set_config('search_path', :path, true)"), {"path": before})
+
+
 async def open_chat(db: AsyncSession, chat_id: uuid.UUID) -> bool:
     """The shadow of a real chat, made or brought up to date. ``False``: the
     real one is gone."""
+    await _alone(db, chat_id)
     real = (
         await db.execute(
             text(

@@ -277,6 +277,15 @@ def merge(sessions: list[tuple[str, dict[str, Any]]]) -> dict[str, Any] | None:
     return out
 
 
+def forget_before(held: dict[str, Any], point: datetime) -> dict[str, Any]:
+    """Without the messages that waited before ``point``: their words are to
+    go for good."""
+    def later(m: dict[str, Any]) -> bool:
+        at = parse_ts(m.get("at"))
+        return at is not None and at > point
+    return {**held, "queue": [m for m in held["queue"] if later(m)]}
+
+
 def same(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
     """Has nothing changed but the time something was heard?"""
     return _without_time(a) == _without_time(b)
