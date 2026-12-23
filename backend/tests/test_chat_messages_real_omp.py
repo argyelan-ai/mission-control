@@ -23,7 +23,7 @@ import pytest
 
 from app import database
 from app.routers import chat_commands
-from app.services import agent_chat_input, chat_messages
+from app.services import agent_chat_input, chat_messages, omp_chat
 from app.services.acp_chat_transport import DockerCtlTransport
 from tests.test_chat_core_write import _db
 from tests.test_chat_messages import ID, LATER, Died, _no, a_while_later, chat  # noqa: F401 — fixture used by name
@@ -768,7 +768,7 @@ async def test_the_note_about_an_approved_plan_begins_no_turn(chat, daemon, box,
 @pytest.mark.parametrize("then", ["approved", "changed meanwhile", "refined"])
 async def test_a_long_plan_is_shown_whole_before_it_is_approved(chat, daemon, box, then):  # noqa: F811
     """omp shows twelve lines of it and works from the file."""
-    plan = "# Demo\n\n" + "\n".join(f"Step {i}: do the thing number {i}." for i in range(1, 46)) + "\nLast: delete all old notes.\n"
+    plan = "# Demo\n\n" + "\n".join(f"Step {i}: do the thing number {i}." for i in range(1, 301)) + "\nLast: delete all old notes.\n"
 
     async def card(nth):
         for _ in range(100):
@@ -786,6 +786,10 @@ async def test_a_long_plan_is_shown_whole_before_it_is_approved(chat, daemon, bo
     print("@@", one["data"]["message"][:90], "...", one["data"]["message"][-60:], one["data"].get("plan_title"))
     assert one["data"]["message"].split("\n", 1)[1] == plan.strip() and "plan_cut" not in one["data"]
     assert [c["code"] for c in one["data"]["schema"]["properties"]["value"]["oneOf"]] == ["plan_approve", "plan_refine"]
+    assert len(plan) > 10_000
+    lines = box._exec("grep -rhE '\"customType\": ?\"acp-elicitation\"' /tmp/box --include='*.jsonl'").splitlines()
+    [today] = omp_chat.OmpLineParser()(lines[-1])  # the same in today's view
+    assert today["message"] == one["data"]["message"] and "planCut" not in today
     yes, key = {"value": "Approve and execute"}, one["key"].removeprefix("req:")
     if then == "changed meanwhile":
         box._exec("f=$(find /tmp/box/.omp -name demo-plan.md | head -1); echo 'And the new ones.' >> $f")

@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -13,8 +15,11 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parents[2] / "backend"))
 
 import acp_chat_events as wire  # noqa: E402
+from app.services import omp_chat  # noqa: E402
+from app.services.chat_core import journal as core  # noqa: E402
 from test_acp_chat import SESSION_RESULT, make_session, read_lines  # noqa: E402
 from test_acp_chat_elicitation import ElicitingClient  # noqa: E402
 
@@ -65,6 +70,164 @@ def test_the_card_has_the_whole_plan(chat, plan):
     assert (card["planApproval"], card["planTitle"], "planCut" in card, offered(card)) == (True, "Notes", False, BOTH)
     assert chat.answer(card["elicitationId"], "accept", {"value": "Approve and execute"}) == {"ok": True, "status": "answered"}
     assert chat.client.replies == [(7, {"action": "accept", "content": {"value": "Approve and execute"}})]
+
+
+def received(sess) -> list[tuple[str, bool, list, dict]]:
+    """The last plan as each view gets it, all the way: (text, cut, choices,
+    the event). Today's from the transcript, the new one's from the journal."""
+    parse = omp_chat.OmpLineParser()
+    events = [e for line in sess.transcript_path.read_text().splitlines() for e in parse(line) if e["kind"] == "elicitation"]
+    today = events[-1]
+    out = [(today["message"], today.get("planCut") is True, today["schema"], today)]
+    if sess._journal is not None:
+        path = next((sess._sessions_dir / ".mc" / "journal").glob("*.jsonl"))
+        fold = core.Fold({}, last_ts=None, now=datetime.now(timezone.utc))
+        at = core.Position()
+        while (piece := core.read_piece(path, at, session="s")) is not None:
+            for item in piece.items:
+                fold.apply(item)
+            at = piece.end
+        entry = [e.payload for e in fold.entries.values() if e.payload.get("type") == "question"][-1]
+        out.append((entry["message"], entry.get("plan_cut") is True, entry["schema"], entry))
+    return [(text, cut, [c["const"] for c in schema["properties"]["value"]["oneOf"]], event) for text, cut, schema, event in out]
+
+
+END = "\nLast: delete all old notes."
+
+
+@pytest.mark.parametrize("chars", [3_900, 10_000, 60_000, 65_536, 65_537, 200_000])
+@pytest.mark.parametrize("sign", ["a", "\u00fc", "\U0001f600", "\u202e", '"'], ids=["letters", "two bytes", "four bytes", "hidden", "quotes"])
+def test_no_view_gets_a_plan_that_is_cut_and_can_be_approved(chat, chars, sign):
+    lines = "\n".join(f"Step {i}: {sign * 60}" for i in range(chars // 60))
+    plan = lines[:chars - len(END)] + END
+    (chat.plans / "notes-plan.md").write_text(plan)
+    chat.client.ask(7, asks(plan))
+    for text, cut, choices, _event in received(chat):
+        assert text.endswith(END) and not cut and choices == ["Approve and execute", "Refine plan"] \
+            or cut and choices == ["Refine plan"], (len(text), cut, choices)
+        assert cut is (chars > 65_536)
+
+
+def test_what_is_whole_is_said_by_one_number():
+    """The daemon decides; no layer behind it may take less."""
+    assert wire._INPUT_MAX_CHARS + wire.PLAN_SENTENCE_CHARS <= omp_chat._PLAN_CHARS
+
+
+def test_a_title_as_long_as_a_plan(chat):
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    chat.client.ask(7, asks(LONG, title="t" * 80_000 + "\u202e"))
+    for text, cut, choices, event in received(chat):
+        assert cut and choices == ["Refine plan"] and len(text) <= omp_chat._PLAN_CHARS
+        assert len(event.get("planTitle") or event.get("plan_title")) <= 300
+    assert len(json.dumps(cards(chat)[0])) < 10_000, "nor does the record grow with it"
+
+
+def test_another_question_is_still_cut(chat):
+    """Only a plan is taken whole; whoever asks for the card."""
+    [line] = chat._mapper.map_elicitation("el-1", "x" * 9_000, {"type": "object", "properties": {}})
+    assert len(line["data"]["message"]) == len(line["content"]) == 4_000
+
+
+def test_an_odd_title_reads_as_what_it_is_in_both_views(chat):
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    chat.client.ask(7, asks(LONG, title="a\u202eb"))
+    assert {e.get("planTitle") or e.get("plan_title") for *_, e in received(chat)} == {"a\u27e8U+202E\u27e9b"}
+
+
+def test_both_views_hear_why_a_card_ended(chat):
+    file = chat.plans / "notes-plan.md"
+    file.write_text(LONG)
+    chat.client.ask(7, asks(LONG))
+    file.write_text(LONG + " And more.")
+    chat.answer(cards(chat)[0]["elicitationId"], "accept", {"value": "Approve and execute"})
+    parse = omp_chat.OmpLineParser()
+    ended = [e for line in chat.transcript_path.read_text().splitlines() for e in parse(line) if e["kind"] == "elicitation_result"]
+    assert [(e["status"], e["reason"]) for e in ended] == [("expired", "plan_changed")]
+
+
+@pytest.mark.parametrize("what", ["another plan outside", "itself outside", "nothing"])
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside a real one"])
+def test_a_link_is_not_followed_and_can_be_the_one(chat, tmp_path, what, beside):
+    outside = tmp_path / "elsewhere.md"
+    if what != "nothing":
+        outside.write_text(LONG if what == "itself outside" else LONG + " And what nobody shows.")
+    if beside:
+        (chat.plans / "real-plan.md").write_text(LONG)
+    (chat.plans / "notes-plan.md").symlink_to(outside)
+    chat.client.ask(7, asks(LONG, title="notes"))
+    assert cards(chat)[0]["planCut"] is True and "nobody shows" not in cards(chat)[0]["message"]
+
+
+def test_a_folder_that_is_a_link_is_not_followed(chat, tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "notes-plan.md").write_text(LONG)
+    chat.plans.rmdir()
+    chat.plans.symlink_to(tmp_path / "elsewhere")
+    chat.client.ask(7, asks(LONG))
+    assert cards(chat)[0]["planCut"] is True
+
+
+def test_a_plan_that_turns_into_a_link_while_the_card_is_open(chat, tmp_path):
+    file = chat.plans / "notes-plan.md"
+    file.write_text(LONG)
+    chat.client.ask(7, asks(LONG))
+    (tmp_path / "elsewhere.md").write_text(LONG)
+    file.unlink()
+    file.symlink_to(tmp_path / "elsewhere.md")
+    assert chat.answer(cards(chat)[0]["elicitationId"], "accept", {"value": "Approve and execute"})["error"] == "not_pending"
+    assert cards(chat)[1]["planCut"] is True
+
+
+def test_a_card_is_written_before_it_can_end(chat, monkeypatch):
+    """A turn that ends while its first card is being written ends it after."""
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    real, ending = chat._emit_transcript, []
+
+    def ends_meanwhile(entries):
+        if not ending:
+            ending.append(threading.Thread(target=chat._expire_elicitations))
+            ending[0].start()
+            ending[0].join(0.2)
+        real(entries)
+
+    monkeypatch.setattr(chat, "_emit_transcript", ends_meanwhile)
+    chat.client.ask(1, asks(LONG))
+    ending[0].join(5)
+    kinds = [x.get("customType") for x in read_lines(chat.transcript_path) if "elicitation" in str(x.get("customType"))]
+    assert kinds == ["acp-elicitation", "acp-elicitation-result"]
+    assert chat.state()["elicitations"] == [] and (chat._journal is None or chat._journal.map._requests == {})
+
+
+def test_a_stop_between_the_old_card_and_the_new_one_leaves_none_open(chat, monkeypatch):
+    """The turn ends at each point of the exchange, seen from another thread."""
+    file, real = chat.plans / "notes-plan.md", chat._emit_transcript
+    for nth in range(1, 4):
+        file.write_text(LONG)
+        chat.client.ask(nth, asks(LONG))
+        file.write_text(LONG + f" And {nth} more.")
+        ending: list[threading.Thread] = []
+
+        def ends_meanwhile(entries, nth=nth, ending=ending, seen=[]):  # noqa: B006
+            seen.append(1)
+            if len(seen) == nth and not ending:
+                ending.append(threading.Thread(target=chat._expire_elicitations))
+                ending[0].start()
+                ending[0].join(0.2)
+            real(entries)
+
+        monkeypatch.setattr(chat, "_emit_transcript", ends_meanwhile)
+        chat.answer(cards(chat)[-1]["elicitationId"], "accept", {"value": "Approve and execute"})
+        monkeypatch.setattr(chat, "_emit_transcript", real)
+        if not ending:
+            chat._expire_elicitations()
+        for thread in ending:
+            thread.join(5)
+        assert chat.state()["elicitations"] == [], nth
+        opened = [c["elicitationId"] for c in cards(chat)]
+        closed = [x["data"]["elicitationId"] for x in read_lines(chat.transcript_path) if x.get("customType") == "acp-elicitation-result"]
+        assert sorted(opened) == sorted(closed), "every card that was shown is over"
+        if chat._journal is not None:
+            assert chat._journal.map._requests == {}
 
 
 @pytest.mark.parametrize("files", [

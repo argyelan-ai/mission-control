@@ -811,10 +811,11 @@ least two).
 (`<session file without .jsonl>/local/…plan.md`). So the daemon reads that file, up to 64 Ki characters, and the card has all of it: `message` is
 omp's sentence, a line break and the plan. It takes a file that begins as omp shows it. Several can: a refined plan is often a file of its own. With the same text it does not
 matter which; else it has to be the newest and be named after the title (`<title>-plan.md`), which is how omp chooses. One that begins alike and cannot be read whole can be the one that is meant, so then it is not certain
-either. Otherwise the line has
-`planCut: true`, `message` is what omp showed, and approving is not among the choices, so an answer that approves is `bad_content`. `planTitle` is the title
-by itself, and the choices have a `code` when they are omp's known words. When somebody approves, the file is read again: a plan that is another
-one by then ends the card as `expired` with the reason `plan_changed`, and the new plan is a new question for the same request of omp.
+either; nor with a link, which is never followed. Otherwise the line has
+`planCut: true`, `message` is what omp showed, and approving is not among the choices, so an answer that approves is `bad_content`. What is whole is decided here, once: no layer
+behind the daemon takes less, and one that had to cut would set `planCut` and take the choice away as well. `planTitle` is the title
+by itself (300 characters), and the choices have a `code` when they are omp's known words. When somebody approves, the file is read again: a plan that is another
+one by then ends the card as `expired` with the reason `plan_changed` (`reason` in both views), and the new plan is a new question for the same request of omp.
 
 A permission omp asks for (`session/request_permission`) becomes the same line with `permission: true`, one field `choice`, and what
 the agent wants to do as `input`: whole, or, over 64 Ki characters, nested too deep or without any content, `inputCut: true`. `message` is only its title, at

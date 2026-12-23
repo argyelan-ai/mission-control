@@ -374,6 +374,34 @@ def test_plan_approval_flag_reaches_the_card_event():
         assert "input" not in _parse(line)[0] and _parse(line)[0]["inputCut"] is True
 
 
+@pytest.mark.parametrize("over,said", [(0, None), (1, None), (0, True)])
+def test_a_plan_that_is_cut_here_or_before_offers_no_approval(over, said):
+    """Whoever cuts it: what is not all here cannot be approved."""
+    line = {"type": "custom_message", "customType": "acp-elicitation", "content": "a plan", "id": "acp00020",
+            "timestamp": "2026-10-13T10:00:00Z", "data": {"elicitationId": "el-0123456789ab"}}
+    choices = [{"const": "Approve and execute", "title": "Yes", "code": "plan_approve"},
+               {"const": "Refine plan", "title": "No", "code": "plan_refine"}]
+    line["data"] |= {"planApproval": True, "message": "x" * (omp_chat._PLAN_CHARS + over),
+                     "schema": {"type": "object", "properties": {"value": {"type": "string", "oneOf": choices}}},
+                     **({"planCut": True} if said else {})}
+    [event] = _parse(line)
+    whole = not over and not said
+    assert ("planCut" in event, len(event["message"])) == (not whole, omp_chat._PLAN_CHARS)
+    assert event["schema"]["properties"]["value"]["oneOf"] == (choices if whole else choices[1:])
+    for choice in choices:  # words nobody knows: only the daemon can tell which one approves
+        del choice["code"]
+    [event] = _parse(line)
+    assert event["schema"]["properties"]["value"]["oneOf"] == (choices if whole or said else [])
+
+
+@pytest.mark.parametrize("reason,heard", [("plan_changed", "plan_changed"), (None, None), ("", None), (["x"], None), ("r" * 900, "r" * 300)],
+                         ids=["known", "none", "empty", "a list", "long"])
+def test_why_a_card_ended_is_passed_on(reason, heard):
+    line = {"type": "custom", "customType": "acp-elicitation-result", "id": "acp00021", "timestamp": "2026-10-13T10:01:00Z",
+            "data": {"elicitationId": "el-0123456789ab", "status": "expired", "reason": reason}}
+    assert _parse(line)[0].get("reason") == heard
+
+
 async def test_cancel_on_plan_card_reports_the_stop(acp_agent, monkeypatch):
     from app.services import agent_chat_input
 

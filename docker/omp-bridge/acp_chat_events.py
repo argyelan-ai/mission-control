@@ -807,6 +807,10 @@ def is_asked_about(tool: str, given: Any, message: str) -> bool:
 #: from the file.
 _PLAN_ASKED = re.compile(r'(Approve plan "(.*?)" and start implementation\?)(?:\n\n(.*))?', re.DOTALL)
 _PLAN_LINES = 12
+#: omp's sentence has the title in it. With a longer one the plan is not
+#: whole. A plan of _INPUT_MAX_CHARS and its sentence is what every layer
+#: behind the daemon must take (``omp_chat._PLAN_CHARS``).
+PLAN_SENTENCE_CHARS = 4000
 #: What omp calls its two choices, and what they are called for a view.
 PLAN_APPROVE = "Approve and execute"
 PLAN_CODES = {PLAN_APPROVE: "plan_approve", "Refine plan": "plan_refine"}
@@ -825,8 +829,8 @@ def _as_omp_shows(plan: str) -> str:
 
 def _read_beginning(path: Path) -> Optional[str]:
     """So much of a file that a plan fits in, and one byte more. None: it
-    cannot be read."""
-    fh = open_regular(path)
+    cannot be read, or it is a link, which can lead anywhere."""
+    fh = open_regular(path, follow=False)
     if fh is None:
         return None
     try:
@@ -860,9 +864,11 @@ def find_plan(session_file: Optional[Path], title: Optional[str], shown: Optiona
     when it is not certain which one that is."""
     if session_file is None or shown is None:
         return None
+    folder = session_file.with_suffix("") / "local"
     try:
-        files = [p for p in (session_file.with_suffix("") / "local").iterdir()
-                 if re.search(r"plan\.md$", p.name, re.I) and p.is_file()]
+        if folder.is_symlink():
+            return None
+        files = [p for p in folder.iterdir() if re.search(r"plan\.md$", p.name, re.I) and (p.is_symlink() or p.is_file())]
     except OSError:
         return None
     if len(files) > _PLANS:
@@ -1163,11 +1169,13 @@ class ACPEventMapper:
         ``custom_message``/``acp-elicitation`` line. ``schema`` is the
         already-cleaned ``requestedSchema`` (see acp_chat.clean_schema)."""
         text = str(message or "").strip() or "?"
+        if not plan_approval:  # that one is whole, or cut already and says so
+            text = text[:_RESULT_TRUNCATE_LEN]
         return self._flush_text() + [
             {
                 "type": "custom_message",
                 "customType": ELICITATION_CUSTOM_TYPE,
-                "content": text[:_RESULT_TRUNCATE_LEN],
+                "content": text[:_RESULT_TRUNCATE_LEN],  # for a reader that knows no cards
                 "display": True,
                 "attribution": "agent",
                 "id": self._next_id(),
@@ -1175,7 +1183,7 @@ class ACPEventMapper:
                 "timestamp": _now_iso(),
                 "data": {
                     "elicitationId": elicitation_id,
-                    "message": text[:_RESULT_TRUNCATE_LEN],
+                    "message": text,
                     "schema": schema,
                     # omp's plan approval (acp_chat.is_plan_approval): the card
                     # offers "Cancel (stops agent)" instead of "Skip".
@@ -2037,13 +2045,13 @@ def mc_sink_dir(folder: Path) -> Path:
     return target
 
 
-def open_regular(path: Path) -> Optional[Any]:
+def open_regular(path: Path, *, follow: bool = True) -> Optional[Any]:
     """``path`` opened for reading as text when it is a regular file, else
-    None. Never blocks: a FIFO named like a session would hang a plain
-    ``open()`` until a writer comes (non-blocking open, then a type check on
-    the open file). The caller closes the handle. Never raises."""
+    None. ``follow=False``: a link is none. Never blocks: a FIFO named like a
+    session would hang a plain ``open()`` until a writer comes (non-blocking
+    open, then a type check on the open file). The caller closes the handle. Never raises."""
     try:
-        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | (0 if follow else os.O_NOFOLLOW))
     except OSError:
         return None
     try:

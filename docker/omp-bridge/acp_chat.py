@@ -4248,14 +4248,19 @@ class ChatSession:
     def _ask_plan(self, rpc_id: Any, sentence: str, title: Optional[str], shown: Optional[str], found: "Optional[acp_chat_events.Plan]",
                   values: list[str]) -> None:
         """The card with the whole plan. When it is not certain that it is
-        whole, it says so and does not offer to approve it."""
+        whole, it says so and does not offer to approve it. The one place
+        that decides it: no layer behind the daemon takes less."""
+        if len(sentence) > acp_chat_events.PLAN_SENTENCE_CHARS:
+            found = None
         approve = acp_chat_events.PLAN_APPROVE if acp_chat_events.PLAN_APPROVE in values else values[0]
         choices = [{"const": v, "title": v, **({"code": code} if (code := acp_chat_events.PLAN_CODES.get(v)) else {})}
                    for v in values if found is not None or v != approve]
         schema = {"type": "object", "properties": {"value": {"type": "string", "oneOf": choices}}, "required": ["value"]}
         text = found.text if found is not None else shown
+        message = (sentence if text is None else f"{sentence}\n{text}").strip()
         self._ask_question(
-            rpc_id, (sentence if text is None else f"{sentence}\n{text}").strip(), schema, plan_approval=True, plan_title=title,
+            rpc_id, message if found is not None else message[:_MAX_MESSAGE_CHARS], schema, plan_approval=True,
+            plan_title=title[:300] if title else None,
             plan=None if found is None else {"found": found, "asked": (sentence, title), "values": values, "approve": approve})
 
     def _plan_has_changed(self, elicitation_id: str, content: Any) -> bool:
@@ -4270,13 +4275,14 @@ class ChatSession:
         found = plan["found"]
         if all(acp_chat_events.read_plan(path) == found.text for path in found.files):
             return False
-        with self._lock:
+        now = acp_chat_events.plan_again(found, plan["asked"][1])
+        with self._lock:  # one step: a turn that ends meanwhile finds the old card or the new one
             if self._elicitations.get(elicitation_id) is not pending:
                 return False  # somebody was faster: `not_pending`
             del self._elicitations[elicitation_id]
-        self._emit_transcript(self._mapper.map_elicitation_result(elicitation_id, "expired", reason="plan_changed"))
-        self._journal_do("request_closed", elicitation_id, "expired", reason="plan_changed")
-        self._ask_plan(pending["rpcId"], *plan["asked"], None, acp_chat_events.plan_again(found, plan["asked"][1]), plan["values"])
+            self._emit_transcript(self._mapper.map_elicitation_result(elicitation_id, "expired", reason="plan_changed"))
+            self._journal_do("request_closed", elicitation_id, "expired", reason="plan_changed")
+            self._ask_plan(pending["rpcId"], *plan["asked"], None, now, plan["values"])
         return True
 
     def _ask_question(self, rpc_id: Any, message: str, schema: dict, *, plan_approval: bool = False,
@@ -4284,16 +4290,16 @@ class ChatSession:
         """The card of a question, its row, and both records."""
         elicitation_id = "el-" + uuid.uuid4().hex[:12]
         cut = plan_approval and plan is None
-        with self._lock:
+        with self._lock:  # one step: whatever ends it writes behind these lines
             self._elicitations[elicitation_id] = {
                 "id": elicitation_id, "rpcId": rpc_id, "message": message,
                 "schema": schema, "at": _now_iso(), "planApproval": plan_approval, "plan": plan,
             }
-        self._emit_transcript(self._mapper.map_elicitation(
-            elicitation_id, message, schema, plan_approval=plan_approval, plan_cut=cut, plan_title=plan_title,
-            counted=acp_journal_mapper.only_counts(message, schema),
-        ))
-        self._journal_do("question_opened", elicitation_id, message, schema, plan_approval, cut, plan_title)
+            self._emit_transcript(self._mapper.map_elicitation(
+                elicitation_id, message, schema, plan_approval=plan_approval, plan_cut=cut, plan_title=plan_title,
+                counted=acp_journal_mapper.only_counts(message, schema),
+            ))
+            self._journal_do("question_opened", elicitation_id, message, schema, plan_approval, cut, plan_title)
         if self._journal is not None:
             due = threading.Timer(self.QUESTION_WAITS_S, self._journal_do, ("question_due", elicitation_id))
             due.daemon = True

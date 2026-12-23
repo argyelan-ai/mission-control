@@ -2052,22 +2052,42 @@ def _elicitation_event(
     if data.get("permission") is True:
         message = values.shown(message)  # signs nobody sees are written out
         permission = {"permission": True, **_permission_asked(data)}
+    plan = data.get("planApproval") is True
+    cut = plan and (data.get("planCut") is True or len(message) > _PLAN_CHARS)
+    if cut:  # whoever cut it: a plan that is not all here cannot be approved
+        schema = _without_approval(schema, known=data.get("planCut") is not True)
     return {
         "kind": "elicitation",
         "uuid": entry_id,
         "ts": ts,
         "elicitationId": elicitation_id,
         # A plan is approved, so it is here whole, or ``planCut`` says it is not.
-        "message": message[:_RESULT_TRUNCATE_LEN if data.get("planApproval") is not True else _PLAN_CHARS],
+        "message": message[:_PLAN_CHARS if plan else _RESULT_TRUNCATE_LEN],
         "schema": schema,
         # omp's plan approval (bridge: acp_chat.is_plan_approval) — the card
         # offers "Cancel (stops agent)" instead of "Skip".
-        "planApproval": data.get("planApproval") is True,
-        **({"planCut": True} if data.get("planCut") is True else {}),
-        **({"planTitle": data["planTitle"]} if isinstance(data.get("planTitle"), str) else {}),
+        "planApproval": plan,
+        **({"planCut": True} if cut else {}),
+        **({"planTitle": values.name(title)} if isinstance(title := data.get("planTitle"), str) and title else {}),
         **({"counted": True} if data.get("counted") is True else {}),
         **permission,
     }
+
+
+def _without_approval(schema: dict[str, Any], *, known: bool) -> dict[str, Any]:
+    """The form of a plan without the choice that approves it. ``known``:
+    only a choice known not to approve stays (the daemon has not taken it
+    away itself)."""
+    def stays(choice: Any) -> bool:
+        code = choice.get("code") if isinstance(choice, dict) else None
+        return code == "plan_refine" if known else code != "plan_approve"
+
+    def kept(field: Any) -> Any:
+        if not isinstance(field, dict) or not isinstance(field.get("oneOf"), list):
+            return field
+        return {**field, "oneOf": [c for c in field["oneOf"] if stays(c)]}
+
+    return {**schema, "properties": {k: kept(f) for k, f in schema["properties"].items()}}
 
 
 def _permission_asked(raw: dict[str, Any]) -> dict[str, Any]:
@@ -2095,6 +2115,7 @@ def _elicitation_result_event(d: dict[str, Any]) -> list[dict[str, Any]]:
     if not d.get("id") or not d.get("timestamp"):
         return []
     answer = data.get("content") if isinstance(data.get("content"), dict) else None
+    reason = data.get("reason")
     return [
         {
             "kind": "elicitation_result",
@@ -2103,6 +2124,7 @@ def _elicitation_result_event(d: dict[str, Any]) -> list[dict[str, Any]]:
             "elicitationId": elicitation_id,
             "status": status,
             "content": answer,
+            **({"reason": values.name(reason)} if isinstance(reason, str) and reason else {}),
         }
     ]
 
