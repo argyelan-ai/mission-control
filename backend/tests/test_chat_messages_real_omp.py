@@ -241,8 +241,7 @@ async def test_a_stop_for_one_turn_and_only_my_messages(chat, daemon, box):  # n
     await chat.send("Please say it as long text.", LATER)
     await until(chat, LATER, "handed_over")
     await chat.send("of another device", third)
-    tap = {"turn": over, "takeBack": [third]}
-    assert await chat.call("POST", "/cancel", json=tap) == _no(409, "turn_over")
+    assert await chat.call("POST", "/cancel", json={"turn": over}) == _no(409, "turn_over")
     assert (await chat.ask(LATER))[1]["delivery"]["state"] == "handed_over", "it still runs"
     now = await turn()
     assert now != over
