@@ -427,6 +427,9 @@ async def _settle_before_request(session: AsyncSession, chat: Chat) -> None:
     if await _upkeep(session, chat):
         await session.commit()
     await _lock_chat_row(session, chat)
+    # The chat may have moved since the first look: now it cannot any more.
+    await session.refresh(chat, ["core_since"])
+    _refuse_paused(chat)
     for row in await _switch_rows(session, chat.id):
         payload = row.payload or {}
         if payload.get("status") == "pending" and payload.get("path") != "model_only":

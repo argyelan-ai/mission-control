@@ -461,6 +461,26 @@ describe("ChatView — a paused chat", () => {
     expect(screen.getByTestId("send-button")).toBeDisabled();
   });
 
+  it("a refused send stops saying it once the record says the chat goes on", async () => {
+    navMock.params = new URLSearchParams("agent=agent-1&chat=chat-2");
+    mockSendToChat.mockRejectedValueOnce(new Error('API 409: {"reason":"chat_paused"}'));
+    const view = renderView();
+    await send("precious words");
+    await waitFor(() => expect(screen.getByTestId("chat-paused")).toBeInTheDocument());
+    const again = (paused: boolean) => {
+      mockRecord.mockReturnValue(mkRecord({ chatPaused: paused }));
+      view.rerender(
+        <ChatView agent={AGENT} hasTranscript detailLevel="normal" onDetailLevelChange={() => {}}
+          centerView="chat" onCenterViewChange={() => {}} />,
+      );
+    };
+    again(true); // the next read says paused
+    expect(screen.getByTestId("chat-paused")).toBeInTheDocument();
+    again(false); // and then that it goes on: the core is on again, or it came back
+    await waitFor(() => expect(screen.queryByTestId("chat-paused")).not.toBeInTheDocument());
+    expect(screen.getByTestId("send-button")).not.toBeDisabled();
+  });
+
   it("a further chat the record calls paused sends nothing either", async () => {
     navMock.params = new URLSearchParams("agent=agent-1&chat=chat-2");
     mockRecord.mockReturnValue(mkRecord({ chatPaused: true }));

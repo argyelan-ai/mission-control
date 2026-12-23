@@ -641,3 +641,27 @@ async def test_the_way_back_works_when_the_core_is_switched_off(place, monkeypat
     monkeypatch.setattr(settings, "chat_core_mode", mode)
     await handover.take_back(chat.id)
     assert not (await picture(chat.id))["core"]
+
+
+async def test_what_todays_writer_brings_between_the_cut_and_the_lock_comes_once(place, monkeypatch):
+    """The agent goes on just after the cut was read: today's import has its
+    turn, the core's ingester not yet. After the move and the ingester, the
+    chat has every entry once, as the core has them."""
+    first, whole = halves(load("story"), 28)
+    chat = await place.add(first)
+    await place.read_all()
+    real, done = chat_journals.cut_of, []
+
+    async def and_then_today_imports(*a, **kw):
+        cut = await real(*a, **kw)
+        if not done:
+            done.append(lay(place.root, whole))
+            async with _db() as s:
+                assert not (await import_all(s)).errors
+        return cut
+
+    monkeypatch.setattr(handover, "BETWEEN_S", 0)
+    monkeypatch.setattr(chat_journals, "cut_of", and_then_today_imports)
+    assert (await handover.hand_over(chat.id))["after"] > 0 and done
+    await place.read_all()
+    assert said(await entries(chat.id)) == said(await entries(chat.id, shadow.shadow_session))

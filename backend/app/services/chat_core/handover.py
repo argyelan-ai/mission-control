@@ -90,9 +90,9 @@ class CannotMove(Exception):
 
 def foretell(counts: dict[str, Any]) -> str:
     """Before the deed, in one sentence: what ``--all-the-same`` sets aside."""
-    return (f"With --all-the-same, {counts['set_aside']} of the {counts['before']} entries the chat shows now are set aside "
-            f"and {counts['taken_over']} are shown in their place ({counts['after']} then); 'restore' shows the set-aside "
-            "ones again.")
+    return (f"With --all-the-same, {counts['set_aside']} of the {counts['before']} entries the chat holds now (a clear only "
+            f"hides them) are set aside and {counts['taken_over']} come in their place ({counts['after']} then); 'restore' "
+            "shows the set-aside ones again.")
 
 
 _AGAIN = "Run the command again with --all-the-same."
@@ -474,6 +474,12 @@ async def _move(
             raise CannotMove("message_waits")
         rows = [r for r in (await db.execute(select(_shadow_sessions).where(
             _shadow_sessions.c.chat_id == chat_id))).mappings().all() if r["native_session_id"] in cuts]
+        # Today's import read on after the cut: what it brought is in no cut,
+        # and the core may not have it yet. The next round reads it all again.
+        read = dict((await db.execute(select(_sessions.c.native_session_id, _sessions.c.imported_bytes).where(
+            _sessions.c.chat_id == chat_id, _sessions.c.native_session_id.in_(list(cuts))))).all())
+        if any(cut.bytes is not None and (read.get(n) or 0) > cut.bytes for n, cut in cuts.items()):
+            return None
         move, before = await _begin_move(db, chat_id, "there"), await _count(db, chat_id)
         move.copies = {n: fp for r in rows if (fp := cuts[n := r["native_session_id"]].fingerprint()) is not None}
         aside = came = only_here = lists = 0
@@ -634,7 +640,7 @@ async def _planned(db: AsyncSession, chat_id: uuid.UUID, copy: _Copy, cleared: d
         moved = moved.where(ChatMove.at > since)
     gone = (await db.execute(select(aside.c.move_id, aside.c.source_key, aside.c.ts).where(
         aside.c.session_id == copy.row_id, aside.c.move_id.in_(moved), ~_cores(aside),
-        aside.c.payload_hash != chat_record.ONLY_THE_KEY))).all()
+        aside.c.payload_hash.is_distinct_from(chat_record.ONLY_THE_KEY)))).all()
     out = _Plan(ready=[r for r in rows if r["source_key"] not in standing], standing=stood)
     for row in gone:
         # Not in the copy, with the copy's ids: only the database had it.
@@ -848,7 +854,7 @@ async def restore(move_id: uuid.UUID, *, everything: bool = False) -> int:
         if locked.purged_at is not None:
             raise CannotMove("chat_gone")
         rows = (await db.execute(select(ChatSetAside).where(
-            ChatSetAside.move_id == move_id, ChatSetAside.payload_hash != chat_record.ONLY_THE_KEY).order_by(ChatSetAside.seq))).scalars().all()
+            ChatSetAside.move_id == move_id, ChatSetAside.payload_hash.is_distinct_from(chat_record.ONLY_THE_KEY)).order_by(ChatSetAside.seq))).scalars().all()
         there = (await db.execute(select(ChatEvent).where(ChatEvent.chat_id == chat_id))).scalars().all()
         sessions = set((await db.execute(select(_sessions.c.id).where(_sessions.c.chat_id == chat_id))).scalars())
         keys, said = {r.source_key for r in there}, Counter(map(_said, there))

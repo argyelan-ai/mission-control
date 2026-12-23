@@ -598,6 +598,44 @@ async def test_it_goes_after_a_month_and_not_before(place):
     assert await aside() == [] and (await picture(chat.id))["core"], "the chat itself is not touched"
 
 
+async def _without_hashes(chat_id) -> int:
+    """Rows set aside that have no hash, as an older row can have none."""
+    async with _db() as s:
+        rows = (await s.exec(select(ChatSetAside).where(ChatSetAside.chat_id == chat_id))).all()
+        for row in rows:
+            row.payload_hash = None
+        await s.commit()
+        return len(rows)
+
+
+async def test_a_row_without_a_hash_comes_back_with_restore(place):
+    chat = await moved_case(place)
+    await handover.hand_over(chat.id)
+    n = await _without_hashes(chat.id)
+    assert n and await handover.restore((await last(chat.id, "there")).id, everything=True) == n
+
+
+async def test_a_row_without_a_hash_loses_its_words_after_the_month_too(place):
+    chat = await moved_case(place)
+    await handover.hand_over(chat.id)
+    await handover.take_back(chat.id, all_the_same=True)
+    assert await _without_hashes(chat.id)
+    async with _db() as s:
+        # MC still has the words of each message: its bare key stays.
+        for row in (await s.exec(select(ChatSetAside).where(ChatSetAside.chat_id == chat.id))).all():
+            if row.source_key.startswith("msg:"):
+                s.add(ChatSentMessage(chat_id=chat.id, message_id=row.source_key[4:], text="x", origin="operator",
+                                      state="ended", accepted_at=utcnow(), asked_at=utcnow()))
+        await s.commit()
+    assert [r for r in await aside(chat.id) if r.source_key.startswith("msg:")]
+    async with _db() as s:
+        for move in (await s.exec(select(ChatMove))).all():
+            move.at = utcnow() - timedelta(days=31)
+        await s.commit()
+        await chat_record.forget_set_aside(s, before=utcnow() - chat_record.SET_ASIDE_KEPT)
+    assert [r.payload for r in await aside(chat.id) if r.payload] == []
+
+
 # ── Who writes ───────────────────────────────────────────────────────────
 
 

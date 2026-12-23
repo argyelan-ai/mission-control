@@ -70,6 +70,36 @@ async def test_no_other_way_leads_there(paused, daemon):  # noqa: F811
     assert daemon.seen == [] and await rows() == []
 
 
+@pytest.mark.parametrize("way", ["request", "back"])
+async def test_a_move_between_the_look_and_the_lock_of_a_switch_is_seen(chat, daemon, monkeypatch, way):  # noqa: F811
+    """The chat moves just after the switch looked and before it holds the
+    chat's row: under the lock it looks again, at the chat as it is now."""
+    monkeypatch.setattr(settings, "chat_core_mode", "shadow")
+    real = chat_switch._upkeep
+
+    async def and_the_chat_moves(*a, **kw):
+        async with _db() as other:  # what the move commits
+            (await other.get(Chat, chat.id)).core_since = utcnow()
+            await other.commit()
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(chat_switch, "_upkeep", and_the_chat_moves)
+
+    async def any_pair(*a, **kw):  # the pair asked for is fine: only the pause is in question
+        return None
+
+    monkeypatch.setattr(chat_switch, "_check_pair", any_pair)
+    async with _db() as s:
+        row = await s.get(Chat, chat.id)
+        assert not home.paused(row)
+        with pytest.raises(chat_switch.SwitchError) as no:
+            if way == "request":
+                await chat_switch.request_switch(s, chat.user, row, harness="omp", runtime_id=None, model="m")
+            else:
+                await chat_switch.switch_back(s, chat.user, row)
+    assert (no.value.status, no.value.code) == (409, "chat_paused")
+
+
 async def test_the_old_view_and_the_voice_hear_why(paused, daemon, monkeypatch):  # noqa: F811
     from app.routers import agent_chat, voice_live
 

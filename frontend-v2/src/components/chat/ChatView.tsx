@@ -790,7 +790,15 @@ export function ChatView({
   // The agent's own chat is not read from the record: the refusal says it.
   const shownChat = agent && !draft ? (furtherChat && chatParam ? chatParam : `agent:${agent.id}`) : null;
   const [refusedAsPaused, setRefusedAsPaused] = useState<string | null>(null);
-  const paused = shownChat != null && (refusedAsPaused === shownChat || (furtherChat ? !!recordStream.chatPaused : !draft && !!stream.paused));
+  const serverPaused = furtherChat ? !!recordStream.chatPaused : !draft && !!stream.paused;
+  // A refusal stands in for the server's word until it has one: once that has
+  // said "paused" and then no longer, the chat goes on again.
+  const serverPausedBefore = useRef(serverPaused);
+  useEffect(() => {
+    if (serverPausedBefore.current && !serverPaused) setRefusedAsPaused(null);
+    serverPausedBefore.current = serverPaused;
+  }, [serverPaused]);
+  const paused = shownChat != null && (refusedAsPaused === shownChat || serverPaused);
   const recordRow = furtherChat && chatParam ? recordStream.recordChats.find((c) => c.id === chatParam) ?? null : null;
   const pairRuntimeId = head || draft ? null : (recordRow?.runtimeId ?? agent?.runtime_id ?? null);
   const turnRunning = isTurnRunning(statusState, stream.awaitingResponse);

@@ -123,7 +123,7 @@ and tries again.
 
 **When it refuses, nothing was changed, and it says what helps.** If there are two reasons for `--all-the-same`, one refusal names
 both. When `--all-the-same` would help, the refusal also says in one sentence what it would do now: how many of the
-entries the chat shows are set aside, how many come in their place, and that `restore` shows them again (the move is made and
+entries the chat holds (also those a clear hides) are set aside, how many come in their place, and that `restore` shows them again (the move is made and
 undone to count it). There is always a way:
 
 | Reason | What it means | What helps |

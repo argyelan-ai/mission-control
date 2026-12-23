@@ -1072,7 +1072,7 @@ async def forget_set_aside(session: AsyncSession, *, before: datetime) -> int:
     old = sa_select(ChatMove.__table__.c.id).where(ChatMove.__table__.c.at < before)
     begun = exists().where(sent.c.chat_id == rows.c.chat_id, rows.c.source_key == "msg:" + sent.c.message_id)
     await session.execute(delete(rows).where(rows.c.move_id.in_(old), ~begun))
-    await session.execute(update(rows).where(rows.c.move_id.in_(old), rows.c.payload_hash != ONLY_THE_KEY).values(
+    await session.execute(update(rows).where(rows.c.move_id.in_(old), rows.c.payload_hash.is_distinct_from(ONLY_THE_KEY)).values(
         payload={}, search_text=None, native_ref=None, payload_bytes=0, payload_hash=ONLY_THE_KEY))
     left = sa_select(rows.c.move_id)
     # A chat that is moved keeps its moves since it last came back: they say

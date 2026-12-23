@@ -57,8 +57,8 @@ async def foretold(capsys, what: str, which, reason: str) -> None:
     assert await handover.moves(which) == moves, "counted, and nothing of it stays"
     done = await works(capsys, what, which, all_the_same=True)
     before, taken, aside, after = re.search(r"before (\d+) · taken over (\d+) · set aside (\d+) · after (\d+)", done).groups()
-    assert (f"With --all-the-same, {aside} of the {before} entries the chat shows now are set aside and {taken} are "
-            f"shown in their place ({after} then); 'restore' shows the set-aside ones again.") in told, told
+    assert (f"With --all-the-same, {aside} of the {before} entries the chat holds now (a clear only hides them) are set "
+            f"aside and {taken} come in their place ({after} then); 'restore' shows the set-aside ones again.") in told, told
 
 
 def grow(chat, *lines: dict) -> None:
