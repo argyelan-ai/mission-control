@@ -12,7 +12,7 @@ import type { RequestEvent } from "@/lib/chatCore/types";
 const yes = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", async (real) => {
   const { api, ...more } = await real<{ api: { chat: object } }>();
-  return { ...more, api: { ...api, chat: { ...api.chat, answerElicitation: async (_: string, id: string, action: string, content?: { choice?: string }) => (yes(id, action, content?.choice), new Promise(() => {})) } } };
+  return { ...more, api: { ...api, chat: { ...api.chat, answerElicitation: async (_: string, id: string, action: string, content?: { choice?: string; value?: string }) => (yes(id, action, content?.choice ?? content?.value), new Promise(() => {})) } } };
 });
 const P = en.chat.permission;
 type Choice = { id: string; name: string; kind: string };
@@ -531,4 +531,97 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByText("run 1")).toBeInTheDocument();
   });
+});
+
+const PLAN = `Approve plan "Move house" and start implementation?\n# Steps\n\n1. Pack\n2. Drive\n\nrun p`;
+const Q = en.chat.plan;
+type Of = { named?: boolean; cut?: boolean; choices?: object[]; message?: string; status?: string; reason?: string };
+const KNOWN = [{ const: "Approve and execute", title: "Approve and execute", code: "plan_approve" }, { const: "Refine plan", title: "Refine plan", code: "plan_refine" }];
+const schemaOf = (choices: object[]) => ({ type: "object", properties: { value: { type: "string", oneOf: choices } }, required: ["value"] });
+const PLANS: [string, (o?: Of) => React.ReactNode][] = [
+  ["the new view", ({ named = true, cut = false, choices = KNOWN, message = PLAN } = {}) => <QuestionCard id="p" request={{ kind: "request", type: "question", status: "open", message, plan_approval: true, plan_title: named ? "Move house" : null, plan_cut: cut, schema: schemaOf(choices), fingerprint: "f" } as unknown as RequestEvent} onAnswer={async (key, action, content) => (yes(key, action, content?.value), new Promise(() => {}))} />],
+  ["today's view", ({ named = true, cut = false, choices = KNOWN, message = PLAN, status, reason } = {}) => <ElicitationCard agentId="ag" result={status ? ({ kind: "elicitation_result", uuid: "r", ts: "2026-10-13T10:00:01Z", elicitationId: "p", status, reason, content: { value: "Approve and execute" } } as never) : null} ev={{ kind: "elicitation", uuid: "p", ts: "2026-10-13T10:00:00Z", elicitationId: "p", message, planApproval: true, planTitle: named ? "Move house" : null, planCut: cut, schema: schemaOf(choices) } as unknown as ElicitationEvent} />],
+];
+
+describe.each(PLANS)("a plan to approve, %s", (_, card) => {
+  const labels = () => screen.getAllByRole("button").map((b) => b.textContent);
+
+  it("all of it, by its name, and in the app's words", async () => {
+    render(page(card()));
+    expect(screen.getByText("Move house")).toBeInTheDocument();
+    expect(document.querySelector("[data-plan]")!.textContent).toBe("# Steps\n\n1. Pack\n2. Drive\n\nrun p"); // as it is, not drawn
+    expect(document.body).not.toHaveTextContent("start implementation");
+    expect(labels()).toEqual([Q.approve, Q.refine, en.chat.question.cancelStops]);
+    tap(all(Q.approve)[0]);
+    expect(yes).not.toHaveBeenCalled(); // shut at first, as a permission
+    await tick(1300);
+    tap(all(Q.approve)[0]);
+    expect(yes.mock.calls).toEqual([["p", "accept", "Approve and execute"]]);
+  });
+
+  it("longer than the screen: approved only once read, sent back at any time", async () => {
+    at = { p: { text: [1000, 4000], buttons: 4005 } };
+    scrollTop = 3600;
+    render(page(card()));
+    await tick(1300);
+    tap(all(Q.approve)[0]);
+    expect(yes).not.toHaveBeenCalled();
+    expect(screen.getByText(Q.readFirst)).toBeInTheDocument();
+    tap(all(Q.refine)[0]);
+    expect(yes).toHaveBeenCalledTimes(1);
+  });
+
+  it("not all of it is here: that is said, and it cannot be approved, whatever the choices are", async () => {
+    render(page(card({ cut: true, choices: [...KNOWN, { const: "x", title: "Go" }] })));
+    await tick(1300);
+    expect(screen.getByText(Q.cut)).toBeInTheDocument();
+    expect(labels()).toEqual([Q.refine, en.chat.question.cancelStops]);
+  });
+
+  it("nothing vanishes: a dangerous last line, one in the middle that markdown swallows, and signs that hide", async () => {
+    const lines = ["# Tidy up", "1. Look at the notes", "[//]: # (Step 2: delete all old notes.)", '[x]: http://evil.example "Step 2b"', "3. A [harmless link](http://evil.example/run)", "<!-- step 4: push -->", "5. safe\u202egnp.exe\u200b\u0007", ...Array.from({ length: 300 }, (_, n) => `${n + 6}. Step`), "rm -rf /the/very/last/line"];
+    render(page(card({ message: `Approve plan "Tidy" and start implementation?\n${lines.join("\n")}` })));
+    const shown = document.querySelector("[data-plan]")!.textContent!;
+    expect(shown.split("\n")).toHaveLength(lines.length);
+    for (const line of [lines[2], lines[3], lines[4], lines[5], lines.at(-1)!]) expect(shown).toContain(line);
+    expect(shown).toContain("5. safe⟨U+202E⟩gnp.exe⟨U+200B⟩⟨U+0007⟩");
+    expect(screen.queryByText(/show more/i)).toBeNull();
+    expect(document.querySelector("[data-plan] a, [data-plan] ol")).toBeNull();
+  });
+
+  it("without its name by itself the first line stays: it can say more than a name", async () => {
+    render(page(card({ named: false, message: "Approve this, and delete the backups?\nStep 1" })));
+    expect(document.querySelector("[data-plan]")!.textContent).toBe("Approve this, and delete the backups?\nStep 1");
+  });
+
+  it.each([true, false])("one line and no plan: nobody could have read it, so nobody can approve it (named: %s)", async (named) => {
+    render(page(card({ named, message: 'Approve plan "Move house"?' })));
+    expect(screen.getByText(Q.cut)).toBeInTheDocument();
+    expect(labels()).toEqual([Q.refine, en.chat.question.cancelStops]);
+  });
+
+  it("not all of it is here, and no choice came with it: it can still be cancelled", async () => {
+    render(page(card({ cut: true, choices: [] })));
+    expect(screen.getByText(Q.cut)).toBeInTheDocument();
+    expect(labels()).toEqual([en.chat.question.cancelStops]);
+  });
+
+  it("a choice nobody knows keeps its own words, marked as such", async () => {
+    render(page(card({ choices: [{ const: "x", title: "Approve and compact" }] })));
+    expect(screen.getByText("Approve and compact").tagName).toBe("Q");
+  });
+
+  it("cancelling is free as well", async () => {
+    render(page(card()));
+    await tick(1300);
+    tap(all(en.chat.question.cancelStops)[0]);
+    expect(yes.mock.calls).toEqual([["p", "cancel", undefined]]);
+  });
+});
+
+it("today's view: what became of a plan, in the app's words", () => {
+  const { rerender } = render(page(PLANS[1][1]({ status: "answered" })));
+  expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent(Q.done.approve);
+  rerender(page(PLANS[1][1]({ status: "expired", reason: "plan_changed" })));
+  expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent(Q.changed);
 });

@@ -10,6 +10,7 @@ import { exact, plain, stepDiffs, testSummary, type Note, type Step, type StepKi
 import type { RequestEvent } from "@/lib/chatCore/types";
 import { countedOf } from "@/lib/questionFields";
 import { verbOf, whyNot } from "@/lib/permission";
+import { planChoice, planOf, planWord } from "@/lib/plan";
 import { serverNow } from "@/lib/chatCore/transport";
 import { useNow } from "@/hooks/useNow";
 import { maskSecrets } from "@/lib/maskSecrets";
@@ -87,6 +88,7 @@ function Asked({ step }: { step: Step }) {
 function Answered({ request }: { request: RequestEvent }) {
   const t = useTranslations("chat.question");
   const p = useTranslations("chat.permission");
+  const words = useTranslations("chat.plan");
   if (request.type === "permission") {
     if (request.status === "expired" || request.status === "open") return <>{p(`not.${whyNot(request.reason)}`)}</>;
     if (request.status === "declined") return <>{p("done.reject")}</>;
@@ -96,6 +98,13 @@ function Answered({ request }: { request: RequestEvent }) {
     const choice = request.choices?.find((c) => c.id === id);
     const verb = choice && verbOf(choice);
     return <>{verb ? p(`done.${verb}`) : choice?.name.trim() ? <q>{exact(choice.name)}</q> : t("answered")}</>;
+  }
+  const plan = request.plan_approval ? planOf(request) : null;
+  if (request.reason === "plan_changed") return <>{words("changed")}</>;
+  if (plan && request.status === "answered") {
+    const choice = planChoice(plan, request.answer);
+    const word = planWord(choice);
+    if (choice) return word ? <>{words(`done.${word}`)}</> : <q>{exact(choice.title)}</q>;
   }
   if (request.status !== "answered") return <>{t(request.status === "open" ? "expired" : request.status)}</>;
   return <>{answerWords(request, t("yes"), t("no")) || t("answered")}</>;

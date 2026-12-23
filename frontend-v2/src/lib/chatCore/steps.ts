@@ -125,7 +125,8 @@ export function requestStep(key: string, ev: RequestEvent, turnRuns: boolean): S
     began: ev.began ?? ev.ts ?? null,
     ended: ev.ended_at,
     // What was decided about reads afterwards as it did in the card.
-    text: (ev.type === "permission" ? exact : plain)(ev.message || ev.title || ""),
+    // Of a plan its name, not all of it.
+    text: (ev.type === "permission" ? exact : plain)((ev.plan_approval ? ev.plan_title || ev.message?.split("\n", 1)[0] : ev.message) || ev.title || ""),
     request: ev,
   };
 }

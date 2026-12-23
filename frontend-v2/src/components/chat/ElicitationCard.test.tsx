@@ -295,6 +295,7 @@ describe("ElicitationCard", () => {
     const cancel = screen.getByTestId("elicitation-skip");
     expect(cancel).toHaveTextContent("Cancel (stops agent)");
     expect(screen.queryByText("Skip")).not.toBeInTheDocument();
+    await waitFor(() => expect(cancel).not.toHaveAttribute("aria-disabled"), { timeout: 3000 });
     fireEvent.click(cancel);
     await waitFor(() =>
       expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "cancel", undefined),

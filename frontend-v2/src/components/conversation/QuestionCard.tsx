@@ -14,10 +14,12 @@ import { Spinner } from "@/components/foundation/Indicators";
 import { answeredHere, useJustAnswered } from "@/hooks/useSteadyTap";
 import { plain } from "@/lib/chatCore/steps";
 import type { RequestEvent } from "@/lib/chatCore/types";
+import { planOf } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 import { LineButton } from "./LineButton";
 import { Prose } from "./Prose";
 import { MayWrite } from "./PermissionCard";
+import { PlanCard } from "./PlanCard";
 import { countedOf } from "@/lib/questionFields";
 import { choiceLabel, isRequired, questionFields } from "./question";
 
@@ -27,7 +29,13 @@ type Value = string | boolean | string[];
 const filled = (v: Value | undefined) => typeof v === "boolean" || (Array.isArray(v) ? v.length > 0 : !!v?.trim());
 
 /** `id`: the key of the request's entry; it is answered by it. */
-export function QuestionCard({ id, request, inField = false, onAnswer }: { id: string; /** It is the one the message field answers. */ inField?: boolean; request: RequestEvent; onAnswer: AnswerFn }) {
+export function QuestionCard(props: { id: string; inField?: boolean; request: RequestEvent; onAnswer: AnswerFn }) {
+  const { request } = props;
+  const plan = useMemo(() => (request.plan_approval ? planOf({ message: request.message, schema: request.schema, title: request.plan_title, cut: request.plan_cut }) : null), [request]);
+  return plan ? <PlanCard id={props.id} plan={plan} fingerprint={request.fingerprint ?? null} onAnswer={props.onAnswer} /> : <FormCard {...props} />;
+}
+
+function FormCard({ id, request, inField = false, onAnswer }: { id: string; /** It is the one the message field answers. */ inField?: boolean; request: RequestEvent; onAnswer: AnswerFn }) {
   const t = useTranslations("chat.question");
   const more = useTranslations("conversation.question");
   const fields = useMemo(() => questionFields(request), [request]);

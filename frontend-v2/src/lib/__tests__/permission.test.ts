@@ -56,6 +56,11 @@ describe("what a permission says", () => {
     expect(reachOf(e.choices![0]).words).toBe("allCommands");
   });
 
+  it("the row of a plan has its name, not all of it", () => {
+    const text = (more: object) => requestStep("k", { kind: "request", type: "question", status: "answered", plan_approval: true, message: "Approve it?\n# All of it", ...more } as RequestEvent, false).text;
+    expect([text({ plan_title: "Move house" }), text({})]).toEqual(["Move house", "Approve it?"]);
+  });
+
   it("the row afterwards writes out what cannot be seen, as the card did", () => {
     const text = (type: string) => requestStep("k", { kind: "request", type, status: "answered", title: "ls\u001b[2K" } as RequestEvent, false).text;
     expect(text("permission")).toBe("ls⟨U+001B⟩[2K");

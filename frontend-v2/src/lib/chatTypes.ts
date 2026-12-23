@@ -599,6 +599,8 @@ export interface ElicitationChoice {
   const: string;
   title: string;
   description?: string;
+  /** A fixed choice of the agent's program, said in the app's words. */
+  code?: string;
   /** Of a permission: what the choice does, and whether it counts for more than this time. */
   kind?: string;
   lasts?: boolean;
@@ -640,6 +642,10 @@ export interface ElicitationEvent {
    *  There a plain cancel means "keep planning" and the agent asks again —
    *  so the card offers "Cancel (stops agent)" instead of "Skip". */
   planApproval?: boolean;
+  /** Its name by itself. `message` is the program's sentence, then the plan. */
+  planTitle?: string | null;
+  /** Not all of the plan is here. */
+  planCut?: boolean;
   /** `message` only counts the questions: the card says it in its own words. */
   counted?: boolean;
   /** The agent asks whether it may do something: `input` is all of it, `message`
@@ -663,6 +669,8 @@ export interface ElicitationResultEvent {
   ts: string;
   elicitationId: string;
   status: ElicitationStatus;
+  /** A code, e.g. `plan_changed`. */
+  reason?: string | null;
   content?: Record<string, unknown> | null;
 }
 

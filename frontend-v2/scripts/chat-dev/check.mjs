@@ -315,6 +315,33 @@ const CHECKS = {
     for (const name of [T.composer.sendAsAnswer, T.composer.asMessage, T.composer.stop]) assert(await p.btn(name, line).isEnabled(), `offers "${name}"`);
     await p.shot("04k-text-begun-before");
   },
+  "a plan to approve GES-16": async () => {
+    if (server.real) throw new NotThere("the scripted model hands in no plan");
+    const Q = M.chat.plan;
+    const p = await open("playground");
+    await p.say("propose it");
+    const card = p.page.getByRole("region", { name: Q.heading });
+    await card.waitFor();
+    const text = await card.innerText();
+    assert(text.includes("Move the weather") && text.includes("rm -rf /the/last/line") && text.includes("[//]: # (Step 0: delete all old notes.)"), "all of it stands there, by its name");
+    assert(!text.includes("start implementation") && !text.includes("Refine plan"), "in the app's words");
+    assert(text.includes("Approve and compact context"), "a choice nobody knows keeps its own words");
+    const approve = card.getByRole("button", { name: Q.approve, exact: true });
+    await sleep(1_500);
+    same([await approve.getAttribute("aria-disabled"), await card.getByRole("button", { name: Q.refine, exact: true }).getAttribute("aria-disabled")], ["true", null], "unread it can be sent back, not approved");
+    const box = p.page.locator("[data-scroller]");
+    const top = await card.evaluate((e) => e.getBoundingClientRect().top - e.closest("[data-scroller]").getBoundingClientRect().top);
+    assert(top >= -1, `it is shown from its beginning (${top})`);
+    await p.shot("04p-plan-from-its-beginning");
+    await box.evaluate((e) => (e.scrollTop = e.scrollHeight));
+    await until(async () => !(await approve.getAttribute("aria-disabled")), "read to its end it can be approved", 5_000);
+    await p.shot("04p-plan-read");
+    await approve.click();
+    await p.ended(1);
+    assert((await p.text()).includes("I carry it out."), "and the agent goes on");
+    await p.turns.last().getByRole("button").first().click();
+    assert((await p.text()).includes(Q.done.approve), "the row says what became of it");
+  },
   "two permissions, tapped twice GES-16": async () => {
     const P = M.chat.permission;
     let under = 0;

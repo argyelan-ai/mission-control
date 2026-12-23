@@ -394,6 +394,18 @@ it("a choice of an unknown kind, answered elsewhere: its name is written out in 
   expect(document.body).toHaveTextContent("Fine⟨U+001B⟩[2K");
 });
 
+it.each([
+  [{ status: "answered", answer: { value: "Approve and execute" } }, en.chat.plan.done.approve],
+  [{ status: "answered", answer: { value: "Refine plan" } }, en.chat.plan.done.refine],
+  [{ status: "expired", reason: "plan_changed" }, en.chat.plan.changed],
+])("what became of a plan stands in the row, in the app's words: %j", async (more, words) => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("p", { kind: "request", type: "question", message: "Approve?\n# Steps", plan_approval: true, plan_title: "Move house", schema: { type: "object", properties: { value: { type: "string", oneOf: [{ const: "Approve and execute", title: "Approve and execute", code: "plan_approve" }, { const: "Refine plan", title: "Refine plan", code: "plan_refine" }] } } }, ...more } as unknown as EntryEvent, { turn: "T" });
+  await show();
+  expect(document.body).toHaveTextContent(words);
+  expect(document.body).toHaveTextContent("Move house");
+});
+
 it("an answer written into the field shuts the permissions beside it for a moment", async () => {
   server.write("t", turn("running"), { turn: "T" });
   server.write("q", asks({ name: { type: "string" } }), { turn: "T" });
