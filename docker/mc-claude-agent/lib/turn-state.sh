@@ -83,7 +83,7 @@ _pane_is_crashed() {
     local session="$1" cap
     cap=$(tmux capture-pane -t "${session}:0" -p -S -50 2>/dev/null || echo "")
     [ -n "$cap" ] || return 1
-    echo "$cap" | grep -qE 'API Error: fetch failed|API Error: Connection error|API Error: 5[0-9]{2}|Error: OAuth login expired|rejected OAuth credentials'
+    grep -qE 'API Error: fetch failed|API Error: Connection error|API Error: 5[0-9]{2}|Error: OAuth login expired|rejected OAuth credentials' <<< "$cap"
 }
 
 # Prints one of: working | crashed | idle | unknown
@@ -171,7 +171,7 @@ detect_turn_state() {
     # or `... rejected OAuth credentials`. Network drops, on the other hand,
     # render NO error at all in kimi (endless silent retry spinner) — those
     # are caught not by this pattern but by the stagnation watchdog.
-    if echo "$capture" | grep -qE 'API Error: fetch failed|API Error: Connection error|API Error: 5[0-9]{2}|Error: OAuth login expired|rejected OAuth credentials'; then
+    if grep -qE 'API Error: fetch failed|API Error: Connection error|API Error: 5[0-9]{2}|Error: OAuth login expired|rejected OAuth credentials' <<< "$capture"; then
         echo "crashed"
         return
     fi
@@ -179,7 +179,7 @@ detect_turn_state() {
     # Idle marker: a ❯ prompt in the last 5 lines shows that Claude is waiting.
     # Checked before the working check — scrolled tool outputs (● Write, ✻ Churned)
     # in the pane history would otherwise cause false positives in the working check.
-    if echo "$capture" | tail -5 | grep -qE '^❯ *$'; then
+    if grep -qE '^❯ *$' <<< "$(tail -5 <<< "$capture")"; then
         echo "idle"
         return
     fi
@@ -195,11 +195,11 @@ detect_turn_state() {
     # excluded (timeout/stagnation, not an active turn).
     local recent
     recent=$(echo "$capture" | tail -20)
-    if echo "$recent" | grep -qE 'esc to interrupt|● Bash\(|● Read\(|● Write\(|● Edit\('; then
+    if grep -qE 'esc to interrupt|● Bash\(|● Read\(|● Write\(|● Edit\(' <<< "$recent"; then
         echo "working"
         return
     fi
-    if echo "$recent" | grep -qE '✻.*…' && ! echo "$recent" | grep -qE '✻ Churned'; then
+    if grep -qE '✻.*…' <<< "$recent" && ! grep -qE '✻ Churned' <<< "$recent"; then
         echo "working"
         return
     fi
@@ -214,7 +214,7 @@ detect_turn_state() {
     # The literal `working...` alone suffices as an anchor for (b) — it appears
     # only on this line. Alternation instead of a bracket class: multibyte-safe
     # regardless of the grep locale.
-    if echo "$recent" | grep -qE '(🌑|🌒|🌓|🌔|🌕|🌖|🌗|🌘) ·|working\.\.\.'; then
+    if grep -qE '(🌑|🌒|🌓|🌔|🌕|🌖|🌗|🌘) ·|working\.\.\.' <<< "$recent"; then
         echo "working"
         return
     fi
@@ -224,7 +224,7 @@ detect_turn_state() {
     # already caught above). Allow lower- AND upper-case units: the model determines the
     # window (`1M` on K3, `256k` on K2.7 — live finding 2026-07-25). No
     # claude/openclaude pane renders this format, so the check is kimi-unique.
-    if echo "$capture" | tail -8 | grep -qE 'context: [0-9]+%( \([0-9.]+[kKmM]?/[0-9.]+[kKmM]?\))?'; then
+    if grep -qE 'context: [0-9]+%( \([0-9.]+[kKmM]?/[0-9.]+[kKmM]?\))?' <<< "$(tail -8 <<< "$capture")"; then
         echo "idle"
         return
     fi
@@ -235,13 +235,13 @@ detect_turn_state() {
     # turn is over: idle. (Deliberately AFTER the working checks — during
     # a turn the status line shows "… · esc to interrupt · …" and is
     # already caught above as working.)
-    if echo "$capture" | tail -10 | grep -qE '⏵⏵ bypass permissions|bypass permissions on'; then
+    if grep -qE '⏵⏵ bypass permissions|bypass permissions on' <<< "$(tail -10 <<< "$capture")"; then
         echo "idle"
         return
     fi
 
     # Fallback idle: bypass permissions visible (Claude TUI status bar).
-    if echo "$capture" | tail -5 | grep -qE 'bypass permissions'; then
+    if grep -qE 'bypass permissions' <<< "$(tail -5 <<< "$capture")"; then
         echo "idle"
         return
     fi
