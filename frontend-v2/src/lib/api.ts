@@ -359,6 +359,8 @@ export type RecordChat = {
   nativeSessionId: string | null;
   pinned: boolean;
   archived: boolean;
+  /** The chat stands still: MC would not write down what is said here. */
+  paused?: boolean;
   /** Deleted in the chat list, restorable until the purge (never listed). */
   deleted?: boolean;
   /** The history was cleared at this instant (only later events show). */

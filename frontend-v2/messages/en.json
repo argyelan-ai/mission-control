@@ -1374,6 +1374,7 @@
     "sessionIs": "Session is",
     "terminalAdminOnly": "Only admins can open agent terminals.",
     "inputAdminOnly": "Read-only: only admins can type into a live session.",
+    "chatPaused": "This chat is paused: new messages would not show up here, so nothing can be sent. The new chat record is switched off on this installation. Switch it on again, or move the chat back.",
     "connected": "connected",
     "disconnected": "disconnected",
     "agentsBack": "Agents",
@@ -6808,6 +6809,7 @@
       "message_id_conflict": "this message was already sent with another text",
       "outcome_unknown": "nobody can say whether the agent got it",
       "question_changed": "the question has changed",
+      "question_gone": "this question is not there as you saw it",
       "queue_full": "too many messages are waiting",
       "too_large": "the file is too large",
       "unsupported": "this agent cannot do that",
@@ -6825,6 +6827,7 @@
       "message_withdrawn": "this message was taken back",
       "attachment_unknown": "the file is no longer there, add it again",
       "chat_archived": "the chat is in the archive",
+      "chat_paused": "the chat is paused",
       "chat_record_disabled": "chats are not kept here",
       "agent_refused": "the agent refused it",
       "chats_busy": "too many chats of this agent are working",
@@ -6847,7 +6850,8 @@
       "stop_unanswered": "Nobody can say whether the stop arrived. You can stop again.",
       "stopped_rest_waits": "Stopped. What was waiting still waits, and goes out with your next message.",
       "kept": "Stopped. What still waits could not be taken back.",
-      "question_changed": "Please look at the question once more."
+      "question_changed": "Please look at the question once more.",
+      "question_gone": "The question is not there as you saw it. Please look at it once more."
     },
     "composer": {
       "placeholder": "Message the agent …",

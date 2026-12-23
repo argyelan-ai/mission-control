@@ -12,6 +12,8 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import random
+import time
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -572,6 +574,13 @@ async def test_the_report_of_a_good_fleet(fleet, client):
     assert "Why this is fine: Today's chat guesses" in words
 
 
+async def test_one_chat_asked_for_counts_no_other_as_deleted(fleet):
+    one = await fleet.add("story")
+    await fleet.add("tools")
+    report = await _report(chat_id=one.id)
+    assert [c.chat_id for c in report.chats] == [str(one.id)] and report.deleted == 0
+
+
 async def test_only_an_admin_may_read_it(fleet, client):
     _u, auth = await _user(role="operator")
     assert (await client.get(f"{BASE.removesuffix('/chats')}/core/compare", headers=auth)).status_code == 403
@@ -790,3 +799,52 @@ async def test_what_could_not_be_read_at_the_switching_off_is_said(name, told):
     assert chat_compare._measured([now], {})["unknownEnd"] == []
     report = chat_compare.Report(utcnow(), utcnow(), "on", words=said)
     assert f"! {told}: could not be read when the new record was switched off" in chat_compare.as_text(report)
+
+
+@pytest.mark.parametrize("kind", ["words", "the same words", "figures"])
+async def test_a_long_chat_is_looked_up_and_not_searched(monkeypatch, kind):
+    """Twice the messages took four times as long: minutes for a long main
+    chat, and a move of it would never have found a pause. Also when all say
+    the same, and for what has no words."""
+    at = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    asked = []
+    for name in ("_same_message", "_same_as_today"):
+        real = getattr(cc, name)
+        monkeypatch.setattr(cc, name, lambda a, b, real=real: asked.append(1) or real(a, b))
+    count = 3000
+
+    def side():
+        def item(i):
+            ts = at + timedelta(seconds=5 * i)
+            if kind == "figures":
+                return cc.Item("reading", "", ts, ts, data={"input": 7, "output": 3})
+            return cc.Item("agent", f"answer {i}" if kind == "words" else "ok", ts, ts)
+        return [item(i) for i in range(count)]
+
+    assert cc.compare(side(), side(), side()).differences == [] and len(asked) <= 6 * count
+
+
+async def test_many_answers_in_one_bubble():
+    """Twice as many took four times as long, and 4,000 21 seconds."""
+    at = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    parts = [cc.Item("agent", f"answer {i} " + "x" * 200, at + timedelta(seconds=i), at + timedelta(seconds=i), str(i)) for i in range(8000)]
+    glued = cc.Item("agent", "".join(p.text for p in parts), at)
+    began = time.monotonic()
+    assert cc._parts_of(glued, parts) == parts and time.monotonic() - began < 1
+    assert cc._parts_of(glued, parts[1:]) == [] and cc._parts_of(parts[0], parts[:1]) == []
+    assert cc._parts_of(cc.Item("agent", "ab"), [cc.Item("agent", t) for t in ("a", "a", "b", "c")]) != []
+
+
+async def test_the_nearest_is_the_one_a_search_would_have_found():
+    """Against the plain search, with made-up times: before, after, the same
+    moment, none."""
+    rnd = random.Random(7)
+    at = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    for _ in range(300):
+        items = [cc.Item("agent", "ok", rnd.choice([None, at + timedelta(seconds=rnd.randrange(9))]), ref=str(i)) for i in range(rnd.randrange(1, 9))]
+        want, fits = rnd.choice([None, at + timedelta(seconds=rnd.randrange(9))]), {str(i) for i in range(9) if rnd.random() < 0.6}
+        found = next((i for i in cc._Line(items).from_the_nearest(want) if i.ref in fits), None)
+        plain = [i for i in items if i.ref in fits]
+        nearest = min(plain, key=lambda i: cc._near(i, cc.Item("agent", at=want))) if plain else None
+        assert (found is None) == (nearest is None)
+        assert found is None or cc._near(found, cc.Item("agent", at=want)) == cc._near(nearest, cc.Item("agent", at=want))

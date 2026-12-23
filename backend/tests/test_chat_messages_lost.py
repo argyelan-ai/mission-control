@@ -18,7 +18,7 @@ from app.models.chat_record import Chat, ChatSentMessage
 from app.services import acp_chat_transport, chat_messages
 from app.services.chat_core import read, state
 from tests.test_chat_core_write import _db
-from tests.test_chat_messages import ID, LATER, chat, daemon  # noqa: F401 — fixtures used by name
+from tests.test_chat_messages import ID, LATER, _set, chat, daemon  # noqa: F401 — fixtures used by name
 from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("flag_on", "host_home")]
@@ -232,3 +232,41 @@ async def test_over_two_minutes_it_is_asked_twice(chat, daemon, note, monkeypatc
         await older(5)
         await seen(chat)
     assert asked == [ID, ID]
+
+
+async def test_after_a_move_the_same_program_is_asked_and_its_book_counts(chat, daemon, note, monkeypatch):  # noqa: F811
+    """A move of the chat into the core's record changes no program: the
+    same one is asked, with the record of what it was given (``ledger``).
+    A message it was handed before the move and that MC noted as waiting
+    is still waiting after it, and "Try again" runs nothing."""
+    import inspect
+
+    from app.config import settings
+    from app.models.chat_record import ChatSession
+    from app.services.chat_core import handover, write
+    from app.utils import utcnow
+
+    assert not any(word in inspect.getsource(handover) for word in ("acp_chat", "transport", "chat_messages")), \
+        "the move talks to no program"
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    asked, real = [], daemon.delivery
+
+    async def delivery(message_id):
+        asked.append(message_id)
+        return await real(message_id)
+
+    daemon.delivery = delivery
+    daemon.busy = True
+    await chat.send("one")
+    assert (await words_of(ID))[0] == "queued"
+    async with _db() as s:  # what the move writes (handover._move)
+        (await s.get(Chat, chat.id)).core_since = utcnow()
+        for row in (await s.exec(select(ChatSession).where(ChatSession.chat_id == chat.id))).all():
+            row.writer = write.CORE
+        await s.commit()
+    await opened(chat)
+    await older(3600)
+    assert await seen(chat) == [(ID, "queued")] and asked == [ID], "asked, after the move"
+    assert await words_of(ID) == ("queued", None, 1), "the program's book, never lost"
+    await chat.again()
+    assert daemon.ran == [], "nothing runs twice"

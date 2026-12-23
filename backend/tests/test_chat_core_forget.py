@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import text
 
 from app.config import settings
-from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage, ChatSession, ChatStop
+from app.models.chat_record import Chat, ChatEvent, ChatMove, ChatSentAnswer, ChatSentMessage, ChatSession, ChatSetAside, ChatStop
 from app.services import chat_record
 from app.services.chat_core import shadow
 from app.utils import utcnow
@@ -58,12 +58,17 @@ async def chat(tmp_path):
         s.add(ChatSentMessage(chat_id=chat_id, message_id="m-1", text=WORD, accepted_at=now, asked_at=now))
         s.add(ChatSentAnswer(chat_id=chat_id, request_key="req:el-1", action="accept", content={"q": WORD}, asked={"m": WORD}, at=now))
         s.add(ChatStop(chat_id=chat_id, stop_id=row.id, at=now, answer={"text": WORD}))
+        move = ChatMove(chat_id=chat_id, direction="there", at=now, counts={"said": WORD})
+        s.add(move)
+        await s.flush()
+        s.add(ChatSetAside(move_id=move.id, id=row.id, chat_id=chat_id, session_id=row.id, seq=2, rev=2, source_key="a", kind="message",
+                           payload={"text": WORD}, search_text=WORD, ts=now, created_at=now))
         await s.commit()
     return chat_id, j
 
 
 HELD = {"public.chats", "public.chat_sessions", "public.chat_events", "public.chat_sent_messages", "public.chat_sent_answers",
-        "public.chat_stops", "chat_shadow.chats", "chat_shadow.chat_sessions", "chat_shadow.chat_events"}
+        "public.chat_stops", "public.chat_moves", "public.chat_set_aside", "chat_shadow.chats", "chat_shadow.chat_sessions", "chat_shadow.chat_events"}
 
 
 async def _purge(chat_id) -> None:
@@ -136,7 +141,7 @@ async def test_a_cleared_history_is_gone_for_good_a_month_later(chat, monkeypatc
     async with _db() as s:
         assert (await s.get(Chat, chat_id)).title == f"{WORD} title", "a person's name for it stays"
     async with test_engine.connect() as c:
-        for table in ("public.chat_events", "public.chat_sent_messages", "public.chat_sent_answers", "chat_shadow.chat_events"):
+        for table in ("public.chat_events", "public.chat_sent_messages", "public.chat_sent_answers", "public.chat_set_aside", "chat_shadow.chat_events"):
             assert (await c.execute(text(f"SELECT count(*) FROM {table} x WHERE x::text LIKE :w"), {"w": f"%{WORD}%"})).scalar_one() == 0, table
 
 

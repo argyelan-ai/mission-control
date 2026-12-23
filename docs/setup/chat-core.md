@@ -36,11 +36,7 @@ Measured on 23 December 2026, three runs in a throwaway box of the agents' image
 | `0` | `shadow` | **Nothing to read.** No error, and no result either |
 | `1` | `shadow` | Both records are kept, the operator sees the old one. This is where they are compared |
 | `0` | `on` | Nothing to read. Every chat stays with today's record |
-| `1` | `on` | **Chat by chat.** A chat that was handed over is in the real record. Every other one goes on in the shadow, as with `shadow`. The hand-over is not built yet, so today `on` does the same as `shadow` |
-
-**Condition for `on`:** entries from the time of `shadow` stand in the shadow schema only. The hand-over has to take them
-over into the real record **before** anybody reads it with `on`. Without that MC finds no entry for messages that
-were answered long ago, and shows them as waiting. The hand-over needs a test for exactly this.
+| `1` | `on` | **Chat by chat.** A chat that was handed over is in the real record. Every other one goes on in the shadow, as with `shadow`. See "Move one chat" below |
 
 ## Switch it on
 
@@ -105,6 +101,97 @@ It does **not** reach what others keep:
 | `~/.mc/references/` | files that were sent in today's view: MC has no list which message they belonged to |
 | approvals, tasks, activity | what was made out of a chat has a life of its own |
 | backups | the database as it was on that day |
+## Move one chat
+
+`CHAT_CORE_MODE=on` moves nothing by itself. Each chat moves alone, and today only by hand:
+
+```
+docker compose exec -u mcuser backend python -m app.services.chat_core.handover there <chat id>
+docker compose exec -u mcuser backend python -m app.services.chat_core.handover back <chat id>
+```
+
+**No move deletes anything.** What goes out of sight is set aside for 30 days. A move itself stays as long as the chat is moved: it says what today's copy looked like then, so `back` still sees a copy written anew after the month. Each move says its numbers: before, taken over, set
+aside, after. The number that should have come is counted where it comes from; if it is not there afterwards, nothing happens.
+Clearing or deleting a chat reaches what is set aside too. A very long chat can take a minute. The command says every few seconds what it
+is doing, and the chat can be used meanwhile.
+
+**There** reads the journals to their end and compares all sessions of the chat. Then the compared entries go into the real
+record in one step, and what today's writers have of the same part is set aside. What was there before the journal began stays, and
+so does what MC itself wrote, and an entry that only the database has. Earlier task lists and answers to
+questions that only the database has are named and set aside; `back` shows them again, for 30 days. If something came since the comparison, it compares that too
+and tries again.
+
+**When it refuses, nothing was changed, and it says what helps.** If there are two reasons for `--all-the-same`, one refusal names
+both. When `--all-the-same` would help, the refusal also says in one sentence what it would do now: how many of the
+entries the chat holds (also those a clear hides) are set aside, how many come in their place, and that `restore` shows them again (the move is made and
+undone to count it). There is always a way:
+
+| Reason | What it means | What helps |
+|---|---|---|
+| `agent_busy` | a turn, a helper or an open question | wait until the turn has ended, answer the question, or Stop |
+| `message_waits` | a message waits to be sent, also one that a Stop held. One the agent did not get (lost) holds nothing | take it back, or wait until it is answered |
+| `went_on` | something came in while it moved (`there` tries eight times first) | again, when the chat rests |
+| `compare_not_clean` | the two records differ; it names every message that would go out of sight | `--all-the-same`: today's entries are set aside, `restore` shows them |
+| `session_not_known` | of an older session nobody can say what the core has (its journal is gone or damaged) | `--all-the-same`: these sessions stay in the chat as they are |
+| `turn_open` | an answer of the agent began and has no end: it still works, or its program stopped or crashed in the middle | wait for the end, or Stop. After a crash the program's next start closes the answer (`interrupted`): start the agent again, or send it a message |
+| `current_session_not_known` | the same, and the chat goes on with that session | `/new` in the chat and a message. If that began a new conversation in this chat: `--all-the-same`. If it opened another chat (the new view, or `CHAT_RECORD_NEW_AS_CHAT`): go on in that one, it can move; this one stays with today's writers and works as before |
+| `nothing_to_move` | the core has nothing of the chat yet | a message, then again |
+| `compare_running` | another comparison | again, in a few minutes |
+| `chat_archived`, `core_is_not_on` | | unarchive it; `CHAT_CORE_MODE=on` |
+| `chat_deleted` | the chat is deleted | nothing: it need not move. To keep it, restore it first (Undo, or `POST /api/v1/chat-record/chats/<id>/restore`) |
+| `no_agent` | the chat did not begin with an agent, so the core has nothing of it | nothing: it works as before |
+| `chat_gone` | no such chat, or its record was purged | check the id |
+| `old_copy_incomplete` (`back`) | today's copy misses something; it names what | `--all-the-same`: what is missing is set aside |
+| `copy_ids_changed` (`back`) | today's copy is not the one the chat moved with: written anew, shorter, or the agent's own file stands for it, so its entries have other ids | `--all-the-same`: the chat shows today's copy as it is, everything else of the session is set aside |
+| `move_unknown` (`restore`) | no move with that id | `aside <chat id>` lists the moves with their ids |
+| `numbers_do_not_add_up` | a fault in MC; the chat is as it was | report it with the numbers |
+
+**A moved chat is shown by the new view only.** So move test chats only, until that view is there.
+
+**Back** works at any time, also while the agent works, for a deleted chat, and when the core is switched off or the new view is
+broken. Today's copy was written all the time, but it can have holes: a full disk, or a file somebody changed. So it is compared
+first. If it misses something, `back` does nothing (`old_copy_incomplete`) and names what. A session without any copy, or a chat
+whose agent is gone, keeps its entries as they are.
+
+**Who is who is told by the keys alone, never by the words.** A move notes how long today's copy was and which keys it had then.
+If the copy no longer begins with these keys (it was written anew, cut short, or it is lost and the agent's own file is read in its
+place), nobody can tell which of its entries the chat showed already: `back` does nothing (`copy_ids_changed`) and says why. With
+`--all-the-same` it always goes through: the chat shows today's copy as it is, and everything else of the session is set aside
+(`anew` counts the sessions); `restore` shows it again. Today's import goes on after the end of that copy, so nothing comes twice.
+With the same keys, a row that only the database had, and that a move set aside, comes back by its key.
+
+It also counts, each by itself, what is not shown any more because today's chat never shows it: answers the agent began by itself,
+answers a restart cut off, and entries of a turn that is not over; these last it names one by one. The chat can move again later, also after a `restore`.
+
+**What was set aside:**
+
+```
+docker compose exec -u mcuser backend python -m app.services.chat_core.handover aside <chat id>      # every move, its numbers, its id
+docker compose exec -u mcuser backend python -m app.services.chat_core.handover restore <move id>    # shows again what the chat does not have
+```
+
+`restore` looks for the words, because the two writers give their entries other keys. With `--all-the-same` it brings everything back,
+also what is there already.
+
+**An older version of MC** cannot be put in place while a chat is moved: `alembic downgrade` refuses, because nobody would write the
+chat any more. Move every chat back first; deleted ones do not count. It also refuses while something is set aside; `alembic -x drop_set_aside=yes downgrade …`
+drops it. Run an older image only after that downgrade: on the newer database it would purge a deleted chat and leave what is
+set aside of it.
+
+**Before you set `CHAT_CORE_MODE` from `on` to anything else, move every chat back.** A moved chat has no other writer: it stands
+still while the core is not `on`, and goes on when it is again. `SELECT id, title FROM chats WHERE core_since IS NOT NULL;`
+names them.
+
+If it happened all the same, nobody can overlook it: the backend's log says `CHATS ARE PAUSED` at the start, the comparison
+names them, and the chat itself says so in the app. Nothing can be sent there (`chat_paused`), so nothing is left lying. Then
+either switch the core `on` again, or move them back from there. The command needs neither the core nor the worker:
+
+```
+docker compose exec -u mcuser backend python -m app.services.chat_core.handover back all
+```
+
+It names every chat it could not move and goes on with the others. Afterwards restart nothing: today's record goes on by itself.
+
 
 ## Record one test chat in full
 

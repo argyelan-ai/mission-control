@@ -207,12 +207,42 @@ def _read_events(agent: Any, adapter: Any, path: Path) -> tuple[list[dict[str, A
     return history["events"], history["session"].get("startedAt"), history.get("todos")
 
 
+def imported_items(agent: Any, adapter: Any, path: Path) -> tuple[list[tuple[str, dict[str, Any]]], str | None]:
+    """What the import makes of a file: each event with its key, and when the
+    session began."""
+    events, started_at, todos = _read_events(agent, adapter, path)
+    if todos and chat_record.is_recordable(todos):
+        # read_history keeps only the NEWEST list (a slot, not a timeline);
+        # the record keeps that one — the live tailer adds every later one.
+        events = sorted([*events, todos], key=lambda e: e.get("ts") or "")
+    counter = chat_record.KeyCounter()
+    keyed = [(counter.key(ev), ev) for ev in events if chat_record.is_recordable(ev)]
+    return [(key, ev) for key, ev in keyed if key is not None], started_at
+
+
 def _omp_shadowed(adapter: Any, path: Path) -> bool:
     if adapter.name != "omp":
         return False
     from app.services import omp_chat
 
     return omp_chat.bridge_sibling(path) != path
+
+
+def is_own_file(adapter: Any, path: Path) -> bool:
+    """The harness's own file and not MC's copy: what it says was written for
+    the program and not for a person."""
+    if adapter.name != "omp":
+        return False
+    from app.services import omp_chat
+
+    return not omp_chat.is_bridge_file(path)
+
+
+def is_machine_text(event: dict[str, Any]) -> bool:
+    """A report of the program to the model, in its own markup. MC's copy
+    never has it as a message."""
+    return event.get("kind") == "message" and event.get("role") == "teammate" \
+        and str(event.get("text") or "").lstrip().startswith("<system-notice>")
 
 
 def _omp_moves_to_bridge(adapter: Any, recorded: str | None, path: Path) -> bool:
@@ -294,19 +324,7 @@ async def import_session_file(
         return SKIPPED_UNCHANGED
     if not force and row.last_error and row.failed_bytes == size:
         return SKIPPED_FAILED_UNCHANGED
-    events, started_at, todos = await asyncio.to_thread(_read_events, agent, adapter, path)
-    if todos and chat_record.is_recordable(todos):
-        # read_history keeps only the NEWEST list (a slot, not a timeline);
-        # the record keeps that one — the live tailer adds every later one.
-        events = sorted([*events, todos], key=lambda e: e.get("ts") or "")
-    counter = chat_record.KeyCounter()
-    items = []
-    for ev in events:
-        if not chat_record.is_recordable(ev):
-            continue
-        key = counter.key(ev)
-        if key is not None:
-            items.append((key, ev))
+    items, started_at = await asyncio.to_thread(imported_items, agent, adapter, path)
     written = await chat_record.upsert_events(db, chat.id, row.id, items)
     row.imported_bytes = size
     row.last_error = None
@@ -460,6 +478,7 @@ class ChatRecordSync:
                 from app.services import chat_stops
 
                 await chat_stops.forget(db, before=utcnow() - chat_stops.KEPT)
+                await chat_record.forget_set_aside(db, before=utcnow() - chat_record.SET_ASIDE_KEPT)
             if purged:
                 logger.info("chat record sweep: purged %d deleted chat(s)", purged)
             # Cleared chats lose the events before their clear point after

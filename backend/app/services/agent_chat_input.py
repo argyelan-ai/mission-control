@@ -311,6 +311,12 @@ class InputNotSupportedError(Exception):
     """Raised when the agent's runtime has no live input channel."""
 
 
+class ChatPausedError(InputNotSupportedError):
+    """The chat belongs to the chat core and the core is not ``on``
+    (``chat_core/home.py``): nothing was sent. The routers turn it into 409
+    ``{"reason": "chat_paused"}``."""
+
+
 class SessionCommandBlockedError(InputNotSupportedError):
     """A further Claude chat (chats slice S3) got a command that would move
     its claude off the chat's pinned session — ``/clear`` and its aliases,
@@ -1017,6 +1023,10 @@ async def send_text(agent, text: str, *, origin: str | None = None,
         # below this line has run yet, so no pane was touched, no recycler
         # marker refreshed, no ACP prompt sent.
         raise InstallCommandBlockedError(blocked)
+    if not stored:
+        from app.services import chat_messages
+
+        await chat_messages.refuse_paused(agent, chat_id)
 
     kind = _target_kind(agent)
     slug = agent.slug

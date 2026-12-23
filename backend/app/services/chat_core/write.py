@@ -40,10 +40,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, delete, exists, func, insert, or_, select, update
+from sqlalchemy import Uuid, and_, delete, exists, func, insert, literal, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.models.chat_record import Chat, ChatEvent, ChatSession
+from app.models.chat_record import Chat, ChatEvent, ChatSession, ChatSetAside
 from app.services.chat_core import state
 from app.services.chat_core.signal import mark_changed
 from app.utils import utcnow
@@ -53,6 +53,7 @@ _CHUNK = 500
 _chats = Chat.__table__
 _sessions = ChatSession.__table__
 _entries = ChatEvent.__table__
+_aside = ChatSetAside.__table__
 
 
 @dataclass(frozen=True)
@@ -284,6 +285,28 @@ async def put_entries(
     return written
 
 
+async def copy_entries(
+    session: AsyncSession, chat: LockedChat, source: Any, from_session_id: uuid.UUID, to_session_id: uuid.UUID
+) -> int:
+    """Copies the entries of a session row in ``source`` (the same table in
+    another schema) into ``chat``, under a session row of its own, with fresh
+    numbers in the order of the chat. Returns the entries copied."""
+    mine = source.c.session_id == from_session_id
+    count = (await session.execute(select(func.count()).select_from(source).where(mine))).scalar_one()
+    if not count:
+        return 0
+    rev, seq = await _take(session, chat.id, revs=count, seqs=count)
+    place = func.row_number().over(order_by=(source.c.ts.asc().nulls_first(), source.c.seq.asc())) - 1
+    given = {
+        "chat_id": literal(chat.id, Uuid()), "session_id": literal(to_session_id, Uuid()),
+        "seq": seq + place, "rev": rev + place,
+    }
+    names = [c.name for c in _entries.c]
+    await session.execute(
+        insert(_entries).from_select(names, select(*[given.get(n, source.c[n]) for n in names]).where(mine)))
+    return count
+
+
 async def move_entries(
     session: AsyncSession, from_session_id: uuid.UUID, target_id: uuid.UUID, to_session_id: uuid.UUID
 ) -> int:
@@ -333,6 +356,68 @@ async def move_entries(
     for chat_id in sorted(sources):
         await mark_reset(session, chat_id)
     return len(movers)
+
+
+async def set_aside(session: AsyncSession, chat: LockedChat, move_id: uuid.UUID, *where: Any) -> int:
+    """Takes the entries of the chat matching ``where`` out of sight, and
+    keeps them as they are (``ChatSetAside``). Returns how many."""
+    names = [c.name for c in _entries.c]
+    kept = (await session.execute(insert(_aside).from_select(
+        ["move_id", *names],
+        select(literal(move_id, Uuid()), *_entries.c).where(_entries.c.chat_id == chat.id, *where)))).rowcount
+    gone = await remove_entries(session, _entries.c.chat_id == chat.id, *where)
+    if kept != gone:
+        raise RuntimeError(f"{kept} entries were set aside and {gone} taken away")
+    return gone
+
+
+async def lay_ready(
+    session: AsyncSession, chat_id: uuid.UUID, move_id: uuid.UUID, session_row_id: uuid.UUID, rows: list[dict[str, Any]],
+) -> None:
+    """Prepared rows that :func:`put_back` will show, written before the chat
+    is locked: thousands of them take seconds."""
+    now = utcnow()
+    for start in range(0, len(rows), _CHUNK):
+        await session.execute(insert(_aside), [
+            {"turn_id": None, "native_ref": None, **r, "move_id": move_id, "id": uuid.uuid4(), "chat_id": chat_id,
+             "session_id": session_row_id, "seq": start + i, "rev": 0, "created_at": now}
+            for i, r in enumerate(rows[start : start + _CHUNK])])
+
+
+async def only_the_newest_copy(session: AsyncSession, chat_id: uuid.UUID, move_id: uuid.UUID) -> int:
+    """A chat that moves again and again sets the same aside each time: the
+    move at hand has it now, so the ones before need no copy of their own.
+    Needs no lock on the chat. Matched here and not in SQL: right after a move
+    the database has no figures of these rows, and took minutes."""
+    rows = (await session.execute(select(
+        _aside.c.move_id, _aside.c.id, _aside.c.session_id, _aside.c.source_key, _aside.c.payload_hash,
+    ).where(_aside.c.chat_id == chat_id, _aside.c.payload_hash.is_not(None)))).all()
+    new = {(r.session_id, r.source_key, r.payload_hash) for r in rows if r.move_id == move_id}
+    old: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for r in rows:
+        if r.move_id != move_id and (r.session_id, r.source_key, r.payload_hash) in new:
+            old.setdefault(r.move_id, []).append(r.id)
+    for of, ids in old.items():
+        for start in range(0, len(ids), 5000):
+            await session.execute(delete(_aside).where(_aside.c.move_id == of, _aside.c.id.in_(ids[start : start + 5000])))
+    return sum(map(len, old.values()))
+
+
+async def put_back(session: AsyncSession, chat: LockedChat, move_id: uuid.UUID, *where: Any) -> int:
+    """Shows entries of a move that were set aside again, with fresh numbers.
+    The caller has made sure that their keys are free and their sessions
+    there."""
+    names, mine = [c.name for c in _entries.c], (_aside.c.move_id == move_id, *where)
+    count = (await session.execute(select(func.count()).select_from(_aside).where(*mine))).scalar_one()
+    if not count:
+        return 0
+    rev, seq = await _take(session, chat.id, revs=count, seqs=count)
+    place = func.row_number().over(order_by=(_aside.c.ts.asc().nulls_first(), _aside.c.seq.asc())) - 1
+    given = {"seq": seq + place, "rev": rev + place}
+    await session.execute(insert(_entries).from_select(
+        names, select(*[given.get(n, _aside.c[n]) for n in names]).where(*mine)))
+    await session.execute(delete(_aside).where(*mine))
+    return count
 
 
 async def remove_entries(session: AsyncSession, *where: Any) -> int:

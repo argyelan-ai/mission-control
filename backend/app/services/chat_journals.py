@@ -13,6 +13,7 @@ import asyncio
 import logging
 import os
 import re
+import tempfile
 import uuid
 from pathlib import Path
 from typing import Any
@@ -23,8 +24,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app import database
 from app.services import chat_media, chat_record
 from app.services.chat_core.ingest import Source
+from app.services.chat_core.journal import Cut, CutUnknown, _parse, parse_ts
 from app.services.chat_core.live import OpenFile
-from app.services.chat_record_import import agent_snapshot
+from app.services.chat_record_import import agent_snapshot, imported_items
 from app.services.neutralise import seal_event
 from app.services.transcript_adapters import adapter_for
 
@@ -63,7 +65,8 @@ def _source(agent: Any, path: Path) -> Source:
             line["data"] = {**data, "images": _keep_pictures(media, data["images"])}
         return line
 
-    return Source(path=path, native_session_id=path.stem, bind=bind, prepare=prepare, name=f"{agent.id}:{path.stem}")
+    return Source(path=path, native_session_id=path.stem, bind=bind, prepare=prepare, name=f"{agent.id}:{path.stem}",
+                  cut=lambda: _cut(agent, path))
 
 
 def _keep_pictures(media: chat_media.MediaContext | None, images: Any) -> list[dict[str, Any]]:
@@ -145,3 +148,104 @@ def _can_look(agent: Any) -> bool:
         return True  # it never wrote one
     folders = [root, *(p for d in ("*", "*/.mc", "*/.mc/journal") for p in root.glob(d) if p.is_dir())]
     return all(os.access(p, os.R_OK | os.X_OK) for p in folders)
+
+
+# ── Today's copy of the same sessions (``chat_core/handover.py``) ────────
+
+
+class OldCopies(dict[str, Path]):
+    """Native session id -> today's copy, and who reads it."""
+
+    adapter: Any = None
+
+
+async def old_copies(agent: Any) -> OldCopies:
+    from app.services import sealed_chat_mirror
+    from app.services.chat_record_import import session_files
+
+    agent = agent_snapshot(agent)
+    await sealed_chat_mirror.refresh(agent)
+    adapter = adapter_for(agent)
+
+    def look() -> OldCopies:
+        root = adapter.resolve_transcript_dir(agent)
+        found = OldCopies({
+            adapter.session_id_for(p): p for p in session_files(adapter, root) if adapter.transcript_allowed(agent, p)
+        } if root is not None else {})
+        found.adapter = adapter
+        return found
+
+    return await asyncio.to_thread(look)
+
+
+async def read_to_end(agent_id: uuid.UUID, chat_id: uuid.UUID) -> None:
+    """Takes over what the journals of a chat hold now, without waiting for
+    the ingester. Both may read at once: whoever is second writes nothing."""
+    from app.models.agent import Agent
+    from app.services.chat_core import ingest
+
+    async with database.async_session_maker() as db:
+        agent = agent_snapshot(await db.get(Agent, agent_id))
+    for source in await asyncio.to_thread(_journals_of, agent):
+        async with database.async_session_maker() as db:
+            if await source.bind(db) != chat_id:
+                continue
+        try:
+            while await ingest.ingest(source):
+                pass
+        except (ingest.NotNow, FileNotFoundError):
+            pass  # the comparison says that it is not read
+
+
+async def cut_of(agent_id: uuid.UUID, native: str) -> Cut:
+    from app.models.agent import Agent
+
+    async with database.async_session_maker() as db:
+        agent = agent_snapshot(await db.get(Agent, agent_id))
+    for source in await asyncio.to_thread(_journals_of, agent):
+        if source.native_session_id == native:
+            return await source.cut()
+    raise CutUnknown("its journal is not there")
+
+
+async def _cut(agent: Any, journal: Path) -> Cut:
+    """What today's copy held when the journal began. The journal's first line
+    says how long it was; the events up to there have the keys today's
+    writers gave them, because a key only depends on what stands before it."""
+    copy = (await old_copies(agent)).get(journal.stem)
+
+    def look() -> Cut:
+        try:
+            with open(journal, "rb") as fh:
+                first = _parse(fh.readline(1024 * 1024)) or {}
+        except OSError as exc:
+            raise CutUnknown(f"its journal cannot be read ({type(exc).__name__})") from exc
+        if first.get("type") != "opened" or "copy" not in first:
+            raise CutUnknown("its journal does not begin with its first line")
+        if copy is None:
+            return Cut()
+        size = first["copy"].get("bytes") if isinstance(first["copy"], dict) else None
+        if first["copy"] is not None and (not isinstance(size, int) or isinstance(size, bool)):
+            raise CutUnknown("its journal does not say how long today's copy was")
+        try:
+            if size is None:
+                raise CutUnknown("its journal says that today's copy was not there, and it is")
+            if copy.stat().st_size < size:
+                raise CutUnknown("today's copy is shorter than it was when the journal began")
+            now = copy.stat().st_size
+            return Cut(_keys_of(agent, copy, size), _keys_of(agent, copy, now), parse_ts(first.get("at")), now)
+        except OSError as exc:
+            raise CutUnknown(f"today's copy cannot be read ({type(exc).__name__})") from exc
+
+    return await asyncio.to_thread(look)
+
+
+def _keys_of(agent: Any, copy: Path, size: int | None = None) -> frozenset[str]:
+    """The keys the import gives the events of the copy, or of its beginning."""
+    if size is None:
+        return frozenset(k for k, _ in imported_items(agent, adapter_for(agent), copy)[0])
+    with tempfile.TemporaryDirectory(prefix="chat-cut-") as folder:
+        part = Path(folder) / copy.name
+        with open(copy, "rb") as src, open(part, "wb") as dst:
+            dst.write(src.read(size))
+        return _keys_of(agent, part)

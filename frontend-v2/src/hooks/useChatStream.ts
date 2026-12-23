@@ -617,6 +617,12 @@ export interface UseChatStreamResult {
   /** Server-derived harness capabilities (effort levels). `null` while history
    *  is still loading, or on a backend that predates the field. */
   capabilities: ChatCapabilities | null;
+  /** The agent's own chat is paused (`ChatHistoryResponse.paused`). */
+  paused?: boolean;
+  /** When ``paused`` was last read (ms, this browser's clock). */
+  pausedAt?: number;
+  /** Read the history again now. */
+  readAgain?: () => void;
   /** Locally-rendered messages awaiting their transcript confirmation, oldest
    *  first. Render these AFTER `events`. */
   pendingEchoes: PendingEcho[];
@@ -738,6 +744,10 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
     refetchOnWindowFocus: false,
     refetchOnMount: "always",
   });
+  const refetchHistory = historyQuery.refetch;
+  const readHistoryAgain = useCallback(() => {
+    void refetchHistory();
+  }, [refetchHistory]);
 
   useEffect(() => {
     const data = historyQuery.data;
@@ -993,6 +1003,9 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
     loading: historyQuery.isLoading,
     error: historyQuery.error as Error | null,
     capabilities: historyQuery.data?.capabilities ?? null,
+    paused: historyQuery.data?.paused === true,
+    pausedAt: historyQuery.dataUpdatedAt,
+    readAgain: readHistoryAgain,
     pendingEchoes,
     echoSent,
     echoFailed,

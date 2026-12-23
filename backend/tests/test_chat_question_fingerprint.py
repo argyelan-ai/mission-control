@@ -13,6 +13,7 @@ from sqlmodel import select
 from app.models.chat_record import Chat, ChatSentAnswer, ChatSession
 from app.services import chat_messages, chat_record
 from app.services.chat_core import write
+from app.utils import utcnow
 from tests.chat_journal_kit import core_chat, entries, source, to_end
 from tests.test_chat_core_answers import KEEP, WIPE
 from tests.test_chat_core_read import _user
@@ -136,7 +137,7 @@ async def test_the_place_cannot_write_the_fingerprint(ask):
 
 @pytest.mark.parametrize("seen", ["", "x", "0" * 32])
 async def test_an_entry_that_is_not_there_or_a_made_up_fingerprint(ask, seen):
-    assert await ask.answer(seen) == CHANGED
+    assert await ask.answer(seen) == (409, {"detail": {"reason": "question_gone"}})
     await ask.feed(ask.opened())
     assert await ask.answer(seen) == CHANGED and ask.answers == []
 
@@ -151,20 +152,26 @@ async def test_a_view_that_sends_nothing_is_answered_and_it_says_so(ask):
     assert (said["record"], said["question_unchecked"]) == ("mc", True) and "question_unproven" not in said
 
 
-async def test_the_question_keeps_its_fingerprint_when_the_session_moves(ask):
+@pytest.mark.parametrize("moved", [True, False])
+async def test_the_question_keeps_its_fingerprint_when_the_session_moves(ask, moved):
+    """Into another chat of the core. A chat that nobody has moved gets the
+    session back for today's writers: the core's question is not there any
+    more, so nothing is answered in its name."""
     seen = await ask.feed(ask.opened())
     async with _db() as s:
         old = await s.get(Chat, ask.id)
         agent_id, old.agent_default, old.legacy_agent_id = old.legacy_agent_id, False, None
         s.add(old)
         await s.flush()
-        target = Chat(title="b", harness="omp", legacy_agent_id=agent_id, agent_default=True)
+        target = Chat(title="b", harness="omp", legacy_agent_id=agent_id, agent_default=True,
+                      core_since=utcnow() if moved else None)
         s.add(target)
         await s.flush()
         await chat_record._move_session(s, await s.get(ChatSession, ask.session), target)
         await s.commit()
         ask.id = target.id
-    assert await ask.answer(seen) == (200, {})
+    assert await ask.answer(seen) == ((200, {}) if moved else _no(409, "question_gone")), "nobody has exchanged it"
+    assert len(ask.answers) == (1 if moved else 0)
 
 
 async def test_what_cannot_be_checked_is_not_answered(ask, monkeypatch):

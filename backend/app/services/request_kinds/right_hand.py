@@ -82,6 +82,8 @@ FAILED_TARGET_GONE = "target_gone"
 FAILED_CHAT_RECORD_OFF = "chat_record_disabled"
 FAILED_CHAT_UNSUPPORTED = "chat_unsupported"
 FAILED_AGENT_BUSY = "agent_busy"
+#: The chat stands still (``chat_core/home.py``): nothing was sent.
+FAILED_CHAT_PAUSED = "chat_paused"
 FAILED_AGENT_STARTING = "agent_starting"
 FAILED_UNREACHABLE = "agent_unreachable"
 FAILED_REFUSED = "refused"
@@ -208,6 +210,7 @@ async def _send(session: AsyncSession, actor, agent, chat_id: uuid.UUID, text: s
         AgentBusyError,
         AgentStartingError,
         BossDeliveryError,
+        ChatPausedError,
         InputNotSupportedError,
         InstallCommandBlockedError,
         send_text,
@@ -226,6 +229,8 @@ async def _send(session: AsyncSession, actor, agent, chat_id: uuid.UUID, text: s
     try:
         await send_text(agent, text, origin=ORIGIN_REQUEST,
                         context=await _run_context(session, agent), **kw)
+    except ChatPausedError:
+        raise RequestFailed(FAILED_CHAT_PAUSED) from None
     except (InputNotSupportedError, InstallCommandBlockedError):
         raise RequestFailed(FAILED_CHAT_UNSUPPORTED) from None
     except AgentStartingError:

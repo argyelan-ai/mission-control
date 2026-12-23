@@ -85,6 +85,8 @@ async def _said_as_a_code(place: Place | None = None) -> AsyncIterator[None]:
         raise _no("install_blocked") from exc
     except chat_input.SessionCommandBlockedError as exc:
         raise _no("session_command_blocked") from exc
+    except chat_input.ChatPausedError as exc:
+        raise _no("chat_paused") from exc
     except chat_input.InputNotSupportedError as exc:
         raise _no("unsupported") from exc
     except chat_input.ElicitationNotPendingError as exc:

@@ -33,7 +33,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import and_, delete, false, func, or_, text, update
+from sqlalchemy import and_, delete, exists, false, func, or_, text, update
 from sqlalchemy import select as sa_select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -41,7 +41,16 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
-from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage, ChatSession, ChatStop
+from app.models.chat_record import (
+    Chat,
+    ChatEvent,
+    ChatMove,
+    ChatSentAnswer,
+    ChatSentMessage,
+    ChatSession,
+    ChatSetAside,
+    ChatStop,
+)
 from app.services.chat_core import read as core_read
 from app.services.chat_core import write as core_write
 from app.services.chat_core.read import after_point
@@ -722,9 +731,12 @@ async def _move_session(session: AsyncSession, row: ChatSession, target: Chat) -
     )
     if row.writer == core_write.CORE:
         if target.core_since is None and not core_shadow.is_shadow(session):
-            # Its entries are the core's and stay in the record.
-            target.core_since = utcnow()
-            session.add(target)
+            # It only looked like one of a moved chat. Nobody has moved this
+            # one, so today's writers and the shadow begin it anew.
+            from app.services.chat_core import handover
+
+            await handover.give_back_session(session, row, target)
+            return moved
         # What is open there goes with it.
         for chat_id in (row.chat_id, target.id):
             await core_write.refresh_state(session, chat_id)
@@ -775,12 +787,14 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
             moved += await _move_session(session, row, chat)
             own = row
             continue
-        if row.transcript_path and own.transcript_path and row.transcript_path != own.transcript_path:
+        cores = own.writer == core_write.CORE and row.writer != core_write.CORE
+        if cores or row.transcript_path and own.transcript_path and row.transcript_path != own.transcript_path:
             # Another file of the same session (omp's own file vs the
             # bridge's copy): its entry ids differ, merging would double
             # every turn. Drop the copy's transcript rows, re-read the
             # chat's own file; the rows MC wrote itself are in no file and
-            # move over below.
+            # move over below. The same when the chat core writes the chat's
+            # session: it has all of it already, under its own keys.
             await core_write.remove_entries(
                 session, table.c.session_id == row.id, transcript_rows(table.c.source_key), core_write.not_core()
             )
@@ -1025,6 +1039,9 @@ async def purge_chat(session: AsyncSession, chat: Chat) -> None:
     await chat_attachments.let_go(session, files)
     await session.execute(delete(ChatSentAnswer).where(ChatSentAnswer.chat_id == chat.id))
     await session.execute(delete(ChatStop).where(ChatStop.chat_id == chat.id))
+    # What a move set aside is the chat's as well: deleted is gone.
+    await session.execute(delete(ChatSetAside).where(ChatSetAside.chat_id == chat.id))
+    await session.execute(delete(ChatMove).where(ChatMove.chat_id == chat.id))
     sessions = ChatSession.__table__
     has_sessions = (
         await session.execute(sa_select(func.count()).select_from(sessions).where(sessions.c.chat_id == chat.id))
@@ -1033,7 +1050,41 @@ async def purge_chat(session: AsyncSession, chat: Chat) -> None:
         await session.delete(chat)
         await session.flush()
         return
+    # A moved one stays the core's: what its journals still have is thrown
+    # away, and no import writes it. It holds no older version back.
     await session.refresh(chat)
+
+
+#: So long the rows that a move of a chat took out of sight are kept.
+SET_ASIDE_KEPT = timedelta(days=30)
+
+
+#: In place of the hash: what this row said is forgotten.
+ONLY_THE_KEY = "-"
+
+
+async def forget_set_aside(session: AsyncSession, *, before: datetime) -> int:
+    """Moves from before ``before``, with what they set aside, except the
+    moves of a chat that is moved since it last came back. Commits. Of a
+    message whose words MC still has, the bare key stays: it alone says that
+    the agent has begun it, and without it the message would wait again."""
+    rows, sent = ChatSetAside.__table__, ChatSentMessage.__table__
+    old = sa_select(ChatMove.__table__.c.id).where(ChatMove.__table__.c.at < before)
+    begun = exists().where(sent.c.chat_id == rows.c.chat_id, rows.c.source_key == "msg:" + sent.c.message_id)
+    await session.execute(delete(rows).where(rows.c.move_id.in_(old), ~begun))
+    await session.execute(update(rows).where(rows.c.move_id.in_(old), rows.c.payload_hash.is_distinct_from(ONLY_THE_KEY)).values(
+        payload={}, search_text=None, native_ref=None, payload_bytes=0, payload_hash=ONLY_THE_KEY))
+    left = sa_select(rows.c.move_id)
+    # A chat that is moved keeps its moves since it last came back: they say
+    # what today's copy looked like then (``ChatMove.copies``), and without
+    # that the way back takes a copy with other ids for the same one.
+    moves, later = ChatMove.__table__.alias("m"), ChatMove.__table__.alias("later")
+    standing = sa_select(moves.c.id).where(moves.c.direction != "back", ~exists().where(
+        later.c.chat_id == moves.c.chat_id, later.c.direction == "back", later.c.at > moves.c.at))
+    gone = await session.execute(delete(ChatMove).where(
+        ChatMove.at < before, ChatMove.id.not_in(left), ChatMove.id.not_in(standing)))
+    await session.commit()
+    return gone.rowcount
 
 
 async def purge_expired(session: AsyncSession, *, now: datetime | None = None, days: int = PURGE_AFTER_DAYS) -> int:
@@ -1142,6 +1193,9 @@ async def purge_cleared(session: AsyncSession, *, now: datetime | None = None, d
         async with core_shadow.also(session, chat_id) as there:
             if there:
                 await core_write.forget_before(session, chat_id, point)
+        aside = ChatSetAside.__table__
+        await session.execute(delete(aside).where(
+            aside.c.chat_id == chat_id, or_(aside.c.ts <= point, and_(aside.c.ts.is_(None), aside.c.created_at <= point))))
         # The words MC sent go with their entries. One that was sent before
         # the clear and whose turn began after it keeps both.
         sent = ChatSentMessage.__table__
@@ -1299,6 +1353,12 @@ async def chat_view(session: AsyncSession, chat: Chat) -> dict[str, Any]:
     return chat_out(chat, model=(await follow_models(session, [chat])).get(chat.id))
 
 
+def _paused(chat: Chat) -> bool:
+    from app.services.chat_core import home
+
+    return home.paused(chat)
+
+
 def chat_out(chat: Chat, *, model: str | None = None) -> dict[str, Any]:
     """``model``: what :func:`follow_models` says — callers that have no
     session at hand get the pick only (None for a following chat)."""
@@ -1317,6 +1377,7 @@ def chat_out(chat: Chat, *, model: str | None = None) -> dict[str, Any]:
         "pinned": chat.pinned,
         "archived": chat.archived_at is not None,
         "deleted": chat.deleted_at is not None,
+        "paused": _paused(chat),
         "clearedAt": chat.cleared_at.isoformat() if chat.cleared_at else None,
         "lastActivityAt": chat.last_activity_at.isoformat() if chat.last_activity_at else None,
         # Stable order of an agent's chats (the chat list numbers them by it;

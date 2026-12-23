@@ -339,6 +339,8 @@ interface ComposerProps {
   /** Overrides the default placeholder — while a task runs in this agent's
    *  chat it says where a message goes ("to the chat, not the task", D12). */
   placeholder?: string;
+  /** Nothing can be sent now (a paused chat): the field keeps what is typed. */
+  sendBlocked?: boolean;
 }
 
 /**
@@ -376,7 +378,7 @@ const HIT_44 =
 const SLOT_HIT_44 =
   "contents [&>button]:relative [&>button]:before:absolute [&>button]:before:left-1/2 [&>button]:before:top-1/2 [&>button]:before:-translate-x-1/2 [&>button]:before:-translate-y-1/2 [&>button]:before:w-full [&>button]:before:h-full [&>button]:before:min-w-11 [&>button]:before:min-h-11 [&>button]:before:content-['']";
 
-export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessionLive = true, capabilities = null, prefill = null, quote = null, voiceSlot = null, modeSlot = null, chipSlot = null, noEffort = false, placeholder, boundModel = null, boxName = null, modelReadOnly = false }: ComposerProps) {
+export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessionLive = true, capabilities = null, prefill = null, quote = null, voiceSlot = null, modeSlot = null, chipSlot = null, noEffort = false, placeholder, boundModel = null, boxName = null, modelReadOnly = false, sendBlocked = false }: ComposerProps) {
   const t = useTranslations("sessions");
   // One word per effort level, the same as the bench (round-2 Q2):
   // "High" / "Hoch" instead of the raw "high" the harness reports.
@@ -809,6 +811,7 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
   }
 
   function send() {
+    if (sendBlocked) return;
     // An attachment alone is a full message ("look at this") —
     // text is then not needed.
     if (text.trim().length === 0 && attachments.length === 0) return;
@@ -1750,12 +1753,12 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
                   type="button"
                   onClick={send}
                   aria-label={t("send")}
-                  disabled={!hasText}
+                  disabled={!hasText || sendBlocked}
                   data-empty={!hasText}
                   data-testid="send-button"
                   className={`${HIT_44} inline-flex items-center justify-center w-9 h-9 md:w-8 md:h-8 rounded-full cursor-pointer disabled:cursor-not-allowed transition-colors`}
                   style={
-                    hasText
+                    hasText && !sendBlocked
                       ? { backgroundColor: C.accent, color: C.onAccent }
                       : {
                           backgroundColor: "transparent",

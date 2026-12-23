@@ -1374,6 +1374,7 @@
     "sessionIs": "Sitzung ist",
     "terminalAdminOnly": "Agenten-Terminals können nur Admins öffnen.",
     "inputAdminOnly": "Nur lesen: Nur Admins dürfen in eine laufende Sitzung tippen.",
+    "chatPaused": "Dieser Chat ist pausiert: Neue Nachrichten würden hier nicht erscheinen, darum lässt sich nichts senden. Die neue Chat-Aufzeichnung ist auf dieser Installation ausgeschaltet. Schalte sie wieder ein oder hole den Chat zurück.",
     "connected": "verbunden",
     "disconnected": "getrennt",
     "agentsBack": "Agenten",
@@ -6808,6 +6809,7 @@
       "message_id_conflict": "diese Nachricht wurde schon mit anderem Text gesendet",
       "outcome_unknown": "niemand kann sagen, ob der Agent sie bekommen hat",
       "question_changed": "die Frage hat sich geändert",
+      "question_gone": "diese Frage steht nicht mehr so da",
       "queue_full": "zu viele Nachrichten warten",
       "too_large": "die Datei ist zu gross",
       "unsupported": "das kann dieser Agent nicht",
@@ -6825,6 +6827,7 @@
       "message_withdrawn": "diese Nachricht wurde zurückgenommen",
       "attachment_unknown": "die Datei ist nicht mehr da, bitte nochmals anhängen",
       "chat_archived": "der Chat ist im Archiv",
+      "chat_paused": "der Chat ist pausiert",
       "chat_record_disabled": "Chats werden hier nicht aufbewahrt",
       "agent_refused": "der Agent hat abgelehnt",
       "chats_busy": "zu viele Chats dieses Agenten arbeiten gerade",
@@ -6847,7 +6850,8 @@
       "stop_unanswered": "Niemand kann sagen, ob der Stopp angekommen ist. Du kannst nochmals stoppen.",
       "stopped_rest_waits": "Gestoppt. Was gewartet hat, wartet noch und geht mit deiner nächsten Nachricht hinaus.",
       "kept": "Gestoppt. Was noch wartet, liess sich nicht zurücknehmen.",
-      "question_changed": "Bitte schau dir die Frage nochmals an."
+      "question_changed": "Bitte schau dir die Frage nochmals an.",
+      "question_gone": "Die Frage steht nicht mehr so da, wie du sie gesehen hast. Bitte schau sie nochmals an."
     },
     "composer": {
       "placeholder": "Nachricht an den Agenten …",

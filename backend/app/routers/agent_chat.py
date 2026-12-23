@@ -23,6 +23,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.auth import Role, require_role, require_user
 from app.database import get_session, release_session
 from app.models.agent import Agent
+from app.models.chat_record import Chat
 from app.models.task import Task
 from app.redis_client import RedisKeys
 from app.services.acp_chat_transport import (
@@ -38,6 +39,7 @@ from app.services.agent_chat_input import (
     ElicitationNotPendingError,
     EffortSwitchFailedError,
     EffortSwitchRejectedError,
+    ChatPausedError,
     InputNotSupportedError,
     InstallCommandBlockedError,
     MessageDelivery,
@@ -256,6 +258,18 @@ async def _resolve_transcript_path(
     return agent, path, adapter
 
 
+async def _own_chat_paused(session: AsyncSession, agent: Agent) -> bool:
+    """Said before a message is typed: nothing can be sent there now
+    (``chat_core.home.paused``)."""
+    from app.services.chat_core import home
+
+    if not home.core_rests():
+        return False
+    own = (await session.exec(select(Chat).where(
+        Chat.legacy_agent_id == agent.id, Chat.agent_default.is_(True), Chat.deleted_at.is_(None)).limit(1))).first()
+    return own is not None and home.paused(own)
+
+
 @router.get("/agents/{agent_id}/chat/history")
 async def get_chat_history(
     agent_id: uuid.UUID,
@@ -285,6 +299,7 @@ async def get_chat_history(
         return resolved
 
     agent, path, adapter = resolved
+    paused = await _own_chat_paused(session, agent)
     capabilities = {
         **await effort_capabilities(agent),
         **await slash_command_capabilities(agent),
@@ -315,6 +330,7 @@ async def get_chat_history(
             # is working on still shows its list.
             "todos": await chat_todo_sync.chat_todos(session, agent, adapter, None),
             "capabilities": capabilities,
+            "paused": paused,
         }
 
     observed_windows = await get_observed_model_windows()
@@ -338,6 +354,7 @@ async def get_chat_history(
     # session this page reads (live 12.10.2026).
     history["todos"] = await chat_todo_sync.chat_todos(session, agent, adapter, history.get("todos"))
     history["capabilities"] = capabilities
+    history["paused"] = paused
     return history
 
 
@@ -1424,6 +1441,8 @@ async def post_chat_input(
             status_code=409,
             content={"reason": "session_command_blocked", "command": e.command},
         )
+    except ChatPausedError:
+        return JSONResponse(status_code=409, content={"reason": "chat_paused"})
     except InputNotSupportedError:
         return JSONResponse(status_code=409, content=_INPUT_NOT_SUPPORTED)
     except AgentStartingError:

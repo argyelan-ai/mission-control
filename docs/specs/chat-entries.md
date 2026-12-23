@@ -152,7 +152,7 @@ it says so: `working`, `canStop` and `turn.status` are `unknown`, `background` i
  "context":{"used":9639,"size":1048576,"usedPct":0.9,"at":"…"},
  "adapter":{"alive":"yes","heardAt":"…","version":"18.14.2"},"record":{"complete":true},
  "capabilities":{"cancel":"yes","queue":"adapter","messageIds":true,"open":true,"attachments":["file","image"],
-                 "attachmentLimits":{"bytes":26214400,"count":20}},"canSend":true}
+                 "attachmentLimits":{"bytes":26214400,"count":20}},"canSend":true,"paused":false}
 ```
 
 | Field | Answers |
@@ -173,6 +173,7 @@ it says so: `working`, `canStop` and `turn.status` are `unknown`, `background` i
 | `adapter` | is the program that writes the journal there? `no`: it said that it ended |
 | `record.complete` | `false`: something of this chat is missing, see the `gap` entries |
 | `canSend` | whether **this reader** may write here: an admin, the chat is not archived, and its agent exists. `false`: no field and no send button. The server decides on its own with every command |
+| `paused` | `true`: this chat stands still, because the chat core writes it and is switched off. What is shown is old, and sending is refused (`chat_paused`). Say so for as long as it is `true`, keep the text in the field, and offer no sending. Stop and taking back still work |
 | `capabilities` | what this chat can do, declared by its adapter (ADR-117 §9). `cancel`: `yes` (with everything the turn started) · `turn-boundary` · `no`. `queue`: `native` · `adapter` · `no`. `messageIds`: its program confirms a message by its id; only such a chat is for a client of these pages. `attachments`: the kinds of files, `attachmentLimits`: the size of one and the number per message. `null` = not declared. A client follows these words, never `harness` · `open`: does the program that runs now know `POST /open` |
 
 **Unknown is an answer, and there are two of them:**
