@@ -1912,6 +1912,22 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(core.send).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["no_journal", 409, "This agent keeps no journal, so its chat can't begin in the new view. Choose Today's view — your message is back in the input."],
+    ["agent_unreachable", 503, "The agent didn't answer, so the chat couldn't begin. Try again in a moment — your message is back in the input."],
+  ])("the core refuses to begin it (%s): the text comes back and the toast says why in words", async (reason, status, words) => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    vi.spyOn(api.chatRecord, "createChat").mockRejectedValue(new Error(`API ${status}: {"detail":{"reason":"${reason}"}}`));
+    renderPage();
+    await screen.findByTestId("draft-view-choice");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(record.draftRejected).toBe(1));
+    expect(latestToast()?.message).toBe(words);
+    expect(nav.replaced).toEqual([]);
+  });
+
   it("the first line refused by the core: text back, and the retry reuses the chat made", async () => {
     preview = { preview: true };
     nav.searchParamsString = "new=1";
@@ -1922,7 +1938,7 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     await screen.findByTestId("draft-view-choice");
     await user.click(screen.getByRole("button", { name: "Draft Send" }));
     await waitFor(() => expect(record.draftRejected).toBe(1));
-    expect(latestToast()?.message).toBe("Couldn't start a new chat — your message is back in the input.");
+    expect(latestToast()?.message).toBe("The agent didn't answer, so the chat couldn't begin. Try again in a moment — your message is back in the input.");
     await user.click(screen.getByRole("button", { name: "Draft Send" }));
     await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
     expect(create).toHaveBeenCalledTimes(1);

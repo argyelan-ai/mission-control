@@ -7111,6 +7111,8 @@
     "notFound": "This chat isn't here. It may have been deleted.",
     "noPlace": "This chat can't be opened here.",
     "toList": "All chats",
-    "paused": "The new chat view is switched off right now. You can read here; sending works again as soon as it's back on. Your text stays."
+    "paused": "The new chat view is switched off right now. You can read here; sending works again as soon as it's back on. Your text stays.",
+    "noJournal": "This agent keeps no journal, so its chat can't begin in the new view. Choose Today's view — your message is back in the input.",
+    "agentUnreachable": "The agent didn't answer, so the chat couldn't begin. Try again in a moment — your message is back in the input."
   }
 }

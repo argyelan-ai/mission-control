@@ -177,6 +177,13 @@ function agentHasTranscript(agent: AgentWithState | null | undefined): boolean {
 // becomes the real chat's. No empty rows: nothing is made before a send.
 // `?pick=1` (the old picker's address) opens the draft too.
 
+/** The core's reasons for not beginning a chat, and the words for each. */
+const CORE_REFUSALS = [
+  ["core_is_not_on", "coreOff"],
+  ["no_journal", "noJournal"],
+  ["agent_unreachable", "agentUnreachable"],
+] as const;
+
 /** How long a chat named in the address waits for the record's chat list
  *  (which says whether it lives in the chat core) before it opens as today. */
 const DOOR_WAIT_MS = 2_000;
@@ -972,9 +979,11 @@ function SessionsPageContent() {
       // Whatever it was (record switched off meanwhile, 403, no answer in
       // time): the list is read again, so the chip says the truth next.
       void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
-      // The core stopped between the look and the send (409 `core_is_not_on`).
-      const coreOff = intoCore && err instanceof Error && err.message.includes("core_is_not_on");
-      if (stillDrafting()) notify.error(coreOff ? tChatView("coreOff") : tCockpit("newChatFailed"));
+      // The core refused to begin it, with its reason: it stopped between the
+      // look and the send (409 `core_is_not_on`), the agent keeps no journal
+      // (409 `no_journal`), or nobody could ask it (503 `agent_unreachable`).
+      const said = intoCore && err instanceof Error ? CORE_REFUSALS.find(([reason]) => err.message.includes(reason)) : undefined;
+      if (stillDrafting()) notify.error(said ? tChatView(said[1]) : tCockpit("newChatFailed"));
       throw err;
     }
   }
