@@ -1,7 +1,14 @@
 import "@testing-library/jest-dom";
+import { configure } from "@testing-library/react";
 import * as nodeStreamWeb from "node:stream/web";
 import { vi } from "vitest";
 import en from "../messages/en.json";
+
+// `waitFor` and `findBy…` give up after 1,000 ms by default, and a busy CI runner
+// was slower than that. They end as soon as what they wait for is true, so a
+// green test gets no slower; only a red one waits longer. `testTimeout` in
+// vitest.config.ts has to stay well above it, or a red test only says "timed out".
+configure({ asyncUtilTimeout: 5_000 });
 
 // In the vmForks pool the test's global object is jsdom's window, and jsdom
 // ships none of the web-stream classes every real browser has (ReadableStream,
