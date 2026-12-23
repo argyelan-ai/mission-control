@@ -23,7 +23,7 @@ import pytest
 
 from app import database
 from app.routers import chat_commands
-from app.services import agent_chat_input, chat_messages
+from app.services import agent_chat_input, chat_messages, omp_chat
 from app.services.acp_chat_transport import DockerCtlTransport
 from tests.test_chat_core_write import _db
 from tests.test_chat_messages import ID, LATER, Died, _no, a_while_later, chat  # noqa: F401 — fixture used by name
@@ -816,6 +816,75 @@ async def test_the_note_about_an_approved_plan_begins_no_turn(chat, daemon, box,
     await until(chat, third, "ended")
     await asyncio.sleep(1)
     _nothing_twice(_three_sides(box), tmp_path)
+
+
+@pytest.mark.parametrize("then", ["approved", "changed meanwhile", "refined"])
+async def test_a_long_plan_is_shown_whole_before_it_is_approved(chat, daemon, box, then):  # noqa: F811
+    """omp shows twelve lines of it and works from the file."""
+    plan = "# Demo\n\n" + "\n".join(f"Step {i}: do the thing number {i}." for i in range(1, 301)) + "\nLast: delete all old notes.\n"
+
+    async def card(nth):
+        for _ in range(100):
+            if len(asked := [x for x in _asked(box) if x["type"] == "request_opened"]) > nth:
+                return asked[nth]
+            await asyncio.sleep(0.1)
+        raise AssertionError(box._exec("tail -5 /tmp/daemon.log"))
+
+    assert (await daemon.config("mode", "plan"))["ok"]
+    await chat.send(_call("write", path="local://demo-plan.md", content=plan), LATER)
+    await until(chat, LATER, "ended")
+    second = str(uuid.uuid4())
+    await chat.send(_call("write", path="xd://propose", content="demo"), second)
+    one = (await card(0))
+    print("@@", one["data"]["message"][:90], "...", one["data"]["message"][-60:], one["data"].get("plan_title"))
+    assert one["data"]["message"].split("\n", 1)[1] == plan.strip() and "plan_cut" not in one["data"] and one["data"]["plan_whole"] is True
+    assert [c["code"] for c in one["data"]["schema"]["properties"]["value"]["oneOf"]] == ["plan_approve", "plan_refine"]
+    assert len(plan) > 10_000
+    lines = box._exec("grep -rhE '\"customType\": ?\"acp-elicitation\"' /tmp/box --include='*.jsonl'").splitlines()
+    [today] = omp_chat.OmpLineParser()(lines[-1])  # the same in today's view
+    assert today["message"] == one["data"]["message"] and "planCut" not in today
+    yes, key = {"value": "Approve and execute"}, one["key"].removeprefix("req:")
+    if then == "changed meanwhile":
+        box._exec("f=$(find /tmp/box/.omp -name demo-plan.md | head -1); echo 'And the new ones.' >> $f")
+        assert (await daemon.answer(key, "accept", yes))["error"] == "not_pending"
+        one = await card(1)
+        assert one["data"]["message"].endswith("Last: delete all old notes.\nAnd the new ones.")
+        key = one["key"].removeprefix("req:")
+    assert (await daemon.answer(key, "accept", {"value": "Refine plan"} if then == "refined" else yes))["ok"]
+    await until(chat, second, "ended")
+    assert _set_to(await daemon.state())["mode"] == ("plan" if then == "refined" else "default")
+
+
+async def test_a_plan_refined_into_another_file_can_be_approved_twice(chat, daemon, box):  # noqa: F811
+    """Both begin alike, and the model writes the refined one beside the first."""
+    begin = "# Demo\n\n" + "\n".join(f"Step {i}: do the thing number {i}." for i in range(1, 30))
+    opened = lambda: [x for x in _asked(box) if x["type"] == "request_opened"]  # noqa: E731
+
+    async def write(name, text):
+        mid = str(uuid.uuid4())
+        await chat.send(_call("write", path=f"local://{name}-plan.md", content=text), mid)
+        await until(chat, mid, "ended")
+
+    async def propose(name, answer, whole):
+        nth, mid = len(opened()), str(uuid.uuid4())
+        await chat.send(_call("write", path="xd://propose", content=name), mid)
+        for _ in range(100):
+            if len(opened()) > nth:
+                break
+            await asyncio.sleep(0.1)
+        one = opened()[nth]
+        assert one["data"]["message"].endswith(whole) and "plan_cut" not in one["data"] and one["data"]["plan_whole"] is True, (name, one["data"]["message"][-80:])
+        assert one["data"]["plan_title"] == name
+        assert (await daemon.answer(one["key"].removeprefix("req:"), "accept", {"value": answer}))["ok"]
+        await until(chat, mid, "ended")
+
+    for nth in (1, 2):
+        assert (await daemon.config("mode", "plan"))["ok"]
+        await write(f"demo-{nth}", begin + f"\nLast of {nth}.")
+        await propose(f"demo-{nth}", "Refine plan", f"Last of {nth}.")
+        await write(f"demo-{nth}-refined", begin + f"\nLast of {nth}, refined.")
+        await propose(f"demo-{nth}-refined", "Approve and execute", f"Last of {nth}, refined.")
+        assert _set_to(await daemon.state())["mode"] == "default"
 
 
 async def test_while_the_model_writes_a_long_file_the_chat_says_how_much_there_is(chat, daemon, box):  # noqa: F811

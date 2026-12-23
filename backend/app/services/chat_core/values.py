@@ -220,7 +220,9 @@ def _choices(value: Any) -> list[dict[str, str]]:
         if isinstance(one, dict) and isinstance(one.get("const"), str):
             # ``const`` goes back to the agent as it came.
             out.append({"const": one["const"], "title": name(one.get("title")) or shown(one["const"])[:_NAME],
-                        **({"description": title(one["description"])} if isinstance(one.get("description"), str) else {})})
+                        **({"description": title(one["description"])} if isinstance(one.get("description"), str) else {}),
+                        # A choice of the program itself, known by its words: a view can say it in its own.
+                        **({"code": known} if (known := code(one.get("code"))) is not None else {})})
     return out
 
 
@@ -251,6 +253,23 @@ def schema(value: Any) -> dict[str, Any] | None:
     required = value.get("required") if isinstance(value.get("required"), list) else []
     needed_ = [r for r in required if isinstance(r, str) and r in fields]
     return {"type": "object", "properties": fields, **({"required": needed_} if needed_ else {})}
+
+
+def without_approval(form: dict[str, Any] | None, *, said: bool, refines: tuple[str, ...] = ()) -> dict[str, Any] | None:
+    """The form of a plan that is not all here, without the choice that
+    approves it. ``said``: the program said so itself and has taken that
+    choice away. Else only a choice stays that is known not to approve, by its
+    ``code`` or its words (``refines``)."""
+    def stays(one: Any) -> bool:
+        kind = one.get("code") if isinstance(one, dict) else None
+        if said:
+            return kind != "plan_approve"
+        return kind == "plan_refine" or kind is None and (one.get("const") if isinstance(one, dict) else one) in refines
+
+    if form is None:
+        return None
+    return {**form, "properties": {k: {**f, **{w: [c for c in f[w] if stays(c)] for w in ("oneOf", "enum") if isinstance(f.get(w), list)}}
+                                   if isinstance(f, dict) else f for k, f in form["properties"].items()}}
 
 
 def _covers(value: dict[str, Any]) -> dict[str, Any]:
@@ -335,7 +354,8 @@ _ALWAYS = {
 }
 #: A ``request_opened`` line's ``data``, by what it asks.
 ASKED: dict[str, dict[str, Check]] = {
-    "question": {"message": needed(said), "schema": schema, "plan_approval": flag, "call": name,
+    "question": {"message": needed(said), "schema": schema, "plan_approval": flag,
+                 "plan_cut": lambda v: True if v is True else None, "plan_title": name, "call": name,
                  "counted": lambda v: True if v is True else None},
     "permission": {
         "title": _title_decided_by, "tool_kind": one_of(*TOOL_KINDS, other="other"), "call": name, "input": given,

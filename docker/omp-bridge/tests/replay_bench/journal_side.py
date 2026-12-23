@@ -193,7 +193,7 @@ def _rows(item: dict, opened: dict) -> list[dict]:
         if item["request"] == "question":
             return [_card("acp-elicitation", data["message"] or "?", {
                 "elicitationId": item["key"][4:], "message": data["message"], "schema": data["schema"],
-                "planApproval": data["plan_approval"]})]
+                "planApproval": data["plan_approval"], **({"planCut": True} if data.get("plan_cut") else {})})]
         names = [str(c.get("name") or c.get("id") or "") for c in data["choices"]]
         return [_card("acp-permission", f"Freigabe-Anfrage ({data['tool_kind'] or 'tool'}): "
                       f"{data['title']} [{' | '.join(n for n in names if n)}]")]

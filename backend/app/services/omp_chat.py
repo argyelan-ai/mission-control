@@ -971,6 +971,8 @@ _PATH_TOOLS = {"read": "Read", "write": "Write", "edit": "Edit"}
 #: only at merge time, here already when joining the blocks, so that a
 #: 500 KB bash result does not first land completely in memory.
 _RESULT_TRUNCATE_LEN = 4000
+#: The chat daemon sends a plan up to 64 Ki characters, and its sentence.
+_PLAN_CHARS = 70_000
 
 #: Longest operator message a ``chat_error`` card may offer to send again
 #: (``data.retryText``). Longer ones get no button rather than a cut text.
@@ -2050,16 +2052,25 @@ def _elicitation_event(
     if data.get("permission") is True:
         message = values.shown(message)  # signs nobody sees are written out
         permission = {"permission": True, **_permission_asked(data)}
+    plan = data.get("planApproval") is True
+    said = data.get("planCut") is True
+    # Whole is what the daemon says is whole: an older one cut it without a word.
+    cut = plan and (said or data.get("planWhole") is not True or len(message) > _PLAN_CHARS)
+    if cut:
+        schema = values.without_approval(schema, said=said, refines=("Refine plan",))
     return {
         "kind": "elicitation",
         "uuid": entry_id,
         "ts": ts,
         "elicitationId": elicitation_id,
-        "message": message[:_RESULT_TRUNCATE_LEN],
+        # A plan is approved, so it is here whole, or ``planCut`` says it is not.
+        "message": message[:_PLAN_CHARS if plan else _RESULT_TRUNCATE_LEN],
         "schema": schema,
         # omp's plan approval (bridge: acp_chat.is_plan_approval) — the card
         # offers "Cancel (stops agent)" instead of "Skip".
-        "planApproval": data.get("planApproval") is True,
+        "planApproval": plan,
+        **({"planCut": True} if cut else {}),
+        **({"planTitle": values.name(title)} if isinstance(title := data.get("planTitle"), str) and title else {}),
         **({"counted": True} if data.get("counted") is True else {}),
         **permission,
     }
@@ -2090,6 +2101,7 @@ def _elicitation_result_event(d: dict[str, Any]) -> list[dict[str, Any]]:
     if not d.get("id") or not d.get("timestamp"):
         return []
     answer = data.get("content") if isinstance(data.get("content"), dict) else None
+    reason = data.get("reason")
     return [
         {
             "kind": "elicitation_result",
@@ -2098,6 +2110,7 @@ def _elicitation_result_event(d: dict[str, Any]) -> list[dict[str, Any]]:
             "elicitationId": elicitation_id,
             "status": status,
             "content": answer,
+            **({"reason": values.name(reason)} if isinstance(reason, str) and reason else {}),
         }
     ]
 
