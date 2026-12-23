@@ -747,12 +747,27 @@ true until then.
 |---|---|---|
 | `/jobs` counts 0 | `aborted` | `stopped`, `via: "jobs"` |
 | not confirmed within 5 s, an unknown answer, or `/jobs` not offered (never sent then: the model would get it as a question): the omp process is ended, the session loaded in a new one | `aborted` | `stopped`, `via: "process"` |
-| omp had to be killed hard — what it had started can live on | `error`, plus the card `stop_incomplete` | `incomplete` with `detail` |
+| the agent does not answer to Stop within 5 s (or to `/jobs`): its process and everything it started are ended, a new one loads the session | `aborted`, plus the notice `agent_ended_by_stop` | `stopped`, `via: "process"` |
+| something of the agent outlived even that | `error`, plus the card `stop_incomplete` | `incomplete` with `detail` |
 
 - Stop while idle does the same: a turn can end while its sub-agent works on,
   and omp then wakes the model by itself when that one is done (measured).
 - omp counts a job as ended when it has told it to stop. A process that ignores
   the signal lived about 1.2 s longer until omp killed it (measured).
+- **An agent that hangs.** omp answers `session/cancel` within milliseconds,
+  whatever it does: a command that ignores every signal, one that floods, an
+  endless loop, a silent model, a compaction, helpers, a long chat; with a
+  seventh of a processor its slowest answer took 0.4 s (measured). So 5 s
+  without the end of the turn mean that it hangs, not that it is slow. Only the
+  time in which the agent has the word counts, and it is counted, not read from
+  the clock: a machine that slept held the agent too.
+- **Everything it started** is its family of processes, and on Linux also what
+  has left that family (every one inherits `MC_ACP_CHILD`): a server the agent
+  had left running in the background goes too. They are held first, ended, and
+  looked for again; only when all are gone the stop is confirmed.
+- **Stop while a session is being opened** ends the process that is tried.
+  Nothing was sent; the next message opens the same session again.
+- `/new` typed after a Stop runs at once, before what the Stop holds.
 - Only where the harness has such a command (`ChatSession(jobs_command=)`, set
   in `build_session`). Hermes has none: there Stop is `session/cancel` alone.
 

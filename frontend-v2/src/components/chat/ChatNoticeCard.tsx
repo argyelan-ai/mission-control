@@ -65,6 +65,8 @@ export const WARNING_CODES: ReadonlySet<string> = new Set([
   "model_fallback",
   "model_change_failed",
   "model_change_timeout",
+  "agent_ended_by_stop",
+  "memory_cut",
   "sink_migration_skipped",
 ]);
 

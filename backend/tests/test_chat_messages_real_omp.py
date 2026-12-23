@@ -485,3 +485,127 @@ async def test_a_process_that_does_not_start_ends_no_conversation(chat, daemon, 
         await asyncio.sleep(1.5)
     assert said["reason"] == "answered"
     assert (await daemon.state())["sessionId"] == before
+
+
+# ── An agent that hangs ──────────────────────────────────────────────────
+
+_OWN_FILE = "/tmp/box/.omp/profiles/mc-agent/agent/sessions/*/*.jsonl"
+
+
+async def _stopped(chat, daemon, message_id: str = ID) -> float:  # noqa: F811
+    """Stop, and how long until the chat is free again."""
+    began = time.monotonic()
+    assert (await chat.stop())[0] == 202 and time.monotonic() - began < 2, "answered at once"
+    while (state := await daemon.state())["busy"]:
+        assert time.monotonic() - began < 25, state
+        await asyncio.sleep(0.1)
+    took = time.monotonic() - began
+    assert state["lastStop"]["outcome"] == "stopped", state["lastStop"]
+    return took
+
+
+def _deaf(n: int) -> str:
+    """A program of its own (omp runs `sleep` itself) that no signal ends."""
+    return f"python3 -c 'import signal,time; [signal.signal(s, signal.SIG_IGN) for s in (1, 2, 15)]; time.sleep(3000) # deaf{n}'"
+
+
+def _call(tool: str, **given) -> str:
+    return f"call {tool} with {json.dumps(given)}"
+
+
+@pytest.mark.parametrize("does", ["thinks", "runs a tool", "at rest"])
+async def test_a_frozen_agent_is_ended_with_all_it_started(chat, daemon, box, does):  # noqa: F811
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    session = (await daemon.state())["sessionId"]
+    said = {"thinks": "Please say nothing.", "at rest": "The first message."}.get(does) or _call(
+        "bash", i="x", timeout=600,
+        command=f"{_deaf(1)} & sh -c \"{_deaf(2)} >/dev/null 2>&1 &\"; {_deaf(3)}")
+    await chat.send(said)
+    if does == "at rest":
+        await until(chat, ID, "ended")
+    else:
+        await asyncio.sleep(3)
+    count = "pgrep -c -f '^python3 -c .*deaf[123]'"
+    assert box._exec(count) == ("3" if does == "runs a tool" else "0"), box._exec("ps -eo pid,ppid,stat,args; tail -c 1500 " + _OWN_FILE)
+    before = set(box._exec("pgrep omp").split())
+    box._exec("pkill -STOP omp")
+    took = await _stopped(chat, daemon)
+    print("@@ free after", does, round(took, 1))
+    assert box._exec(count) == "0" and not before & set(box._exec("pgrep omp").split())
+    assert (await daemon.state())["lastStop"]["via"] == "process" and took < 12
+    if does != "at rest":
+        assert (await until(chat, ID, "ended"))["reason"] == "cancelled"
+    after = str(uuid.uuid4())
+    await chat.send("This is the second message.", after)
+    assert (await until(chat, after, "ended"))["reason"] == "answered"
+    assert (await daemon.state())["sessionId"] == session
+
+
+@pytest.mark.parametrize("does", ["bash deaf", "deaf program", "bash busy", "bash floods", "eval", "helpers", "silent"])
+async def test_a_healthy_agent_is_never_ended_by_stop(chat, daemon, box, does):  # noqa: F811
+    """Whatever it does, it answers to Stop, and its process stays."""
+    helper = {"task": "please say nothing", "agent": "task"}
+    await chat.send({
+        "bash deaf": _call("bash", i="x", timeout=600, command="trap '' TERM INT HUP; while true; do sleep 1; done"),
+        "deaf program": _call("bash", i="x", timeout=600, command=f"{_deaf(1)} & {_deaf(2)}"),
+        "bash busy": _call("bash", i="x", timeout=600, command="while true; do :; done"),
+        "bash floods": _call("bash", i="x", timeout=600, command="yes something long to say"),
+        "eval": _call("eval", language="js", code="while(true){}", title="x", i="x"),
+        "helpers": _call("task", i="x", context="c", tasks=[helper | {"name": "A"}, helper | {"name": "B"}]),
+        "silent": "Please say nothing.",
+    }[does])
+    await asyncio.sleep(3)
+    before = box._exec("pgrep -o omp")
+    took = await _stopped(chat, daemon)
+    assert (await daemon.state())["lastStop"]["via"] == "jobs" and box._exec("pgrep -o omp") == before
+    print("@@ healthy", does, round(took, 1))
+
+
+async def test_stop_ends_an_opening_that_hangs_and_new_runs_at_once(chat, daemon, box):  # noqa: F811
+    """Every process that comes is frozen while it opens the session."""
+    frozen = "while [ ! -e /tmp/enough ]; do pkill -STOP omp; sleep .05; done"
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    session = (await daemon.state())["sessionId"]
+    for way_out in ("a message", "/new"):
+        box._exec("rm -f /tmp/enough; pkill -9 omp")
+        await asyncio.sleep(1)
+        box._background(frozen)
+        mid = str(uuid.uuid4())
+        await chat.send("This is the second message.", mid)
+        await asyncio.sleep(4)
+        assert (await daemon.state())["busy"] is True
+        took = await _stopped(chat, daemon)
+        print("@@ opening ended after", round(took, 1))
+        assert took < 5 and (await until(chat, mid, "lost"))["reason"] == "cancelled", "it was never given to the agent"
+        box._exec("touch /tmp/enough")
+        await asyncio.sleep(0.3)
+        if way_out == "a message":
+            after = str(uuid.uuid4())
+            await chat.send("This is the second message.", after)
+            assert (await until(chat, after, "ended"))["reason"] == "answered"
+            assert (await daemon.state())["sessionId"] == session, "the same conversation"
+    assert (await daemon.new_session())["ok"]
+    for _ in range(60):
+        if (state := await daemon.state())["sessionId"] not in (None, session) and not state["busy"]:
+            break
+        await asyncio.sleep(0.2)
+    assert state["sessionId"] not in (None, session)
+
+
+@pytest.mark.parametrize("cut", [True, False])
+async def test_a_cut_file_is_said_and_a_whole_one_is_not(chat, daemon, box, cut):  # noqa: F811
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    own = box._exec(f"ls {_OWN_FILE} | head -1")
+    box._exec("pkill -9 omp")
+    await asyncio.sleep(1)
+    if cut:
+        box._exec(f"n=$(stat -c %s {own}); head -c $((n/2)) {own} > /tmp/h; cp /tmp/h {own}")
+    for mid in (ID, str(uuid.uuid4())):
+        await chat.send("This is the second message.", mid)
+        await until(chat, mid, "ended")
+        box._exec("pkill -9 omp")
+        await asyncio.sleep(1)
+    assert box._exec(f"cat $(dirname {own})/.mc/*.jsonl | grep -c '\"memory_cut\"'") == ("1" if cut else "0")

@@ -125,6 +125,24 @@ async def test_a_line_that_is_none_marks_the_session_and_reading_goes_on(tmp_pat
     assert (await session_row(chat.session)).last_error == ingest.INCOMPLETE
 
 
+@pytest.mark.parametrize("first", [False, True])
+async def test_a_gap_stands_at_its_time_and_not_at_that_of_reading(tmp_path, first):
+    """An old journal is read in: its gap stood at the end of the chat."""
+    j, chat = await _start(tmp_path)
+    await to_end(source(j, chat.id))  # what follows begins a piece of its own
+    if first:
+        j.write(b"{broken\n")
+        j.n += 1
+    j.write(j.say("e:t1:1", "one"))
+    if not first:
+        j.write(b"{broken\n")
+        j.n += 1
+    j.write(j.say("e:t1:2", "two"))
+    await to_end(source(j, chat.id))
+    shown = {e["event"].get("text") or e["event"]["kind"]: e["ts"] for e in await entries(chat.id)}
+    assert shown["gap"][:19] == shown["one"][:19] and shown["gap"] < shown["two"]
+
+
 async def test_a_hole_in_the_numbers_and_the_writers_own_gap(tmp_path):
     j, chat = await _start(tmp_path)
     j.write(j.say("e:t1:1", "a"))

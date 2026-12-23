@@ -4,6 +4,7 @@ session failed once, the next message began a new one: the agent had lost its
 context, and the operator saw it only by its answers."""
 from __future__ import annotations
 
+import json
 import sys
 import threading
 import time
@@ -106,6 +107,93 @@ def test_two_at_once_try_one_after_the_other(chat, monkeypatch):  # noqa: F811
     tap.join(5)
     chat.send("more")
     assert chat.sess.state()["sessionId"] == "sid-1" and all("new_session" not in calls for calls in opened(chat)[1:])
+
+
+def test_what_waits_does_not_overtake_what_could_not_run(chat, monkeypatch):  # noqa: F811
+    """Each one tried by itself: the first two failed, the third ran."""
+    chat.child().dies()
+    chat.slow = 0.1
+    fails(chat, monkeypatch, 2, "no child")
+    for i in range(4):
+        chat.sess.prompt(f"w{i}", mode="queue", message_id=f"m-{i}", origin="operator")
+    assert chat.sess.wait_idle(8)
+    ran = lambda: [x[0] for c in chat.children for x in c.ran_in]  # noqa: E731
+    assert ran() == [] and [c["code"] for c in chat.cards()] == ["process_exit"], "one card for all"
+    assert [j["text"] for j in chat.sess.state()["queue"]] == ["w1", "w2", "w3"]
+    chat.sess.prompt("w4", origin="operator")
+    assert chat.sess.wait_idle(8)
+    assert ran() == [] and [j["text"] for j in chat.sess.state()["queue"]] == ["w2", "w3", "w4"]
+    chat.sess.prompt("w5", origin="operator")
+    assert chat.sess.wait_idle(8) and ran() == ["w2", "w3", "w4", "w5"]
+
+
+def test_a_new_conversation_that_waits_is_not_held(chat, monkeypatch):  # noqa: F811
+    chat.child().dies()
+    chat.slow = 0.1
+    fails(chat, monkeypatch, 1, "no child")
+    monkeypatch.setattr(Omp, "new_session", lambda self, *a, **kw: self.calls.append(("new_session",)) or "sid-2")
+    chat.sess.prompt("go", origin="operator")
+    assert chat.sess.new_session(mode="queue")["queued"]
+    assert chat.sess.wait_idle(8) and chat.sess.state()["sessionId"] == "sid-2"
+
+
+def test_the_card_stands_below_its_message(chat, monkeypatch):  # noqa: F811
+    chat.child().dies()
+    fails(chat, monkeypatch, 1, "no child")
+    chat.send("go", origin="operator")
+    lines = chat.sess.transcript_path.read_text().splitlines()
+    assert [i for i, x in enumerate(lines) if '"go"' in x and '"user"' in x][0] \
+        < [i for i, x in enumerate(lines) if "process_exit" in x][0]
+
+
+# -- omp's own file of the conversation ------------------------------------
+
+
+@pytest.fixture
+def native(chat):  # noqa: F811
+    """omp's file, with three messages, after a turn."""
+    path = chat.sess._sessions_dir / "2026_sid-1.jsonl"
+    path.write_text('{"type":"session","id":"sid-1"}\n' + "".join(
+        f'{{"type":"message","id":"n{i}","message":{{"role":"user","content":"x"}}}}\n' for i in range(3))
+        + '{"type":"title","id":"t1"}\n')
+    chat.send("before")
+    return path
+
+
+def _said(chat) -> int:  # noqa: F811
+    return chat.sess.transcript_path.read_text().count('"memory_cut"')
+
+
+@pytest.mark.parametrize("by", ["child", "daemon", "daemon, and nobody writes"])
+def test_a_file_that_lost_its_end_is_said_once(chat, native, by):  # noqa: F811
+    text = native.read_text()
+    native.write_text(text[:text.index('"n2"') + 20])
+    for _ in range(2):
+        if by != "child":
+            chat.sess.close()
+            chat.start()
+        else:
+            chat.child().dies()
+        if "nobody" not in by:
+            chat.send("go")
+    assert _said(chat) == 1 and chat.sess.state()["sessionId"] == "sid-1"
+
+
+@pytest.mark.parametrize("how", ["grown", "written anew and shorter", "gone", "not known"])
+def test_a_file_that_lost_nothing_is_no_loss(chat, native, how):  # noqa: F811
+    if how == "grown":
+        native.write_text(native.read_text() + '{"type":"message","id":"n9"}\n')
+    if how == "written anew and shorter":
+        native.write_text('{"type":"session","id":"sid-1"}\n{"type":"message","id":"n2"}\n')
+    if how == "gone":
+        native.unlink()  # omp refuses that itself
+    if how == "not known":
+        native.write_text("")
+        chat.sess.persist_file.write_text(json.dumps(
+            {k: v for k, v in json.loads(chat.sess.persist_file.read_text()).items() if k != "nativeEnd"}))
+    chat.child().dies()
+    chat.send("go")
+    assert _said(chat) == 0
 
 
 def test_new_is_the_way_out_of_a_session_that_kills_every_process(chat, monkeypatch):  # noqa: F811

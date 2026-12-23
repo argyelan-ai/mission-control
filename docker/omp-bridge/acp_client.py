@@ -33,9 +33,12 @@ import json
 import logging
 import os
 import select
+import signal
 import stat
 import subprocess
 import threading
+import time
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Optional
 
@@ -370,6 +373,86 @@ def sealed_mcp_servers(environ: Optional[Mapping[str, str]] = None) -> list:
     }]
 
 
+#: In the environment of the child and of all it starts: whose they are.
+CHILD_TAG = "MC_ACP_CHILD"
+
+
+def _processes() -> dict[int, tuple[int, str]]:
+    """Every process that is not over: pid -> (parent, when it began). A pid
+    that is given out again began at another time."""
+    found: dict[int, tuple[int, str]] = {}
+    if os.path.isdir("/proc/self"):
+        for name in os.listdir("/proc"):
+            if name.isdigit():
+                try:
+                    with open(f"/proc/{name}/stat", encoding="utf-8", errors="replace") as fh:
+                        said = fh.read().rpartition(")")[2].split()
+                except OSError:
+                    continue  # it ended meanwhile
+                if said[0] not in "ZX":
+                    found[int(name)] = (int(said[1]), said[19])
+        return found
+    listed = subprocess.run(["ps", "-axo", "pid=,ppid=,stat=,lstart="],
+                            capture_output=True, text=True, timeout=5.0, check=True).stdout
+    for line in listed.splitlines():
+        pid, parent, stat, began = line.split(None, 3)
+        if not stat.startswith("Z"):
+            found[int(pid)] = (int(parent), began)
+    return found
+
+
+def _tagged(pid: int, tag: str) -> bool:
+    """Also what left the family tree: its parent ended, it did not. Only
+    where the system tells (Linux)."""
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as fh:
+            return f"{CHILD_TAG}={tag}".encode() in fh.read().split(b"\0")
+    except OSError:
+        return False
+
+
+def _signal(pid: int, number: int) -> None:
+    try:
+        os.kill(pid, number)
+    except OSError:
+        pass  # gone, or not ours: whoever asks looks again
+
+
+def _family(root: Optional[int], tag: str) -> dict[int, str]:
+    """``root`` and all it started, the ones it started through them too:
+    pid -> when it began."""
+    running = _processes()
+    mine = {pid for pid in running if pid == root or _tagged(pid, tag)} - {os.getpid()}
+    while more := {pid for pid, (parent, _) in running.items() if parent in mine and pid not in mine}:
+        mine |= more
+    return {pid: running[pid][1] for pid in mine}
+
+
+def end_all(family: Callable[[], dict[int, str]], known: Optional[dict[int, str]] = None,
+            timeout: float = 3.0) -> Optional[str]:
+    """End all of ``family`` (and ``known``, who belonged to it before) and
+    see that they are gone. None = they are, else what is left."""
+    end, found = time.monotonic() + timeout, dict(known or {})
+    try:
+        # Held first, so that nobody starts another one meanwhile.
+        while new := {pid: began for pid, began in family().items() if found.get(pid) != began}:
+            found.update(new)
+            for pid in new:
+                _signal(pid, signal.SIGSTOP)
+        while True:
+            running = _processes()
+            found = {pid: began for pid, began in found.items() if running.get(pid, (0, ""))[1] == began}
+            if not found:
+                return None
+            if time.monotonic() >= end:
+                return f"{len(found)} process(es) of the agent could not be ended"
+            for pid in found:
+                _signal(pid, signal.SIGKILL)
+            time.sleep(0.02)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return f"nobody can say what of the agent still runs: {type(exc).__name__}: {exc}"
+
+
 class ACPClient:
     """Synchronous ACP client around one `omp acp` child process.
 
@@ -437,6 +520,7 @@ class ACPClient:
         self.last_session_result: dict = {}
         self._closed = False
         self._start_error: Optional[BaseException] = None
+        self._tag = uuid.uuid4().hex
 
     # ------------------------------------------------------------------
     # Transport
@@ -448,14 +532,12 @@ class ACPClient:
         if self._closed:
             raise ACPError("client is closed")
         command, options, report_pipe = self._command, {}, None
+        env = {**(os.environ if self._env is None else self._env), CHILD_TAG: self._tag}
         if self._report_hook and self._report_cb is not None:
             report_pipe = os.pipe()
             command = [*command, "--hook", self._report_hook]
             options = {"pass_fds": (report_pipe[1],)}
-            env = dict(os.environ if self._env is None else self._env)
             env["MC_CHAT_REPORT_FD"] = str(report_pipe[1])
-        else:
-            env = self._env
         try:
             self._proc = subprocess.Popen(
                 command,
@@ -776,7 +858,9 @@ class ACPClient:
         if not pend.event.wait(timeout):
             self._pending.pop(rid, None)
             raise ACPTimeout(f"no response for {method} within {timeout}s")
-        resp = pend.response or {}
+        if pend.response is None:
+            raise ACPError(f"no answer to {method}: the process ended")
+        resp = pend.response
         if "error" in resp:
             err = resp["error"]
             raise ACPError(f"{method} failed: {err.get('message')} "
@@ -1015,6 +1099,25 @@ class ACPClient:
                 except subprocess.TimeoutExpired:
                     proc.kill()
         self._proc = None
+
+    def family(self) -> dict[int, str]:
+        """The child and everything it started, for :func:`end_all`."""
+        return _family(self._proc.pid if self._proc is not None else None, self._tag)
+
+    def end_hard(self) -> Optional[str]:
+        """End the child without asking it, and everything it started. None =
+        they are gone, else what is left."""
+        self._closed = True  # it starts no other child
+        proc = self._proc
+        if proc is None:
+            return "no process to end"
+        try:
+            return end_all(self.family)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            self._wake_all()
+            self.close(timeout=0.5)
 
     # ------------------------------------------------------------------
     # Convenience: one-liner session bootstrap
