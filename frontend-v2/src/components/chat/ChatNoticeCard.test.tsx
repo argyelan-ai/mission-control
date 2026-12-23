@@ -11,7 +11,7 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import { ChatMessage } from "./ChatMessage";
-import { ChatNoticeCard, NOTICE_VALUES } from "./ChatNoticeCard";
+import { ChatNoticeCard, NOTICE_VALUES, WARNING_CODES } from "./ChatNoticeCard";
 import { formatClockTime } from "@/lib/clockTime";
 import { C } from "@/lib/colors";
 import type { MessageEvent } from "@/lib/chatTypes";
@@ -115,6 +115,15 @@ describe("Chat-Hinweiskarte (model_fallback)", () => {
 
     expect(screen.getByTestId("chat-notice-label")).toHaveTextContent("Model not changed");
     expect(screen.getByTestId("chat-notice-text")).toHaveTextContent(sentence);
+  });
+
+  it.each([
+    ["agent_ended_by_stop", "It did not answer to Stop. Its process was ended, and with it the programs it had started, also in the background, as far as they can be found. The conversation goes on with a new one."],
+    ["memory_cut", "The last part of the agent's own record of this conversation is missing. The chat still shows everything, but the agent may not know all of it."],
+  ])("%s: says it in the language of the screen, with the warning dot", (code, sentence) => {
+    render(<ChatMessage ev={mkNotice({ text: "daemon text", source: { kind: "notice", title: code }, notice: { code } })} />);
+    expect(screen.getByTestId("chat-notice-text")).toHaveTextContent(sentence);
+    expect(WARNING_CODES.has(code)).toBe(true);
   });
 
   it("falls back to the daemon's own text for an unknown code — a notice is never swallowed", () => {

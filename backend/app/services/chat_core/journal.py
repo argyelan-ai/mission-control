@@ -18,7 +18,7 @@ import os
 import stat
 from collections.abc import Iterable
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -254,7 +254,24 @@ def read_piece(
             items.append(line)
     end = Position(offset + used, n, _tail(before + data[:used]))
     was_there = not lost_place and any(o.holds(path, offset, data[:used]) for o in old)
-    return Piece(start, end, items, more=bool(edges) or used < len(whole) or len(data) == PIECE_BYTES, old=was_there)
+    return Piece(start, end, _in_their_place(items), more=bool(edges) or used < len(whole) or len(data) == PIECE_BYTES, old=was_there)
+
+
+def _in_their_place(items: list[dict[str, Any] | Gap]) -> list[dict[str, Any] | Gap]:
+    """A line nobody can read has no time: it takes that of the line before it,
+    else of the one behind it. With the time of reading, an old journal had its
+    gap at the end of the chat."""
+    def filled(row: Iterable[dict[str, Any] | Gap]) -> list[dict[str, Any] | Gap]:
+        out, at = [], None
+        for item in row:
+            if isinstance(item, Gap):
+                item = replace(item, at=at) if item.at is None and at else item
+            else:
+                at = item.get("at") or at
+            out.append(item)
+        return out
+
+    return filled(filled(items)[::-1])[::-1]
 
 
 # ── Lines -> entries ─────────────────────────────────────────────────────

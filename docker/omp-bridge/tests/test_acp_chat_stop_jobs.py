@@ -12,7 +12,11 @@ from __future__ import annotations
 
 import functools
 import json
+import os
+import signal
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -148,11 +152,14 @@ def test_a_command_the_agent_does_not_offer_never_reaches_the_model(chat):
 
 
 @pytest.mark.parametrize("chat", [{"mode": "hang"}], indirect=True)
-def test_what_cannot_be_confirmed_is_said_not_claimed(chat):
+def test_what_cannot_be_confirmed_is_said_not_claimed(chat, monkeypatch):
+    """Something of the agent outlives every signal."""
+    monkeypatch.setattr(acp_client, "_signal", lambda pid, number: None)
+    monkeypatch.setattr(acp_client.end_all, "__defaults__", (None, 0.2))
     chat.delegate()
     chat.stop()
     stop = chat.sess.state()["lastStop"]
-    assert stop["outcome"] == "incomplete" and "had to be killed" in stop["detail"]
+    assert stop["outcome"] == "incomplete" and "could not be ended" in stop["detail"]
     assert chat.end_of_turn() == "error", "never `aborted`"
     found = cards(chat.sess.transcript_path)
     assert [c["data"]["code"] for c in found] == ["stop_incomplete"]
@@ -222,6 +229,238 @@ def test_further_chats_and_the_container_daemon_use_the_command(tmp_path, monkey
     monkeypatch.setattr(acp_chat.acp_model, "current_selector", lambda *a, **k: "p/m")
     monkeypatch.setattr(acp_chat.acp_chat_events, "session_dir", lambda **k: tmp_path / "a" / "b" / "c")
     assert acp_chat.build_session()._jobs_command == "jobs"
+
+
+# -- an agent that does not answer to Stop ---------------------------------
+
+
+def _lives(pid: int) -> bool:
+    said = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(said) and not said.startswith("Z")
+
+
+def _freeze(chat) -> int:
+    pid = chat.children[-1]._proc.pid
+    os.kill(pid, signal.SIGSTOP)
+    return pid
+
+
+def _notices(chat) -> list[str]:
+    return [line["data"]["code"] for line in read_lines(chat.sess.transcript_path)
+            if line.get("customType") == "chat_notice"]
+
+
+@pytest.fixture
+def soon(monkeypatch):
+    monkeypatch.setattr(acp_chat, "STOP_ANSWER_S", 0.4)
+
+
+@pytest.mark.parametrize("chat", [{"mode": "children"}], indirect=True)
+def test_a_frozen_agent_is_ended_with_all_it_started(chat, soon):
+    chat.delegate()
+    names = ["command", "nested"] + (["left"] if Path("/proc/self").exists() else [])
+    assert wait_for(lambda: all((chat.work / f"{n}.pid").exists() and (chat.work / f"{n}.pid").read_text().strip()
+                                for n in names + ["left"]))
+    pids = [int((chat.work / f"{n}.pid").read_text()) for n in names]
+    left = int((chat.work / "left.pid").read_text())
+    try:
+        assert all(map(_lives, pids))
+        pids.append(_freeze(chat))
+        chat.sess.prompt("later", mode="queue")
+        assert chat.stop() < 5
+        assert [p for p in pids if _lives(p)] == []
+    finally:
+        if _lives(left):
+            os.kill(left, signal.SIGKILL)  # where the system does not tell whose it is
+    stop = chat.sess.state()["lastStop"]
+    assert (stop["outcome"], stop["via"], stop["turn"]) == ("stopped", "process", 1) and "hung" not in stop
+    assert chat.end_of_turn() == "aborted" and cards(chat.sess.transcript_path) == []
+    assert _notices(chat) == ["agent_ended_by_stop"]
+    assert [j["text"] for j in chat.sess.state()["queue"]] == ["later"], "held, not lost"
+    session = chat.sess.state()["sessionId"]
+    chat.sess.prompt("next")
+    assert chat.sess.wait_idle(5) and chat.end_of_turn() == "stop"
+    assert user_texts(read_lines(chat.sess.transcript_path)) == ["delegate", "later", "next"]
+    assert len(chat.children) == 2 and chat.sess.state()["sessionId"] == session
+
+
+@pytest.mark.parametrize("chat", [{"mode": "slow"}], indirect=True)
+def test_a_slow_agent_that_answers_is_left_alone(chat, monkeypatch):
+    monkeypatch.setattr(acp_chat, "STOP_ANSWER_S", 1.5)
+    chat.delegate()
+    assert chat.stop() >= 0.6
+    time.sleep(1.5)
+    assert chat.sess.state()["lastStop"]["via"] == "jobs"
+    assert len(chat.children) == 1 and chat.children[0]._proc.poll() is None and _notices(chat) == []
+
+
+@pytest.mark.parametrize("chat", [{"turn": "ends"}], indirect=True)
+def test_a_frozen_agent_at_rest_is_ended_too(chat):
+    chat.delegate()
+    assert chat.sess.wait_idle(5)
+    pid = _freeze(chat)
+    chat.stop()
+    stop = chat.sess.state()["lastStop"]
+    assert (stop["outcome"], stop["via"]) == ("stopped", "process") and not _lives(pid)
+    assert _notices(chat) == ["agent_ended_by_stop"]
+
+
+def test_stop_is_answered_when_nothing_can_be_sent(chat, soon, monkeypatch):
+    """The pipe to a process that does not read is full."""
+    chat.delegate()
+    held = threading.Event()
+    monkeypatch.setattr(chat.children[0], "cancel", lambda sid=None: held.wait(20))
+    _freeze(chat)
+    began = time.monotonic()
+    assert chat.sess.cancel()["ok"] and time.monotonic() - began < 2
+    assert chat.sess.wait_idle(5)
+    held.set()
+    assert chat.sess.state()["lastStop"]["outcome"] == "stopped"
+
+
+def test_what_the_agent_does_not_have_to_answer_is_no_hanging(chat, soon, monkeypatch):
+    """The turn waits for something else than the agent's answer."""
+    inside = threading.Event()
+
+    def slow():
+        inside.set()
+        time.sleep(1.2)
+
+    monkeypatch.setattr(chat.sess, "_follow_runtime_model", slow)
+    chat.sess.prompt("delegate")
+    assert inside.wait(3)
+    chat.stop()
+    assert len(chat.children) == 1 and chat.asked() == ["/jobs kill all", "/jobs"]
+    assert chat.sess.state()["lastStop"]["via"] == "jobs"
+
+
+@pytest.fixture
+def cannot_open(chat):
+    """The child is gone, and the one that comes hangs over the session."""
+    (chat.work / "hang-load").touch()
+    chat.children[-1]._proc.kill()
+    assert wait_for(lambda: not chat.sess._client_alive())
+    chat.sess.prompt("go", message_id="m-1", origin="operator")
+    assert wait_for(lambda: (chat.work / "loading").exists())
+    return chat
+
+
+def test_stop_ends_a_hanging_opening_and_the_conversation_stays(cannot_open):
+    chat, session = cannot_open, cannot_open.sess.state()["sessionId"]
+    pid = chat.children[-1]._proc.pid
+    chat.sess.prompt("waits", mode="queue", message_id="m-2", origin="operator")
+    assert chat.stop() < 3 and not _lives(pid)
+    assert chat.sess.state()["lastStop"]["outcome"] == "stopped" and chat.end_of_turn() == "aborted"
+    assert cards(chat.sess.transcript_path) == [] and _notices(chat) == [], "his wish, no failure"
+    assert chat.sess._deliveries.get("m-1")["reason"] == "cancelled"
+    assert [j["text"] for j in chat.sess.state()["queue"]] == ["waits"] and chat.asked() == []
+    (chat.work / "hang-load").unlink()
+    chat.sess.prompt("next")
+    assert chat.sess.wait_idle(5) and chat.asked() == ["waits", "next"]
+    assert chat.sess.state()["sessionId"] == "s1" and session in (None, "s1")
+    assert chat.sess.state()["resets"] == []
+
+
+@pytest.mark.parametrize("when", ["at once", "later"])
+def test_new_after_that_stop_runs_at_once(cannot_open, when):
+    chat = cannot_open
+    chat.sess.cancel()
+    if when == "later":
+        assert chat.sess.wait_idle(5)
+    assert chat.sess.new_session(mode="queue")["ok"]
+    assert chat.sess.wait_idle(5) and chat.sess.state()["queue"] == []
+    assert chat.sess.state()["resets"][-1]["outcome"] == "done", cards(chat.sess.transcript_path)
+
+
+def test_new_typed_after_a_stop_goes_before_what_waits(chat):
+    chat.delegate()
+    chat.sess.prompt("waits", mode="queue")
+    chat.sess.cancel()
+    assert chat.sess.new_session(mode="queue")["position"] == 1
+    assert chat.sess.wait_idle(8)
+    assert chat.sess.state()["resets"][-1]["outcome"] == "done"
+
+
+@pytest.fixture
+def new_takes(chat, monkeypatch):
+    """`/new` on the process that serves, and Stop falls into it."""
+    child, inside = chat.children[0], threading.Event()
+    real = child.new_session
+
+    def new_session(*a, **k):
+        inside.set()
+        time.sleep(1.0)
+        return real(*a, **k)
+
+    monkeypatch.setattr(child, "new_session", new_session)
+    chat.delegate()
+    chat.stop()
+    chat.sess.new_session(mode="queue")
+    assert inside.wait(3)
+    return chat
+
+
+def test_stop_in_new_leaves_a_healthy_agent_alone(new_takes, soon):
+    chat, pid = new_takes, new_takes.children[0]._proc.pid
+    chat.stop()
+    assert _lives(pid) and len(chat.children) == 1 and _notices(chat) == [] and cards(chat.sess.transcript_path) == []
+    assert chat.sess.state()["resets"][-1]["outcome"] == "done"
+
+
+def test_stop_in_new_ends_one_that_hangs_and_says_so(new_takes, soon):
+    chat, pid = new_takes, _freeze(new_takes)
+    began = time.monotonic()
+    chat.sess.cancel()
+    time.sleep(0.2)
+    assert _lives(pid), "it has the same time as ever"
+    assert chat.sess.wait_idle(8) and time.monotonic() - began < 5 and not _lives(pid)
+    assert _notices(chat)[-1] == "agent_ended_by_stop"
+    chat.sess.prompt("next")
+    assert chat.sess.wait_idle(5) and chat.end_of_turn() == "stop"
+
+
+def test_the_number_of_a_child_that_is_over_is_somebody_elses():
+    class Over:
+        stdin = stdout = stderr = None
+
+        def __init__(self, pid):
+            self.pid = pid
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+
+    other = subprocess.Popen(["sleep", "30"])
+    client = acp_client.ACPClient(command=["true"])
+    client._proc = Over(other.pid)
+    try:
+        client.end_hard()
+        assert other.poll() is None
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_two_presses_end_it_once(chat, soon, monkeypatch):
+    chat.delegate()
+    ended, real = [], chat.children[0].end_hard
+    monkeypatch.setattr(chat.children[0], "end_hard", lambda: (ended.append(1), real())[1])
+    _freeze(chat)
+    chat.sess.cancel()
+    chat.stop()
+    assert ended == [1] and _notices(chat) == ["agent_ended_by_stop"]
+
+
+def test_the_next_message_after_a_stop_is_not_ended_by_the_old_watch(chat, monkeypatch):
+    monkeypatch.setattr(acp_chat, "STOP_ANSWER_S", 0.8)
+    chat.delegate()
+    chat.stop()
+    chat.sess.prompt("delegate")
+    time.sleep(1.2)
+    assert chat.sess.state()["busy"] and len(chat.children) == 1
+    chat.stop()
 
 
 if __name__ == "__main__":

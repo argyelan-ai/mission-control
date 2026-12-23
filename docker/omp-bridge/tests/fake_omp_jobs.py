@@ -11,11 +11,15 @@ the proof that it went on. Every prompt is logged to `<cwd>/prompts.log`.
 
 FAKE_MODE: ``ok`` · ``stubborn`` (jobs never end by command) · ``no_command``
 (`/jobs` not offered) · ``odd_answer`` (the command answers something else) ·
-``hang`` (answers no command, ignores the end of its input and SIGTERM).
+``hang`` (answers no command, ignores the end of its input and SIGTERM) ·``slow`` (answers `session/cancel` after 0.6 s) · ``children`` (its turn runs a
+command with a child of its own, both deaf to signals, and one whose parent
+has ended; ``<name>.pid`` says who they are). A file ``hang-load`` in <cwd>:
+no `session/load` is answered.
 """
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -85,8 +89,11 @@ def main():
         rid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
         if method == "session/cancel":
             if turn["id"] is not None:
-                send({"id": turn["id"], "result": {"stopReason": "cancelled"}})
-                turn["id"] = None
+                ended, turn["id"] = turn["id"], None
+                threading.Timer(0.6 if MODE == "slow" else 0, send, args=(
+                    {"id": ended, "result": {"stopReason": "cancelled"}},)).start()
+        elif method == "session/load" and os.path.exists("hang-load"):
+            open("loading", "w").close()
         elif method in ("session/new", "session/load"):
             send({"id": rid, "result": {"sessionId": "s1"}})
             names = ["context"] if MODE == "no_command" else ["context", "jobs"]
@@ -103,6 +110,10 @@ def main():
                        status="pending", rawInput={})
                 helper("outer", None)
                 helper("nested", "outer")
+                if MODE == "children":
+                    subprocess.Popen(["/bin/sh", "-c", "trap '' TERM HUP INT; echo $$ > command.pid; "
+                                      "sleep 61 & echo $! > nested.pid; wait"], stdin=subprocess.DEVNULL)
+                    subprocess.run(["/bin/sh", "-c", "sleep 62 >/dev/null 2>&1 & echo $! > left.pid"])
                 say("working on it")
                 if TURN == "open":
                     turn["id"] = rid

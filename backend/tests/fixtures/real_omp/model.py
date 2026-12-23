@@ -1,6 +1,8 @@
 """A model that says the same thing every time (OpenAI-compatible, no
 network): a phrase in the newest user message picks the answer."""
 import json
+import os
+import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -56,6 +58,11 @@ class Model(BaseHTTPRequestHandler):
             return self._refuse(400)
         call = ("bash", {"command": "echo ran", "i": "x"}) if "a tool, then refuse" in newest else \
             ("ask", QUESTIONS) if "ask me two" in newest and not done else None
+        if said := re.search(r"call (\w+) with (\{.*\})", newest, re.S):
+            call = None if done else (said[1], json.loads(said[2]))
+        if "say nothing" in newest or os.path.exists("/tmp/silent"):
+            self._head("text/event-stream")
+            return time.sleep(600)
         if call:
             self._head("text/event-stream")
             step = {"index": 0, "id": "t1", "type": "function", "function": {"name": call[0], "arguments": json.dumps(call[1])}}

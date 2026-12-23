@@ -31,7 +31,7 @@ not know is shown as its `text`, or not at all.
 | `turn` | `turn:<id>` | `status`: `running` · `ended`; `trigger`, `message`, `attempt`, `cause`, `model`, `effort`; once ended `reason`, `stop_reason`, `code`, `detail`, `by`, `background`, `usage`, `context`, `cost`, `ended_at`. `beginning: "unknown"` = its start was lost. **Several turns can run at once** |
 | `request` | `req:` | `type`: `question` · `permission`; `status`: `open` · `answered` · `declined` · `cancelled` · `expired`; what was asked; once closed `answer`, `reason`, `ended_at`. It can open again |
 | `compaction` | `compaction:` | `text`, `method`, `first_kept`, `tokens_before`, `tokens_after` |
-| `gap` | `gap:` | **Something is missing here.** `reason`, `lost` (how many lines, `null` = not known), `since` |
+| `gap` | `gap:` | **Something is missing here.** `reason`, `lost` (how many lines, `null` = not known), `since`. It stands where it is missing: a line nobody can read has the time of the one before it |
 
 A result is cut at 32 Ki characters (`resultTruncated`), a text at 128 Ki (`textTruncated`).
 
