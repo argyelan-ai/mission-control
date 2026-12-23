@@ -298,9 +298,10 @@ approval it stops the agent).
 
 No body. The chat's program does not start and is tried again after a pause (`state.notOpen.nextTry`): the next try comes now.
 
-- **202** `{}`: it is being tried. How it went says the state: `notOpen` is gone, or has its next time. Pressed again meanwhile, it is
-  the same try and the same answer.
-- It changes nothing else: not what waits, and not how often it is still tried. The pause after it is the one that would have come.
+- **202** `{}`: taken. It is tried at once, but not sooner than 5 seconds after the last try began; `nextTry` says when. How it went says
+  the state: `notOpen` is gone, or has its next time. However often and from however many devices it is pressed until then, it is one try.
+  Pressed while a try is at work, one more follows if that one fails.
+- It changes nothing else: not what waits, and not how often it is still tried by itself. The pause after it is the one that would have come.
 - **409** `nothing_to_open`: no next try is waited for. The program runs, nothing waits, a Stop holds what waits, or it has given up; then a
   message starts it.
 - **409** `unsupported`: an agent's image from before this. `capabilities.open` says beforehand whether the program knows it.

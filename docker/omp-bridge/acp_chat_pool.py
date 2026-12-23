@@ -829,8 +829,9 @@ class _Opening:
         self.tries = 0
         #: Somebody has written since the last try: the pauses begin anew.
         self.anew = False
-        #: Somebody wants the next try now.
+        #: Somebody has asked for the next try since the last one began.
         self.now = False
+        self.began = float("-inf")
         #: Stop was pressed: what waits is held until somebody writes.
         self.held = False
         #: ... and no program runs meanwhile, so it takes no place.
@@ -855,24 +856,26 @@ class _Opening:
             client.close()
         if not broke_off:
             return False
-        tried, self.waited, self.now = time.monotonic(), True, False
-        until: Optional[float] = None
+        tried, self.waited = time.monotonic(), True
+        until, counts = None, False
         while self.pending and not stopping.is_set():
             with chat._lock:
                 if self.anew:
                     # Not a start for each message: several are often written
                     # one after the other.
-                    self.anew, self.tries, until = False, 0, tried + WRITTEN_AGAIN_S
+                    self.anew, self.tries, until, counts = False, 0, tried + WRITTEN_AGAIN_S, False
                 held = self.resting = self.held
+                asked = self.now = self.now and not held  # a Stop is the end of it, too
+            if not held and until is None and self.tries < len(acp_chat.OPEN_AGAIN_S):
+                until, counts = tried + acp_chat.open_again_in(self.tries), True
+            if asked and (until is None or self.began + acp_chat.ASKED_AGAIN_S < until):
+                until, counts = self.began + acp_chat.ASKED_AGAIN_S, False
             if not held and until is None:
-                if self.tries >= len(acp_chat.OPEN_AGAIN_S):
-                    return False
-                until, self.tries = tried + acp_chat.open_again_in(self.tries), self.tries + 1
-            if self.now:
-                until = time.monotonic()
+                return False
             left = None if held else until - time.monotonic()
             say("process_exit", None if held else acp_chat._iso_in(left))
             if left is not None and left <= 0:
+                self.tries += counts
                 return True
             self.wake.wait(left)
             self.wake.clear()
@@ -986,7 +989,8 @@ class ChatPool:
                     elif op == "open":
                         if opening.held or not opening.pending:
                             return {**acp_chat.NOTHING_TO_OPEN, "chatId": chat_id}
-                        opening.now = True
+                        with opening.chat._lock:
+                            opening.now = True
                         opening.wake.set()
                         return {"ok": True, "chatId": chat_id}
                     elif op in _WAITING_OPS:
@@ -1221,6 +1225,8 @@ class ChatPool:
         say(None)  # what was said before this message is over
         try:
             while True:
+                with chat._lock:
+                    opening.began, opening.now = time.monotonic(), False
                 try:
                     chat.start()
                     break

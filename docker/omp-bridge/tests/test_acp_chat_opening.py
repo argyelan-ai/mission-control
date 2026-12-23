@@ -398,9 +398,10 @@ def test_what_waits_goes_by_itself_when_the_outage_is_over(chat, monkeypatch, sh
     assert [c["code"] for c in chat.cards()] == ["process_exit"], "one card, however often it was tried"
 
 
-def shut(chat, monkeypatch, pauses=(60.0,) * 6):  # noqa: F811
+def shut(chat, monkeypatch, pauses=(60.0,) * 6, soonest=0.0):  # noqa: F811
     """No program starts. Two messages wait, and the next try is far away."""
     monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", pauses)
+    monkeypatch.setattr(acp_chat, "ASKED_AGAIN_S", soonest)
     chat.child().dies()
     real, tried = chat.sess._new_client, []
 
@@ -434,8 +435,8 @@ def test_the_next_try_comes_when_somebody_asks_for_it(chat, monkeypatch):  # noq
     tried = shut(chat, monkeypatch)
     before, queue = len(tried), [q["text"] for q in chat.sess.state()["queue"]]
     assert opens(chat) == {"ok": True}
-    assert waits(chat) and len(tried) > before
-    assert [q["text"] for q in chat.sess.state()["queue"]] == queue and chat.sess._tries == 1, "one of the tries, and nothing else changed"
+    assert _wait_until(lambda: len(tried) == before + 1) and waits(chat)
+    assert [q["text"] for q in chat.sess.state()["queue"]] == queue and chat.sess._tries == 0, "beside those that come by themselves"
     chat.broken = False
     assert opens(chat) == {"ok": True}
     assert _wait_until(lambda: _ran(chat) == queue) and chat.sess.wait_idle(5)
@@ -449,11 +450,131 @@ def test_pressed_many_times_it_is_one_try(chat, monkeypatch):  # noqa: F811
     said, threads = [], [threading.Thread(target=lambda: said.append(opens(chat))) for _ in range(8)]
     [t.start() for t in threads]
     [t.join(5) for t in threads]
-    assert said == [{"ok": True}] * 8 and chat.sess._tries == 1
+    assert said == [{"ok": True}] * 8 and chat.sess._tries == 0
     chat.broken = False
     gate.set()
     assert _wait_until(lambda: len(_ran(chat)) >= 1) and chat.sess.wait_idle(5)
     assert len(tried) == before + 1
+
+
+def test_asking_never_uses_up_the_tries_that_come_by_themselves(chat, monkeypatch):  # noqa: F811
+    tried = shut(chat, monkeypatch, (60.0,) * 2)
+    for n in range(1, 5):
+        assert opens(chat) == {"ok": True}
+        assert _wait_until(lambda n=n: len(tried) == n + 1) and waits(chat)
+    assert chat.sess._tries == 0 and _notices(chat) == 0
+
+
+def test_asked_too_soon_it_is_tried_as_soon_as_it_may(chat, monkeypatch):  # noqa: F811
+    """Not a start for each press, from however many devices; none is lost."""
+    tried = shut(chat, monkeypatch, soonest=0.6)
+    began, before = time.monotonic(), len(tried)
+    assert [opens(chat) for _ in range(20)] == [{"ok": True}] * 20
+    said = chat.sess._next_try
+    time.sleep(0.2)
+    assert len(tried) == before and said is not None
+    assert _wait_until(lambda: len(tried) == before + 1, 3) and time.monotonic() - began > 0.3
+    assert waits(chat)
+    time.sleep(0.8)
+    assert len(tried) == before + 1, "twenty were one"
+
+
+@pytest.mark.parametrize("last", [False, True], ids=["more come by themselves", "it was the last one"])
+def test_asked_while_a_try_is_at_work_and_fails_another_one_follows(chat, monkeypatch, last):  # noqa: F811
+    """It was taken. So it is not lost with the try that fails at that moment."""
+    tried = shut(chat, monkeypatch)
+    gate, begun, new = threading.Event(), threading.Event(), chat.sess._new_client
+    monkeypatch.setattr(chat.sess, "_new_client", lambda *a, **k: (begun.set(), gate.wait(5), new(*a, **k))[2])
+    before = len(tried)
+    opens(chat)
+    assert begun.wait(5)
+    if last:
+        chat.sess._tries = len(acp_chat.OPEN_AGAIN_S)
+    assert opens(chat) == {"ok": True}
+    gate.set()
+    assert _wait_until(lambda: len(tried) == before + 2)
+    if last:
+        assert _wait_until(lambda: _notices(chat) == 1) and opens(chat) == NOTHING
+    else:
+        assert waits(chat) and _notices(chat) == 0
+    time.sleep(0.3)
+    assert len(tried) == before + 2
+
+
+def test_a_try_that_comes_by_itself_sooner_stays(chat, monkeypatch):  # noqa: F811
+    tried = shut(chat, monkeypatch, (0.4,) * 6, soonest=30.0)
+    before = len(tried)
+    assert opens(chat) == {"ok": True}
+    assert _wait_until(lambda: len(tried) > before, 2) and chat.sess._tries >= 1
+
+
+def test_a_stop_after_it_was_asked_counts(chat, monkeypatch):  # noqa: F811
+    tried = shut(chat, monkeypatch, soonest=0.3)
+    before = len(tried)
+    opens(chat)
+    chat.sess.cancel()
+    assert opens(chat) == NOTHING
+    time.sleep(0.5)
+    assert len(tried) == before
+    chat.sess.prompt("three", mode="queue", origin="operator", message_id="three")
+    assert waits(chat)
+    n = len(tried)
+    time.sleep(0.5)
+    assert len(tried) == n, "what was asked before the Stop is over with it"
+
+
+def test_what_was_asked_before_a_stop_does_not_hurry_what_came_after_it(chat, monkeypatch):  # noqa: F811
+    tried = shut(chat, monkeypatch, soonest=0.3)
+    before = len(tried)
+    opens(chat)
+    acp_chat.dispatch(chat.sess, {"op": "cancel", "takeBack": [], "others": ["another"]})  # "two" came later
+    assert chat.sess._again is not None
+    time.sleep(0.6)
+    assert len(tried) == before
+
+
+@pytest.mark.parametrize("stopped", [False, True], ids=["given up", "a Stop holds it"])
+def test_asked_while_a_word_of_mcs_own_opens_the_program(chat, monkeypatch, stopped):  # noqa: F811
+    tried = shut(chat, monkeypatch, (0.05,) * 2)
+    assert _wait_until(lambda: _notices(chat) == 1)
+    if stopped:
+        chat.sess.cancel()
+    time.sleep(0.1)
+    gate, begun, new = threading.Event(), threading.Event(), chat.sess._new_client
+    monkeypatch.setattr(chat.sess, "_new_client", lambda *a, **k: (begun.set(), gate.wait(5), new(*a, **k))[2])
+    before = len(tried)
+    chat.sess.prompt("task", origin="nudge")
+    assert begun.wait(5)
+    assert opens(chat) == (NOTHING if stopped else {"ok": True})
+    gate.set()
+    assert _wait_until(lambda: len(tried) == before + (1 if stopped else 2))
+    time.sleep(0.3)
+    assert len(tried) == before + (1 if stopped else 2)
+
+
+def test_asked_all_the_time_it_is_tried_no_more_often(chat, monkeypatch):  # noqa: F811
+    """From several devices, also at the moment the clock rings."""
+    tried = shut(chat, monkeypatch, (0.05,) * 6, soonest=30.0)
+    end = time.monotonic() + 0.8
+
+    def presses():
+        while time.monotonic() < end:
+            opens(chat)
+
+    threads = [threading.Thread(target=presses) for _ in range(4)]
+    [t.start() for t in threads]
+    [t.join(5) for t in threads]
+    assert len(tried) <= 1 + 6 + 1 and [q["text"] for q in chat.sess.state()["queue"]] == ["two"]
+
+
+def test_what_is_written_meanwhile_stays_behind(chat, monkeypatch):  # noqa: F811
+    shut(chat, monkeypatch)
+    opens(chat)
+    chat.sess.prompt("three", mode="queue", origin="operator", message_id="three")
+    assert waits(chat)
+    chat.broken = False
+    opens(chat)
+    assert _wait_until(lambda: _ran(chat) == ["two", "three"])
 
 
 @pytest.mark.parametrize("by", ["stop", "given up", "taken back", "closed"])
