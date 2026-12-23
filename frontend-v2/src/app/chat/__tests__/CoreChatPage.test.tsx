@@ -92,13 +92,12 @@ describe("/chat — one chat in the new view", () => {
     await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=a1&chat=c-1", "/sessions?agent=a1"]));
   });
 
-  it("the core switched off: the chat is still shown, and the page says nothing can be sent", async () => {
+  it("the core switched off: the chat is still shown, and the page adds no line of its own (the view says it under its header, from the entries' state.paused — two lines would stand there)", async () => {
     vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [row({ paused: true })], enabled: true, coreOn: false });
     renderPage();
     expect(await screen.findByTestId("conversation-view")).toBeInTheDocument();
-    expect(screen.getByTestId("core-chat-paused")).toHaveTextContent(
-      "The new chat view is switched off right now. You can read here; sending works again as soon as it's back on. Your text stays.",
-    );
+    expect(screen.queryByTestId("core-chat-paused")).toBeNull();
+    expect(screen.queryByText(/switched off right now/)).toBeNull();
   });
 
   it("never an empty page: an unknown chat, a list that cannot be read (with try again), no id", async () => {

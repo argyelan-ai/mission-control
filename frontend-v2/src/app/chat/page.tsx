@@ -99,19 +99,10 @@ function CoreChat() {
   if (!inCore) {
     return elsewhere ? <Notice testId="core-chat-loading" text={t("loading")} /> : <Notice testId="core-chat-no-place" text={t("noPlace")} />;
   }
-  const paused = list.data?.coreOn === false || chat.paused === true;
+  // No line of our own while the core is off: the view says it under its
+  // header (the entries come with state.paused) and closes sending.
   return (
     <div className="flex flex-1 min-h-0 flex-col">
-      {paused && (
-        <p
-          data-testid="core-chat-paused"
-          role="status"
-          className="shrink-0 px-4 py-2 text-sm"
-          style={{ color: C.textSecondary, background: C.bgSurface, borderBottom: `1px solid ${C.border}` }}
-        >
-          {t("paused")}
-        </p>
-      )}
       <div className="flex-1 min-h-0">
         <ConversationView
           chatId={chat.id}
