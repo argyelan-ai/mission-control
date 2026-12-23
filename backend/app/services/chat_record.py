@@ -1005,9 +1005,12 @@ async def purge_chat(session: AsyncSession, chat: Chat) -> None:
     if chat.purged_at is not None:
         return
     from app.services import chat_attachments
+    from app.services.chat_core import shadow as core_shadow
 
-    await core_write.lock_chat(session, chat.id)
-    await core_write.remove_entries(session, ChatEvent.__table__.c.chat_id == chat.id)
+    await core_write.forget_chat(session, chat.id)
+    async with core_shadow.also(session, chat.id) as there:
+        if there:
+            await core_write.forget_chat(session, chat.id)
     files = await chat_attachments.named_by(session, ChatSentMessage.chat_id == chat.id)
     await session.execute(delete(ChatSentMessage).where(ChatSentMessage.chat_id == chat.id))
     await chat_attachments.let_go(session, files)
@@ -1021,16 +1024,7 @@ async def purge_chat(session: AsyncSession, chat: Chat) -> None:
         await session.delete(chat)
         await session.flush()
         return
-    await session.execute(
-        update(sessions)
-        .where(sessions.c.chat_id == chat.id)
-        .values(transcript_path=None, cwd=None, last_error=None, journal_state=None)
-    )
-    chat.title = ""
-    chat.state = None  # it holds the words of waiting messages
-    chat.purged_at = utcnow()
-    session.add(chat)
-    await session.flush()
+    await session.refresh(chat)
 
 
 async def purge_expired(session: AsyncSession, *, now: datetime | None = None, days: int = PURGE_AFTER_DAYS) -> int:
@@ -1122,6 +1116,7 @@ async def purge_cleared(session: AsyncSession, *, now: datetime | None = None, d
     Idempotent (a later run finds nothing: an event from before the clear
     point is never written again). Commits; returns the events deleted."""
     from app.services import chat_attachments, reference_cleanup
+    from app.services.chat_core import shadow as core_shadow
     from app.services.chat_messages import has_entry
 
     cutoff = (now or utcnow()) - timedelta(days=days)
@@ -1133,19 +1128,18 @@ async def purge_cleared(session: AsyncSession, *, now: datetime | None = None, d
         )
     ).all()
     deleted = 0
-    events = ChatEvent.__table__
     for chat_id, point in rows:
-        deleted += await core_write.remove_entries(
-            session,
-            events.c.chat_id == chat_id,
-            or_(events.c.ts <= point, and_(events.c.ts.is_(None), events.c.created_at <= point)),
-        )
+        deleted += await core_write.forget_before(session, chat_id, point)
+        async with core_shadow.also(session, chat_id) as there:
+            if there:
+                await core_write.forget_before(session, chat_id, point)
         # The words MC sent go with their entries. One that was sent before
         # the clear and whose turn began after it keeps both.
         sent = ChatSentMessage.__table__
         gone = (sent.c.chat_id == chat_id, sent.c.accepted_at <= point, ~has_entry(session, after=point))
         files = await chat_attachments.named_by(session, *gone)
         await session.execute(delete(sent).where(*gone))
+        await session.execute(delete(ChatSentAnswer).where(ChatSentAnswer.chat_id == chat_id, ChatSentAnswer.at <= point))
         await chat_attachments.let_go(session, files)
         # One commit per chat: never hold the locks of several chats.
         await session.commit()
