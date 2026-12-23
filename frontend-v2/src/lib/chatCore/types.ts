@@ -124,6 +124,8 @@ export interface RequestEvent extends Base, Recorded {
   message?: string;
   schema?: ElicitationSchema | null;
   plan_approval?: boolean;
+  /** `message` only counts the questions: the view says it in its own words. */
+  counted?: boolean;
   /** Of a permission: what is to be allowed. */
   title?: string | null;
   input?: Record<string, unknown> | null;

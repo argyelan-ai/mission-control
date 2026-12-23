@@ -113,7 +113,7 @@ function cleaned(raw: unknown): EntryEvent {
         ...(raw.beginning === "unknown" ? { beginning: "unknown" as const } : {}),
       } satisfies TurnEvent;
     case "request":
-      return { ...base, ...recorded(raw), kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, answer: raw.answer, ended_at: str(raw.ended_at), fingerprint: str(raw.fingerprint), call: str(raw.call), undelivered: raw.undelivered === true, unproven: raw.question_unproven === true, reason: str(raw.reason) };
+      return { ...base, ...recorded(raw), kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, counted: raw.counted === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, answer: raw.answer, ended_at: str(raw.ended_at), fingerprint: str(raw.fingerprint), call: str(raw.call), undelivered: raw.undelivered === true, unproven: raw.question_unproven === true, reason: str(raw.reason) };
     case "compaction":
       return { ...base, kind, text };
     case "gap":

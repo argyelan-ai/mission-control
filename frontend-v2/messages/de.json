@@ -5058,6 +5058,7 @@
       "aria": "Rückfrage des Agenten",
       "send": "Antwort senden",
       "skip": "Überspringen",
+      "count": "{count, plural, one {# Frage} other {# Fragen}}",
       "cancelStops": "Abbrechen (Agent stoppt)",
       "yes": "Ja",
       "no": "Nein",

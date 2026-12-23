@@ -37,6 +37,15 @@ export function fieldsOf(ev: Pick<ElicitationEvent, "schema">): Field[] {
     }));
 }
 
+/**
+ * How many questions there are, when the heading says nothing but that
+ * (`counted`, a sign of the server): then the app says it in its own words. Null: the
+ * heading is shown as it is. It is never guessed from the words themselves.
+ */
+export function countedOf(ev: { counted?: unknown; schema?: ElicitationEvent["schema"] | null }): number | null {
+  return (ev.counted === true && ev.schema && fieldsOf({ schema: ev.schema }).length) || null;
+}
+
 /** What the operator answered, in words — for the settled card. */
 export function summarize(
   content: Record<string, unknown> | null | undefined,

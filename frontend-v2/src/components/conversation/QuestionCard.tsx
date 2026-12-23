@@ -16,6 +16,7 @@ import type { RequestEvent } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
 import { Prose } from "./Prose";
 import { MayWrite } from "./PermissionCard";
+import { countedOf } from "@/lib/questionFields";
 import { choiceLabel, isRequired, questionFields } from "./question";
 
 export type AnswerFn = (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, question?: string | null) => Promise<boolean>;
@@ -50,6 +51,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
   const below = inField && may;
   const base = useId();
   const [only] = fields;
+  const count = countedOf(request);
   const oneTap = fields.length === 1 && (!only.otherKey || below) && (only.prop.type === "boolean" || (only.prop.type === "string" && only.choices.length > 0));
   const missing = fields.filter((f) => isRequired(request, f, fields.length) && !filled(values[f.key]) && !(f.otherKey !== null && filled(values[f.otherKey]))).length;
   // Nothing has to be answered, but an empty form is no answer.
@@ -75,7 +77,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
 
   return (
     <section aria-label={t("aria")} className="flex flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4">
-      <Prose text={request.message ?? ""} />
+      <Prose text={count ? t("count", { count }) : request.message ?? ""} />
       {again ? <p role="status" className="text-sm text-ui-warn">{more("again")}</p> : null}
       {fields.map((f) => {
         const many = f.prop.type === "array";

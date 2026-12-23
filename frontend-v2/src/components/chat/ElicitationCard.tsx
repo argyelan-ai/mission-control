@@ -28,7 +28,7 @@ import { useTranslations } from "next-intl";
 import { api } from "@/lib/api";
 import { C } from "@/lib/colors";
 import { notify } from "@/lib/notify";
-import { fieldsOf, summarize, type Field } from "@/lib/questionFields";
+import { countedOf, fieldsOf, summarize, type Field } from "@/lib/questionFields";
 import {
   isElicitationNotPendingError,
   type ElicitationChoice,
@@ -68,6 +68,8 @@ export function ElicitationCard({ ev, result, agentId, chatId }: ElicitationCard
   const t = useTranslations("chat.question");
   const fields = useMemo(() => fieldsOf(ev), [ev]);
   const oneTap = isOneTap(fields);
+  const count = countedOf(ev);
+  const heading = count ? t("count", { count }) : ev.message;
   const [answers, setAnswers] = useState<Answers>({});
   const [otherOpen, setOtherOpen] = useState<Record<string, boolean>>({});
   const [sending, setSending] = useState(false);
@@ -166,12 +168,12 @@ export function ElicitationCard({ ev, result, agentId, chatId }: ElicitationCard
               markdown (# title, lists, code) — rendered, not raw. */}
           <div className="min-w-0 flex-1">
             <ClampedContent
-              text={ev.message}
+              text={heading}
               testId="elicitation-message"
               className="break-words text-sm leading-snug"
               style={{ color: open ? C.textPrimary : C.textSecondary }}
             >
-              <MarkdownContent content={ev.message} compact />
+              <MarkdownContent content={heading} compact />
             </ClampedContent>
           </div>
         </div>

@@ -5058,6 +5058,7 @@
       "aria": "Question from the agent",
       "send": "Send answer",
       "skip": "Skip",
+      "count": "{count, plural, one {# question} other {# questions}}",
       "cancelStops": "Cancel (stops agent)",
       "yes": "Yes",
       "no": "No",

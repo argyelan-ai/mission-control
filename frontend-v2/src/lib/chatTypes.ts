@@ -636,6 +636,8 @@ export interface ElicitationEvent {
    *  There a plain cancel means "keep planning" and the agent asks again —
    *  so the card offers "Cancel (stops agent)" instead of "Skip". */
   planApproval?: boolean;
+  /** `message` only counts the questions: the card says it in its own words. */
+  counted?: boolean;
 }
 
 export type ElicitationStatus = "answered" | "declined" | "cancelled" | "expired";
