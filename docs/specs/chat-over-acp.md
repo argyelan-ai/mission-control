@@ -57,6 +57,12 @@ acp_chat_ctl.py <op>  (CLI shim used by docker exec)      ·      hermes-bridge.
 - Running task in the agent chat (20.10.2026): the agent chat shows the chat daemon's session only (#898); a task runs in a session of its own (bridge header `taskId`). `GET /agents/{id}/chat/task-activity` reads that session through the same adapter (`find_task_session`, `tasks_in_own_session`) and the chat renders it as a separate "From the task" block — delivery, the newest steps, the running thought, more inbox tasks. Harnesses whose task runs inside the chat answer `applies: false` — Claude Code, omp under the native driver, and Hermes (over ACP the hermes-bridge hands a task to the chat daemon itself).
 - `configOptions` (from `session/new`/`session/load` result and `config_option_update` notifications) and `available_commands_update` are kept in memory and mirrored to `sessions_dir/acp-chat-state.json` after every change.
 - Permissions: `OMP_ACP_PERMISSIONS` policy (yolo → allow), same helper as the bridge.
+- **Steps had run already:** a card that offers "Send again" carries `ran: true` when the turn had called a tool. The card says that sending
+  it again can repeat that. Only a tap sends.
+- **omp asks the model again by itself** (429, 5xx, no connection), up to ten times, for minutes, and says nothing of it on ACP. The chat
+  extension reports it (`auto_retry_start`), so this needs the chat journal. Once per turn, and only after 10 seconds, the notice
+  `model_busy` (429, 402) or `model_retry` stands in the chat. Stop ends it.
+- **The live preview** leaves out a text that may turn out to be omp's error line; it stands there when the turn has ended.
 - **The copy that takes no writes** (disk full, read-only): its lines wait in the daemon, in order, and are tried again with every
   new line and every 5 seconds. The daemon's log and `copy` in its state say so. Only when more than 8 MB wait are the oldest given
   up; then the card `copy_incomplete` stands in the chat as soon as it can be written again.
@@ -417,8 +423,8 @@ separator (`… the CLI.Unable to connect. …`).
 | the same after the model's own words (with or without a break before omp's line) | the bubble shows the model's words without omp's line, plus the card |
 | the prompt fails with a matching error ("Internal error: Connection error.") | the card `model_unreachable` (before S1-R6: `rpc_error`) |
 | omp's final line is `aborted` ("Interrupted by user", "Operation aborted") | no card at all, like Stop (no `empty_turn` either) |
-| omp's final line is `error` with any other message (400, 401, 429, 500 …) | the card `provider_error`, by omp's field alone, whatever the words are. `detail`: its reason without paths, raw requests and types. The line is cut off the reply, and the operator's own text can be sent again |
-| omp's final line is `error` and merely says "Request was aborted" | as before S1-R6 (no text: `empty_turn`) |
+| omp's final line is `error` with any other message (400, 401, 429, 500 …) | the card `provider_error`, by omp's field alone, whatever the words are. `detail`: its reason without secrets, paths, raw requests and types. `status`: the provider's HTTP status from omp's own field, and `refusal`: `access` (401, 403) · `limit` (402, 429) · `request` (400, 413, 422), nothing for any other. The line is cut off the reply, and the operator's own text can be sent again |
+| omp's final line is `error` and is nothing but one of omp's own stop sentences ("Request was aborted") | as before S1-R6 (no text: `empty_turn`) |
 | omp's final line is a real answer | as before: a model that talks about a refused connection or a timed-out stream stays an answer |
 | no final line from omp (no file, unreadable, nothing written in time; Hermes has no omp file) | the text rule, `MODEL_UNREACHABLE_RE` only: the END of the text (300 characters) matches AND the stop reason is `refusal` OR the reply carries no `usage` at all (omp sends none for a turn without tokens). The bubble is hidden only without `usage` (tokens mean the model spoke) and only when the card's `detail` (240 characters) holds the whole text — a short reply the rule misreads (a Hermes slash command sends no `usage`) is moved into the card, never lost |
 

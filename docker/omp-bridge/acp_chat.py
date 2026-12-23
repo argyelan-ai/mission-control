@@ -142,6 +142,11 @@ _MODEL_UNREACHABLE_TEXT = (
 )
 _MODEL_UNREACHABLE_NEUTRAL_TEXT = "The model is not answering — check the Runtimes page."
 
+#: omp asks the model again by itself, for minutes.
+MODEL_BUSY, MODEL_RETRY = "model_busy", "model_retry"
+_MODEL_BUSY_TEXT = "The model is busy and is asked again. That can take minutes; Stop ends it."
+_MODEL_RETRY_TEXT = "The model did not answer properly and is asked again. That can take minutes; Stop ends it."
+
 #: The chat copy could not be written for so long that lines had to be given
 #: up. Only there: the journal says it with a gap of its own.
 COPY_INCOMPLETE = "copy_incomplete"
@@ -531,6 +536,7 @@ class ChatSession:
         # An error inside the journal's own code (`_journal_do`); a disk that
         # takes no lines is in the journal's status.
         self._journal_problem: Optional[dict] = None
+        self._turn_began = 0.0
         #: Copies whose lines wait for a disk that takes them.
         self._copies_waiting: "list[acp_chat_events.ChatEventSink]" = []
         self._lock_problem: Optional[dict] = None  # the session has no lock (`_claim`)
@@ -1109,7 +1115,7 @@ class ChatSession:
         client.on_event(self._on_event)
         client.on_permission(self._on_permission)
         if self._journal is not None and hasattr(client, "on_report"):
-            client.on_report(lambda report: self._journal_do("report", report))
+            client.on_report(self._on_report)
         if self._journal is not None and hasattr(client, "tap"):
             client.tap = acp_chat_journal.wire_tap(self._state_dir, self._sessions_dir)
         # P3: only the chat registers an elicitation handler (and with it
@@ -1391,7 +1397,7 @@ class ChatSession:
         self._emit_error(
             TURN_INTERRUPTED, detail,
             text=_TURN_INTERRUPTED_TEXT if by_operator else _TURN_INTERRUPTED_NEUTRAL_TEXT,
-            data=retry_data(current.get("text")) if by_operator else None,
+            data=retry_data(current.get("text"), current.get("ran") is True) if by_operator else None,
         )
 
     def _previous_resets(self) -> list[dict]:
@@ -2534,6 +2540,7 @@ class ChatSession:
             self._omp_mark = self._omp_file_mark()
         # An idle Stop is no reply a restart could cut off.
         self._current = _current_entry(job) if job["kind"] != "stop" else None
+        self._turn_began = time.monotonic()
         return job
 
     def _spawn(self, job: dict) -> None:
@@ -2790,6 +2797,7 @@ class ChatSession:
             # stop touching anything (_work only opens the idle flag).
             return {"code": "closed", "detail": "the chat session was closed", "usage": None}
 
+        ran = bool((self._current or {}).get("ran"))
         # A question still open when its turn ends will never be answered
         # (omp's own timeout fired, or Stop) — close its card first.
         self._expire_elicitations()
@@ -2845,7 +2853,7 @@ class ChatSession:
                 "process_exit",
                 error_text or f"child exited during turn {turn}",
                 text="The ACP process died — reconnecting the session.",
-                data=retry_data(text) if offer else None,
+                data=retry_data(text, ran) if offer else None,
             )
             outcome.update(code="process_exit", detail=error_text or f"child exited during turn {turn}")
             end_turn()
@@ -2861,11 +2869,15 @@ class ChatSession:
                 self._emit_error(
                     code, detail,
                     text=_MODEL_UNREACHABLE_TEXT if operator else _MODEL_UNREACHABLE_NEUTRAL_TEXT,
-                    data=retry_data(text) if operator else None,
+                    data=retry_data(text, ran) if operator else None,
                 )
             elif code and not restart_failed:
-                refused = code == model_errors.PROVIDER_ERROR and origin == ORIGIN_OPERATOR
-                self._emit_error(code, detail, data=retry_data(text) if refused else None)
+                data = {}
+                if code == model_errors.PROVIDER_ERROR:
+                    data = model_errors.refusal_data(verdict.status)
+                    if origin == ORIGIN_OPERATOR:
+                        data |= retry_data(text, ran)
+                self._emit_error(code, detail, data=data or None)
         if stop is not None and not self._finish_stop(stop, end_turn):
             restart_failed = True
         if restart_failed and outcome["code"] is None:
@@ -3021,6 +3033,8 @@ class ChatSession:
             # dict there would make the set lookup raise.
             if isinstance(su, str) and su in _STATE_UPDATES:
                 self._apply_state_update(update, su)
+            if su == "tool_call" and not replaying:
+                self._note_a_step()
             if su == "usage_update":
                 # State, not a chat line: a load's replay ends on the
                 # session's current fill, which is exactly the reading.
@@ -3052,6 +3066,10 @@ class ChatSession:
                     self._emit_preview([entry])
                     continue
                 body = entry.get("content") or ""
+                if model_errors.could_be_error_line(body):
+                    # Shown when the turn has ended and omp says what it is.
+                    self._throttle["pending"] = None
+                    continue
                 if acp_chat_events.preview_flush_due(self._throttle, time.monotonic()):
                     self._throttle["chars"] = len(body)
                     self._throttle["at"] = time.monotonic()
@@ -3061,6 +3079,37 @@ class ChatSession:
                     self._throttle["pending"] = entry
         except Exception:  # noqa: BLE001 — a broken update must not kill the turn
             logger.exception("event handling failed")
+
+    def _note_a_step(self) -> None:
+        """In the mirror at once: a card after a crash has to know it too."""
+        with self._lock:
+            if self._current is None or self._current.get("ran"):
+                return
+            self._current["ran"] = True
+            self._write_state()
+
+    #: A model that is asked again answers within seconds, usually. Said only
+    #: when the operator has waited this long.
+    RETRY_SAID_AFTER_S = 10.0
+
+    def _on_report(self, report: dict) -> None:
+        if report.get("type") == "retry":
+            self._on_retry(report)
+        else:
+            self._journal_do("report", report)
+
+    def _on_retry(self, report: dict) -> None:
+        """omp asks the model again by itself (``auto_retry_start``). On ACP
+        it says nothing of that, and the chat would only "work" for minutes.
+        Once per turn, and only for the conversation itself."""
+        with self._lock:
+            current = self._current
+            if current is None or self._closed or report.get("session") != self._session_id \
+                    or current.get("retrySaid") or time.monotonic() - self._turn_began < self.RETRY_SAID_AFTER_S:
+                return
+            current["retrySaid"] = True
+        busy = model_errors.refusal_data(report.get("status")).get("refusal") == "limit"
+        self._emit_notice(MODEL_BUSY if busy else MODEL_RETRY, _MODEL_BUSY_TEXT if busy else _MODEL_RETRY_TEXT)
 
     def _apply_context_fill(self, update: dict) -> None:
         """`usage_update` -> `_context`. Same validation as the task path
@@ -3490,13 +3539,14 @@ class ChatSession:
                 logger.warning("session id not persisted: %s", target)
 
 
-def retry_data(text: Any) -> dict:
+def retry_data(text: Any, ran: bool = False) -> dict:
     """`{"retryText": text}` for a card that offers "Send again" — only for
     a non-empty text of at most RETRY_TEXT_MAX_CHARS; `{}` otherwise. Never
     a shortened text: the button sends exactly what the operator wrote, or
-    the card has no button."""
+    the card has no button. `ran`: steps of the turn had run already, and
+    sending it again can run them a second time; the card says so."""
     if isinstance(text, str) and text.strip() and len(text) <= RETRY_TEXT_MAX_CHARS:
-        return {"retryText": text}
+        return {"retryText": text, **({"ran": True} if ran else {})}
     return {}
 
 

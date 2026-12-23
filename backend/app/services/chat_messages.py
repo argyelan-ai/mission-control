@@ -412,6 +412,8 @@ async def who_is_busy(place: Place, answer: dict[str, Any]) -> dict[str, Any]:
 async def _hand_over(place: Place, message_id: str, text: str, *, before: dict[str, Any] | None) -> Sent:
     """``before``: what the row said before this attempt, ``None`` = it is
     the first one."""
+    from app.services.claude_chat_runner import ClaudeChatRunnerError
+
     chat_id, agent, headless = place.chat.id, place.agent, headless_chat_kind(place.agent) is not None
     try:
         said = await chat_input.send_text(
@@ -434,6 +436,10 @@ async def _hand_over(place: Place, message_id: str, text: str, *, before: dict[s
             await _put_back(chat_id, message_id, before)
         if code in ("message_id_conflict", "message_withdrawn"):
             raise Refused(code) from exc
+        raise
+    except ClaudeChatRunnerError as exc:
+        if exc.code == "chats_busy":  # before anything was typed
+            await (_forget(chat_id, message_id) if before is None else _put_back(chat_id, message_id, before))
         raise
     delivery = said.delivery if isinstance(said, chat_input.MessageDelivery) else None
     await _note(chat_id, message_id, delivery)

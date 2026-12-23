@@ -205,6 +205,9 @@ const ERROR_CODES = [
   "session_held",
   "copy_incomplete",
   "model_unreachable",
+  "provider_error_access",
+  "provider_error_limit",
+  "provider_error_request",
   "generic",
 ];
 
@@ -219,6 +222,11 @@ const ERROR_TEXT_KEYS = [
   "stop_incompleteBody",
   "session_heldBody",
   "copy_incompleteBody",
+  "provider_error_accessBody",
+  "provider_error_limitBody",
+  "provider_error_requestBody",
+  "keysLink",
+  "ran",
   "process_exitBody",
   "process_exit_restart_failedBody",
   "resendQuoteLabel",

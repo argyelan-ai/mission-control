@@ -539,6 +539,18 @@ def test_chat_error_drops_a_retry_text_it_cannot_send_as_written(retry):
     assert "retryText" not in ev["error"]
 
 
+@pytest.mark.parametrize("more, passed", [
+    ({"refusal": "limit", "status": 429, "ran": True, "retryText": "go"}, {"refusal": "limit", "ran": True, "retryText": "go"}),
+    ({"refusal": "anything", "ran": "yes", "retryText": "go"}, {"retryText": "go"}),
+    ({"ran": True}, {}),  # nothing to send again, so nothing to warn of
+])
+def test_chat_error_passes_on_what_the_card_words(more, passed):
+    line = json.loads(_chat_error_line(_NO_RETRY))
+    line["data"] = {"code": "provider_error", "detail": "429 slow down"} | more
+    (ev,) = parse(json.dumps(line))
+    assert ev["error"] == {"code": "provider_error", "detail": "429 slow down"} | passed
+
+
 def test_chat_error_without_retry_text_has_no_retry_field():
     (ev,) = parse(_chat_error_line(_NO_RETRY))
     assert "retryText" not in ev["error"]

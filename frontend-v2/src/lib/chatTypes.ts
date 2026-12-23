@@ -85,6 +85,10 @@ export interface ChatErrorInfo {
    *  when the daemon sent none or the text is too long, so a missing value
    *  means: no button (spec docs/specs/chat-over-acp.md, "Errors"). */
   retryText?: string | null;
+  /** Steps of that turn had run already: sending it again can repeat them. */
+  ran?: boolean;
+  /** `provider_error`: what kind of refusal, by the provider's own status. */
+  refusal?: "access" | "limit" | "request" | null;
 }
 
 export interface ToolEvent {

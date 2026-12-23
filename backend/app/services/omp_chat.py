@@ -1982,6 +1982,10 @@ class OmpLineParser:
             retry = data.get("retryText")
             if isinstance(retry, str) and retry.strip() and len(retry) <= _RETRY_TEXT_MAX_CHARS:
                 error["retryText"] = retry
+                if data.get("ran") is True:
+                    error["ran"] = True
+            if data.get("refusal") in ("access", "limit", "request"):
+                error["refusal"] = data["refusal"]
             return [
                 {
                     "kind": "message",

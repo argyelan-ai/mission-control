@@ -572,6 +572,39 @@ def test_half_a_line_that_could_not_be_taken_back_breaks_only_itself(tmp_path, m
     assert len(rows) == 3 and json.loads(rows[2]) == {"x": 1}
 
 
+def test_what_could_not_be_taken_back_is_not_written_twice(tmp_path, monkeypatch):
+    """Whole lines had got through before the disk was full."""
+    sink = acp_chat_events.ChatEventSink(tmp_path, "s")
+    real, room = os.write, [25]
+
+    def write(fd, data):
+        n = min(len(data), room[0])
+        if not n:
+            raise OSError(28, "No space left on device")
+        room[0] -= n
+        return real(fd, data[:n])
+
+    with monkeypatch.context() as m:
+        m.setattr(acp_chat_events.os, "write", write)
+        m.setattr(acp_chat_events.os, "ftruncate", lambda *_a: (_ for _ in ()).throw(OSError(5, "x")))
+        sink.write([_line(n) for n in range(6)])
+    assert sink.retry()
+    good = []
+    for raw in sink.path.read_text().splitlines()[1:]:
+        try:
+            good.append(json.loads(raw)["x"])
+        except ValueError:
+            pass
+    assert good == list(range(6))
+
+
+def test_a_copy_that_was_taken_away_begins_with_its_header_again(tmp_path):
+    sink = acp_chat_events.ChatEventSink(tmp_path, "s")
+    sink.path.unlink()
+    sink.write([_line(1), json.dumps({"x": "half a pair \ud83d"}, ensure_ascii=False)])
+    assert acp_chat_events.is_mc_sink(sink.path) and _texts(sink.path) == [1, "half a pair \ud83d"]
+
+
 def test_what_waits_has_a_limit_and_the_loss_is_counted(tmp_path, monkeypatch):
     monkeypatch.setattr(acp_chat_events.ChatEventSink, "MAX_WAITING_BYTES", 40)
     sink = acp_chat_events.ChatEventSink(tmp_path, "s")

@@ -534,3 +534,40 @@ describe("Chat error card — busy is information, not an error", () => {
     }
   });
 });
+
+describe("a refusal of the model", () => {
+  const refused = (refusal: "access" | "limit" | "request" | undefined, more = {}) =>
+    mkError({ error: { code: "provider_error", detail: "4xx The provider's own line.", refusal, ...more } });
+
+  it.each([
+    ["access", "The model refused access", "key or the sign-in"],
+    ["limit", "Too many requests", "choose another model"],
+    ["request", "The model refused this request", "hardly help"],
+  ] as const)("%s says what a person can do, and the provider's line stays below", (kind, headline, advice) => {
+    render(<ChatMessage ev={refused(kind)} />);
+    expect(screen.getByTestId("chat-error-code")).toHaveTextContent(headline);
+    expect(screen.getByTestId("chat-error-body")).toHaveTextContent(advice);
+    expect(screen.getByTestId("chat-error-detail")).toHaveTextContent("The provider's own line.");
+    const link = screen.queryByTestId("chat-error-keys-link");
+    if (kind === "access") expect(link).toHaveAttribute("href", "/settings?section=apikeys");
+    else expect(link).not.toBeInTheDocument();
+  });
+
+  it("without a status it is as before", () => {
+    render(<ChatMessage ev={refused(undefined)} />);
+    expect(screen.getByTestId("chat-error-code")).toHaveTextContent("Provider error");
+    expect(screen.queryByTestId("chat-error-body")).not.toBeInTheDocument();
+  });
+
+  it.each([true, undefined])("says before the tap that steps had run already: %s", (ran) => {
+    render(
+      <ChatResendContext.Provider value={{ resend: () => {}, canResend: () => true }}>
+        <ChatMessage ev={refused("request", { retryText: "do it", ran })} />
+      </ChatResendContext.Provider>,
+    );
+    expect(screen.getByTestId("chat-error-resend")).toBeEnabled();
+    const hint = screen.queryByTestId("chat-error-ran");
+    if (ran) expect(hint).toHaveTextContent("can happen a second time");
+    else expect(hint).not.toBeInTheDocument();
+  });
+});

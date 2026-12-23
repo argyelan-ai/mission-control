@@ -1967,6 +1967,7 @@ class ChatEventSink:
         self._waiting_bytes = 0
         self.problem: Optional[dict] = None
         self.lost = 0
+        self._header = b""
         if directory is not None:
             ts = time.strftime("%Y-%m-%dT%H-%M-%S", time.gmtime())
             header = {
@@ -1981,8 +1982,9 @@ class ChatEventSink:
                 header["taskId"] = task_id
             try:
                 candidate = mc_sink_dir(directory) / f"{ts}_{self._session_id}.jsonl"
-                with open(candidate, "a", encoding="utf-8") as fh:
-                    fh.write(json.dumps(header, ensure_ascii=False) + "\n")
+                self._header = (json.dumps(header, ensure_ascii=False) + "\n").encode()
+                with open(candidate, "ab") as fh:
+                    fh.write(self._header)
                 self._path = candidate
             except OSError:
                 self._path = None
@@ -2073,7 +2075,7 @@ class ChatEventSink:
         if not lines or self._path is None:
             return
         for line in lines:
-            data = (line + "\n").encode("utf-8", "surrogatepass")
+            data = (line + "\n").encode("utf-8", "backslashreplace")  # half a pair: JSON takes it as an escape
             self._waiting.append(data)
             self._waiting_bytes += len(data)
         while self._waiting_bytes > self.MAX_WAITING_BYTES and len(self._waiting) > 1:
@@ -2088,6 +2090,8 @@ class ChatEventSink:
         try:
             fd = os.open(self._path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
             try:
+                if self._header and os.fstat(fd).st_size == 0:
+                    os.write(fd, self._header)  # the file was taken away: a copy without its header is none
                 self._append(fd)
             finally:
                 os.close(fd)
@@ -2111,15 +2115,26 @@ class ChatEventSink:
         data = b"".join(self._waiting)
         if self.problem is not None and size and os.pread(fd, 1, size - 1) != b"\n":
             data = b"\n" + data  # half a line that could not be taken back
+        extra, done = len(data) - self._waiting_bytes, 0
         try:
-            done = 0
             while done < len(data):
                 done += os.write(fd, data[done:])
         except OSError:
-            os.ftruncate(fd, size)
+            try:
+                os.ftruncate(fd, size)
+            except OSError:
+                # Then what stands there stays, and only the rest is written.
+                self._stands(done - extra)
             raise
-        self._waiting.clear()
-        self._waiting_bytes = 0
+        self._stands(done - extra)
+
+    def _stands(self, written: int) -> None:
+        """The first ``written`` bytes of what waits are in the file: whole
+        lines wait no longer."""
+        while self._waiting and written >= len(self._waiting[0]):
+            size = len(self._waiting.popleft())
+            written -= size
+            self._waiting_bytes -= size
 
 
 class PreviewEventSink:

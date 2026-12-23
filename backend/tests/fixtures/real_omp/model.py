@@ -28,6 +28,14 @@ class Model(BaseHTTPRequestHandler):
         self.send_header("connection", "close")
         self.end_headers()
 
+    def _refuse(self, status):
+        body = json.dumps({"error": {"message": "The stand says no.", "type": "invalid_request_error"}}).encode()
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         self._head("application/json")
         self.wfile.write(json.dumps({"object": "list", "data": [{"id": "fake", "object": "model"}]}).encode())
@@ -37,13 +45,17 @@ class Model(BaseHTTPRequestHandler):
         newest = next((text_of(m) for m in reversed(asked["messages"]) if m["role"] == "user"), "")
         for status in (400, 401, 429):
             if f"refuse with {status}" in newest:
-                body = json.dumps({"error": {"message": "The stand says no.", "type": "invalid_request_error"}}).encode()
-                self.send_response(status)
-                self.send_header("content-type", "application/json")
-                self.send_header("content-length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                return
+                return self._refuse(status)
+        if "a tool, then refuse" in newest:
+            if asked["messages"][-1]["role"] == "tool":
+                return self._refuse(400)
+            self._head("text/event-stream")
+            step = {"index": 0, "id": "t1", "type": "function", "function": {"name": "bash", "arguments": json.dumps({"command": "echo ran", "i": "x"})}}
+            for delta, finish in (({"role": "assistant", "tool_calls": [step]}, None), ({}, "tool_calls")):
+                self.wfile.write(("data: " + json.dumps({"id": "c", "object": "chat.completion.chunk", "model": "fake", "choices": [
+                    {"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n").encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+            return
         words, pace = next((a for phrase, a in ANSWERS.items() if phrase in newest), ("ok", 0.01))
         self._head("text/event-stream")
 

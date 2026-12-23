@@ -1315,6 +1315,18 @@ async def test_too_many_chats_at_work_keeps_nothing_and_says_which(chat, daemon)
     assert await rows() == [], "the text is still in the field"
 
 
+async def test_a_full_agent_of_the_other_kind_keeps_nothing_either(chat, daemon, monkeypatch):
+    """409 says that nothing was done, so the text must not wait as well."""
+    from app.services.claude_chat_runner import ClaudeChatRunnerError
+
+    async def busy(*_a, **_k):
+        raise ClaudeChatRunnerError("chats_busy")
+
+    monkeypatch.setattr(agent_chat_input, "send_text", busy)
+    status, said = await chat.send("precious")
+    assert (status, said["detail"]["reason"]) == (409, "chats_busy") and await rows() == []
+
+
 async def _noted_and_never_told(chat, daemon):
     """MC notes that nobody can tell, and the program does not hear the no."""
     sending, arrives = await _on_its_way(chat, daemon)
