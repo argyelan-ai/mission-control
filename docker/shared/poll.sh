@@ -385,6 +385,11 @@ PASTE_DIALOG_LOOKBACK_LINES="${PASTE_DIALOG_LOOKBACK_LINES:-6}"
 # only once so a new dialog type does not bring its own, possibly
 # diverging window logic. Returns rc 1 when the pane is empty
 # (no real tmux session) — callers treat that like "no dialog".
+#
+# The detectors compare in the shell itself. Never `echo "$window" | grep -q`:
+# grep stops reading at its first hit, echo can then die of SIGPIPE, and under
+# `pipefail` the open dialog counts as "not there" (a few of 5,000 checks in
+# bash 5.2): the gate opened and the paste went into the dialog.
 _dialog_lookback_window() {
     local tail
     tail=$(tmux capture-pane -t "$1" -p -S -15 2>/dev/null || echo "")
@@ -403,8 +408,7 @@ _dialog_lookback_window() {
 pane_in_interrupted_dialog() {
     local window
     window=$(_dialog_lookback_window "$1") || return 1
-    echo "$window" | grep -q 'Interrupted' \
-        && echo "$window" | grep -q 'What should Claude do instead'
+    [[ "$window" == *'Interrupted'* && "$window" == *'What should Claude do instead'* ]]
 }
 
 # pane_in_survey_dialog TARGET — case 4 (14.09.2026, found live at Rex):
@@ -417,8 +421,7 @@ pane_in_interrupted_dialog() {
 pane_in_survey_dialog() {
     local window
     window=$(_dialog_lookback_window "$1") || return 1
-    echo "$window" | grep -q '0: Dismiss' \
-        && echo "$window" | grep -qE '[1-3]: (Bad|Fine|Good)'
+    [[ "$window" == *'0: Dismiss'* && "$window" =~ [1-3]:\ (Bad|Fine|Good) ]]
 }
 
 # pane_in_model_picker TARGET — the same mechanism as the model picker
@@ -432,7 +435,7 @@ pane_in_survey_dialog() {
 pane_in_model_picker() {
     local window
     window=$(_dialog_lookback_window "$1") || return 1
-    echo "$window" | grep -q 'Enter to confirm'
+    [[ "$window" == *'Enter to confirm'* ]]
 }
 
 # pane_in_effort_dialog TARGET — case 5 (15.09.2026, live overnight during
@@ -465,8 +468,7 @@ pane_in_model_picker() {
 pane_in_effort_dialog() {
     local window
     window=$(_dialog_lookback_window "$1") || return 1
-    echo "$window" | grep -q 'Change effort level' \
-        && echo "$window" | grep -q 'No, go back'
+    [[ "$window" == *'Change effort level'* && "$window" == *'No, go back'* ]]
 }
 
 # Bug 10 (2026-05-13): the fail-open of the paste step was silent — on a race

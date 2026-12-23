@@ -934,4 +934,36 @@ esac
 grep -qF 'poll.sh paste_and_submit' "$w1_dir/comment.json" \
     || fail "case W1: comment does not carry the source label: $(cat "$w1_dir/comment.json")"
 
+# ── A text that is found is found, however the reader stops (23.12.2026) ─────
+# `echo "$text" | grep -q x` under `pipefail`: grep stops reading at the first
+# hit, echo can then die of SIGPIPE (141), and the whole counts as "not found".
+# In bash 5.2 the open dialog was not seen in a few of 5,000 checks, and the gate
+# let a paste through. With more text behind the hit than a pipe holds it happens
+# every time: that is what these cases use.
+(
+    set +e
+    LONG=$(head -c 200000 /dev/zero | tr '\0' 'x')
+    pane_s=$(mktemp)
+    export TMUX_STUB_PANE_FILE="$pane_s"
+    seen() { # name, function, pane text…
+        name=$1 look=$2; shift 2
+        printf '%s\n' "$@" "$LONG" > "$pane_s"
+        "$look" "${SESSION_NAME}:0" || fail "case S-$name: it stands in the pane and is not seen"
+    }
+    seen interrupted pane_in_interrupted_dialog 'Interrupted · What should Claude do instead?'
+    seen survey pane_in_survey_dialog '1: Bad   2: Fine   3: Good   0: Dismiss'
+    seen picker pane_in_model_picker 'Enter to confirm'
+    seen effort pane_in_effort_dialog 'Change effort level' '2. No, go back'
+    msg_s=$(mktemp); printf 'Fix the watchdog retry logic in poll.sh\n' > "$msg_s"
+    printf '%s\n' 'Fix the watchdog retry logic in poll.sh' "$LONG" > "$pane_s"
+    PASTE_PROBE_ATTEMPTS=1 PASTE_PROBE_INTERVAL_SEC=0 verify_paste_landed "$msg_s" || fail "case S-landed: the paste is in the pane and counts as lost"
+) || exit 1
+
+# And nobody writes it that way again in what decides about a paste.
+for file in "$POLL" "$(dirname "$LIB")"/{paste-verify,turn-state,ui-detect}.sh; do
+    if found=$(grep -nE '^[^#]*[^|]\|[[:space:]]*grep[^|]*[[:space:]]-[a-zA-Z]*q' "$file"); then
+        fail "case S-guard: $file pipes into grep -q, use grep -q … <<< \"\$text\": $found"
+    fi
+done
+
 echo "PASS: all paste-classify smoke tests"

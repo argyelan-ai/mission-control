@@ -73,13 +73,13 @@ verify_paste_landed() {
         pane=$(tmux capture-pane -t "${SESSION_NAME}:0" -p -S "-${scrollback}" 2>/dev/null || echo "")
         if [ -n "$pane" ]; then
             # Try full -> half -> quarter. Any match counts.
-            if echo "$pane" | grep -qF "$full" 2>/dev/null \
-               || echo "$pane" | grep -qF "$fp_half" 2>/dev/null \
-               || echo "$pane" | grep -qF "$fp_quarter" 2>/dev/null; then
+            if grep -qF "$full" <<< "$pane" 2>/dev/null \
+               || grep -qF "$fp_half" <<< "$pane" 2>/dev/null \
+               || grep -qF "$fp_quarter" <<< "$pane" 2>/dev/null; then
                 return 0
             fi
             if [ -n "$last_line" ] && [ "$last_line" != "$full" ] \
-               && echo "$pane" | grep -qF "$last_line" 2>/dev/null; then
+               && grep -qF "$last_line" <<< "$pane" 2>/dev/null; then
                 return 0
             fi
         fi
@@ -146,7 +146,7 @@ verify_paste_landed() {
 # return value of _input_field_tail_lines: its caller sits in a command
 # substitution, and a variable set there never reaches the calling shell.
 _cpo_field_anchored() {
-    printf '%s\n' "$1" | grep -q -E '^[[:space:]]*(❯|╭)' 2>/dev/null
+    grep -q -E '^[[:space:]]*(❯|╭)' <<< "$1" 2>/dev/null
 }
 
 _input_field_tail_lines() {
@@ -250,11 +250,11 @@ classify_paste_outcome() {
         # The last_line anchor only if it is non-empty and not identical to
         # the first-line fingerprint: otherwise `grep -qF ""` matches ANY text
         # and the classification always falls to "submitted".
-        echo "$1" | grep -qF "$full" 2>/dev/null \
-            || echo "$1" | grep -qF "$fp_half" 2>/dev/null \
-            || echo "$1" | grep -qF "$fp_quarter" 2>/dev/null \
+        grep -qF "$full" <<< "$1" 2>/dev/null \
+            || grep -qF "$fp_half" <<< "$1" 2>/dev/null \
+            || grep -qF "$fp_quarter" <<< "$1" 2>/dev/null \
             || { [ -n "$last_line" ] && [ "$last_line" != "$full" ] \
-                 && echo "$1" | grep -qF "$last_line" 2>/dev/null; }
+                 && grep -qF "$last_line" <<< "$1" 2>/dev/null; }
     }
 
     local input_tail_lines

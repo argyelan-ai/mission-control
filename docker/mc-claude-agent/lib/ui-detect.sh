@@ -45,15 +45,15 @@ detect_pane_ui() {
     # <=2.0 used (`╭─`/`╰─`), so the claude check below would swallow it.
     # Kimi's statusline is unique though — it always ends the pane with
     # `context: N% (x/1M)` (token budget vs. 1M window). Checked FIRST.
-    if echo "$tail8" | grep -qE 'context: [0-9]+%( \([0-9.]+[kKmM]?/[0-9.]+[kKmM]?\))?' 2>/dev/null; then
+    if grep -qE 'context: [0-9]+%( \([0-9.]+[kKmM]?/[0-9.]+[kKmM]?\))?' <<< "$tail8" 2>/dev/null; then
         echo "kimi"
         return 0
     fi
-    if echo "$tail8" | grep -qE '╭─|╰─' 2>/dev/null; then
+    if grep -qE '╭─|╰─' <<< "$tail8" 2>/dev/null; then
         echo "claude"
         return 0
     fi
-    if echo "$tail8" | grep -qE '^❯ *$|bypass permissions' 2>/dev/null; then
+    if grep -qE '^❯ *$|bypass permissions' <<< "$tail8" 2>/dev/null; then
         echo "openclaude"
         return 0
     fi
