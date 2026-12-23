@@ -8,6 +8,7 @@ import { Divider, Skeleton, Spinner } from "@/components/foundation/Indicators";
 import { ScrollAnchorContext } from "@/hooks/useScrollAnchor";
 import { isForThisView, placeAfter, waitingOf, type NoteItem } from "@/lib/chatCore/timeline";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
+import { LineButton } from "./LineButton";
 import { Foreign } from "./Foreign";
 import { Guard } from "./Guard";
 import { LocalMessage, SentMessage, SignIn } from "./OperatorMessage";
@@ -42,7 +43,7 @@ function TakeBack({ item, onTakeBack }: { item: NoteItem; onTakeBack: (id: strin
   const waits = waitingOf(item);
   const id = waits?.messageId;
   if (!useContext(MayWrite) || !id || THEIR_OWN.has(waits.from)) return null;
-  return <Button variant="ghost" size="sm" className="-ml-2.5 self-start text-ui-foreground touch:-ml-3" onClick={() => void onTakeBack(id)}>{t("takeBack")}</Button>;
+  return <LineButton className="-ml-2.5 self-start touch:-ml-3" onClick={() => void onTakeBack(id)}>{t("takeBack")}</LineButton>;
 }
 
 /** How far above the picture older entries are asked for. */

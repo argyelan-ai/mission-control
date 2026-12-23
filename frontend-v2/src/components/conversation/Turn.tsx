@@ -15,6 +15,7 @@ import { lineDiff } from "@/lib/chatCore/lineDiff";
 import { waitedFor, wholeChange, type FileChange } from "@/lib/chatCore/steps";
 import type { TurnItem } from "@/lib/chatCore/timeline";
 import { cn } from "@/lib/utils";
+import { LineButton } from "./LineButton";
 import { Counts, Diff } from "./Diff";
 import { Guard } from "./Guard";
 import { Prose } from "./Prose";
@@ -102,7 +103,7 @@ function FilesCard({ files }: { files: FileChange[] }) {
           {files.length === 1 && first.whole ? <span className="shrink-0"><Counts stats={first.whole} /></span> : null}
         </div>
       </div>
-      <Dialog title={t("files.title")} className="md:w-[680px]" trigger={<Button variant="ghost" className="text-ui-foreground">{t("files.view")}</Button>}>
+      <Dialog title={t("files.title")} className="md:w-[680px]" trigger={<LineButton size="md">{t("files.view")}</LineButton>}>
         <div className="flex flex-col gap-4">
           {changes.map((f) => (
             <section key={f.path} className="flex flex-col gap-2">

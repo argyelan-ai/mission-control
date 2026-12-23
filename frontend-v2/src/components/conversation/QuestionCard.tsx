@@ -14,6 +14,7 @@ import { Spinner } from "@/components/foundation/Indicators";
 import { plain } from "@/lib/chatCore/steps";
 import type { RequestEvent } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
+import { LineButton } from "./LineButton";
 import { Prose } from "./Prose";
 import { MayWrite } from "./PermissionCard";
 import { countedOf } from "@/lib/questionFields";
@@ -76,7 +77,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
   };
 
   return (
-    <section aria-label={t("aria")} className="flex flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4">
+    <section aria-label={t("aria")} className="flex min-w-0 flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4 wrap-anywhere">
       <Prose text={count ? t("count", { count }) : request.message ?? ""} />
       {again ? <p role="status" className="text-sm text-ui-warn">{more("again")}</p> : null}
       {fields.map((f) => {
@@ -91,7 +92,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
                 {options.map((o) => {
                   const on = many ? ((value as string[] | undefined) ?? []).includes(o.const as string) : value === o.const;
                   return (
-                    <Button key={String(o.const)} variant="outline" aria-pressed={oneTap ? undefined : on} onClick={() => pick(f.key, o.const, many)} className={cn("h-auto min-h-9 justify-start px-3 py-2 text-left whitespace-normal", on && "bg-ui-muted")}>
+                    <Button key={String(o.const)} variant="outline" aria-pressed={oneTap ? undefined : on} onClick={() => pick(f.key, o.const, many)} className={cn("h-auto min-h-9 max-w-full min-w-0 shrink justify-start px-3 py-2 text-left whitespace-normal wrap-anywhere", on && "bg-ui-muted")}>
                       <span className="min-w-0 flex-1">
                         <span className="block">{o.title}{f.prop.default === o.const ? <span className="font-normal text-ui-muted-foreground"> · {t("recommended")}</span> : null}</span>
                         {o.description ? <span className="block text-xs font-normal text-ui-muted-foreground">{o.description}</span> : null}
@@ -112,7 +113,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
       })}
       {may ? <div className="flex flex-wrap items-center justify-end gap-2">
         {busy ? <Spinner className="mr-auto" /> : !oneTap && !below && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
-        <Button variant="ghost" disabled={busy} onClick={() => void submit("cancel")}>{request.plan_approval ? t("cancelStops") : t("skip")}</Button>
+        <LineButton size="md" className="text-ui-muted-foreground" disabled={busy} onClick={() => void submit("cancel")}>{request.plan_approval ? t("cancelStops") : t("skip")}</LineButton>
         {oneTap || below ? null : (
           <Button variant="primary" className="h-auto min-h-9 max-w-full min-w-0 shrink py-1.5 whitespace-normal" disabled={busy || missing > 0 || nothing} onClick={() => void submit("accept", said())}>
             {t("send")}

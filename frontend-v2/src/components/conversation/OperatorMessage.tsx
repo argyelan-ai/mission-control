@@ -16,6 +16,7 @@ import type { OutboxItem } from "@/lib/chatCore/outbox";
 import type { MessageItem } from "@/lib/chatCore/timeline";
 import type { SentAttachment } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
+import { LineButton } from "./LineButton";
 import { Clamp } from "./Clamp";
 import { Foreign, RecordHints } from "./Foreign";
 import { plain } from "@/lib/chatCore/steps";
@@ -51,17 +52,17 @@ function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean;
 
 /** The line below the bubble; `status` announces its changes. */
 const Line = ({ stacked, children }: { /** On a phone always the words above the buttons, however short they are. */ stacked?: boolean; children: React.ReactNode }) => (
-  <div role="status" className={cn("flex max-w-[85%] flex-wrap items-center justify-end gap-x-1 text-right text-xs text-balance text-ui-muted-foreground touch:min-h-11", stacked && "max-md:flex-col max-md:items-end max-md:pt-1")}>{children}</div>
+  <div role="status" className={cn("flex max-w-[85%] flex-wrap items-center wrap-anywhere max-md:max-w-full justify-end gap-x-1 text-right text-xs text-balance text-ui-muted-foreground touch:min-h-11", stacked && "max-md:flex-col max-md:items-end max-md:pt-1")}>{children}</div>
 );
 
-/** The buttons of a line stay together, also when the line breaks. */
-const Actions = ({ children }: { children: React.ReactNode }) => <span className="flex shrink-0 items-center gap-1">{children}</span>;
+/** The buttons of a line stay together as long as there is room for them. */
+const Actions = ({ children }: { children: React.ReactNode }) => <span className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">{children}</span>;
 
 /** The sign stands in the text, not beside it: with two lines there would be a
  *  hole between them. */
 function Trouble({ children }: { children: React.ReactNode }) {
   return (
-    <span className="min-w-0 text-ui-destructive md:pr-1">
+    <span className="max-w-full min-w-0 text-ui-destructive wrap-anywhere md:pr-1">
       <IconAlertCircle aria-hidden className="mr-1.5 inline size-3.5 align-[-0.2em]" stroke={STROKE} />
       {children}
     </span>
@@ -71,10 +72,10 @@ function Trouble({ children }: { children: React.ReactNode }) {
 function Retry({ onClick }: { onClick: () => void }) {
   const t = useTranslations("conversation.message");
   return (
-    <Button variant="ghost" size="sm" className="gap-1.5 px-2 text-ui-foreground touch:px-2" onClick={onClick}>
+    <LineButton className="gap-1.5 px-2 touch:px-2" onClick={onClick}>
       <IconRefresh aria-hidden stroke={STROKE} />
       {t("retry")}
-    </Button>
+    </LineButton>
   );
 }
 
@@ -85,12 +86,12 @@ function PlanOff({ onPlanOff }: { onPlanOff: () => Promise<boolean> }) {
   const [state, setState] = useState<"on" | "asking" | "off">("on");
   if (state === "off") return <span>{t("planIsOff")}</span>;
   return (
-    <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={state === "asking"} onClick={() => {
+    <LineButton disabled={state === "asking"} onClick={() => {
       setState("asking");
       void onPlanOff().then((off) => setState(off ? "off" : "on"));
     }}>
       {t("planOff")}
-    </Button>
+    </LineButton>
   );
 }
 
@@ -121,9 +122,9 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
   const { phase, reason } = item;
   const doubt = (
     <Actions>
-      <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+      <LineButton onClick={() => onEdit(item.messageId)}>{t("message.toField")}</LineButton>
       {/* Never beside a preview: with it the words would go that nobody has seen. */}
-      {item.unshown ? <Retry onClick={() => onRetry(item.messageId)} /> : <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onDismiss(item.messageId)}>{t("message.seen")}</Button>}
+      {item.unshown ? <Retry onClick={() => onRetry(item.messageId)} /> : <LineButton onClick={() => onDismiss(item.messageId)}>{t("message.seen")}</LineButton>}
     </Actions>
   );
   if (phase === "found" || ((phase === "returning" || phase === "unreturned" || phase === "doubtful") && item.from))
@@ -135,7 +136,7 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
           {phase === "doubtful" ? doubt : null}
           {phase === "found" ? (
             <Actions>
-              <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+              <LineButton onClick={() => onEdit(item.messageId)}>{t("message.toField")}</LineButton>
               <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} onClick={() => onDiscard(item.messageId)}><IconTrash aria-hidden stroke={STROKE} /></Button>
             </Actions>
           ) : null}
@@ -163,7 +164,7 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
         <Line stacked>
           <Trouble>{t("message.part")}</Trouble>
           <Actions>
-            <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
+            <LineButton onClick={() => onEdit(item.messageId)}>{t("message.toField")}</LineButton>
             <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} onClick={() => onDiscard(item.messageId)}><IconTrash aria-hidden stroke={STROKE} /></Button>
           </Actions>
         </Line>
@@ -183,7 +184,7 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
             {reason && reason !== "no_connection" ? ` · ${reasonText(t, reason)}` : ""}
           </Trouble>
           <Actions>
-            {reason === "signed_out" ? <SignIn /> : NEEDS_EDIT.has(reason ?? "") ? <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.edit")}</Button> : <Retry onClick={() => onRetry(item.messageId)} />}
+            {reason === "signed_out" ? <SignIn /> : NEEDS_EDIT.has(reason ?? "") ? <LineButton onClick={() => onEdit(item.messageId)}>{t("message.edit")}</LineButton> : <Retry onClick={() => onRetry(item.messageId)} />}
             <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} onClick={() => onDiscard(item.messageId)}>
               <IconTrash aria-hidden stroke={STROKE} />
             </Button>
@@ -212,7 +213,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
     line = (
       <>
         <span className="flex items-center gap-1.5"><IconClock aria-hidden className="size-3.5" stroke={STROKE} />{t(kept ? "message.kept" : status.down ? "message.down" : "message.queued")}</span>
-        {may ? <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button> : null}
+        {may ? <LineButton disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</LineButton> : null}
       </>
     );
   else if (status.kind === "starting" || status.kind === "accepted")
@@ -220,7 +221,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
     line = (
       <>
         {status.kind === "accepted" ? <span>{t("message.accepted")}</span> : <span className="flex items-center gap-1.5"><Spinner className="size-3" /> {t("message.starting")}</span>}
-        {may ? <Button variant="ghost" size="sm" className="text-ui-foreground" disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</Button> : null}
+        {may ? <LineButton disabled={taking || !item.messageId} onClick={takeBack}>{t("message.takeBack")}</LineButton> : null}
       </>
     );
   else if (status.kind === "lost")

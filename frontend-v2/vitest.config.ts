@@ -24,6 +24,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test-setup.ts"],
     exclude: EXCLUDE,
+    // Above `asyncUtilTimeout` in test-setup.ts: a wait that fails says itself
+    // what it did not see, before the test runs out of time.
+    testTimeout: 20_000,
     // One worker per CPU. Vitest's default is CPUs − 1, i.e. 3 of the 4
     // vCPUs on a GitHub runner; the main process only hands out files.
     maxWorkers: "100%",
