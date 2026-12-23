@@ -1184,25 +1184,25 @@ class ChatPool:
         except BaseException as exc:  # noqa: BLE001 — every failure is a card
             error = exc
         with self._lock:
-            self._opening.pop(chat_id, None)
             pending, opening.pending = opening.pending, []
             closed = self._closed
-            if error is None and not closed:
-                self._chats[chat_id] = chat
-                self._handing_over[chat_id] = pending
-                chat.inflight += 1
-                chat.early_hold = opening.held
+            try:
+                if error is not None or closed:
+                    # Said before it is let go: nobody finds a chat that is
+                    # not open without the reason, and the next message
+                    # begins after it.
+                    self._say_it_failed(chat, opening, error, pending, closed, say)
+                else:
+                    self._chats[chat_id] = chat
+                    self._handing_over[chat_id] = pending
+                    chat.inflight += 1
+                    chat.early_hold = opening.held
+            except Exception:  # noqa: BLE001 — its place must be free again
+                logger.exception("chat %s did not open, and not all of it could be said", chat_id)
+            finally:
+                self._opening.pop(chat_id, None)
         try:
             if error is not None or closed:
-                given_up = opening.waited and not pending  # all of it was taken back
-                refused = isinstance(error, acp_chat.SessionLoadRefused)  # said in the chat's own journal
-                say(None if given_up or refused else CHAT_OPEN_FAILED)
-                if error is not None and not given_up and not isinstance(error, acp_chat.SessionLoadRefused):
-                    logger.error("chat %s did not open: %s: %s", chat_id,
-                                 type(error).__name__, error)
-                    self._report_open_failed(chat, error, pending)
-                if error is not None and not closed:
-                    chat.early_failed()  # a card has said it
                 chat.close()
                 return
             say(None)
@@ -1213,6 +1213,18 @@ class ChatPool:
                     self._handing_over.pop(chat_id, None)
                     chat.inflight -= 1
             opening.done.set()
+
+    def _say_it_failed(self, chat: PinnedChatSession, opening: _Opening, error: Optional[BaseException],
+                       pending: list[dict], closed: bool, say: Callable[..., None]) -> None:
+        """Why, a card, and what became of the messages. Caller holds `_lock`."""
+        given_up = opening.waited and not pending  # all of it was taken back
+        refused = isinstance(error, acp_chat.SessionLoadRefused)  # said in the chat's own journal
+        say(None if given_up or refused else CHAT_OPEN_FAILED)
+        if error is not None and not given_up and not refused:
+            logger.error("chat %s did not open: %s: %s", chat.chat_id, type(error).__name__, error)
+            self._report_open_failed(chat, error, pending)
+        if error is not None and not closed:
+            chat.early_failed()  # a card has said it
 
     @staticmethod
     def _hand_over(chat: PinnedChatSession, waiting: list[dict]) -> None:

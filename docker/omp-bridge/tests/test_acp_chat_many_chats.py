@@ -619,6 +619,38 @@ def test_a_program_that_answers_no_is_no_outage(outage, monkeypatch):
     assert len(_cards(outage.default.transcript_path, "chat_open_failed")) == 1
 
 
+def test_a_chat_is_given_up_only_when_all_of_it_is_said(outage, monkeypatch):
+    """Whoever finds it not open finds why, the card, and what became of the
+    message, at any moment."""
+    def refuses(self, timeout=30.0):
+        raise acp_client.ACPError("initialize failed: no such model (code -32602)")
+
+    def slowly(name):
+        real = getattr(outage.default, name)
+        monkeypatch.setattr(outage.default, name, lambda *a, **k: (time.sleep(0.1), real(*a, **k))[1])
+
+    monkeypatch.setattr(DeadClient, "initialize", refuses)
+    slowly("note_not_open")
+    slowly("_emit_error")
+    outage.say("one")
+    assert _soon(lambda: not any(c["chatId"] == A for c in outage.pool.open_chats()))
+    assert _why(outage)["code"] == "chat_open_failed"
+    assert len(_cards(outage.default.transcript_path, "chat_open_failed")) == 1
+    assert outage.of("one")["state"] == "lost"
+
+
+def test_what_cannot_be_said_does_not_keep_the_place(outage, monkeypatch):
+    def broken(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(DeadClient, "initialize", broken)
+    monkeypatch.setattr(outage.pool, "_report_open_failed", broken)
+    outage.pauses(60)
+    outage.say("one")
+    outage.pool.close()
+    assert _soon(lambda: not outage.pool._opening)
+
+
 def test_a_program_that_ends_while_it_starts_is_an_outage(outage, monkeypatch):
     def ends(self, timeout=30.0):
         if DeadClient.broken:
