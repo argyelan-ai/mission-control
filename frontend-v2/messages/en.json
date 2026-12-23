@@ -6851,8 +6851,9 @@
       "begunBefore": "The agent asked something while you were typing",
       "sendAsAnswer": "Send as answer",
       "asMessage": "Skip the question and send as a message",
-      "waitsPermission": "The agent waits for something you answer in the other view",
-      "readOnly": "You can read this chat, but not write in it."
+      "waitsPermission": "The agent waits for something you answer in the other view. A message goes out after that.",
+      "readOnly": "You can read this chat, but not write in it.",
+      "sendLater": "Send, it goes out when the agent goes on"
     },
     "todo": {
       "progress": "{done} of {total} done",
@@ -6928,7 +6929,8 @@
       "missing": "{count, plural, one {# answer still missing} other {# answers still missing}}",
       "several": "Several possible",
       "optional": "optional",
-      "none": "No answer given yet"
+      "none": "No answer given yet",
+      "below": "Write your answer in the field below."
     },
     "say": {
       "finished": "Answer finished",
@@ -6949,6 +6951,11 @@
       "voice": "Written by the voice for you, in its own words",
       "request": "Written by an agent, you only approved it",
       "other": "It is not known who wrote this"
+    },
+    "draft": {
+      "other": "Not sent, from another tab: “{text}”",
+      "otherFiles": "Files from another tab, not sent",
+      "take": "Take it here"
     }
   },
   "errorPage": {

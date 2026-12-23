@@ -22,6 +22,13 @@ export function freeField(request: RequestEvent): string | null {
   return only.otherKey ?? (only.prop.type === "string" && only.choices.length === 0 ? only.key : null);
 }
 
+/** One question, answered in words: the message field is where it is answered,
+ *  so its card has no field of its own. */
+export function isFieldQuestion(request: RequestEvent): boolean {
+  const fields = questionFields(request);
+  return fields.length === 1 && fields[0].prop.type === "string" && fields[0].choices.length === 0;
+}
+
 /** Has to be answered: what the schema asks for, and the only question there
  *  is. Everything else is an offer. */
 export const isRequired = (request: RequestEvent, field: Field, count: number): boolean => count === 1 || (request.schema?.required ?? []).includes(field.key);

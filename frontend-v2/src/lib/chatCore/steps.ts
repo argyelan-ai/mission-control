@@ -119,9 +119,26 @@ export function requestStep(key: string, ev: RequestEvent, turnRuns: boolean): S
     kind: "ask",
     status: ev.status !== "open" ? "done" : turnRuns ? "waiting" : "unfinished",
     began: ev.began ?? ev.ts ?? null,
+    ended: ev.ended_at,
     text: plain(ev.message || ev.title || ""),
     request: ev,
   };
+}
+
+/** How long a turn waited for the operator until `now`, in milliseconds. Two
+ *  questions at once count once. */
+export function waitedFor(steps: Step[], now: number): number {
+  const spans = steps.flatMap((s) => {
+    const from = s.kind === "ask" ? Date.parse(s.began ?? "") : NaN;
+    const to = s.status === "waiting" ? now : Date.parse(s.ended ?? "");
+    return to > from ? [[from, to]] : [];
+  }).sort((a, b) => a[0] - b[0]);
+  let [sum, end] = [0, -Infinity];
+  for (const [from, to] of spans) {
+    sum += Math.max(0, to - Math.max(from, end));
+    end = Math.max(end, to);
+  }
+  return sum;
 }
 
 /** The change of a step as one, for its numbers and its detail. */

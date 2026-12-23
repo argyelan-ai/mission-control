@@ -253,7 +253,7 @@ describe("text while a question is open", () => {
     expect(screen.queryByText(en.conversation.composer.waitsAbove)).toBeNull();
     fireEvent.click(screen.getAllByRole("button", { name: "Send" }).at(-1)!);
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", content]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", content, null]]);
     expect(send).not.toHaveBeenCalled();
     expect(own).toHaveValue("");
   });
@@ -329,7 +329,7 @@ describe("a form", () => {
     fireEvent.change(card.getByLabelText("How many"), { target: { value: "3" } });
     fireEvent.click(card.getByRole("button", { name: en.chat.question.send }));
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", { n: 3 }]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", { n: 3 }, null]]);
   });
 
   it("shows the words that were chosen, not the values behind them", async () => {
@@ -595,7 +595,7 @@ describe("a text while the agent asks", () => {
     expect(button("Stop")).toBeEnabled();
     fireEvent.click(button(C.sendAsAnswer)!);
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", { a: "everything is fine, go on" }]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", { a: "everything is fine, go on" }, null]]);
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -617,7 +617,7 @@ describe("a text while the agent asks", () => {
     expect(button(C.asMessage)).toBeEnabled();
     fireEvent.keyDown(own(), { key: "Enter" });
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", { a: "blue" }]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", { a: "blue" }, null]]);
   });
 
   it("emptied and begun anew it belongs to the question; the next question asks again", async () => {
@@ -634,7 +634,7 @@ describe("a text while the agent asks", () => {
   });
 
   it("a text left over from before the reload is nobody's answer", async () => {
-    window.localStorage.setItem("chat.draft..c", "half a thought");
+    window.localStorage.setItem("chat.draft..c", "half a thought"); // the tab is gone
     server.write("t", turn("running"), { turn: "T" });
     server.write("q", asks({ a: { type: "string" } }), { turn: "T" });
     await show();
@@ -648,12 +648,14 @@ it("a permission: what is to be allowed, where it is answered, and no claim that
   await show();
   const card = within(screen.getByRole("region", { name: en.conversation.request.permission }));
   expect(card.getByText("$ rm -rf build")).toBeInTheDocument();
-  expect(document.querySelector('[data-step="ask"]')).toHaveTextContent("Permission$ rm -rf build");
+  expect(document.querySelector('[data-step="ask"]')).toBeNull(); // its card says it
   expect(card.getByRole("link", { name: en.conversation.request.openOther })).toHaveAttribute("href", "/sessions?all=1");
   fireEvent.change(field(), { target: { value: "no, do not" } });
   expect(screen.queryByText(en.conversation.composer.waitsAbove)).toBeNull();
   expect(screen.getByText(en.conversation.composer.waitsPermission)).toBeInTheDocument();
-  expect(button("Send")).toBeEnabled();
+  // It is taken, but goes out later: the button does not look like "now".
+  expect(button("Send")).toBeNull();
+  expect(button(en.conversation.composer.sendLater)).toBeEnabled();
 });
 
 it("a new, empty chat opens and can be written to, and claims nothing about an agent", async () => {
@@ -892,4 +894,124 @@ describe("a text that is not the operator's own", () => {
     expect(!!button("Take back")).toBe(mayTakeBack);
     expect(button("Try again")).toBeNull();
   });
+});
+
+describe("one place to answer", () => {
+  const begin = async (properties: object) => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("q", asks(properties), { turn: "T" });
+    await show();
+    return within(screen.getByRole("region", { name: en.chat.question.aria }));
+  };
+
+  it("one question in words: the field answers it, its card has 'Skip' only", async () => {
+    const card = await begin({ a: { type: "string" } });
+    expect(card.queryByRole("textbox")).toBeNull();
+    expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual([en.chat.question.skip]);
+    expect(card.getByText(en.conversation.question.below)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: en.conversation.composer.answer })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["several questions", { a: { type: "string", title: "A" }, b: { type: "string", title: "B" } }, 2],
+    ["a choice with an 'other'", { c: { type: "string", oneOf: COLOURS }, c__other: { type: "string" } }, 1],
+    ["a number", { n: { type: "number" } }, 0],
+  ])("%s keep their own fields in the card", async (_, properties, boxes) => {
+    const card = await begin(properties);
+    expect(card.queryAllByRole("textbox")).toHaveLength(boxes);
+    expect(card.queryByText(en.conversation.question.below)).toBeNull();
+  });
+
+  it("a second question in words keeps its field while the first one has the message field", async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("q", asks({ a: { type: "string" } }), { turn: "T" });
+    server.write("r", asks({ a: { type: "string" } }), { turn: "T" });
+    await show();
+    const [first, second] = screen.getAllByRole("region", { name: en.chat.question.aria }).map((c) => within(c));
+    expect([first.queryAllByRole("textbox").length, second.queryAllByRole("textbox").length]).toEqual([0, 1]);
+  });
+
+  it("the open question does not stand in the chain as well; answered, it does", async () => {
+    await begin({ a: { type: "string" } });
+    expect(document.querySelector('[data-step="ask"]')).toBeNull();
+    server.write("q", asks({ a: { type: "string" } }, { status: "answered", answer: { a: "blue" } }), { turn: "T" });
+    await tick();
+    expect(document.querySelector('[data-step="ask"]')).toHaveTextContent("blue");
+  });
+});
+
+it("the time the operator took is not the agent's work, two questions at once count once", async () => {
+  const at = (n: number) => ({ ts: stamp(n), began: stamp(n) });
+  server.write("t", { ...turn("ended"), began: stamp(0), ended_at: stamp(50) } as EntryEvent, { turn: "T" });
+  server.write("q", asks({ a: { type: "string" } }, { status: "answered", answer: { a: "x" }, ...at(5), ended_at: stamp(35) }), { turn: "T" });
+  server.write("r", asks({ a: { type: "string" } }, { status: "answered", answer: { a: "x" }, ...at(10), ended_at: stamp(30) }), { turn: "T" });
+  await show();
+  expect(button(/^Worked for 20 sec/)).toBeInTheDocument();
+});
+
+describe("Esc", () => {
+  const cancel = vi.fn(async (_: string) => undefined);
+  const running = async () => {
+    cancel.mockClear();
+    transport = server.transport({ cancel });
+    server.write("t", turn("running"), { turn: "T" });
+    await show();
+  };
+  const esc = (on: Element | Window = window, more = {}) => fireEvent.keyDown(on, { key: "Escape", bubbles: true, cancelable: true, ...more });
+
+  it("stops, as the button does, also from the field with text in it", async () => {
+    await running();
+    fireEvent.change(field(), { target: { value: "half" } });
+    esc(field());
+    await tick();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(field()).toHaveValue("half");
+  });
+
+  it("closes what is open first, the to-do list or a dialog, and ends no word of an IME with a stop", async () => {
+    server.write("p", { kind: "plan", items: [{ content: "one", status: "pending" }] }, { turn: "T" });
+    await running();
+    const list = document.querySelector('[data-region="todo"] button')!;
+    fireEvent.click(list);
+    esc();
+    expect([list.getAttribute("aria-expanded"), cancel.mock.calls.length]).toEqual(["false", 0]);
+    const dialog = document.body.appendChild(Object.assign(document.createElement("div"), { role: "dialog" }));
+    dialog.setAttribute("role", "dialog");
+    esc();
+    dialog.remove();
+    esc(field(), { isComposing: true });
+    expect(cancel).not.toHaveBeenCalled();
+    esc();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing when nothing works", async () => {
+    transport = server.transport({ cancel });
+    cancel.mockClear();
+    await show();
+    esc();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+});
+
+it("another open tab's draft is offered, taken with its files, and does not stand in both", async () => {
+  window.localStorage.setItem("chat.draft..c.other", JSON.stringify({ text: "typed over there", files: [{ id: "f", name: "a.txt" }], at: 5 }));
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { locks: { request: async (_: string, __: object, free: (lock: object) => unknown) => void free({}), query: async () => ({ held: [{ name: "chat.tab.other" }] }) } }));
+  vi.resetModules();
+  const { ConversationView: Fresh } = await import("../ConversationView");
+  render(<NextIntlClientProvider locale="en" messages={en}><Fresh chatId="c" /></NextIntlClientProvider>);
+  await tick();
+  expect(field()).toHaveValue("");
+  fireEvent.click(button(en.conversation.draft.take)!);
+  await tick();
+  expect(field()).toHaveValue("typed over there");
+  expect(screen.getByText("a.txt")).toBeInTheDocument();
+  expect(window.localStorage.getItem("chat.draft..c.other")).toBeNull();
+});
+
+it("a permission that is over names itself in the chain", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("p", { kind: "request", type: "permission", status: "declined", title: "$ rm -rf build" } as EntryEvent, { turn: "T" });
+  await show();
+  expect(document.querySelector('[data-step="ask"]')).toHaveTextContent("Permission$ rm -rf build");
 });

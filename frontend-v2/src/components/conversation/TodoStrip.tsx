@@ -1,7 +1,7 @@
 "use client";
 
 /** The agent's own to-do list: one line above the field, the list on a tap. */
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { IconCheck, IconChevronDown, IconChevronUp, IconCircle, IconListCheck, IconProgress } from "@tabler/icons-react";
 import { plain } from "@/lib/chatCore/steps";
@@ -17,9 +17,20 @@ export function TodoStrip({ todo }: { todo: PlanEvent }) {
   const id = useId();
   const done = todo.items.filter((i) => i.status === "completed").length;
   const current = todo.items.find((i) => i.status === "in_progress") ?? todo.items.find((i) => i.status === "pending");
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      setOpen(false);
+    };
+    // Before anybody else who listens to the window.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open]);
   const Chevron = open ? IconChevronDown : IconChevronUp;
   return (
-    <div data-region="todo" className="mx-auto w-full max-w-[728px] px-2 md:px-6">
+    <div data-region="todo" data-esc-open={open || undefined} className="mx-auto w-full max-w-[728px] px-2 md:px-6">
       <div className="rounded-lg hairline bg-ui-card">
         <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} title={t(open ? "hide" : "show")} className="flex h-8 w-full items-center gap-2 rounded-lg px-3 text-left text-xs touch:h-11">
           <IconListCheck aria-hidden className="size-3.5 shrink-0 text-ui-muted-foreground" stroke={STROKE} />

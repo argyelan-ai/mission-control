@@ -72,8 +72,10 @@ export interface Transport {
   send(message: OutgoingMessage): Promise<Taken>;
   /** `null` = the server does not know this message. */
   message(messageId: string): Promise<{ delivery: Delivery | null } | null>;
-  /** Answers a request by the key of its entry (`req:…`). */
-  answer(key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<void>;
+  /** Answers a request by the key of its entry (`req:…`). `question`: the
+   *  `fingerprint` it had when the operator saw it, if it had one; the server
+   *  refuses with `question_changed` when it is another one by now. */
+  answer(key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, question?: string | null): Promise<void>;
   /** Delivers a message of the server once more, with the server's own text. */
   again(messageId: string): Promise<Taken>;
   /** Takes back a message the agent does not have yet; refused otherwise. Can
@@ -90,6 +92,8 @@ export interface Transport {
 }
 
 const PAGE = 200;
+/** Going back in a long chat goes in larger pieces. */
+const OLDER_PAGE = 500;
 const TIMEOUT_MS = 15_000;
 /** A repeated stop waits up to 20 s for the answer of the first one. */
 const STOP_TIMEOUT_MS = 25_000;
@@ -161,7 +165,7 @@ export function httpTransport(chatId: string): Transport {
   const messagePath = (id: string) => `${base}/messages/${encodeURIComponent(id)}`;
   return {
     newest: () => call(`${base}/entries?limit=${PAGE}`),
-    older: (before) => call(`${base}/entries?limit=${PAGE}&before=${encodeURIComponent(before)}`),
+    older: (before) => call(`${base}/entries?limit=${OLDER_PAGE}&before=${encodeURIComponent(before)}`),
     probe: (rev) => call(`${base}/entries?limit=1&after_rev=${rev}`),
     stream: (afterRev, handlers) => openStream(`${BASE_URL}${base}/events?after_rev=${afterRev}`, handlers),
     send: ({ messageId, text, attachments }) => post("/messages", { messageId, text, attachments: attachments.map((a) => a.id) }),
@@ -176,7 +180,7 @@ export function httpTransport(chatId: string): Transport {
     again: (id) => call(`${messagePath(id)}/again`, { method: "POST" }),
     retract: (id) => call(messagePath(id), { method: "DELETE" }),
     cancel: (stopId) => post("/cancel", { takeBack: true, stopId }, STOP_TIMEOUT_MS),
-    answer: (key, action, content) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content }),
+    answer: (key, action, content, question) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content, ...(question ? { question } : {}) }),
     setMode: (mode) => post("/mode", { mode }),
     upload: (file, signal) => {
       const form = new FormData();

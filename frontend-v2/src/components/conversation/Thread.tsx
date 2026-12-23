@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useContext, useMemo, useRef } from "react";
+import { memo, useContext, useEffect, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { IconArrowDown } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
@@ -11,7 +11,8 @@ import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { Foreign } from "./Foreign";
 import { Guard } from "./Guard";
 import { LocalMessage, SentMessage, SignIn } from "./OperatorMessage";
-import { MayWrite, OtherViewLink } from "./PermissionCard";
+import { MayWrite, OtherViewLink, isAnswerable } from "./PermissionCard";
+import { isFieldQuestion } from "./question";
 import { NoteText } from "./StepRow";
 import { Turn } from "./Turn";
 import { waitsForRest } from "./useDraft";
@@ -44,6 +45,9 @@ function TakeBack({ item, onTakeBack }: { item: NoteItem; onTakeBack: (id: strin
   return <Button variant="ghost" size="sm" className="-ml-2.5 self-start text-ui-foreground touch:-ml-3" onClick={() => void onTakeBack(id)}>{t("takeBack")}</Button>;
 }
 
+/** How far above the picture older entries are asked for. */
+const AHEAD = 2_000;
+
 const Centered = ({ children }: { children: React.ReactNode }) => <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center text-sm text-ui-muted-foreground">{children}</div>;
 
 /** Drawn again for the chat, not for every letter typed into the field. */
@@ -60,6 +64,17 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
   const [first] = items;
   const { box, content, atEnd, toEnd, isReading, anchor } = useFollow(first ? ("type" in first ? first.key : first.messageId) : null);
 
+  // Going up in a long chat brings what is older by itself, before the top is
+  // reached. The button stays for the case that it did not come.
+  const top = useRef<HTMLDivElement>(null);
+  const { from } = store;
+  useEffect(() => {
+    if (!from || !top.current || typeof IntersectionObserver === "undefined") return;
+    const seen = new IntersectionObserver(([e]) => e.isIntersecting && void session.loadOlder(), { root: box.current, rootMargin: `${AHEAD}px 0px 0px 0px` });
+    seen.observe(top.current);
+    return () => seen.disconnect();
+  }, [session, from, box]);
+
   // What is new for somebody who scrolled up: answers and questions that were
   // not there when they left the end. Steps are not worth a number.
   const known = useRef<Set<string> | null>(null);
@@ -75,6 +90,9 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
   const frozen = silent || chat.link.kind !== "ok" && chat.link.kind !== "back";
   const missed = chat.away;
   const away = useMemo(() => (missed ? { firstKey: missed.firstKey, label: t("away", { count: missed.count }) } : null), [missed, t]);
+  // The field answers the first question that can be answered here.
+  const asked = timeline.items.flatMap((i) => (i.type === "turn" ? i.waiting : [])).find((w) => isAnswerable(w.request));
+  const fieldQuestion = asked && isFieldQuestion(asked.request) ? asked.key : null;
   const part = <p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>;
 
   let body: React.ReactNode;
@@ -106,7 +124,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
         const runs = item.turn?.status === "running";
         // A helper can work on after its turn: its clock must stand still as well.
         const moves = runs || item.steps.some((s) => s.status === "running" || s.helpers?.some((h) => h.status === "running"));
-        return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} /></Guard>;
+        return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} fieldQuestion={item.waiting.some((w) => w.key === fieldQuestion) ? fieldQuestion : null} /></Guard>;
       }
       const divider = away?.firstKey === item.key ? <Divider key="away">{away.label}</Divider> : null;
       if (item.type === "note") return [divider, <Guard key={item.key} of={item} instead={part}>{"code" in item.note && item.note.code === "no_record" ? <Foreign origin="none" text={item.note.text} /> : item.note.kind === "message" ? <Foreign origin={item.note.origin} text={item.note.text} cut={item.waits?.cut} waits={item.waits?.state} differs={item.note.differs} withdrawn={item.note.withdrawn}><TakeBack item={item} onTakeBack={session.retract} /></Foreign> : <p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>}</Guard>];
@@ -117,6 +135,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div ref={box} data-scroller className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 [overflow-anchor:none] [scrollbar-width:none] md:px-6">
+        <div ref={top} aria-hidden />
         <div ref={content} className="mx-auto flex max-w-[680px] flex-col gap-4 pt-4 pb-6 md:pt-8 md:pb-12">
           {store.loaded && store.from ? (
             <Button variant="ghost" className="self-center" disabled={chat.loadingOlder} onClick={() => void session.loadOlder()}>

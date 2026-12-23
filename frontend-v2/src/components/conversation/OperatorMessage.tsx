@@ -51,7 +51,7 @@ function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean;
 
 /** The line below the bubble; `status` announces its changes. */
 const Line = ({ children }: { children: React.ReactNode }) => (
-  <div role="status" className="flex max-w-full flex-wrap items-center justify-end gap-x-1 text-xs text-ui-muted-foreground touch:min-h-11">{children}</div>
+  <div role="status" className="flex max-w-[85%] flex-wrap items-center gap-x-1 text-xs text-ui-muted-foreground touch:min-h-11">{children}</div>
 );
 
 /** The buttons of a line stay together, also when the line breaks. */
@@ -129,7 +129,7 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
       ) : null}
       {phase === "doubtful" ? (
         <Line>
-          <span className="pr-1 text-right">{t("message.doubtful")}</span>
+          <span className="pr-1">{t("message.doubtful")}</span>
           <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => onEdit(item.messageId)}>{t("message.toField")}</Button>
         </Line>
       ) : null}
@@ -147,7 +147,7 @@ export const LocalMessage = memo(function LocalMessage({ item, onRetry, onDiscar
         <Line>
           <Trouble>{t("message.unconfirmed")}</Trouble>
           <Retry onClick={() => onRetry(item.messageId)} />
-          <span className="w-full text-right">{t("message.unconfirmedHint")}</span>
+          <span>{t("message.unconfirmedHint")}</span>
         </Line>
       ) : null}
       {phase === "failed" ? (
@@ -224,14 +224,14 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
           {status.newest && may ? <Retry onClick={() => onRetry(item)} /> : null}
           <Button variant="ghost" size="icon-sm" aria-label={t("message.dismiss")} title={t("message.dismiss")} onClick={() => setClosed(status.attempt)}><IconX aria-hidden stroke={STROKE} /></Button>
         </Actions>
-        {status.newest && status.steps ? <span className="w-full text-right">{t("message.brokenSteps", { count: status.steps })}</span> : null}
+        {status.newest && status.steps ? <span>{t("message.brokenSteps", { count: status.steps })}</span> : null}
       </>
     );
   }
   return (
     <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
       <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />
-      <div className="text-right"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
+      <div className="max-w-[85%]"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
       {line ? <Line>{line}</Line> : null}
     </article>
   );

@@ -10,12 +10,13 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { IconAlertCircle, IconArrowUp, IconFile, IconListCheck, IconPlayerStopFilled, IconPlus, IconRefresh, IconX } from "@tabler/icons-react";
+import { IconAlertCircle, IconArrowUp, IconClockUp, IconFile, IconListCheck, IconPlayerStopFilled, IconPlus, IconRefresh, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { LiveDot, Ring, Spinner } from "@/components/foundation/Indicators";
 import { HarnessIcon } from "@/components/shared/HarnessIcon";
 import { useNow } from "@/hooks/useNow";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
+import { waitedFor } from "@/lib/chatCore/steps";
 import { serverNow } from "@/lib/chatCore/transport";
 import { useEffortWord } from "@/lib/effortWord";
 import { cn } from "@/lib/utils";
@@ -28,11 +29,14 @@ import { freeField } from "./question";
 
 const STROKE = 1.75;
 const MAX_ROWS = 8;
+/** What closes with Esc before Stop is meant. */
+const OPEN = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-esc-open]";
 
-function WorkingFor({ since }: { since: string }) {
+/** `waited`: the time the operator took for a question is not the agent's. */
+function WorkingFor({ since, waited }: { since: string; waited: number }) {
   const t = useTranslations("conversation.composer");
   useNow(1000);
-  return <span className="tabular-nums">{t("working", { clock: clock(serverNow() - Date.parse(since)) })}</span>;
+  return <span className="tabular-nums">{t("working", { clock: clock(serverNow() - Date.parse(since) - waited) })}</span>;
 }
 
 /** A mouse or a trackpad: taking the focus opens no keyboard over the chat. */
@@ -82,12 +86,13 @@ function Status({ chat, text, elsewhere, onAnswer, onSkip, skipStops, stopHere, 
       <LineButton disabled={chat.stopping !== null || !work} onClick={onStop}>{chat.stopping ? <Spinner /> : <IconPlayerStopFilled aria-hidden className="size-3" />}{t(chat.stopping ? "composer.stopping" : stopUnconfirmed ? "composer.stopAgain" : "composer.stop")}</LineButton>
     </span>
   ) : null;
+  const waited = chat.timeline.items.reduce((n, i) => (i.type === "turn" && i.turn?.status === "running" ? n + waitedFor(i.steps, serverNow()) : n), 0);
   let line: ReactNode;
   if (stopUnconfirmed) line = <><IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} /><span className="min-w-0 flex-1">{t("turn.stopUnconfirmed")}</span></>;
   else if (text) line = <span className="min-w-0 flex-1">{t(`composer.${{ answer: "isAnswer", choose: "begunBefore", blocked: "waitsAbove" }[text]}`)}</span>;
   else if (elsewhere) line = <span className="min-w-0 flex-1">{t("composer.waitsPermission")}</span>;
   else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
-  else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
+  else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} waited={waited} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
   // With a very large font the words take the whole width and scroll, so that
   // the conversation keeps its place; Stop stays on top, always in sight.
   return (
@@ -184,6 +189,20 @@ function PlanHint({ session, chat }: { session: ChatSession; chat: ChatSnapshot 
   );
 }
 
+/** What stands unsent in another tab that is open. */
+function OtherDraft({ draft }: { draft: Draft }) {
+  const t = useTranslations("conversation");
+  const { other } = draft;
+  if (!other) return null;
+  return (
+    <div role="status" data-region="other-draft" className="flex items-center gap-2 px-2 text-xs text-ui-muted-foreground md:px-1">
+      <span className="line-clamp-2 min-w-0 flex-1">{other.text.trim() ? t("draft.other", { text: other.text.trim().slice(0, 120) }) : t("draft.otherFiles")}</span>
+      <LineButton onClick={draft.takeOther}>{t("draft.take")}</LineButton>
+      <Button variant="ghost" size="icon-sm" aria-label={t("link.close")} onClick={draft.dismissOther}><IconX aria-hidden stroke={STROKE} /></Button>
+    </div>
+  );
+}
+
 export function Composer({ session, chat, draft }: { session: ChatSession; chat: ChatSnapshot; draft: Draft }) {
   const t = useTranslations("conversation");
   const field = useRef<HTMLTextAreaElement>(null);
@@ -211,6 +230,9 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
 
   const ready = something && isForThisView(chat.store.state) && !draft.uploading && !draft.broken && !answering && chat.store.loaded && !chat.store.gone;
   const canSend = ready && (textFor === "answer" || (!textFor && !locked));
+  /** The agent waits for something that is answered elsewhere: a message is
+   *  taken, but goes out later. */
+  const later = canSend && !ask && open.length > 0;
   const canStop = work !== null && can?.cancel !== "no";
   const showStop = canStop && !something;
 
@@ -243,7 +265,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     if (!ready || !ask || !free) return;
     setAnswering(true);
     // The words stay in the field until the question has them.
-    if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() })) draft.clear();
+    if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() }, ask.request.fingerprint)) draft.clear();
     setAnswering(false);
   };
   const send = () => {
@@ -256,7 +278,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   const skip = async () => {
     if (!ask || !ready) return;
     setAnswering(true);
-    if (await session.answer(ask.key, "cancel")) {
+    if (await session.answer(ask.key, "cancel", undefined, ask.request.fingerprint)) {
       session.send(draft.text.trim(), draft.ready);
       draft.clear();
     }
@@ -266,6 +288,17 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     await session.cancel();
     if (atDesk()) field.current?.focus({ preventScroll: true });
   };
+  // Esc: whatever is open closes itself first and keeps the key; then it is Stop.
+  const onEsc = useRef(() => {});
+  useEffect(() => void (onEsc.current = () => canStop && !chat.stopping && void stop()));
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.repeat || e.isComposing || e.defaultPrevented || document.querySelector(OPEN)) return;
+      onEsc.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const onKeyDown = (e: KeyboardEvent) => {
     // An IME ends a word with Enter: not a message.
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -289,9 +322,10 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
 
   return (
     <div className="mx-auto w-full max-w-[728px] px-2 pb-safe md:mb-3 md:px-6">
+      <OtherDraft draft={draft} />
       <PlanHint session={session} chat={chat} />
       <Status chat={chat} text={textFor} elsewhere={!ask && open.length > 0} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} onStop={() => void stop()} />
-      <div data-composer className="@container ui-focus-within rounded-xl hairline bg-ui-card">
+      <div data-composer className="@container relative z-20 ui-focus-within rounded-xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />
         <textarea
           ref={field}
@@ -320,8 +354,8 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
               {stopping ? <Spinner /> : <IconPlayerStopFilled aria-hidden className="size-3.5" />}
             </Button>
           ) : (
-            <Button variant={canSend ? "primary" : "secondary"} size="icon" aria-label={t("composer.send")} title={t("composer.send")} disabled={!canSend} onClick={send} className={cn("rounded-full", !canSend && "bg-ui-muted text-ui-muted-foreground disabled:opacity-100")}>
-              {answering ? <Spinner /> : <IconArrowUp aria-hidden stroke={2} />}
+            <Button variant={canSend && !later ? "primary" : "secondary"} size="icon" aria-label={t(later ? "composer.sendLater" : "composer.send")} title={t(later ? "composer.sendLater" : "composer.send")} disabled={!canSend} onClick={send} className={cn("rounded-full", !canSend && "bg-ui-muted text-ui-muted-foreground disabled:opacity-100")}>
+              {answering ? <Spinner /> : later ? <IconClockUp aria-hidden stroke={STROKE} /> : <IconArrowUp aria-hidden stroke={2} />}
             </Button>
           )}
         </div>

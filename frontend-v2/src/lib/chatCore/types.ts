@@ -126,6 +126,9 @@ export interface RequestEvent extends Base, Recorded {
   title?: string | null;
   input?: Record<string, unknown> | null;
   answer?: unknown;
+  ended_at?: string | null;
+  /** Names the question as it stands: goes back with the answer, unchanged. */
+  fingerprint?: string | null;
   reason?: string | null;
 }
 

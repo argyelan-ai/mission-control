@@ -5,9 +5,10 @@
  * lives here is only what this device knows about itself (its connection, its
  * unsent messages, a command under way).
  */
-import { createOutbox, type Outbox, type OutboxItem, type Told } from "./outbox";
+import { createOutbox, type Outbox, type Draft, type OtherDraft, type OutboxItem, type Told } from "./outbox";
 import { EMPTY, comparePosition, reduce, visibleEntries, type ChatAction, type ChatStore, type Position } from "./store";
 import { buildTimeline, isReadable, waitingOf, type MessageItem, type Timeline } from "./timeline";
+import type { Tab } from "./tab";
 import { Refused, type StreamFrame, type Transport, type Withdrawn } from "./transport";
 import type { SentAttachment } from "./types";
 
@@ -95,6 +96,8 @@ export interface SessionOptions {
   userId?: string;
   /** Who is signed in on this device right now; `null` = nobody. */
   person?: () => string | null;
+  /** This tab among the open ones; without it every page is the only one. */
+  tab?: Tab;
   storage?: Storage | null;
   online?: () => boolean;
   now?: () => number;
@@ -149,7 +152,7 @@ export class ChatSession {
 
   constructor(chatId: string, transport: Transport, private readonly options: SessionOptions = {}) {
     const storage = options.storage !== undefined ? options.storage : typeof window === "undefined" ? null : window.localStorage;
-    this.outboxStore = createOutbox(chatId, storage, options.userId ?? "");
+    this.outboxStore = createOutbox(chatId, storage, options.userId ?? "", options.tab?.name);
     this.online = options.online ?? (() => typeof navigator === "undefined" || navigator.onLine);
     this.person = options.person ?? (() => options.userId ?? "");
     this.transport = this.guarded(transport);
@@ -845,9 +848,9 @@ export class ChatSession {
     for (const m of missing) void this.bringBack(m.messageId);
   };
 
-  readonly answer = async (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<boolean> => {
+  readonly answer = async (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, question?: string | null): Promise<boolean> => {
     try {
-      await this.transport.answer(key, action, content);
+      await this.transport.answer(key, action, content, question);
       return true;
     } catch (e) {
       if (isSignedOut(e)) this.signedOut();
@@ -871,8 +874,19 @@ export class ChatSession {
     this.set({ told: { ...this.snap.told, [what]: true } });
   };
 
-  readonly draft = (): string => this.outboxStore.draft();
-  readonly saveDraft = (text: string): void => this.outboxStore.saveDraft(text);
+  readonly draft = (): Draft => this.outboxStore.draft();
+  readonly saveDraft = (draft: Draft): void => this.outboxStore.saveDraft(draft);
+  readonly isDraftTaken = (e: Pick<StorageEvent, "key" | "newValue">): boolean => this.outboxStore.isDraftTaken(e);
+  /** What another tab has not sent. `left`: that tab is gone, so it is ours. */
+  readonly otherDraft = async (): Promise<(OtherDraft & { left: boolean }) | null> => {
+    await this.options.tab?.settled;
+    const open = (await this.options.tab?.open()) ?? new Set<string>();
+    const [mine, others] = [this.outboxStore.draft(), this.outboxStore.otherDrafts()];
+    const same = (d: Draft) => d.text === mine.text && !d.files.length;
+    const found = others.find((d) => !open.has(d.tab) && !same(d)) ?? others.find((d) => !same(d));
+    return found ? { ...found, left: !open.has(found.tab) } : null;
+  };
+  readonly dropDraft = (tab: string): void => this.outboxStore.dropDraft(tab);
 
   private notify(code: string) {
     this.set({ notice: { code, at: this.now() } });

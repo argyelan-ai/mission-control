@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { remember } from "./Picture";
-import type { OutboxItem } from "@/lib/chatCore/outbox";
+import type { OtherDraft, OutboxItem } from "@/lib/chatCore/outbox";
 import { Refused } from "@/lib/chatCore/transport";
 import type { SentAttachment } from "@/lib/chatCore/types";
 
@@ -21,13 +21,15 @@ export interface DraftFile {
 }
 
 let nextKey = 0;
+const asFiles = (sent: SentAttachment[]): DraftFile[] => sent.map((a) => ({ key: `f${nextKey++}`, name: a.name, sent: a, error: null, file: null }));
 
 /** Others of the same stop are still on their way back. */
 export const waitsForRest = (i: OutboxItem, all: OutboxItem[]): boolean => !!i.batch && all.some((o) => o.batch === i.batch && o.phase === "returning");
 
 export function useDraft(session: ChatSession, chat: ChatSnapshot) {
-  const [text, setTextState] = useState(() => session.draft());
-  const [files, setFiles] = useState<DraftFile[]>([]);
+  const [kept] = useState(session.draft);
+  const [text, setText] = useState(kept.text);
+  const [files, setFiles] = useState<DraftFile[]>(() => asFiles(kept.files));
   const [returned, setReturned] = useState(0);
   /** How many files are here, for the limit. */
   const held = useRef(0);
@@ -35,10 +37,8 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   const uploads = useRef(new Map<string, AbortController>());
   useEffect(() => () => uploads.current.forEach((u) => u.abort()), []);
 
-  const setText = useCallback((next: string) => {
-    setTextState(next);
-    session.saveDraft(next);
-  }, [session]);
+  // Stored as it changes, with the ids of what is uploaded already.
+  useEffect(() => session.saveDraft({ text, files: files.flatMap((f) => (f.sent ? [f.sent] : [])) }), [session, text, files]);
 
   const upload = useCallback((key: string, file: File) => {
     const patch = (p: Partial<DraftFile>) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, ...p } : f)));
@@ -74,14 +74,10 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
 
   /** Puts a message back into the field, before what is already typed. */
   const putBack = useCallback((old: string, attachments: SentAttachment[]) => {
-    setTextState((now) => {
-      const next = now.trim() ? `${old}\n\n${now}` : old;
-      session.saveDraft(next);
-      return next;
-    });
+    setText((now) => (now.trim() ? `${old}\n\n${now}` : old));
     setReturned((n) => n + 1);
-    setFiles((fs) => [...attachments.map((a) => ({ key: `f${nextKey++}`, name: a.name, sent: a, error: null, file: null })), ...fs]);
-  }, [session]);
+    setFiles((fs) => [...asFiles(attachments), ...fs]);
+  }, []);
 
   // Taken back from the server, or a failed one to be changed: into the field,
   // the first one on top. Read from the session: it is current, `chat` may not be.
@@ -96,6 +92,36 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
     }
   }, [outbox, session, putBack]);
 
+  // Another tab's draft: of one that is gone it comes back by itself, of one
+  // that is open it is offered.
+  const [other, setOther] = useState<OtherDraft | null>(null);
+  const take = useCallback((d: OtherDraft) => {
+    session.dropDraft(d.tab);
+    putBack(d.text, d.files);
+    setOther(null);
+  }, [session, putBack]);
+  const isEmpty = useRef(true);
+  useEffect(() => void (isEmpty.current = !text.trim() && !files.length), [text, files]);
+  useEffect(() => {
+    let on = true;
+    const look = () => void session.otherDraft().then((d) => on && (d?.left && isEmpty.current ? take(d) : setOther(d)));
+    look();
+    const seen = () => document.visibilityState === "visible" && look();
+    // Taken over there: it must not stand in two fields.
+    const taken = (e: StorageEvent) => {
+      if (!session.isDraftTaken(e)) return;
+      setText("");
+      setFiles([]);
+    };
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener("storage", taken);
+    return () => {
+      on = false;
+      document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener("storage", taken);
+    };
+  }, [session, take]);
+
   const ready = files.filter((f) => f.sent).map((f) => f.sent!);
   return {
     text,
@@ -104,6 +130,10 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
     attach,
     retry,
     remove,
+    /** What another open tab has not sent. */
+    other,
+    takeOther: () => other && take(other),
+    dismissOther: () => setOther(null),
     /** Counts up whenever a text came back. */
     returned,
     ready,

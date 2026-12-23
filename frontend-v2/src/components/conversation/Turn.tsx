@@ -12,7 +12,7 @@ import { Button } from "@/components/foundation/Button";
 import { Divider, Spinner } from "@/components/foundation/Indicators";
 import { Dialog } from "@/components/foundation/Overlay";
 import { lineDiff } from "@/lib/chatCore/lineDiff";
-import { wholeChange, type FileChange } from "@/lib/chatCore/steps";
+import { waitedFor, wholeChange, type FileChange } from "@/lib/chatCore/steps";
 import type { TurnItem } from "@/lib/chatCore/timeline";
 import { cn } from "@/lib/utils";
 import { Counts, Diff } from "./Diff";
@@ -34,8 +34,9 @@ function useLabel(item: TurnItem, stopping: boolean, silent: boolean): string {
   if (turn.code === "stop_incomplete") return t("turn.stopOpen");
   const ms = turn.beginning === "unknown" ? null : between(turn.began ?? turn.ts, turn.ended_at);
   if (ms === null) return t("turn.workedNoTime");
+  const worked = Math.max(0, ms - waitedFor(item.steps, Date.parse(turn.ended_at ?? "")));
   const key = turn.reason === "cancelled" ? "stopped" : turn.reason === "error" || turn.reason === "interrupted" ? "broken" : "worked";
-  return t(`turn.${key}`, { duration: duration(t, ms) });
+  return t(`turn.${key}`, { duration: duration(t, worked) });
 }
 
 function HeaderIcon({ item, frozen }: { item: TurnItem; frozen: boolean }) {
@@ -116,9 +117,11 @@ interface TurnProps {
   /** The reader is not at the end: nothing may fold away under their eyes. */
   isReading: () => boolean;
   onAnswer: AnswerFn;
+  /** The question the message field answers. */
+  fieldQuestion: string | null;
 }
 
-export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, isReading, onAnswer }: TurnProps) {
+export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, isReading, onAnswer, fieldQuestion }: TurnProps) {
   const t = useTranslations("conversation");
   const { turn, steps } = item;
   const running = turn?.status === "running";
@@ -133,8 +136,10 @@ export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, i
   const hold = useHold();
   const label = useLabel(item, stopping, silent);
 
-  const kinds = [...new Set(steps.map((s) => s.kind))].slice(0, 3);
-  const rest = steps.length - kinds.length;
+  // An open question stands in its card.
+  const done = steps.filter((s) => s.status !== "waiting");
+  const kinds = [...new Set(done.map((s) => s.kind))].slice(0, 3);
+  const rest = done.length - kinds.length;
   const newStep = away ? steps.findIndex((s) => s.key === away.firstKey) : -1;
   const newAnswer = away ? item.answers.findIndex((a) => a.key === away.firstKey) : -1;
   // Inside a folded chain the line cannot be seen: it moves above the turn.
@@ -149,18 +154,18 @@ export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, i
           {turn ? (
             <button
               type="button"
-              aria-expanded={steps.length ? open : undefined}
-              aria-controls={steps.length ? id : undefined}
-              disabled={!steps.length}
+              aria-expanded={done.length ? open : undefined}
+              aria-controls={done.length ? id : undefined}
+              disabled={!done.length}
               onClick={(e) => hold(e.currentTarget, () => setChoice(!open))}
-              className={cn("-ml-1.5 flex h-8 w-fit max-w-full items-center gap-2 rounded-md px-1.5 text-sm touch:h-11", steps.length > 0 && "hover:bg-ui-muted", item.waiting.length ? "text-ui-warn" : running ? "text-ui-foreground" : "text-ui-muted-foreground")}
+              className={cn("-ml-1.5 flex h-8 w-fit max-w-full items-center gap-2 rounded-md px-1.5 text-sm touch:h-11", done.length > 0 && "hover:bg-ui-muted", item.waiting.length ? "text-ui-warn" : running ? "text-ui-foreground" : "text-ui-muted-foreground")}
             >
               <HeaderIcon item={item} frozen={frozen} />
               <span className="truncate">{label}</span>
-              {steps.length ? (
+              {done.length ? (
                 <>
                   {open ? <IconChevronDown aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} /> : <IconChevronRight aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} />}
-                  <span className="sr-only">{t("turn.steps", { count: steps.length })}</span>
+                  <span className="sr-only">{t("turn.steps", { count: done.length })}</span>
                   <span aria-hidden className="ml-1 flex items-center gap-1.5 text-ui-muted-foreground">
                     {kinds.map((k) => {
                       const KindIcon = STEP_ICON[k];
@@ -174,12 +179,13 @@ export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, i
           ) : (
             <p className="pb-1 text-xs text-ui-muted-foreground">{t("earlier")}</p>
           )}
-          {steps.length ? (
+          {done.length ? (
             <div id={id} hidden={!open} className="mt-1">
               {open ? (
                 <ol className="relative flex flex-col" onClick={openNearest}>
                   <li aria-hidden className="absolute top-3.5 bottom-3.5 left-2.5 w-px -translate-x-1/2 bg-ui-border" />
-                  {steps.map((s, i) => [
+                  {/* While its card is open below, the question does not stand here too. */}
+                  {steps.map((s, i) => s.status === "waiting" ? null : [
                     away && i === newStep && !above ? <li key="away" className="relative z-10 bg-ui-background"><Divider>{away.label}</Divider></li> : null,
                     <Guard key={s.key} of={s} instead={<li className="py-1 pl-7.5 text-sm text-ui-muted-foreground">{t("broken.part")}</li>}><StepRow step={s} frozen={frozen} /></Guard>,
                   ])}
@@ -189,7 +195,7 @@ export const Turn = memo(function Turn({ item, frozen, stopping, silent, away, i
           ) : null}
         </div>
       ) : null}
-      {item.waiting.map((w) => (isAnswerable(w.request) ? <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><QuestionCard id={w.key} request={w.request} onAnswer={onAnswer} /></Guard> : <PermissionCard key={w.key} request={w.request} />))}
+      {item.waiting.map((w) => (isAnswerable(w.request) ? <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><QuestionCard id={w.key} inField={w.key === fieldQuestion} request={w.request} onAnswer={onAnswer} /></Guard> : <PermissionCard key={w.key} request={w.request} />))}
       {away && newAnswer >= 0 ? <Divider>{away.label}</Divider> : null}
       {/* The growing text has the key of its entry, so the stored one takes over in place. */}
       {item.answers.map((a) => <Guard key={a.key} of={a.text} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><Prose text={a.text} growing={a.growing} /></Guard>)}

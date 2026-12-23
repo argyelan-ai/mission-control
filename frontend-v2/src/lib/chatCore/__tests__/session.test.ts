@@ -343,22 +343,22 @@ describe("sending", () => {
     s = await open();
     expect(phases(s)).toEqual([["failed one", "failed", "no_connection"]]);
     expect(s.getSnapshot().outbox[0].attachments).toMatchObject([{ id: "f", name: "a.png" }]);
-    s.saveDraft("half a thou");
-    expect((await open()).draft()).toBe("half a thou");
+    s.saveDraft({ text: "half a thou", files: [] });
+    expect((await open()).draft().text).toBe("half a thou");
   });
 
   it("belongs to the person signed in, and signing out leaves nothing on the device", async () => {
     const who = (userId: string) => new ChatSession("c1", server.transport(), { storage, online: () => false, userId, newId: () => `id-${userId}` });
     const [a, b] = [who("a"), who("b")];
     a.send("secret");
-    a.saveDraft("half");
+    a.saveDraft({ text: "half", files: [] });
     await tick();
-    expect([who("a").getSnapshot().outbox.length, who("a").draft()]).toEqual([1, "half"]);
-    expect([who("b").getSnapshot().outbox.length, b.draft()]).toEqual([0, ""]);
+    expect([who("a").getSnapshot().outbox.length, who("a").draft().text]).toEqual([1, "half"]);
+    expect([who("b").getSnapshot().outbox.length, b.draft().text]).toEqual([0, ""]);
     storage.setItem("mc_auth_token", "t");
     storage.setItem("mc_theme", "dark");
     clearToken(); // a session that ran out keeps them
-    expect(who("a").draft()).toBe("half");
+    expect(who("a").draft().text).toBe("half");
     signOut();
     expect(Object.keys(storage).sort()).toEqual(["chat.forgotten", "mc_theme"]);
   });
@@ -624,7 +624,7 @@ describe("nothing typed is lost, and nothing is claimed that nobody knows", () =
     signOut();
     fail(new Refused(401, "signed_out"));
     await tick(100);
-    s.saveDraft("secret too");
+    s.saveDraft({ text: "secret too", files: [] });
     s.send("secret three");
     await tick(100);
     expect(JSON.stringify({ ...storage })).not.toContain("secret");
@@ -1068,4 +1068,56 @@ it("the question has changed since it was seen: that is said, and it stays open"
   const s = await open({ answer: async () => { throw new Refused(409, "question_changed"); } });
   expect(await s.answer("q", "accept", { a: true })).toBe(false);
   expect(s.getSnapshot().notice?.code).toBe("question_changed");
+});
+
+describe("one draft per tab", () => {
+  const FILE = { id: "f1", name: "a.png", size: 3, mime: "image/png" };
+  let alive: string[] | null;
+  const tab = (name: string) => {
+    const s = new ChatSession("c1", server.transport(), { storage, tab: { name: () => name, settled: Promise.resolve(), open: async () => (alive ? new Set(alive) : null) } });
+    sessions.push(s);
+    return s;
+  };
+  beforeEach(() => void (alive = ["one", "two"]));
+
+  it("two open tabs keep their own, with the ids of uploaded files, and see the other's as an offer", async () => {
+    const [one, two] = [tab("one"), tab("two")];
+    one.saveDraft({ text: "from one", files: [FILE] });
+    two.saveDraft({ text: "from two", files: [] });
+    expect([tab("one").draft(), tab("two").draft().text]).toMatchObject([{ text: "from one", files: [FILE] }, "from two"]);
+    expect(await two.otherDraft()).toMatchObject({ tab: "one", text: "from one", files: [FILE], left: false });
+  });
+
+  it("a tab that is gone leaves its draft; without locks every other one counts as gone", async () => {
+    tab("one").saveDraft({ text: "left behind", files: [] });
+    alive = ["two"];
+    expect(await tab("two").otherDraft()).toMatchObject({ text: "left behind", left: true });
+    alive = null;
+    expect(await tab("two").otherDraft()).toMatchObject({ left: true });
+  });
+
+  it("taken over it is gone from the other tab, which hears of it", async () => {
+    const [one, two] = [tab("one"), tab("two")];
+    one.saveDraft({ text: "mine", files: [] });
+    two.dropDraft("one");
+    expect(one.draft().text).toBe("");
+    expect(one.isDraftTaken({ key: "chat.draft..c1.one", newValue: null })).toBe(true);
+    expect(two.isDraftTaken({ key: "chat.draft..c1.one", newValue: null })).toBe(false);
+  });
+
+  it("a draft from before, bare text, is found; one with the same words is no offer", async () => {
+    storage.setItem("chat.draft..c1", "{ not json, just typed");
+    expect(await tab("two").otherDraft()).toMatchObject({ tab: "", text: "{ not json, just typed", left: true });
+    tab("two").saveDraft({ text: "{ not json, just typed", files: [] });
+    expect(await tab("two").otherDraft()).toBeNull();
+  });
+});
+
+it("the fingerprint of the question goes back unchanged, and nothing when there is none", async () => {
+  const bodies: string[] = [];
+  vi.stubGlobal("fetch", async (_: string, init: { body: string }) => (bodies.push(init.body), new Response("{}")));
+  await httpTransport("c").answer("q", "accept", { a: 1 }, "f-9");
+  await httpTransport("c").answer("q", "cancel", undefined, null);
+  expect(bodies.map((b) => JSON.parse(b))).toEqual([{ action: "accept", content: { a: 1 }, question: "f-9" }, { action: "cancel" }]);
+  vi.unstubAllGlobals();
 });

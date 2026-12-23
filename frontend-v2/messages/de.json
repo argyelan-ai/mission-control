@@ -6851,8 +6851,9 @@
       "begunBefore": "Der Agent hat etwas gefragt, während du geschrieben hast",
       "sendAsAnswer": "Als Antwort senden",
       "asMessage": "Frage überspringen und als Nachricht senden",
-      "waitsPermission": "Der Agent wartet auf etwas, das du in der anderen Ansicht beantwortest",
-      "readOnly": "Du kannst diesen Chat lesen, aber nicht darin schreiben."
+      "waitsPermission": "Der Agent wartet auf etwas, das du in der anderen Ansicht beantwortest. Eine Nachricht geht erst danach hinaus.",
+      "readOnly": "Du kannst diesen Chat lesen, aber nicht darin schreiben.",
+      "sendLater": "Senden, geht hinaus, wenn der Agent weitermacht"
     },
     "todo": {
       "progress": "{done} von {total} erledigt",
@@ -6928,7 +6929,8 @@
       "missing": "{count, plural, one {# Antwort fehlt noch} other {# Antworten fehlen noch}}",
       "several": "Mehrere möglich",
       "optional": "freiwillig",
-      "none": "Noch nichts beantwortet"
+      "none": "Noch nichts beantwortet",
+      "below": "Schreib deine Antwort unten ins Feld."
     },
     "say": {
       "finished": "Antwort fertig",
@@ -6949,6 +6951,11 @@
       "voice": "Von der Stimme für dich geschrieben, in ihren eigenen Worten",
       "request": "Von einem Agenten geschrieben, du hast es nur freigegeben",
       "other": "Es ist nicht bekannt, wer das geschrieben hat"
+    },
+    "draft": {
+      "other": "Nicht gesendet, aus einem anderen Tab: „{text}“",
+      "otherFiles": "Dateien aus einem anderen Tab, nicht gesendet",
+      "take": "Hierher holen"
     }
   },
   "errorPage": {

@@ -18,19 +18,20 @@ import { Prose } from "./Prose";
 import { MayWrite } from "./PermissionCard";
 import { choiceLabel, isRequired, questionFields } from "./question";
 
-export type AnswerFn = (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>) => Promise<boolean>;
+export type AnswerFn = (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, question?: string | null) => Promise<boolean>;
 type Value = string | boolean | string[];
 
 const filled = (v: Value | undefined) => typeof v === "boolean" || (Array.isArray(v) ? v.length > 0 : !!v?.trim());
 
 /** `id`: the key of the request's entry; it is answered by it. */
-export function QuestionCard({ id, request, onAnswer }: { id: string; request: RequestEvent; onAnswer: AnswerFn }) {
+export function QuestionCard({ id, request, inField = false, onAnswer }: { id: string; /** It is the one the message field answers. */ inField?: boolean; request: RequestEvent; onAnswer: AnswerFn }) {
   const t = useTranslations("chat.question");
   const more = useTranslations("conversation.question");
   const fields = useMemo(() => questionFields(request), [request]);
   const [values, setValues] = useState<Record<string, Value>>({});
   const [busy, setBusy] = useState(false);
   const may = useContext(MayWrite);
+  const below = inField && may;
   const base = useId();
   const [only] = fields;
   const oneTap = fields.length === 1 && !only.otherKey && (only.prop.type === "boolean" || (only.prop.type === "string" && only.choices.length > 0));
@@ -44,7 +45,7 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
     if (busy) return;
     setBusy(true);
     // It stays closed after a yes: the card goes when the answer is stored.
-    if (!(await onAnswer(id, action, content))) setBusy(false);
+    if (!(await onAnswer(id, action, content, request.fingerprint))) setBusy(false);
   };
   const pick = (key: string, value: string | boolean, many: boolean) => {
     if (oneTap) return void submit("accept", { [key]: value });
@@ -80,6 +81,8 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
                   );
                 })}
               </div>
+            ) : below ? (
+              <p className="text-sm text-ui-muted-foreground">{more("below")}</p>
             ) : (
               <Input id={`${base}-${f.key}`} aria-label={f.prop.title ?? t("placeholder")} type={numbers.has(f.key) ? "number" : undefined} step={f.prop.type === ("integer" as string) ? 1 : "any"} placeholder={t("placeholder")} value={(value as string) ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} />
             )}
@@ -88,9 +91,9 @@ export function QuestionCard({ id, request, onAnswer }: { id: string; request: R
         );
       })}
       {may ? <div className="flex flex-wrap items-center justify-end gap-2">
-        {busy ? <Spinner className="mr-auto" /> : !oneTap && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
+        {busy ? <Spinner className="mr-auto" /> : !oneTap && !below && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
         <Button variant="ghost" disabled={busy} onClick={() => void submit("cancel")}>{request.plan_approval ? t("cancelStops") : t("skip")}</Button>
-        {oneTap ? null : (
+        {oneTap || below ? null : (
           <Button variant="primary" className="h-auto min-h-9 max-w-full min-w-0 shrink py-1.5 whitespace-normal" disabled={busy || missing > 0 || nothing} onClick={() => void submit("accept", said())}>
             {t("send")}
           </Button>
