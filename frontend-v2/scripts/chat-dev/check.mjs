@@ -595,6 +595,11 @@ const CHECKS = {
   "nobody heard of it EIN-06": async () => {
     const p = await open("weather-running");
     await dev("silent", { chat: "weather-running", on: true });
+    if (server.real) {
+      await until(async () => (await p.text()).includes(T.composer.quiet.split("{")[0].trim()), "after a minute it says that nothing was heard", 95_000);
+      assert(await p.btn(T.composer.stop).isEnabled(), "and Stop is there");
+      await p.shot("04f-nothing-heard-for-a-minute");
+    }
     await until(async () => (await p.text()).includes(T.composer.silent), "says that it is not known", server.real ? 150_000 : undefined); // the real server waits 100 seconds
     same(await p.page.locator(".ui-spin, .ui-ping").count(), 0, "nothing looks alive");
     assert(await p.btn(T.composer.stop).isEnabled(), "stop stays");
@@ -720,6 +725,7 @@ const CHECKS = {
     for (const m of ["second", "third"]) await until(async () => (await p.phase(`short, the ${m}`)) === "queued", `the ${m} waits`);
     same(await p.btn(T.message.retry).count(), 1, "one card for one outage");
     same(await p.page.getByText(T.message.down).count(), 2, "and they do not claim that the agent is at work");
+    await until(async () => (await p.text()).includes(T.notOpen.waits.split(".")[0]), "and why, with the time of the next try");
     await p.shot("06a-agent-cannot-start");
     await dev("broken", { on: false });
     await p.say("short, the fourth");
@@ -735,6 +741,20 @@ const CHECKS = {
     await p.turns.last().waitFor();
     same(await p.order(), ["short", "short, the second", "short, the third", "short, the fourth", "short, the first"], "also after a reload");
     await p.shot("06c-sent-again");
+  },
+  "a new chat that cannot open EIN-01 EIN-06": async () => {
+    if (!server.real) throw new NotThere("only the real agent's program can fail to start");
+    await dev("broken");
+    const p = await open("empty");
+    await p.say("short, the very first");
+    await until(async () => (await p.text()).includes(T.notOpen.waits.split(".")[0]), "it says that the program does not start", 30_000);
+    await until(async () => (await p.phase("short, the very first")) === "queued", "and the message waits for that");
+    assert(!(await p.text()).includes(T.message.starting), "nothing claims to start");
+    await p.shot("06e-new-chat-cannot-open");
+    await dev("broken", { on: false });
+    await until(async () => (await p.text()).includes("A short answer."), "it is tried again by itself, and runs", 90_000);
+    assert(!(await p.text()).includes(T.notOpen.waits.split(".")[0]), "the word is gone");
+    same([await p.messages(), userEntries(await p.look()).length], [1, 1], "once");
   },
   "a message that never ran SEN-05": async () => {
     if (server.real) throw new NotThere("the real agent always confirms plan mode; its outage is a path of its own");
@@ -770,6 +790,40 @@ const CHECKS = {
       same(await p.messages(), 1, `${are}: also when the stream is back`);
       await p.page.close();
     }
+  },
+  "a tab nobody looks at EIN-06 ALL-10": async () => {
+    const other = await context();
+    const p = await open("playground");
+    await p.say("short, before");
+    await p.ended(1);
+    const look = (seen) => p.page.evaluate((v) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: v });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, seen ? "visible" : "hidden");
+    const streams = async () => (await dev("streams")).open;
+    same(await streams(), 1, "one stream while it is looked at");
+    // Something unsent: it keeps its stream.
+    await p.field.fill("half a thought");
+    await sleep(700);
+    await look(false);
+    await sleep(34_000);
+    same(await streams(), 1, "words in the field: the stream stays");
+    await p.field.fill("");
+    await until(async () => (await streams()) === 0, "nothing open any more: it gives the stream back", 15_000);
+    const q = await open("playground", { on: other });
+    await q.say("short, meanwhile");
+    await q.ended(2);
+    assert(!(await p.text()).includes("short, meanwhile"), "nothing arrives in the hidden tab");
+    const [text] = await Promise.all([p.page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      return document.querySelector("main").innerText;
+    })]);
+    assert(text.includes("short, before"), "what it had is there at once, no empty chat");
+    await until(async () => (await p.text()).includes("short, meanwhile"), "and what it missed a moment later", 5_000);
+    same(await p.page.locator('[data-link="lost"], [data-link="back"]').count(), 0, "without a word about a connection");
+    await until(async () => (await streams()) === 2, "with a stream again");
+    await other.close();
   },
   "stop not confirmed EIN-03": async () => {
     const p = await open("playground");
@@ -1578,6 +1632,49 @@ const CHECKS = {
     const part = async (x) => (await x.text()).split(T.composer.placeholder)[0];
     same(await part(q), await part(p), "same picture");
     await other.close();
+  },
+  "stop with two devices EIN-03 ALL-10": async () => {
+    const other = await context();
+    const p = await open("playground");
+    const q = await open("playground", { on: other });
+    await p.say("sleep");
+    await p.runs();
+    await q.runs();
+    await p.say("mine, from one");
+    await q.say("yours, from two");
+    for (const x of [p, q]) await until(async () => (await x.page.locator('article[data-phase="queued"]').count()) === 2, "both wait, on both");
+    await p.btn(T.composer.stop).click();
+    await p.ended(1);
+    await until(async () => (await p.field.inputValue()) === "mine, from one", "what was written here is back in the field here");
+    await until(async () => (await q.phase("yours, from two")) === "lost", "what was written there stays there, as not sent");
+    assert((await q.text()).includes(T.message.stoppedElsewhere), "and says why");
+    same(await q.field.inputValue(), "", "nothing jumps into the other field");
+    same([await p.messages(), await q.messages()], [2, 2], "it stands once on each, and nothing stands twice");
+    await q.shot("05x-stopped-on-another-device");
+    await q.btn(T.message.retry).click();
+    await q.ended(2);
+    const sent = userEntries(await p.look()).map((e) => e.event.text);
+    same(sent, ["sleep", "yours, from two"], "sent again it runs, once");
+    await other.close();
+  },
+  "stop without a connection EIN-03": async () => {
+    const p = await open("playground");
+    await p.say("sleep");
+    await p.runs();
+    await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+    await dev("down", { on: true });
+    await p.btn(T.composer.stop).click();
+    await until(async () => (await p.text()).includes(T.composer.stopHeld), "it says that the stop goes out later");
+    await sleep(6_000);
+    assert((await p.text()).includes(T.composer.stopHeld), "and keeps saying it");
+    await p.shot("13e-stop-waits-for-the-connection");
+    await dev("down", { on: false });
+    await p.ended(1);
+    same(turnEntries(await p.look())[0].event.reason, "cancelled", "with the connection it went out by itself");
+    assert(!(await p.text()).includes(T.composer.stopHeld), "the word is gone");
+    await p.say("short, and now?");
+    await p.ended(2);
+    same(turnEntries(await p.look()).map((e) => e.event.reason), ["cancelled", "completed"], "the next turn is not stopped");
   },
   "confirmed only ALL-16": async () => {
     const p = await open("weather-done");

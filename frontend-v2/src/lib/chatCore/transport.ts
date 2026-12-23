@@ -84,6 +84,17 @@ export interface Withdrawn {
   chars?: number | null;
 }
 
+export interface Stop {
+  /** Names the tap: the same one again is the same stop. */
+  stopId: string;
+  /** The waiting messages this device wrote: they come back to it. What others
+   *  wrote stays in the chat as not sent. */
+  own: string[];
+  /** Only this turn. For a stop that goes out late: what runs by then can be
+   *  another one, which nobody wanted to stop (409 `turn_over`). */
+  turn?: string;
+}
+
 export interface Transport {
   newest(): Promise<EntriesPage>;
   older(before: string): Promise<EntriesPage>;
@@ -117,7 +128,7 @@ export interface Transport {
    *  id again gives the same answer and stops nothing a second time (a server
    *  that does not know it yet ignores it). No answer also when the server says
    *  that nobody knows its outcome (503 `stop_unknown`). */
-  cancel(stopId: string): Promise<Stopped | undefined>;
+  cancel(stop: Stop): Promise<Stopped | undefined>;
   setMode(mode: string): Promise<void>;
   upload(file: File, signal: AbortSignal): Promise<SentAttachment>;
 }
@@ -223,10 +234,10 @@ export function httpTransport(chatId: string): Transport {
       return back && withOrigin(back);
     },
     dismiss: (id) => call(`${messagePath(id)}/dismiss`, { method: "POST" }),
-    cancel: async (stopId) => {
+    cancel: async ({ stopId, own, turn }) => {
       const texts = (said: Stopped): Stopped => ({ withdrawn: Array.isArray(said.withdrawn) ? said.withdrawn.filter((m) => m && typeof m === "object").map(withOrigin) : [], kept: Array.isArray(said.kept) ? said.kept.filter((k) => typeof k === "string") : [] });
       try {
-        const said = await post<Stopped | undefined>("/cancel", { takeBack: true, stopId }, STOP_TIMEOUT_MS);
+        const said = await post<Stopped | undefined>("/cancel", { takeBack: own, stopId, ...(turn ? { turn } : {}) }, STOP_TIMEOUT_MS);
         return said && texts(said);
       } catch (e) {
         if (!(e instanceof Unreachable)) throw e;

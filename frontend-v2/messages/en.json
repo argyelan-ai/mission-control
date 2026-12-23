@@ -6770,7 +6770,7 @@
       "edit": "Edit",
       "signIn": "Sign in",
       "queued": "Waiting until the agent is done",
-      "down": "Waiting until the agent starts again",
+      "down": "Waiting until the agent starts",
       "takeBack": "Take back",
       "starting": "Starting …",
       "lost": "The agent didn’t get it",
@@ -6792,7 +6792,8 @@
       "withdrawn": "You took this message back. The agent’s record shows that it ran.",
       "found": "Taken back with the stop",
       "seen": "Seen, remove it",
-      "stoppedBefore": "Stopped before the agent had it"
+      "stoppedBefore": "Stopped before the agent had it",
+      "stoppedElsewhere": "Not sent: stopped on another device"
     },
     "reason": {
       "no_connection": "no connection",
@@ -6871,11 +6872,13 @@
       "stopAndSend": "Stop the agent and send this",
       "fixFiles": "Remove the red file to send",
       "retryUpload": "Upload {name} again",
+      "quiet": "Nothing heard from the agent for {seconds} seconds. It may still be working.",
       "unheard": "Handed in. Nothing heard from the agent yet.",
       "isAnswer": "This goes out as your answer",
       "begunBefore": "The agent asked something while you were typing",
       "sendAsAnswer": "Send as answer",
       "asMessage": "Skip the question and send as a message",
+      "stopHeld": "Stop is sent as soon as there is a connection",
       "waitsPermission": "The agent waits for something you answer in the other view. A message goes out after that.",
       "readOnly": "You can read this chat, but not write in it.",
       "sendLater": "Send, it goes out when the agent goes on",
@@ -6976,6 +6979,12 @@
     "prose": {
       "footnotes": "Footnotes",
       "footnoteBack": "Back to note {n} in the text"
+    },
+    "notOpen": {
+      "now": "The agent’s program does not start. It is being tried again now.",
+      "soon": "The agent’s program does not start. It is tried again in less than a minute.",
+      "later": "The agent’s program does not start. It is tried again in {minutes, plural, one {about # minute} other {about # minutes}}.",
+      "waits": "The agent’s program does not start. It is tried again when you send a message."
     },
     "say": {
       "finished": "Answer finished",

@@ -159,6 +159,8 @@ export function cleanState(raw: unknown): ChatStateDoc | null {
     turn: isObject(turn) ? { status: str(turn.status) } : null,
     background: isObject(background) ? { running: num(background.running) ?? 0, steps: strings(background.steps) } : null,
     queue: objects(raw.queue).flatMap((q): QueuedMessage[] => [{ messageId: str(q.messageId), state: oneOf(q.state, QUEUE_STATE, "accepted"), reason: str(q.reason), origin: whoOf(q), record: recorded(q).record, at: str(q.at), text: str(q.text) ?? "", chars: num(q.chars), attachments: attachments(q.attachments) }]),
+    heardAt: isObject(raw.adapter) ? str(raw.adapter.heardAt) : null,
+    notOpen: isObject(raw.notOpen) ? { since: str(raw.notOpen.since), reason: str(raw.notOpen.reason), nextTry: str(raw.notOpen.nextTry) } : null,
     lastStop: isObject(lastStop) ? { turn: str(lastStop.turn), outcome: oneOf(lastStop.outcome, ["stopped", "incomplete", "unknown"] as const, "unknown"), at: str(lastStop.at) } : null,
     model: confirmed(raw.model),
     effort: confirmed(raw.effort),

@@ -60,7 +60,7 @@ class Chat {
       canStop: untouched ? "unknown" : working,
       turn: { status: untouched ? "unknown" : turns.length ? "running" : "idle" },
       background: { running: this.helpers.length, steps: this.helpers },
-      queue: this.queue.map((id) => ({ messageId: id, origin: "operator", state: ["lost", "accepted"].includes(this.sent.get(id).state) ? this.sent.get(id).state : this.turn ? "queued" : "starting", ...preview(this.sent.get(id).text), attachments: this.sent.get(id).attachments })),
+      queue: this.queue.map((id) => ({ messageId: id, origin: "operator", state: ["lost", "accepted"].includes(this.sent.get(id).state) ? this.sent.get(id).state : this.turn ? "queued" : "starting", ...(this.sent.get(id).state === "lost" ? { reason: this.sent.get(id).reason } : {}), ...preview(this.sent.get(id).text), attachments: this.sent.get(id).attachments })),
       ...this.known,
       rev: this.stateRev,
     };
@@ -541,7 +541,7 @@ function page(chat, query) {
 const nameOf = (text) => { const line = text.trim().split("\n")[0]; return line.length > 60 ? `${line.slice(0, 59)}…` : line; };
 function take(chat, { messageId, text, attachments }) {
   const known = chat.sent.get(messageId);
-  const fine = known && (["queued", "handed_over"].includes(known.state) || ["answered", "cancelled", "withdrawn", "empty_turn", "stop_incomplete"].includes(known.reason));
+  const fine = known && known.state !== "lost" && (["queued", "handed_over"].includes(known.state) || ["answered", "cancelled", "withdrawn", "empty_turn", "stop_incomplete"].includes(known.reason));
   if (fine) return { messageId, duplicate: true, delivery: known };
   chat.sent.set(messageId, { text, attachments: attachments.map((id) => chat.files.get(id)), state: "queued", attempt: (known?.attempt ?? 0) + 1, reason: null });
   if (!chat.queue.includes(messageId)) chat.queue.push(messageId);
@@ -625,7 +625,12 @@ async function command(req, chat, rest, raw) {
   if (what === "cancel") {
     const outcome = trouble.stopFails ? "incomplete" : "stopped";
     // The turn ends with the next tick; before that the queue is empty.
-    const withdrawn = chat.turn && body.takeBack ? chat.queue.map((m) => withdraw(chat, m)[1]).filter((m) => m?.messageId) : [];
+    // A stop that went out late names its turn: another one is not to be ended.
+    if (body.turn && chat.turn?.id !== body.turn) return [409, { reason: "turn_over" }];
+    // Only what the asking device wrote goes back to it; the rest stays as not sent.
+    const own = Array.isArray(body.takeBack) ? body.takeBack : body.takeBack ? [...chat.queue] : [];
+    const withdrawn = chat.turn ? own.filter((m) => chat.queue.includes(m)).map((m) => withdraw(chat, m)[1]).filter((m) => m?.messageId) : [];
+    if (chat.turn && Array.isArray(body.takeBack)) for (const m of chat.queue) if (["queued", "accepted"].includes(chat.sent.get(m).state)) Object.assign(chat.sent.get(m), { state: "lost", reason: "cancelled" });
     if (chat.turn) {
       Object.assign(chat.turn, { stopped: true, unsure: trouble.stopFails });
       const { id: turn } = chat.turn;

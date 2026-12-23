@@ -85,29 +85,61 @@ interface StatusProps {
   onStop: () => void;
 }
 
+/**
+ * So long without a sign of life is said, while an answer runs. A living program
+ * gives one every 30 seconds (`ALIVE_S` of the chat daemon), and the stream
+ * brings the newer time 15 seconds later at most (`sse_ping_interval`): up to 45
+ * are normal, the rest is room for a slow machine. After 100 seconds the server
+ * itself says that nobody knows (`STALE_AFTER`), and that counts more.
+ */
+const QUIET_AFTER_MS = 60_000;
+
+/** How long nothing was heard, in tens of seconds; null = lately enough. Counted
+ *  by the server's clock: a phone's can be minutes off. */
+function useQuiet(heardAt: string | null | undefined): number | null {
+  useNow(5_000);
+  const ms = serverNow() - Date.parse(heardAt ?? "");
+  return ms >= QUIET_AFTER_MS ? Math.floor(ms / 10_000) * 10 : null;
+}
+
+/** The chat's program does not start: when it is tried again. In minutes, so that
+ *  the words do not change under a screen reader's voice. */
+function NotOpen({ nextTry }: { nextTry: string | null }) {
+  const t = useTranslations("conversation.notOpen");
+  useNow(5_000);
+  const at = Date.parse(nextTry ?? "");
+  const left = at - serverNow();
+  return <span className="min-w-0 flex-1">{Number.isNaN(at) ? t("waits") : left <= 0 ? t("now") : left < 60_000 ? t("soon") : t("later", { minutes: Math.ceil(left / 60_000) })}</span>;
+}
+
 /** Above the field while anything of the chat works, also when the answer is
  *  finished and only a helper works on. Silent while the connection is gone:
  *  the strip under the header says what is known then. */
 function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, escAgain, onStop }: StatusProps) {
   const t = useTranslations("conversation");
   const { since, waiting, helpers, work, working } = chat.timeline;
+  const notOpen = chat.store.state?.notOpen ?? null;
+  const quiet = useQuiet(chat.store.state?.heardAt);
   const stopUnconfirmed = chat.timeline.stopUnconfirmed || chat.stopOpen !== null;
-  if (text !== "gone") {
+  if (text !== "gone" && !chat.stopHeld) {
     if (chat.link.kind !== "ok" && chat.link.kind !== "back") return null;
-    if (working === "no" && !stopUnconfirmed) return null;
+    if (working === "no" && !stopUnconfirmed && !notOpen) return null;
   }
-  const stop = mayStop && (stopHere || stopUnconfirmed) ? (
+  const stop = mayStop && !chat.stopHeld && (stopHere || stopUnconfirmed) ? (
     <span className="sticky top-0 z-10 ml-auto shrink-0 bg-ui-background @max-[16rem]:-order-1">
       <LineButton disabled={chat.stopping !== null || !work} onClick={onStop}>{chat.stopping ? <Spinner /> : <IconPlayerStopFilled aria-hidden className="size-3" />}{t(chat.stopping ? "composer.stopping" : stopUnconfirmed ? "composer.stopAgain" : "composer.stop")}</LineButton>
     </span>
   ) : null;
   const waited = chat.timeline.items.reduce((n, i) => (i.type === "turn" && i.turn?.status === "running" ? n + waitedFor(i.steps, serverNow()) : n), 0);
   let line: ReactNode;
-  if (escAgain) line = <span className="min-w-0 flex-1">{t("composer.escAgain")}</span>;
+  if (chat.stopHeld && text !== "gone") line = <span className="min-w-0 flex-1">{t("composer.stopHeld")}</span>;
+  else if (escAgain) line = <span className="min-w-0 flex-1">{t("composer.escAgain")}</span>;
   else if (stopUnconfirmed && text !== "gone") line = <><IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} /><span className="min-w-0 flex-1">{t(chat.timeline.stopUnconfirmed ? "turn.stopUnconfirmed" : "composer.stopOpen")}</span></>;
   else if (text) line = <span className="min-w-0 flex-1">{text === "gone" ? t(`composer.gone.${gone}`) : t(`composer.${{ answer: "isAnswer", choose: "begunBefore", blocked: "waitsAbove" }[text]}`)}</span>;
   else if (elsewhere) line = <span className="min-w-0 flex-1">{t("composer.waitsPermission")}</span>;
+  else if (notOpen) line = <NotOpen nextTry={notOpen.nextTry} />;
   else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
+  else if (quiet !== null && since && !waiting) line = <span className="min-w-0 flex-1">{t("composer.quiet", { seconds: quiet })}</span>;
   else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} waited={waited} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
   const choices = !!text && (!stopUnconfirmed || text === "gone");
   // With a very large font and a keyboard open there is room for the choices or
@@ -117,7 +149,7 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   // on top, always in sight.
   return (
     <div className={cn(ROW, "@container flex min-h-8 shrink flex-col")}>
-      <div data-region="working" role={text || stopUnconfirmed || escAgain ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2 text-xs @max-[16rem]:px-0 md:px-1", choices && "[@container_view_(max-height:20rem)]:pb-0.5", waiting || stopUnconfirmed || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
+      <div data-region="working" role={text || stopUnconfirmed || escAgain || chat.stopHeld || notOpen ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2 text-xs @max-[16rem]:px-0 md:px-1", choices && "[@container_view_(max-height:20rem)]:pb-0.5", waiting || stopUnconfirmed || notOpen || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
         <div className={cn("flex min-w-0 flex-1 items-center gap-2", stop && "@max-[16rem]:basis-full", choices && "[@container_view_(max-height:20rem)]:sr-only")}>{line}</div>
         {stop}
         {choices ? (
@@ -292,7 +324,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   const canStop = work !== null && can?.cancel !== "no";
   const here = chat.link.kind === "ok" || chat.link.kind === "back";
   // Once is enough: above the field it stands with what became of the first one.
-  const showStop = canStop && !something && !((chat.timeline.stopUnconfirmed || chat.stopOpen !== null) && here);
+  const showStop = canStop && !chat.stopHeld && !something && !((chat.timeline.stopUnconfirmed || chat.stopOpen !== null) && here);
 
   // The operator can write at once: when the chat opens at a desk, and wherever
   // a text came back into the field.
