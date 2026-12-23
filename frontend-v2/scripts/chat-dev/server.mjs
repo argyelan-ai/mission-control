@@ -423,6 +423,7 @@ const dev = {
     trouble.down = on;
     if (on) for (const c of chats.values()) for (const s of [...c.streams]) s.cut();
   },
+  rename: ({ chat, title }) => chats.get(chat).setState({ title }),
   /** Three other chats of the agent work: there is no place for one more. */
   fill: () => void (trouble.full = true),
   /** From now on a stop cannot be confirmed. */
@@ -521,12 +522,15 @@ function page(chat, query) {
 }
 
 /** Takes a message once per id; a lost or broken one is delivered again. */
+/** As the server does it: a chat without a name is called like its first words. */
+const nameOf = (text) => { const line = text.trim().split("\n")[0]; return line.length > 60 ? `${line.slice(0, 59)}…` : line; };
 function take(chat, { messageId, text, attachments }) {
   const known = chat.sent.get(messageId);
   const fine = known && (["queued", "handed_over"].includes(known.state) || ["answered", "cancelled", "withdrawn", "empty_turn", "stop_incomplete"].includes(known.reason));
   if (fine) return { messageId, duplicate: true, delivery: known };
   chat.sent.set(messageId, { text, attachments: attachments.map((id) => chat.files.get(id)), state: "queued", attempt: (known?.attempt ?? 0) + 1, reason: null });
   if (!chat.queue.includes(messageId)) chat.queue.push(messageId);
+  if (!chat.known.title) chat.known.title = nameOf(text);
   chat.setState();
   void next(chat);
   const away = !chat.agentAlive && !trouble.opening;

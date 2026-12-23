@@ -610,25 +610,49 @@ const CHECKS = {
     await sleep(6500);
     same(await p.turns.count(), 3, "and it does not come back");
   },
+  "an agent that hangs EIN-03": async () => {
+    if (!server.real) throw new NotThere("only the real agent can hang");
+    const p = await open("playground");
+    await p.say("short");
+    await p.ended(1);
+    await p.say("sleep");
+    await p.runs();
+    await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+    await p.say("short, and precious");
+    await until(async () => (await p.phase("short, and precious")) === "queued", "waits");
+    await dev("stopFails"); // omp hears nothing any more, the daemon does
+    const from = Date.now();
+    await p.btn(T.composer.stop).first().click();
+    await p.ended(2);
+    console.log(`      stopped after ${Math.round((Date.now() - from) / 1000)} s`);
+    await until(async () => (await p.text()).includes(M.chat.notice.agent_ended_by_stop), "says that its process was ended, and what it had started too");
+    same(await p.field.inputValue(), "short, and precious", "what waited is back in the field");
+    await p.shot("05z-agent-ended-by-stop");
+    await dev("stopFails", { on: false });
+    await p.btn(T.composer.send).click();
+    await p.ended(3);
+    assert((await p.page.locator("section[data-turn]").last().innerText()).includes("A short answer."), "the chat goes on with a new process");
+  },
   "stop not confirmed EIN-03": async () => {
     const p = await open("playground");
     if (!server.real) await dev("stopFails");
     await p.say("sleep");
     await p.runs();
     await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
-    if (server.real) await dev("stopFails"); // it can only be frozen once it is there
+    if (server.real) await dev("silent", { on: true }); // the whole place says nothing: not even that the stop arrived
     await p.btn(T.composer.stop).click();
     if (server.real) {
-      // The stop is taken, but the program does not hear it: nobody confirms anything.
       const line = p.page.locator('[data-region="working"]');
-      await until(async () => (await line.innerText()).includes(T.composer.stopOpen), "after a minute it says that the stop is not confirmed", 80_000);
+      await until(async () => (await line.innerText()).includes(T.composer.stopOpen), "it says that the stop is not confirmed", 80_000);
       await sleep(8000);
       assert((await line.innerText()).includes(T.composer.stopOpen), "and keeps saying it");
-      assert(await p.btn(T.composer.stopAgain).isEnabled(), "it can be tried once more");
       await p.shot("05t-stop-not-confirmed");
-      await dev("stopFails", { on: false });
+      await dev("silent", { on: false });
+      await sleep(1500);
+      const again = p.btn(T.composer.stopAgain);
+      if (await again.count()) await again.click();
       await p.ended(1);
-      await until(async () => !(await p.text()).includes(T.composer.stopOpen), "it was carried out after all: the word is gone");
+      await until(async () => !(await p.text()).includes(T.composer.stopOpen), "confirmed now: the word is gone");
       return;
     }
     await p.ended(1);
@@ -943,6 +967,20 @@ const CHECKS = {
     await p.shot("05y-plan-mode-not-taken-on");
     await p.btn(M.chat.error.planOff).click();
     await until(async () => (await words()).includes(M.chat.error.planIsOff), "or plan mode is switched off, by a tap");
+  },
+  "title ALL-05": async () => {
+    const p = await open("empty");
+    const title = () => p.page.getByRole("heading", { level: 1 }).innerText();
+    same(await title(), T.newChat, "a new chat has the translated word");
+    await p.say("short words name the chat");
+    await until(async () => (await title()) === "short words name the chat", "then it is called like what it is about");
+    await p.ended(1);
+    await p.say("short and something else");
+    await p.ended(2);
+    same(await title(), "short words name the chat", "a later message does not rename it");
+    await dev("rename", { chat: "empty", title: "Given by a person" });
+    await until(async () => (await title()) === "Given by a person", "a name given elsewhere arrives by itself");
+    await p.shot("18-title");
   },
   "keyboard alone ALL-12": async () => {
     const p = await open("playground");

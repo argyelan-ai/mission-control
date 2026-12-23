@@ -172,6 +172,12 @@ const real = {
   },
   /** The program of a further chat takes its time to start. */
   opening: async ({ on = true } = {}) => (await stand("box", "slow", on ? "8" : ""), (slow = on), {}),
+  /** Another device gives the chat a name. */
+  rename: async ({ chat: name, title }) => {
+    const said = await fetch(new URL(`/api/v1/chat-record/chats/${names.get(name) ?? chat}`, TO), { method: "PATCH", headers: head, body: JSON.stringify({ title }) });
+    if (!said.ok) throw new Error(`rename: ${said.status} ${await said.text()}`);
+    return {};
+  },
   /** Said in the chat by somebody who is not the operator. */
   said: async ({ chat: name, origin, text }) => (await stand("box", "said", names.get(name) ?? chat, origin, text), {}),
   /** The agent is there and says nothing any more. */
@@ -180,7 +186,7 @@ const real = {
   stopFails: async ({ on = true }) => (await stand("box", ...(on ? ["freeze", "omp"] : ["thaw"])), (frozen = on), {}),
   /** Three other chats of the agent work: the daemon has no place for one more. */
   fill: async () => {
-    for (let n = 0; n < 3; n++) names.set(`busy${n}`, await fresh("sleep", (all) => all.some((e) => e.kind === "tool" && e.status === "running")));
+    for (let n = 0; n < 3; n++) names.set(`busy${n}`, await fresh(`sleep, work number ${n + 1}`, (all) => all.some((e) => e.kind === "tool" && e.status === "running")));
     return {};
   },
   /** The build of the weather chat ends, and the agent goes on to its answer. */
