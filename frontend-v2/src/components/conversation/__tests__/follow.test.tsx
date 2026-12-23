@@ -244,6 +244,36 @@ describe("what the browser moves is not the reader", () => {
     expect(top).toBe(3000 - SCREEN - 60);
   });
 
+  it("whoever goes up with Tab keeps what has the focus in sight, also while it grows", async () => {
+    await show();
+    act(() => document.querySelector<HTMLElement>("section[data-turn] button")!.focus());
+    top -= 60;
+    height += 20;
+    event();
+    await grow(100);
+    expect(top).toBe(3000 - SCREEN - 60);
+  });
+
+  it("a focus that only came with a tap is no way up", async () => {
+    await show();
+    const row = document.querySelector<HTMLElement>("section[data-turn] button")!;
+    fireEvent.pointerDown(row);
+    act(() => row.focus());
+    top -= 60;
+    height += 20;
+    event();
+    expect(top).toBe(end());
+  });
+
+  it("found by a search of the browser, a few lines up: nothing tells of it but the way", async () => {
+    await show();
+    top -= 150;
+    height += 20;
+    event();
+    await grow(100);
+    expect(top).toBe(3000 - SCREEN - 150);
+  });
+
   it("a long way up is the reader as well, also while it grows", async () => {
     await show();
     top -= 900;

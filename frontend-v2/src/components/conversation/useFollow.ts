@@ -15,9 +15,12 @@ export const Grown = createContext<() => void>(() => {});
 const NEAR = 24;
 const HELD = 4;
 /** What a reader scrolls with, and for how long a movement is theirs after it. */
-const HANDS = ["wheel", "touchmove", "keydown", "pointerdown", "pointermove"] as const;
+const HANDS = ["wheel", "touchmove", "keydown", "pointerdown", "pointermove", "focusin"] as const;
 const UP_KEYS = new Set(["PageUp", "ArrowUp", "Home", " "]);
 const HAND_MS = 500;
+/** Further than the browser moves it by itself, when something around it changes. A
+ *  search in the page tells of itself by nothing else. */
+const FAR = 120;
 
 export function useFollow() {
   const box = useRef<HTMLDivElement | null>(null);
@@ -88,7 +91,7 @@ export function useFollow() {
       // less to scroll for a moment, and moved it by itself.
       if (up > 1 && el.scrollHeight >= height && gap > NEAR / 4) {
         const still = el.scrollHeight === height && el.clientHeight === room;
-        if (still || performance.now() - hand.current < HAND_MS || up > el.clientHeight / 2) following.current = false;
+        if (still || performance.now() - hand.current < HAND_MS || up > FAR) following.current = false;
         else if (following.current) return toEnd();
       } else if (gap <= NEAR) following.current = true;
       last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
@@ -97,7 +100,11 @@ export function useFollow() {
       if (!own) note();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
+    let tapped = -Infinity;
     const onHand = (e: Event) => {
+      if (e.type === "pointerdown") tapped = performance.now();
+      // The focus that goes up with Tab scrolls; one that comes with a tap does not.
+      if (e.type === "focusin" && performance.now() - tapped < HAND_MS) return;
       // A tap on something in it, or a mouse that only passes, moves nothing.
       if (e.type === "keydown" && !UP_KEYS.has((e as KeyboardEvent).key)) return;
       if (e.type === "pointerdown" && e.target !== el) return;
