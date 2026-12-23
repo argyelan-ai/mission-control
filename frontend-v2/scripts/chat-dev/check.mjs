@@ -52,19 +52,70 @@ if (!TOKEN || server?.token !== TOKEN) {
 }
 /** On the real stand every path gets a chat of its own. */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * What reaches over the left or right edge of the screen: words, and everything
+ * that can be tapped. The page itself never gets wider, because the chat
+ * scrolls in a box of its own: so each thing is measured. Code and tables
+ * scroll sideways in their own frame, and a line that ends in dots is cut on
+ * purpose.
+ */
+const overTheEdge = (page) => page.evaluate(() => {
+  const [wide, high] = [innerWidth, innerHeight];
+  const found = new Set();
+  const cut = (e) => {
+    for (let x = e; x; x = x.parentElement) if (x.matches("pre, table, .sr-only") || (getComputedStyle(x).textOverflow === "ellipsis" && x.scrollWidth > x.clientWidth)) return true;
+    return false;
+  };
+  const over = (r) => r.width > 1 && (r.right > wide + 1 || r.left < -1) && r.bottom > -high && r.top < 2 * high;
+  const note = (what, r) => found.add(`"${what.trim().slice(0, 40)}" ${r.left < -1 ? Math.round(-r.left) : Math.round(r.right - wide)} px ${r.left < -1 ? "left" : "right"}`);
+  // Far above or below nothing is looked at: a long chat has thousands of parts.
+  const near = (e) => {
+    const r = e.getBoundingClientRect();
+    return !r.height || (r.bottom > -high && r.top < 2 * high);
+  };
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (n) => (n.nodeType === 1 ? (/^(script|style|nextjs-portal)$/i.test(n.tagName) || !near(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) : n.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP));
+  while (walk.nextNode()) {
+    const n = walk.currentNode;
+    const e = n.nodeType === 1 ? n : n.parentElement;
+    let rects;
+    if (n.nodeType === 1) {
+      if (!e.matches("button, a[href], input, textarea, img, [role=button]")) continue;
+      rects = [e.getBoundingClientRect()];
+    } else {
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      rects = [...range.getClientRects()];
+    }
+    const bad = rects.find(over);
+    if (bad && e.checkVisibility({ visibilityProperty: true }) && !cut(e)) note(n.nodeType === 1 ? e.getAttribute("aria-label") || e.innerText || e.tagName : n.data, bad);
+  }
+  return [...found];
+});
+/** Every page a path has open, after each of its steps. */
+const pages = new Set();
+const insideAll = async (when) => {
+  for (const page of pages) {
+    // A page that is just going somewhere is looked at after the next step.
+    const over = page.isClosed() ? pages.delete(page) && [] : await overTheEdge(page).catch(() => []);
+    assert(!over.length, `${when}: over the edge of the screen: ${over.join(", ")}`);
+  }
+};
 const until = async (fn, what, ms = 8000) => {
   const end = Date.now() + ms;
   let last;
-  while (Date.now() < end) {
+  let seen = false;
+  while (!seen && Date.now() < end) {
     try {
       last = await fn();
-      if (last) return last;
+      seen = !!last;
     } catch (e) {
       last = e.message;
     }
-    await sleep(40);
+    if (!seen) await sleep(40);
   }
-  throw new Error(`not seen: ${what} (last: ${JSON.stringify(last)?.slice(0, 200)})`);
+  if (!seen) throw new Error(`not seen: ${what} (last: ${JSON.stringify(last)?.slice(0, 200)})`);
+  await insideAll(what);
+  return last;
 };
 const assert = (ok, what) => {
   if (!ok) throw new Error(what);
@@ -97,6 +148,7 @@ async function context(more = {}) {
 /** A page of the view with the few words a check needs. */
 async function open(chat, { on = ctx, wait = true } = {}) {
   const page = await on.newPage();
+  pages.add(page);
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.stack ?? e.message));
   page.on("console", (m) => m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text()) && page.errors.push(m.text().slice(0, 900)));
@@ -124,9 +176,12 @@ async function open(chat, { on = ctx, wait = true } = {}) {
     runs: () => page.locator('section[data-turn][data-status="running"]').first().waitFor(),
     ended: (n) => until(async () => (await page.locator('section[data-turn][data-status="ended"]').count()) >= n, `${n} ended turns`, server.real ? 60000 : 20000),
     shot: async (name) => {
+      await insideAll(name);
       if (OUT) await page.screenshot({ path: join(OUT, `${name}-${PHONE ? "phone" : "desktop"}-${LANG}.png`) });
     },
     text: () => page.locator("main").innerText(),
+    /** What is said aloud must fit what is seen. */
+    hears: (words, when) => until(async () => (await page.locator('[data-region="say"]').textContent()) === words, `${when}: says aloud "${words}"`),
   };
   // Before it is loaded nothing can be sent: whoever cuts the line then checks something else.
   if (wait) await page.locator("article, section[data-turn]").or(page.getByText(T.empty, { exact: true })).first().waitFor();
@@ -582,10 +637,12 @@ const CHECKS = {
     const head = await p.turns.first().getByRole("button").first().innerText();
     assert(head.includes(T.turn.stopped.split(" {")[0]), `says stopped (${head})`);
     same(turnEntries(await p.look())[0].event.reason, "cancelled", "the turn was cancelled");
+    await p.hears(T.say.stopped, "after a stop");
     await p.shot("05f-stopped");
     await p.say("and now?");
     await p.ended(2);
     assert((await p.text()).includes("where it stopped growing"), "the next message is answered");
+    await p.hears(T.say.finished, "after an answer");
   },
   "helper works on after the answer EIN-03 EIN-06 GES-16": async () => {
     const p = await open("playground");
@@ -642,6 +699,7 @@ const CHECKS = {
     await dev("broken");
     await p.say("short, the first");
     await until(async () => (await p.phase("short, the first")) !== "sending" && (await p.btn(T.message.retry).count()) === 1, "the first message says that it failed, and can be sent again", 30_000);
+    await p.hears(T.message.broken, "in an outage");
     await p.say("short, the second");
     await p.say("short, the third");
     for (const m of ["second", "third"]) await until(async () => (await p.phase(`short, the ${m}`)) === "queued", `the ${m} waits`);
@@ -974,6 +1032,7 @@ const CHECKS = {
     const names = await chats.allInnerTexts();
     for (const name of called) assert(names.some((x) => x.includes(name)), `by the name of the chat, "${name}" (${names.join(" | ")})`);
     assert((await p.text()).includes(T.reason.chats_busy), "the message says why it did not go out");
+    await p.hears(T.message.notSent, "after a refusal");
     await p.shot("05w-all-places-taken");
     const was = p.page.url();
     await chats.first().click();
@@ -1283,6 +1342,7 @@ const CHECKS = {
     await until(async () => (await p.phase("fail please")) === "broken", "says so at the message");
     const words = await p.page.locator("article").innerText();
     assert(words.includes(T.message.broken) && words.includes(server.real ? T.code.provider_error : T.code.model_unreachable), `with the reason in words (${words})`);
+    await p.hears(T.message.broken, "after an answer that broke off");
     await p.shot("05p-answer-interrupted");
     await p.turns.first().getByRole("button").first().click();
     same(await p.page.locator("[data-step]").count(), server.real ? 3 : 2, "the steps already done are there"); // the real one writes the error down too
@@ -1453,6 +1513,107 @@ const CHECKS = {
     await dev("state", { chat: "weather-done", state: { effort: null, model: null, context: null } });
     await until(async () => !(await bar()).includes("Opus") && !(await bar()).includes("%"), "unknown is not shown");
   },
+  "nothing over the edge ALL-12 ALL-13": async () => {
+    if (server.real) throw new NotThere("its states are put there one by one");
+    const at = (secs) => new Date(Date.now() - secs * 1000).toISOString();
+    const LONG = "Donaudampfschifffahrtsgesellschaftskapitaensmuetze";
+    const one = (code, reason = "error", more = {}) => [
+      ["turn:e", { kind: "turn", status: "ended", trigger: "message", message: "e", reason, code, ended_at: at(1), ...more }],
+      ["msg:e", { record: "mc", kind: "message", role: "user", origin: "operator", message: "e", text: "Please run the tests", attachments: [] }],
+      ["tool:e", { kind: "tool", tool_kind: "execute", name: "bash", title: "$ npm test", status: "done", result: "ok", ended_at: at(1) }],
+    ];
+    const ask = (more) => [["turn:e", { kind: "turn", status: "running", trigger: "harness" }], ["req:e", { kind: "request", type: "question", status: "open", message: `Which folder, ${LONG}?`, ...more }]];
+    const words = catalog("en").conversation;
+    const broken = Object.keys(words.code).map((code) => [`broken by ${code}`, { put: one(code) }]);
+    const local = (phase, more = {}) => ({ outbox: { messageId: "00000000-0000-4000-8000-000000000001", text: "Please run the tests", attachments: [], after: null, createdAt: Date.now(), triedAt: Date.now(), phase, ...more } });
+    const failed = Object.keys(words.reason).map((reason) => [`not sent, ${reason}`, local("failed", { reason })]);
+    const options = [{ const: "a", title: "On this machine", description: LONG }, { const: "b", title: LONG }];
+    const STATES = [
+      ...broken,
+      ["broken with the source's words", { put: one("nobody_knows", "error", { detail: `${LONG} said no` }) }],
+      ["no answer", { put: one("empty_turn", "completed") }],
+      ["another record", { put: [["msg:e", { record: "none", kind: "message", role: "user", origin: "operator", message: "e", text: LONG, differs: true, withdrawn: true, attachments: [] }]] }],
+      ["somebody else's words", { put: ["task", "nudge", "handoff", "voice", "request", "other"].map((origin) => [`msg:${origin}`, { record: "mc", kind: "message", role: "user", origin, message: origin, text: `From ${origin}`, attachments: [] }]) }],
+      ["waiting", { put: [["turn:e", { kind: "turn", status: "running", trigger: "harness" }]], queue: ["queued", "starting", "accepted", "lost"] }],
+      ["the agent is gone", { put: one("process_exit"), queue: ["queued"] }],
+      ["stopped before", { queue: ["lost"], reason: "cancelled" }],
+      ["stopped, agent ended", { put: [...one(null, "cancelled"), ["n:e", { kind: "notice", code: "agent_ended_by_stop", text: "" }], ["n:f", { kind: "notice", code: "memory_cut", text: "" }]] }],
+      ...["unconfirmed", "doubtful", "part", "returning", "found"].map((phase) => [`on its way: ${phase}`, local(phase, { from: "voice" })]),
+      ["came back late", local("unreturned", { reason: "agent_unreachable" })],
+      ...failed,
+      ["a choice", { put: ask({ schema: { type: "object", properties: { c: { type: "string", oneOf: options, default: "a" }, c__other: { type: "string" } } } }) }],
+      ["a form", { put: ask({ counted: true, schema: { type: "object", properties: { c: { type: "string", title: `Where, ${LONG}?`, oneOf: options }, w: { type: "array", title: "When?", items: { anyOf: options } }, t: { type: "string", title: "Anything else?" } }, required: ["c"] } }) }],
+      ["a plan to approve", { put: ask({ plan_approval: true, schema: { type: "object", properties: { ok: { type: "boolean" } } } }) }],
+      ["a permission", { put: [["turn:e", { kind: "turn", status: "running", trigger: "harness" }], ["req:e", { kind: "request", type: "permission", status: "open", title: `$ rm -rf ${LONG}/${LONG}`, input: { command: `rm -rf ${LONG}/${LONG}` }, choices: [] }]] }],
+      ["a running chat", { chat: "weather-running" }],
+      ["a finished chat, all open", { chat: "weather-done", open: true }],
+      ["an empty chat", { chat: "empty" }],
+      ["something is missing", { chat: "gaps" }],
+      ["no connection", { chat: "weather-done", then: () => dev("down", { on: true }) }],
+      ["a stop nobody confirmed", { chat: "weather-running", then: () => dev("state", { chat: "weather-running", state: { lastStop: { turn: "weather", outcome: "incomplete", at: at(1) } } }) }],
+      ["paused", { chat: "weather-done", then: () => dev("state", { chat: "weather-done", state: { paused: true } }) }],
+      ["only to read", { chat: "weather-done", then: () => dev("state", { chat: "weather-done", state: { canSend: false } }) }],
+      ["all places taken", { chat: "playground", full: true }],
+    ];
+    const wrong = [];
+    // `--states <words>`: only those, to look at one of them quickly.
+    const only = arg("--states", "");
+    const SIZES = PHONE ? [[390, [100, 150, 175, 200]], [320, [100, 150, 175, 200]]] : [[1440, [100, 200]], [768, [100, 200]]];
+    for (const lang of ["en", "de"]) {
+      const words = catalog(lang);
+      const c = await context();
+      await c.addCookies([{ name: "NEXT_LOCALE", value: lang, url: APP }]);
+      const page = await c.newPage();
+      await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "nextjs-portal{display:none!important}" }))));
+      // Under whose name this device keeps what was not sent.
+      await dev("fault", { match: "POST /messages", status: 429 });
+      await page.goto(`${APP}/conversation?chat=playground`);
+      await page.locator("textarea").fill("whose");
+      await page.getByRole("button", { name: words.conversation.composer.send, exact: true }).click();
+      await page.locator('article[data-phase="failed"]').waitFor();
+      const mine = await page.evaluate(() => Object.keys(localStorage).find((k) => k.startsWith("chat.outbox.")).split(".playground.")[0]);
+      for (const [name, state] of STATES.filter(([n]) => n.includes(only))) {
+        await dev("reset");
+        await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("chat.")).forEach((k) => localStorage.removeItem(k)));
+        const chat = state.chat ?? "playground";
+        for (const [n, [key, event]] of (state.put ?? []).entries()) await dev("put", { chat, key, event, turn: /^msg:(?!e$)/.test(key) ? null : "e", ts: at(60 - n) });
+        if (state.queue) await dev("state", { chat, state: { queue: state.queue.map((s, n) => ({ messageId: `q${n}`, origin: "operator", state: s, text: `Message ${n}`, reason: state.reason ?? null, attachments: [] })) } });
+        await page.goto(`${APP}/conversation?chat=${chat}`);
+        const field = page.locator("textarea").or(page.locator("[data-region=paused]")).first();
+        await field.waitFor();
+        if (state.outbox) {
+          await page.evaluate(([key, item]) => localStorage.setItem(key, JSON.stringify(item)), [`${mine}.${chat}.${state.outbox.messageId}`, state.outbox]);
+          await page.reload();
+          await field.waitFor();
+        }
+        await page.locator("article, section[data-turn], [data-region]").or(page.getByText(words.conversation.empty, { exact: true })).first().waitFor();
+        await state.then?.();
+        if (state.full) {
+          await dev("fill");
+          await page.locator("textarea").fill("one more");
+          await page.getByRole("button", { name: words.conversation.composer.send, exact: true }).click();
+          await page.locator('[data-region="busy"]').waitFor();
+        }
+        if (state.open) for (const b of await page.locator("section[data-turn] button[aria-expanded=false]").all()) await b.click().catch(() => {});
+        await sleep(250);
+        for (const [width, sizes] of SIZES) {
+          await page.setViewportSize({ width, height: PHONE ? 844 : 900 });
+          for (const pct of sizes) {
+            await page.evaluate((x) => (document.documentElement.style.fontSize = `${x}%`), pct);
+            await sleep(60);
+            const over = await overTheEdge(page);
+            if (!over.length) continue;
+            wrong.push(`${lang} ${width} px ${pct} % ${name}: ${over.join(", ")}`);
+            if (OUT && wrong.length <= 12) await page.screenshot({ path: join(OUT, `edge-${lang}-${width}-${pct}-${name.replace(/\W+/g, "-")}.png`) });
+          }
+        }
+        await dev("down", { on: false });
+      }
+      await c.close();
+    }
+    if (wrong.length) console.log(wrong.map((w) => `      ${w}`).join("\n"));
+    same(wrong.length, 0, "things over the edge");
+  },
   "sizes, names, motion, words ALL-03 ALL-12 ALL-13 ALL-14": async () => {
     const still = await context({ reducedMotion: "reduce" });
     const wrong = [];
@@ -1523,6 +1684,7 @@ for (const [name, run] of Object.entries(CHECKS)) {
   ctx = await context();
   try {
     await run();
+    await insideAll("at its end");
     for (const page of ctx.pages()) if (page.errors?.length) throw new Error(`page errors: ${page.errors.slice(0, 2).join(" | ")}`);
     console.log(`ok    ${name}`);
   } catch (e) {

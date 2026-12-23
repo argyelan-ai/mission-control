@@ -14,6 +14,7 @@ import { plain } from "@/lib/chatCore/steps";
 import { useChat } from "@/lib/chatCore/useChat";
 import { ALL_CHATS_HREF } from "@/lib/chatLinks";
 import { formatClockTime } from "@/lib/clockTime";
+import { LineButton } from "./LineButton";
 import { Composer } from "./Composer";
 import { Announcer } from "./Announcer";
 import { Guard } from "./Guard";
@@ -38,13 +39,13 @@ function LinkStrip({ chat, typed, onClose }: { chat: ChatSnapshot; /** What stan
   // Before the chat is loaded its place says why it is not there.
   if (link.kind === "ok" || !chat.store.loaded) return null;
   // Nothing keeps these words any more: leaving the page loses them.
-  const copy = typed ? <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => void navigator.clipboard.writeText(typed).then(() => setCopied(true), () => {})}>{t(copied ? "copied" : "copyText")}</Button> : null;
+  const copy = typed ? <LineButton onClick={() => void navigator.clipboard.writeText(typed).then(() => setCopied(true), () => {})}>{t(copied ? "copied" : "copyText")}</LineButton> : null;
   if (link.kind === "changed")
     return (
       <div role="status" data-link="changed" className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-1 hairline-b bg-ui-sidebar px-4 py-1 text-sm touch:min-h-11">
         <span className="min-w-0 text-ui-warn">{t(link.other ? "otherPerson" : "changed")}{typed ? ` ${t("textGoes")}` : ""}</span>
         {copy}
-        <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={() => window.location.reload()}>{t("reload")}</Button>
+        <LineButton onClick={() => window.location.reload()}>{t("reload")}</LineButton>
       </div>
     );
   if (link.kind === "signed_out")
@@ -121,7 +122,7 @@ function Messages({ session, chat }: { session: ChatSession; chat: ChatSnapshot 
       {discarded ? (
         <p className="flex items-center gap-1">
           {t("message.discarded")}
-          <Button variant="ghost" size="sm" className="text-ui-foreground" onClick={session.undoDiscard}>{t("message.undo")}</Button>
+          <LineButton onClick={session.undoDiscard}>{t("message.undo")}</LineButton>
         </p>
       ) : null}
     </div>

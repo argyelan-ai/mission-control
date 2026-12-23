@@ -20,6 +20,7 @@ import { waitedFor } from "@/lib/chatCore/steps";
 import { serverNow } from "@/lib/chatCore/transport";
 import { useEffortWord } from "@/lib/effortWord";
 import { cn } from "@/lib/utils";
+import { LineButton } from "./LineButton";
 import type { Draft } from "./useDraft";
 import { LocalPicture, isPicture } from "./Picture";
 import { clock, fileReason } from "./format";
@@ -48,13 +49,6 @@ function WorkingFor({ since, waited }: { since: string; waited: number }) {
 
 /** A mouse or a trackpad: taking the focus opens no keyboard over the chat. */
 const atDesk = () => window.matchMedia?.("(min-width: 768px) and (pointer: fine)").matches === true;
-
-/** A button in the line above the field: a full finger target that does not
- *  make the line higher. A long label breaks, it never leaves the screen. With
- *  very large letters 44 px are still enough for a finger: the room is for words. */
-const LineButton = ({ onClick, disabled, variant = "ghost", children }: { onClick: () => void; disabled?: boolean; variant?: "ghost" | "outline"; children: ReactNode }) => (
-  <Button variant={variant} size="sm" className="h-auto min-h-7 max-w-full min-w-0 shrink text-left whitespace-normal text-ui-foreground @max-[16rem]:px-2 @max-[16rem]:touch:min-h-[44px] @max-[16rem]:touch:px-2" disabled={disabled} onClick={onClick}>{children}</Button>
-);
 
 /**
  * What the typed text is while a question is open:

@@ -523,6 +523,71 @@ it("says aloud that a question waits and that the answer is finished, not what w
   expect(said()).toBe(en.conversation.say.finished);
 });
 
+describe("says aloud how it ended", () => {
+  const C = en.conversation;
+  const said_ = () => document.querySelector('[data-region="say"]')!.textContent;
+  it.each([
+    [{ reason: "completed" }, C.say.finished],
+    [{ reason: "cancelled" }, C.say.stopped],
+    [{ reason: "completed", code: "empty_turn" }, C.message.empty],
+    [{ reason: "error", code: "stop_incomplete" }, C.turn.stopUnconfirmed],
+    [{ reason: "error", code: "mode_not_set" }, C.message.lost],
+    [{ reason: "error", code: "rpc_error" }, C.message.broken],
+    [{ reason: "error" }, C.message.broken],
+    [{ reason: "interrupted", code: "restarted" }, C.message.broken],
+    [{ reason: null }, C.message.broken],
+  ])("%j", async (end, words) => {
+    server.write("t", turn("running"), { turn: "T" });
+    await show();
+    server.write("t", turn("ended", end), { turn: "T" });
+    await tick();
+    expect(said_()).toBe(words);
+  });
+
+  it("a turn that began and ended between two pictures", async () => {
+    server.write("t0", turn("ended"), { turn: "S" });
+    await show();
+    expect(said_()).toBe("");
+    server.write("t", turn("ended", { reason: "error", code: "rpc_error" }), { turn: "T" });
+    await tick();
+    expect(said_()).toBe(C.message.broken);
+  });
+
+  it("the answer is finished though a helper works on", async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.state = state(1, { working: "yes" });
+    await show();
+    server.state = state(2, { working: "yes", background: { running: 1, steps: [] } });
+    server.write("t", turn("ended"), { turn: "T" });
+    server.push({ type: "state", state: server.state });
+    await tick();
+    expect(said_()).toBe(C.say.finished);
+  });
+
+  it("a message that was refused is not an answer that finished", async () => {
+    transport = server.transport({ send: async () => { throw new Refused(409, "chats_busy"); } });
+    server.write("t0", turn("ended"), { turn: "S" });
+    server.state = state(1, { working: "yes" });
+    await show();
+    fireEvent.change(field(), { target: { value: "one more" } });
+    fireEvent.click(button("Send")!);
+    server.state = state(2, { working: "no" });
+    server.push({ type: "state", state: server.state });
+    await tick();
+    expect(said_()).toBe(C.message.notSent);
+  });
+
+  it("older turns that are loaded say nothing", async () => {
+    server.write("t1", turn("ended", { reason: "error", code: "rpc_error" }), { turn: "S" });
+    server.write("t2", turn("ended"), { turn: "T" });
+    server.pageSize = 1;
+    await show();
+    fireEvent.click(button(C.loadOlder)!);
+    await tick();
+    expect(said_()).toBe("");
+  });
+});
+
 it("a chat that is gone still shows what was typed and never arrived", async () => {
   transport = server.transport({ send: async () => { throw new Refused(429, "too_many"); } });
   await show();
