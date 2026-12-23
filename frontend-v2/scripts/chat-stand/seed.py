@@ -32,7 +32,7 @@ async def main() -> None:
             await db.execute(text(line))
         token, token_hash = generate_agent_token()
         Path("/shared/agent.token").write_text(token)
-        agent = Agent(name="Stand", slug="stand", agent_runtime="cli-bridge", harness="omp", sealed=False, model="mc-openai/fake",
+        agent = Agent(name="Stand", slug="stand", agent_runtime="cli-bridge", harness="omp", sealed=False, model=f"mc-openai/{os.environ.get('STAND_MODEL_NAME') or 'fake'}",
                       agent_token_hash=token_hash, scopes=["chat:write"])
         db.add(agent)
         await db.commit()
@@ -41,7 +41,7 @@ async def main() -> None:
         db.add(chat)
         await db.commit()
         await db.refresh(chat)
-        said = {"chat": str(chat.id), "agent": str(agent.id), "token": login["access_token"], "user": login["user"]}
+        said = {"chat": str(chat.id), "agent": str(agent.id), "token": login["access_token"], "user": login["user"], "model": os.environ.get("STAND_MODEL_NAME")}
     json.dump(said, sys.stdout)
 
 

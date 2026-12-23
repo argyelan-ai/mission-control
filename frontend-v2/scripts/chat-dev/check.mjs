@@ -179,7 +179,7 @@ async function open(chat, { on = ctx, wait = true } = {}) {
     look: () => dev("look", { chat }),
     /** The agent is at it: with a real one a turn begins a moment after the send. */
     runs: () => page.locator('section[data-turn][data-status="running"]').first().waitFor(),
-    ended: (n) => until(async () => (await page.locator('section[data-turn][data-status="ended"]').count()) >= n, `${n} ended turns`, server.real ? 60000 : 20000),
+    ended: (n) => until(async () => (await page.locator('section[data-turn][data-status="ended"]').count()) >= n, `${n} ended turns`, server.model ? 600_000 : server.real ? 60_000 : 20_000),
     shot: async (name) => {
       await insideAll(name);
       if (OUT) await page.screenshot({ path: join(OUT, `${name}-${PHONE ? "phone" : "desktop"}-${LANG}.png`) });
@@ -202,7 +202,80 @@ const turnEntries = (l) => l.entries.filter((e) => e.event.kind === "turn");
 /** A real 8×8 picture. */
 const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAgUlEQVR42g3JoRVEIQxFwV/YrQSNfpoTGYFCISI5q1MABaSyZex8qKGOhAZytFCg34c1rGPCBubYwgJ7MRuzM8UcTGcuZjBf7MbubLEH29mLHewXp3E6R5zBcc7iBOdFNrKTIgfp5CKDfHEbt3PFHVznLm5wX1SjOiVqUE4tKqjfHyo5VEFecnkTAAAAAElFTkSuQmCC", "base64");
 
+/** Those that need no scene: a real model answers (`STAND_MODEL_URL` of the stand).
+ *  They ask for what no model can say in another way, and look at how it is shown. */
+const WITH_MODEL = {
+  "with a real model: a talk EIN-01": async () => {
+    const p = await open("empty");
+    await p.say("Reply with exactly this word and nothing else: harbour");
+    await p.ended(1);
+    const said = async (n) => p.turns.nth(n).innerText();
+    assert(/harbour/i.test(await said(0)), `it answers (${(await said(0)).slice(0, 80)})`);
+    await p.say("Which word did I ask you for? Reply with that word only.");
+    await p.ended(2);
+    assert(/harbour/i.test(await said(1)), "and knows what was said before");
+    // The chat itself: what is only said aloud belongs to the moment, not to the record.
+    const chat = () => p.page.locator("[data-scroller]").innerText();
+    const before = await chat();
+    await p.page.reload();
+    await p.ended(2);
+    same(await chat(), before, "after a reload it reads the same");
+    same([await p.messages(), userEntries(await p.look()).length], [2, 2], "every message stands there once");
+    await p.shot("20-model-talk");
+  },
+  "with a real model: thoughts and a command EIN-02": async () => {
+    const p = await open("playground");
+    await p.say("Run this command with your shell tool and tell me what it printed: echo stand-$((40+2))");
+    await p.runs();
+    await p.shot("21-model-works");
+    await p.ended(1);
+    assert((await p.text()).includes("stand-42"), "it ran, and the answer has what it printed");
+    const steps = (await p.look()).entries.map((e) => e.event);
+    assert(steps.some((e) => e.kind === "tool" && e.status === "done" && /stand-42/.test(e.result ?? "")), "the command stands in the record with its output");
+    const thoughts = steps.filter((e) => e.kind === "thinking" && e.text.trim());
+    console.log(`      thoughts: ${thoughts.length}, ${thoughts.reduce((n, e) => n + e.text.length, 0)} characters`);
+    await p.turns.first().getByRole("button").first().click();
+    if (thoughts.length) assert((await p.text()).includes(thoughts[0].text.trim().split("\n")[0].slice(0, 30)), "what it thought can be read");
+    await p.shot("22-model-chain");
+  },
+  "with a real model: a long answer EIN-04": async () => {
+    const p = await open("playground");
+    await p.say("Write the numbers from 1 to 400, one on each line, no other text.");
+    const seen = [];
+    const from = Date.now();
+    while (!(await p.page.locator('section[data-turn][data-status="ended"]').count()) && Date.now() - from < 600_000) {
+      seen.push((await p.turns.first().innerText().catch(() => "")).length);
+      await insideAll("while it is written");
+      await sleep(500);
+    }
+    await p.ended(1);
+    const entry = (await p.look()).entries.map((e) => e.event).filter((e) => e.kind === "message" && e.role === "assistant").map((e) => e.text).join("\n");
+    const numbers = (entry.match(/\d+/g) ?? []).map(Number);
+    same(numbers.slice(0, 400), Array.from({ length: 400 }, (_, n) => n + 1), "every number once, in order");
+    const grew = seen.filter((n, i) => i && n > seen[i - 1]).length;
+    console.log(`      it was seen growing ${grew} times in ${Math.round((Date.now() - from) / 1000)} s`);
+    assert(grew > 3, "it is shown while it is written");
+    await p.shot("23-model-long");
+  },
+  "with a real model: stop and go on EIN-03": async () => {
+    const p = await open("playground");
+    await p.say("Write a story of two thousand words about a lighthouse.");
+    await p.runs();
+    await sleep(6_000);
+    await p.btn(T.composer.stop).first().click();
+    const from = Date.now();
+    await p.ended(1);
+    console.log(`      stopped after ${((Date.now() - from) / 1000).toFixed(1)} s`);
+    same(turnEntries(await p.look())[0].event.reason, "cancelled", "it is stopped, not broken off");
+    await p.say("Reply with exactly this word and nothing else: harbour");
+    await p.ended(2);
+    assert(/harbour/i.test(await p.turns.nth(1).innerText()), "and the next message is answered");
+    await p.shot("24-model-stopped-and-on");
+  },
+};
+
 const CHECKS = {
+  ...WITH_MODEL,
   "answering in the field GES-16 EIN-07": async () => {
     const p = await open("playground");
     const line = p.page.locator('[data-region="working"]');
@@ -1758,6 +1831,10 @@ const CHECKS = {
 let failed = 0;
 for (const [name, run] of Object.entries(CHECKS)) {
   if (ONLY && !name.includes(ONLY)) continue;
+  if (name in WITH_MODEL !== !!server.model) {
+    console.log(`n/a   ${name}: ${server.model ? "needs a scene of the scripted model" : "needs a real model"}`);
+    continue;
+  }
   await dev("reset");
   ctx = await context();
   try {

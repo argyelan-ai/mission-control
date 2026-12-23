@@ -75,7 +75,7 @@ const call = async (path) => (await fetch(new URL(path, TO), { headers: { author
 let chat = STAND?.chat ?? null;
 
 const control = {
-  token: () => ({ token: TOKEN, real: !!STAND, chat, login: STAND && { token: STAND.token, user: STAND.user } }),
+  token: () => ({ token: TOKEN, real: !!STAND, model: STAND?.model ?? null, chat, login: STAND && { token: STAND.token, user: STAND.user } }),
   down: ({ on }) => {
     trouble.down = on;
     if (on) for (const s of open) s.destroy();

@@ -12,6 +12,10 @@
 #   scripts/chat-stand/stand.sh handover <chat>  hands it over to the core with the real command
 #   scripts/chat-stand/stand.sh logs | psql <sql> | box <kill|daemon|state>
 #
+# With STAND_MODEL_URL and STAND_MODEL_NAME a real OpenAI-compatible model answers in
+# place of the scripted one (STAND_MODEL_KEY and STAND_MODEL_CONTEXT if it needs them).
+# Then the click paths that need a scene are left out, and those "with a real model" run.
+#
 # Everything has the prefix below, its own closed network (no internet, no LAN,
 # no Docker socket) and limits. Only one port is open, on 127.0.0.1.
 set -eu
@@ -71,7 +75,22 @@ port_free() {
     exit 4
 }
 
+# A real model in place of the scripted one, only when its address is given. It is
+# never written down here, and only the relay's container learns it.
+real_model() {
+    [ -n "${STAND_MODEL_URL:-}${STAND_MODEL_NAME:-}" ] || return 0
+    case "${STAND_MODEL_URL:-}" in
+    http://?*/* | https://?*/*) ;;
+    *) echo "stand: not started. STAND_MODEL_URL has to be like http://host:port/v1" >&2; exit 5 ;;
+    esac
+    case "${STAND_MODEL_NAME:-}" in
+    '' | *[!A-Za-z0-9._:/-]*) echo "stand: not started. STAND_MODEL_NAME is missing, or no name of a model" >&2; exit 5 ;;
+    esac
+    export STAND_MODEL_URL STAND_MODEL_NAME STAND_MODEL_KEY="${STAND_MODEL_KEY:-}"
+}
+
 up() {
+    real_model
     room
     down
     port_free
@@ -109,10 +128,20 @@ ENV
     docker run -d $LIMITS --name "$NAME-box" --network "$NAME-in" --memory 2500m --user 1000:1000 --read-only \
         --tmpfs /tmp:size=128m,exec,mode=1777 --tmpfs /workspace:size=32m,mode=1777 \
         -v "$NAME-shared:/shared" -v "$HERE:/stand:ro" -v "$REPO/docker/omp-bridge:/src:ro" \
+        ${STAND_MODEL_NAME:+-e STAND_MODEL_NAME} ${STAND_MODEL_CONTEXT:+-e STAND_MODEL_CONTEXT} \
         --entrypoint sh "$OMP" -c 'sh /stand/box.sh setup && exec sleep infinity' >/dev/null
     until_ok "the agent's folder" 20 docker exec "$NAME-box" test -d /shared/home/.mc/agents/stand/omp-sessions
     docker exec -i "$NAME-box" sh -c 'cat > /tmp/texts.json' < "${CHAT_STAND_TEXTS:-$HERE/../chat-dev/texts.json}"
-    docker exec -d "$NAME-box" sh /stand/box.sh model
+    if [ -n "${STAND_MODEL_URL:-}" ]; then
+        # The box has no way out: this one has, and passes on to that one address.
+        docker run -d --label "chatstand=$NAME" --name "$NAME-model" --memory 128m --pids-limit 60 --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --network "$NAME-out" --user 1000:1000 -e STAND_MODEL_URL -e STAND_MODEL_NAME -e STAND_MODEL_KEY \
+            -v "$HERE:/stand:ro" --entrypoint python3 "$BACKEND" -u /stand/relay.py >/dev/null
+        docker network connect --alias model "$NAME-in" "$NAME-model"
+        until_ok "the model" 20 docker exec "$NAME-box" python3 -c 'import urllib.request; urllib.request.urlopen("http://model:8000/v1/models", timeout=8).read()'
+    else
+        docker exec -d "$NAME-box" sh /stand/box.sh model
+    fi
 
     until_ok "the database" 40 docker exec "$NAME-db" pg_isready -U mc -d mission_control -h 127.0.0.1
     python_in backend -d --memory 1g --network-alias backend -- uvicorn app.main:app --host 0.0.0.0 --port 8000 >/dev/null
@@ -121,7 +150,8 @@ ENV
         /stand/gate.py backend 8000 >/dev/null
     docker network connect "$NAME-in" "$NAME-gate"
     until_ok "the backend" 180 curl -sf -m 3 "http://127.0.0.1:$PORT/health"
-    python_in seed --rm --memory 512m -e MC_SKIP_MIGRATIONS=1 -e PYTHONPATH=/app -- python3 /stand/seed.py > "$OUT/seed.out"
+    # shellcheck disable=SC2086
+    python_in seed --rm --memory 512m ${STAND_MODEL_NAME:+-e STAND_MODEL_NAME} -e MC_SKIP_MIGRATIONS=1 -e PYTHONPATH=/app -- python3 /stand/seed.py > "$OUT/seed.out"
     tail -1 "$OUT/seed.out" > "$OUT/stand.json"
     # It asks the backend with its own token before it opens a further chat.
     docker exec -d "$NAME-box" sh /stand/box.sh daemon

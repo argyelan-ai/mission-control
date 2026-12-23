@@ -3,6 +3,7 @@
 # | permissions <ask|yolo> | slow <seconds> | broken <yes|> | said <chat> <origin> <text>.
 # As backend/tests/fixtures/real_omp/box.sh, but its folders are where MC looks.
 export HOME=/tmp/box OMP_HOME=/tmp/box/.omp OMP_PROFILE=mc-agent OMP_MODEL_SELECTOR=mc-openai/fake
+[ -z "${STAND_MODEL_NAME:-}" ] || OMP_MODEL_SELECTOR=mc-openai/$STAND_MODEL_NAME
 export PI_CODING_AGENT_DIR=$OMP_HOME/profiles/mc-agent/agent OMP_ACP_CHAT_SOCKET=/shared/chat.sock
 SESSIONS=/shared/home/.mc/agents/stand/omp-sessions
 case "$1" in
@@ -28,7 +29,22 @@ providers:
     models:
       - {id: fake, name: fake, contextWindow: 200000, maxTokens: 8000, input: [text, image]}
 Y
-    printf 'modelRoles: {default: mc-openai/fake, smol: mc-openai/fake, tiny: mc-openai/fake, task: mc-openai/fake}\nstartup: {setupWizard: false}\nsetupVersion: 1\n' \
+    # A real one, through the relay: written down as MC does it for a local model
+    # (`render-omp-config.sh`). The box knows neither its address nor a key.
+    if [ -n "${STAND_MODEL_NAME:-}" ]; then
+        cat > "$PI_CODING_AGENT_DIR/models.yml" <<Y
+providers:
+  mc-openai:
+    name: MC OpenAI-compatible endpoint
+    baseUrl: http://model:8000/v1
+    api: openai-completions
+    auth: none
+    models:
+      - {id: "$STAND_MODEL_NAME", name: "$STAND_MODEL_NAME", reasoning: true, contextWindow: ${STAND_MODEL_CONTEXT:-262144}, maxTokens: 32768}
+Y
+    fi
+    model=${STAND_MODEL_NAME:-fake}
+    printf "modelRoles: {default: mc-openai/$model, smol: mc-openai/$model, tiny: mc-openai/$model, task: mc-openai/$model}\nstartup: {setupWizard: false}\nsetupVersion: 1\n" \
         > "$PI_CODING_AGENT_DIR/config.yml" ;;
 model) exec python3 /stand/model.py 2>/tmp/model.log ;;
 daemon)
