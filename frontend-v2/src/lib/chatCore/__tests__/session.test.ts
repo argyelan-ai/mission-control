@@ -544,6 +544,24 @@ describe("nothing typed is lost, and nothing is claimed that nobody knows", () =
     expect([message.mock.calls.length, phases(s)]).toEqual([1, [["hello", "failed", "no_connection"]]]);
   });
 
+  it("waits at the server for an agent that is away: only the question brings its answer, so it is asked until there is one", async () => {
+    server.state = queued({ state: "accepted" });
+    let away = true;
+    const message = vi.fn(async () => {
+      if (away) throw new Refused(503, "agent_unreachable");
+      server.say(state(2, { queue: [{ messageId: "m1", origin: "operator", state: "lost", text: "precious" }] }));
+      return { delivery: { state: "lost", attempt: 1 } };
+    });
+    const s = await open({ message } as never);
+    await tick(35_000);
+    expect(message.mock.calls.length).toBe(3);
+    away = false;
+    await tick(10_000);
+    expect(s.getSnapshot().store.state?.queue?.[0].state).toBe("lost");
+    await tick(60_000);
+    expect(message.mock.calls.length).toBe(4);
+  });
+
   it("known but never seen: asked less and less often, and in the end nobody knows", async () => {
     const message = vi.fn(async () => ({ delivery: null }));
     const s = await open({ send: async () => ({ delivery: null, duplicate: false }), message });

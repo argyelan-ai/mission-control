@@ -33,6 +33,9 @@ const RETURN_TRIES = 4;
  *  accepted message, then after twice as long, and so on. */
 const ACCEPTED_KEPT_MS = 60_000;
 const ACCEPTED_ASKED = 5;
+/** Whether the agent got a message that stands as accepted in the queue, the
+ *  server finds out only when it is asked. */
+const AWAY_ASK_MS = 10_000;
 /** An attempt of a page that is gone can still arrive for this long. */
 const LATE_MS = 20_000;
 /** A stop nobody says anything about can be tried again after this. */
@@ -232,6 +235,18 @@ export class ChatSession {
    * together, once per picture: one timeline and one render, not one per
    * frame — React stops with "maximum update depth" otherwise.
    */
+  private awayTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The answer comes back with the state document, to every device. */
+  private askAboutAccepted() {
+    const left = () => (this.snap.store.state?.queue ?? []).flatMap((q) => (q.state === "accepted" && q.messageId ? [q.messageId] : []));
+    if (this.awayTimer || !this.running || !left().length) return;
+    this.awayTimer = setTimeout(async () => {
+      if (this.snap.link.kind === "ok" || this.snap.link.kind === "back") await Promise.all(left().map((id) => this.transport.message(id).catch(() => null)));
+      this.awayTimer = undefined;
+      this.askAboutAccepted();
+    }, AWAY_ASK_MS);
+  }
+
   private queue(action: ChatAction) {
     this.queued.push(action);
     this.flushTimer ??= setTimeout(this.flush, FRAME_MS);
@@ -264,6 +279,7 @@ export class ChatSession {
       patch.stopping = null;
     }
     this.set(patch);
+    this.askAboutAccepted();
   }
 
   // ── connection ────────────────────────────────────────────────────────────
@@ -280,6 +296,8 @@ export class ChatSession {
     this.generation++;
     this.closeStream?.();
     this.closeStream = null;
+    clearTimeout(this.awayTimer);
+    this.awayTimer = undefined;
     clearTimeout(this.retryTimer);
     clearTimeout(this.graceTimer);
     clearTimeout(this.undoTimer);
