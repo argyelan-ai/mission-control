@@ -131,6 +131,10 @@ export interface RequestEvent extends Base, Recorded {
   ended_at?: string | null;
   /** Names the question as it stands: goes back with the answer, unchanged. */
   fingerprint?: string | null;
+  /** The operator answered, and the agent was not reached before it ended. */
+  undelivered?: boolean;
+  /** Argyelan had no text of its own of it: it stands as the agent has it. */
+  unproven?: boolean;
   /** The tool call that asked it. */
   call?: string | null;
   reason?: string | null;
@@ -243,6 +247,8 @@ export interface QueuedMessage {
   messageId: string | null;
   /** `accepted`: Argyelan has it, more is not known. */
   state: "accepted" | "queued" | "starting" | "handed_over" | "lost";
+  /** Why it is lost, as a code. `cancelled`: a stop came first. */
+  reason?: string | null;
   origin?: MessageEvent["origin"];
   record?: Written | null;
   at?: string | null;

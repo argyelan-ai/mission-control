@@ -49,7 +49,7 @@ export type Link =
   /** `since`: what is on screen is as of then. */
   | { kind: "lost"; since: number }
   /** The sign-in ran out or was ended. Not tried again by itself. */
-  | { kind: "signed_out" }
+  | { kind: "signed_out"; /** Signed out on purpose: nothing typed here is stored any more. */ forgotten?: boolean }
   /** Somebody signed out and in again in another tab, perhaps as another
    *  person (`other`): this page belongs to nobody any more and must be loaded
    *  again. */
@@ -89,6 +89,9 @@ export interface ChatSnapshot {
   kept: ReadonlySet<string>;
   /** What this device asked to stop (`Timeline.work`), until its end arrives. */
   stopping: string | null;
+  /** Of what works, a stop went out and nobody knows whether it arrived
+   *  (`Timeline.work`): until that is over, or a stop is answered. */
+  stopOpen: string | null;
   /** What was said once and read on this device. */
   told: Record<Told, boolean>;
   /** Requests whose entry shows the answer this device gave, by their key:
@@ -195,6 +198,7 @@ export class ChatSession {
       retrying: new Set(),
       kept: new Set(),
       stopping: null,
+      stopOpen: null,
       answered: new Map(),
       told: { incomplete: this.outboxStore.told("incomplete"), plan: this.outboxStore.told("plan") },
       notice: null,
@@ -294,6 +298,7 @@ export class ChatSession {
       const kept = [...this.snap.kept].filter((id) => waits.has(id));
       if (kept.length !== this.snap.kept.size) patch.kept = new Set(kept);
     }
+    if (this.snap.stopOpen && (timeline.work !== this.snap.stopOpen || lastStopOf(store) !== this.stopSeen)) patch.stopOpen = null;
     // Over when nothing of it works any more, or when a new word about a stop
     // came: it can also say that nobody could confirm it, once more.
     if (this.snap.stopping && (timeline.work !== this.snap.stopping || lastStopOf(store) !== this.stopSeen)) {
@@ -396,7 +401,7 @@ export class ChatSession {
    *  (`wake`) tries once more, in case it happened in another tab. */
   private signedOut() {
     const now = this.person();
-    const link: Link = this.mine() || now === null ? { kind: "signed_out" } : { kind: "changed", other: now !== (this.options.userId ?? "") };
+    const link: Link = this.mine() || now === null ? { kind: "signed_out", ...(this.outboxStore.valid() ? {} : { forgotten: true }) } : { kind: "changed", other: now !== (this.options.userId ?? "") };
     if (!this.running || this.snap.link.kind === link.kind) return;
     this.flush();
     this.generation++;
@@ -853,8 +858,7 @@ export class ChatSession {
     this.set({ stopping: work });
     clearTimeout(this.stopTimer);
     this.stopTimer = setTimeout(() => {
-      this.set({ stopping: null });
-      this.notify("stop_unanswered");
+      this.stopUnanswered();
     }, STOP_PATIENCE_MS);
     const waits = new Set(["queued", "accepted", "starting"]);
     let waiting: Waiting[] = [
@@ -917,9 +921,11 @@ export class ChatSession {
         const left = waiting.filter((_, n) => stays[n]);
         for (const m of left) letGo(m.messageId);
         waiting = waiting.filter((_, n) => !stays[n]);
-        if (!isSignedOut(e)) this.notify(unanswered || waiting.length ? "stop_unanswered" : e.reason);
-      } else if (!fine) this.notify("stop_unanswered");
+        if (unanswered || waiting.length) this.stopUnanswered();
+        else if (!isSignedOut(e)) this.notify(e.reason);
+      } else if (!fine) this.stopUnanswered();
     }
+    if (answer) this.set({ stopOpen: null });
     // The second attempt can bring the same ones again.
     const withdrawn = [...(answer?.withdrawn ?? [])];
     for (const m of beside.withdrawn) if (!withdrawn.some((w) => w.messageId === m.messageId && (m.messageId || w.text === m.text))) withdrawn.push(m);
@@ -957,6 +963,12 @@ export class ChatSession {
     for (const m of missing) void this.bringBack(m.messageId);
   };
 
+  /** It stands above the field as long as it matters; the notice alone would go. */
+  private stopUnanswered() {
+    this.set({ stopping: null, stopOpen: this.snap.timeline.work });
+    this.notify("stop_unanswered");
+  }
+
   readonly answer = async (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, question?: string | null): Promise<boolean> => {
     const arrived = () => !!content && sameAnswer(this.snap.answered.get(key), content);
     if (arrived()) return true;
@@ -991,7 +1003,8 @@ export class ChatSession {
 
   readonly draft = (): Draft => this.outboxStore.draft();
   readonly saveDraft = (draft: Draft): void => this.outboxStore.saveDraft(draft);
-  readonly isDraftTaken = (e: Pick<StorageEvent, "key" | "newValue">): boolean => this.outboxStore.isDraftTaken(e);
+  /** After signing out everything stored is gone: nobody took this one. */
+  readonly isDraftTaken = (e: Pick<StorageEvent, "key" | "newValue">): boolean => this.outboxStore.valid() && this.outboxStore.isDraftTaken(e);
   /** What another tab has not sent. `left`: that tab is gone, so it is ours. */
   readonly otherDraft = async (): Promise<(OtherDraft & { left: boolean }) | null> => {
     await this.options.tab?.settled;

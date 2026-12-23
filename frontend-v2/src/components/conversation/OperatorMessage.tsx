@@ -51,7 +51,7 @@ function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean;
 
 /** The line below the bubble; `status` announces its changes. */
 const Line = ({ stacked, children }: { /** On a phone always the words above the buttons, however short they are. */ stacked?: boolean; children: React.ReactNode }) => (
-  <div role="status" className={cn("flex max-w-[85%] flex-wrap items-center justify-end gap-x-1 text-xs text-ui-muted-foreground touch:min-h-11", stacked && "max-md:flex-col max-md:items-end max-md:pt-1")}>{children}</div>
+  <div role="status" className={cn("flex max-w-[85%] flex-wrap items-center justify-end gap-x-1 text-right text-xs text-ui-muted-foreground touch:min-h-11", stacked && "max-md:flex-col max-md:items-end max-md:pt-1")}>{children}</div>
 );
 
 /** The buttons of a line stay together, also when the line breaks. */
@@ -208,7 +208,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   else if (status.kind === "lost")
     line = (
       <>
-        <Trouble>{t("message.lost")}</Trouble>
+        {status.stopped ? <span>{t("message.stoppedBefore")}</span> : <Trouble>{t("message.lost")}</Trouble>}
         {may ? <Actions>
           <Retry onClick={() => onRetry(item)} />
           <Button variant="ghost" size="icon-sm" aria-label={t("message.discard")} title={t("message.discard")} disabled={taking} onClick={() => back("bin")}><IconTrash aria-hidden stroke={STROKE} /></Button>
@@ -238,8 +238,8 @@ export const SentMessage = memo(function SentMessage({ item, kept, retrying, onR
   }
   return (
     <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
-      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? "failed" : status.kind === "queued" ? "pale" : undefined} />
-      <div className="max-w-[85%]"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
+      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? (status.stopped ? "pale" : "failed") : status.kind === "queued" ? "pale" : undefined} />
+      <div className="max-w-[85%] text-right"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
       {line ? <Line stacked={status.kind === "lost" || status.kind === "broken" || status.kind === "empty"}>{line}</Line> : null}
     </article>
   );

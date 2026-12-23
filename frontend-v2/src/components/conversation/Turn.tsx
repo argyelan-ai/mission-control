@@ -26,11 +26,11 @@ import { useHold } from "./useHold";
 
 const STROKE = 1.75;
 
-function useLabel(item: TurnItem, stopping: boolean, silent: boolean, lost: "connection" | "signIn" | null): string {
+function useLabel(item: TurnItem, stopping: boolean, stopOpen: boolean, silent: boolean, lost: "connection" | "signIn" | null): string {
   const t = useTranslations("conversation");
   const { turn } = item;
   if (!turn) return "";
-  if (turn.status === "running") return stopping ? t("composer.stopping") : item.waiting.length ? t("composer.waiting") : lost ? t(lost === "connection" ? "turn.cutOff" : "turn.wasWorking") : silent ? t("turn.silent") : t("turn.working");
+  if (turn.status === "running") return stopping ? t("composer.stopping") : stopOpen ? t("turn.stopOpen") : item.waiting.length ? t("composer.waiting") : lost ? t(lost === "connection" ? "turn.cutOff" : "turn.wasWorking") : silent ? t("turn.silent") : t("turn.working");
   if (turn.code === "stop_incomplete") return t("turn.stopOpen");
   const ms = turn.beginning === "unknown" ? null : between(turn.began ?? turn.ts, turn.ended_at);
   if (ms === null) return t("turn.workedNoTime");
@@ -114,6 +114,8 @@ interface TurnProps {
   /** Nobody has heard of this turn for a while. */
   silent: boolean;
   stopping: boolean;
+  /** A stop went out, and nobody knows whether it arrived. */
+  stopOpen: boolean;
   /** The first entry that came in while the connection was gone. */
   away: { firstKey: string; label: string } | null;
   /** The reader is not at the end: nothing may fold away under their eyes. */
@@ -123,7 +125,7 @@ interface TurnProps {
   fieldQuestion: string | null;
 }
 
-export const Turn = memo(function Turn({ item, frozen, lost, stopping, silent, away, isReading, onAnswer, fieldQuestion }: TurnProps) {
+export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen, silent, away, isReading, onAnswer, fieldQuestion }: TurnProps) {
   const t = useTranslations("conversation");
   const { turn, steps } = item;
   const running = turn?.status === "running";
@@ -139,7 +141,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, silent, a
   // Many turns say the same: the time tells them apart, for who only hears them.
   const locale = useLocale();
   const at = new Date(turn?.ts ?? item.at.ts ?? 0).toLocaleString(locale === "de" ? "de-CH" : "en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const label = useLabel(item, stopping, silent, lost);
+  const label = useLabel(item, stopping, stopOpen, silent, lost);
 
   // An open question stands in its card.
   const done = steps.filter((s) => s.status !== "waiting");
@@ -172,7 +174,8 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, silent, a
                 <>
                   {open ? <IconChevronDown aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} /> : <IconChevronRight aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} />}
                   <span className="sr-only">{t("turn.steps", { count: done.length })}</span>
-                  <span aria-hidden className="ml-1 flex items-center gap-1.5 text-ui-muted-foreground">
+                  {/* The longer sentence needs the room: beside it there would be a hole. */}
+                  <span aria-hidden className={cn("ml-1 flex items-center gap-1.5 text-ui-muted-foreground", lost && running && "hidden")}>
                     {kinds.map((k) => {
                       const KindIcon = STEP_ICON[k];
                       return <KindIcon key={k} className="size-3.5" stroke={STROKE} />;
@@ -201,6 +204,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, silent, a
           ) : null}
         </div>
       ) : null}
+      {steps.some((s) => s.request?.undelivered) ? <p className="text-sm text-ui-warn">{t("step.undelivered")}</p> : null}
       {item.waiting.map((w) => (isAnswerable(w.request) ? <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><QuestionCard id={w.key} inField={w.key === fieldQuestion} request={w.request} onAnswer={onAnswer} /></Guard> : <PermissionCard key={w.key} request={w.request} />))}
       {away && newAnswer >= 0 ? <Divider>{away.label}</Divider> : null}
       {/* The growing text has the key of its entry, so the stored one takes over in place. */}

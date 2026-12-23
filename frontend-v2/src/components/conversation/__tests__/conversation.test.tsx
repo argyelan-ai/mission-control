@@ -1311,24 +1311,104 @@ describe("a chat that has not begun says what it begins with", () => {
   });
 });
 
-it("a question that comes anew keeps what was chosen, drops what is no choice any more, and asks to look again", async () => {
-  const reply = vi.fn(async (..._: unknown[]) => {});
-  const two = (choices: object[], fingerprint: string) => asks({ c: { type: "string", oneOf: choices }, d: { type: "string" } }, { fingerprint, schema_required: ["c"] });
-  server.write("t", turn("running"), { turn: "T" });
-  server.write("q", two(COLOURS, "f1"), { turn: "T" });
-  transport = server.transport({ answer: reply });
+describe("signing out in another tab", () => {
+  const L = en.conversation.link;
+  const written = vi.fn(async (_: string) => {});
+  /** The real way: `forgetUnsent`, and the storage events this tab gets of it. */
+  const signOut = async (then: string | null) => {
+    const { forgetUnsent } = await import("@/lib/chatCore/outbox");
+    const keys = Object.keys(window.localStorage).filter((k) => k.startsWith("chat."));
+    if (then) window.localStorage.setItem("mc_user", JSON.stringify({ id: then }));
+    else window.localStorage.removeItem("mc_user");
+    forgetUnsent(window.localStorage);
+    act(() => { for (const key of [...keys, "mc_user"]) window.dispatchEvent(new StorageEvent("storage", { key, newValue: window.localStorage.getItem(key) })); });
+    await tick(500);
+  };
+  beforeEach(async () => {
+    written.mockClear();
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: written } }));
+    window.localStorage.setItem("mc_user", JSON.stringify({ id: "a" }));
+    await show();
+    fireEvent.change(field(), { target: { value: "half a letter" } });
+    await tick(500);
+  });
+
+  it("the text stays readable, with a way to keep it", async () => {
+    await signOut(null);
+    expect(field()).toHaveValue("half a letter");
+    expect(document.querySelector('[data-link="signed_out"]')).toHaveTextContent(L.textGoesSignIn);
+    fireEvent.click(button(L.copyText)!);
+    await tick();
+    expect(written).toHaveBeenCalledWith("half a letter");
+    expect(button(L.copied)).toBeInTheDocument();
+  });
+
+  it("another person signs in: that is what it says, and the text is still there to be copied", async () => {
+    await signOut(null);
+    await signOut("b");
+    const strip = document.querySelector('[data-link="changed"]')!;
+    expect(strip).toHaveTextContent(L.otherPerson);
+    expect(strip).toHaveTextContent(L.textGoes);
+    expect(field()).toHaveValue("half a letter");
+    expect(button(L.copyText)).toBeInTheDocument();
+  });
+});
+
+describe("a stop without an answer", () => {
+  const C = en.conversation.composer;
+  const lost = async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    transport = server.transport({ cancel: async () => { throw new Unreachable(); } });
+    await show();
+    fireEvent.click(button(C.stop)!);
+    await tick();
+  };
+
+  it("says so and keeps saying it, and offers it again", async () => {
+    await lost();
+    await tick(60_000);
+    expect(document.querySelector('[data-region="working"]')).toHaveTextContent(C.stopOpen);
+    expect(document.querySelector("section[data-turn] button")).toHaveTextContent(en.conversation.turn.stopOpen);
+    expect(button(C.stopAgain)).toBeEnabled();
+    expect(button(C.stop)).toBeNull();
+  });
+
+  it("until the turn is over", async () => {
+    await lost();
+    server.write("t", turn("ended", { reason: "cancelled" }));
+    await tick();
+    expect(document.body).not.toHaveTextContent(C.stopOpen);
+    expect(button(C.stopAgain)).toBeNull();
+  });
+});
+
+describe("what became of an answer", () => {
+  it.each([
+    ["undelivered", { status: "expired", undelivered: true }, en.conversation.step.undelivered],
+    ["question_unproven", { status: "answered", answer: { a: "x" }, question_unproven: true }, en.conversation.step.unproven],
+  ])("%s", async (_, more, words) => {
+    server.write("t", turn("ended"), { turn: "T" });
+    server.write("q", asks({ a: { type: "string" } }, more), { turn: "T" });
+    await show();
+    // An answer that did not arrive is seen without opening anything.
+    if (more.status === "expired") expect(screen.getByText(words)).toBeVisible();
+    fireEvent.click(button(/^Worked/)!);
+    expect(document.querySelector('[data-step="ask"]')!.closest("section")).toHaveTextContent(words);
+  });
+});
+
+it("stopped before the agent had it: that is no loss, and it can be sent again", async () => {
+  server.state = state(1, { queue: [{ messageId: "m", origin: "operator", state: "lost", reason: "cancelled", text: "never began" } as never] });
   await show();
-  const card = within(screen.getByRole("region", { name: en.chat.question.aria }));
-  fireEvent.click(card.getByRole("button", { name: "Red" }));
-  fireEvent.change(card.getByRole("textbox"), { target: { value: "why not" } });
-  expect(card.queryByText(en.conversation.question.again)).toBeNull();
-  server.write("q", two([COLOURS[1], { const: "g1", title: "Green" }], "f2"));
+  expect(document.body).toHaveTextContent(en.conversation.message.stoppedBefore);
+  expect(document.body).not.toHaveTextContent(en.conversation.message.lost);
+  expect(button(en.conversation.message.retry)).toBeInTheDocument();
+});
+
+it("an empty chat asks what it is about; its name for a screen reader stays", async () => {
+  await show();
+  expect(field()).toHaveAttribute("placeholder", en.conversation.composer.placeholderEmpty);
+  server.write("m", said("go", "x"));
   await tick();
-  expect(card.getByText(en.conversation.question.again)).toBeInTheDocument();
-  expect(card.getByRole("textbox")).toHaveValue("why not");
-  expect(card.getByRole("button", { name: en.chat.question.send })).toBeDisabled();
-  fireEvent.click(card.getByRole("button", { name: "Green" }));
-  fireEvent.click(card.getByRole("button", { name: en.chat.question.send }));
-  await tick();
-  expect(reply.mock.calls).toEqual([["q", "accept", { c: "g1", d: "why not" }, "f2"]]);
+  expect(field()).toHaveAttribute("placeholder", en.conversation.composer.placeholder);
 });

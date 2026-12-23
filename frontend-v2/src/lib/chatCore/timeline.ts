@@ -18,7 +18,7 @@ export type SentStatus =
   | { kind: "accepted" }
   /** Taken, its turn has not begun. */
   | { kind: "starting" }
-  | { kind: "lost" }
+  | { kind: "lost"; /** By a stop, before the agent had it. */ stopped?: boolean }
   /** The turn broke off; `code` says why, `detail` in the source's words. */
   | { kind: "broken"; code: string | null; detail: string | null; steps: number; attempt: number; newest: boolean }
   /** The turn ran to its end without a word. Trying again is a new message. */
@@ -345,7 +345,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     }
     if (q.messageId) messageIds.add(q.messageId);
     // It has no place yet: behind everything that has one.
-    items.push({ id: null, nativeRef: null, type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: { kind: q.state === "handed_over" ? "starting" : q.state } });
+    items.push({ id: null, nativeRef: null, type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: q.state === "lost" ? { kind: "lost", stopped: q.reason === "cancelled" } : { kind: q.state === "handed_over" ? "starting" : q.state } });
   }
 
   const unheard = s.state?.turn?.status === "unknown";

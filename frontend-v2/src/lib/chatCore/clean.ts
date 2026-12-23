@@ -113,7 +113,7 @@ function cleaned(raw: unknown): EntryEvent {
         ...(raw.beginning === "unknown" ? { beginning: "unknown" as const } : {}),
       } satisfies TurnEvent;
     case "request":
-      return { ...base, ...recorded(raw), kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, answer: raw.answer, ended_at: str(raw.ended_at), fingerprint: str(raw.fingerprint), call: str(raw.call), reason: str(raw.reason) };
+      return { ...base, ...recorded(raw), kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, answer: raw.answer, ended_at: str(raw.ended_at), fingerprint: str(raw.fingerprint), call: str(raw.call), undelivered: raw.undelivered === true, unproven: raw.question_unproven === true, reason: str(raw.reason) };
     case "compaction":
       return { ...base, kind, text };
     case "gap":
@@ -158,7 +158,7 @@ export function cleanState(raw: unknown): ChatStateDoc | null {
     ...(raw.canStop === undefined ? {} : { canStop: oneOf(raw.canStop, KNOWN, "unknown") }),
     turn: isObject(turn) ? { status: str(turn.status) } : null,
     background: isObject(background) ? { running: num(background.running) ?? 0, steps: strings(background.steps) } : null,
-    queue: objects(raw.queue).flatMap((q): QueuedMessage[] => [{ messageId: str(q.messageId), state: oneOf(q.state, QUEUE_STATE, "accepted"), origin: whoOf(q), record: recorded(q).record, at: str(q.at), text: str(q.text) ?? "", chars: num(q.chars), attachments: attachments(q.attachments) }]),
+    queue: objects(raw.queue).flatMap((q): QueuedMessage[] => [{ messageId: str(q.messageId), state: oneOf(q.state, QUEUE_STATE, "accepted"), reason: str(q.reason), origin: whoOf(q), record: recorded(q).record, at: str(q.at), text: str(q.text) ?? "", chars: num(q.chars), attachments: attachments(q.attachments) }]),
     lastStop: isObject(lastStop) ? { turn: str(lastStop.turn), outcome: oneOf(lastStop.outcome, ["stopped", "incomplete", "unknown"] as const, "unknown"), at: str(lastStop.at) } : null,
     model: confirmed(raw.model),
     effort: confirmed(raw.effort),

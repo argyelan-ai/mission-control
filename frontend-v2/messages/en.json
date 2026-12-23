@@ -6669,7 +6669,8 @@
       "otherPerson": "Another person is signed in on this device now.",
       "textGoes": "Loading again removes the text in the field.",
       "copyText": "Copy text",
-      "copied": "Copied"
+      "copied": "Copied",
+      "textGoesSignIn": "Signing in removes the text in the field."
     },
     "away": "While you were away · {count, plural, one {# new entry} other {# new entries}}",
     "turn": {
@@ -6726,7 +6727,9 @@
       "summarised": "The conversation so far was summarised for the model",
       "fromAgent": "From the agent:",
       "differs": "The agent’s record has another answer. Shown is what was sent.",
-      "noRecord": "No record of this answer being given here"
+      "noRecord": "No record of this answer being given here",
+      "undelivered": "Your answer did not arrive.",
+      "unproven": "The question is shown as the agent has it."
     },
     "helper": {
       "running": "working",
@@ -6777,7 +6780,8 @@
       "doubtful": "Nobody can say whether the agent got it. It may have it already.",
       "withdrawn": "You took this message back. The agent’s record shows that it ran.",
       "found": "Taken back with the stop",
-      "seen": "Seen, remove it"
+      "seen": "Seen, remove it",
+      "stoppedBefore": "Stopped before the agent had it"
     },
     "reason": {
       "no_connection": "no connection",
@@ -6868,7 +6872,9 @@
         "changed": "Please look at the question once more: it came again. This text was your answer to the one before.",
         "closed": "The question is closed. This text was meant as your answer."
       },
-      "escAgain": "Esc again stops the agent"
+      "escAgain": "Esc again stops the agent",
+      "placeholderEmpty": "What is it about?",
+      "stopOpen": "Stop not confirmed: nobody can say whether it arrived"
     },
     "todo": {
       "progress": "{done} of {total} done",
