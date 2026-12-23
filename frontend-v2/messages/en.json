@@ -6782,6 +6782,7 @@
       "agent_busy": "the agent is still working",
       "message_id_conflict": "this message was already sent with another text",
       "outcome_unknown": "nobody can say whether the agent got it",
+      "question_changed": "the question has changed",
       "queue_full": "too many messages are waiting",
       "too_large": "the file is too large",
       "unsupported": "this agent cannot do that",

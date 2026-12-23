@@ -259,12 +259,15 @@ async def _stop(place: Place, take_back: bool) -> dict[str, Any]:
 class AnswerBody(BaseModel):
     action: Literal["accept", "decline", "cancel"]
     content: dict[str, Any] | None = None
+    question: str | None = Field(default=None, max_length=64)
 
 
 @router.post("/requests/{key:path}/answer")
 async def answer(key: str, body: AnswerBody, place: Place = Depends(acting_on)) -> dict[str, Any]:
     """Answers a request by the key of its entry. 409 ``conflict``: it is not
     open any more. 422 ``bad_answer``: it does not fit the question.
+    ``question``: the ``fingerprint`` of the entry as the operator saw it; 409
+    ``question_changed`` when another question or other choices stand there.
     Permissions cannot be answered yet (409 ``unsupported``)."""
     if key.startswith(_PERMISSION):
         raise _no("unsupported")
@@ -276,7 +279,7 @@ async def answer(key: str, body: AnswerBody, place: Place = Depends(acting_on)) 
     async with _said_as_a_code(place):
         try:
             await chat_input.answer_elicitation(
-                place.agent, question.group(1), body.action, body.content, **place.chat_kw)
+                place.agent, question.group(1), body.action, body.content, seen=body.question, **place.chat_kw)
         except ValueError as exc:
             raise Refused("bad_answer") from exc
     return {}

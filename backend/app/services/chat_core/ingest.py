@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select, update
-from sqlalchemy.exc import DBAPIError, StatementError
+from sqlalchemy.exc import DBAPIError, NoResultFound, StatementError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app import database
@@ -292,10 +292,16 @@ async def _ask_again(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, ke
     return True
 
 
-async def payload_of(chat_id: uuid.UUID, key: str) -> dict[str, Any] | None:
-    async with new_session() as db:
-        return (await db.execute(select(_entries.c.payload).where(
-            _entries.c.chat_id == chat_id, _entries.c.source_key == key))).scalar_one_or_none()
+async def question_in(db: AsyncSession, chat_id: uuid.UUID, key: str) -> dict[str, Any] | None:
+    """The question as it stands in the chat now, and nobody changes it until
+    ``db`` (:func:`new_session`) commits. ``None``: the core has none."""
+    try:
+        await write.lock_chat(db, chat_id)
+    except NoResultFound:
+        return None  # nothing of this chat was read yet
+    payload = (await db.execute(select(_entries.c.payload).where(
+        _entries.c.chat_id == chat_id, _entries.c.source_key == key))).scalar_one_or_none()
+    return words.asked_of(payload) if payload is not None and payload.get("kind") == "request" else None
 
 
 async def _stored(db: AsyncSession, chat_id: uuid.UUID, keys: set[str]) -> dict[str, Entry]:

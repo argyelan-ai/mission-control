@@ -21,6 +21,8 @@ it ran all the same.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import uuid
 from collections.abc import Iterable
@@ -215,7 +217,7 @@ async def put_in(
     for key, entry in asked.items():
         held, payload = stored.get(key) or {}, entry.payload
         if payload.get("kind") == "request" or held.get("kind") == "request":
-            entry.payload = _request(payload, held, answers.get(key, []), old)
+            entry.payload = _printed(_request(payload, held, answers.get(key, []), old))
         else:
             entry.payload = _message(payload, held, messages.get(_message_id(key) or ""), old, _message_id(key))
 
@@ -280,7 +282,18 @@ def asked_of(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 #: What MC says about an answer.
-_MARKS = ("record", "differs", "undelivered", "question_unproven")
+_MARKS = ("record", "differs", "undelivered", "question_unproven", "question_unchecked")
+
+
+def fingerprint(question: dict[str, Any]) -> str:
+    """What a view sends back with an answer: this question with these choices."""
+    return hashlib.sha256(json.dumps(question, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:32]
+
+
+def _printed(payload: dict[str, Any]) -> dict[str, Any]:
+    if payload.get("kind") != "request":
+        return payload
+    return {**payload, "fingerprint": fingerprint(asked_of(payload))}
 
 
 def _claim(payload: dict[str, Any]) -> tuple[Any, Any]:
@@ -328,7 +341,7 @@ def _of_mc(said: dict[str, Any], rows: list[ChatSentAnswer]) -> dict[str, Any]:
     now, answer = ends(row)
     question = row.asked or asked_of(said)
     # MC had no entry of the question yet: the journal's word alone.
-    more = {} if row.asked else {"question_unproven": True}
+    more = {"question_unproven": True} if not row.asked else {} if row.checked else {"question_unchecked": True}
     if not same and not row.taken and status in ("expired", "cancelled"):
         # The agent could not be reached, and then the question ended.
         return {**said, **question, "answer": None, "record": MC, "undelivered": True, **more}
@@ -358,14 +371,6 @@ async def _answers(db: AsyncSession, chat_id: uuid.UUID, keys: list[str]) -> dic
             ChatSentAnswer.chat_id == chat_id, ChatSentAnswer.request_key.in_(sorted(keys))).order_by(ChatSentAnswer.at))).all():
         out.setdefault(row.request_key, []).append(row)
     return out
-
-
-async def question_in(chat_id: uuid.UUID, key: str) -> dict[str, Any] | None:
-    """The question as it stands in the chat now."""
-    from app.services.chat_core import ingest
-
-    payload = await ingest.payload_of(chat_id, key)
-    return asked_of(payload) if payload is not None and payload.get("kind") == "request" else None
 
 
 async def settle(chat_id: uuid.UUID, key: str) -> None:

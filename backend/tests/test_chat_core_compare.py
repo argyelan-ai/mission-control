@@ -320,6 +320,8 @@ async def test_what_became_of_an_answer_is_compared_too():
         return [(d.what, d.reason) for d in cc.compare(cc.core_items(entries, {}), [], []).differences][:1]
 
     assert found(undelivered=True) == [("was answered, and the answer did not arrive", cc.NOT_ARRIVED)]
+    assert found(question_unchecked=True) == [
+        ("was answered in a view that does not say which question it showed", cc.UNCHECKED)]
     assert found(question_unproven=True) == [("was answered before MC had its text", None)]
 
 

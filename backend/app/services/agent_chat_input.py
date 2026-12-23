@@ -1503,7 +1503,7 @@ ELICITATION_ACTIONS = ("accept", "decline", "cancel")
 
 async def answer_elicitation(
     agent, elicitation_id: str, action: str, content: dict | None = None,
-    *, chat_id: str | None = None,
+    *, chat_id: str | None = None, seen: str | None = None,
 ) -> dict:
     """The operator's answer to a question card (P3) -> ``answer`` op
     of the chat daemon -> JSON-RPC answer to omp. Returns the status
@@ -1517,7 +1517,8 @@ async def answer_elicitation(
     turn. ``chat_id``: the further chat the card belongs to (its own
     session holds the question); None = the agent's own chat. A further
     chat whose session is not open (``chat_not_open``) holds no open card
-    either — the same ``ElicitationNotPendingError``."""
+    either — the same ``ElicitationNotPendingError``. ``seen``: which
+    question was shown (``chat_messages.keep_answer``, its refusals)."""
     if headless_chat_kind(agent) is None:
         raise InputNotSupportedError()
     if action not in ELICITATION_ACTIONS:
@@ -1527,7 +1528,7 @@ async def answer_elicitation(
 
     from app.services import chat_messages
 
-    kept = await chat_messages.keep_answer(agent, chat_id, f"req:{elicitation_id}", action, content)
+    kept = await chat_messages.keep_answer(agent, chat_id, f"req:{elicitation_id}", action, content, seen=seen)
     try:
         answer = await _control_transport(agent, chat_id).answer(
             elicitation_id, action, content if action == "accept" else None
