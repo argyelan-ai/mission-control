@@ -896,6 +896,18 @@ When `OMP_DRIVER=acp`, `start_native` additionally opens tmux window 3 `win3`: `
 - Task dispatch under `HERMES_DRIVER=acp`: `dispatch_poll_loop` sends the task prompt through the same `ChatSession.prompt` (so the chat shows the work) and waits for the turn to end; native TUI path remains the fallback when the driver is unset.
 
 
+### A process that does not start ends no conversation
+
+- A child that dies or does not answer while it loads the session says nothing about the session: it is loaded once more on a
+  fresh child. When that fails too, or no child starts, the card `process_exit` ("restart failed") says so and offers the
+  operator's text again, and the next message or setting opens the **same** session. Until 12/2026 the next message began a new
+  conversation, and the agent had lost its context.
+- Only an answer that refuses the session (`unknown session`, a model that is gone) begins a new one, with the card
+  `session_reset`; a further chat never does (`chat_load_failed`).
+- `/new` works without a living child: it is the way out of a session that kills every process that loads it.
+- When the daemon itself starts and the session breaks two children, it begins a new conversation with its card, as before:
+  otherwise the chat could not be used at all.
+
 ### What the operator chose holds
 
 What plan mode is in omp 18.14.2 (tried): the agent is asked to plan; `write` and `edit` are refused outside the plan file;
@@ -914,8 +926,11 @@ with it. So the daemon keeps `choices` in the pointer's file: `{"mode", "thinkin
 - `/new` and a chat switch take the mode along; a handoff turn that cannot have it does not run (the switch fails, F6).
 - The switch is remembered before anything else happens, so it holds for a message that is sent right behind it, also while
   the child is still being opened. What the disk does not take does not count: `config` answers `mode_not_set`.
+  When omp refuses plan mode while a message already waits behind the switch, that message stays out, and then the choice is
+  taken back, because the operator was told that it is not on. Several devices are answered one after the other.
 - `config` opens a child that died while the chat rested. A message that comes meanwhile waits for that child, and a Stop in
-  that time keeps it out: it stands in the chat as stopped.
+  that time keeps it out: it stands in the chat as stopped, and its delivery is `lost` with the reason `cancelled`, so it can be
+  sent again. A view says "stopped", not "not received".
 - Without `choices` (the first start after an update) the mode in the old state mirror counts.
 - A picked model holds as long as the agent's own selector is `over`, the one it was picked over. After a runtime switch the
   chat follows again, for good: a pick that did not fit once is forgotten.

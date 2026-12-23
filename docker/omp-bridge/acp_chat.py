@@ -498,6 +498,12 @@ class ChatSession:
         # One at a time reopens a dead child: the worker, or the operator's
         # switch while the chat rests.
         self._reopen_lock = threading.RLock()
+        # One tap on plan mode at a time, from however many devices; and the
+        # mode to go back to when it was refused with a message behind it.
+        self._plan_lock = threading.Lock()
+        self._plan_refused: Optional[dict] = None
+        # The session a failed reopening still has to open (`_restart_child`).
+        self._to_open: Optional[dict] = None
         # What the operator chose, kept on disk (`_read_choices`): a session
         # that is opened again has forgotten its mode (omp 18.14.2).
         self._choices: dict[str, Any] = {}
@@ -1226,7 +1232,11 @@ class ChatSession:
                     # A new conversation in its place would be wrong.
                     client.close()
                     raise
-                except Exception as exc:  # noqa: BLE001 — any load failure is a reset
+                except Exception as exc:  # noqa: BLE001 — a refused load is a reset
+                    if self._resume_source == "restart" and self._broke_off(client, exc):
+                        # Nobody has refused the conversation: it is opened
+                        # again with the next message, and never replaced.
+                        raise
                     previous_copy = transcript
                     model = missing_model(f"{exc}")
                     if model is None:
@@ -1928,8 +1938,16 @@ class ChatSession:
                 self._session_lock.give_back(session_id)  # refused: not open here
             raise
 
+    @staticmethod
+    def _broke_off(client: Any, exc: BaseException) -> bool:
+        """The child died or did not answer: that says nothing about the
+        session. An answer that refuses it does."""
+        proc = getattr(client, "_proc", None)
+        return isinstance(exc, acp_client.ACPTimeout) or (proc is not None and proc.poll() is not None)
+
     def _load_session(self, client: Any, session_id: str) -> Any:
-        """`session/load` (replay muted) — healed once when omp refuses it on
+        """`session/load` (replay muted) — once more on a fresh child when the
+        first one died over it, and healed once when omp refuses it on
         a gone MC model. Returns the child that holds the session: `client`,
         or the fresh one that replaced it (then `client` is closed). Raises
         the load's error when it cannot be healed."""
@@ -1940,10 +1958,27 @@ class ChatSession:
         except chat_session_lock.SessionHeld:
             raise
         except Exception as exc:  # noqa: BLE001 — the caller decides what a failed load means
+            if self._broke_off(client, exc):
+                return self._load_on_another(client, session_id, exc)
             healed = self._heal_gone_model(client, session_id, exc)
             if healed is None:
                 raise
             return healed
+
+    def _load_on_another(self, client: Any, session_id: str, error: Exception) -> Any:
+        logger.warning("the child broke off while loading %s (%s) — once more on a fresh one", session_id, error)
+        try:
+            client.close()
+        except Exception:  # noqa: BLE001
+            pass
+        fresh = self._new_client()
+        try:
+            with self._muted_replay():
+                self._reopen(fresh, session_id)
+        except Exception:
+            fresh.close()
+            raise
+        return fresh
 
     def _heal_gone_model(self, client: Any, session_id: str, error: Exception) -> Any:
         """omp refused the load: `Could not restore model mc-openai/<id>` —
@@ -2494,6 +2529,10 @@ class ChatSession:
         that comes while the child is being opened finds the choice and waits
         for it (`_confirm_mode`). What the disk does not take would be gone
         with the next start, without a word, so it does not count."""
+        with self._plan_lock:
+            return self._plan_mode_on_locked()
+
+    def _plan_mode_on_locked(self) -> dict:
         with self._lock:
             if self._elicitations:
                 return {"ok": False, "error": "question_open"}
@@ -2507,11 +2546,15 @@ class ChatSession:
         opened = self._reopen_if_dead(only_at_rest=True)
         why = self._confirm_mode() if opened else "the agent's process could not be opened"
         with self._lock:
-            if why is None:
+            here, chosen = (self._client, self._session_id), self._choices.get("mode")
+            if why is None and chosen == PLAN_MODE and self._mode_in == here:
                 return {"ok": True, "configOptions": json.loads(json.dumps(self._config_options))}
-            if not self._busy:
-                # He is told that it is not on. A message on its way was
-                # sent after the tap: for that one the choice holds.
+            why = why or "it was switched off meanwhile"
+            if chosen == PLAN_MODE and self._busy:
+                # He is told that it is not on. A message on its way was sent
+                # after the tap: for that one the choice still holds.
+                self._plan_refused = {"mode": before}
+            elif chosen == PLAN_MODE:
                 self._choose(mode=before)
         return {"ok": False, "error": MODE_NOT_SET, "detail": why}
 
@@ -2829,6 +2872,9 @@ class ChatSession:
                 if closed or not self._queue or self._hold_queue_locked() or stopped:
                     self._busy = False
                     job = None
+                    refused, self._plan_refused = self._plan_refused, None
+                    if refused is not None and self._mode_in != (self._client, self._session_id):
+                        self._choose(**refused)
                 else:
                     job = self._claim_locked(self._queue.pop(0))
             if closed:
@@ -2868,7 +2914,19 @@ class ChatSession:
             previous_copy = self.transcript_path
             thinking_id = self._thinking_option_id()
             thinking = self._config_value(thinking_id) if thinking_id else None
+            if previous is None and self._to_open is not None:
+                previous = self._to_open["sessionId"]
         try:
+            if self._session_id is None or not self._client_alive():
+                # The way out of a session that cannot be opened: a child of
+                # its own, which has never seen the old one.
+                fresh = self._new_client()
+                try:
+                    client.close()
+                except Exception:  # noqa: BLE001 — the dead one
+                    pass
+                with self._lock:
+                    self._client = client = fresh
             new_id = self._new_native_session(client)
         except Exception as exc:  # noqa: BLE001 — the old session keeps serving
             self._record_reset(VIA_NEW_SESSION, RESET_FAILED, previous=previous,
@@ -2878,6 +2936,7 @@ class ChatSession:
                 text="Could not start a new session — the current one continues.",
             )
             return
+        self._to_open = None
         result = getattr(client, "last_session_result", None)
         if previous and previous != new_id and hasattr(client, "close_session"):
             try:
@@ -2968,7 +3027,7 @@ class ChatSession:
             # turn is lost yet — reload the session quietly, then prompt.
             # A prompt to a dead child would only fail (incident 13.11.2026).
             # Asked under the lock: the operator's switch may just be opening it.
-            restart_failed = not self._reopen_if_dead()
+            restart_failed = not self._reopen_if_dead(offer=text if origin == ORIGIN_OPERATOR else None)
             # The runtime may have moved on since the session was opened.
             self._follow_runtime_model()
             # A prompt Mission Control wrote is its event in the chat, not
@@ -3234,39 +3293,45 @@ class ChatSession:
         except Exception:  # noqa: BLE001
             return False
 
-    def _reopen_if_dead(self, *, only_at_rest: bool = False) -> bool:
-        """Is there a child, if need be a new one? `only_at_rest`: a turn
-        that runs does that itself."""
+    def _reopen_if_dead(self, *, only_at_rest: bool = False, offer: Optional[str] = None) -> bool:
+        """Is the session open, if need be on a new child? `only_at_rest`: a
+        turn that runs does that itself. `offer`: the operator's text, not
+        sent yet, for the card when it fails."""
         with self._reopen_lock:
             with self._lock:
-                there, busy = self._client is not None and self._session_id is not None, self._busy
-            if self._client is not None and self._client_alive() and (there or not only_at_rest):
+                there = self._client is not None and self._session_id is not None
+                known, busy = there or self._to_open is not None, self._busy
+            if there and self._client_alive():
                 return True
-            if only_at_rest and (busy or not there):
+            if only_at_rest and (busy or not known):
                 return True
             logger.info("omp child gone — reloading the session")
-            return self._restart_child()
+            return self._restart_child(offer)
 
-    def _restart_child(self) -> bool:
+    def _restart_child(self, offer: Optional[str] = None) -> bool:
         """Respawn the child and re-`session/load` — history keeps its file.
-        False when the respawn failed (its `process_exit` card is out)."""
+        False when the respawn failed (its `process_exit` card is out): the
+        next message, or the next setting, tries the SAME session again. A
+        failed start of a process never ends a conversation."""
         self._expire_elicitations()
         try:
             self._client.close()
         except Exception:  # noqa: BLE001
             pass
-        persisted = {
+        self._to_open = self._to_open or {
             "sessionId": self._session_id,
             "transcript": str(self.transcript_path) if self.transcript_path else "",
             "source": "restart",
         }
         self._session_id = None
         try:
-            self._connect(persisted)
+            self._connect(dict(self._to_open))
         except Exception as exc:  # noqa: BLE001 — a failed respawn stays visible
             logger.error("child restart failed: %s", exc)
-            self._emit_error("process_exit", f"restart failed: {exc}")
+            self._emit_error("process_exit", f"restart failed: {exc}",
+                             data=retry_data(offer, False) if offer else None)
             return False
+        self._to_open = None
         return True
 
     # ------------------------------------------------------------------

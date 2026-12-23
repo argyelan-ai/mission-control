@@ -882,6 +882,8 @@ def test_queued_prompts_run_in_order_after_the_running_turn(tmp_path):
     sess.start()
     assert sess.prompt("first", mode="queue") == {"ok": True, "turn": 1}
     _wait_busy(sess)
+    while not [c for c in client.calls if c[0] == "prompt"]:
+        time.sleep(0.01)
 
     second = sess.prompt("second", mode="queue")
     third = sess.prompt("third", mode="queue")

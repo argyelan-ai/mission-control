@@ -427,6 +427,12 @@ def _wait_for(cond, timeout=5.0):
     assert cond()
 
 
+def _has_it(chat) -> bool:
+    """The agent has the message, and works on it."""
+    client = chat._client
+    return bool(chat.state()["busy"] and client and any(c[0] == "prompt" for c in client.calls))
+
+
 def test_switch_is_refused_while_a_turn_runs(tmp_path):
     """F1: no hot switch — `busy`, the child and the session stay."""
     mc = FakeMc()
@@ -434,7 +440,7 @@ def test_switch_is_refused_while_a_turn_runs(tmp_path):
     p = Pool(tmp_path, mc, [old])
     try:
         chat = _open(p)
-        _wait_for(lambda: chat.state()["busy"])
+        _wait_for(lambda: _has_it(chat))
         answer = p.send({"op": "switch", "chatId": A, "switchEventId": EV1, "action": "start",
                          "package": "PKG"})
         assert answer == {"ok": False, "error": "busy", "chatId": A}
@@ -454,7 +460,7 @@ def test_stop_for_switch_keeps_the_queue_in_the_daemon(tmp_path):
     p = Pool(tmp_path, mc, [old, new])
     try:
         chat = _open(p, "first")
-        _wait_for(lambda: chat.state()["busy"])
+        _wait_for(lambda: _has_it(chat))
         for text in ("one", "two", "three"):
             assert p.send({"op": "prompt", "chatId": A, "text": text, "mode": "queue",
                            "origin": "operator"})["queued"] is True
@@ -491,7 +497,7 @@ def test_stop_for_switch_answers_well_inside_the_ctl_timeout(tmp_path):
     p = Pool(tmp_path, mc, [old])
     try:
         chat = _open(p, "first")
-        _wait_for(lambda: chat.state()["busy"])
+        _wait_for(lambda: _has_it(chat))
         p.send({"op": "prompt", "chatId": A, "text": "one", "mode": "queue", "origin": "operator"})
         began = time.time()
         stop = p.send({"op": "stop_for_switch", "chatId": A})
@@ -512,7 +518,7 @@ def test_held_queue_runs_on_the_old_session_when_no_switch_follows(tmp_path, mon
     p = Pool(tmp_path, mc, [old])
     try:
         chat = _open(p, "first")
-        _wait_for(lambda: chat.state()["busy"])
+        _wait_for(lambda: _has_it(chat))
         for text in ("one", "two"):
             p.send({"op": "prompt", "chatId": A, "text": text, "mode": "queue",
                     "origin": "operator"})
@@ -535,7 +541,7 @@ def test_a_message_between_stop_and_switch_waits_for_the_switch(tmp_path):
     p = Pool(tmp_path, mc, [old, new])
     try:
         chat = _open(p, "first")
-        _wait_for(lambda: chat.state()["busy"])
+        _wait_for(lambda: _has_it(chat))
         assert p.send({"op": "stop_for_switch", "chatId": A})["idle"] is True
         typed = p.send({"op": "prompt", "chatId": A, "text": "typed", "origin": "operator"})
         assert typed["ok"] is True and typed.get("queued") is True
@@ -557,7 +563,7 @@ def test_open_question_ends_expired_by_switch(tmp_path):
     p = Pool(tmp_path, mc, [old])
     try:
         chat = _open(p, "ask me")
-        _wait_for(lambda: chat.state()["busy"])
+        _wait_for(lambda: _has_it(chat))
         old.ask(7, SELECT_PARAMS)
         _wait_for(lambda: chat.state()["elicitations"])
         card_id = chat.state()["elicitations"][0]["id"]
