@@ -1228,3 +1228,16 @@ describe("a question with several fields that comes again under the same key", (
     expect(card().queryByText(en.conversation.question.again)).toBeNull();
   });
 });
+
+it("while it is on its way and stands in the queue already, a message is seen once", async () => {
+  server.state = state(1);
+  transport = server.transport({ send: () => new Promise(() => {}) });
+  await show();
+  fireEvent.change(field(), { target: { value: "hello" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await tick();
+  const id = document.querySelector("article")!.getAttribute("data-message")!;
+  server.say(state(2, { working: "yes", queue: [{ messageId: id, origin: "operator", state: "accepted", text: "hello" }] }));
+  await tick();
+  expect(document.querySelectorAll("article")).toHaveLength(1);
+});
