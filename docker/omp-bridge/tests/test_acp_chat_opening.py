@@ -406,6 +406,24 @@ def test_a_stop_in_an_outage_that_is_over_leaves_no_deaf_agent(chat, monkeypatch
     assert _ran(chat) == ["mail"] and [j["text"] for j in chat.sess.state()["queue"]] == ["w1"], "and the Stop holds"
 
 
+@pytest.mark.parametrize("given_up", [False, True])
+def test_who_writes_while_a_wake_up_opens_the_program_has_a_clock(chat, monkeypatch, short, given_up):  # noqa: F811
+    """Also when the clock had given up before."""
+    chat.child().dies()
+    fails(chat, monkeypatch, 6 if given_up else 1, "no child")
+    if given_up:
+        for text in ("fails", "waits"):
+            chat.sess.prompt(text, origin="operator")
+            assert chat.sess.wait_idle(8)
+        assert _wait_until(lambda: _notices(chat) == 1)
+        time.sleep(0.15)
+    gate = opens_not_before(chat, monkeypatch)
+    assert chat.sess.prompt("mail", origin="nudge") == BUSY and chat.sess.state()["busy"]
+    assert chat.sess.prompt("I am back", mode="queue", origin="operator")["ok"]
+    gate.set()
+    assert _wait_until(lambda: _ran(chat)[-1:] == ["I am back"]), "by itself: the wake-up could not open it, the clock does"
+
+
 @pytest.mark.parametrize("stopped_before", [False, True])
 def test_a_wake_up_sets_going_what_only_the_outage_held(chat, monkeypatch, short, stopped_before):  # noqa: F811
     """The clock has given up. Nobody has stopped anything, or somebody has

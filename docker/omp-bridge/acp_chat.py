@@ -2386,7 +2386,7 @@ class ChatSession:
         # until somebody writes. In an outage each would start the program.
         beside = bool(self._queue) and origin in _MC_ORIGINS
         if origin not in _MC_ORIGINS:
-            self._held_by_stop, self._probes = False, 0
+            self._held_by_stop, self._probes, self._tries = False, 0, 0
         if self._busy or held or beside and self._outage:
             if (mode == MODE_QUEUE or held) and not self._closed:
                 # A switch MC is about to send holds the chat
@@ -3248,7 +3248,8 @@ class ChatSession:
                 if closed or not self._queue or self._hold_queue_locked() or stopped:
                     self._busy = False
                     job = None
-                    if self._outage and self._queue and not pressed and not still_held and not closed and not probed:
+                    if self._outage and self._queue and not pressed and not still_held and not closed \
+                            and not (probed and self._tries >= len(OPEN_AGAIN_S)):  # that it has given up is said
                         self._open_again_later_locked()
                     refused, self._plan_refused = self._plan_refused, None
                     if refused is not None and self._mode_in != (self._client, self._session_id):
