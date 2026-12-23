@@ -1148,3 +1148,14 @@ it("two turns that took the same time have different names", async () => {
   const names = [...document.querySelectorAll("section[data-turn]")].map((e) => e.getAttribute("aria-label"));
   expect(new Set(names).size).toBe(2);
 });
+
+it("an error of the provider: the app's word for it, and the provider's own words marked as such", async () => {
+  server.write("m", said("go", "x"));
+  server.write("t", turn("ended", { message: "x", reason: "error", code: "provider_error" }), { turn: "T" });
+  server.write("e", { kind: "error", code: "provider_error", text: "429 quota exceeded" } as EntryEvent, { turn: "T" });
+  await show();
+  fireEvent.click(button(/^Interrupted after/)!);
+  const step = document.querySelector('[data-step="note"]')!;
+  expect(step).toHaveTextContent(en.conversation.code.provider_error);
+  expect(step.querySelector("q")).toHaveTextContent("429 quota exceeded");
+});

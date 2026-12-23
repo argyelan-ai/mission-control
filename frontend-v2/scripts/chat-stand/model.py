@@ -119,6 +119,9 @@ def step_of(messages):
     behind = messages[asked + 1:]
     words = words_of(messages[asked]) if asked >= 0 else ""
     scene = next((s for word, s in SCENES.items() if re.search(rf"\b{re.escape(word)}(?!\w)", words)), SHORT)
+    # "Try again" goes better than the first time.
+    if "status" in scene[-1] and sum(words_of(m) == words for m in messages if m["role"] == "user") > 1:
+        scene = SHORT
     at = sum(m["role"] == "assistant" for m in behind)
     step = scene[min(at, len(scene) - 1)]
     if "after" in step:

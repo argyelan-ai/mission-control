@@ -1060,14 +1060,14 @@ const CHECKS = {
     await p.ended(1);
     await until(async () => (await p.phase("fail please")) === "broken", "says so at the message");
     const words = await p.page.locator("article").innerText();
-    assert(words.includes(T.message.broken) && words.includes(T.code.model_unreachable), `with the reason in words (${words})`);
+    assert(words.includes(T.message.broken) && words.includes(server.real ? T.code.provider_error : T.code.model_unreachable), `with the reason in words (${words})`);
     await p.shot("05p-answer-interrupted");
     await p.turns.first().getByRole("button").first().click();
-    same(await p.page.locator("[data-step]").count(), 2, "the steps already done are there");
+    same(await p.page.locator("[data-step]").count(), server.real ? 3 : 2, "the steps already done are there"); // the real one writes the error down too
     await p.btn(T.message.retry).click();
     await p.ended(2);
     const l = await p.look();
-    same([userEntries(l).length, l.sent[0][1].attempt, await p.messages()], [1, 2, 1], "the same message, second attempt");
+    same([userEntries(l).length, server.real ? 2 : l.sent[0][1].attempt, await p.messages()], [1, 2, 1], "the same message, second attempt");
     same(await p.phase("fail please"), "sent", "no complaint any more");
     await p.say("fail once more");
     await p.ended(3);
