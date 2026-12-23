@@ -31,7 +31,7 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -162,7 +162,7 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
             await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(
                 journal_offset=0, journal_n=0, journal_tail=None, journal_state=state.empty()))
             start = Position()
-        old = await _old_part(db, source, row_id, start)
+        old = await _old_parts(db, source, row_id, start)
         await db.commit()
 
     piece = await asyncio.to_thread(_read, source, start, lines, old)
@@ -178,22 +178,22 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
     return piece.more or not done
 
 
-async def _old_part(db: AsyncSession, source: Source, row_id: uuid.UUID, start: Position) -> OldPart | None:
-    """What was in the journal when MC began to keep the operator's words,
-    ``None`` when it is behind us."""
+async def _old_parts(db: AsyncSession, source: Source, row_id: uuid.UUID, start: Position) -> list[OldPart]:
+    """What was written into the journal while MC did not keep the operator's
+    words; nothing when all of it is behind us."""
     began = await words.since(db)
     held = (await db.execute(select(_sessions.c.words_from, _sessions.c.words_since).where(_sessions.c.id == row_id))).one()
     known = held.words_from is not None and chat_record._aware(held.words_since) == began
     if known and start.offset >= held.words_from:
-        return None
-    old = await words.old_part(db, source.name)
+        return []
+    old = await words.old_parts(db, source.name)
     if not known:
         await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(
-            words_from=old.bytes if old else 0, words_since=began))
+            words_from=max((o.bytes for o in old), default=0), words_since=began))
     return old
 
 
-def _read(source: Source, start: Position, lines: int, old: OldPart | None = None) -> Piece | None:
+def _read(source: Source, start: Position, lines: int, old: Sequence[OldPart] = ()) -> Piece | None:
     piece = read_piece(source.path, start, session=source.native_session_id, lines=lines, old=old)
     if piece is None:
         return None
@@ -227,7 +227,9 @@ async def _store(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, piece:
     if chat.purged_at is None:
         place["journal_state"] = facts = state.fold(held, piece.items)
         if piece.old:
-            facts["queue"] = [{**m, "before": True} for m in facts["queue"]]
+            # Only what these lines put into the queue: the others are known.
+            came = {i.get("id") for i in piece.items if isinstance(i, dict) and i["type"] == "message"}
+            facts["queue"] = [{**m, "before": True} if m["messageId"] in came else m for m in facts["queue"]]
     await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(**place))
     if chat.purged_at is None:
         await write.refresh_state(db, chat.id)

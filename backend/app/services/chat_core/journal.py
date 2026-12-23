@@ -17,6 +17,7 @@ import logging
 import os
 import stat
 from collections.abc import Iterable
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -86,18 +87,20 @@ CHUNK = 256 * 1024
 
 @dataclass(frozen=True)
 class OldPart:
-    """What was in a journal when MC began to keep the operator's words: its
-    length, and a fingerprint of each block, because the file is the place's
-    and it can rewrite it. ``sums`` ``None``: not checked."""
+    """A part of a journal that was written while MC did not keep the
+    operator's words: up to the byte ``bytes``, from ``start``. With a
+    fingerprint of each block from the file's beginning, because the file is
+    the place's and it can rewrite it. ``sums`` ``None``: not checked."""
 
     bytes: int
     sums: list[str] | None
+    start: int = 0
 
     def holds(self, path: Path, start: int, data: bytes) -> bool:
         """Is ``data``, read at ``start``, what stood there then? The blocks
         it lies in are read once more, and have to say the same."""
         end = start + len(data)
-        if end > self.bytes:
+        if start < self.start or end > self.bytes:
             return False
         if self.sums is None:
             return True
@@ -183,12 +186,12 @@ def whole_bytes(path: Path) -> int:
 
 
 def read_piece(
-    path: Path, start: Position, *, session: str, lines: int = PIECE_LINES, old: OldPart | None = None,
+    path: Path, start: Position, *, session: str, lines: int = PIECE_LINES, old: Sequence[OldPart] = (),
 ) -> Piece | None:
     """The next complete lines of ``path``; ``None`` = nothing new. ``session``
     only names the gaps. Bytes behind the last newline are no line yet and stay
-    where they are. No line behind the ``old`` part is taken along with one
-    in it. Raises ``OSError`` when the file cannot be read."""
+    where they are. A piece lies in one of the ``old`` parts or beside them,
+    never both. Raises ``OSError`` when the file cannot be read."""
     with _open(path) as fh:
         info = os.fstat(fh.fileno())
         items: list[dict[str, Any] | Gap] = []
@@ -208,9 +211,9 @@ def read_piece(
             pos, before = Position(), b""
             fh.seek(0)
         data = fh.read(PIECE_BYTES)
-        split = old is not None and not lost_place and pos.offset < old.bytes < pos.offset + len(data)
-        if split:
-            data = data[: old.bytes - pos.offset]
+        edges = [] if lost_place else [e for o in old for e in (o.start, o.bytes) if pos.offset < e < pos.offset + len(data)]
+        if edges and b"\n" in (part := data[: min(edges) - pos.offset]):
+            data = part  # else the file was rewritten, and the edge lies in a line
     if b"\n" not in data:
         if len(data) < PIECE_BYTES:
             return Piece(start, pos, items) if items else None
@@ -250,8 +253,8 @@ def read_piece(
         else:
             items.append(line)
     end = Position(offset + used, n, _tail(before + data[:used]))
-    was_there = old is not None and not lost_place and old.holds(path, offset, data[:used])
-    return Piece(start, end, items, more=split or used < len(whole) or len(data) == PIECE_BYTES, old=was_there)
+    was_there = not lost_place and any(o.holds(path, offset, data[:used]) for o in old)
+    return Piece(start, end, items, more=bool(edges) or used < len(whole) or len(data) == PIECE_BYTES, old=was_there)
 
 
 # ── Lines -> entries ─────────────────────────────────────────────────────

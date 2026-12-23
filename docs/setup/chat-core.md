@@ -14,7 +14,7 @@ by default**. Three lines in `.env` switch it. `.env` is the only place.
 | Journal | Core | What happens |
 |---|---|---|
 | `0` | `off` | Today's chat. Nothing is written, nothing is read |
-| `1` | `off` | Journals are only written. Nobody reads them. Good as the first step: nothing depends on it, and what is written now can be read later |
+| `1` | `off` | Journals are only written. Nobody reads them. **Not for days:** what is said in this time has no record in MC, and shows as "from before" later |
 | `0` | `shadow` | **Nothing to read.** No error, and no result either |
 | `1` | `shadow` | Both records are kept, the operator sees the old one. This is where they are compared |
 | `0` | `on` | Nothing to read. Every chat stays with today's record |
@@ -26,7 +26,9 @@ were answered long ago, and shows them as waiting. The hand-over needs a test fo
 
 ## Switch it on
 
-The order matters: first the writers, then the reader.
+The order matters: first the writers, then the reader, **right after each other, while no agent works**. When the
+reader starts, MC notes how long each journal is, with fingerprints. What stands in it up to there counts as "from
+before". From then on MC writes down itself what the operator sends, and nothing else counts as his.
 
 1. In `.env`: `CHAT_RECORD_ENABLED=true` and `OMP_ACP_CHAT_JOURNAL=1`.
 2. **The omp agents' containers have to be made anew.** A restart keeps the old values. Their answer ends when
@@ -38,8 +40,18 @@ The order matters: first the writers, then the reader.
 4. After the next message a file `.mc/journal/<session>.jsonl` lies in the agent's session folder.
 5. In `.env`: `CHAT_CORE_MODE=shadow`. Make `backend` and `mc-worker` anew
    (`docker compose up -d backend mc-worker`). The worker's log says `chat journal ingester started (mode=shadow)`.
+6. **Look whether every journal was measured:** the end of `GET /api/v1/chat-record/core/compare?format=text` says since when MC
+   keeps the words, how many journals it could read then, and names with `!` each one it could not. Or in the database:
+   `SELECT since, key AS journal, value IS NOT NULL AND value <> 'null' AS measured FROM chat_words_kept, jsonb_each(journals)
+   WHERE ended_at IS NULL;`. A journal that could not be read cannot be measured later: nobody knows any more what was
+   written since. Nothing in it counts as "from before" then, so its older messages say "no record". To measure once more,
+   switch the core off and on again (below) while nobody works.
 
-One agent only: write `- OMP_ACP_CHAT_JOURNAL=1` into its service instead of the line with `${…}`. MC keeps it.
+**One agent only? Only half of it.** The journal can be on for one agent: write `- OMP_ACP_CHAT_JOURNAL=1` into its service
+instead of the line with `${…}`; MC keeps it. Then only this agent's chats are read and compared. But `CHAT_CORE_MODE` has
+no list of agents. With `shadow` MC writes down what is sent to **every** agent on the chat daemon, and every message to
+them gets an id. What the operator sees stays the same, and if the database hangs, a message waits at most
+3 seconds for this and then goes out.
 
 A sealed place has no `${…}` in its environment. MC writes the value itself there, when it writes the file.
 
@@ -47,6 +59,10 @@ A sealed place has no `${…}` in its environment. MC writes the value itself th
 
 Set the line back and make the containers anew. First the reader, then the writers. Journals that are
 there stay; they do no harm and can be deleted. The old record was written all the time.
+
+MC remembers every time in which it kept the words (`chat_words_kept`, one row each; never delete one). Switched on again,
+only what was written while it was off counts as "from before" in addition. What had no record in a time before has none
+for good.
 
 ## Record one test chat in full
 

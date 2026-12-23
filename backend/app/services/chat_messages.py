@@ -39,6 +39,7 @@ from app.services.chat_core.journal import parse_ts
 from app.services.chat_core.signal import mark_changed
 from app.services.chat_core.state import MAX_ATTACHMENTS
 from app.services.chat_place import Place, Refused, confirms_ids
+from app.services.chat_record_import import agent_snapshot
 from app.services.reference_cleanup import CHAT_DRAFT, CHAT_SENT
 from app.services.reference_ingest import serialize_reference
 from app.utils import utcnow
@@ -609,6 +610,8 @@ async def anything_waits(session: AsyncSession, chat_id: uuid.UUID) -> bool:
 
 #: Seconds between the attempts to store afterwards what could not be stored.
 LATER_S = (2, 5, 15, 30, 60, 120, 300)
+#: So long a send or an answer waits for MC's own record, before and after.
+KEEP_S = 3.0
 LATER: set[asyncio.Task] = set()
 #: Who wrote a message. ``voice``: the voice model, in its own words;
 #: ``request``: an agent, and the operator approved it. A place cannot say
@@ -628,6 +631,8 @@ class Kept:
     #: The chat it was stored in; ``None`` = it could not be stored.
     stored: uuid.UUID | None
     ids_confirmed: bool = False
+    #: Storing it goes on, the message did not wait for it.
+    pending: asyncio.Task | None = None
 
 
 async def _chat_of(db: AsyncSession, agent: Any, chat_id: str | None) -> uuid.UUID | None:
@@ -657,13 +662,14 @@ async def keep_for_agent(agent: Any, chat_id: str | None, text: str, *, origin: 
     what could not be stored now is stored afterwards (:func:`keep_later`)."""
     if not words.keeping():
         return None
-    kept = Kept(message_id or str(uuid.uuid4()), agent, chat_id, text, origin, None)
+    # The request and its database session can be over before this is done.
+    kept = Kept(message_id or str(uuid.uuid4()), agent_snapshot(agent), chat_id, text, origin, None)
     try:
         kept = replace(kept, ids_confirmed=await confirms_ids(agent))
-        chat = await _keep(kept)
-    except Exception:  # noqa: BLE001
+        chat = await _in_time(_keep(kept))
+    except Exception as exc:  # noqa: BLE001
         logger.warning("a message to %s goes out before it is stored", getattr(agent, "slug", None), exc_info=True)
-        return kept
+        return replace(kept, pending=exc.task if isinstance(exc, _TooSlow) else None)
     return replace(kept, stored=chat) if chat is not None else None
 
 
@@ -671,10 +677,19 @@ async def noted_for_agent(kept: Kept, answer: dict[str, Any]) -> None:
     if kept.stored is None:
         if answer.get("ok"):
             _in_background(keep_later(kept, answer.get("delivery")))
+        elif kept.pending is not None:
+            _in_background(_undo_when_done(kept.pending, lambda: _forget_late(kept)))
     elif answer.get("ok"):
-        await _note(kept.stored, kept.message_id, answer.get("delivery"))
+        await _noted_in_time(_note(kept.stored, kept.message_id, answer.get("delivery")))
     else:
-        await _forget(kept.stored, kept.message_id)
+        await _noted_in_time(_forget(kept.stored, kept.message_id))
+
+
+async def _forget_late(kept: Kept) -> None:
+    async with database.async_session_maker() as db:
+        chat = await _chat_of(db, kept.agent, kept.chat_id)
+    if chat is not None:
+        await _forget(chat, kept.message_id)
 
 
 async def goes_without_id(kept: Kept) -> None:
@@ -682,18 +697,51 @@ async def goes_without_id(kept: Kept) -> None:
     without one. Noted before it leaves: whatever happens now, no program
     can say later that this message never came."""
     if kept.stored is not None:
-        await _note(kept.stored, kept.message_id, None)
+        await _noted_in_time(_note(kept.stored, kept.message_id, None))
 
 
 async def refused_without_id(kept: Kept) -> None:
     if kept.stored is not None:
-        await _forget(kept.stored, kept.message_id, state=TAKEN)
+        await _noted_in_time(_forget(kept.stored, kept.message_id, state=TAKEN))
 
 
-def _in_background(work: Coroutine[Any, Any, None]) -> None:
+def _in_background(work: Coroutine[Any, Any, Any]) -> asyncio.Task:
     task = asyncio.create_task(work)
     LATER.add(task)
     task.add_done_callback(LATER.discard)
+    return task
+
+
+class _TooSlow(Exception):
+    """The database hangs. ``task`` still tries, and may get through."""
+
+    def __init__(self, task: asyncio.Task) -> None:
+        super().__init__(f"not done within {KEEP_S} s")
+        self.task = task
+
+
+async def _in_time(work: Coroutine[Any, Any, Any]) -> Any:
+    """Nobody waits for MC's record longer than this. The work is not
+    cancelled: a connection that hangs would hang in that too."""
+    task = _in_background(work)
+    done, _ = await asyncio.wait({task}, timeout=KEEP_S)
+    if not done:
+        raise _TooSlow(task)
+    return task.result()
+
+
+async def _noted_in_time(work: Coroutine[Any, Any, Any]) -> None:
+    try:
+        await _in_time(work)
+    except _TooSlow:
+        logger.warning("the database hangs: a note about a message or an answer is still under way")
+
+
+async def _undo_when_done(task: asyncio.Task | None, undo: Callable[[], Awaitable[None]]) -> None:
+    """What was stored too late to wait for was refused: it goes again."""
+    if task is not None:
+        await asyncio.wait({task})
+    await undo()
 
 
 def note_queue_cleared(agent: Any, chat_id: str | None, jobs: list[Any]) -> None:
@@ -765,6 +813,7 @@ class KeptAnswer:
     row: ChatSentAnswer
     #: ``False`` = the database was away.
     stored: bool
+    pending: asyncio.Task | None = None
 
 
 async def keep_answer(agent: Any, chat_id: str | None, key: str, action: str, content: dict | None) -> KeptAnswer | None:
@@ -772,18 +821,23 @@ async def keep_answer(agent: Any, chat_id: str | None, key: str, action: str, co
     :func:`answer_went_out` or :func:`forget_answer`."""
     if not words.keeping():
         return None
+    agent = agent_snapshot(agent)  # as in ``keep_for_agent``
     row = ChatSentAnswer(request_key=key, action=action, content=content if action == "accept" else None, at=utcnow())
     try:
-        async with database.async_session_maker() as db:
-            chat = await _chat_of(db, agent, chat_id)
-        if chat is not None:
-            # A place can put another question under the key later.
-            row.asked = await words.question_in(chat, key)
-        await _keep_answer(agent, chat_id, row)
-    except Exception:  # noqa: BLE001
+        await _in_time(_keep_with_question(agent, chat_id, row))
+    except Exception as exc:  # noqa: BLE001
         logger.warning("an answer to %s goes out before it is stored", key, exc_info=True)
-        return KeptAnswer(agent, chat_id, row, False)
+        return KeptAnswer(agent, chat_id, row, False, exc.task if isinstance(exc, _TooSlow) else None)
     return KeptAnswer(agent, chat_id, row, True)
+
+
+async def _keep_with_question(agent: Any, chat_id: str | None, row: ChatSentAnswer) -> None:
+    async with database.async_session_maker() as db:
+        chat = await _chat_of(db, agent, chat_id)
+    if chat is not None:
+        # A place can put another question under the key later.
+        row.asked = await words.question_in(chat, row.request_key)
+    await _keep_answer(agent, chat_id, row)
 
 
 async def answer_went_out(kept: KeptAnswer | None, *, taken: bool) -> None:
@@ -796,15 +850,19 @@ async def answer_went_out(kept: KeptAnswer | None, *, taken: bool) -> None:
     if not kept.stored:
         _in_background(_answer_later(kept.agent, kept.chat_id, kept.row))
     elif taken:
-        try:
-            async with database.async_session_maker() as db:
-                chat = (await db.execute(update(_answers).where(_answers.c.id == kept.row.id).values(taken=True)
-                                         .returning(_answers.c.chat_id))).scalar_one_or_none()
-                await db.commit()
-            if chat is not None:
-                _in_background(_answer_has_arrived(chat, kept.row.request_key))
-        except Exception:  # noqa: BLE001
-            logger.warning("not noted that the answer to %s was taken", kept.row.request_key, exc_info=True)
+        await _noted_in_time(_note_taken(kept.row))
+
+
+async def _note_taken(row: ChatSentAnswer) -> None:
+    try:
+        async with database.async_session_maker() as db:
+            chat = (await db.execute(update(_answers).where(_answers.c.id == row.id).values(taken=True)
+                                     .returning(_answers.c.chat_id))).scalar_one_or_none()
+            await db.commit()
+        if chat is not None:
+            _in_background(_answer_has_arrived(chat, row.request_key))
+    except Exception:  # noqa: BLE001
+        logger.warning("not noted that the answer to %s was taken", row.request_key, exc_info=True)
 
 
 async def _answer_has_arrived(chat_id: uuid.UUID, key: str) -> None:
@@ -816,7 +874,8 @@ async def _keep_answer(agent: Any, chat_id: str | None, row: ChatSentAnswer) -> 
     async with database.async_session_maker() as db:
         chat = await _chat_of(db, agent, chat_id)
         if chat is not None:
-            db.add(ChatSentAnswer(**{**row.model_dump(), "chat_id": chat}))
+            # A first try that was too slow can have got through all the same.
+            await db.merge(ChatSentAnswer(**{**row.model_dump(), "chat_id": chat}))
             await db.commit()
         return chat
 
@@ -827,11 +886,18 @@ async def _answer_later(agent: Any, chat_id: str | None, row: ChatSentAnswer) ->
 
 async def forget_answer(kept: KeptAnswer | None) -> None:
     """The agent did not take it: it was no answer."""
-    if kept is None or not kept.stored:
+    if kept is None:
         return
+    if kept.stored:
+        await _noted_in_time(_delete_answer(kept.row))
+    elif kept.pending is not None:
+        _in_background(_undo_when_done(kept.pending, lambda: _delete_answer(kept.row)))
+
+
+async def _delete_answer(row: ChatSentAnswer) -> None:
     try:
         async with database.async_session_maker() as db:
-            await db.execute(delete(ChatSentAnswer).where(ChatSentAnswer.id == kept.row.id))
+            await db.execute(delete(ChatSentAnswer).where(ChatSentAnswer.id == row.id))
             await db.commit()
     except Exception:  # noqa: BLE001
         logger.warning("a refused answer is still stored", exc_info=True)

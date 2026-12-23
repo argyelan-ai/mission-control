@@ -28,7 +28,7 @@ from app.config import settings
 from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services import chat_journals, chat_turn_state, sealed_chat_mirror
 from app.services.chat_core import compare as cc
-from app.services.chat_core import ingest, read, write
+from app.services.chat_core import ingest, read, words, write
 from app.services.chat_core.journal import Entry, parse_ts
 from app.services.chat_record_import import _read_events, agent_snapshot, session_files
 from app.services.neutralise import seal_event
@@ -71,6 +71,9 @@ class Report:
     deleted: int = 0
     #: Agents that could write a journal and have none: nothing to compare.
     without_journal: list[str] = field(default_factory=list)
+    #: Since when MC keeps the operator's words, how many journals it could
+    #: measure then, and the ones it could not (``chat_core/words.py``).
+    words: dict[str, Any] | None = None
 
     @property
     def ready(self) -> bool:
@@ -261,12 +264,30 @@ async def compare_all(*, since: datetime, chat_id: uuid.UUID | None = None) -> R
         return await _all(since, chat_id)
 
 
+def _measured(periods: list[Any], slugs: dict[str, str]) -> dict[str, Any] | None:
+    """What MC noted of the journals when it began to keep the words."""
+    if not periods or periods[-1].ended_at is not None:
+        return None
+    now = periods[-1]
+
+    def told(name: str) -> str:
+        agent, _, native = name.partition(":")
+        return f"{slugs.get(agent, agent)}, " + ("its folder" if native == "*" else f"journal {native}")
+
+    return {
+        "since": _utc(now.since).isoformat(timespec="seconds"), "times": len(periods),
+        "measured": sum(v is not None for v in now.journals.values()),
+        "unknown": sorted(told(name) for name, v in now.journals.items() if v is None),
+    }
+
+
 async def _all(since: datetime, chat_id: uuid.UUID | None) -> Report:
     from app.models.agent import Agent
 
     report = Report(datetime.now(timezone.utc), since, settings.chat_core_mode)
     async with database.async_session_maker() as db:
         agents = [agent_snapshot(a) for a in (await db.exec(select(Agent).order_by(Agent.slug))).all()]
+        report.words = _measured(await words.periods(db), {str(a.id): a.slug for a in agents})
     for agent in agents:
         adapter = adapter_for(agent)
         if adapter.journal_files is None or adapter.own_record is None or adapter.todays_state is None:
@@ -332,6 +353,7 @@ def as_dict(report: Report) -> dict[str, Any]:
         "ready": report.ready, "madeAt": report.made_at, "since": report.since, "mode": report.mode,
         "verdicts": dict(Counter(c.verdict for c in report.chats)), "notChanged": report.unchanged,
         "deleted": report.deleted, "withoutJournal": report.without_journal, "delaySeconds": _delay(report),
+        "words": report.words,
         "chats": [{
             "title": c.title, "chatId": c.chat_id, "session": c.session, "verdict": c.verdict, "why": c.why,
             "olderNotCompared": c.before, "counts": c.counts, "differences": _grouped(c.differences),
@@ -373,6 +395,12 @@ def as_text(report: Report) -> str:
         out.append(f"How long until the new record has an entry: usually {d['median']} s, 95 of 100 within {d['p95']} s, "
                    f"the slowest {d['max']} s ({d['entries']} entries).")
     out.append(f"Not looked at: {report.unchanged} that did not change, {report.deleted} deleted.")
+    if (w := said["words"]) is None:
+        out.append("MC does not keep the operator's words yet: start the backend with the new record switched on.")
+    else:
+        out.append(f"MC has kept the operator's words since {w['since']}; {w['measured']} journals were there and could be read.")
+        out += [f"! {name}: could not be read then. MC cannot say what in it is from before, so nothing in it counts as that."
+                for name in w["unknown"]]
     if report.without_journal:
         out.append(f"Agents without any journal (nothing to compare): {', '.join(report.without_journal)}.")
     return "\n".join(out) + "\n"

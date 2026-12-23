@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete
+from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import select
@@ -58,56 +58,98 @@ def keeping() -> bool:
 
 
 async def since(db: AsyncSession) -> datetime:
-    """Asked for the first time it is now, and the journals that are there
-    are the old ones. Does not commit."""
-    query = select(ChatWordsKept.since).where(ChatWordsKept.id == 1)
+    """Since when it does so now. Asked for the first time it is now, and
+    what stands in the journals is old. Does not commit."""
+    query = select(ChatWordsKept.since).where(ChatWordsKept.ended_at.is_(None)).order_by(ChatWordsKept.id.desc()).limit(1)
     began = (await db.exec(query)).first()
     if began is None:
+        last = (await db.exec(select(func.max(ChatWordsKept.id)))).one()
         there = await _journals()
         dialect = db.bind.dialect.name if db.bind is not None else "postgresql"
         await db.execute((pg_insert if dialect == "postgresql" else sqlite_insert)(ChatWordsKept.__table__)
-                         .values(id=1, since=utcnow(), journals=there).on_conflict_do_nothing())
+                         .values(id=(last or 0) + 1, since=utcnow(), journals=there).on_conflict_do_nothing())
         began = (await db.exec(query)).one()
     return _aware(began)
 
 
-async def _journals() -> dict[str, dict[str, Any]]:
+#: Seconds between the looks at a journal that cannot be read at that moment.
+LOOK_AGAIN_S = (0.5, 1.0, 2.0)
+
+
+async def _journals() -> dict[str, dict[str, Any] | None]:
+    """Every journal as it is now. Only for a few seconds it is tried again:
+    later nobody could tell what was written since. Then it says ``None``."""
     from app.services import chat_journals
 
-    found = await chat_journals.sources()
-    return await asyncio.to_thread(_measured, found)
+    for wait in (*LOOK_AGAIN_S, None):
+        found, unseen = await chat_journals.look()
+        out = await asyncio.to_thread(_measured, found) | {name: None for name in unseen}
+        if wait is None or None not in out.values():
+            break
+        await asyncio.sleep(wait)
+    if missing := [name for name, value in out.items() if value is None]:
+        logger.warning("chat core: what is old in %d journals is not known: %s", len(missing), missing[:20])
+    return out
 
 
-def _measured(found: list[Any]) -> dict[str, dict[str, Any]]:
-    out = {}
+def _measured(found: list[Any]) -> dict[str, dict[str, Any] | None]:
+    out: dict[str, dict[str, Any] | None] = {}
     for source in found:
         try:
             whole = whole_bytes(source.path)
             out[source.name] = {"bytes": whole, "sums": sums_of(source.path, whole)}
-        except OSError:  # gone since: it has no old part then
-            logger.warning("chat journal %s: not there when the words began to be kept", source.path.name)
+        except FileNotFoundError:
+            pass  # gone since: if one of its name comes, it is new
+        except OSError:
+            out[source.name] = None
     return out
 
 
-async def there_at_start(db: AsyncSession) -> dict[str, dict[str, Any]]:
-    """Length and fingerprints of each journal at that moment. A file that MC
-    sees later is new, whatever the times in it say: the place writes those."""
-    return (await db.exec(select(ChatWordsKept.journals).where(ChatWordsKept.id == 1))).first() or {}
+def _of(there: dict[str, Any], name: str) -> Any:
+    """What is noted of a journal; ``None`` = nobody could look, and
+    :data:`_NOT_THERE` = there was none."""
+    return there.get(name, None if f"{name.split(':')[0]}:*" in there else _NOT_THERE)
 
 
-async def old_part(db: AsyncSession, name: str) -> OldPart | None:
-    held = (await there_at_start(db)).get(name)
-    return OldPart(held["bytes"], held["sums"]) if isinstance(held, dict) else None
+_NOT_THERE = object()
+
+
+async def periods(db: AsyncSession) -> list[ChatWordsKept]:
+    return list((await db.exec(select(ChatWordsKept).order_by(ChatWordsKept.id))).all())
+
+
+async def old_parts(db: AsyncSession, name: str) -> list[OldPart]:
+    """What was written into a journal before MC kept the words, and in the
+    times between. A file that MC sees later is new, whatever the times in it
+    say: the place writes those. What could not be read then is not old."""
+    out: list[OldPart] = []
+    before: list[Any] = []  # what was noted of it so far, in order
+    for period in await periods(db):
+        now = _of(period.journals, name)
+        if isinstance(now, dict):
+            if all(b is _NOT_THERE for b in before):
+                start = 0  # all of it was written while nobody kept the words
+            else:
+                start = before[-1]["bytes"] if isinstance(before[-1], dict) else None
+            if start is not None and start < now["bytes"]:
+                out.append(OldPart(now["bytes"], now["sums"], start))
+        before += [now, _of(period.ended or {}, name)]
+    return out
 
 
 async def mark_start() -> None:
-    """At the start of the API process, which is the one that sends: a time
-    without the core ends the old one, a restart does not."""
+    """At the start of the API process, which is the one that sends: a start
+    without the core ends the time that goes on, a restart does not. The
+    time stays: what had no record in it must not become old."""
     async with database.async_session_maker() as db:
         if keeping():
             await since(db)
         else:
-            await db.execute(delete(ChatWordsKept))
+            row = (await db.exec(select(ChatWordsKept).where(ChatWordsKept.ended_at.is_(None)))).first()
+            if row is not None:
+                there = await _journals()
+                row.ended_at, row.ended = utcnow(), {k: v and {"bytes": v["bytes"]} for k, v in there.items()}
+                db.add(row)
         await db.commit()
 
 

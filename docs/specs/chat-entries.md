@@ -83,7 +83,7 @@ in `record` where its words are from:
 |---|---|---|
 | `mc` | MC's own words, sender and `attachments` (`[{id, name, size, mime}]`). `differs: true`: the agent's record has other words, or another answer | the message. With `differs` a hint: "The agent's record has different words. Shown is what was sent." |
 | `place` | a wake-up, a task or a handoff that the agent's own program put in, under that `origin`, never `operator` | as before |
-| `before` | from before MC kept the words: it lay in a journal that was there when MC began, or its very text waited then. MC noted the length and fingerprints of each journal at that moment, so a part that was rewritten since is not old; the time written in a line counts for nothing | the message, without a hint, or with a quiet "from before the change". **Never** "confirmed" |
+| `before` | from before MC kept the words: it lay in a journal that was there when MC began, or its very text waited then. MC noted the length and fingerprints of each journal at that moment, so a part that was rewritten since is not old. The same for what was written while the core was switched off for a time; the time written in a line counts for nothing | the message, without a hint, or with a quiet "from before the change". **Never** "confirmed" |
 | `none` | MC has no record of it: storing failed, or it came another way. Nobody knows which | a message becomes a `notice` with the code **`no_record`** and its `text`, without `role` and `origin`. A neutral line: "MC has no record of this message." **Never** say that somebody forged it |
 
 An entry with `none` becomes `mc` when the record comes late (the database was away while the message went out), or when

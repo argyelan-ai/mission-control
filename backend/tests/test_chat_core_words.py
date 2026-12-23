@@ -4,6 +4,7 @@ that accuses nobody: from before MC kept it, or simply without a record."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from sqlmodel import select
 
 from app import database
 from app.config import settings
+from app.models.agent import Agent
 from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage, ChatSession, ChatWordsKept
 from app.services import agent_chat_input, chat_messages
 from app.services.acp_chat_transport import AcpChatUnreachableError
@@ -327,6 +329,59 @@ async def test_what_can_never_be_stored_keeps_the_neutral_word(tmp_path, make_ag
     for task in list(chat_messages.LATER):
         await task
     assert agent_way and any("has no record" in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize("answer, gets_through, rows", [
+    ("ok", True, 1), ("ok", False, 1), ("refused", True, 0), ("refused", False, 0)])
+@pytest.mark.parametrize("what", ["message", "answer"])
+async def test_a_database_that_hangs_holds_up_nobody(tmp_path, make_agent, monkeypatch, caplog, what, answer, gets_through, rows):
+    """The operator does not wait for MC's own record. What was still under
+    way ends as it should: once, and not at all when the agent refused."""
+    agent = await make_agent(name="Omp", slug="omp-a", harness="omp", sealed=False)
+    await core_chat("n", legacy_agent_id=agent.id, agent_default=True)
+    agent_id = agent.id
+    name, gate, tries = ("_keep" if what == "message" else "_keep_with_question"), asyncio.Event(), []
+    real = getattr(chat_messages, name)
+
+    async def hangs(*a):
+        tries.append(1)
+        if len(tries) == 1:
+            await gate.wait()
+            if not gets_through:
+                raise OperationalError("x", {}, Exception("gone"))
+        return await real(*a)
+
+    async def says(*_a, **_k):
+        ok = {"ok": True, "status": "answered", "delivery": {"state": "queued", "attempt": 1}}
+        return ok if answer == "ok" else {"ok": False, "error": "queue_full" if what == "message" else "not_pending"}
+
+    monkeypatch.setattr(chat_messages, name, hangs)
+    monkeypatch.setattr(chat_messages, "KEEP_S", 0.05)
+    monkeypatch.setattr(chat_messages, "LATER_S", (0.01, 0.01, 0.01))
+    monkeypatch.setattr(agent_chat_input, "transport_for", lambda _a, **_k: SimpleNamespace(prompt=says, answer=says))
+    monkeypatch.setattr(agent_chat_input, "read_acp_chat_state", lambda _a: {"commands": []})
+
+    async def go():
+        # Like a request: its session ends, and with it its agent.
+        async with _db() as s:
+            agent = await s.get(Agent, agent_id)
+            await send(agent)
+            await s.rollback()
+
+    async def send(agent):
+        if what == "message":
+            await agent_chat_input.send_text(agent, "precious", origin="operator")
+        else:
+            with contextlib.suppress(agent_chat_input.ElicitationNotPendingError):
+                await agent_chat_input.answer_elicitation(agent, "el-0123456789ab", "accept", {"q": "Red"})
+
+    await asyncio.wait_for(go(), 2)
+    gate.set()
+    while chat_messages.LATER:
+        await asyncio.gather(*chat_messages.LATER, return_exceptions=True)
+    async with _db() as s:
+        assert len((await s.exec(select(ChatSentMessage if what == "message" else ChatSentAnswer))).all()) == rows
+    assert not any("has no record" in r.message for r in caplog.records)
 
 
 # ── What the operator answered ───────────────────────────────────────────
