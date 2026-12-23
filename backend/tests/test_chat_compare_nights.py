@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import event
 from sqlmodel import select
 
 from app import database
@@ -71,6 +72,33 @@ async def test_every_night_compares_all_there_is_once(night):
     assert await night(compare.SAME, now=NOW + timedelta(hours=22)) is None, "until three in the morning it is the same one"
     await night(compare.SAME, now=NOW + 3 * DAY)
     assert len(night.asked) == 2 and all(at.year == 1 for at in night.asked), "never only what is new"
+
+
+@pytest.mark.parametrize("verdicts, word", [
+    ({"a verdict of a later version": 1}, nights.NOT_CHECKED), ({compare.SAME: 3, "a verdict of a later version": 1}, nights.NOT_CHECKED),
+    ({compare.NOT_EXPLAINED: 1, "a verdict of a later version": 1}, nights.DIFFERS),
+    ({compare.SAME: 1, compare.EXPLAINED: 2, compare.LATER: 0}, nights.CLEAN)])
+async def test_only_what_is_known_to_be_good_is_clean(verdicts, word):
+    assert nights.verdict_of({"finished": True, "compared": sum(verdicts.values()), "verdicts": verdicts}) == word
+
+
+@pytest.mark.parametrize("later", [timedelta(0), -timedelta(hours=1)], ids=["the same time", "the clock was set back"])
+async def test_the_last_word_about_a_chat_counts_whatever_the_clock_says(fleet, later):  # noqa: F811
+    chat, clock = str((await fleet.add("tools")).id), [NOW]
+
+    def stamped(_mapper, _connection, row) -> None:
+        row.created_at = clock[0]
+
+    event.listen(ActivityEvent, "before_insert", stamped)
+    try:
+        for reason in ["a test", None, "again", None, "for good"]:
+            await nights.leave_out(uuid.UUID(chat), reason)
+            assert await nights.left_out() == ({chat: reason} if reason else {})
+            clock[0] += later
+    finally:
+        event.remove(ActivityEvent, "before_insert", stamped)
+    async with _db() as s:
+        assert len({r.created_at for r in (await s.exec(select(ActivityEvent))).all()}) == (5 if later else 1), "the clock was really like that"
 
 
 async def _said(at, **detail):

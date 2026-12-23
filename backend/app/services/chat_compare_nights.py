@@ -78,10 +78,16 @@ async def _void_what_was_said_in_advance(tonight: str) -> None:
 async def left_out() -> dict[str, str]:
     """Chat id -> why its differences do not count. The last word counts."""
     async with database.async_session_maker() as db:
-        rows = (await db.exec(select(ActivityEvent).where(ActivityEvent.event_type == LEFT_OUT).order_by(
-            ActivityEvent.created_at))).all()
-    said = {r.detail["chatId"]: r.detail.get("reason") for r in rows if r.detail}
+        said = {one["chatId"]: one.get("reason") for one in await _words_in_order(db)}
     return {chat: reason for chat, reason in said.items() if reason}
+
+
+async def _words_in_order(db: Any) -> list[dict[str, Any]]:
+    """What :func:`leave_out` wrote, the last word last. By a number of its
+    own: a clock can be set back, and the id of a row is chance."""
+    rows = (await db.exec(select(ActivityEvent).where(ActivityEvent.event_type == LEFT_OUT).order_by(
+        ActivityEvent.created_at))).all()
+    return sorted((r.detail for r in rows if r.detail), key=lambda d: d.get("nth", 0))
 
 
 async def leave_out(chat_id: uuid.UUID, reason: str | None) -> None:
@@ -91,7 +97,8 @@ async def leave_out(chat_id: uuid.UUID, reason: str | None) -> None:
         if await db.get(Chat, chat_id) is None:
             raise ValueError("MC has no chat with this id.")
         title = "A chat is left out of the nightly comparison" if reason else "A chat counts in the nightly comparison again"
-        db.add(ActivityEvent(event_type=LEFT_OUT, title=title, detail={"chatId": str(chat_id), "reason": reason}))
+        nth = max((d.get("nth", 0) for d in await _words_in_order(db)), default=0) + 1
+        db.add(ActivityEvent(event_type=LEFT_OUT, title=title, detail={"chatId": str(chat_id), "reason": reason, "nth": nth}))
         await db.commit()
 
 
@@ -159,8 +166,8 @@ def verdict_of(night: dict[str, Any] | None) -> str:
     verdicts = night.get("verdicts") or {}
     if verdicts.get(compare.NOT_EXPLAINED):
         return DIFFERS
-    if verdicts.get(compare.LATER) or verdicts.get(compare.NOT_CHECKED) or night.get("unheard"):
-        return NOT_CHECKED
+    if night.get("unheard") or any(n for v, n in verdicts.items() if v not in (compare.SAME, compare.EXPLAINED)):
+        return NOT_CHECKED  # also a verdict this code does not know
     return CLEAN if night.get("compared") else EMPTY
 
 
