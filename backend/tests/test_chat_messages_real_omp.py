@@ -270,3 +270,27 @@ async def test_the_entry_has_mcs_words_and_files_and_a_stranger_has_no_name(chat
     assert "differs" not in mine, "the line MC adds for the file is no difference"
     assert (strange["kind"], strange["code"], strange["record"]) == ("notice", "no_record", "none") and "origin" not in strange
     assert await chat.queue() == []
+
+
+async def test_a_message_on_its_way_never_begins_after_the_stop(chat, daemon, box):  # noqa: F811
+    """The real program, which is not sure (more than 500 ids)."""
+    prompt, delivery, under_way, arrives = daemon.prompt, daemon.delivery, asyncio.Event(), asyncio.Event()
+
+    async def slow(*a, **k):
+        under_way.set()
+        await arrives.wait()
+        return await prompt(*a, **k)
+
+    async def unsure(message_id):
+        said = await delivery(message_id)
+        return said | ({"certain": False} if said.get("error") == "message_unknown" else {})
+
+    daemon.prompt, daemon.delivery = slow, unsure
+    sending = asyncio.create_task(chat.send("This is the first message."))
+    await under_way.wait()
+    assert (await chat.stop())[1] == {"withdrawn": [], "kept": [ID]}
+    assert (await chat.back())[1]["detail"]["reason"] == "outcome_unknown"
+    arrives.set()
+    assert await sending == _no(409, "message_withdrawn")
+    await asyncio.sleep(2)
+    assert box.heard() == 0 and (await chat.back())[0] == 200

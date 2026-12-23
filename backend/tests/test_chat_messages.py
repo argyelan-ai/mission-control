@@ -1212,6 +1212,99 @@ async def test_a_program_that_only_does_not_know_it_proves_nothing(chat, daemon)
     assert await chat.queue() == [] and await chat.back() == unsure and daemon.ran == ["precious"]
 
 
+async def _on_its_way(chat, daemon):
+    """MC has it stored, and the request is still under way to a program
+    that keeps so many ids that it is never sure."""
+    prompt, delivery, under_way, arrives = daemon.prompt, daemon.delivery, asyncio.Event(), asyncio.Event()
+
+    async def slow(*a, **k):
+        under_way.set()
+        await arrives.wait()
+        return await prompt(*a, **k)
+
+    async def unsure(message_id):
+        said = await delivery(message_id)
+        return said | ({"certain": False} if said.get("error") == "message_unknown" else {})
+
+    daemon.prompt, daemon.delivery = slow, unsure
+    sending = asyncio.create_task(chat.send("precious"))
+    await under_way.wait()
+    return sending, arrives
+
+
+UNSURE = (409, {"detail": {"reason": "outcome_unknown", **back("precious")}})
+
+
+@pytest.mark.parametrize("by", ["delete", "stop"])
+async def test_what_is_still_on_its_way_never_begins_after_it_was_to_be_taken_back(chat, daemon, by):
+    sending, arrives = await _on_its_way(chat, daemon)
+    if by == "stop":
+        assert await chat.stop() == (202, {"withdrawn": [], "kept": [ID]})
+    for _ in range(2):
+        assert await chat.back() == UNSURE, "the program calls it withdrawn by now, and that proves nothing"
+    assert (await chat.ask())[1]["delivery"] == words("accepted") and [q[0] for q in await chat.queue()] == [ID]
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == _no(409, "too_early")
+    arrives.set()
+    assert await sending == _no(409, "message_withdrawn") and daemon.ran == []
+    assert await chat.back() == (200, back("precious")), "refused when it arrived: now it is certain"
+
+
+async def test_what_never_arrives_stays_unknown_and_can_be_dismissed_later(chat, daemon):
+    sending, arrives = await _on_its_way(chat, daemon)
+    assert await chat.back() == UNSURE
+    daemon.dies = "before"
+    arrives.set()
+    await sending
+    daemon.restart()
+    await a_while_later()
+    assert await chat.back() == UNSURE and (await chat.ask())[1]["delivery"] == words("accepted")
+    assert await chat.stop() == (202, {"withdrawn": [], "kept": [ID]})
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == (200, {}) and await chat.queue() == []
+    assert await chat.back() == UNSURE
+
+
+async def test_it_arrives_between_the_question_and_the_no(chat, daemon):
+    """The program has it after all, and waiting: that is certain again."""
+    daemon.busy = True
+    sending, arrives = await _on_its_way(chat, daemon)
+    withdraw = daemon.withdraw
+
+    async def just_after_it_arrived(message_id):
+        arrives.set()
+        await sending
+        return await withdraw(message_id)
+
+    daemon.withdraw = just_after_it_arrived
+    assert await chat.back() == (200, back("precious"))
+    assert [r.state for r in await rows()] == ["withdrawn"] and daemon.ran == []
+
+
+async def test_a_question_asked_at_the_same_moment_does_not_make_it_certain(chat, daemon):
+    """``GET`` read the row before, and asks the program after it was told."""
+    sending, arrives = await _on_its_way(chat, daemon)
+    delivery = daemon.delivery
+
+    async def after_the_delete(message_id):
+        daemon.delivery = delivery
+        assert await chat.back() == UNSURE
+        return await delivery(message_id)
+
+    daemon.delivery = after_the_delete
+    assert (await chat.ask())[1]["delivery"] == words("accepted")
+    assert await chat.back() == UNSURE and [r.state for r in await rows()] == ["unproven"]
+    arrives.set()
+    await sending
+
+
+async def test_the_program_has_the_whole_of_what_the_journal_cut(chat, daemon):
+    await _waits_in_the_journal(chat, "the beginning", chars=9000)
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == (200, {})
+    assert (await chat.back())[1]["detail"]["chars"] == 9000 and daemon.ledger == {}
+    daemon.ledger[ID] = {"text": "the beginning and all the rest", "state": "queued", "attempt": 1}
+    for _ in range(2):
+        assert await chat.back() == (200, back("the beginning and all the rest", origin=None))
+
+
 async def test_what_was_lost_is_certain_also_for_a_program_that_forgot_it(chat, daemon):
     daemon.busy = True
     await chat.send("precious")

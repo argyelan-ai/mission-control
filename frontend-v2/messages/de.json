@@ -6781,6 +6781,7 @@
       "chat_gone": "den Chat gibt es nicht mehr",
       "unknown_command": "der Server kennt diesen Befehl noch nicht",
       "already_running": "der Agent hat sie schon",
+      "too_early": "sie kann noch ankommen, warte eine Minute",
       "message_withdrawn": "diese Nachricht wurde zurückgenommen",
       "attachment_unknown": "die Datei ist nicht mehr da, bitte nochmals anhängen",
       "chat_archived": "der Chat ist im Archiv",

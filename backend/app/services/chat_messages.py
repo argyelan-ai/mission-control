@@ -63,6 +63,10 @@ ACCEPTED, TAKEN, WITHDRAWN = "accepted", "taken", "withdrawn"
 #: Nobody will ever know whether the agent had it, and the operator has seen
 #: that (:func:`dismiss`). MC's word, never the daemon's.
 DISMISSED = "dismissed"
+#: It was to be taken back, and the program not knowing it proves nothing. MC
+#: remembers that: the program has been told to refuse the id and calls it
+#: ``withdrawn`` from then on. A client is told ``accepted``.
+UNPROVEN = "unproven"
 _WORDS = frozenset({"queued", "starting", "handed_over", "ended", "lost", WITHDRAWN})
 #: Ends after which the message is done: asked for once more, it is a
 #: duplicate. Every other end is a turn that broke off.
@@ -438,7 +442,7 @@ async def waiting(session: AsyncSession, chat_id: uuid.UUID, known: list[dict[st
             ChatSentMessage.message_id.in_(ids) | (
                 _no_entry_yet(session) & ChatSentMessage.new_chat_id.is_(None)
                 & (ChatSentMessage.state.is_(None)
-                   | ChatSentMessage.state.in_(("queued", "starting", "handed_over", "lost")))),
+                   | ChatSentMessage.state.in_(("queued", "starting", "handed_over", "lost", UNPROVEN)))),
         ).order_by(ChatSentMessage.accepted_at).limit(100)
     )).all()
     mine = {r.message_id: r for r in rows}
@@ -494,7 +498,7 @@ async def look_up(place: Place, message_id: str) -> dict[str, Any]:
         row = await find(db, place.chat.id, message_id)
     if row is None:
         raise Refused("message_unknown")
-    final = row.state in (WITHDRAWN, TAKEN, DISMISSED) or row.state == "ended" and row.reason in _DONE
+    final = row.state in (WITHDRAWN, TAKEN, DISMISSED, UNPROVEN) or row.state == "ended" and row.reason in _DONE
     if final or headless_chat_kind(place.agent) is None:
         return delivery_of(row)
     said = await transport_for(place.agent, **place.chat_kw).delivery(message_id)
@@ -510,8 +514,15 @@ async def look_up(place: Place, message_id: str) -> dict[str, Any]:
             "state": "lost", "attempt": row.attempt, "reason": "not_handed_over"}
     else:
         return delivery_of(row)  # nobody knows more
-    await _note(place.chat.id, message_id, known)
-    row.state, row.reason, row.attempt = (lambda v: (v["state"], v["reason"], v.get("attempt", row.attempt)))(_said(known))
+    told = _said(known)
+    try:
+        if not await _write(place.chat.id, message_id, told, as_seen=row):
+            # Somebody took it back meanwhile, and MC's word counts.
+            async with database.async_session_maker() as db:
+                return delivery_of(await find(db, place.chat.id, message_id) or row)
+    except DATABASE_GONE:
+        logger.warning("message %s of chat %s: its state is not noted", message_id, place.chat.id, exc_info=True)
+    row.state, row.reason, row.attempt = told["state"], told["reason"], told.get("attempt", row.attempt)
     return delivery_of(row)
 
 
@@ -573,11 +584,23 @@ async def _unprovable(place: Place, message_id: str, row: ChatSentMessage | None
 
 
 async def _withdraw(place: Place, message_id: str, row: ChatSentMessage | None) -> dict[str, Any]:
-    """The program's answer, or :data:`NOBODY_KNOWS`. Asked before: once it
-    was told to withdraw an id it calls it withdrawn, known before or not."""
-    if await _unprovable(place, message_id, row):
+    """The program's answer, or :data:`NOBODY_KNOWS`. A message that can
+    still be on its way is forbidden there in any case, so it cannot begin
+    after this. MC notes first that it proves nothing (:data:`UNPROVEN`)."""
+    transport = transport_for(place.agent, **place.chat_kw)
+    noted = row is not None and row.state == UNPROVEN
+    if noted or await _unprovable(place, message_id, row):
+        if row is None or row.state == DISMISSED or not _may_still_arrive(row):
+            return {"error": NOBODY_KNOWS}  # nothing is on its way
+        if not noted and not await _write(place.chat.id, message_id, {"state": UNPROVEN, "reason": None}, as_seen=row):
+            return {"error": "unreachable"}  # it went on while MC asked
+        noted = True
+    answer = await transport.withdraw(message_id)
+    if (noted or row is not None and row.state == DISMISSED) and answer.get("ok") and not answer.get("text"):
+        # "Withdrawn", because MC has told it so. With the text it had the
+        # message after all, and that is certain.
         return {"error": NOBODY_KNOWS}
-    return await transport_for(place.agent, **place.chat_kw).withdraw(message_id)
+    return answer
 
 
 async def _take_back_without_program(place: Place, message_id: str, row: ChatSentMessage | None) -> dict[str, Any]:
@@ -617,9 +640,11 @@ async def dismiss(place: Place, message_id: str) -> None:
         row = await find(db, chat_id, message_id)
     if row is not None and row.state == DISMISSED:
         return
-    if place.agent is not None and headless_chat_kind(place.agent) is not None:
+    sent = row is not None  # else only the journal has it, so it arrived
+    runs = place.agent is not None and headless_chat_kind(place.agent) is not None
+    if runs:
         try:
-            told = not await _unprovable(place, message_id, row)
+            told = (row is None or row.state != UNPROVEN) and not await _unprovable(place, message_id, row)
         except AcpChatUnreachableError as exc:
             raise Refused("agent_unreachable") from exc
         if told:
@@ -638,6 +663,8 @@ async def dismiss(place: Place, message_id: str) -> None:
             raise Refused("unsupported")  # it can be taken back, or was
         if await _has_begun(db, row):
             raise Refused("already_running")
+        if runs and sent and _may_still_arrive(row):
+            raise Refused("too_early")  # it could begin after it was cleared away
         row.state, row.reason = DISMISSED, None
         db.add(row)
         mark_changed(db, chat_id)
@@ -659,7 +686,14 @@ async def _withdrawn(
         row = await find(db, chat_id, message_id)
         if row is None:
             raise Refused("message_unknown")
-        return await _whole_or_cut(db, row)
+        back = await _whole_or_cut(db, row)
+        if "chars" in back and len(text) > len(row.text):
+            # MC had only the beginning, and the program the whole.
+            row.text = back["text"] = text
+            del back["chars"]
+            db.add(row)
+            await db.commit()
+        return back
 
 
 async def _waiting_rows(session: AsyncSession, chat_id: uuid.UUID, *states: str) -> list[ChatSentMessage]:
@@ -709,7 +743,7 @@ async def _after_the_stop(place: Place, said: dict[str, Any], out: list[dict[str
         out.append(given_back(row))
         await _note(place.chat.id, row.message_id, {"state": WITHDRAWN})
     async with database.async_session_maker() as db:
-        late = await _waiting_rows(db, place.chat.id)
+        late = await _waiting_rows(db, place.chat.id, UNPROVEN)
     for row in late:
         try:
             answer = await _withdraw(place, row.message_id, row)

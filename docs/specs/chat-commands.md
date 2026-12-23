@@ -116,6 +116,7 @@ entry is there like any other. **The server does not check that anybody has seen
 - **200** `{}`, however often.
 - **409** `unsupported`: somebody can tell: the chat's program knows the message or proves that it never came, or the
   message is `lost` or taken back. Use `DELETE`. **503** `agent_unreachable`: the program does not answer; try again.
+- **409** `too_early`: less than a minute ago it was sent, and it can still arrive. Try again then.
 - **409** `already_running`: its entry is in the chat. **404** `message_unknown`.
 
 ### `POST /attachments`
@@ -258,6 +259,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `nothing_running` | cancel | nothing |
 | 409 | `conflict` | answer | "already answered" |
 | 409 | `already_running` | take back | nothing: the agent has it |
+| 409 | `too_early` | dismiss | nothing yet: the message can still arrive; offer it again after a minute |
 | 409 | `outcome_unknown` | take back; `text` and `attachments` are beside it | offer the text for the field, and say that the agent may have it already |
 | 409 | `message_id_conflict` | send: this id was used for other words | send it as a new message |
 | 409 | `message_withdrawn` | send, again | send it as a new message |
