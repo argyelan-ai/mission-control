@@ -307,7 +307,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     }
     if (ev.kind === "tool") {
       // The question itself says what this call was.
-      if (ev.call && asking.has(ev.call)) continue;
+      if (ev.call && asking.has(ev.call) && ev.status !== "failed") continue;
       const item = itemOf(e);
       const [on, works] = [runs(e.turn), alive.has(e.key)];
       const step = once(ev, `${on}${works}`, () => toolStep(e.key, ev, on, works));

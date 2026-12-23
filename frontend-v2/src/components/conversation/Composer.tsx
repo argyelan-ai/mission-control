@@ -163,7 +163,8 @@ function Model({ chat }: { chat: ChatSnapshot }) {
   const t = useTranslations("conversation.composer");
   const effortWord = useEffortWord();
   const state = chat.store.state;
-  const model = state?.model?.confirmed;
+  // Before the first message there is no state to confirm: it says what it will run.
+  const model = state?.model?.confirmed ?? (state?.settingsFrom === "agent" ? state.model?.requested : null);
   const pct = state?.context?.usedPct;
   return (
     <>
@@ -188,12 +189,17 @@ function PlanSwitch({ session, chat }: { session: ChatSession; chat: ChatSnapsho
   const t = useTranslations("conversation.composer");
   const modes = useTranslations("chat.mode");
   const mode = chat.store.state?.mode;
+  /** In a chat that has not begun it starts the agent's program first. */
+  const [asking, setAsking] = useState(false);
   const other = mode?.options.find((o) => o.value !== "plan");
   if (!mode || !other || !mode.options.some((o) => o.value === "plan")) return null;
   const on = mode.value === "plan";
   return (
-    <Button variant="ghost" size="sm" className="@max-[10rem]:px-0 @max-[10rem]:touch:px-0" aria-pressed={on} title={t(on ? "planOn" : "planOff")} disabled={chat.timeline.since !== null} onClick={() => void session.setMode(on ? other.value : "plan")}>
-      <IconListCheck aria-hidden className="hidden @max-2xs:block" stroke={STROKE} />
+    <Button variant="ghost" size="sm" className="@max-[10rem]:px-0 @max-[10rem]:touch:px-0" aria-pressed={on} title={mode.value === null ? undefined : t(on ? "planOn" : "planOff")} disabled={asking || chat.timeline.since !== null} onClick={() => {
+      setAsking(true);
+      void session.setMode(on ? other.value : "plan").finally(() => setAsking(false));
+    }}>
+      {asking ? <Spinner className="size-3" /> : <IconListCheck aria-hidden className="hidden @max-2xs:block" stroke={STROKE} />}
       <span className="@max-2xs:sr-only">{modes("plan")}</span>
     </Button>
   );

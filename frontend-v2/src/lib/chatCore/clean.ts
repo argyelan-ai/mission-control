@@ -163,6 +163,7 @@ export function cleanState(raw: unknown): ChatStateDoc | null {
     model: confirmed(raw.model),
     effort: confirmed(raw.effort),
     mode: isObject(mode) ? { value: str(mode.value), options: objects(mode.options).flatMap((o) => (str(o.value) ? [{ value: o.value as string, name: str(o.name) ?? (o.value as string) }] : [])) } : null,
+    settingsFrom: (["chat", "agent"] as const).find((w) => w === raw.settingsFrom) ?? null,
     context: isObject(context) ? { usedPct: num(context.usedPct) } : null,
     ...(typeof raw.canSend === "boolean" ? { canSend: raw.canSend } : {}),
     ...(raw.paused === true ? { paused: true } : {}),

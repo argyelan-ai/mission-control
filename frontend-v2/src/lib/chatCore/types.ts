@@ -222,6 +222,9 @@ export interface ChatStateDoc {
   model?: Confirmed<string> | null;
   effort?: Confirmed<string> | null;
   mode?: { value: string | null; options: { value: string; name: string }[] } | null;
+  /** Who says model, effort and mode. `agent`: the chat has not begun, and
+   *  this is what it begins with. */
+  settingsFrom?: "chat" | "agent" | null;
   context?: { usedPct?: number | null } | null;
   /** `false`: this person may only read. Missing: nobody has said so. */
   canSend?: boolean;

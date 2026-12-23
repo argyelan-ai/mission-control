@@ -1424,3 +1424,11 @@ describe("all places of the agent are taken", () => {
     expect(s.getSnapshot().busy).toBeNull();
   });
 });
+
+it("a call that asked and failed stays: that is news of its own", async () => {
+  server.write("t", turn("ended"), { turn: "T" });
+  server.write("tool:1", { kind: "tool", tool_kind: "other", name: "whatever", title: "x", status: "failed", call: "c1" } as never, { turn: "T" });
+  server.write("req:1", { kind: "request", type: "question", status: "expired", message: "?", schema: { type: "object", properties: { a: { type: "string" } } }, call: "c1" } as never, { turn: "T" });
+  const s = await open();
+  expect(s.getSnapshot().timeline.items.flatMap((i) => (i.type === "turn" ? i.steps.map((x) => x.key) : []))).toEqual(["tool:1", "req:1"]);
+});

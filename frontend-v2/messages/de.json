@@ -6828,7 +6828,7 @@
       "other": "Das hat nicht geklappt: {reason}.",
       "stop_unanswered": "Niemand kann sagen, ob der Stopp angekommen ist. Du kannst nochmals stoppen.",
       "kept": "Gestoppt. Was noch wartet, liess sich nicht zurücknehmen.",
-      "question_changed": "Die Frage hat sich geändert. Bitte schau sie nochmals an."
+      "question_changed": "Bitte schau dir die Frage nochmals an."
     },
     "composer": {
       "placeholder": "Nachricht an den Agenten …",
@@ -6865,7 +6865,7 @@
       "justMessage": "Als Nachricht senden",
       "gone": {
         "answered": "Die Frage ist schon beantwortet. Dieser Text war als deine Antwort gedacht.",
-        "changed": "Die Frage hat sich geändert. Dieser Text war als Antwort auf die alte gedacht.",
+        "changed": "Bitte schau dir die Frage nochmals an: Sie kam erneut. Dieser Text war deine Antwort auf die vorherige.",
         "closed": "Die Frage ist geschlossen. Dieser Text war als deine Antwort gedacht."
       },
       "escAgain": "Nochmals Esc stoppt den Agenten"

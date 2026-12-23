@@ -395,7 +395,8 @@ function reset() {
   weather("weather-running", { done: false });
   weather("weather-done", { done: true });
   add("playground", "Playground").setState({ mode: { value: "default", options: [{ value: "default", name: "Standard" }, { value: "plan", name: "Plan" }] } });
-  add("empty", null);
+  // Not begun: what the agent's last new chat had, and another model by now.
+  add("empty", null).setState({ settingsFrom: "agent", model: { confirmed: null, requested: "Opus 5.5" }, effort: { confirmed: null, requested: null }, context: null, mode: { value: null, options: [{ value: "default", name: "Standard" }, { value: "plan", name: "Plan" }] } });
   add("gaps", "Something is missing");
   chats.get("gaps").setState({ record: { complete: false } });
   long("long");

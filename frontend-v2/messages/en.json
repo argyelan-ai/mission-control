@@ -6828,7 +6828,7 @@
       "other": "That did not work: {reason}.",
       "stop_unanswered": "Nobody can say whether the stop arrived. You can stop again.",
       "kept": "Stopped. What still waits could not be taken back.",
-      "question_changed": "The question has changed. Please look at it again."
+      "question_changed": "Please look at the question once more."
     },
     "composer": {
       "placeholder": "Message the agent …",
@@ -6865,7 +6865,7 @@
       "justMessage": "Send as a message",
       "gone": {
         "answered": "The question has been answered already. This text was meant as your answer.",
-        "changed": "The question has changed. This text was meant as the answer to the old one.",
+        "changed": "Please look at the question once more: it came again. This text was your answer to the one before.",
         "closed": "The question is closed. This text was meant as your answer."
       },
       "escAgain": "Esc again stops the agent"

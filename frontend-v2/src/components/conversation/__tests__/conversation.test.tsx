@@ -1275,3 +1275,60 @@ describe("too many chats of the agent work at once", () => {
     expect(note).toHaveTextContent(en.conversation.busy.some);
   });
 });
+
+describe("a chat that has not begun says what it begins with", () => {
+  const MODES = [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }];
+  const fresh = (more: object) => ({ ...state(1, { working: "unknown", turn: { status: "unknown" }, ...more }), settingsFrom: "agent" }) as never;
+
+  it("the model it will run, where the last one was another", async () => {
+    server.state = fresh({ model: { confirmed: null, requested: "the-new-one" }, effort: { confirmed: null, requested: "max" }, mode: { value: null, options: MODES } });
+    await show();
+    expect(screen.getByText("the-new-one")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/max/i);
+    expect(button(en.chat.mode.plan)).not.toHaveAttribute("title");
+  });
+
+  it("a wish is no state once the chat's own program has spoken", async () => {
+    server.state = { ...(fresh({ model: { confirmed: null, requested: "a-wish" } }) as object), settingsFrom: "chat" } as never;
+    await show();
+    expect(document.body).not.toHaveTextContent("a-wish");
+  });
+
+  it("plan mode starts the program: one tap is one request, and it is seen that something happens", async () => {
+    let done = () => {};
+    const setMode = vi.fn(() => new Promise<void>((r) => { done = r; }));
+    server.state = fresh({ mode: { value: "default", options: MODES } });
+    transport = server.transport({ setMode });
+    await show();
+    fireEvent.click(button(en.chat.mode.plan)!);
+    await tick();
+    expect(button(en.chat.mode.plan)).toBeDisabled();
+    fireEvent.click(button(en.chat.mode.plan)!);
+    expect(setMode).toHaveBeenCalledTimes(1);
+    done();
+    await tick();
+    expect(button(en.chat.mode.plan)).toBeEnabled();
+  });
+});
+
+it("a question that comes anew keeps what was chosen, drops what is no choice any more, and asks to look again", async () => {
+  const reply = vi.fn(async (..._: unknown[]) => {});
+  const two = (choices: object[], fingerprint: string) => asks({ c: { type: "string", oneOf: choices }, d: { type: "string" } }, { fingerprint, schema_required: ["c"] });
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("q", two(COLOURS, "f1"), { turn: "T" });
+  transport = server.transport({ answer: reply });
+  await show();
+  const card = within(screen.getByRole("region", { name: en.chat.question.aria }));
+  fireEvent.click(card.getByRole("button", { name: "Red" }));
+  fireEvent.change(card.getByRole("textbox"), { target: { value: "why not" } });
+  expect(card.queryByText(en.conversation.question.again)).toBeNull();
+  server.write("q", two([COLOURS[1], { const: "g1", title: "Green" }], "f2"));
+  await tick();
+  expect(card.getByText(en.conversation.question.again)).toBeInTheDocument();
+  expect(card.getByRole("textbox")).toHaveValue("why not");
+  expect(card.getByRole("button", { name: en.chat.question.send })).toBeDisabled();
+  fireEvent.click(card.getByRole("button", { name: "Green" }));
+  fireEvent.click(card.getByRole("button", { name: en.chat.question.send }));
+  await tick();
+  expect(reply.mock.calls).toEqual([["q", "accept", { c: "g1", d: "why not" }, "f2"]]);
+});
