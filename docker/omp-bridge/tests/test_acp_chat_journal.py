@@ -6,8 +6,10 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -959,6 +961,51 @@ def test_the_daemon_stays_up_and_says_it_when_the_session_is_in_use(tmp_path, mo
     assert second.wait_idle(5)
     assert json.loads((tmp_path / "store" / f"{sid}.json").read_text()) == ["one", "two", "three"]
     second.close()
+
+
+def _server(path, monkeypatch=None, listens=None):
+    """A daemon's socket, with a session that only answers `state`."""
+    if monkeypatch is not None:
+        monkeypatch.setattr(acp_chat._UnixServer, "server_activate", listens)
+    return acp_chat.ChatSocketServer(SimpleNamespace(state=lambda: {"who": path}), path)
+
+
+@pytest.mark.parametrize("before", ["nothing", "the file of a killed daemon"])
+def test_whoever_sees_the_socket_is_heard(monkeypatch, before):
+    """`bind` makes the file, and only `listen` takes connections."""
+    path = os.path.join(tempfile.mkdtemp(dir="/tmp"), "s")
+    if before != "nothing":
+        dead = socket.socket(socket.AF_UNIX)
+        dead.bind(path)
+        dead.close()
+    seen, listen = [], acp_chat._UnixServer.server_activate
+
+    def slowly(self):
+        try:
+            acp_chat.request(path, {"op": "state"}, timeout=0.2)
+        except OSError as exc:
+            seen.append(type(exc).__name__)
+        listen(self)
+
+    server = _server(path, monkeypatch, slowly)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    assert seen == ["FileNotFoundError" if before == "nothing" else "ConnectionRefusedError"], "nobody is told it is there"
+    assert acp_chat.request(path, {"op": "state"})["who"] == path
+    assert os.stat(path).st_mode & 0o777 == 0o600 and os.listdir(os.path.dirname(path)) == ["s"]
+    server.shutdown()
+    assert os.listdir(os.path.dirname(path)) == []
+
+
+def test_a_daemon_that_goes_leaves_the_socket_of_the_next_one_alone():
+    path = os.path.join(tempfile.mkdtemp(dir="/tmp"), "s")
+    old = _server(path)
+    new = _server(path)
+    for one in (old, new):
+        threading.Thread(target=one.serve_forever, daemon=True).start()
+    old.shutdown()
+    assert acp_chat.request(path, {"op": "state"})["ok"], "the last one may take a while to go"
+    new.shutdown()
+    assert not os.path.exists(path)
 
 
 def test_the_socket_is_there_before_the_session_and_keeps_what_comes(tmp_path, monkeypatch):
