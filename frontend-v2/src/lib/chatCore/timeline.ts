@@ -12,8 +12,9 @@ import type { ChatEntry, ChatStateDoc, Known, MessageEvent, PlanEvent, RequestEv
 
 export type SentStatus =
   | { kind: "sent" }
-  /** Held back while another turn runs. */
-  | { kind: "queued" }
+  /** Held back while another turn runs. `down`: nothing runs, the agent's
+   *  program is gone and has to start again first. */
+  | { kind: "queued"; down?: boolean }
   /** Argyelan has it; the agent has not been heard of since. */
   | { kind: "accepted" }
   /** Taken, its turn has not begun. */
@@ -233,6 +234,9 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   const begins = s.state?.turn?.status === "unknown" && !running.length;
   const waitsAs = (of: QueuedMessage["state"]) => (of === "handed_over" || (of === "queued" && begins) ? "starting" : of);
 
+  // The last answer broke off, and nothing took its place.
+  const down = s.state?.working === "no" && !running.length && ["error", "interrupted"].includes([...turns.values()].at(-1)?.reason ?? "");
+
   const items: TimelineItem[] = [];
   const turnItems = new Map<string, TurnItem>();
   const placed = new Set<string>();
@@ -350,7 +354,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     }
     if (q.messageId) messageIds.add(q.messageId);
     // It has no place yet: behind everything that has one.
-    items.push({ id: null, nativeRef: null, type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: q.state === "lost" ? { kind: "lost", stopped: q.reason === "cancelled" } : { kind: waitsAs(q.state) } });
+    items.push({ id: null, nativeRef: null, type: "message", key: q.messageId ? `msg:${q.messageId}` : `waiting:${n}`, at: { ts: null, seq: items.length }, messageId: q.messageId, text: q.text, cut: (q.chars ?? 0) > q.text.length, attachments: q.attachments ?? [], status: q.state === "lost" ? { kind: "lost", stopped: q.reason === "cancelled" } : waitsAs(q.state) === "queued" ? { kind: "queued", down } : { kind: waitsAs(q.state) } });
   }
 
   const unheard = s.state?.turn?.status === "unknown";

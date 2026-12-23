@@ -431,7 +431,7 @@ const dev = {
   files: () => ({}),
   rename: ({ chat, title }) => chats.get(chat).setState({ title }),
   /** Three other chats of the agent work: there is no place for one more. */
-  fill: () => void (trouble.full = true),
+  fill: () => ((trouble.full = true), { count: 3 }),
   /** From now on a stop cannot be confirmed. */
   stopFails: ({ on = true }) => void (trouble.stopFails = on),
   opening: () => void (trouble.opening = true),

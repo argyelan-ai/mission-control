@@ -629,13 +629,31 @@ const CHECKS = {
     same(await p.field.inputValue(), "short, and precious", "what waited is back in the field");
     await p.shot("05z-agent-ended-by-stop");
     await dev("stopFails", { on: false });
-    // Sent within 0.2 s of the end it waits for ever: the daemon does not start its
-    // queue once the new process is there. Known, and no fault of the view.
-    onlyDev("a message sent in the very moment the new process starts");
-    await sleep(1500);
+    // At once: the new process is still being opened.
     await p.btn(T.composer.send).click();
     await p.ended(3);
     assert((await p.page.locator("section[data-turn]").last().innerText()).includes("A short answer."), "the chat goes on with a new process");
+  },
+  "the agent cannot start EIN-06 SEN-02": async () => {
+    if (!server.real) throw new NotThere("only the real agent's program can fail to start");
+    const p = await open("playground");
+    await p.say("short");
+    await p.ended(1);
+    await dev("broken");
+    await p.say("short, the first");
+    await until(async () => (await p.phase("short, the first")) !== "sending" && (await p.btn(T.message.retry).count()) === 1, "the first message says that it failed, and can be sent again", 30_000);
+    await p.say("short, the second");
+    await p.say("short, the third");
+    for (const m of ["second", "third"]) await until(async () => (await p.phase(`short, the ${m}`)) === "queued", `the ${m} waits`);
+    same(await p.btn(T.message.retry).count(), 1, "one card for one outage");
+    same(await p.page.getByText(T.message.down).count(), 2, "and they do not claim that the agent is at work");
+    await p.shot("06a-agent-cannot-start");
+    await dev("broken", { on: false });
+    await p.say("short, the fourth");
+    await until(async () => (await p.look()).entries.filter((e) => e.event.kind === "turn" && e.event.reason === "completed").length === 4, "when it starts again, all that waited runs", 60_000);
+    const ran = userEntries(await p.look()).sort((a, b) => a.seq - b.seq).map((e) => e.event.text);
+    same(ran, ["short", "short, the first", "short, the second", "short, the third", "short, the fourth"], "in the order they were sent, none lost, none twice");
+    await p.shot("06b-agent-starts-again");
   },
   "stop not confirmed EIN-03": async () => {
     const p = await open("playground");
@@ -946,13 +964,15 @@ const CHECKS = {
   },
   "all places taken SEN-03": async () => {
     const p = await open("playground");
-    await dev("fill");
+    const { count } = await dev("fill");
     await p.say("one more");
     const note = p.page.locator('[data-region="busy"]');
     await note.waitFor();
-    assert((await note.innerText()).includes("3"), "says how many can work at once");
+    assert((await note.innerText()).includes(String(count)), "says how many can work at once");
     const chats = note.getByRole("listitem").getByRole("button");
-    same(await chats.count(), 3, "and which ones do");
+    same(await chats.count(), count, "and which ones do");
+    const names = await chats.allInnerTexts();
+    for (let n = 1; n <= count; n++) assert(names.some((x) => x.includes(`work number ${n}`)), `by the name of the chat, number ${n} (${names.join(" | ")})`);
     assert((await p.text()).includes(T.reason.chats_busy), "the message says why it did not go out");
     await p.shot("05w-all-places-taken");
     const was = p.page.url();
@@ -982,8 +1002,6 @@ const CHECKS = {
     await p.say("short and something else");
     await p.ended(2);
     same(await title(), "short lines name the chat", "a later message does not rename it");
-    // The real server knows the new name at once, but does not send it to a page that is open.
-    if (onlyDev("a name given elsewhere arrives by itself")) return;
     await dev("rename", { chat: "empty", title: "Given by a person" });
     await until(async () => (await title()) === "Given by a person", "a name given elsewhere arrives by itself");
     await p.shot("18-title");

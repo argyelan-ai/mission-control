@@ -1488,7 +1488,21 @@ describe("a message that waits", () => {
     expect(button(M.takeBack)).toBeEnabled();
   });
 
+  it.each([
+    ["error", M.down],
+    ["interrupted", M.down],
+    ["completed", M.queued],
+  ])("nothing runs and the last answer ended with %s: it does not wait for a work that is not there", async (reason, words) => {
+    server.write("t0", turn("ended", { reason: "error" }), { turn: "S" });
+    server.write("t", turn("ended", { reason }), { turn: "T" });
+    server.state = state(2, { working: "no", turn: { status: "idle" }, queue: [{ messageId: "m", origin: "operator", state: "queued", text: "first words" }] });
+    await show();
+    expect(document.querySelector("article")).toHaveTextContent(words);
+    expect(button(M.takeBack)).toBeEnabled();
+  });
+
   it("behind a turn that runs: it says so", async () => {
+    server.write("t0", turn("ended", { reason: "error" }), { turn: "S" });
     server.write("t", turn("running"), { turn: "T" });
     server.state = waits("running");
     await show();
