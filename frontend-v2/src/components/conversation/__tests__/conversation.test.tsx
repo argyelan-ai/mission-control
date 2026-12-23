@@ -1471,3 +1471,18 @@ describe("a message that waits", () => {
     expect(document.querySelector("article")).toHaveTextContent(M.queued);
   });
 });
+
+it("the agent was ended by a stop: seen without opening anything, and said once", async () => {
+  server.write("t", turn("ended", { reason: "cancelled" }), { turn: "T" });
+  server.write("1", command("sleep 300", "unfinished"), { turn: "T" });
+  server.write("n", { kind: "notice", code: "agent_ended_by_stop", text: "…" } as EntryEvent, { turn: "T" });
+  await show();
+  const said = () => [...document.querySelectorAll("[data-news]")].map((e) => e.textContent);
+  const N = en.chat.notice;
+  // Also what became of the programs it had left running.
+  expect(said()).toEqual([`${N.agent_ended_by_stopLabel}. ${N.agent_ended_by_stop}`]);
+  fireEvent.click(button(/^Stopped after/)!);
+  expect(document.querySelector('[data-step="command"]')).toBeInTheDocument();
+  expect(said()).toHaveLength(1);
+  expect(document.body).not.toHaveTextContent(en.conversation.code.agent_ended_by_stop);
+});
