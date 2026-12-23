@@ -160,7 +160,8 @@ jobs:
           # entrypoint.sh renders this at container boot; the test suite
           # needs it too (_acp_model_selector fails loud without it, ADR-054).
           OPENAI_MODEL: ci-test-model
-        run: python3 -m pytest tests/ -q
+        # In parallel as the backend's tests; no -x, so one run names every failure.
+        run: python3 -m pytest tests/ -q -n logical --dist worksteal
 
   cdp-gateway:
     name: cdp-gateway Tests
