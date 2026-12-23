@@ -1033,9 +1033,10 @@ class ChatPool:
     @staticmethod
     def _join(chat: PinnedChatSession, waiting: list[dict], job: dict) -> Optional[dict]:
         """Written while others are still handed over: it goes behind them.
-        None: nothing waits here any more, it goes into the chat."""
+        None: nothing waits here any more, or the chat has this message and it
+        is no new attempt: it goes into the chat."""
         with chat._lock:
-            if not waiting:
+            if not waiting or chat._repeat_locked(job.get("messageId"), str(job.get("text") or "")) is not None:
                 return None
             refused = _keep(chat, job)
             if refused is not None:
@@ -1084,8 +1085,8 @@ class ChatPool:
                     if chat._session_id is None:
                         chat.end_ahead(back, others)
                     _hold_all(kept)
-                    if op == "cancel" and _came_later(waiting):
-                        chat.early_hold = False
+                    if op == "cancel":  # what it named and could not end is held, too
+                        chat.early_hold = not _came_later(waiting) and (chat.early_hold or bool(kept))
                 else:
                     _hold_all(waiting)
                 more = acp_chat.taken_back(taken, kept, lost)
@@ -1281,7 +1282,7 @@ class ChatPool:
                     chat.settle_early()
                     break
                 job = waiting[0]
-                if job.get("op") == "prompt" and chat.early_hold:
+                if job.get("op") == "prompt" and chat.early_hold and job.get("_held"):
                     answer = chat.hold(job)
                     waiting.pop(0)
                     chat._early_kept.done()

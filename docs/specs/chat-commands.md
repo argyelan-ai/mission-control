@@ -202,7 +202,8 @@ messages back, so that none of them begins the next turn.
   image from before this ignores `others`. The agent's program remembers the ids that are still on their way for a minute and in memory only:
   when it is started anew in that minute, such a message runs. When its disk is full, an own message can come back in `kept`: it still
   waits, and runs before what was written later.
-- A Stop never starts anything: what one Stop holds is set going by a person's message after it, not by another Stop that does not know it.
+- A Stop never starts anything: what one Stop holds is set going by a person's message after it, not by another Stop that does not know it. Once a held one has begun because
+  of such a message, the rest follows, also when the message is taken back then: somebody did set it going, and sees it run.
 - What a person writes while the stop is still at work runs after it, and needs no second message. What was held before runs first.
 - **`turn`**: the id of a turn (`state.turn.turns[].id`). The stop counts only while that turn runs, and the agent's program decides that in
   the same step as the stop. **409** `turn_over`: it was over already, and nothing was touched, no waiting message either. For a stop that was
