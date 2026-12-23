@@ -1,6 +1,9 @@
 """What a chat is called (chat_core/title.py)."""
 from __future__ import annotations
 
+import asyncio
+import uuid
+
 import pytest
 
 from app import database
@@ -148,3 +151,44 @@ async def test_a_message_that_is_no_entry_yet(chat):
         waits = [{"text": "Look at the logs", "origin": "operator", "record": "mc", "messageId": "m"}]
         assert await title.title_of(s, row, None, waits) == "Look at the logs"
         assert await title.title_of(s, row, None, [waits[0] | {"origin": "task"}]) is None
+
+
+async def test_the_note_about_busy_chats_uses_the_same_names(chat):
+    from app.services import chat_messages
+    from app.services.chat_place import Place
+
+    await (await chat.make()).says(said("Look at the logs"))
+    async with _db() as s:
+        place = Place(chat=await s.get(Chat, chat.row.id), agent=chat.agent, further=True)
+        s.add(Chat(id=(new := uuid.uuid4()), title="Omp", legacy_agent_id=chat.agent.id, harness="omp"))
+        await s.commit()
+    told = await chat_messages.who_is_busy(place, {"limit": 3, "chats": [str(new), str(chat.row.id)]})
+    assert told["chats"] == [{"chatId": str(new), "title": None}, {"chatId": str(chat.row.id), "title": "Look at the logs"}]
+
+
+@pytest.mark.parametrize("change, told", [({"title": "Named"}, True), ({"archived": True}, True), ({"title": "Omp"}, False), ({"pinned": True}, False)])
+async def test_a_page_that_is_open_hears_of_a_new_name(chat, monkeypatch, change, told):
+    from app.services.chat_core import signal
+
+    woken = []
+    monkeypatch.setattr(signal, "_publish", lambda ids: _note(woken, ids))
+    await (await chat.make()).says(said("Mine"))
+    async with _db() as s:
+        row = await s.get(Chat, chat.row.id)
+        row.state = _empty()
+        await s.commit()
+    await asyncio.sleep(0)
+    woken.clear()
+    async with _db() as s:
+        before = (await read.state_of(s, await s.get(Chat, chat.row.id)))["rev"]
+        row = await chat_record.update_chat(s, await s.get(Chat, chat.row.id), **change)
+        await s.commit()
+        after = await read.state_of(s, row)
+    await asyncio.sleep(0)
+    assert (after["rev"] > before, bool(woken)) == (told, told)
+    if "title" in change and told:
+        assert after["title"] == "Named"
+
+
+async def _note(woken, ids):
+    woken.extend(ids)

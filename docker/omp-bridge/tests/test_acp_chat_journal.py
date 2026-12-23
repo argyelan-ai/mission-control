@@ -740,7 +740,7 @@ def test_early_ids_are_checked_at_once(tmp_path):
     assert sess.prompt("other", message_id="m-1") == {"ok": False, "error": "message_id_conflict"}
     assert sess.prompt("other", message_id="m-0") == {"ok": False, "error": "message_id_conflict"}
     again = sess.prompt("one", message_id="m-1")
-    assert again["duplicate"] is True and again["delivery"]["state"] == "queued"
+    assert again["duplicate"] is True and again["delivery"]["state"] == "starting"
     known = sess.prompt("done", message_id="m-0")
     assert known["duplicate"] is True and known["delivery"]["reason"] == "answered"
     assert (tmp_path / "state" / "acp-chat-deliveries.json").read_bytes() == before, "not ours to write yet"
@@ -903,10 +903,10 @@ def test_the_socket_is_there_before_the_session_and_keeps_what_comes(tmp_path, m
 
     sess.start = slow
     path, ended = daemon(tmp_path, monkeypatch, sess)
-    for n in ("one", "two"):
+    for n, word in (("one", "starting"), ("two", "queued")):
         answer = acp_chat.request(path, {"op": "prompt", "text": n, "messageId": f"m-{n}"})
         assert answer == {"ok": True, "opening": True, "queued": True, "messageId": f"m-{n}",
-                          "delivery": {"state": "queued", "attempt": 1}}
+                          "delivery": {"state": word, "attempt": 1}}
     assert acp_chat.request(path, {"op": "state"})["opening"] is True
     gate.set()
     assert wait_for(lambda: acp_chat.request(path, {"op": "state"})["turn"] == 2)

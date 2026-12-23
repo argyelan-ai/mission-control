@@ -251,7 +251,8 @@ class ChatSentMessage(SQLModel, table=True):
     #: ``/new``: the chat it opened.
     new_chat_id: uuid.UUID | None = Field(default=None, foreign_key="chats.id", nullable=True, ondelete="SET NULL")
     accepted_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
-    #: When it was last given to the agent.
+    #: When it was last given to the agent. A hair later than ``accepted_at``
+    #: in the first attempt = the same id was sent once more.
     asked_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
 
 

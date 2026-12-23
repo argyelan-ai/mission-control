@@ -1279,6 +1279,27 @@ async def test_it_arrives_between_the_question_and_the_no(chat, daemon):
     assert [r.state for r in await rows()] == ["withdrawn"] and daemon.ran == []
 
 
+async def test_a_repeated_post_is_no_new_proof(chat, daemon, monkeypatch):
+    """It ran, MC could not note that, and the client posted it once more.
+    Much later the program has forgotten the id."""
+    async def die(*_a):
+        raise Died
+
+    with monkeypatch.context() as m:
+        m.setattr(chat_messages, "_note", die)
+        with pytest.raises(Died):
+            await chat.send()
+    await a_while_later()
+    assert (await chat.send())[1]["duplicate"] is True
+    await a_while_later()  # given to the agent ten minutes ago, posted again five minutes ago
+    forgotten = datetime.now(timezone.utc) - timedelta(minutes=7)
+    daemon.ledger.clear()
+    daemon.since = forgotten.strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert (await chat.ask())[1]["delivery"]["state"] == "accepted"
+    await chat.again()
+    assert daemon.ran == ["hello"]
+
+
 async def test_a_question_asked_at_the_same_moment_does_not_make_it_certain(chat, daemon):
     """``GET`` read the row before, and asks the program after it was told."""
     sending, arrives = await _on_its_way(chat, daemon)

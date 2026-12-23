@@ -13,6 +13,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -82,6 +83,14 @@ class Chat:
         msgs = [l["message"] for l in read_lines(self.sess.transcript_path)
                 if l["type"] == "message" and l["message"]["role"] == "assistant"]
         return msgs[-1]["stopReason"]
+
+
+@pytest.fixture
+def real_times():
+    """Asked for before ``_short_waits`` sets its own: read from the source."""
+    said = (ROOT / "acp_chat.py").read_text()
+    return [float(re.search(rf"^{name} = ([\d.]+)$", said, re.M)[1]) for name in (
+        "STOP_ANSWER_S", "STOP_COMMAND_TIMEOUT_SECONDS", "STOP_SETTLE_SECONDS", "_LAST_WORDS_S")]
 
 
 @pytest.fixture(autouse=True)
@@ -232,6 +241,20 @@ def test_further_chats_and_the_container_daemon_use_the_command(tmp_path, monkey
 
 
 # -- an agent that does not answer to Stop ---------------------------------
+
+#: The slowest answer of a healthy omp that was ever measured, with a
+#: twentieth of a processor (18.14.2).
+SLOWEST_S = 1.05
+
+
+def test_the_times_that_count_in_life_leave_a_healthy_agent_room(real_times):
+    """Every test here sets short ones of its own, so nobody would notice if
+    these became so short that they end agents which only are slow."""
+    answer, command, settle, words = real_times
+    assert min(answer, command) >= 4 * SLOWEST_S
+    # omp itself ends a program that ignores the signal after 1.2 s.
+    assert settle >= 3 * 1.2 and words >= 1
+    assert answer <= 10, "and whoever presses Stop does not wait for ever"
 
 
 def _lives(pid: int) -> bool:
@@ -441,6 +464,57 @@ def test_the_number_of_a_child_that_is_over_is_somebody_elses():
     finally:
         other.kill()
         other.wait()
+
+
+def test_a_message_right_after_the_end_runs_although_the_new_process_still_opens(chat, soon, monkeypatch):
+    """The chat says "stopped", the person writes, and nothing runs: it lay
+    there until the message after it."""
+    chat.delegate()
+    real, opening = chat.sess._restart_child, threading.Event()
+    monkeypatch.setattr(chat.sess, "_restart_child", lambda *a: (opening.set(), time.sleep(0.5), real(*a))[2])
+    chat.sess.prompt("waits", mode="queue")
+    _freeze(chat)
+    chat.sess.cancel()
+    assert opening.wait(5) and chat.end_of_turn() == "aborted"
+    chat.sess.prompt("wake up", mode="queue", origin="nudge")
+    assert not chat.sess._goes_on, "MC itself does not undo a Stop"
+    assert chat.sess.prompt("next", mode="queue", origin="operator")["queued"]
+    assert chat.sess.wait_idle(8)
+    assert chat.sess.state()["queue"] == [] and [x for x in chat.asked() if not x.startswith("/jobs")] == [
+        "delegate", "waits", "wake up", "next"], "oldest first, as after every Stop"
+
+
+@pytest.mark.parametrize("chat", [{}, {"mode": "hang"}], indirect=True)
+def test_the_second_stop_holds_again(chat):
+    """A message written at rest let the queue go on, and the word stayed:
+    the next Stop ended one turn, and the others started all the same."""
+    chat.delegate()
+    for text in ("delegate a", "delegate b"):
+        chat.sess.prompt(text, mode="queue", origin="operator")
+    chat.stop()
+    assert [j["text"] for j in chat.sess.state()["queue"]] == ["delegate a", "delegate b"]
+    real, gate = chat.sess._run_turn, threading.Event()
+    chat.sess._run_turn = lambda *a, **k: (gate.wait(5), real(*a, **k))[1]
+    chat.sess.prompt("delegate c", mode="queue", origin="operator")  # "a" begins
+    chat.sess.cancel()
+    gate.set()
+    assert chat.sess.wait_idle(15)
+    assert [j["text"] for j in chat.sess.state()["queue"]] == ["delegate b", "delegate c"]
+
+
+def test_a_message_before_the_stop_is_over_stays_held(chat):
+    chat.delegate()
+    real, sent = chat.sess._settle_stop, []
+
+    def settle(*a):
+        if not sent:
+            sent.append(chat.sess.prompt("on its way", mode="queue", origin="operator"))
+        return real(*a)
+
+    chat.sess._settle_stop = settle
+    chat.sess.cancel()
+    assert chat.sess.wait_idle(8)
+    assert "on its way" in [j["text"] for j in chat.sess.state()["queue"]]
 
 
 def test_two_presses_end_it_once(chat, soon, monkeypatch):

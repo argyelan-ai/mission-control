@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
+import acp_chat  # noqa: E402
 import acp_client  # noqa: E402
 from test_acp_chat_plan_mode import Omp, chat  # noqa: E402, F401 — fixture used by name
 
@@ -50,6 +51,12 @@ def fails(chat, monkeypatch, times, how):  # noqa: F811
     monkeypatch.setattr(Omp, "load_session", load)
 
 
+def opens_not_before(chat, monkeypatch):  # noqa: F811
+    gate, reopen = threading.Event(), chat.sess._reopen_if_dead
+    monkeypatch.setattr(chat.sess, "_reopen_if_dead", lambda **kw: (gate.wait(5), reopen(**kw))[1])
+    return gate
+
+
 @pytest.mark.parametrize("how, times", [("no child", 1), ("no child", 3), ("dies", 2), ("dies", 6), ("no answer", 2)])
 @pytest.mark.parametrize("by", ["message", "setting"])
 def test_the_same_conversation_is_opened_until_it_works(chat, monkeypatch, how, times, by):  # noqa: F811
@@ -57,12 +64,14 @@ def test_the_same_conversation_is_opened_until_it_works(chat, monkeypatch, how, 
     path = chat.sess.transcript_path
     chat.child().dies()
     fails(chat, monkeypatch, times, how)
-    for _ in range(times + 1):
+    for sent in range(1, times + 2):
         if by == "setting":
             chat.sess.config("thinking", "low")
         if chat.send("go", origin="operator"):
             break
-    assert len([x for c in chat.children for x in c.ran_in if x[0] == "go"]) == 1
+    # The first one failed and has its card, the others waited for the end.
+    failed = [c for c in chat.cards() if c.get("retryText")]
+    assert len(failed) <= 1 and len([x for c in chat.children for x in c.ran_in if x[0] == "go"]) == sent - len(failed)
     assert chat.sess.state()["sessionId"] == "sid-1" and chat.sess.transcript_path == path
     assert all("new_session" not in calls for calls in opened(chat)[1:])
     cards = [c for c in chat.cards() if c["code"] == "process_exit"]
@@ -83,6 +92,68 @@ def test_also_when_the_daemon_starts(chat, monkeypatch):  # noqa: F811
     fails(chat, monkeypatch, 1, "dies")
     chat.start()
     assert chat.sess.state()["sessionId"] == "sid-1" and chat.sess.transcript_path == path and chat.cards() == []
+
+
+@pytest.mark.parametrize("how, times", [("no child", 1), ("dies", 2), ("no answer", 2), ("dies", 4)])
+@pytest.mark.parametrize("then", ["a message", "a setting", "/new"])
+def test_a_daemon_that_cannot_open_it_waits_like_the_rest(chat, monkeypatch, how, times, then):  # noqa: F811
+    chat.send("before")
+    path, children = chat.sess.transcript_path, len(chat.children)
+    chat.sess.close()
+    left, real_new, real_load = [times], acp_chat.ChatSession._new_client, Omp.load_session
+
+    def new(self, *a, **kw):
+        if how == "no child" and left[0] > 0:
+            left[0] -= 1
+            raise acp_client.ACPError("cannot start")
+        return real_new(self, *a, **kw)
+
+    def load(self, *a, **kw):
+        if how != "no child" and left[0] > 0:
+            left[0] -= 1
+            if how == "dies":
+                self.dies()
+                raise acp_client.ACPError("omp acp stdout closed unexpectedly")
+            raise acp_client.ACPTimeout("session/load timed out")
+        return real_load(self, *a, **kw)
+
+    monkeypatch.setattr(acp_chat.ChatSession, "_new_client", new)
+    monkeypatch.setattr(Omp, "load_session", load)
+    chat.start()
+    state = chat.sess.state()
+    assert (state["sessionId"], state["busy"]) == (None, False) and chat.sess.transcript_path == path
+    assert [c["code"] for c in chat.cards()] == ["process_exit"], "and no session_reset"
+    if then == "/new":
+        monkeypatch.setattr(Omp, "new_session", lambda self, *a, **kw: self.calls.append(("new_session",)) or "sid-2")
+        assert chat.sess.new_session()["ok"] and chat.sess.wait_idle(5)
+        assert chat.sess.state()["sessionId"] == "sid-2"
+        return
+    for _ in range(times):
+        if then == "a setting" and chat.sess.config("thinking", "low").get("ok"):
+            break
+        if then == "a message" and chat.send("go", origin="operator"):
+            break
+    assert chat.send("on") and chat.sess.state()["sessionId"] == "sid-1" and chat.sess.transcript_path == path
+    assert all("new_session" not in calls for calls in opened(chat)[children:])
+    chat.sess.close()
+    chat.start()
+    assert chat.sess.state()["sessionId"] == "sid-1", "the pointer still names it"
+
+
+def test_the_second_child_refuses_it(chat, monkeypatch):  # noqa: F811
+    """The first one died over the session, and the next one says no."""
+    chat.child().dies()
+    said = []
+
+    def load(self, *a, **kw):
+        said.append(1)
+        if len(said) == 1:
+            self.dies()
+            raise acp_client.ACPError("omp acp stdout closed unexpectedly")
+        raise acp_client.ACPError("session/load failed: unknown session")
+
+    monkeypatch.setattr(Omp, "load_session", load)
+    assert chat.send("go") and "session_reset" in [c["code"] for c in chat.cards()]
 
 
 def test_an_answer_that_refuses_the_session_begins_a_new_one_and_says_so(chat, monkeypatch):  # noqa: F811
@@ -114,17 +185,64 @@ def test_what_waits_does_not_overtake_what_could_not_run(chat, monkeypatch):  # 
     chat.child().dies()
     chat.slow = 0.1
     fails(chat, monkeypatch, 2, "no child")
+    all_wait = opens_not_before(chat, monkeypatch)
     for i in range(4):
         chat.sess.prompt(f"w{i}", mode="queue", message_id=f"m-{i}", origin="operator")
+    all_wait.set()
     assert chat.sess.wait_idle(8)
     ran = lambda: [x[0] for c in chat.children for x in c.ran_in]  # noqa: E731
     assert ran() == [] and [c["code"] for c in chat.cards()] == ["process_exit"], "one card for all"
     assert [j["text"] for j in chat.sess.state()["queue"]] == ["w1", "w2", "w3"]
     chat.sess.prompt("w4", origin="operator")
     assert chat.sess.wait_idle(8)
-    assert ran() == [] and [j["text"] for j in chat.sess.state()["queue"]] == ["w2", "w3", "w4"]
+    assert ran() == [] and [j["text"] for j in chat.sess.state()["queue"]] == ["w1", "w2", "w3", "w4"]
+    assert len(chat.cards()) == 1
     chat.sess.prompt("w5", origin="operator")
-    assert chat.sess.wait_idle(8) and ran() == ["w2", "w3", "w4", "w5"]
+    assert chat.sess.wait_idle(8) and ran() == ["w1", "w2", "w3", "w4", "w5"]
+    assert chat.sess._deliveries.get("m-1")["reason"] == "answered" and chat.sess._deliveries.get("m-0")["state"] == "lost"
+
+
+@pytest.mark.parametrize("journal", [False, True])
+def test_messages_sent_one_after_the_other_in_an_outage_wait_too(chat, monkeypatch, journal):  # noqa: F811
+    """Each found the chat at rest, failed by itself, and had to be tapped."""
+    chat.child().dies()
+    fails(chat, monkeypatch, 3, "no child")
+    said = []
+    if journal:
+        monkeypatch.setattr(chat.sess, "_journal", object())
+        monkeypatch.setattr(chat.sess, "_journal_do", lambda what, *a, **k: said.append((what, *a[:1], k.get("queued"))) if what == "message_accepted" else None)
+        monkeypatch.setattr(chat.sess, "_journal_status", lambda: {"ok": True})
+    for i in range(3):
+        chat.sess.prompt(f"w{i}", message_id=f"m-{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    assert [c["code"] for c in chat.cards()] == ["process_exit"]
+    assert [j["messageId"] for j in chat.sess.state()["queue"]] == ["m-1", "m-2"] and not chat.sess.state()["busy"]
+    if journal:
+        assert ("message_accepted", "m-1", True) in said, "the chat shows it as waiting"
+        return
+    assert chat.sess.queue_clear()["dropped"][0]["text"] == "w1", "and it can be taken back"
+
+
+def test_what_mc_itself_sends_does_not_pile_up_in_an_outage(chat, monkeypatch):  # noqa: F811
+    chat.child().dies()
+    fails(chat, monkeypatch, 3, "no child")
+    for _ in range(3):
+        chat.sess.prompt("wake up", origin="nudge")
+        assert chat.sess.wait_idle(8)
+    assert chat.sess.state()["queue"] == []
+
+
+def test_stop_ends_a_message_that_would_wait(chat, monkeypatch):  # noqa: F811
+    chat.child().dies()
+    fails(chat, monkeypatch, 2, "no child")
+    chat.sess.prompt("one", message_id="m-1", origin="operator")
+    assert chat.sess.wait_idle(8)
+    gate = opens_not_before(chat, monkeypatch)
+    chat.sess.prompt("two", message_id="m-2", origin="operator")
+    chat.sess.cancel()
+    gate.set()
+    assert chat.sess.wait_idle(8) and chat.sess.state()["queue"] == []
+    assert chat.sess._deliveries.get("m-2")["reason"] == "cancelled"
 
 
 def test_a_new_conversation_that_waits_is_not_held(chat, monkeypatch):  # noqa: F811
@@ -132,8 +250,10 @@ def test_a_new_conversation_that_waits_is_not_held(chat, monkeypatch):  # noqa: 
     chat.slow = 0.1
     fails(chat, monkeypatch, 1, "no child")
     monkeypatch.setattr(Omp, "new_session", lambda self, *a, **kw: self.calls.append(("new_session",)) or "sid-2")
+    waits = opens_not_before(chat, monkeypatch)
     chat.sess.prompt("go", origin="operator")
     assert chat.sess.new_session(mode="queue")["queued"]
+    waits.set()
     assert chat.sess.wait_idle(8) and chat.sess.state()["sessionId"] == "sid-2"
 
 
