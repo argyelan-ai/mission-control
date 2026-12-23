@@ -71,14 +71,18 @@ be read when it was switched off.
 
 A deleted chat goes for good 30 days later, and so does what was before a clear. In the database nothing of it is left then:
 its entries, title, state and waiting messages, in the record **and in the shadow**, and the messages, answers and stops
-that MC kept itself, with the files that were sent with them. This does not depend on the switches, and it does not wait
-for the worker. A clear leaves stops alone; they go after a day anyway.
+that MC kept itself, with the files that were sent with them. This does not depend on the switches of the chat core, and it
+does not wait for the worker. The daily run that does it needs `CHAT_RECORD_ENABLED=true`: switched off, it deletes nothing.
+
+After a clear the chat itself stays, and with it the name a person gave it. A title that the agent's program made goes with
+the words it was made of, unless it came after the clear. A clear leaves stops alone; they go after a day anyway.
 
 It does **not** reach what others keep:
 
 | Where | What stays |
 |---|---|
-| the agent's session folder | the harness's own file, today's copy (`.mc/<…>.jsonl`), the journal (`.mc/journal/`), a recording (`.mc/wire/`), the daemon's state file with the beginnings of waiting messages. The agent's memory is made of the first of them, so MC never touches this folder |
+| the agent's session folder (omp: `~/.mc/agents/<slug>/omp-sessions/`; Claude Code: `…/claude-config/projects/`, a further chat `…/claude-config/chats/<chat id>/`) | the harness's own file, today's copy (`.mc/<…>.jsonl`), the journal (`.mc/journal/`), a recording (`.mc/wire/`), the daemon's state file with the beginnings of waiting messages. The agent's memory is made of the first of them, so MC never touches this folder |
+| `~/.mc/sealed-chats/<slug>/` | MC's copy of a sealed place's session folder |
 | `~/.mc/chat-media/<agent>/` | pictures that tools returned. The oldest go when the folder is full, all with the agent |
 | `~/.mc/references/` | files that were sent in today's view: MC has no list which message they belonged to |
 | approvals, tasks, activity | what was made out of a chat has a life of its own |
