@@ -46,10 +46,19 @@ export const STOP_PATIENCE_MS = 60_000;
 const POLL_FIRST_MS = 4_000;
 const POLL_BUSY_MS = 5_000;
 const POLL_MS = 15_000;
+/** A quiet chat is asked about less and less often. */
+const POLL_MAX_MS = 60_000;
+/** After something was sent: its place in the queue is known by then. */
+const POLL_SENT_MS = 500;
 /** Of one catching up; what is left comes with the next. */
 const CHANGE_PAGES = 20;
 /** So often it is asked whether the chats that had all the places still work. */
 const BUSY_MS = 5_000;
+/** A tab nobody has looked at for so long gives its stream back: a browser has six
+ *  connections to one address over HTTP/1.1, and a phone has a battery. */
+export const HIDDEN_MS = 30_000;
+/** Something of this tab is still on its way: so often it is looked at again. */
+const HIDDEN_AGAIN_MS = 5_000;
 const FRAME_MS = 16;
 const RETRY_BASE_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
@@ -171,6 +180,11 @@ export class ChatSession {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private graceTimer: ReturnType<typeof setTimeout> | undefined;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
+  /** So many times in a row there was nothing new. */
+  private quiet = 0;
+  private hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Hidden, and without a stream on purpose. */
+  private resting = false;
   /** The stream that is open has brought everything up to now. */
   private live = false;
   /** What is on its way was asked about since the last break. */
@@ -304,7 +318,9 @@ export class ChatSession {
    */
   private async catchUp(): Promise<boolean> {
     for (let i = 0; i < CHANGE_PAGES; i++) {
-      const page = await this.transport.changes(this.snap.store.rev);
+      const state = this.snap.store.state;
+      const rev = this.snap.store.rev;
+      const page = await this.transport.changes(rev);
       if (!this.running) return false;
       this.flush();
       if (page.reload || page.resetRev > this.snap.store.rev) {
@@ -314,8 +330,11 @@ export class ChatSession {
       this.apply(
         ...page.entries.map((entry): ChatAction => ({ type: "entry", entry })),
         { type: "caught_up", rev: page.rev },
-        ...(page.state ? [{ type: "state", state: page.state } as ChatAction] : []),
+        // One that came in meanwhile is newer than this one, also when both have the
+        // same `rev`: the server does not raise it for every change.
+        ...(page.state && this.snap.store.state === state ? [{ type: "state", state: page.state } as ChatAction] : []),
       );
+      if (page.rev !== rev) this.quiet = 0;
       if (!page.hasMore) return true;
     }
     return false;
@@ -323,6 +342,12 @@ export class ChatSession {
 
   /** The stream speaks: it brings what is new by itself. */
   private streamLives = () => this.live && this.now() - this.heardAt < QUIET_MS;
+
+  /** Something was done here: without a stream its outcome is asked for soon. */
+  private ask() {
+    this.quiet = 0;
+    this.poll(POLL_SENT_MS);
+  }
 
   /** A chat without a stream is slower, but never wrong. What has to be loaded
    *  anew is loaded by `connect`, with its pauses. */
@@ -340,7 +365,9 @@ export class ChatSession {
           this.unreached();
         }
       }
-      this.poll(this.snap.timeline.working === "no" && !this.snap.outbox.some((i) => i.phase === "accepted") ? POLL_MS : POLL_BUSY_MS);
+      const busy = this.snap.timeline.working !== "no" || this.snap.outbox.some((i) => i.phase === "accepted");
+      this.quiet = busy ? 0 : this.quiet + 1;
+      this.poll(busy ? POLL_BUSY_MS : Math.min(POLL_MS * 2 ** (this.quiet - 1), POLL_MAX_MS));
     }, delay);
   }
 
@@ -402,6 +429,8 @@ export class ChatSession {
     clearTimeout(this.awayTimer);
     this.awayTimer = undefined;
     clearTimeout(this.pollTimer);
+    clearTimeout(this.hiddenTimer);
+    this.resting = false;
     clearTimeout(this.retryTimer);
     this.noGrace();
     clearTimeout(this.undoTimer);
@@ -416,10 +445,48 @@ export class ChatSession {
   /** The device came back (network, foreground): do not wait for a timer. A
    *  stream that was silent for longer than the server's pings died unnoticed. */
   readonly wake = () => {
-    if (!this.running || (this.closeStream && this.now() - this.heardAt < QUIET_MS)) return;
+    if (!this.running || this.resting || (this.closeStream && this.now() - this.heardAt < QUIET_MS)) return;
     if (this.closeStream) this.dropped();
     this.attempt = 1;
     void this.connect();
+  };
+
+  /** The tab is looked at, or not any more. What it had stays on the screen: it
+   *  is there at once, and what was missed comes with one request. */
+  readonly seen = (visible: boolean): void => {
+    clearTimeout(this.hiddenTimer);
+    if (!this.running) return;
+    if (!visible) this.hiddenTimer = setTimeout(this.rest, HIDDEN_MS);
+    else if (this.resting) {
+      this.resting = false;
+      this.attempt = 1;
+      void this.connect();
+      this.watchBusy();
+    } else this.wake();
+  };
+
+  /** Nothing of this tab is open: unsent, on its way, or waiting for a word. */
+  private isSettled(): boolean {
+    const { outbox, stopping, retrying, link, store, discarded } = this.snap;
+    const draft = this.outboxStore.draft();
+    return store.loaded && link.kind === "ok" && !outbox.length && !stopping && !retrying.size && !discarded && !this.tried.size && !draft.text.trim() && !draft.files.length;
+  }
+
+  private readonly rest = () => {
+    if (!this.running) return;
+    if (!this.isSettled()) {
+      this.hiddenTimer = setTimeout(this.rest, HIDDEN_AGAIN_MS);
+      return;
+    }
+    this.flush();
+    this.resting = true;
+    this.generation++;
+    this.closeStream?.();
+    this.closeStream = null;
+    this.live = false;
+    for (const timer of [this.pollTimer, this.retryTimer, this.awayTimer, this.busyTimer]) clearTimeout(timer);
+    this.awayTimer = undefined;
+    this.noGrace();
   };
 
   /** The device says it has no network: no need to wait for a timeout. */
@@ -673,6 +740,7 @@ export class ChatSession {
       }
       if (this.itemOf(id)?.phase !== "sending" && this.itemOf(id)?.phase !== "unconfirmed") return;
       this.accepted(id);
+      this.ask();
     } catch (e) {
       if (isSignedOut(e)) this.signedOut();
       else if (e instanceof Refused) this.signedIn();
@@ -837,6 +905,7 @@ export class ChatSession {
     this.set({ retrying: new Set(this.snap.retrying).add(id) });
     try {
       const { duplicate } = await this.transport.again(id);
+      this.ask();
       this.dismissBusy();
       if (duplicate) this.notify("already_arrived");
     } catch (e) {

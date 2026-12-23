@@ -82,6 +82,8 @@ const control = {
     return {};
   },
   delay: ({ ms }) => ((trouble.delay = ms), {}),
+  /** How many live streams are open through here. */
+  streams: () => ({ open: open.size }),
   /** The live stream alone does not work: `refused` at once, or `silent` (open, and nothing comes). Everything else goes. */
   events: ({ are = null }) => {
     trouble.events = are;

@@ -12,7 +12,9 @@ export function useChat(chatId: string): { session: ChatSession; chat: ChatSnaps
   const chat = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   useEffect(() => {
     session.start();
-    const visible = () => document.visibilityState === "visible" && session.wake();
+    const visible = () => session.seen(document.visibilityState === "visible");
+    // Opened behind another tab: nobody looks at it yet.
+    if (document.visibilityState === "hidden") visible();
     window.addEventListener("online", session.wake);
     window.addEventListener("offline", session.sleep);
     document.addEventListener("visibilitychange", visible);
