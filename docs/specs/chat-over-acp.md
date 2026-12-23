@@ -822,6 +822,11 @@ without it (an older agent image cut every card at 4,000 characters without a wo
 behind the daemon takes less, and one that had to cut would set `planCut` and take the choice away as well. `planTitle` is the title
 by itself (300 characters), and the choices have a `code` when they are omp's known words. When somebody approves, the file is read again: a plan that is another
 one by then ends the card as `expired` with the reason `plan_changed` (`reason` in both views), and the new plan is a new question for the same request of omp.
+After the yes omp reads the file a moment later, and nobody sees what is changed in it from then on.
+What counts as such a question is generous, because a later omp can put it differently and an ordinary question would offer to approve twelve lines:
+its first line speaks of a plan and of starting it, or it has one of the known choices; the agent's own questions (fields `q0`, …) are none. What is
+offered is strict: every choice when the plan is certain, else only one that is known not to start it. That can be none, and the card can still be
+declined or cancelled. A test goes red with every new pinned omp until somebody has looked at its words (`PLAN_WORDS_OF`).
 
 A permission omp asks for (`session/request_permission`) becomes the same line with `permission: true`, one field `choice`, and what
 the agent wants to do as `input`: whole, or, over 64 Ki characters, nested too deep or without any content, `inputCut: true`. `message` is only its title, at

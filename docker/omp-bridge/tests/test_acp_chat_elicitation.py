@@ -512,12 +512,12 @@ def test_omp_tool_name_reads_only_matching_ids(tmp_path):
 def test_plan_approval_is_recognised_in_one_place():
     schema = PLAN_PARAMS["requestedSchema"]
     assert acp_chat.is_plan_approval(PLAN_PARAMS["message"], schema) is True
-    # same words, but an ordinary select with three values
+    # same words with other choices: a later omp can ask like that
     three = {"type": "object", "properties": {"value": {
         "type": "string", "enum": ["a", "b", "c"]}}}
-    assert acp_chat.is_plan_approval(PLAN_PARAMS["message"], three) is False
-    # two values, but not omp's plan message
-    assert acp_chat.is_plan_approval("Which database?", schema) is False
+    assert acp_chat.is_plan_approval(PLAN_PARAMS["message"], three) is True
+    # another message with one of the known choices
+    assert acp_chat.is_plan_approval("Which database?", schema) is True
     assert acp_chat.is_plan_approval(SELECT_PARAMS["message"], SELECT_PARAMS["requestedSchema"]) is False
 
 

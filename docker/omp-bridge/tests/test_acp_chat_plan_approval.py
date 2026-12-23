@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 from datetime import datetime, timezone
@@ -108,6 +109,82 @@ def test_no_view_gets_a_plan_that_is_cut_and_can_be_approved(chat, chars, sign):
         assert cut is (chars > 65_536)
 
 
+def reworded(message=None, values=("Approve and execute", "Refine plan"), *, one_of=False, field="value", kind="string", plan=LONG) -> dict:
+    """omp's question as a later omp could put it."""
+    said = asks(plan)
+    choices = {"oneOf": [{"const": v, "title": v} for v in values]} if one_of else {"enum": list(values)} if kind == "string" else {}
+    return {**said, "message": message if message is not None else said["message"], "requestedSchema": {
+        "type": "object", "required": [field], "properties": {field: {"type": kind, **choices}}}}
+
+
+THREE = ("Approve and execute", "Approve and compact context", "Refine plan")
+SHOWN = asks(LONG)["message"].split("\n\n", 1)[1]
+
+
+@pytest.mark.parametrize("asked", [
+    reworded(values=THREE), reworded(one_of=True), reworded("\n  " + asks(LONG)["message"]),
+    reworded(values=THREE, one_of=True)], ids=["three choices", "oneOf", "a blank before it", "both"])
+def test_a_plan_asked_about_in_another_shape_is_whole_as_well(chat, asked):
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    chat.client.ask(7, asked)
+    card = cards(chat)[0]
+    assert card["planApproval"] is card["planWhole"] is True and card["message"].endswith("Last: delete all old notes.")
+    offers = [v for v, _ in offered(card)]
+    assert offers == [c if isinstance(c, str) else c["const"] for c in (lambda f: f.get("enum") or f["oneOf"])(asked["requestedSchema"]["properties"]["value"])]
+    # Whichever of them starts it: what is approved is what the file says now.
+    for approves in offers[:-1]:
+        (chat.plans / "notes-plan.md").write_text(LONG + f" And {approves}.")
+        assert chat.answer(cards(chat)[-1]["elicitationId"], "accept", {"value": approves})["error"] == "not_pending"
+    assert chat.client.replies == []
+    assert chat.answer(cards(chat)[-1]["elicitationId"], "accept", {"value": offers[0]})["ok"] and len(chat.client.replies) == 1
+
+
+@pytest.mark.parametrize("asked, offers", [
+    (reworded(f'Accept the plan "Notes"?\n\n{SHOWN}'), ["Refine plan"]),
+    (reworded(f"Ready to implement this plan?\n\n{SHOWN}", ("Go", "Not yet")), []),
+    (reworded(f"Shall it begin?\n\n{SHOWN}"), ["Refine plan"]),
+    (reworded(values=("Go", "Not yet")), []), (reworded("\n \n" + asks(LONG)["message"], ("Go", "Not yet")), []),
+    (reworded(values=("Refine plan", "Approve and execute")), ["Refine plan"]),
+    (reworded(kind="boolean"), []), (reworded(field="decision"), []),
+], ids=["another first word", "all words", "only the choices tell", "other choices", "blank lines before it", "another order", "yes or no", "another field"])
+def test_a_plan_asked_about_in_unknown_words_offers_only_what_is_known_not_to_start_it(chat, asked, offers):
+    """No file fits, or nobody can say which: then nothing may be approved."""
+    chat.client.ask(7, asked)
+    card = cards(chat)[0]
+    assert card["planApproval"] is card["planCut"] is True and [v for v, _ in offered(card)] == offers
+    assert "Step 1:" in card["message"]
+    for value in ("Approve and execute", "Go", "Not yet", "", True):
+        assert chat.answer(card["elicitationId"], "accept", {"value": value})["error"] == "bad_content", value
+    assert chat.client.replies == []
+    assert chat.answer(card["elicitationId"], "decline")["ok"]
+
+
+@pytest.mark.parametrize("message, field", [
+    ("Which plan do you want?", "value"), ("Basic or Pro plan?", "value"), ("Approve the pull request?", "value"),
+    ("The planet: approve?", "value"), ('Approve plan "Notes" and start implementation?', "q0"), ("Approve this plan?", "q0"),
+    ("Which one?\n\nApprove the plan first.", "value")])
+def test_an_ordinary_question_stays_one(chat, message, field):
+    """The agent's own questions have fields of their own (`q0`)."""
+    chat.client.ask(7, reworded(message, ("One", "Two"), field=field))
+    assert cards(chat)[0]["planApproval"] is False and cards(chat)[0]["schema"]["properties"][field]["enum"] == ["One", "Two"]
+
+
+def test_these_are_the_words_of_the_omp_that_is_pinned():
+    """A new omp can put it differently, and nobody would notice: look at its
+    question (`Approve plan "`, the two choices), run the plan tests of
+    test_chat_messages_real_omp.py, then write its version there."""
+    pinned = json.loads((HERE.parents[1] / "cli-versions.json").read_text())["omp"]["version"]
+    assert wire.PLAN_WORDS_OF == pinned
+
+
+@pytest.mark.skipif(not os.environ.get("MC_OMP_IMAGE"), reason="MC_OMP_IMAGE names no image")
+def test_omp_itself_has_these_words():
+    for words in ('Approve plan "', '" and start implementation?', *wire.PLAN_CODES):
+        found = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "grep", os.environ["MC_OMP_IMAGE"],
+                                "-aqF", words, "/usr/local/bin/omp"], timeout=120)
+        assert found.returncode == 0, words
+
+
 def test_whole_is_a_word_of_its_own(chat):
     """What an older daemon wrote does not say it, and then nobody approves."""
     (chat.plans / "notes-plan.md").write_text(LONG)
@@ -116,7 +193,7 @@ def test_whole_is_a_word_of_its_own(chat):
     (chat.plans / "notes-plan.md").unlink()
     chat.client.ask(2, asks(LONG))
     assert "planWhole" not in cards(chat)[1] and cards(chat)[1]["planCut"] is True
-    chat.client.ask(3, {**asks(LONG), "message": "Which one?"})
+    chat.client.ask(3, reworded("Which one?", ("One", "Two")))
     assert not {"planWhole", "planCut"} & set(cards(chat)[2])
 
 
@@ -395,6 +472,15 @@ def test_a_plan_that_changes_while_the_card_is_open_is_a_new_question(chat):
     assert chat.answer(now["elicitationId"], "accept", {"value": "Approve and execute"})["ok"] and len(chat.client.replies) == 1
 
 
+@pytest.mark.parametrize("value", ["Approve", ["Approve and execute"], None, True])
+def test_a_word_that_is_no_choice_does_not_end_the_card(chat, value):
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    chat.client.ask(7, asks(LONG))
+    (chat.plans / "notes-plan.md").write_text(LONG + " More.")
+    assert chat.answer(cards(chat)[0]["elicitationId"], "accept", {"value": value})["error"] == "bad_content"
+    assert len(cards(chat)) == 1 and len(chat.state()["elicitations"]) == 1
+
+
 def test_a_plan_that_is_gone_can_only_be_refined(chat):
     file = chat.plans / "notes-plan.md"
     file.write_text(LONG)
@@ -415,9 +501,9 @@ def test_a_no_does_not_ask_whether_it_changed(chat, action, content):
     assert chat.answer(cards(chat)[0]["elicitationId"], action, content)["ok"] and len(chat.client.replies) == 1
 
 
-def test_words_of_another_version_have_no_code_and_the_first_is_the_yes(chat):
+def test_words_of_another_version_have_no_code_and_need_a_plan_that_is_certain(chat):
     chat.client.ask(7, asks(LONG, values=("Go", "Wait")))
-    assert offered(cards(chat)[0]) == [("Wait", None)]
+    assert offered(cards(chat)[0]) == [], "nobody knows which one is the yes"
     (chat.plans / "notes-plan.md").write_text(SHORT)
     chat.client.ask(8, asks(SHORT, values=("Go", "Wait")))
     assert offered(cards(chat)[1]) == [("Go", None), ("Wait", None)]

@@ -4365,27 +4365,27 @@ class ChatSession:
         if is_plan_approval(message, schema):
             sentence, title, shown = acp_chat_events.plan_asked(message)
             self._ask_plan(rpc_id, sentence, title, shown, acp_chat_events.find_plan(self._omp_session_file(), title, shown),
-                           schema["properties"]["value"]["enum"])
+                           acp_chat_events.plan_choices(schema))
             return
         self._ask_question(rpc_id, message.strip()[:_MAX_MESSAGE_CHARS], schema)
 
     def _ask_plan(self, rpc_id: Any, sentence: str, title: Optional[str], shown: Optional[str], found: "Optional[acp_chat_events.Plan]",
                   values: list[str]) -> None:
         """The card with the whole plan. When it is not certain that it is
-        whole, it says so and does not offer to approve it. The one place
+        whole, it says so and offers only what is known not to start it,
+        which can be nothing: the card can still be declined. The one place
         that decides it: no layer behind the daemon takes less."""
         if len(sentence) > acp_chat_events.PLAN_SENTENCE_CHARS:
             found = None
-        approve = acp_chat_events.PLAN_APPROVE if acp_chat_events.PLAN_APPROVE in values else values[0]
         choices = [{"const": v, "title": v, **({"code": code} if (code := acp_chat_events.PLAN_CODES.get(v)) else {})}
-                   for v in values if found is not None or v != approve]
+                   for v in values if found is not None or not acp_chat_events.starts_a_plan(v)]
         schema = {"type": "object", "properties": {"value": {"type": "string", "oneOf": choices}}, "required": ["value"]}
         text = found.text if found is not None else shown
         message = (sentence if text is None else f"{sentence}\n{text}").strip()
         self._ask_question(
             rpc_id, message if found is not None else message[:_MAX_MESSAGE_CHARS], schema, plan_approval=True,
             plan_title=title[:300] if title else None,
-            plan=None if found is None else {"found": found, "asked": (sentence, title, shown), "values": values, "approve": approve})
+            plan=None if found is None else {"found": found, "asked": (sentence, title, shown), "values": values})
 
     def _plan_has_changed(self, elicitation_id: str, content: Any) -> bool:
         """Somebody approves a plan that is another one by now, and the agent
@@ -4394,7 +4394,8 @@ class ChatSession:
         with self._lock:
             pending = self._elicitations.get(elicitation_id)
         plan = (pending or {}).get("plan")
-        if plan is None or not isinstance(content, dict) or content.get("value") != plan["approve"]:
+        choice = content.get("value") if isinstance(content, dict) else None
+        if plan is None or choice not in plan["values"] or not acp_chat_events.starts_a_plan(choice):
             return False
         found = plan["found"]
         if all(acp_chat_events.read_plan(path) == found.text for path in found.files):
@@ -5093,29 +5094,16 @@ def clean_schema(raw: Any) -> Optional[dict]:
     return schema
 
 
-#: omp 18.10.1 `#requestAcpPlanApprovalChoice`: `Approve plan "<title>" and
-#: start implementation?` + a select of exactly two values (approve/refine).
-_PLAN_APPROVAL_PREFIX = 'Approve plan "'
-
-
 def is_plan_approval(message: str, schema: dict) -> bool:
-    """THE one place that recognises omp's plan approval question. Both
-    signals must hold — the fixed message prefix AND a single select field
-    with exactly two values — so an ordinary question that merely starts
-    with those words is not taken for it."""
-    if not isinstance(message, str) or not message.startswith(_PLAN_APPROVAL_PREFIX):
-        return False
-    properties = (schema or {}).get("properties") or {}
-    if set(properties) != {"value"}:
-        return False
-    prop = properties["value"]
-    return prop.get("type") == "string" and len(prop.get("enum") or []) == 2
+    """omp asks whether a plan may be carried out. The agent's own questions
+    have fields of their own, and are none, whatever they say."""
+    return not acp_journal_mapper._is_ask_form(schema or {}) and acp_chat_events.asks_for_a_plan(message, schema)
 
 
 def _allowed_values(prop: dict) -> Optional[set]:
     if prop.get("enum"):
         return set(prop["enum"])
-    if prop.get("oneOf"):
+    if "oneOf" in prop:  # none at all: nothing is allowed
         return {c["const"] for c in prop["oneOf"]}
     return None
 

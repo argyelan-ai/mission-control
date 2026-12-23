@@ -814,11 +814,47 @@ PLAN_SENTENCE_CHARS = 4000
 #: What omp calls its two choices, and what they are called for a view.
 PLAN_APPROVE = "Approve and execute"
 PLAN_CODES = {PLAN_APPROVE: "plan_approve", "Refine plan": "plan_refine"}
+#: The omp these words were read from. A test holds it against the one that is
+#: pinned: with another omp somebody has to look again.
+PLAN_WORDS_OF = "18.14.2"
+_OF_A_PLAN = re.compile(r"\bplan\b", re.I)
+_TO_START = re.compile(r"\b(?:approve|accept|confirm|start|begin|implement|execute|carry out|proceed|go ahead|ready)\b", re.I)
+
+
+def asks_for_a_plan(message: Any, schema: Optional[dict[str, Any]]) -> bool:
+    """THE one place that recognises omp's question whether a plan may be
+    carried out. Generous: its first line speaks of a plan and of starting it,
+    or it has one of the choices, in whatever shape. Taken for an ordinary
+    question it would offer to approve twelve lines of a plan. The caller has
+    seen to it that this is no form of the agent's own questions."""
+    line = next(iter(str(message or "").strip().split("\n")), "")
+    return bool(_OF_A_PLAN.search(line) and _TO_START.search(line)) \
+        or any(v.strip().casefold() in _PLAN_CHOICES for v in _choice_words(schema))
+
+
+def _choice_words(schema: Optional[dict[str, Any]]) -> list[str]:
+    fields = (schema or {}).get("properties") or {}
+    return [v for f in fields.values() for v in [*(f.get("enum") or []), *(c["const"] for c in f.get("oneOf") or [])]]
+
+
+_PLAN_CHOICES = {w.casefold() for w in PLAN_CODES}
+
+
+def plan_choices(schema: Optional[dict[str, Any]]) -> list[str]:
+    """What can be answered. Nothing in a form of another shape: nobody knows
+    how that is to be answered."""
+    fields = (schema or {}).get("properties") or {}
+    return _choice_words(schema) if set(fields) == {"value"} and fields["value"].get("type") == "string" else []
+
+
+def starts_a_plan(choice: str) -> bool:
+    """Not known to be the one that does not."""
+    return PLAN_CODES.get(choice) != "plan_refine"
 
 
 def plan_asked(message: str) -> tuple[str, Optional[str], Optional[str]]:
     """omp's sentence, the title in it, and what it shows of the plan."""
-    found = _PLAN_ASKED.fullmatch(message)
+    found = _PLAN_ASKED.fullmatch(message.lstrip())
     return (found[1], found[2], found[3]) if found is not None else (message, None, None)
 
 
