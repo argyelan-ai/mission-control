@@ -6974,7 +6974,13 @@
       "otherFiles": "Dateien aus einem anderen Tab, nicht gesendet",
       "take": "Hierher holen"
     },
-    "paused": "Dieser Chat ist angehalten: Zurzeit lässt sich nichts senden. Was du schreibst, bleibt hier."
+    "paused": "Dieser Chat ist angehalten: Zurzeit lässt sich nichts senden. Was du schreibst, bleibt hier.",
+    "busy": {
+      "limit": "{count, plural, one {Nur # Chat dieses Agenten kann} other {Nur # Chats dieses Agenten können}} gleichzeitig arbeiten.",
+      "some": "Mehr Chats dieses Agenten können nicht gleichzeitig arbeiten.",
+      "these": "Gerade arbeiten:",
+      "later": "Versuch es nochmals, wenn einer fertig ist."
+    }
   },
   "errorPage": {
     "title": "Diese Seite ist abgestürzt",

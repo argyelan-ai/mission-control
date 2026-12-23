@@ -1247,3 +1247,31 @@ it("fills the box it is put into and brings no page landmark of its own", async 
   expect(document.querySelector("main")).toBeNull();
   expect(document.querySelector("[data-conversation]")!.className).not.toMatch(/dvh|screen/);
 });
+
+describe("too many chats of the agent work at once", () => {
+  const refuse = async (chats: { chatId: string; title: string | null }[], limit: number | null = 2) => {
+    const go = vi.fn();
+    transport = server.transport({ send: async () => { throw new Refused(409, "chats_busy", {}, { limit, chats }); } });
+    render(<NextIntlClientProvider locale="en" messages={en}><ConversationView chatId="c" onOpenChat={go} /></NextIntlClientProvider>);
+    await tick();
+    fireEvent.change(field(), { target: { value: "hello" } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await tick();
+    return { go, note: document.querySelector('[data-region="busy"]')! };
+  };
+
+  it("names them, and one tap leads to one", async () => {
+    const { go, note } = await refuse([{ chatId: "c7", title: "Weather app" }, { chatId: "c8", title: null }]);
+    expect(note).toHaveTextContent("2 chats of this agent can work at once");
+    expect(within(note as HTMLElement).getByRole("button", { name: en.conversation.untitled })).toBeInTheDocument();
+    fireEvent.click(within(note as HTMLElement).getByRole("button", { name: "Weather app" }));
+    expect(go).toHaveBeenCalledWith("c7");
+    fireEvent.click(within(note as HTMLElement).getByRole("button", { name: en.common.close }));
+    expect(document.querySelector('[data-region="busy"]')).toBeNull();
+  });
+
+  it("says it also when the server names none", async () => {
+    const { note } = await refuse([], null);
+    expect(note).toHaveTextContent(en.conversation.busy.some);
+  });
+});

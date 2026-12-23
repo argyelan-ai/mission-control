@@ -77,6 +77,30 @@ function Incomplete({ session, chat }: { session: ChatSession; chat: ChatSnapsho
   );
 }
 
+/** No place for this chat: which ones have them, and the way there. */
+function BusyChats({ session, chat, onOpenChat }: { session: ChatSession; chat: ChatSnapshot; onOpenChat?: (chatId: string) => void }) {
+  const t = useTranslations("conversation");
+  const close = useTranslations("common");
+  const { busy } = chat;
+  if (!busy) return null;
+  return (
+    <div role="status" data-region="busy" className="mx-auto flex w-full max-w-[728px] shrink-0 items-start gap-2 px-4 pb-1.5 text-sm md:px-6">
+      <div className="min-w-0 flex-1 py-1.5">
+        <p>{busy.limit ? t("busy.limit", { count: busy.limit }) : t("busy.some")} {t(busy.chats.length ? "busy.these" : "busy.later")}</p>
+        {busy.chats.length ? (
+          <ul className="flex flex-wrap gap-1.5 pt-1.5">
+            {busy.chats.map((c) => {
+              const title = plain(c.title ?? "").trim() || t("untitled");
+              return <li key={c.chatId} className="flex max-w-full min-w-0">{onOpenChat ? <Button variant="outline" size="sm" className="max-w-full min-w-0" onClick={() => onOpenChat(c.chatId)}><span className="truncate">{title}</span></Button> : <span className="truncate">{title}</span>}</li>;
+            })}
+          </ul>
+        ) : null}
+      </div>
+      <Button variant="ghost" size="icon-sm" aria-label={close("close")} onClick={session.dismissBusy}><IconX aria-hidden stroke={STROKE} /></Button>
+    </div>
+  );
+}
+
 /** What did not work, and the way back from a discarded message. */
 function Messages({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
   const t = useTranslations("conversation");
@@ -161,6 +185,7 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
       <Announcer chat={chat} />
       <div className="min-h-0 shrink overflow-y-auto [&:has(p,button)]:min-h-8">
         <Messages session={session} chat={chat} />
+        <BusyChats session={session} chat={chat} onOpenChat={onOpenChat} />
       {chat.timeline.plan ? <Guard of={chat.timeline.plan} instead={<p className="px-4 text-center text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><TodoStrip todo={chat.timeline.plan} /></Guard> : null}
       </div>
       <Composer session={session} chat={chat} draft={draft} />
