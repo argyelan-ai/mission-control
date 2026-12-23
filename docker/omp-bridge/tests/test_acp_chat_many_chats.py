@@ -23,6 +23,9 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -31,6 +34,7 @@ sys.path.insert(0, str(HERE))
 
 import acp_chat  # noqa: E402
 import acp_chat_pool  # noqa: E402
+import acp_client  # noqa: E402
 from test_acp_chat import FakeClient, SESSION_RESULT, read_lines, user_texts  # noqa: E402
 
 A = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -377,6 +381,17 @@ def test_the_least_recently_used_idle_chat_gives_way_and_comes_back(tmp_path):
         h.close()
 
 
+@pytest.mark.parametrize("said, number", [("", 6), ("0", 6), ("-1", 6), ("many", 6), ("2", 2)])
+def test_the_number_of_open_chats(tmp_path, monkeypatch, said, number):
+    monkeypatch.setenv("OMP_ACP_CHAT_MAX_OPEN", said)
+    monkeypatch.setattr(acp_chat_pool, "DEFAULT_MAX_OPEN", 6)
+    h = Harness(tmp_path, FakeMc())
+    try:
+        assert acp_chat_pool.build_pool(h.default, mc=FakeMc())._max_open == number
+    finally:
+        h.close()
+
+
 def test_all_chats_busy_refuses_instead_of_dropping(tmp_path):
     mc = FakeMc()
     gate = threading.Event()
@@ -485,6 +500,116 @@ def test_opening_a_chat_never_holds_the_request_or_the_pool(tmp_path):
 class BrokenClient(FakeClient):
     def initialize(self, timeout=30.0):
         raise RuntimeError("omp did not answer initialize")
+
+
+class DeadClient(FakeClient):
+    """The program does not start, until somebody mends it."""
+
+    broken = True
+
+    def initialize(self, timeout=30.0):
+        if DeadClient.broken:
+            raise acp_client.ACPTimeout("no response for initialize within 30s")
+
+
+@pytest.fixture
+def outage(tmp_path, monkeypatch):
+    monkeypatch.setattr(DeadClient, "broken", True)
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.1, 0.1, 0.1))
+    h = Harness(tmp_path, FakeMc(), client_class=DeadClient)
+    h.pauses = lambda *s: monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", s)
+    h.say = lambda text, **k: h.send({"op": "prompt", "text": text, "chatId": A, "messageId": f"m-{text}", **k})
+    h.of = lambda text: h.send({"op": "delivery", "messageId": f"m-{text}", "chatId": A})["delivery"]
+    yield h
+    h.close()
+
+
+def _soon(what, seconds=5):
+    end = time.monotonic() + seconds
+    while not what() and time.monotonic() < end:
+        time.sleep(0.01)
+    return what()
+
+
+def test_messages_of_a_new_chat_wait_for_the_end_of_an_outage(outage):
+    for text in ("one", "two", "three"):
+        assert outage.say(text)["ok"]
+    assert _soon(lambda: len(outage.clients) >= 2)
+    DeadClient.broken = False
+    chat = outage.chat(A)
+    assert _soon(lambda: user_texts(read_lines(chat.transcript_path)) == ["one", "two", "three"]), "in order, by themselves"
+    _wait(chat)
+    assert _cards(outage.default.transcript_path, "chat_open_failed") == []
+    assert all(c.closed for c in outage.clients[:-1]), "no half-started program is left"
+
+
+def test_an_outage_of_a_new_chat_that_does_not_end_is_said_once(outage):
+    outage.say("one")
+    assert outage.chat(A) is None and len(outage.clients) == 4
+    assert len(_cards(outage.default.transcript_path, "chat_open_failed")) == 1
+    assert (outage.of("one")["state"], outage.say("one")["ok"]) == ("lost", True), "and it can be sent again"
+
+
+def test_a_program_that_answers_no_is_no_outage(outage, monkeypatch):
+    def refuses(self, timeout=30.0):
+        raise acp_client.ACPError("initialize failed: no such model (code -32602)")
+
+    monkeypatch.setattr(DeadClient, "initialize", refuses)
+    outage.pauses(60)
+    outage.say("one")
+    assert outage.chat(A) is None and len(outage.clients) == 1
+    assert len(_cards(outage.default.transcript_path, "chat_open_failed")) == 1
+
+
+def test_a_program_that_ends_while_it_starts_is_an_outage(outage, monkeypatch):
+    def ends(self, timeout=30.0):
+        if DeadClient.broken:
+            self._proc = SimpleNamespace(poll=lambda: 1)
+            raise acp_client.ACPError("omp acp child exited (code 1)")
+
+    monkeypatch.setattr(DeadClient, "initialize", ends)
+    outage.say("one")
+    assert _soon(lambda: len(outage.clients) >= 2)
+    DeadClient.broken = False
+    assert outage.chat(A) is not None
+
+
+def test_a_program_that_starts_and_opens_nothing_is_not_left_behind(outage, monkeypatch):
+    DeadClient.broken = False
+    real = DeadClient.new_session
+
+    def silent(self, *a, **kw):
+        if len(outage.clients) < 3:
+            raise acp_client.ACPTimeout("no response for session/new within 60s")
+        return real(self, *a, **kw)
+
+    monkeypatch.setattr(DeadClient, "new_session", silent)
+    outage.say("one")
+    assert outage.chat(A) is not None and [c.closed for c in outage.clients] == [True, True, False]
+
+
+def test_a_further_message_tries_a_new_chat_at_once(outage):
+    outage.pauses(60)
+    outage.say("one")
+    assert _soon(lambda: len(outage.clients) == 1 and outage.clients[0].closed)
+    DeadClient.broken = False
+    outage.say("two")
+    chat = outage.chat(A)
+    assert chat is not None and _soon(lambda: user_texts(read_lines(chat.transcript_path)) == ["one", "two"])
+
+
+@pytest.mark.parametrize("how", ["taken back", "the daemon ends"])
+def test_a_new_chat_in_an_outage_does_not_go_on_for_nothing(outage, how):
+    outage.pauses(60)
+    outage.say("one")
+    assert _soon(lambda: len(outage.clients) == 1 and outage.clients[0].closed)
+    if how == "taken back":
+        assert outage.send({"op": "withdraw", "messageId": "m-one", "chatId": A})["ok"]
+    else:
+        outage.pool.close()
+    assert _soon(lambda: not outage.pool._opening), "its place is free"
+    cards = _cards(outage.default.transcript_path, "chat_open_failed")
+    assert len(outage.clients) == 1 and len(cards) == (0 if how == "taken back" else 1), "a message nobody took back is named"
 
 
 def test_a_chat_that_cannot_open_says_so_with_the_text_to_send_again(tmp_path):

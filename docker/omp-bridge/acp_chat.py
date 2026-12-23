@@ -67,6 +67,7 @@ import acp_chat_delivery  # noqa: E402
 import acp_chat_events  # noqa: E402
 import acp_chat_journal  # noqa: E402
 import acp_client  # noqa: E402
+import acp_journal_mapper  # noqa: E402
 import acp_model  # noqa: E402
 import chat_journal  # noqa: E402
 import chat_session_lock  # noqa: E402
@@ -173,6 +174,15 @@ STOP_SETTLE_SECONDS = 5.0
 #: nothing; 0.4 s with a seventh of a processor. So one that does not answer
 #: hangs, and one that is only slow does answer.
 STOP_ANSWER_S = 5.0
+#: While messages wait because no session opens, the daemon tries it again by
+#: itself after these pauses, eleven minutes in all. Then it says so and stops.
+OPEN_AGAIN_S = (15.0, 30.0, 60.0, 120.0, 210.0, 240.0)
+#: The notice for that.
+STILL_CLOSED = "still_closed"
+_STILL_CLOSED_TEXT = (
+    "The agent's program could not be started for eleven minutes. What waits is "
+    "sent when you write the next message."
+)
 _STOP_POLL_SECONDS = 0.05
 #: `lastStop.via` in the state: how the background work was ended.
 STOP_VIA_JOBS = "jobs"
@@ -542,6 +552,8 @@ class ChatSession:
         # A message could not be given to the agent because no session opens,
         # and its card is out. The ones after it wait.
         self._outage = False
+        self._again: Optional[threading.Timer] = None
+        self._tries = 0  # by itself, in this outage
         # The session a failed reopening still has to open (`_restart_child`).
         self._to_open: Optional[dict] = None
         # What the operator chose, kept on disk (`_read_choices`): a session
@@ -1221,7 +1233,8 @@ class ChatSession:
         try:
             client._ensure_process()
             client.initialize()
-        except Exception:
+        except Exception as exc:
+            exc.broke_off = self._broke_off(client, exc)  # type: ignore[attr-defined]
             try:
                 client.close()  # a half-started child must not linger
             except Exception:  # noqa: BLE001
@@ -2168,6 +2181,7 @@ class ChatSession:
     def close(self) -> None:
         with self._lock:
             self._closed = True
+            self._not_again_locked()
             client, moving = self._client, self._moving
             pump, self._pump = self._pump, None
             for sink in {id(s): s for s in [*self._copies_waiting, self._sink] if s is not None}.values():
@@ -2359,6 +2373,7 @@ class ChatSession:
                                           message_id=message_id)
             if not answer.get("ok"):
                 return answer, None
+            self._tries = 0  # somebody is there: the pauses begin anew
             job = self._claim_locked(self._queue.pop(0))
             answer["position"] = len(self._queue)
             return answer, job
@@ -2453,6 +2468,10 @@ class ChatSession:
         state mirror and run, oldest first, with the next message sent."""
         with self._lock:
             client, sid, busy = self._client, self._session_id, self._busy
+            # Whoever stops now means what waits as well, also what he wrote
+            # a moment ago.
+            self._goes_on = False
+            self._not_again_locked()
             if busy:
                 self._stop_requested = True
                 self._journal_do("stop_begins")
@@ -3122,7 +3141,8 @@ class ChatSession:
                     self._deliveries.finish(job["messageId"], _ended_reason(outcome))
                 # The job is over; the next queued one (if any) is current.
                 self._current = None
-                stopped, self._stop_requested = self._stop_requested, False
+                stopped = pressed = self._stop_requested
+                self._stop_requested = False
                 if self._goes_on:
                     stopped = self._goes_on = False
                 if waits:
@@ -3134,6 +3154,8 @@ class ChatSession:
                 if closed or not self._queue or self._hold_queue_locked() or stopped:
                     self._busy = False
                     job = None
+                    if self._outage and self._queue and not pressed and not closed:
+                        self._open_again_later_locked()
                     refused, self._plan_refused = self._plan_refused, None
                     if refused is not None and self._mode_in != (self._client, self._session_id):
                         self._choose(**refused)
@@ -3151,6 +3173,32 @@ class ChatSession:
             # waited out.
             self._write_state()
         self._idle.set()
+
+    def _not_again_locked(self) -> None:
+        timer, self._again = self._again, None
+        if timer is not None:
+            timer.cancel()
+
+    def _open_again_later_locked(self) -> None:
+        """Messages wait and no session opens: nobody should have to write
+        another one to get them going."""
+        self._not_again_locked()
+        if self._tries >= len(OPEN_AGAIN_S):
+            self._emit_notice(STILL_CLOSED, _STILL_CLOSED_TEXT)
+            return
+        self._again = threading.Timer(OPEN_AGAIN_S[self._tries], self._open_again)
+        self._again.daemon = True
+        self._again.start()
+
+    def _open_again(self) -> None:
+        with self._lock:
+            self._again = None
+            if self._closed or self._busy or not self._outage or not self._queue or self._hold_queue_locked():
+                return
+            self._tries += 1
+            job = self._claim_locked(self._queue.pop(0))
+        self._write_state()
+        self._spawn(job)
 
     def _renew_session(self, job: Optional[dict] = None) -> None:
         """The `new_session` job: a fresh `session/new` on the same child.
@@ -3296,6 +3344,7 @@ class ChatSession:
                     offer=text if origin == ORIGIN_OPERATOR else None, cards=cards)
             with self._lock:
                 before, self._outage = self._outage, not_opened
+                self._tries = self._tries if not_opened else 0
                 if not_opened and before and may_wait and not self._stop_requested:
                     # Still the same outage, and it has been said. Nothing of
                     # this message is in the chat yet: it waits.
@@ -3922,6 +3971,7 @@ class ChatSession:
             }
         self._emit_transcript(self._mapper.map_elicitation(
             elicitation_id, message, schema, plan_approval=plan_approval,
+            counted=acp_journal_mapper.only_counts(message, schema),
         ))
         self._journal_do("question_opened", elicitation_id, message, schema, plan_approval)
         if self._journal is not None:

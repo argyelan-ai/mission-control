@@ -166,6 +166,14 @@ def _is_ask_form(schema: dict) -> bool:
     return all(_ASK_FIELD.fullmatch(key) for key in schema.get("properties") or {"": None})
 
 
+def only_counts(message: str, schema: dict) -> bool:
+    """omp heads a form with several questions with nothing but their number
+    ("Answer 2 questions", 18.14.2). A page can say that in the language of
+    the person who reads it."""
+    asked = {key.split("__")[0] for key in schema.get("properties") or {}}
+    return len(asked) > 1 and _is_ask_form(schema) and message == f"Answer {len(asked)} questions"
+
+
 def _said(value: Any) -> str:
     return value.strip()[:_LABEL_CHARS] if isinstance(value, str) else ""
 
@@ -668,7 +676,8 @@ class JournalMapper:
         moment). The question waits for the call, so that there is only ever
         ONE version of it: what is added later would look like an exchange.
         :meth:`question_due` after a moment writes it as it is."""
-        data = {"message": message, "schema": schema, "plan_approval": bool(plan_approval)}
+        data = {"message": message, "schema": schema, "plan_approval": bool(plan_approval),
+                **({"counted": True} if only_counts(message, schema) else {})}
         if _is_ask_form(schema):
             calls = [(call, step["data"]["input"]) for turn in self._turns() for call, step in turn["tools"].items()
                      if step["data"]["status"] == "running" and call not in self._named

@@ -2055,6 +2055,7 @@ def _elicitation_event(
         # omp's plan approval (bridge: acp_chat.is_plan_approval) — the card
         # offers "Cancel (stops agent)" instead of "Skip".
         "planApproval": data.get("planApproval") is True,
+        **({"counted": True} if data.get("counted") is True else {}),
     }
 
 

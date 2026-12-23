@@ -70,6 +70,7 @@ from typing import Any, Callable, Optional
 import acp_chat
 import acp_chat_delivery
 import acp_chat_events
+import acp_client
 import chat_session_lock
 
 logger = logging.getLogger("acp_chat_pool")
@@ -799,6 +800,25 @@ class _Opening:
         self.refusal: Optional[dict] = None
         self.follow_agent = False
         self.done = threading.Event()
+        #: The program does not start and it waits to try again: a further
+        #: message, a take-back and the end of the daemon need not wait for it.
+        self.wake = threading.Event()
+        self.waited = False
+
+    def try_again(self, chat: PinnedChatSession, exc: Exception, tries: int, stopping: threading.Event) -> bool:
+        """An outage, as in a chat that is open (`ChatSession._open_again`):
+        what waits is tried again after a pause. False: it is no outage, it has
+        lasted too long, or nothing waits any more."""
+        client, chat._client = chat._client, None
+        broke_off = getattr(exc, "broke_off", False) or chat._broke_off(client, exc)
+        if client is not None:
+            client.close()
+        if not broke_off or tries >= len(acp_chat.OPEN_AGAIN_S) or not self.pending:
+            return False
+        self.waited = True
+        self.wake.wait(acp_chat.OPEN_AGAIN_S[tries])
+        self.wake.clear()
+        return bool(self.pending) and not stopping.is_set()
 
 
 #: How long a second request for a chat waits for MC's plan of the first.
@@ -901,9 +921,12 @@ class ChatPool:
                             refused.setdefault("chatId", chat_id)
                             return refused
                         opening.pending.append(inner)
+                        opening.wake.set()
                     elif op in acp_chat.MESSAGE_OPS or _takes_back(inner):
-                        return {**self._waiting_message(opening.chat, opening.pending, inner),
-                                "chatId": chat_id}
+                        said = self._waiting_message(opening.chat, opening.pending, inner)
+                        if not opening.pending:
+                            opening.wake.set()
+                        return {**said, "chatId": chat_id}
                 closed_answer = self._closed_message(chat_id, inner) \
                     if op in acp_chat.MESSAGE_OPS and chat is None and opening is None else None
             if stale is not None:
@@ -1061,11 +1084,18 @@ class ChatPool:
     def _open(self, chat_id: str, opening: _Opening) -> None:
         chat = opening.chat
         error: Optional[BaseException] = None
+        tries = 0
         try:
             while True:
                 try:
                     chat.start()
                     break
+                except acp_client.ACPError as exc:
+                    if tries == 0:
+                        logger.error("chat %s does not open: %s", chat_id, exc)
+                    if not opening.try_again(chat, exc, tries, self._stopping):
+                        raise
+                    tries += 1
                 except chat_session_lock.SessionHeld as exc:
                     # In use elsewhere: a card, and again until it is free.
                     # Its messages wait in line meanwhile.
@@ -1084,7 +1114,8 @@ class ChatPool:
                 chat.inflight += 1
         try:
             if error is not None or closed:
-                if error is not None and not isinstance(error, acp_chat.SessionLoadRefused):
+                given_up = opening.waited and not pending  # all of it was taken back
+                if error is not None and not given_up and not isinstance(error, acp_chat.SessionLoadRefused):
                     logger.error("chat %s did not open: %s: %s", chat_id,
                                  type(error).__name__, error)
                     self._report_open_failed(chat, error, pending)
@@ -1172,6 +1203,8 @@ class ChatPool:
         with self._lock:
             self._closed = True
             chats, self._chats = list(self._chats.values()), {}
+            for opening in self._opening.values():
+                opening.wake.set()
         for chat in chats:
             chat.close()
 
@@ -1247,6 +1280,8 @@ def build_pool(default: acp_chat.ChatSession, *, mc: Optional[McChats] = None,
             max_open = int(os.environ.get("OMP_ACP_CHAT_MAX_OPEN") or DEFAULT_MAX_OPEN)
         except ValueError:
             max_open = DEFAULT_MAX_OPEN
+        if max_open < 1:
+            max_open = DEFAULT_MAX_OPEN  # none at all is no number of chats
 
     def factory(chat_id: str) -> PinnedChatSession:
         chat = PinnedChatSession(

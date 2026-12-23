@@ -521,6 +521,16 @@ def test_plan_approval_is_recognised_in_one_place():
     assert acp_chat.is_plan_approval(SELECT_PARAMS["message"], SELECT_PARAMS["requestedSchema"]) is False
 
 
+def test_todays_card_says_too_that_its_heading_only_counts(tmp_path):
+    client = ElicitingClient(session_result=SESSION_RESULT)
+    sess = make_session(tmp_path, client, elicitation=True)
+    sess.start()
+    client.ask(1, ASK_PARAMS)
+    client.ask(2, SELECT_PARAMS)
+    assert [c["data"].get("counted") for c in _cards(read_lines(sess.transcript_path))] == [True, None]
+    sess.close()
+
+
 def test_cancel_on_the_plan_card_stops_the_turn(tmp_path):
     """Live 13.10.2026: "Skip" = cancel = "keep planning" for omp, and the
     model proposed again 6 s later. On the plan card cancel also stops."""

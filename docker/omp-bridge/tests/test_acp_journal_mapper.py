@@ -597,6 +597,18 @@ def test_a_new_run_of_ours_ends_one_whose_end_nobody_saw(m):
     assert m.prompt is not None and m.own is None
 
 
+@pytest.mark.parametrize("message, fields, counts", [
+    ("Answer 2 questions", ["q0", "q0__other", "q1", "q1__other"], True), ("Answer 2 questions", ["q0", "q1__other"], True),
+    ("Answer 3 questions", ["q0", "q1"], False), ("Answer 2 questions.", ["q0", "q1"], False),
+    ("Answer 1 questions", ["q0", "q0__other"], False), ("Answer 2 questions", ["value", "other"], False), ("Which?", ["q0", "q1"], False)])
+def test_a_heading_that_only_counts_is_named(m, message, fields, counts):
+    m.turn_started("go")
+    m.question_opened("el-1", message, {"type": "object", "properties": {f: {"type": "string"} for f in fields}})
+    m.question_due("el-1")
+    (line,) = written(m, "request_opened")
+    assert line["data"].get("counted") is (True if counts else None) and line["data"]["message"] == message
+
+
 def test_a_request_ends_with_its_turn_and_an_answer_after_that_is_none(m):
     m.turn_started("go")
     chunk(m, "I ask")

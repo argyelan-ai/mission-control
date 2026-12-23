@@ -774,7 +774,7 @@ true until then.
   answer a simple question for 5 s either, it is ended like any other.
 - `/new` typed after a Stop runs at once, before what the Stop holds.
 - A message that arrives when the stop is over lets the queue go on, oldest first, also while the new process still opens the
-  session. One that arrives before is held: it can have been sent before the tap.
+  session. One that arrives before is held: it can have been sent before the tap. A further Stop holds it again.
 - Only where the harness has such a command (`ChatSession(jobs_command=)`, set
   in `build_session`). Hermes has none: there Stop is `session/cancel` alone.
 
@@ -928,8 +928,12 @@ When `OMP_DRIVER=acp`, `start_native` additionally opens tmux window 3 `win3`: `
   `session_reset`; a further chat never does (`chat_load_failed`).
 - **One card for one outage.** The first message that cannot be given to the agent fails, with the card and its text. The ones after
   it wait in the queue, also when each is sent by itself. The next message, a further one or one sent again, tries the opening once
-  more, and when it works they run in order, the oldest first. Nothing tries it in between. What MC itself sends (a task,
+  more, and when it works they run in order, the oldest first. While something waits the daemon also tries it by itself, after 15 s, 30 s,
+  1, 2, 3.5 and 4 minutes; then the notice `still_closed` says that it has stopped. A Stop ends that too. What MC itself sends (a task,
   a wake-up) does not wait: its sender tries again.
+- A further chat whose **first** opening fails for that reason waits and tries in the same way. It has no session yet, so no file of its
+  own to say it in: when the tries are used up, its messages count as `lost` and the card `chat_open_failed` stands in the agent's
+  own chat. A program that answers and refuses is no outage: that is said at once.
 - `/new` works without a living child: it is the way out of a session that kills every process that loads it.
 - The same when the daemon itself starts (until 12/2026 it began a new conversation then): the chat is there with its history
   and the card, and the next message or setting opens the same session. `sessionId` in the state is `null` until then.

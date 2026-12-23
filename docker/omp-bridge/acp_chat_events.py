@@ -980,7 +980,7 @@ class ACPEventMapper:
 
     def map_elicitation(
         self, elicitation_id: str, message: str, schema: dict[str, Any],
-        *, plan_approval: bool = False,
+        *, plan_approval: bool = False, counted: bool = False,
     ) -> list[dict[str, Any]]:
         """An open question (``elicitation/create``) -> one visible
         ``custom_message``/``acp-elicitation`` line. ``schema`` is the
@@ -1003,6 +1003,8 @@ class ACPEventMapper:
                     # omp's plan approval (acp_chat.is_plan_approval): the card
                     # offers "Cancel (stops agent)" instead of "Skip".
                     "planApproval": bool(plan_approval),
+                    # The message only says how many questions there are.
+                    **({"counted": True} if counted else {}),
                 },
             }
         ]
