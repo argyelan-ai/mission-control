@@ -1912,3 +1912,42 @@ it("counts by the server's clock, however wrong the one of this device is", asyn
   expect(serverNow()).toBe(Date.now());
   vi.unstubAllGlobals();
 });
+
+describe("a page of older entries", () => {
+  const long = async () => {
+    server.pageSize = 200;
+    for (let n = 1; n <= 500; n++) server.write(`e${n}`, thought(`${n}`));
+    const s = await open();
+    const sizes: number[] = [];
+    s.subscribe(() => {
+      const n = s.getSnapshot().store.entries.size;
+      if (n !== sizes.at(-1)) sizes.push(n);
+    });
+    return { s, sizes };
+  };
+
+  it("is drawn a piece at a time, the newest first, and ends where it ends", async () => {
+    const { s, sizes } = await long();
+    const done = s.loadOlder();
+    await tick(200);
+    await done;
+    expect(sizes.filter((n) => n > 200)).toEqual([280, 360, 400]);
+    expect(s.getSnapshot()).toMatchObject({ loadingOlder: false });
+    expect(s.getSnapshot().store.from).not.toBeNull();
+    void s.loadOlder();
+    await tick(200);
+    expect(s.getSnapshot().store.entries.size).toBe(500);
+    expect(s.getSnapshot().store.from).toBeNull();
+  });
+
+  it("a reload in between ends it: nothing of the old page is put into the new one", async () => {
+    const { s } = await long();
+    void s.loadOlder();
+    await tick(2);
+    server.remove("e500");
+    await tick(500);
+    const held = [...s.getSnapshot().store.entries.keys()];
+    expect(held).toHaveLength(200);
+    expect(held).toContain("e499");
+  });
+});

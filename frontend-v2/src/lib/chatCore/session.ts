@@ -60,6 +60,8 @@ export const HIDDEN_MS = 30_000;
 /** Something of this tab is still on its way: so often it is looked at again. */
 const HIDDEN_AGAIN_MS = 5_000;
 /** So often a stop that could not leave is tried again. */
+/** So many older entries are drawn in one go. */
+const DRAWN_AT_ONCE = 80;
 const HELD_MS = 5_000;
 /** So long after the press a stop may still mean "whatever runs". */
 const FRESH_MS = 5_000;
@@ -700,8 +702,18 @@ export class ChatSession {
     this.set({ loadingOlder: true });
     try {
       const page = await this.transport.older(first.id);
-      // A reload in between has replaced the part this page belongs to.
-      if (this.snap.store.from && comparePosition(this.snap.store.from, store.from) === 0) this.apply({ type: "older", page });
+      // Drawn a piece at a time, the newest first: all at once would block the
+      // finger that scrolls there.
+      let at = store.from;
+      for (let end = page.entries.length; end >= 0; end -= DRAWN_AT_ONCE) {
+        const start = Math.max(0, end - DRAWN_AT_ONCE);
+        // A reload in between has replaced the part this page belongs to.
+        if (!this.snap.store.from || comparePosition(this.snap.store.from, at) !== 0) break;
+        this.apply({ type: "older", page: { ...page, entries: page.entries.slice(start, end), hasMore: start > 0 || page.hasMore } });
+        if (!start || !this.snap.store.from) break;
+        at = this.snap.store.from;
+        await new Promise((resolve) => setTimeout(resolve, FRAME_MS));
+      }
       if (this.snap.store.mustReload) void this.connect();
     } catch (e) {
       this.notify(reasonOf(e));
