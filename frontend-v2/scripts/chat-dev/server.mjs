@@ -234,6 +234,18 @@ const PLAY = {
     const got = await Promise.all([one("ls build"), one("rm -rf build")]);
     await a.grow(got.map((g) => (g?.startsWith("allow") ? "done" : "not allowed")).join(", "));
   },
+  // The model writes a long file: how much there is comes with the live stream.
+  "big file": async (a) => {
+    const key = `tool:${a.at.turn}:big`;
+    for (let chars = 1200; chars <= 7200; chars += 1200) {
+      a.chat.grow({ key, turn: a.at.turn, ts: stamp(), event: { kind: "tool", status: "writing", name: "write", input: { path: "docs/big.txt" }, chars, ts: stamp() } });
+      await a.wait(600);
+    }
+    a.chat.live.delete(key);
+    a.chat.sendLive();
+    await a.step("edit", "write: docs/big.txt", 300);
+    await a.grow("The file is written.");
+  },
   word: async (a) => {
     const got = await a.ask("What shall the file be called?", { type: "object", properties: { name: { type: "string" } }, required: ["name"] });
     await a.grow(`It is called ${got?.name ?? "nothing"} now.`);
@@ -675,6 +687,11 @@ async function command(req, chat, rest, raw) {
     chat.turn.open.delete(id);
     chat.turn.answers.set(id, accepted ? body.content : null);
     return [200, {}];
+  }
+  if (what === "open") {
+    if (!chat.known.notOpen?.nextTry) return [409, { reason: "nothing_to_open" }];
+    chat.setState({ notOpen: null });
+    return [202, {}];
   }
   if (what === "mode") {
     chat.setState({ mode: { ...chat.known.mode, value: body.mode } });

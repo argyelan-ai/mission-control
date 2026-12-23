@@ -2032,6 +2032,29 @@ const CHECKS = {
       await p.page.close();
     }
   },
+  "what a real model does differently GES-05 EIN-06": async () => {
+    if (server.real) throw new NotThere("its answers are put there one by one");
+    const p = await open("playground");
+    await p.say("the big file");
+    const row = p.page.locator('[data-step][data-status="running"]');
+    await until(async () => (await row.count()) === 1 && (await row.innerText()).includes(T.step.writes), "it says that it writes");
+    const first = await row.innerText();
+    assert(first.includes("big.txt"), `and which file (${first})`);
+    await until(async () => (await row.count()) && (await row.innerText()) !== first, "and how much there is grows");
+    await p.shot("22a-writes-a-long-file");
+    await p.ended(1);
+    same(await p.page.getByText(T.step.writes, { exact: true }).count(), 0, "written, it is a step like any other");
+    await dev("put", { chat: "playground", key: "lines", event: { kind: "message", role: "assistant", text: "Step 9: look\nStep 10: build\nStep 11: test" } });
+    const lines = p.page.getByText("Step 9: look");
+    await lines.waitFor();
+    same(await lines.locator("br").count(), 2, "a line break is one");
+    await p.shot("22b-line-breaks");
+    await dev("state", { chat: "playground", state: { capabilities: { cancel: "yes", queue: "adapter", messageIds: true, open: true }, notOpen: { since: new Date().toISOString(), reason: "process_exit", nextTry: new Date(Date.now() + 180_000).toISOString() } } });
+    await p.btn(T.notOpen.tryNow).waitFor();
+    await p.shot("22c-try-now");
+    await p.btn(T.notOpen.tryNow).click();
+    await until(async () => !(await p.text()).includes(T.notOpen.waits.split(".")[0]), "tried, and it opens");
+  },
   "a stop whose lists are not taken EIN-03": async () => {
     const p = await open("playground");
     await p.say("sleep");
@@ -2046,6 +2069,12 @@ const CHECKS = {
     assert((await p.text()).includes(T.notice.stopped_rest_waits), "and says what became of the rest");
     same([await p.messages(), await p.field.inputValue()], [2, ""], "what waited stays where it was");
     await p.shot("13h-stopped-the-rest-waits");
+    if (!server.real) return; // the development server holds nothing back
+    await until(async () => (await p.text()).includes(T.message.held), "the message itself says when it goes out", 10_000);
+    await p.shot("13i-held-until-the-next-message");
+    await p.say("short, go on");
+    await p.ended(3);
+    same([await p.phase("short, it waits"), await p.phase("short, go on")], ["sent", "sent"], "and with the next one it goes out");
   },
   "stop without a connection EIN-03": async () => {
     const p = await open("playground");
