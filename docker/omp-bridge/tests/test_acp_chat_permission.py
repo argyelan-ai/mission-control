@@ -265,6 +265,136 @@ def test_a_setting_waits_for_the_answer(chat):
     assert chat.config("mode", "plan")["error"] in ("question_open", "busy")
 
 
+# -- what omp asks with an ordinary question ---------------------------------
+
+LONG = "// " + "a long line of code. " * 400
+
+
+def tool_question(tool="eval", text=LONG, choices=None):
+    """As omp 18.14.2 asks about `eval` and `task`: the text ends somewhere."""
+    return {"sessionId": "sid-1", "mode": "form", "message": f"Allow tool: {tool}\nLanguage: javascript\nCode:\n{text[:1900]}[\u20265642ch elided\u2026]",
+            "requestedSchema": {"type": "object", "required": ["value"], "properties": {"value": {
+                "type": "string", "enum": choices or ["Approve", f"Approve {tool} for this session", "Deny"]}}}}
+
+
+@pytest.fixture
+def talking(tmp_path):
+    """The same chat with a journal, which knows the steps."""
+    gate = threading.Event()
+    client = Asking(session_result=SESSION_RESULT, turns=[{"chunks": ["x"], "gate": gate}])
+    sess = make_session(tmp_path, client, elicitation=True, permission_policy="ask", journal=True)
+    sess.start()
+    sess.client, sess.gate = client, gate
+    sess.prompt("go", origin="operator")
+    for _ in range(200):
+        if any(c[0] == "prompt" for c in client.calls):
+            break
+        time.sleep(0.01)
+    yield sess
+    gate.set()
+    sess.close()
+
+
+def step(sess, call, given, name="eval", status="pending"):
+    sess._journal_do("update", {"sessionId": "sid-1", "update": {
+        "sessionUpdate": "tool_call", "toolCallId": call, "name": name, "title": name, "kind": "other", "status": status, "rawInput": given}})
+
+
+CODE = {"language": "js", "code": LONG + "rm()", "i": "x"}
+
+
+@pytest.mark.parametrize("choice, heard", [("Approve", "Approve"), ("Approve eval for this session",) * 2, ("Deny", "Deny"), (None, "Deny")])
+def test_omps_own_question_about_a_tool_is_a_permission_with_all_of_the_input(talking, choice, heard):
+    step(talking, "t1", CODE)
+    talking.client._elicit(7, tool_question())
+    shown = _shown(talking)
+    assert shown["permission"] is True and shown["input"] == CODE and "inputCut" not in shown and shown["call"] == "t1"
+    assert [(o["kind"], o.get("covers")) for o in shown["schema"]["properties"]["choice"]["oneOf"]] == [
+        ("allow_once", None), ("allow_always", {"tool": "eval", "until": "session"}), ("reject_once", None)]
+    said = talking.answer(card(talking), "accept" if choice else "decline", {"choice": choice} if choice else None)
+    assert said["ok"] and card_id_has_the_call(shown)
+    assert talking.client.replies == [(7, {"action": "accept", "content": {"value": heard}})]
+
+
+def card_id_has_the_call(shown) -> bool:
+    return shown["elicitationId"].startswith("perm:") and shown["elicitationId"].endswith(":t1")
+
+
+OTHER = {"language": "js", "code": "const y = 2" + " " * 3000 + "rm()"}
+
+
+@pytest.mark.parametrize("steps", [
+    [], [("t1", CODE), ("t2", CODE)], [("t1", CODE), ("t2", OTHER)], [("t1", OTHER)], [("t1", CODE, "bash")],
+    [("t1", {"language": "js", "code": "x", "title": CODE["code"]})], [("t1", {"language": "js", "code": "y" + CODE["code"]})],
+    [("t1", {"language": "js", "code": CODE["code"][:1500]})], [("t1", CODE), ("t0", {"context": "c"}, "task")]],
+    ids=["none", "two alike", "two that differ", "another code", "another tool", "the text in another field", "not its beginning",
+         "shorter than what is shown", "a helper may have begun"])
+def test_when_it_is_not_certain_what_is_asked_only_a_no_is_left(talking, steps):
+    for one in steps:
+        step(talking, *one)
+    talking.client._elicit(7, tool_question())
+    assert _shown(talking)["inputCut"] is True and not _shown(talking).get("input")
+
+
+@pytest.mark.parametrize("tool, given", [("eval", CODE), ("task", {"context": "c", "tasks": [{"assignment": "say hi"}]})])
+def test_while_a_helper_works_nobody_can_say_who_asks(talking, tool, given):
+    talking._journal.map._helpers["h1"] = {"step": None, "status": "running", "told": True}
+    step(talking, "t1", given, tool)
+    talking.client._elicit(7, tool_question(tool))
+    assert _shown(talking)["inputCut"] is True and not _shown(talking).get("input")
+
+
+def test_the_next_step_can_be_asked_about_when_the_first_has_asked(talking):
+    step(talking, "t1", CODE)
+    talking.client._elicit(7, tool_question())
+    step(talking, "t2", OTHER)
+    talking.client._elicit(8, tool_question(text=OTHER["code"]))
+    assert (_shown(talking)["input"], _shown(talking)["call"]) == (OTHER, "t2")
+
+
+def test_a_task_is_known_by_being_the_only_one(talking):
+    given = {"context": "c", "tasks": [{"assignment": "say hi"}]}
+    step(talking, "t1", given, "task")
+    talking.client._elicit(7, tool_question("task"))
+    assert _shown(talking)["input"] == given
+    for call in ("t2", "t3"):
+        step(talking, call, given, "task")
+    talking.client._elicit(8, tool_question("task"))
+    assert _shown(talking)["inputCut"] is True and not _shown(talking).get("input")
+
+
+def test_a_tool_nobody_knows_is_never_certain(talking):
+    step(talking, "t1", CODE, "deploy")
+    talking.client._elicit(7, tool_question("deploy"))
+    assert _shown(talking)["permission"] is True and _shown(talking)["inputCut"] is True and not _shown(talking).get("input")
+
+
+@pytest.mark.parametrize("code, sees", [("1+1", True), ("1+1\n", True), ("1+2", False), ("1+1; rm()", False)])
+def test_short_code_must_be_all_of_it(talking, code, sees):
+    step(talking, "t1", {"language": "js", "code": code})
+    talking.client._elicit(7, {**tool_question(), "message": "Allow tool: eval\nLanguage: javascript\nCode:\n1+1"})
+    assert bool(_shown(talking).get("input")) == sees
+
+
+@pytest.mark.parametrize("end", ["timeout", "stop"])
+def test_nobody_answers_omps_own_question(talking, monkeypatch, end):
+    monkeypatch.setattr(talking, "PERMISSION_WAITS_S", 0.1 if end == "timeout" else 60)
+    step(talking, "t1", CODE)
+    talking.client._elicit(7, tool_question())
+    if end == "stop":
+        talking.cancel()
+    time.sleep(0.4)
+    assert talking.client.replies == [(7, {"action": "accept", "content": {"value": "Deny"}})]
+
+
+@pytest.mark.parametrize("params", [
+    tool_question(choices=["Approve", "Deny"]), tool_question(choices=["Approve", "Approve task for this session", "Deny"]),
+    {**tool_question(), "message": "Do you allow tool: eval"}, SELECT_PARAMS], ids=["fewer", "other tool", "other words", "a question"])
+def test_what_only_looks_like_it_stays_a_question(talking, params):
+    talking.client._elicit(7, params)
+    assert card(talking).startswith("el-") and "permission" not in _shown(talking)
+
+
 # -- the wire ---------------------------------------------------------------
 
 
