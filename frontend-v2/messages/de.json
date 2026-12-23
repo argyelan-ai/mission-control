@@ -6792,8 +6792,7 @@
       "withdrawn": "Du hast diese Nachricht zurückgezogen. Die Aufzeichnungen des Agenten zeigen, dass sie trotzdem lief.",
       "found": "Mit dem Stopp zurückgenommen",
       "seen": "Gesehen, entfernen",
-      "stoppedBefore": "Gestoppt, bevor der Agent sie hatte",
-      "stoppedElsewhere": "Nicht gesendet: auf einem anderen Gerät gestoppt"
+      "stoppedBefore": "Gestoppt, bevor der Agent sie hatte"
     },
     "reason": {
       "no_connection": "keine Verbindung",

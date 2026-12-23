@@ -90,6 +90,9 @@ export interface Stop {
   /** The waiting messages this device wrote: they come back to it. What others
    *  wrote stays in the chat as not sent. */
   own: string[];
+  /** Those of others that were seen waiting when it was pressed. What is in
+   *  neither list was written after it, and runs. */
+  others: string[];
   /** Only this turn. For a stop that goes out late: what runs by then can be
    *  another one, which nobody wanted to stop (409 `turn_over`). */
   turn?: string;
@@ -234,10 +237,10 @@ export function httpTransport(chatId: string): Transport {
       return back && withOrigin(back);
     },
     dismiss: (id) => call(`${messagePath(id)}/dismiss`, { method: "POST" }),
-    cancel: async ({ stopId, own, turn }) => {
+    cancel: async ({ stopId, own, others, turn }) => {
       const texts = (said: Stopped): Stopped => ({ withdrawn: Array.isArray(said.withdrawn) ? said.withdrawn.filter((m) => m && typeof m === "object").map(withOrigin) : [], kept: Array.isArray(said.kept) ? said.kept.filter((k) => typeof k === "string") : [] });
       try {
-        const said = await post<Stopped | undefined>("/cancel", { takeBack: own, stopId, ...(turn ? { turn } : {}) }, STOP_TIMEOUT_MS);
+        const said = await post<Stopped | undefined>("/cancel", { takeBack: own, others, stopId, ...(turn ? { turn } : {}) }, STOP_TIMEOUT_MS);
         return said && texts(said);
       } catch (e) {
         if (!(e instanceof Unreachable)) throw e;

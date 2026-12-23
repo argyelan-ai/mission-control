@@ -422,7 +422,7 @@ const dev = {
   /** Whose server this is: `check.mjs` asks before it touches anything. */
   token: () => ({ token: arg("--token", null), real: false }),
   reset: () => {
-    Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, opening: false, doubt: false, full: false });
+    Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, slowStop: false, opening: false, doubt: false, full: false });
     reset();
   },
   /** Nobody answers, and every open connection breaks. */
@@ -436,6 +436,8 @@ const dev = {
   fill: () => ((trouble.full = true), { count: 3, called: [TEXTS.title, "A very long title"] }),
   /** From now on a stop cannot be confirmed. */
   stopFails: ({ on = true }) => void (trouble.stopFails = on),
+  /** The agent takes five seconds to end what it does. */
+  slowStop: ({ on = true }) => void (trouble.slowStop = on),
   opening: () => void (trouble.opening = true),
   delay: ({ ms }) => void (trouble.delay = ms),
   /** {match, times, status, reason} refuses; {match, dropAnswer} does the work and cuts the answer. */
@@ -630,10 +632,12 @@ async function command(req, chat, rest, raw) {
     // Only what the asking device wrote goes back to it; the rest stays as not sent.
     const own = Array.isArray(body.takeBack) ? body.takeBack : body.takeBack ? [...chat.queue] : [];
     const withdrawn = chat.turn ? own.filter((m) => chat.queue.includes(m)).map((m) => withdraw(chat, m)[1]).filter((m) => m?.messageId) : [];
-    if (chat.turn && Array.isArray(body.takeBack)) for (const m of chat.queue) if (["queued", "accepted"].includes(chat.sent.get(m).state)) Object.assign(chat.sent.get(m), { state: "lost", reason: "cancelled" });
+    // `others`: those the view saw waiting. What is in neither list was written after the press, and runs.
+    if (chat.turn && Array.isArray(body.takeBack)) for (const m of chat.queue) if ((!body.others || body.others.includes(m)) && ["queued", "accepted"].includes(chat.sent.get(m).state)) Object.assign(chat.sent.get(m), { state: "lost", reason: "cancelled" });
     if (chat.turn) {
-      Object.assign(chat.turn, { stopped: true, unsure: trouble.stopFails });
       const { id: turn } = chat.turn;
+      if (trouble.slowStop) await sleep(5_000);
+      if (chat.turn?.id === turn) Object.assign(chat.turn, { stopped: true, unsure: trouble.stopFails });
       while (chat.turn?.id === turn) await sleep(20);
       chat.setState({ lastStop: { turn, outcome, at: stamp() } });
       return [202, { withdrawn }];

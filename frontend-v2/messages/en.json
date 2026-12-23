@@ -6792,8 +6792,7 @@
       "withdrawn": "You took this message back. The agent’s record shows that it ran.",
       "found": "Taken back with the stop",
       "seen": "Seen, remove it",
-      "stoppedBefore": "Stopped before the agent had it",
-      "stoppedElsewhere": "Not sent: stopped on another device"
+      "stoppedBefore": "Stopped before the agent had it"
     },
     "reason": {
       "no_connection": "no connection",
