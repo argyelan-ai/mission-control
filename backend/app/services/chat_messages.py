@@ -135,11 +135,35 @@ def has_entry(session: AsyncSession, *, after: datetime | None = None):
     return or_(*map(in_, _both_events if postgres else [_events]))
 
 
+def _turn_of(session: AsyncSession, *, earlier: bool):
+    """Whether the journal has a turn of this message: of an earlier attempt
+    than the row's (``earlier``), else of this attempt or a later one."""
+    postgres = session.bind is None or session.bind.dialect.name == "postgresql"
+
+    def in_(t: Any) -> Any:
+        attempt = t.c.payload["attempt"].as_integer()
+        return exists().where(
+            t.c.chat_id == _rows.c.chat_id, t.c.kind == "turn", t.c.payload["message"].as_string() == _rows.c.message_id,
+            attempt < _rows.c.attempt if earlier else attempt >= _rows.c.attempt)
+
+    return or_(*map(in_, _both_events if postgres else [_events]))
+
+
+def _waits_beside_an_older_entry(session: AsyncSession):
+    """The entry ``msg:<id>`` is the same for every attempt, so after a Try
+    again it says only that an earlier one began. A turn says which attempt it
+    is: the second attempt waits until one of its own has begun. That means
+    something only where turns are written at all, which is the case when an
+    earlier attempt has one; else (an agent without a journal) the entry
+    decides, as it always did."""
+    return (ChatSentMessage.attempt > 1) & _turn_of(session, earlier=True) & ~_turn_of(session, earlier=False)
+
+
 def _no_entry_yet(session: AsyncSession):
     """The words of the daemon are the last thing MC heard, not what is true
     now: it answers ``queued`` to every message, and nobody notes that its
     turn began. The entry says that. Only a new attempt waits beside one."""
-    return ~has_entry(session) | (ChatSentMessage.state.is_(None) & (ChatSentMessage.attempt > 1))
+    return ~has_entry(session) | (ChatSentMessage.attempt > 1) & ChatSentMessage.state.is_(None) | _waits_beside_an_older_entry(session)
 
 
 # ── The row ──────────────────────────────────────────────────────────────
