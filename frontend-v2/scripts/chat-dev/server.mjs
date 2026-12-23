@@ -231,7 +231,7 @@ const PLAY = {
     await a.grow(`It is called ${got?.name ?? "nothing"} now.`);
   },
   form: async (a) => {
-    await a.ask("Two things before I start:", { type: "object", properties: { where: { type: "string", title: "Where should it run?", oneOf: [{ const: "local", title: "On this machine" }, { const: "box", title: "On the box" }] }, where__other: { type: "string" }, when: { type: "array", title: "When?", items: { anyOf: [{ const: "now", title: "Now" }, { const: "night", title: "At night" }] } }, note: { type: "string", title: "Anything else?" } } });
+    await a.ask("Answer 3 questions", { type: "object", properties: { where: { type: "string", title: "Where should it run?", oneOf: [{ const: "local", title: "On this machine" }, { const: "box", title: "On the box" }] }, where__other: { type: "string" }, when: { type: "array", title: "When?", items: { anyOf: [{ const: "now", title: "Now" }, { const: "night", title: "At night" }] } }, note: { type: "string", title: "Anything else?" } } }, { counted: true });
     await a.grow("Thanks, I have what I need.");
   },
   // Plan mode was on, and the agent did not take it on again: the message stays out.

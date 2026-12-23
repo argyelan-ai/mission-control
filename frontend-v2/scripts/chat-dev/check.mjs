@@ -1118,6 +1118,11 @@ const CHECKS = {
     await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
     const send = p.btn(M.chat.question.send);
     assert(await send.isDisabled(), "not complete yet");
+    // The agent's program heads several questions by counting them, in English.
+    if (!onlyDev("a heading that only counts, in the person's language")) {
+      const words = await p.page.getByRole("region", { name: M.chat.question.aria }).innerText();
+      assert(words.startsWith(LANG === "de" ? "3 Fragen" : "3 questions") && !words.includes("Answer 3"), "a heading that only counts, in the person's language");
+    }
     await p.btn(/On the box/).click();
     await p.btn(/Now/).click();
     await p.btn(/At night/).click();

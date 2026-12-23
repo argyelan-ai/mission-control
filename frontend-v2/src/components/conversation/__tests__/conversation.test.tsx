@@ -332,6 +332,30 @@ describe("a form", () => {
     expect(reply.mock.calls).toEqual([["q", "accept", { n: 3 }, null]]);
   });
 
+  const asked = async (properties: object, more: Record<string, unknown>) => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("q", asks(properties, { message: "Answer 2 questions", ...more }), { turn: "T" });
+    await show();
+  };
+  const TWO = { c: { type: "string", title: "Colour", oneOf: COLOURS }, c__other: { type: "string", title: "Other" }, w: { type: "string", title: "When", oneOf: [{ const: "n", title: "Now" }] } };
+  it.each([
+    ["open", {}],
+    ["answered", { status: "answered", answer: { c: "r1", w: "n" } }],
+  ])("a heading that only counts is said in the person's language: %s", async (_, more) => {
+    await asked(TWO, { counted: true, ...more });
+    expect(screen.getByText("2 questions")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("Answer 2 questions");
+  });
+
+  it.each([
+    ["without the sign", TWO, {}],
+    ["with a sign nobody knows", TWO, { counted: "yes" }],
+    ["with nothing to count", null, { counted: true, schema: null }],
+  ])("a heading is shown as it is: %s", async (_, properties, more) => {
+    await asked(properties ?? {}, more);
+    expect(screen.getByText("Answer 2 questions")).toBeInTheDocument();
+  });
+
   it("shows the words that were chosen, not the values behind them", async () => {
     server.write("t", turn("running"), { turn: "T" });
     server.write("q", asks({ c: { type: "string", oneOf: COLOURS }, w: { type: "array", items: { anyOf: [{ const: "n", title: "Now" }, { const: "l", title: "Later" }] } }, ok: { type: "boolean" } }, { status: "answered", answer: { c: "r1", w: ["n", "l"], ok: true } }), { turn: "T" });

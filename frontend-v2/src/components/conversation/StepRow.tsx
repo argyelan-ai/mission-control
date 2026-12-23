@@ -8,6 +8,7 @@ import { Spinner } from "@/components/foundation/Indicators";
 import type { LineDiff } from "@/lib/chatCore/lineDiff";
 import { plain, stepDiffs, testSummary, type Note, type Step, type StepKind } from "@/lib/chatCore/steps";
 import type { RequestEvent } from "@/lib/chatCore/types";
+import { countedOf } from "@/lib/questionFields";
 import { serverNow } from "@/lib/chatCore/transport";
 import { useNow } from "@/hooks/useNow";
 import { maskSecrets } from "@/lib/maskSecrets";
@@ -74,6 +75,13 @@ function Meta({ step, diffs, frozen }: { step: Step; diffs: LineDiff[]; frozen: 
   return null;
 }
 const sum = (diffs: LineDiff[], of: "additions" | "deletions") => diffs.reduce((n, d) => n + d[of], 0);
+
+/** What was asked, on the row that stays. */
+function Asked({ step }: { step: Step }) {
+  const t = useTranslations("chat.question");
+  const count = step.request ? countedOf(step.request) : null;
+  return <>{count ? t("count", { count }) : step.text}</>;
+}
 
 function Answered({ request }: { request: RequestEvent }) {
   const t = useTranslations("chat.question");
@@ -192,7 +200,7 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
     const row = (
       <>
         <span className={cn("shrink-0", active ? "text-ui-foreground" : "text-ui-foreground/80")}>{word}</span>
-        <span className={cn("min-w-0 shrink-[999] truncate text-ui-muted-foreground", MACHINE.has(step.kind) || unknown ? "font-mono text-xs" : "text-sm")}>{step.kind === "ask" ? step.text : unknown ? [step.name, object].filter(Boolean).join(" · ") : object}</span>
+        <span className={cn("min-w-0 shrink-[999] truncate text-ui-muted-foreground", MACHINE.has(step.kind) || unknown ? "font-mono text-xs" : "text-sm")}>{step.kind === "ask" ? <Asked step={step} /> : unknown ? [step.name, object].filter(Boolean).join(" · ") : object}</span>
         <span className="ml-auto min-w-0 overflow-hidden pl-2 text-xs whitespace-nowrap @max-[13rem]:ml-0 @max-[13rem]:basis-full @max-[13rem]:pl-0 @max-[13rem]:empty:hidden text-ui-muted-foreground tabular-nums"><Meta step={step} diffs={diffs} frozen={frozen} /></span>
       </>
     );

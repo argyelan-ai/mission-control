@@ -59,7 +59,7 @@ function translate(ev: ChatEvent, answers: Map<string, ElicitationResultEvent>):
     case "elicitation": {
       const answer = answers.get(ev.elicitationId);
       // No turn, so nothing can be open: an old card without an answer ran out.
-      return { kind: "request", type: "question", status: answer?.status ?? "expired", message: ev.message, schema: ev.schema, answer: answer?.content };
+      return { kind: "request", type: "question", status: answer?.status ?? "expired", message: ev.message, counted: ev.counted, schema: ev.schema, answer: answer?.content };
     }
     case "command":
       return { kind: "notice", text: ev.command };
