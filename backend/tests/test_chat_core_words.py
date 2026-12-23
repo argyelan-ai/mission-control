@@ -357,6 +357,17 @@ async def test_a_message_that_could_not_be_stored_goes_out_and_is_put_right(tmp_
     def gone():
         raise OperationalError("x", {}, Exception("gone"))
 
+    # All sessions of these tests share ONE SQLite connection, so what stores
+    # the message in the background must not meet the ingester: a commit met
+    # its read. On Postgres each session has a connection of its own.
+    ingested, keep = asyncio.Event(), chat_messages._keep
+
+    async def later(kept):
+        if chat_messages.database.async_session_maker is not gone:
+            await ingested.wait()
+        return await keep(kept)
+
+    monkeypatch.setattr(chat_messages, "_keep", later)
     monkeypatch.setattr(chat_messages, "LATER_S", (0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05))
     monkeypatch.setattr(chat_messages.database, "async_session_maker", gone)
     await agent_chat_input.send_text(agent, "precious", origin="operator")
@@ -365,6 +376,8 @@ async def test_a_message_that_could_not_be_stored_goes_out_and_is_put_right(tmp_
     monkeypatch.setattr(database, "async_session_maker", _db)
     j.write(j.user(message_id, "precious"))
     await to_end(source(j, chat.id))
+    assert (await _shown(chat.id, f"msg:{message_id}"))["record"] == "none", "not stored yet"
+    ingested.set()
     for task in list(chat_messages.LATER):
         await task
     said = await _shown(chat.id, f"msg:{message_id}")
