@@ -1118,7 +1118,7 @@ async def keep_answer(
     return KeptAnswer(agent, chat_id, row, True) if words.keeping() else None
 
 
-async def _keep_with_question(agent: Any, chat_id: str | None, row: ChatSentAnswer, seen: str | None, must: bool) -> None:
+async def _keep_with_question(agent: Any, chat_id: str | None, row: ChatSentAnswer, seen: str | None, must: bool = True) -> None:
     """The question is looked at and stored with its answer in one step,
     under the chat's lock: no line of the journal comes in between. ``must``:
     without the comparison nothing goes out."""
