@@ -284,7 +284,8 @@ The last line of a key counts: **`request_opened` after `request_closed` under t
 again** (the harness asked again about the same call). `call` of a question: the step that asks it, missing when nobody
 knows. omp asks before it names the call, so the question waits for it, half a second at most, and is then written
 **once**. Nothing is added to it later: that would look like an exchange. With the call come the words of a question that
-has no choices, which omp leaves out of its form when it asks several. No request stays open after its turn's end.
+has no choices, which omp leaves out of its form when it asks several. A call
+asks once; two questions that look alike without those words get none, because nobody can say which is whose. No request stays open after its turn's end.
 
 ### State
 

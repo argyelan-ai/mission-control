@@ -460,6 +460,80 @@ def test_two_calls_that_fit_are_no_answer(m):
     assert "call" not in one and one["schema"] == _form(COLOUR, NAME)
 
 
+def _free(*words):
+    return [{"id": w, "question": w, "options": []} for w in words]
+
+
+def _fields(m):
+    return {x["key"][4:]: (x["data"].get("call"), [f.get("title") for f in x["data"]["schema"]["properties"].values()])
+            for x in written(m, "request_opened")}
+
+
+OTHER = "Other (type your own)"
+
+
+def _ask_as(m, request_id, questions):
+    m.question_opened(request_id, f"Answer {len(questions)} questions", _form(*questions))
+
+
+def test_a_call_asks_only_once(m):
+    """The first one still waits for its answer, and looks the same."""
+    m.turn_started("go")
+    server, file = _free("Name of the server?", "Its port?"), _free("Which file to delete?", "Why?")
+    _ask_as(m, "el-1", server)
+    _calls(m, *server, call="c1")
+    _ask_as(m, "el-2", file)
+    assert list(_fields(m)) == ["el-1"]
+    _calls(m, *file, call="c2")
+    assert _fields(m) == {"el-1": ("c1", ["Name of the server?", "Its port?"]), "el-2": ("c2", ["Which file to delete?", "Why?"])}
+
+
+@pytest.mark.parametrize("due", [False, True])
+def test_two_that_look_alike_get_no_words(m, due):
+    """Which call belongs to which, nobody can say: also when the first has
+    waited its time and gone without."""
+    m.turn_started("go")
+    one, two = _free("A1", "A2"), _free("B1", "B2")
+    _ask_as(m, "el-1", one)
+    if due:
+        m.question_due("el-1")
+    _ask_as(m, "el-2", two)
+    _calls(m, *two, call="cB")
+    _calls(m, *one, call="cA")
+    m.question_due("el-1")
+    m.question_due("el-2")
+    assert _fields(m) == {"el-1": (None, [OTHER, OTHER]), "el-2": (None, [OTHER, OTHER])}
+
+
+def test_a_call_that_came_first_is_not_given_away_twice(m):
+    m.turn_started("go")
+    one, two = _free("A1", "A2"), _free("B1", "B2")
+    _calls(m, *one, call="cA")
+    _ask_as(m, "el-1", one)
+    _ask_as(m, "el-2", two)
+    m.question_due("el-2")
+    assert _fields(m)["el-2"] == (None, [OTHER, OTHER])
+
+
+def test_a_late_call_is_not_given_to_the_next_question(m):
+    m.turn_started("go")
+    one, two = _free("A1", "A2"), _free("B1", "B2")
+    _ask_as(m, "el-1", one)
+    m.question_due("el-1")
+    _calls(m, *one, call="cA")
+    _ask_as(m, "el-2", two)
+    m.question_due("el-2")
+    assert _fields(m)["el-2"] == (None, [OTHER, OTHER])
+
+
+def test_a_question_outside_every_turn_ends_with_its_process(m):
+    _asks(m, COLOUR)
+    m.interrupt("next_start")
+    m.turn_started("next")
+    m.turn_ended("completed")
+    assert [x["type"] for x in written(m) if x["type"].startswith("request_")] == ["request_opened", "request_closed"]
+
+
 def test_a_call_that_is_over_asks_nothing(m):
     m.turn_started("go")
     _calls(m, COLOUR)

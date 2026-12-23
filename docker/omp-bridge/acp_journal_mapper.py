@@ -238,6 +238,8 @@ class JournalMapper:
         self._loose: Optional[dict] = None  # what the harness says outside every turn
         self._requests: dict[str, dict] = {}
         self._early: dict[str, dict] = {}  # questions that wait for their call
+        self._nameless: dict[str, dict] = {}  # those that went without one
+        self._named: set[str] = set()  # calls that have their question
         self._state: dict[str, Any] = {}
         self._usage_window: Optional[dict] = None
         self._cost: Optional[dict] = None
@@ -372,6 +374,7 @@ class JournalMapper:
         self._end_segments(turn, incomplete=incomplete)
         for request_id in list(self._early):
             self.question_due(request_id)
+        self._nameless.clear()
         self._settle_reports(turn, last=True)
         for step in turn["tools"].values():
             if step["data"]["status"] == "running":
@@ -398,6 +401,8 @@ class JournalMapper:
         for turn in turns:
             self._end(turn, INTERRUPTED, by=by, code=code, incomplete=True)
         self.helpers_gone(INTERRUPTED)
+        for request_id in list(self._early):
+            self.question_due(request_id)
         for request_id in list(self._requests):
             self.request_closed(request_id, "expired", reason=code)
         for message_id in list(self.accepted):
@@ -663,28 +668,44 @@ class JournalMapper:
         data = {"message": message, "schema": schema, "plan_approval": bool(plan_approval)}
         if _is_ask_form(schema):
             calls = [(call, step["data"]["input"]) for turn in self._turns() for call, step in turn["tools"].items()
-                     if step["data"]["status"] == "running" and asks_this(step["data"]["input"], message, schema)]
+                     if step["data"]["status"] == "running" and call not in self._named
+                     and asks_this(step["data"]["input"], message, schema)]
             if not calls:
                 turn = self.prompt or self.own
                 self._early[request_id] = {"turn": turn["id"] if turn else None, "data": data}
                 self._touch(True)
                 return request_id
-            if len(calls) == 1:
-                data = _with_call(data, *calls[0])
+            if len(calls) == 1 and not self._look_alike(calls[0][1]):
+                data = self._named_by(data, *calls[0])
         return self._request_opened(request_id, "question", data)
 
+    def _named_by(self, data: dict, call: str, given: dict) -> dict:
+        self._named.add(call)  # a call asks once
+        return _with_call(data, call, given)
+
+    def _look_alike(self, given: dict) -> list[str]:
+        """The questions this call could be asking that have no call: those
+        that wait for one, and those that went without."""
+        nameless = {k: e["data"] for k, e in self._early.items()} | self._nameless
+        return [k for k, d in nameless.items() if asks_this(given, d["message"], d["schema"])]
+
     def question_due(self, request_id: str) -> None:
-        """No call has come for it."""
+        """No call has come for it, or nobody can say which."""
         early = self._early.pop(request_id, None)
         if early is not None:
+            if "call" not in early["data"]:
+                self._nameless[request_id] = early["data"]
             self._request_opened(request_id, "question", early["data"], of=early["turn"])
 
     def _call_has_come(self, call: str, given: dict) -> None:
-        for request_id, early in list(self._early.items()):
-            data = early["data"]
-            if asks_this(given, data["message"], data["schema"]):
-                early["data"] = _with_call(data, call, given)
-                return self.question_due(request_id)
+        """Two questions that differ only in words omp leaves out look alike:
+        then none of them gets any, because they could be the other's."""
+        fits = self._look_alike(given)
+        if len(fits) == 1 and fits[0] in self._early:
+            early = self._early[fits[0]]
+            early["data"] = self._named_by(early["data"], call, given)
+        for request_id in fits:
+            self.question_due(request_id)
 
     def _request_opened(self, request_id: str, request: str, data: dict, of: Optional[str] = None) -> str:
         """``of``: the turn it was asked in, when that one is ending."""
@@ -1227,6 +1248,7 @@ class JournalMapper:
         self._requests = {key[4:]: {"turn": line.get("turn")}
                           for key, line in left.requests.items()}
         self._early = state["early"] if isinstance(state.get("early"), dict) else {}
+        self._named = {call for line in left.requests.values() if isinstance(call := (line.get("data") or {}).get("call"), str)}
         self.accepted = {m: {k: line.get(k) for k in ("attempt", "origin", "queued", "text")}
                          for m, line in left.messages.items()}
         self._usage_window = state.get("usage_window") or left.last_end.get("context")

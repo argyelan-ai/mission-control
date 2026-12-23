@@ -578,6 +578,9 @@ async def test_a_new_chat_says_what_it_will_begin_with(new_chat):
     ({"newChat": [MODES, LEVELS, MODEL]}, {"model": "mc-openai/other"}),
     ({"newChat": [], "configOptions": [MODES, LEVELS, MODEL]}, {}),
     ({"configOptions": [MODES, LEVELS, MODEL]}, {}),
+    ({"newChat": [MODES, LEVELS, {**MODEL, "currentValue": "other/big"}]}, {}),
+    ({"newChat": [MODES, LEVELS, {**MODEL, "currentValue": "other/big"}]}, {"model": "mc-openai/big"}),
+    ({"configOptions": [MODES, LEVELS, {**MODEL, "currentValue": "mc-openai/old"}]}, {"agent_default": True}),
 ])
 async def test_what_is_not_known_of_it_is_not_claimed(new_chat, said, chat):
     doc = await new_chat(said, **chat)
