@@ -66,6 +66,11 @@ const overTheEdge = (page) => page.evaluate(() => {
     for (let x = e; x; x = x.parentElement) if (x.matches("pre, table, .overflow-x-auto, .overflow-auto, .sr-only") || (getComputedStyle(x).textOverflow === "ellipsis" && x.scrollWidth > x.clientWidth)) return true;
     return false;
   };
+  /** Only for a screen reader: a pixel, whatever its words measure. */
+  const unseen = (e) => {
+    for (let x = e; x; x = x.parentElement) if (x.clientWidth <= 1 && getComputedStyle(x).position === "absolute" && getComputedStyle(x).overflow === "hidden") return true;
+    return false;
+  };
   const over = (r) => r.width > 1 && (r.right > wide + 1 || r.left < -1) && r.bottom > -high && r.top < 2 * high;
   const note = (what, r) => found.add(`"${what.trim().slice(0, 40)}" ${r.left < -1 ? Math.round(-r.left) : Math.round(r.right - wide)} px ${r.left < -1 ? "left" : "right"}`);
   // Far above or below nothing is looked at: a long chat has thousands of parts.
@@ -87,7 +92,7 @@ const overTheEdge = (page) => page.evaluate(() => {
       rects = [...range.getClientRects()];
     }
     const bad = rects.find(over);
-    if (bad && e.checkVisibility({ visibilityProperty: true }) && !cut(e)) note(n.nodeType === 1 ? e.getAttribute("aria-label") || e.innerText || e.tagName : n.data, bad);
+    if (bad && e.checkVisibility({ visibilityProperty: true }) && !cut(e) && !unseen(e)) note(n.nodeType === 1 ? e.getAttribute("aria-label") || e.innerText || e.tagName : n.data, bad);
   }
   return [...found];
 });
@@ -182,6 +187,8 @@ async function open(chat, { on = ctx, wait = true } = {}) {
     text: () => page.locator("main").innerText(),
     /** What is said aloud must fit what is seen. */
     hears: (words, when) => until(async () => (await page.locator('[data-region="say"]').textContent()) === words, `${when}: says aloud "${words}"`),
+    /** The messages from top to bottom. */
+    order: () => page.locator("article").evaluateAll((l) => l.map((e) => e.querySelector("p").textContent)),
   };
   // Before it is loaded nothing can be sent: whoever cuts the line then checks something else.
   if (wait) await page.locator("article, section[data-turn]").or(page.getByText(T.empty, { exact: true })).first().waitFor();
@@ -466,6 +473,14 @@ const CHECKS = {
             assert(b.y >= -0.5 && b.y + b.height <= 480.5, `${low}: ${name} is in the picture (${Math.round(b.y)} to ${Math.round(b.y + b.height)})`);
           }
           same(await seen(), T.composer.stop, `${low}: stop is in sight`);
+          // With one line of text every choice is in sight at once, whole, without scrolling.
+          if (text === before) {
+            const room = await line.boundingBox();
+            for (const n of names) {
+              const b = await p.btn(n, line).boundingBox();
+              assert(b.y >= room.y - 1 && b.y + b.height <= room.y + room.height + 1, `${low}: "${n}" is in sight, whole (${Math.round(b.y)} to ${Math.round(b.y + b.height)} in ${Math.round(room.y)} to ${Math.round(room.y + room.height)})`);
+            }
+          }
           for (const n of names) {
             await p.btn(n, line).scrollIntoViewIfNeeded();
             const b = await p.btn(n, line).boundingBox();
@@ -712,6 +727,27 @@ const CHECKS = {
     const ran = userEntries(await p.look()).sort((a, b) => a.seq - b.seq).map((e) => e.event.text);
     same(ran, ["short", "short, the first", "short, the second", "short, the third", "short, the fourth"], "in the order they were sent, none lost, none twice");
     await p.shot("06b-agent-starts-again");
+    await p.btn(T.message.retry).click();
+    await until(async () => (await p.look()).entries.filter((e) => e.event.kind === "turn" && e.event.reason === "completed").length === 5, "the one that never ran can still be sent, and runs", 60_000);
+    await until(async () => (await p.btn(T.message.retry).count()) === 0, "and is no fault any more");
+    same(await p.order(), ["short", "short, the second", "short, the third", "short, the fourth", "short, the first"], "it stands where it ran, and only there");
+    await p.page.reload();
+    await p.turns.last().waitFor();
+    same(await p.order(), ["short", "short, the second", "short, the third", "short, the fourth", "short, the first"], "also after a reload");
+    await p.shot("06c-sent-again");
+  },
+  "a message that never ran SEN-05": async () => {
+    if (server.real) throw new NotThere("the real agent always confirms plan mode; its outage is a path of its own");
+    const p = await open("playground");
+    await p.say("planless");
+    await until(async () => (await p.phase("planless")) === "broken", "the agent did not get it");
+    await p.hears(T.message.lost, "a message the agent did not get");
+    await p.say("hello there");
+    await p.ended(2);
+    same(await p.btn(T.message.retry).count(), 1, "it can still be sent, though a later one has run");
+    await p.btn(T.message.retry).click();
+    await until(async () => (await p.order()).join() === "hello there,planless", "it goes to the end, and stands only there");
+    await p.shot("06d-sent-again-at-the-end");
   },
   "a chat without a stream EIN-06 SEN-02": async () => {
     for (const are of ["silent", "refused"]) {
@@ -863,6 +899,10 @@ const CHECKS = {
     assert(server.real || inner, "wide content scrolls in itself");
     await p.page.locator("table").scrollIntoViewIfNeeded();
     await p.shot("05h-markdown");
+    if (!server.real) {
+      await p.page.getByRole("heading", { name: T.prose.footnotes }).waitFor();
+      assert(!(await p.text()).includes("(/"), "the way back from a footnote is no address");
+    }
   },
   "many GES-04": async () => {
     const p = await open("playground");
@@ -1060,6 +1100,17 @@ const CHECKS = {
     for (const name of called) assert(names.some((x) => x.includes(name)), `by the name of the chat, "${name}" (${names.join(" | ")})`);
     assert((await p.text()).includes(T.reason.chats_busy), "the message says why it did not go out");
     await p.hears(T.message.notSent, "after a refusal");
+    if (PHONE) {
+      // The keyboard is open: the message that did not go out stays in sight beside the list.
+      await p.page.setViewportSize({ width: 390, height: 480 });
+      await sleep(300);
+      await p.shot("05w-all-places-taken-keyboard");
+      const [thread, list] = await Promise.all([p.page.locator("[data-scroller]"), note].map((l) => l.boundingBox()));
+      const said = await p.page.getByText(T.reason.chats_busy).boundingBox();
+      assert(said.y >= thread.y - 1 && said.y + said.height <= thread.y + thread.height + 1, `why it did not go out is in sight (${Math.round(said.y)} in ${Math.round(thread.y)} to ${Math.round(thread.y + thread.height)})`);
+      assert(list.y >= thread.y + thread.height - 1, "and the list does not lie over it");
+      await p.page.setViewportSize({ width: 390, height: 844 });
+    }
     await p.shot("05w-all-places-taken");
     const was = p.page.url();
     await chats.first().click();

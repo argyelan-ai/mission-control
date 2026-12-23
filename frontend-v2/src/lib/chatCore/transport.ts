@@ -9,8 +9,8 @@
  */
 import { BASE_URL, getToken } from "@/lib/authToken";
 import { withStreamTicket } from "@/lib/streamTicket";
-import { attachments, whoOf } from "./clean";
-import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, LivePart, Origin, SentAttachment } from "./types";
+import { attachments, cleanState, whoOf } from "./clean";
+import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, Known, LivePart, Origin, SentAttachment } from "./types";
 
 /** The server answered "no". `reason` is a code the view translates. */
 export interface Stopped {
@@ -22,6 +22,8 @@ export interface Stopped {
 export interface Busy {
   limit: number | null;
   chats: { chatId: string; title: string | null }[];
+  /** One of them has finished since: there is a place. */
+  free?: boolean;
 }
 
 export class Refused extends Error {
@@ -89,6 +91,8 @@ export interface Transport {
    *  not be read any more: an `EventSource` only says "error", so this also
    *  tells a deleted chat from a missing connection. */
   changes(rev: number): Promise<EntriesPage>;
+  /** Does another chat work? */
+  works(chatId: string): Promise<Known>;
   stream(afterRev: number, handlers: StreamHandlers): () => void;
   /** Sending the same id again never makes a second message (§5.2).
    *  `delivery: null` = accepted, and nobody knows more yet (a chat that is
@@ -202,6 +206,7 @@ export function httpTransport(chatId: string): Transport {
     newest: () => call(`${base}/entries?limit=${PAGE}`),
     older: (before) => call(`${base}/entries?limit=${OLDER_PAGE}&before=${encodeURIComponent(before)}`),
     changes: (rev) => call(`${base}/entries?limit=${PAGE}&after_rev=${rev}`),
+    works: async (other) => (cleanState((await call<EntriesPage>(`${chatPath(other)}/entries?limit=1`)).state)?.working ?? "unknown"),
     stream: (afterRev, handlers) => openStream(`${BASE_URL}${base}/events?after_rev=${afterRev}`, handlers),
     send: ({ messageId, text, attachments }) => post("/messages", { messageId, text, attachments: attachments.map((a) => a.id) }),
     message: async (id) => {

@@ -986,7 +986,8 @@ describe("after a stop every waiting message is accounted for", () => {
       out = false;
       s = await open(over); // signed in again
       await tick();
-    } else expect(s.getSnapshot().notice?.code).toBe("stop_unanswered");
+      // Nothing works any more: no word that it can be stopped again.
+    } else expect(s.getSnapshot().notice).toBeNull();
     expect(back(s)).toEqual([["whole a", "returned"], ["whole b", "returned"]]);
   });
 

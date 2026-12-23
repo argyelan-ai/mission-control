@@ -34,10 +34,9 @@ function useLabel(item: TurnItem, stopping: boolean, stopOpen: boolean, silent: 
   if (turn.status === "running") return stopping ? t("composer.stopping") : stopOpen ? t("turn.stopOpen") : item.waiting.length ? t("composer.waiting") : lost ? t(lost === "connection" ? "turn.cutOff" : "turn.wasWorking") : silent ? t("turn.silent") : t("turn.working");
   if (turn.code === "stop_incomplete") return t("turn.stopOpen");
   const ms = turn.beginning === "unknown" ? null : between(turn.began ?? turn.ts, turn.ended_at);
-  if (ms === null) return t("turn.workedNoTime");
-  const worked = Math.max(0, ms - waitedFor(item.steps, Date.parse(turn.ended_at ?? "")));
   const key = turn.reason === "cancelled" ? "stopped" : turn.reason === "error" || turn.reason === "interrupted" ? "broken" : "worked";
-  return t(`turn.${key}`, { duration: duration(t, worked) });
+  if (ms === null) return t(`turn.${key}NoTime`);
+  return t(`turn.${key}`, { duration: duration(t, Math.max(0, ms - waitedFor(item.steps, Date.parse(turn.ended_at ?? "")))) });
 }
 
 function HeaderIcon({ item, frozen }: { item: TurnItem; frozen: boolean }) {

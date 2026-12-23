@@ -5,6 +5,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Prose } from "../Prose";
 import en from "../../../../messages/en.json";
 import { Guard } from "../Guard";
 import { FakeServer, answer, command, said, stamp, state, thought, turn } from "@/lib/chatCore/__tests__/fakeServer";
@@ -221,6 +222,86 @@ describe("try again", () => {
     await tick();
     expect(ids[0]).toBe("x");
     expect(ids[1]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe("a message that never ran", () => {
+  const M = en.conversation.message;
+  const failed = (message: string, more: object = {}) => turn("ended", { message, reason: "error", code: "rpc_error", ...more });
+  const article = (text: string) => [...document.querySelectorAll("article")].find((a) => a.textContent!.includes(text)) as HTMLElement;
+  const retry = (text: string) => within(article(text)).queryByRole("button", { name: M.retry });
+  /** The messages and the heads of their turns, from top to bottom. */
+  const order = () => [...document.querySelectorAll("article, section[data-turn]")].map((e) => (e.tagName === "ARTICLE" ? e.querySelector("p")!.textContent : "turn"));
+  const outage = () => {
+    server.write("t1", failed("a"), { turn: "T1" });
+    server.write("msg:a", said("the first", "a"), { turn: "T1" });
+    server.write("x1", { kind: "error", code: "process_exit", text: "" } as EntryEvent, { turn: "T1" });
+    server.write("t2", turn("ended", { message: "b" }), { turn: "T2" });
+    server.write("msg:b", said("the second", "b"), { turn: "T2" });
+    server.write("a2", answer("Done."), { turn: "T2" });
+  };
+
+  it("keeps 'try again', also when later ones have run", async () => {
+    outage();
+    await show();
+    expect(retry("the first")).toBeEnabled();
+    expect(retry("the second")).toBeNull();
+  });
+
+  it.each([
+    ["a step", { kind: "tool", tool_kind: "execute", name: "bash", title: "$ ls", status: "done" }],
+    ["a thought", { kind: "thinking", text: "hm" }],
+    ["a half answer", { kind: "message", role: "assistant", text: "Half an" }],
+  ])("but not when the agent had begun: %s", async (_, work) => {
+    outage();
+    server.write("w1", work as EntryEvent, { turn: "T1" });
+    await show();
+    expect(retry("the first")).toBeNull();
+  });
+
+  it("sent again it waits at the end, and says nothing of the old attempt any more", async () => {
+    outage();
+    server.state = state(1, { working: "yes", queue: [{ messageId: "a", origin: "operator", state: "queued", text: "the first" }] });
+    await show();
+    expect(order()).toEqual(["the second", "turn", "the first"]);
+    expect(article("the first")).toHaveTextContent(M.queued);
+    expect(retry("the first")).toBeNull();
+    expect(document.body).not.toHaveTextContent(M.broken);
+  });
+
+  it("the new attempt lost as well: it says so at the end, and can be sent again", async () => {
+    outage();
+    server.state = state(1, { queue: [{ messageId: "a", origin: "operator", state: "lost", text: "the first" }] });
+    await show();
+    expect(order()).toEqual(["the second", "turn", "the first"]);
+    expect(article("the first")).toHaveTextContent(M.lost);
+    expect(retry("the first")).toBeEnabled();
+  });
+
+  it("and runs there, once, with its answer below it", async () => {
+    outage();
+    server.write("t3", turn("ended", { message: "a", attempt: 2 }), { turn: "T3" });
+    server.write("a3", answer("The first is done."), { turn: "T3" });
+    await show();
+    expect(order()).toEqual(["the second", "turn", "the first", "turn"]);
+    expect(document.body).not.toHaveTextContent(M.broken);
+  });
+
+  it("broken off again in the middle, it is the newest one", async () => {
+    outage();
+    server.write("t3", failed("a", { attempt: 2, code: "provider_error" }), { turn: "T3" });
+    server.write("w3", command("ls", "done"), { turn: "T3" });
+    await show();
+    expect(order()).toEqual(["the second", "turn", "the first", "turn"]);
+    expect(retry("the first")).toBeEnabled();
+  });
+
+  it("an attempt that had begun to work stays where it was, with its message", async () => {
+    outage();
+    server.write("w1", command("ls", "done"), { turn: "T1" });
+    server.write("t3", turn("ended", { message: "a", attempt: 2 }), { turn: "T3" });
+    await show();
+    expect(order()).toEqual(["the first", "turn", "the second", "turn", "turn"]);
   });
 });
 
@@ -544,6 +625,18 @@ describe("says aloud how it ended", () => {
     expect(said_()).toBe(words);
   });
 
+  it("a stop that is confirmed later: then it has stopped", async () => {
+    server.write("t", turn("running"), { turn: "T" });
+    await show();
+    server.write("t", turn("ended", { reason: "error", code: "stop_incomplete" }), { turn: "T" });
+    server.push({ type: "state", state: state(2, { working: "unknown", canStop: "unknown", lastStop: { turn: "T", outcome: "incomplete", at: "a" } }) });
+    await tick();
+    expect(said_()).toBe(C.turn.stopUnconfirmed);
+    server.push({ type: "state", state: state(3, { lastStop: { turn: "T", outcome: "stopped", at: "b" } }) });
+    await tick();
+    expect(said_()).toBe(C.say.stopped);
+  });
+
   it("a turn that began and ended between two pictures", async () => {
     server.write("t0", turn("ended"), { turn: "S" });
     await show();
@@ -585,6 +678,124 @@ describe("says aloud how it ended", () => {
     fireEvent.click(button(C.loadOlder)!);
     await tick();
     expect(said_()).toBe("");
+  });
+});
+
+describe("all places taken", () => {
+  const B = en.conversation.busy;
+  const chats = [{ chatId: "1", title: "First work" }, { chatId: "2", title: "Second work" }];
+  const refused = async (works: (id: string) => Promise<"yes" | "no" | "unknown">) => {
+    transport = server.transport({ works, send: async () => { throw new Refused(409, "chats_busy", {}, { limit: 2, chats }); } });
+    await show();
+    fireEvent.change(field(), { target: { value: "one more" } });
+    fireEvent.click(button("Send")!);
+    await tick();
+  };
+  const note = () => document.querySelector('[data-region="busy"]')!;
+
+  it("the note follows who works now, and says when there is a place", async () => {
+    let done = false;
+    await refused(async (id) => (done && id === "1" ? "no" : "yes"));
+    await tick(12_000);
+    expect(note()).toHaveTextContent(B.these);
+    expect(note()).toHaveTextContent("First work");
+    done = true;
+    await tick(6_000);
+    expect(note()).not.toHaveTextContent("First work");
+    expect(note()).toHaveTextContent(`${B.free} ${B.still}`);
+    expect(note()).toHaveTextContent("Second work");
+    expect(note()).not.toHaveTextContent(B.these);
+  });
+
+  it("when all are done nobody is said to work, and nothing is asked any more", async () => {
+    const works = vi.fn(async () => "no" as const);
+    await refused(works);
+    await tick(6_000);
+    expect(note()).toHaveTextContent(B.free);
+    expect(note()).not.toHaveTextContent(B.still);
+    expect(within(note() as HTMLElement).queryAllByRole("listitem")).toEqual([]);
+    await tick(60_000);
+    expect(works).toHaveBeenCalledTimes(2);
+  });
+
+  it("who cannot be asked stays as it was said", async () => {
+    await refused(async () => { throw new Error("403"); });
+    await tick(12_000);
+    expect(note()).toHaveTextContent("First work");
+    expect(note()).toHaveTextContent(B.these);
+  });
+});
+
+it.each([
+  ["while it still works: it is said, with the button", "running", true],
+  ["when it has stopped meanwhile: nothing contradicts that", "ended", false],
+] as const)("a stop without an answer, then refused, %s", async (_, end, open) => {
+  server.write("t", turn("running"), { turn: "T" });
+  let asked = 0;
+  transport = server.transport({ cancel: async () => {
+    if (asked++) throw new Refused(429, "too_many");
+    throw new Unreachable("gone");
+  } });
+  await show();
+  fireEvent.click(button(en.conversation.composer.stop)!);
+  await tick();
+  server.write("t", turn(end, end === "ended" ? { reason: "cancelled" } : {}), { turn: "T" });
+  await tick();
+  const text = document.body.textContent!;
+  expect(text.includes(en.conversation.composer.stopOpen)).toBe(open);
+  expect(text).not.toContain(open ? "Stopped after" : en.conversation.notice.stop_unanswered);
+  expect(!!button(en.conversation.composer.stopAgain)).toBe(open);
+});
+
+it("a stop without an answer whose turn ends before the refusal arrives", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  let refuse = () => {};
+  let asked = 0;
+  transport = server.transport({ cancel: () => (asked++ ? new Promise((_, no) => { refuse = () => no(new Refused(429, "too_many")); }) : Promise.reject(new Unreachable("gone"))) });
+  await show();
+  fireEvent.click(button(en.conversation.composer.stop)!);
+  await tick();
+  server.write("t", turn("ended", { reason: "cancelled" }), { turn: "T" });
+  await tick();
+  refuse();
+  await tick();
+  expect(document.body).not.toHaveTextContent(en.conversation.notice.stop_unanswered);
+});
+
+it.each([
+  [{ reason: "error" }, en.conversation.turn.brokenNoTime],
+  [{ reason: "cancelled" }, en.conversation.turn.stoppedNoTime],
+  [{ reason: "completed" }, en.conversation.turn.workedNoTime],
+])("a turn whose beginning is lost still says how it ended: %j", async (end, words) => {
+  server.write("t", turn("ended", { ...end, beginning: "unknown" }), { turn: "T" });
+  await show();
+  expect(document.querySelector("section[data-turn]")).toHaveTextContent(words);
+});
+
+describe("the agent's text", () => {
+  const written = async (text: string) => {
+    server.write("a", answer(text));
+    await show();
+    return document.querySelector("section[data-turn]")!;
+  };
+  it("footnotes speak the person's language and lead to their place in the text", async () => {
+    const at = await written("A claim.[^1]\n\n[^1]: The proof.");
+    expect(within(at as HTMLElement).getByRole("heading", { name: en.conversation.prose.footnotes })).toBeInTheDocument();
+    expect(within(at as HTMLElement).getByRole("link", { name: "Back to note 1 in the text" })).toHaveTextContent("↩");
+    expect(at).not.toHaveTextContent("(/");
+    for (const a of at.querySelectorAll("a")) expect(document.getElementById(decodeURIComponent(a.getAttribute("href")!.slice(1)))).not.toBeNull();
+  });
+  it("two texts with footnotes do not share them", () => {
+    render(<NextIntlClientProvider locale="en" messages={en}><Prose text={"A[^1]\n\n[^1]: one"} /><Prose text={"B[^1]\n\n[^1]: two"} /></NextIntlClientProvider>);
+    expect(screen.getAllByRole("heading", { name: en.conversation.prose.footnotes })).toHaveLength(2);
+    const ids = [...document.querySelectorAll("li[id], sup a[id]")].map((e) => e.id);
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
+  });
+  it("a table keeps the sides its columns were given, a list of tasks has no dots", async () => {
+    const at = await written("| a | b |\n|---|--:|\n| x | 12 |\n\n- [x] done\n- [ ] open");
+    expect(at.querySelectorAll("td")[1]).toHaveStyle({ textAlign: "right" });
+    expect(at.querySelector("ul")!.className).toContain("list-none");
   });
 });
 

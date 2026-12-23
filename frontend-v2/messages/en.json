@@ -6677,6 +6677,7 @@
       "textGoes": "Loading again removes the text in the field.",
       "copyText": "Copy text",
       "copied": "Copied",
+      "copyFailed": "Could not be copied: select the text and copy it by hand",
       "textGoesSignIn": "Signing in removes the text in the field."
     },
     "away": "While you were away · {count, plural, one {# new entry} other {# new entries}}",
@@ -6684,6 +6685,8 @@
       "working": "Working",
       "worked": "Worked for {duration}",
       "workedNoTime": "Done",
+      "stoppedNoTime": "Stopped",
+      "brokenNoTime": "Interrupted",
       "stopped": "Stopped after {duration}",
       "broken": "Interrupted after {duration}",
       "steps": "{count, plural, one {# step} other {# steps}}",
@@ -6736,7 +6739,7 @@
       "differs": "The agent’s record has another answer. Shown is what was sent.",
       "noRecord": "No record of this answer being given here",
       "undelivered": "Your answer did not arrive.",
-      "unproven": "The question is shown as the agent has it."
+      "unproven": "Argyelan has no record of its own of this question. This is the agent’s copy."
     },
     "helper": {
       "running": "working",
@@ -6970,6 +6973,10 @@
       "orBelow": "Or write your own answer in the field below.",
       "again": "Please look at the question once more: it came again, and what you chose was for the one before."
     },
+    "prose": {
+      "footnotes": "Footnotes",
+      "footnoteBack": "Back to note {n} in the text"
+    },
     "say": {
       "finished": "Answer finished",
       "stopped": "Stopped",
@@ -6999,6 +7006,8 @@
       "limit": "{count, plural, one {Only # chat} other {Only # chats}} of this agent can work at once.",
       "some": "No more chats of this agent can work at once.",
       "these": "These are working now:",
+      "free": "There is a place again: your message can go out now.",
+      "still": "Still working:",
       "later": "Try again when one is done."
     }
   },

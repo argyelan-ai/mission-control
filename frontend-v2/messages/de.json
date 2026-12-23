@@ -6677,6 +6677,7 @@
       "textGoes": "Neu laden entfernt den Text im Feld.",
       "copyText": "Text kopieren",
       "copied": "Kopiert",
+      "copyFailed": "Liess sich nicht kopieren: Text markieren und von Hand kopieren",
       "textGoesSignIn": "Anmelden entfernt den Text im Feld."
     },
     "away": "Während du weg warst · {count, plural, one {# neuer Eintrag} other {# neue Einträge}}",
@@ -6684,6 +6685,8 @@
       "working": "Arbeitet",
       "worked": "Gearbeitet {duration}",
       "workedNoTime": "Fertig",
+      "stoppedNoTime": "Gestoppt",
+      "brokenNoTime": "Abgebrochen",
       "stopped": "Gestoppt nach {duration}",
       "broken": "Abgebrochen nach {duration}",
       "steps": "{count, plural, one {# Schritt} other {# Schritte}}",
@@ -6736,7 +6739,7 @@
       "differs": "In den Aufzeichnungen des Agenten steht eine andere Antwort. Gezeigt ist, was gesendet wurde.",
       "noRecord": "Kein Nachweis, dass diese Antwort hier gegeben wurde",
       "undelivered": "Deine Antwort kam nicht an.",
-      "unproven": "Die Frage steht hier so, wie der Agent sie hat."
+      "unproven": "Argyelan hat keine eigene Aufzeichnung dieser Frage. Das ist die Kopie des Agenten."
     },
     "helper": {
       "running": "arbeitet",
@@ -6970,6 +6973,10 @@
       "orBelow": "Oder schreib unten im Feld eine eigene Antwort.",
       "again": "Bitte schau dir die Frage nochmals an: Sie kam erneut, und deine Auswahl galt der vorherigen."
     },
+    "prose": {
+      "footnotes": "Fussnoten",
+      "footnoteBack": "Zurück zu Anmerkung {n} im Text"
+    },
     "say": {
       "finished": "Antwort fertig",
       "stopped": "Gestoppt",
@@ -6999,6 +7006,8 @@
       "limit": "{count, plural, one {Nur # Chat dieses Agenten kann} other {Nur # Chats dieses Agenten können}} gleichzeitig arbeiten.",
       "some": "Mehr Chats dieses Agenten können nicht gleichzeitig arbeiten.",
       "these": "Gerade arbeiten:",
+      "free": "Es ist wieder ein Platz frei: Deine Nachricht kann jetzt hinaus.",
+      "still": "Es arbeiten noch:",
       "later": "Versuch es nochmals, wenn einer fertig ist."
     }
   },

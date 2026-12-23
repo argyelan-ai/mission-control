@@ -101,6 +101,7 @@ export class FakeServer {
         const reload = after < this.resetRev || after >= this.nextRev;
         return { ...this.page(), entries: reload ? [] : [...this.entries.values()].filter((e) => e.rev > after).sort((a, b) => a.rev - b.rev), hasMore: false, reload };
       }),
+      works: () => reach(() => "yes" as const),
       stream: (after, handlers) => {
         let on = true;
         void reach(() => {
