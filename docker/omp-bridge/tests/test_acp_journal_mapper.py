@@ -859,7 +859,7 @@ def test_the_format_lists_every_code_the_daemon_can_write():
     codes = used_in_code({"turn_ended": ("code",), "_finish_own": ("code",), "interrupt_own": (0,),
                           "_own_is_over": (0,), "interrupt": (1,)}, names) | {
         "restarted", "stop_incomplete", "empty_turn", "model_unreachable", "provider_error", "rpc_error",
-        "process_exit"}
+        "process_exit", "mode_not_set"}
     assert codes == listed("turn_ended.code")
     assert used_in_code({"request_closed": ("reason",)}, names) - {"turn_ended"} <= listed("request_closed.reason")
     assert used_in_code({"_open_journal": (0,)}, names) <= listed("opened.via")

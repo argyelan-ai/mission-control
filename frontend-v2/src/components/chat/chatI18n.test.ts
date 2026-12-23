@@ -205,6 +205,7 @@ const ERROR_CODES = [
   "session_held",
   "copy_incomplete",
   "model_unreachable",
+  "mode_not_set",
   "provider_error_access",
   "provider_error_limit",
   "provider_error_request",
@@ -216,6 +217,9 @@ const ERROR_CODES = [
 const ERROR_TEXT_KEYS = [
   "resend",
   "resent",
+  "mode_not_setBody",
+  "planOff",
+  "planIsOff",
   "modelUnreachableHint",
   "runtimesLink",
   "turn_interruptedBody",

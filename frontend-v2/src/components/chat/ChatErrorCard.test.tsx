@@ -11,7 +11,7 @@
  * ordinary acknowledgement.
  */
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { ChatMessage } from "./ChatMessage";
 import { ChatResendContext, type ChatResend } from "./chatResend";
@@ -232,6 +232,27 @@ describe("Chat error card — resend (S1-R7)", () => {
       "Prüfe die Seite Modelle. Deine Nachricht ist nicht verloren." // lang-de-ok: asserts German UI text from de.json
     );
     expect(tDe("error.runtimesLink")).toBe("Zur Seite Modelle");
+  });
+
+  it("mode_not_set: says that the message was not given, and lets plan mode go only by a tap", async () => {
+    const planOff = vi.fn().mockRejectedValueOnce(new Error("no")).mockResolvedValue(undefined);
+    const ev = mkError({ text: "x", error: { code: "mode_not_set", detail: "the agent says its mode is default", retryText: "do it" } });
+    const card = (value: ChatResend) => (
+      <ChatResendContext.Provider value={value}>
+        <ChatMessage ev={ev} />
+      </ChatResendContext.Provider>
+    );
+    const { rerender } = render(card({ resend: vi.fn(), canResend: () => true, planOff }));
+    expect(screen.getByTestId("chat-error-body")).toHaveTextContent("your message was not given to the agent");
+    expect(planOff).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("chat-error-plan-off"));
+    await waitFor(() => expect(screen.getByTestId("chat-error-plan-off")).toBeEnabled());
+    expect(screen.getByTestId("chat-error-plan-off")).toHaveTextContent("Switch plan mode off");
+    fireEvent.click(screen.getByTestId("chat-error-plan-off"));
+    await waitFor(() => expect(screen.getByTestId("chat-error-plan-off")).toHaveTextContent("Plan mode is off"));
+    expect(screen.getByTestId("chat-error-resend")).toBeEnabled();
+    rerender(card({ resend: vi.fn(), canResend: () => true, planOff: null }));
+    expect(tDe("error.planOff")).toBe("Plan-Modus ausschalten");
   });
 
   it("puts the translated sentence first and the raw detail only small below it", () => {

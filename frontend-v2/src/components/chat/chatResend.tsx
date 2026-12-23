@@ -27,6 +27,9 @@ import type { TimelineChatEvent } from "@/lib/chatTypes";
 export interface ChatResend {
   resend: (text: string) => void;
   canResend: (uuid: string) => boolean;
+  /** Switches plan mode off: the way out of a chat whose plan mode could not
+   *  be set again. `null` where nobody can. */
+  planOff?: (() => Promise<void>) | null;
 }
 
 export const NO_RESEND: ChatResend = {

@@ -1417,12 +1417,17 @@ export function ChatView({
   handleSendRef.current = handleSend;
   const canSend = !head && !!agent && isAdmin && aliveness !== "ended";
   const resendUuid = useResendableErrorUuid(stream.events, stream.pendingEchoes, canSend);
+  const planOffAgent = agent?.id ?? null;
+  const planOffMode = stream.capabilities?.modeOptions?.find((o) => o.value !== "plan")?.value ?? "default";
   const chatResend = useMemo<ChatResend>(
     () => ({
       resend: (text) => handleSendRef.current(text),
       canResend: (uuid) => uuid === resendUuid,
+      planOff: canSend && planOffAgent
+        ? () => api.chat.setMode(planOffAgent, planOffMode, controlChatId ?? undefined)
+        : null,
     }),
-    [resendUuid],
+    [resendUuid, canSend, planOffAgent, planOffMode, controlChatId],
   );
   /* "Quote in reply" under an assistant message: offered only where the
      composer can send, like "Send again" above. */

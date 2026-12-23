@@ -42,6 +42,8 @@ import { sectionHref } from "@/components/settings/sections";
 import { C } from "@/lib/colors";
 import type { MessageEvent } from "@/lib/chatTypes";
 import { ClampedContent } from "./ClampedContent";
+import { notify } from "@/lib/notify";
+
 import { retryTextOf, useChatResend } from "./chatResend";
 import { TIMELINE_CARD_GUTTER } from "./timelineCard";
 
@@ -111,7 +113,7 @@ type ResendPhase = "ready" | "sent" | "seen";
 
 export function ChatErrorCard({ ev }: ChatErrorCardProps) {
   const t = useTranslations("chat");
-  const { resend, canResend } = useChatResend();
+  const { resend, canResend, planOff } = useChatResend();
   const code = ev.error?.code ?? "generic";
   // A code for which we have no text must not land in the chat as a raw
   // dotted path — the catch-all term is the more honest statement.
@@ -150,6 +152,21 @@ export function ChatErrorCard({ ev }: ChatErrorCardProps) {
     lockRef.current = true;
     setPhase("sent");
     resend(retryText);
+  }
+
+  // The operator lets plan mode go, by his own tap: nothing else does.
+  const [plan, setPlan] = useState<"on" | "sending" | "off">("on");
+  const showPlanOff = code === "mode_not_set" && !!planOff && (offered || plan !== "on");
+  async function handlePlanOff() {
+    if (!planOff || plan !== "on") return;
+    setPlan("sending");
+    try {
+      await planOff();
+      setPlan("off");
+    } catch {
+      setPlan("on");
+      notify.error(t("mode.failed"));
+    }
   }
 
   const showLink = code === "model_unreachable";
@@ -199,6 +216,24 @@ export function ChatErrorCard({ ev }: ChatErrorCardProps) {
               >
                 {sent && <Check size={13} aria-hidden="true" />}
                 {sent ? t("error.resent") : t("error.resend")}
+              </button>
+            </>
+          )}
+          {showPlanOff && (
+            <>
+              <span aria-hidden="true" style={{ color: C.textMuted }}>
+                {" · "}
+              </span>
+              <button
+                type="button"
+                data-testid="chat-error-plan-off"
+                onClick={() => void handlePlanOff()}
+                disabled={plan !== "on"}
+                className="inline-flex min-h-11 md:min-h-0 items-center gap-1 align-middle text-sm underline underline-offset-2 cursor-pointer disabled:cursor-default disabled:no-underline"
+                style={{ color: C.textMuted }}
+              >
+                {plan === "off" && <Check size={13} aria-hidden="true" />}
+                {plan === "off" ? t("error.planIsOff") : t("error.planOff")}
               </button>
             </>
           )}

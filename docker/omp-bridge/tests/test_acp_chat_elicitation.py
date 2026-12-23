@@ -110,6 +110,16 @@ class ElicitingClient(FakeClient):
     def respond(self, request_id, result):
         self.replies.append((request_id, result))
 
+    def set_config_option(self, session_id, key, value, timeout=30.0):
+        """omp answers with the whole set as it is then; for the mode the
+        daemon goes by that word."""
+        said = super().set_config_option(session_id, key, value, timeout)
+        if key != "mode":
+            return said
+        options = json.loads(json.dumps(self._session_result["configOptions"]))
+        next(o for o in options if o["id"] == "mode")["currentValue"] = value
+        return {"configOptions": options}
+
     def ask(self, rpc_id, params):
         assert self._elicit is not None, "chat daemon registered no elicitation handler"
         self._elicit(rpc_id, params)
