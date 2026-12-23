@@ -1010,7 +1010,8 @@ def test_new_session_opens_a_fresh_session_and_keeps_the_old_transcript(tmp_path
     assert ("set_config_option", "sid-2", "thinking", "high") in client.calls
     # restart-safe: a daemon restart re-loads the NEW session
     persisted = json.loads(sess.persist_file.read_text())
-    assert persisted == {"sessionId": "sid-2", "transcript": str(sess.transcript_path)}
+    assert persisted == {"sessionId": "sid-2", "transcript": str(sess.transcript_path),
+                         "choices": {"thinking": "high"}}
 
     sess.prompt("fresh start")
     assert sess.wait_idle(timeout=5)

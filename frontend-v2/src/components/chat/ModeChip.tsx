@@ -11,7 +11,8 @@
  *
  * Quiet by default (a switcher, not a state); while plan mode is on it wears
  * the selection look (accent-subtle + accent border), because then the agent
- * really behaves differently: it only reads and drafts.
+ * really behaves differently: it is asked to plan, and its file tools are
+ * blocked. Commands still run (omp 18.14.2), so the words promise no more.
  */
 import { useState } from "react";
 import { ListChecks } from "lucide-react";

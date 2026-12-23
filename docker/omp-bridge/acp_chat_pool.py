@@ -555,6 +555,7 @@ class PinnedChatSession(acp_chat.ChatSession):
         self._open_journal("switch", sink, session_id, previous)
         self._absorb_session_result(getattr(client, "last_session_result", None))
         pinned = self._pin_model()
+        self._as_chosen()  # before the handoff turn
         wanted = req.get("model")
         if wanted and (not isinstance(pinned, dict) or not pinned.get("ok")
                        or self._model != wanted):

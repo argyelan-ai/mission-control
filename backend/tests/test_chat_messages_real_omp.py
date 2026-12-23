@@ -377,3 +377,89 @@ async def test_the_agent_says_what_a_new_chat_begins_with(chat, daemon):  # noqa
     new = {o["id"]: o for o in (await daemon.state())["newChat"]}
     assert new["model"]["currentValue"] == "mc-openai/fake" and new["thinking"]["currentValue"]
     assert {"default", "plan"} == {o["value"] for o in new["mode"]["options"]}
+
+
+# ── What the operator chose holds, whatever process dies ─────────────────
+
+
+def _set_to(state) -> dict:
+    return {o["id"]: o["currentValue"] for o in state["configOptions"]}
+
+
+@pytest.mark.parametrize("ends", ["the child", "the daemon"])
+@pytest.mark.parametrize("talked", [False, True])
+async def test_mode_level_and_model_hold_when_a_process_ends(chat, daemon, box, ends, talked):  # noqa: F811
+    """omp itself forgets the mode of a session it opens again."""
+    if talked:
+        await chat.send("The first message.", LATER)
+        await until(chat, LATER, "ended")
+    for name, value in (("model", "mc-openai/other"), ("thinking", "low"), ("mode", "plan")):
+        assert (await daemon.config(name, value))["ok"]
+    if ends == "the child":
+        box._exec("pkill -9 omp")
+        await asyncio.sleep(1)
+    else:
+        box.kill()
+        box.up()
+        assert _set_to(await daemon.state())["mode"] == "plan"
+    await chat.send("This is the second message.")
+    assert (await until(chat, ID, "ended"))["reason"] == "answered"
+    assert _set_to(await daemon.state()) == {"mode": "plan", "thinking": "low", "model": "mc-openai/other"}
+
+
+async def test_the_switch_works_when_the_child_has_died(chat, daemon, box):  # noqa: F811
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    box._exec("pkill -9 omp")
+    await asyncio.sleep(1)
+    assert (await daemon.config("mode", "plan"))["ok"]
+    await chat.send("This is the second message.")
+    assert (await until(chat, ID, "ended"))["reason"] == "answered"
+    assert _set_to(await daemon.state())["mode"] == "plan"
+    assert (await daemon.config("mode", "default"))["ok"]
+    box.kill()
+    box.up()
+    assert _set_to(await daemon.state())["mode"] == "default", "switched off by the operator, it stays off"
+
+
+async def test_the_process_dies_between_the_mode_and_the_message(chat, daemon, box):  # noqa: F811
+    """No moment lies between them in which the message could go in alone."""
+    assert (await daemon.config("mode", "plan"))["ok"]
+    for n in range(3):
+        mid = str(uuid.uuid4())
+        sending = asyncio.create_task(chat.send("This is the second message.", mid))
+        await asyncio.sleep(0.05 * n)
+        box._exec("pkill -9 omp")
+        await sending
+        await until(chat, mid, "ended")
+        assert _set_to(await daemon.state())["mode"] == "plan"
+
+
+async def test_a_new_conversation_keeps_plan_mode(chat, daemon):  # noqa: F811
+    assert (await daemon.config("mode", "plan"))["ok"]
+    before = (await daemon.state())["sessionId"]
+    assert (await daemon.new_session())["ok"]
+    for _ in range(50):
+        state = await daemon.state()
+        if state["sessionId"] != before and not state["busy"]:
+            break
+        await asyncio.sleep(0.2)
+    assert state["sessionId"] != before and _set_to(state)["mode"] == "plan"
+    await chat.send("This is the second message.")
+    await until(chat, ID, "ended")
+    assert _set_to(await daemon.state())["mode"] == "plan"
+
+
+@pytest.mark.parametrize("gap", [0, 0.1, 0.3, 0.8])
+async def test_a_tap_on_the_switch_and_a_message_while_the_child_is_dead(chat, daemon, box, gap):  # noqa: F811
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    box._exec("pkill -9 omp")
+    await asyncio.sleep(1)
+    tap = asyncio.create_task(daemon.config("mode", "plan"))
+    await asyncio.sleep(gap)
+    await chat.send("This is the second message.")
+    assert (await until(chat, ID, "ended"))["reason"] == "answered"
+    said = await tap
+    if gap:  # with none, the message may have been the first
+        assert said["ok"] and _set_to(await daemon.state())["mode"] == "plan", "tapped first, it holds"

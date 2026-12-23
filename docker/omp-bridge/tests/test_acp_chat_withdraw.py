@@ -177,7 +177,10 @@ def test_stop_comes_first_no_waiting_message_starts_between(tmp_path):
         back = {m["messageId"] for m in sess.cancel(take_back=True)["withdrawn"]}
         assert sess.wait_idle(5)
         ran = {f"{part}-{i}" for part in "ab" if f"{part}{i}" in prompts(client)}
-        assert back | ran == {f"a-{i}", f"b-{i}"} and not back & ran
+        # Begun, and stopped before the agent had it: it stands in the chat
+        # as a stopped one, like one that is stopped while it runs.
+        stopped = {m for m in (f"a-{i}", f"b-{i}") if (ask(sess, "delivery", m).get("delivery") or {}).get("reason") == "cancelled"} - ran
+        assert back | ran | stopped == {f"a-{i}", f"b-{i}"} and not back & ran and not back & stopped
         assert sess.state()["queue"] == []
     sess.close()
 

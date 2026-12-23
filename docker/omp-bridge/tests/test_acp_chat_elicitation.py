@@ -110,6 +110,16 @@ class ElicitingClient(FakeClient):
     def respond(self, request_id, result):
         self.replies.append((request_id, result))
 
+    def set_config_option(self, session_id, key, value, timeout=30.0):
+        """omp answers with the whole set as it is then; for the mode the
+        daemon goes by that word."""
+        said = super().set_config_option(session_id, key, value, timeout)
+        if key != "mode":
+            return said
+        options = json.loads(json.dumps(self._session_result["configOptions"]))
+        next(o for o in options if o["id"] == "mode")["currentValue"] = value
+        return {"configOptions": options}
+
     def ask(self, rpc_id, params):
         assert self._elicit is not None, "chat daemon registered no elicitation handler"
         self._elicit(rpc_id, params)
@@ -555,6 +565,7 @@ def test_mode_switch_is_refused_while_a_question_is_open_or_a_turn_runs(tmp_path
     assert sess.config("mode", "default") == {"ok": False, "error": "busy"}
     client.ask(33, PLAN_PARAMS)
     assert sess.config("mode", "default") == {"ok": False, "error": "question_open"}
+    assert sess.config("mode", "plan") == {"ok": False, "error": "question_open"}
     assert not any(c[0] == "set_config_option" and c[2] == "mode" for c in client.calls)
     # other options stay switchable (the thinking chip works mid-turn)
     assert sess.config("thinking", "high")["ok"] is True

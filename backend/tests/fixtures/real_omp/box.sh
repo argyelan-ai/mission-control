@@ -13,7 +13,8 @@ providers:
     api: openai-completions
     auth: none
     models:
-      - {id: fake, name: fake, contextWindow: 200000, maxTokens: 8000, input: [text]}
+      - {id: fake, name: fake, contextWindow: 200000, maxTokens: 8000, input: [text], reasoning: true}
+      - {id: other, name: other, contextWindow: 200000, maxTokens: 8000, input: [text], reasoning: true}
 Y
     printf 'modelRoles: {default: mc-openai/fake, smol: mc-openai/fake, tiny: mc-openai/fake, task: mc-openai/fake}\nstartup: {setupWizard: false}\nsetupVersion: 1\n' \
         > "$PI_CODING_AGENT_DIR/config.yml" ;;
