@@ -1062,10 +1062,8 @@ class ChatPool:
                 gone, ended = {id(j) for j in taken}, set(lost)
                 waiting[:] = [j for j in waiting if j.get("op") != "prompt" or id(j) not in gone and j.get("messageId") not in ended]
                 if others is not None:
-                    for message_id in ended:  # they were here
-                        chat._ended_ahead.pop(message_id, None)
                     if chat._session_id is None:
-                        chat.end_ahead(others)
+                        chat.end_ahead(back, others)
                     if _came_later(waiting, kept):
                         chat.early_hold = False
                 more = acp_chat.taken_back(taken, kept, lost)

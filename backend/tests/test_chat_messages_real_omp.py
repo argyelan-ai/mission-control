@@ -256,6 +256,30 @@ async def test_a_stop_for_one_turn_and_only_my_messages(chat, daemon, box):  # n
     assert (await until(chat, third, "ended"))["reason"] in ("answered", "empty_turn") and box.heard() == 3
 
 
+
+
+@pytest.mark.parametrize("gap", [0, 0.1, 0.5, 2])
+@pytest.mark.parametrize("body", [{}, {"takeBack": True}, "lists"], ids=str)
+async def test_what_is_written_after_the_stop_runs(chat, daemon, box, gap, body):  # noqa: F811
+    """omp takes a moment to stop, and somebody writes meanwhile."""
+    newer, third = str(uuid.uuid4()), str(uuid.uuid4())
+    await chat.send(_call("bash", i="x", timeout=600, command="trap '' TERM INT HUP; sleep 60"))
+    await until(chat, ID, "handed_over")
+    if body == "lists":
+        await chat.send("waits here", LATER)
+        await chat.send("of another device", third)
+        body = {"takeBack": [LATER], "others": [third]}
+    await asyncio.sleep(1)
+    stopping = asyncio.create_task(chat.call("POST", "/cancel", json=body))
+    await asyncio.sleep(gap)
+    await chat.send("This is the first message.", newer)
+    assert (await stopping)[0] == 202
+    assert (await until(chat, newer, "ended"))["reason"] == "answered", "and nobody had to write once more"
+    if "others" in body:
+        assert (await chat.ask(third))[1]["delivery"]["reason"] == "cancelled"
+        assert (await chat.back(LATER))[1]["text"] == "waits here" and box.heard() == 2
+
+
 async def test_files_read_along_are_named_and_never_shown(chat, daemon, box):  # noqa: F811
     box._exec("mkdir -p /workspace/chat/sub /tmp/somewhere; echo THE-CONTENT > /workspace/chat/sub/in.txt;"
               " printf 'THE-CONTENT\\n2\\n' > /tmp/somewhere/far.txt")

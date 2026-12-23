@@ -273,6 +273,50 @@ def test_a_stop_in_an_outage_ends_only_what_it_was_pressed_for(chat, monkeypatch
     assert _ran(chat) == ran and chat.sess.wait_idle(5)
 
 
+def test_what_a_stop_leaves_in_an_outage_keeps_the_pause(chat, monkeypatch):  # noqa: F811
+    """It waits as before: a Stop does not start the program."""
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (60.0,) * 6)
+    chat.child().dies()
+    tried = []
+
+    def new(*_a, **_k):
+        tried.append(1)
+        raise acp_client.ACPError("cannot start")
+
+    monkeypatch.setattr(chat.sess, "_new_client", new)
+    for text in ("one", "two"):
+        chat.sess.prompt(text, mode="queue", origin="operator", message_id=text)
+    assert _wait_until(lambda: chat.sess._again is not None and not chat.sess.state()["busy"])
+    before = len(tried)
+    acp_chat.dispatch(chat.sess, {"op": "cancel", "takeBack": ["one"], "others": []})
+    time.sleep(0.3)
+    assert len(tried) == before and chat.sess._again is not None and chat.sess._next_try
+    assert [q["text"] for q in chat.sess.state()["queue"]] == ["two"] and not chat.sess._held_by_stop
+
+
+def test_a_stop_while_it_is_tried_again_leaves_a_clock_for_who_writes_then(chat, monkeypatch, short):  # noqa: F811
+    chat.child().dies()
+    real, gate, tried = chat.sess._new_client, threading.Event(), []
+
+    def new(*a, **k):
+        tried.append(1)
+        if len(tried) < 3:
+            raise acp_client.ACPError("cannot start")
+        if len(tried) == 3:
+            assert gate.wait(5)
+            raise acp_client.ACPError("cannot start")
+        return real(*a, **k)
+
+    monkeypatch.setattr(chat.sess, "_new_client", new)
+    for text in ("one", "two"):
+        chat.sess.prompt(text, mode="queue", origin="operator")
+    assert _wait_until(lambda: len(tried) == 3)
+    chat.sess.cancel()
+    chat.sess.prompt("after", mode="queue", origin="operator")
+    gate.set()
+    assert _wait_until(lambda: _ran(chat)[-1:] == ["after"])
+
+
 def test_what_is_written_after_a_stop_in_an_outage_has_a_clock(chat, monkeypatch, short):  # noqa: F811
     """Its program dies while the stop is at work, and does not come back at
     once. The first message says so with a card, the one behind it waits."""

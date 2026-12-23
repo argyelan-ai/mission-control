@@ -725,7 +725,8 @@ still wait, held by the stop. Lost messages are not touched. **An answer without
 older image**: it has stopped and taken nothing back.
 With a **list of ids** only these come back; every other message that waits is `lost` with the reason `cancelled`, `lost` names them, and
 with **`others`**, a second list, only the ones in it: what is in neither came after the press, stays, and runs when the stop is over. An id of
-`others` nobody here has seen yet is remembered for a minute and is lost when it arrives.
+either list that nobody here has seen yet was still on its way at the press: it is remembered for a minute, and when it arrives it is lost
+(`others`) or refused as `message_withdrawn` (`takeBack`).
 Lost ones: each can be sent again under its id. One without an id always comes back, because nobody could ask for it later; MC's own words (`origin` `task`, `nudge`, `handoff`) are dropped
 and not named, because they belong into nobody's field.
 **`cancel_turn`** is the same for one turn, by its id in the journal: when that one does not run any more it answers `turn_over`, when omp began it by itself and a prompt of ours runs beside it `turn_not_alone`, and without a

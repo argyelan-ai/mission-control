@@ -529,9 +529,9 @@ class ChatSession:
         # Something was typed after it that lets the queue go on: `/new`, or a
         # message that came when the stop was over (`_stop_is_over`).
         self._goes_on = self._stop_is_over = False
-        #: Others' messages a Stop has ended that are still on their way here:
-        #: id -> when it was pressed (`_ended_on_its_way_locked`).
-        self._ended_ahead: dict[str, float] = {}
+        #: Messages a Stop has ended that are still on their way here: id ->
+        #: when it was pressed, and what becomes of it (`ended_on_its_way`).
+        self._ended_ahead: dict[str, tuple[float, str]] = {}
         #: The turn that runs is a word of MC beside what a Stop holds.
         self._beside = False
         #: What waits waits because of a Stop, and not only for an outage's end.
@@ -2335,30 +2335,40 @@ class ChatSession:
                 return self.early_accepted(message_id)
         return self._prompt_now(text, mode, origin, context, message_id)
 
-    def end_ahead(self, ids: Collection[str]) -> None:
-        """A Stop has ended these messages too, and nobody here has seen them:
-        they are on their way. Caller holds `_lock`."""
+    def end_ahead(self, mine: Collection[str], others: Collection[str]) -> None:
+        """A Stop has named these messages too. Those nobody here has seen are
+        on their way: they were there when it was pressed. Caller holds `_lock`."""
         now = time.monotonic()
-        self._ended_ahead = {i: at for i, at in self._ended_ahead.items() if now - at < ON_ITS_WAY_S}
-        for message_id in ids:
+        self._ended_ahead = {i: e for i, e in self._ended_ahead.items() if now - e[0] < ON_ITS_WAY_S}
+        for message_id in {*mine, *others}:
             if self._deliveries.get(message_id) is None and self._early_kept.get(message_id) is None:
-                self._ended_ahead[message_id] = now
+                self._ended_ahead[message_id] = now, _fate(message_id, mine, others)
 
     def ended_on_its_way(self, message_id: Optional[str], text: str) -> Optional[dict]:
-        """The answer to such a message: it is taken and lost to the Stop at
-        once, so it can be sent again. None: it is none. Caller holds `_lock`."""
-        at = self._ended_ahead.pop(message_id, None) if message_id is not None else None
+        """The answer to such a message: another's is taken and lost to the
+        Stop at once, so it can be sent again; one's own is refused as taken
+        back. None: it is none. Caller holds `_lock`."""
+        at, fate = self._ended_ahead.pop(message_id, (None, "")) if message_id is not None else (None, "")
         if at is None or time.monotonic() - at >= ON_ITS_WAY_S:
             return None
-        if self._session_id is None or self._early is not None:
-            refused = self.keep_early(text, message_id)
-            if refused is None:
-                self._early_kept.stop(message_id)
-                return {"ok": True, "messageId": message_id, "delivery": _early_delivery(self._early_kept.get(message_id))}
-            return refused
-        refused = self._accept_locked(message_id, text)
+        early = self._session_id is None or self._early is not None
+        refused = self.keep_early(text, message_id) if early else self._accept_locked(message_id, text)
         if refused is not None:
             return refused
+        try:
+            if fate == "back":
+                acp_chat_delivery.taken_back.keep(self._state_dir, message_id, text)
+                if early:
+                    self._early_kept.withdraw(message_id)
+                    return _withdrawn(message_id, _early_delivery(self._early_kept.get(message_id)))
+                return _withdrawn(message_id, acp_chat_delivery.public(
+                    self._deliveries.withdraw(message_id, acp_chat_delivery.digest_of(text))))
+            if early:
+                self._early_kept.stop(message_id)
+                return {"ok": True, "messageId": message_id, "delivery": _early_delivery(self._early_kept.get(message_id))}
+        except acp_chat_delivery.NotRecorded as exc:
+            logger.error("message %s, named by a Stop, is not on record: %s", message_id, exc)
+            return {"ok": False, "error": "not_recorded", "messageId": message_id, "detail": f"{exc}"}
         self._deliveries.finish(message_id, acp_chat_delivery.CANCELLED)
         return {"ok": True, "messageId": message_id, "delivery": acp_chat_delivery.public(self._deliveries.get(message_id))}
 
@@ -2664,7 +2674,7 @@ class ChatSession:
             if came_later:
                 self._held_by_stop = False
             if others is not None:
-                self.end_ahead(others)
+                self.end_ahead(take_back, others)
             settling, moving, opening = self._stop_settled, self._moving, self._opening
             if opening is not None and opening["serves"] and opening["client"] is None:
                 opening = None  # `/new` on the process that serves: `_watch_stop`
