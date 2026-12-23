@@ -137,10 +137,20 @@ type Shown = ChatEntry & { growing?: boolean };
 
 /** The entries, with what is half written in its place: text under the key its
  *  entry will have, and a running step with its newest output. */
+/** A step whose input the model is still writing. A word of the live stream
+ *  alone: an entry that said so would not be believed. */
+function writingOf(raw: unknown): ToolEvent | null {
+  const e = raw as { kind?: unknown; status?: unknown; chars?: unknown; name?: unknown; input?: { path?: unknown } | null } | null;
+  if (e?.kind !== "tool" || e.status !== "writing") return null;
+  const path = typeof e.input?.path === "string" ? e.input.path : null;
+  const event = cleanEvent({ ...e, status: "running", input: path ? { path } : null, tool_kind: path && (e.name === "write" || e.name === "edit") ? "edit" : "other" }) as ToolEvent;
+  return { ...event, writing: typeof e.chars === "number" && e.chars > 0 ? Math.round(e.chars) : 0 };
+}
+
 function withLive(s: ChatStore, entries: ChatEntry[], runs: (turn: string | null) => boolean): Shown[] {
   if (!s.live.length) return entries;
   const held = new Set([...s.entries.values()].map((e) => e.key));
-  const live = s.live.map((p) => ({ ...p, event: cleanEvent(p.event) }));
+  const live = s.live.map((p) => ({ ...p, event: writingOf(p.event) ?? cleanEvent(p.event) }));
   const steps = new Map(live.flatMap((p) => (p.event.kind === "tool" ? [[p.key, p.event] as const] : [])));
   const shown: Shown[] = entries.map((e) => {
     const newer = e.event.kind === "tool" && e.event.status === "running" ? steps.get(e.key) : undefined;
@@ -148,8 +158,9 @@ function withLive(s: ChatStore, entries: ChatEntry[], runs: (turn: string | null
   });
   for (const p of live) {
     // A late frame of a turn that is over: it is stored, or gone.
-    if (p.event.kind === "tool" || held.has(p.key) || !runs(p.turn)) continue;
-    shown.push({ id: p.key, key: p.key, rev: 0, seq: Number.MAX_SAFE_INTEGER, ts: placeOf(p.ts), turn: p.turn, event: p.event, growing: true });
+    const writes = p.event.kind === "tool" && p.event.writing !== undefined;
+    if ((p.event.kind === "tool" && !writes) || held.has(p.key) || !runs(p.turn)) continue;
+    shown.push({ id: p.key, key: p.key, rev: 0, seq: Number.MAX_SAFE_INTEGER, ts: placeOf(p.ts), turn: p.turn, event: p.event, growing: !writes });
   }
   return shown.sort(comparePosition);
 }

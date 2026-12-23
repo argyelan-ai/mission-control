@@ -87,6 +87,9 @@ export interface ToolEvent extends Base {
   diffs?: FileDiff[] | null;
   images?: { sha256: string; missing?: boolean }[] | null;
   helpers?: Helper[] | null;
+  /** Only in the live stream: it does not run yet, the model is still writing
+   *  what it is to do. So many characters are there. */
+  writing?: number;
 }
 
 export interface PlanEvent extends Base {

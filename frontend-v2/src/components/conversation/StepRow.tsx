@@ -2,7 +2,7 @@
 
 /** One step of the chain: icon on the line, what it did, what came of it. */
 import { useId, useMemo, useState, type ReactNode } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { IconBrain, IconFileText, IconHandStop, IconInfoCircle, IconMessage, IconPencil, IconSearch, IconTerminal2, IconTool, IconUsers, IconWorld, type Icon } from "@tabler/icons-react";
 import { Spinner } from "@/components/foundation/Indicators";
 import type { LineDiff } from "@/lib/chatCore/lineDiff";
@@ -52,6 +52,8 @@ function RunningFor({ since, frozen }: { since: string | null; frozen: boolean }
 /** What came of the step, in a word or a number. */
 function Meta({ step, diffs, frozen }: { step: Step; diffs: LineDiff[]; frozen: boolean }) {
   const t = useTranslations("conversation");
+  const locale = useLocale();
+  if (step.writing !== undefined) return <>{t("step.written", { count: step.writing.toLocaleString(locale) })}</>;
   if (step.status === "running") return <RunningFor since={step.began} frozen={frozen} />;
   if (step.status === "failed") return <span className="text-ui-destructive">{step.exitCode ? t("step.failedCode", { code: step.exitCode }) : t("step.failed")}</span>;
   // The header and the field say it already.
@@ -206,7 +208,7 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
     opens = step.kind !== "ask" && (step.kind === "command" || object.length > LONG || diffs.length > 0 || !!step.helpers?.length || (!summed && !!step.output?.trim()));
     // A tool this app does not know: its name is its own word, not the app's.
     const unknown = step.kind === "tool" && (!step.verb || step.verb === "other");
-    const word = step.kind === "ask" ? t(step.request?.type === "permission" ? "verb.permission" : "verb.ask") : step.kind === "agent" ? t("verb.agent") : step.verb && step.verb !== "other" ? t(`verb.${step.verb}`) : t("verb.other");
+    const word = step.writing !== undefined ? t(step.verb === "edit" ? "step.writes" : "step.prepares") : step.kind === "ask" ? t(step.request?.type === "permission" ? "verb.permission" : "verb.ask") : step.kind === "agent" ? t("verb.agent") : step.verb && step.verb !== "other" ? t(`verb.${step.verb}`) : t("verb.other");
     const row = (
       <>
         <span className={cn("shrink-0", active ? "text-ui-foreground" : "text-ui-foreground/80")}>{word}</span>

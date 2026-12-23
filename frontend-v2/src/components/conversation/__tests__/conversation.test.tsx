@@ -2162,3 +2162,49 @@ describe("a single line break is one", () => {
     expect(box.querySelectorAll("tbody tr")).toHaveLength(2);
   });
 });
+
+describe("a step the model is still writing", () => {
+  const part = (more: object) => ({ key: "tool:T:c1", turn: "T", ts: stamp(5), event: { kind: "tool", status: "writing", name: "write", input: { path: "docs/big.txt" }, chars: 4200, ts: stamp(5), ...more } }) as never;
+  const live = async (more: object = {}) => {
+    server.write("m", said("go", "x"));
+    server.write("t", turn("running", { message: "x" }), { turn: "T" });
+    server.state = state(1, { working: "yes" });
+    server.live = [part(more)];
+    await show();
+  };
+  const row = () => document.querySelector('[data-step][data-status="running"]');
+
+  it("says what it writes, and how much is there", async () => {
+    await live();
+    expect(row()).toHaveTextContent("Writes");
+    expect(row()).toHaveTextContent("big.txt");
+    expect(row()).toHaveTextContent("4,200 characters");
+    await act(async () => server.push({ type: "live", parts: [part({ chars: 9000 })] }));
+    await tick();
+    expect(row()).toHaveTextContent("9,000 characters");
+  });
+
+  it("without a file it only prepares a step, by the tool's own name", async () => {
+    await live({ name: "bash", input: null });
+    expect(row()).toHaveTextContent("Prepares");
+    expect(row()).toHaveTextContent("bash");
+  });
+
+  it("its entry takes its place, once", async () => {
+    await live();
+    await act(async () => void server.write("tool:T:c1", { kind: "tool", tool_kind: "edit", name: "write", title: "write: docs/big.txt", input: { path: "docs/big.txt" }, status: "running", result: null } as EntryEvent, { turn: "T" }));
+    await tick();
+    expect(document.querySelectorAll('[data-step][data-status="running"]')).toHaveLength(1);
+    expect(row()).not.toHaveTextContent("characters");
+  });
+
+  it("gone from the live stream it is gone, and a stored entry that says it is not believed", async () => {
+    await live();
+    await act(async () => server.push({ type: "live", parts: [] }));
+    await tick();
+    expect(row()).toBeNull();
+    await act(async () => void server.write("tool:T:c9", { kind: "tool", name: "write", status: "writing", chars: 7 } as never, { turn: "T" }));
+    await tick();
+    expect(document.body).not.toHaveTextContent("7 characters");
+  });
+});
