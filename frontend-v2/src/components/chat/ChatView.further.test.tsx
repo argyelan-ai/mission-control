@@ -431,3 +431,23 @@ describe("ChatView — the controls of a further chat name it", () => {
     expect(api.chat.clearQueue).toHaveBeenCalledWith("agent-1");
   });
 });
+
+describe("ChatView — a paused chat", () => {
+  const PAUSED = /This chat is paused/;
+
+  it("says so in the chat for as long as the record says it", () => {
+    navMock.params = new URLSearchParams("agent=agent-1&chat=chat-2");
+    mockRecord.mockReturnValue(mkRecord({ chatPaused: true }));
+    renderView();
+    expect(screen.getByTestId("chat-paused")).toHaveTextContent(PAUSED);
+  });
+
+  it("a refused send says it too, and the text is back in the field", async () => {
+    vi.mocked(api.chat.sendText).mockRejectedValueOnce(new Error('API 409: {"reason":"chat_paused"}'));
+    renderView();
+    expect(screen.queryByTestId("chat-paused")).not.toBeInTheDocument();
+    await send("precious words");
+    await waitFor(() => expect(screen.getByTestId("chat-paused")).toHaveTextContent(PAUSED));
+    expect(screen.getByRole("textbox")).toHaveValue("precious words");
+  });
+});

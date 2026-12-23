@@ -559,6 +559,13 @@ async def _refuse_sealed(session: AsyncSession, chat: Chat) -> None:
         raise SwitchError(409, "sealed_place")
 
 
+def _refuse_paused(chat: Chat) -> None:
+    from app.services.chat_core import home
+
+    if home.paused(chat):
+        raise SwitchError(409, "chat_paused")
+
+
 async def request_switch(
     session: AsyncSession,
     user: Any,
@@ -578,6 +585,7 @@ async def request_switch(
     if model is not None and not re.match(MODEL_PATTERN, model):
         raise SwitchError(422, "bad_model")
     await _refuse_sealed(session, chat)
+    _refuse_paused(chat)
     async with _chat_lock(chat.id):
         step = await _request_locked(session, chat, harness=harness, runtime_id=runtime_id, model=model, mode=mode)
     if "handover" not in step:
@@ -708,6 +716,7 @@ async def switch_back(session: AsyncSession, user: Any, chat: Chat, *, mode: str
     if mode is not None and mode not in SUPPORTED_BUSY_MODES:
         raise SwitchError(422, "mode_unsupported", options=list(SUPPORTED_BUSY_MODES))
     await _refuse_sealed(session, chat)
+    _refuse_paused(chat)
     async with _chat_lock(chat.id):
         step = await _back_locked(session, chat, mode=mode)
     return await _hand_over(session, **step["handover"])

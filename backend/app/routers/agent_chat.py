@@ -38,6 +38,7 @@ from app.services.agent_chat_input import (
     ElicitationNotPendingError,
     EffortSwitchFailedError,
     EffortSwitchRejectedError,
+    ChatPausedError,
     InputNotSupportedError,
     InstallCommandBlockedError,
     MessageDelivery,
@@ -1424,6 +1425,8 @@ async def post_chat_input(
             status_code=409,
             content={"reason": "session_command_blocked", "command": e.command},
         )
+    except ChatPausedError:
+        return JSONResponse(status_code=409, content={"reason": "chat_paused"})
     except InputNotSupportedError:
         return JSONResponse(status_code=409, content=_INPUT_NOT_SUPPORTED)
     except AgentStartingError:

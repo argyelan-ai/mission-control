@@ -93,6 +93,7 @@ export type RecordHistoryPage = {
      *  busy = a turn runs, idle = it ended, stale = no sign of life. */
     turnState?: "busy" | "idle" | "stale" | null;
     turnStateAt?: string | null;
+    paused?: boolean;
   };
 };
 
@@ -241,6 +242,8 @@ export type RecordChatResult = UseChatStreamResult & {
   recordChats: RecordChat[];
   /** The model of this chat's pair as the record stores it (null until read). */
   chatModel: string | null;
+  /** The chat stands still: MC takes no message for it. */
+  chatPaused?: boolean;
 };
 
 export function useRecordChat(chatId: string | null, active = true, options: RecordChatOptions = {}): RecordChatResult {
@@ -271,6 +274,7 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
   }, []);
   const [awaiting, setAwaiting] = useState(false);
   const [chatModel, setChatModel] = useState<string | null>(null);
+  const [chatPaused, setChatPaused] = useState(false);
   const [turnBusy, setTurnBusy] = useState(false);
   // The turn's last sign of life as the record reported it (server clock).
   // A send remembers the value it saw; a busy turn whose stamp moved on
@@ -311,6 +315,7 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
   const apply = useCallback((page: RecordHistoryPage, full: boolean) => {
     if (page.chat) {
       setChatModel(page.chat.model && page.chat.model.trim() ? page.chat.model : null);
+      setChatPaused(page.chat.paused === true);
       const busy = page.chat.turnState === "busy";
       setTurnBusy(busy);
       // The turn runs and was alive after the send: the agent took it — the
@@ -565,5 +570,6 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
     missing,
     recordChats,
     chatModel,
+    chatPaused,
   };
 }

@@ -6,7 +6,7 @@ looks at the chat or not. It runs in the worker process, off by default
 
 * ``shadow`` — into the second schema (``shadow``), nobody sees it;
 * ``on`` — a chat that was handed over into the record, every other one into
-  the shadow still (``home``). Nothing hands a chat over yet.
+  the shadow still (``home``, ``handover``).
 
 **Nothing is lost or doubled** by a restart, or by a second ingester started
 by mistake: how far a journal is read stands in the session's row and is
@@ -47,6 +47,7 @@ from app.models.chat_record import ChatEvent, ChatSession
 from app.services import chat_record
 from app.services.chat_core import home, shadow, state, words, write
 from app.services.chat_core.journal import (
+    Cut,
     FILE_GONE,
     FILE_REPLACED,
     FILE_SHORTENED,
@@ -83,6 +84,10 @@ _sessions = ChatSession.__table__
 _entries = ChatEvent.__table__
 
 
+async def _nothing() -> Cut:
+    return Cut()
+
+
 @dataclass(frozen=True)
 class Source:
     """One journal and what the core must not know itself."""
@@ -96,6 +101,9 @@ class Source:
     prepare: Callable[[dict[str, Any]], dict[str, Any]] = lambda line: line
     #: What tells it from every other journal, of every place.
     name: str = ""
+    #: What only today's writers have of the session: what its copy held
+    #: before the journal began (``handover``). May raise ``CutUnknown``.
+    cut: Callable[[], Awaitable[Cut]] = _nothing
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -115,7 +123,7 @@ NOBODY_KEEPS = "the backend does not keep the operator's words"
 async def _open(db: AsyncSession, source: Source, chat_id: uuid.UUID, record: bool) -> uuid.UUID | None:
     if not record:
         return await shadow.open_session(db, chat_id, source.native_session_id, str(source.path))
-    return (
+    own = (
         await db.execute(
             select(_sessions.c.id).where(
                 _sessions.c.chat_id == chat_id,
@@ -124,6 +132,11 @@ async def _open(db: AsyncSession, source: Source, chat_id: uuid.UUID, record: bo
             )
         )
     ).scalar_one_or_none()
+    if own is not None or not await home.handed_over(db, chat_id):
+        return own
+    from app.services.chat_core import handover
+
+    return await handover.take_over_session(db, chat_id, source.native_session_id, source.cut)
 
 
 async def _place(db: AsyncSession, row_id: uuid.UUID) -> Position:

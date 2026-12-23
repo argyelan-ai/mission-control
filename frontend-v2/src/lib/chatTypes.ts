@@ -1026,6 +1026,12 @@ export function isAgentStartingError(err: unknown): boolean {
   return err instanceof Error && err.message.includes("agent_starting");
 }
 
+/** 409 from `/chat/input`: the chat belongs to the new chat record, and that
+ *  is switched off. Nothing was sent. */
+export function isChatPausedError(err: unknown): boolean {
+  return err instanceof Error && err.message.includes("chat_paused");
+}
+
 /** 409 from `/chat/input` when the message's first slash command would
  *  install/modify a plugin, marketplace, MCP server or skill. Operator rule
  *  (decided 12.10.2026): that needs an approval card from the phone/chat,

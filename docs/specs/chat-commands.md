@@ -256,7 +256,7 @@ approval it stops the agent).
 
 - **200** `{}`: taken. The card goes when the entry says so.
 - **409** `conflict`: it is not open any more, somebody else was faster or its turn is over.
-- **409** `question_changed`: another question or other choices stand there now, or the entry is gone. The agent was not
+- **409** `question_changed`: another question or other choices stand there now, or the entry is gone (`question_gone`: its session has moved). The agent was not
   asked. The client shows the question as it is and lets the operator decide again; it never sends the old answer again
   by itself.
 - **503** `not_stored`: nobody could compare, so nothing was sent.
@@ -306,6 +306,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 404 | `chat_record_disabled` | everywhere | nothing: this installation keeps no record of its chats |
 | 404 | `message_unknown` | ask, again | see there |
 | 409 | `chat_archived` | everywhere | take it out of the archive; the text stays in the field |
+| 409 | `chat_paused` | send, again | nothing to repeat: the text stays in the field. MC is set so that nobody would write down what is said here; an admin has to change that. `state.paused` and the list's `paused` say it before anybody sends |
 | 409 | `unsupported` | everywhere | nothing: this chat's agent cannot do that; better not offer it (`capabilities`, `mode`) |
 | 409 | `agent_refused` | everywhere | try again: the agent answered and said no, for a reason no other code has |
 | 409 | `agent_busy` | mode, send | try again in a moment |
@@ -318,6 +319,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `too_early` | dismiss | nothing yet: the message can still arrive; offer it again after a minute |
 | 409 | `outcome_unknown` | take back; `text` and `attachments` are beside it | offer the text for the field, and say that the agent may have it already |
 | 409 | `question_changed` | answer | show the question as it is now, ask again |
+| 409 | `question_gone` | answer | nobody has exchanged it, but it is not there any more: load the chat again, and keep what was typed |
 | 409 | `message_id_conflict` | send: this id was used for other words | send it as a new message |
 | 409 | `message_withdrawn` | send, again | send it as a new message |
 | 409 | `queue_full` | send, again | try again |

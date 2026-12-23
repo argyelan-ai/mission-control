@@ -17,7 +17,7 @@ import logging
 import os
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 SAME, EXPLAINED, NOT_EXPLAINED = "same", "different, explained", "different, NOT explained"
 #: Not a verdict about the record: there is none yet. The switch waits for these too.
 LATER, NOT_CHECKED = "not finished yet", "could not be checked"
+LOOKED = (SAME, EXPLAINED, NOT_EXPLAINED)
 #: How long the ingester may need before "not read yet" is a finding.
 _PATIENCE = timedelta(minutes=2)
 _ONE_AT_A_TIME = asyncio.Lock()
@@ -87,6 +88,8 @@ class Report:
     #: Since when MC keeps the operator's words, how many journals it could
     #: measure then, and the ones it could not (``chat_core/words.py``).
     words: dict[str, Any] | None = None
+    #: Moved chats that stand still, because the core is not ``on``.
+    paused: list[tuple[uuid.UUID, str]] = field(default_factory=list)
 
     @property
     def ready(self) -> bool:
@@ -220,12 +223,17 @@ async def _without_files(agent: Any, found: set[str]) -> list[ChatReport]:
     return out
 
 
-async def _one(agent: Any, adapter: Any, root: Path, files: _Files) -> ChatReport | None:
-    """``None``: the chat was deleted, its record is meant to be gone."""
+async def _one(
+    agent: Any, adapter: Any, root: Path, files: _Files, *, only: uuid.UUID | None = None,
+) -> ChatReport | None:
+    """``None``: the chat was deleted, its record is meant to be gone, or it
+    is not the ``only`` one asked for."""
     native = files.native
     async with database.async_session_maker() as db:
         chat_id = await chat_journals._bound_chat(db, agent.id, native)
         chat = await db.get(Chat, chat_id) if chat_id else None
+    if only is not None and chat_id != only:
+        return None
     if chat is None:
         return ChatReport("(no chat)", NOT_CHECKED, session=native, why="MC has no chat for this session.")
     if chat.deleted_at is not None or chat.purged_at is not None:
@@ -292,6 +300,16 @@ async def _one(agent: Any, adapter: Any, root: Path, files: _Files) -> ChatRepor
     return out
 
 
+async def _chat_of(agent: Any, native: str) -> str | None:
+    """For a report of a failure; ``None`` = that cannot be told either."""
+    try:
+        async with database.async_session_maker() as db:
+            found = await chat_journals._bound_chat(db, agent.id, native)
+        return str(found) if found else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 async def _state(agent: Any, adapter: Any, root: Path, chat: Chat, native: str) -> list[cc.Difference]:
     """The state is the chat's, so only its newest session is asked."""
     further = None if chat.agent_default else str(chat.id)
@@ -314,12 +332,13 @@ async def _state(agent: Any, adapter: Any, root: Path, chat: Chat, native: str) 
 # ── All of them ──────────────────────────────────────────────────────────
 
 
-async def compare_all(*, since: datetime, chat_id: uuid.UUID | None = None) -> Report:
-    """Every session that changed after ``since``, one after the other."""
+async def compare_all(*, since: datetime, chat_id: uuid.UUID | None = None, also: Collection[str] = ()) -> Report:
+    """Every session that changed after ``since``, one after the other, and
+    those named in ``also``."""
     if _ONE_AT_A_TIME.locked():
         raise Busy
     async with _ONE_AT_A_TIME:
-        return await _all(since, chat_id)
+        return await _all(since, chat_id, also)
 
 
 def _measured(periods: list[Any], slugs: dict[str, str]) -> dict[str, Any] | None:
@@ -344,12 +363,13 @@ def _measured(periods: list[Any], slugs: dict[str, str]) -> dict[str, Any] | Non
     }
 
 
-async def _all(since: datetime, chat_id: uuid.UUID | None) -> Report:
+async def _all(since: datetime, chat_id: uuid.UUID | None, also: Collection[str] = ()) -> Report:
     from app.models.agent import Agent
 
     report = Report(datetime.now(timezone.utc), since, settings.chat_core_mode)
     async with database.async_session_maker() as db:
         agents = [agent_snapshot(a) for a in (await db.exec(select(Agent).order_by(Agent.slug))).all()]
+        report.paused = await home.paused_chats(db)
         periods = await words.periods(db)
         report.words = _measured(periods, {str(a.id): a.slug for a in agents})
         kept = _utc(periods[-1].since) if report.words else None
@@ -373,15 +393,16 @@ async def _all(since: datetime, chat_id: uuid.UUID | None) -> Report:
                 await asyncio.to_thread(_file_since, adapter, root, kept) or await _has_worked(agent, kept)):
             report.unheard.append(agent.slug)
         for files in sorted(sessions, key=lambda f: f.changed, reverse=True):
-            if files.changed < since:
+            if files.changed < since and files.native not in also:
                 report.unchanged += 1
                 continue
             try:
-                one = await _one(agent, adapter, root, files)
+                one = await _one(agent, adapter, root, files, only=chat_id)
             except Exception as exc:  # noqa: BLE001 — said in the report, never passed over
                 logger.exception("chat comparison: session %s", files.native)
                 one = ChatReport(agent.name or agent.slug, NOT_CHECKED, session=files.native,
                                  why=f"The comparison itself failed ({type(exc).__name__}).")
+                one.chat_id = await _chat_of(agent, files.native) or (str(chat_id) if chat_id else None)
             if one is None:
                 report.deleted += 1
             elif chat_id is None or one.chat_id == str(chat_id):
@@ -427,7 +448,7 @@ def as_dict(report: Report) -> dict[str, Any]:
         "ready": report.ready, "madeAt": report.made_at, "since": report.since, "mode": report.mode,
         "verdicts": dict(Counter(c.verdict for c in report.chats)), "notChanged": report.unchanged,
         "deleted": report.deleted, "withoutJournal": report.without_journal, "delaySeconds": _delay(report),
-        "words": report.words,
+        "words": report.words, "paused": [{"chatId": str(i), "title": title} for i, title in report.paused],
         "chats": [{
             "title": c.title, "chatId": c.chat_id, "session": c.session, "verdict": c.verdict, "why": c.why,
             "olderNotCompared": c.before, "counts": c.counts, "differences": _grouped(c.differences),
@@ -442,6 +463,10 @@ def as_text(report: Report) -> str:
     out = [f"Chat comparison, {report.made_at.strftime(when)}",
            f"All conversations that changed since {report.since.strftime(when)}: today's record, the new record, and "
            "what the agent itself wrote down.", ""]
+    if report.paused:
+        out += [f"! {len(report.paused)} CHATS ARE PAUSED: they belong to the new record, and it is not switched on "
+                f"(CHAT_CORE_MODE={report.mode}). Nothing can be sent there. Switch it on, or move them back "
+                "(docs/setup/chat-core.md):", *[f"!   {title} ({i})" for i, title in report.paused], ""]
     if not report.chats:
         out.append("RESULT: NOTHING TO COMPARE. This proves nothing. "
                    + ("The new record is switched off." if report.mode == "off" else "No conversation with a journal changed."))

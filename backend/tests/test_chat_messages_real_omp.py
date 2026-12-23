@@ -961,3 +961,71 @@ async def test_omps_own_question_about_a_tool_is_a_permission(chat, daemon, box,
     if tool == "eval":
         assert bool(box._exec(f"ls {made} 2>/dev/null")) == answer.startswith("allow")
     print("@@", tool, answer, [(x["type"], x.get("status")) for x in _asked(box)])
+
+
+@pytest.mark.postgres
+async def test_a_chat_moves_between_two_messages_and_back(chat, daemon, box, host_home, monkeypatch):  # noqa: F811
+    from sqlalchemy import text as sql
+
+    from app.config import settings
+    from app.models.chat_record import Chat
+    from app.services import chat_journals
+    from app.services.chat_core import handover, shadow, words
+    from app.services.chat_record_import import import_all
+    from tests.chat_journal_kit import entries, to_end
+
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    async with _db() as s:
+        await s.execute(sql("TRUNCATE chat_shadow.chats CASCADE"))
+        await s.commit()
+    await words.mark_start()
+    root = host_home / ".mc" / "agents" / chat.agent.slug / "omp-sessions"
+    root.mkdir(parents=True, exist_ok=True)
+
+    async def look() -> None:
+        """What lies in the agent's folder, read by today's import and by the core."""
+        packed = subprocess.run(["docker", "exec", "-u", "agent", box.name, "tar", "-C",
+                                 "/tmp/box/.omp/profiles/mc-agent/agent/sessions", "-cf", "-", "."], capture_output=True, check=True)
+        subprocess.run(["tar", "-C", str(root), "-xf", "-"], input=packed.stdout, check=True)
+        async with _db() as s:
+            assert not (await import_all(s)).errors
+        for source in await chat_journals.sources():
+            await to_end(source)
+
+    async def texts(factory=_db) -> list[str]:
+        return [e["event"]["text"] for e in await entries(chat.id, factory) if e["event"]["kind"] == "message"]
+
+    await chat.send("This is the first message.")
+    await until(chat, ID, "ended")
+    await asyncio.sleep(1)
+    await look()
+    before = await texts(shadow.shadow_session)
+    assert before[0] == "This is the first message." and len(before) == 2
+    await handover.hand_over(chat.id)
+    assert await texts() == before
+
+    await chat.send("This is the second message.", LATER)
+    await until(chat, LATER, "ended")
+    await asyncio.sleep(1)
+    await look()
+    after = await texts()
+    assert after[:3] == [*before, "This is the second message."] and len(after) == 4, "no gap, and nothing twice"
+    said = {e["key"]: e["event"].get("record") for e in await entries(chat.id)}
+    assert said[f"msg:{ID}"] == said[f"msg:{LATER}"] == "mc"
+
+    # A Stop in the moved chat: its turn ends, and the chat still goes back.
+    stopped = str(uuid.uuid4())
+    await chat.send("Please say it as long text.", stopped)
+    await until(chat, stopped, "handed_over")
+    assert (await chat.stop())[0] == 202
+    assert (await until(chat, stopped, "ended"))["reason"] == "cancelled"
+    await asyncio.sleep(1)
+    await look()
+    went_on = await texts()
+    assert went_on[:4] == after and went_on[4] == "Please say it as long text.", went_on
+    after = went_on
+
+    await handover.take_back(chat.id)
+    async with _db() as s:
+        assert (await s.get(Chat, chat.id)).core_since is None
+    assert await texts() == after, "today's copy has all of it"

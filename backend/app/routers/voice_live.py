@@ -524,6 +524,7 @@ def _tool_error(exc: VoiceToolError) -> JSONResponse:
 _NOT_DELIVERED_SAY = {
     "agent_starting": "NOT delivered: the agent is still starting. Tell the operator to try again in a moment.",
     "input_not_supported": "NOT delivered: this agent cannot receive chat messages.",
+    "chat_paused": "NOT delivered: this chat is paused. Tell the operator that MC's settings have to be looked at first.",
     "acp_unreachable": "NOT delivered: the agent did not answer. Tell the operator it did not arrive.",
     "boss_delivery_failed": "NOT delivered: the agent did not answer. Tell the operator it did not arrive.",
     "agent_busy": "NOT delivered: the agent refused a message right now. Tell the operator to type it in the chat.",
@@ -628,6 +629,8 @@ async def _send_to_agent(agent: Agent, call, body: VoiceToolBody) -> VoiceToolRe
         await chat_input.send_text(agent, message, written_by="voice")
     except chat_input.InstallCommandBlockedError:
         reason = "install_blocked"
+    except chat_input.ChatPausedError:
+        reason = "chat_paused"
     except chat_input.InputNotSupportedError:
         reason = "input_not_supported"
     except chat_input.AgentStartingError:
