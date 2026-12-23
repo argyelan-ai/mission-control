@@ -713,6 +713,28 @@ const CHECKS = {
     same(ran, ["short", "short, the first", "short, the second", "short, the third", "short, the fourth"], "in the order they were sent, none lost, none twice");
     await p.shot("06b-agent-starts-again");
   },
+  "a chat without a stream EIN-06 SEN-02": async () => {
+    for (const are of ["silent", "refused"]) {
+      await dev("reset");
+      const p = await open("playground");
+      await dev("events", { are });
+      await p.say("short, no stream");
+      const answered = server.real ? "A short answer." : "where it stopped growing";
+      await until(async () => (await p.text()).includes(answered), `${are}: the answer comes all the same`, 40_000);
+      // Longer than an own copy is kept without a word (ACCEPTED_KEPT_MS).
+      for (let i = 0; i < (are === "refused" ? 14 : 5); i++) {
+        await sleep(5_000);
+        same(await p.messages(), 1, `${are}: the message stands there, once`);
+        assert((await p.text()).includes(answered), `${are}: and its answer`);
+        same(await p.page.locator('[data-link="lost"]').count(), 0, `${are}: no lost connection is claimed, requests go through`);
+      }
+      await p.shot(`13d-no-stream-${are}`);
+      await dev("events", {});
+      await sleep(3_000);
+      same(await p.messages(), 1, `${are}: also when the stream is back`);
+      await p.page.close();
+    }
+  },
   "stop not confirmed EIN-03": async () => {
     const p = await open("playground");
     if (!server.real) await dev("stopFails");

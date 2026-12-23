@@ -97,7 +97,10 @@ export class FakeServer {
     return {
       newest: () => reach(() => this.page()),
       older: (before) => reach(() => this.page(before)),
-      probe: () => reach(() => null),
+      changes: (after) => reach(() => {
+        const reload = after < this.resetRev || after >= this.nextRev;
+        return { ...this.page(), entries: reload ? [] : [...this.entries.values()].filter((e) => e.rev > after).sort((a, b) => a.rev - b.rev), hasMore: false, reload };
+      }),
       stream: (after, handlers) => {
         let on = true;
         void reach(() => {
