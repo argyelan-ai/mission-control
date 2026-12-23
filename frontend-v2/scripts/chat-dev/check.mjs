@@ -197,6 +197,19 @@ async function open(chat, { on = ctx, wait = true } = {}) {
 /** From here on the real stand cannot do it; what came before counts. */
 const onlyDev = (what) => server.real && (console.log(`      not checked here: ${what}`), true);
 const userEntries = (l) => l.entries.filter((e) => e.event.kind === "message" && e.event.role === "user");
+/** Scrolls through a text as a finger does: no part of it is skipped. */
+const readThrough = (text) => text.evaluate(async (e) => {
+  const box = e.closest("[data-scroller]");
+  const r = () => box.getBoundingClientRect();
+  box.scrollTop += e.getBoundingClientRect().top - r().top;
+  await new Promise((done) => setTimeout(done, 500));
+  while (e.getBoundingClientRect().bottom > r().bottom - 4) {
+    const before = box.scrollTop;
+    box.scrollTop += box.clientHeight * 0.6;
+    if (box.scrollTop === before) break;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  }
+});
 const turnEntries = (l) => l.entries.filter((e) => e.event.kind === "turn");
 
 /** A real 8×8 picture. */
@@ -334,6 +347,9 @@ const CHECKS = {
     assert(top >= -1, `it is shown from its beginning (${top})`);
     await p.shot("04p-plan-from-its-beginning");
     await box.evaluate((e) => (e.scrollTop = e.scrollHeight));
+    await sleep(1_500);
+    same(await approve.getAttribute("aria-disabled"), "true", "jumped to its end it cannot be approved: the middle was never there");
+    await readThrough(card.locator("[data-plan]"));
     await until(async () => !(await approve.getAttribute("aria-disabled")), "read to its end it can be approved", 5_000);
     await p.shot("04p-plan-read");
     await approve.click();
@@ -434,6 +450,31 @@ const CHECKS = {
       await p.page.close();
     }
   },
+  "a permission while the agent goes on beside it GES-16": async () => {
+    if (server.real) throw new NotThere("its steps are put there one by one");
+    const P = M.chat.permission;
+    const p = await open("playground");
+    await p.say("permit this");
+    const allow = p.page.getByRole("region", { name: P.heading }).getByRole("button", { name: P.allow, exact: true });
+    await allow.waitFor();
+    const turn = (await p.look()).entries.findLast((e) => e.event.kind === "turn").turn;
+    let on = true;
+    const goesOn = (async () => {
+      for (let n = 0; on; n++) {
+        await dev("put", { chat: "playground", key: `beside${n}`, event: { kind: "thinking", text: `Thought ${n}, while it waits` }, turn });
+        await sleep(150);
+      }
+    })();
+    await sleep(3_000);
+    const box = await allow.boundingBox();
+    const open_ = !(await allow.getAttribute("aria-disabled"));
+    if (open_) await (PHONE ? p.page.touchscreen.tap(box.x + 30, box.y + 10) : p.page.mouse.click(box.x + 30, box.y + 10));
+    on = false;
+    await goesOn;
+    assert(open_, "the buttons open although something grows above them");
+    await p.ended(1);
+    assert((await p.text()).includes("Done."), "and one tap is enough");
+  },
   "permission for a very long command GES-16 ALL-12": async () => {
     if (server.real) throw new NotThere("the model asks for a short one");
     const P = M.chat.permission;
@@ -458,6 +499,14 @@ const CHECKS = {
       await sleep(1_300);
       same([await yes.getAttribute("aria-disabled"), await card.getByRole("button", { name: P.reject, exact: true }).getAttribute("aria-disabled")], ["true", null], `${where}: unread there is no yes, but a no`);
       assert(await card.getByText(P.readFirst).isVisible(), `${where}: and it says why`);
+      // One jump to its end is no reading: the middle was never there.
+      await card.locator("[data-wanted]").evaluate((e) => {
+        const box = e.closest("[data-scroller]");
+        const r = box.getBoundingClientRect();
+        box.scrollTop += e.getBoundingClientRect().bottom - (r.top + r.height / 2);
+      });
+      await sleep(1_500);
+      same(await yes.getAttribute("aria-disabled"), "true", `${where}: jumped to its end there is still no yes`);
       const middle = async (l) => {
         // As a person does it: to where the whole of it is in the middle of the chat.
         // The way to the end takes room as soon as it is there: so both are measured each time.
@@ -476,13 +525,7 @@ const CHECKS = {
       };
       for (const name of [P.allow, P.reject]) assert((await middle(card.getByRole("button", { name, exact: true }))).includes(name), `${where}: "${name}" can be reached`);
       assert((await middle(card.getByRole("button", { name: P.allowLasting }))).includes(P.allCommands), `${where}: and what a lasting yes covers stands at it`);
-      // Read to its end: the last word stands on the screen for a moment.
-      await card.locator("[data-wanted]").evaluate((e) => {
-        const box = e.closest("[data-scroller]");
-        const r = box.getBoundingClientRect();
-        box.scrollTop += e.getBoundingClientRect().bottom - (r.top + r.height / 2);
-      });
-      await sleep(500);
+      await readThrough(card.locator("[data-wanted]"));
       await middle(yes);
       await until(async () => !(await yes.getAttribute("aria-disabled")), `${where}: read to its end, the yes opens`, 5_000);
       const [end, first] = await Promise.all([card.locator("[data-wanted]"), card.getByRole("button").first()].map((l) => l.boundingBox()));

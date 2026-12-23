@@ -161,7 +161,7 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
       was.height = text.height;
       was.seen = joined([...was.seen, [Math.max(top - text.top, 0), Math.min(bottom - text.top, text.height)]]);
       const [first] = was.seen;
-      seen.current.all = text.height <= MOVED || (was.seen.length === 1 && first[0] <= MOVED && first[1] >= text.height - MOVED);
+      seen.current.all = text.height <= MOVED || (first[0] <= MOVED && first[1] >= text.height - MOVED);
     }
     if (seen.current.all) setRead(true);
     // Not while it only finds its place: a card that fits needs no word about it.
@@ -193,6 +193,9 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
     let next = 0;
     const each = () => {
       next = requestAnimationFrame(each);
+      // First the view goes where it belongs: only then is it known what is in sight,
+      // and the first of two cards is the one that is shown.
+      move.current.settle?.();
       const box = scroller.current;
       // The keyboard opened, or the phone was turned: less of it is in sight now.
       // A beginning that was seen stays seen, also when the room shrinks because the

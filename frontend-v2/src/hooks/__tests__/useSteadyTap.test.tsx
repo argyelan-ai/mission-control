@@ -71,7 +71,8 @@ afterEach(() => {
 const tick = (ms = 20) => act(() => vi.advanceTimersByTimeAsync(ms));
 /** Scrolls there as a finger does: a part of the room in every frame. */
 const readTo = async (to: number, step = 400) => {
-  while (scrollTop !== to) {
+  for (let frames = 0; scrollTop !== to; frames++) {
+    if (frames > 200) throw new Error("the view scrolls against the reader");
     scrollTop += Math.max(-step, Math.min(step, to - scrollTop));
     await tick(17);
   }
@@ -578,6 +579,21 @@ describe.each(VIEWS)("no blind yes: every part of a long text has to have been i
     expect(isShut()).toBe(false);
   });
 
+  it("the letters grow on the way: what was read stays read, and the rest does not count as read", async () => {
+    at = { 1: { text: [1000, 3000], buttons: 3010 } };
+    scrollTop = 4400;
+    render(page(card({ id: "1" })));
+    await tick(500);
+    await readTo(2000); // eight tenths of it
+    at = { 1: { text: [1000, 5000], buttons: 5010 } };
+    scrollTop = 4000;
+    await tick(1100);
+    expect(isShut()).toBe(true);
+    await readTo(4600);
+    await tick(1100);
+    expect(isShut()).toBe(false);
+  });
+
   it("read in parts, up and down: the order does not count once its beginning was there", async () => {
     await long();
     await readTo(2500);
@@ -599,6 +615,15 @@ it.each(VIEWS)("while an answer grows the view follows it, and the place is look
   expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
   tap(all(P.allow)[0]);
   expect(yes).toHaveBeenCalledTimes(1);
+});
+
+it.each(VIEWS)("two that come at once, and the view goes to its end only then: the first one is shown, %s", async (_, card) => {
+  at = { 1: { text: [1000, 1040], buttons: 1050 }, 2: { text: [1200, 1240], buttons: 1250 } };
+  let follows = true;
+  const settle = () => void (follows && (scrollTop = 4400));
+  render(<ScrollAnchorContext.Provider value={{ capture() { follows = false; }, restore() {}, settle }}>{page([card({ id: "1" }), card({ id: "2" })])}</ScrollAnchorContext.Provider>);
+  await tick(200);
+  expect(scrollTop).toBe(980);
 });
 
 describe.each(Object.keys(QUESTIONS))("a question answered with one tap, %s", (view) => {
