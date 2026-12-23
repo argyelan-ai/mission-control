@@ -4,10 +4,11 @@
 # to scripts/chat-dev/server.mjs.
 #
 #   scripts/chat-stand/stand.sh up      starts it, writes <folder>/stand.json
+#                                       (not on a busy or full machine: CHAT_STAND_MAX_LOAD, CHAT_STAND_MIN_GB)
 #   scripts/chat-stand/stand.sh down    removes every trace
 #   scripts/chat-stand/stand.sh chat          a new chat, as JSON
 #   scripts/chat-stand/stand.sh heard <chat>  how many messages omp itself wrote down
-#   scripts/chat-stand/stand.sh long <chat> <turns> <from>  makes that chat long, out of a recorded turn
+#   scripts/chat-stand/stand.sh long <chat> <turns> <from> [<gap>]  makes that chat long, out of a recorded turn
 #   scripts/chat-stand/stand.sh handover <chat>  hands it over to the core with the real command
 #   scripts/chat-stand/stand.sh logs | psql <sql> | box <kill|daemon|state>
 #
@@ -52,7 +53,19 @@ python_in() { # name, more docker flags…, -- command…
         -v "$NAME-shared:/shared" --env-file "$OUT/env" --workdir /app "$BACKEND" "$@"
 }
 
+# Eight containers and an agent on a machine that is busy already slow down
+# everything else on it, and the checks fail for no reason of their own.
+room() {
+    load=$( (cat /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg | tr -d '{}') | awk '{ print ($1 > $2) ? $1 : $2 }')
+    free=$(df -Pk "$HERE" | awk 'NR == 2 { print int($4 / 1048576) }')
+    if ! awk "BEGIN { exit !($load <= ${CHAT_STAND_MAX_LOAD:-12} && $free >= ${CHAT_STAND_MIN_GB:-20}) }"; then
+        echo "stand: not started. Load $load (at most ${CHAT_STAND_MAX_LOAD:-12}), $free GB free (at least ${CHAT_STAND_MIN_GB:-20})" >&2
+        exit 3
+    fi
+}
+
 up() {
+    room
     down
     mkdir -p "$OUT"
     cat > "$OUT/env" <<ENV
@@ -124,8 +137,8 @@ handover) docker exec -e MC_SKIP_MIGRATIONS=1 -e PYTHONPATH=/app "$NAME-backend"
 long) # the recorded turn: of the chat <from>, which has just one
     from=$(docker exec "$NAME-db" psql -U mc -d mission_control -At -c "select native_session_id from chat_sessions where chat_id = '$4'")
     new=$(python3 -c 'import uuid; print(uuid.uuid4())')
-    docker exec "$NAME-box" python3 /stand/long.py "$from" "$new" "$2" "$3"
+    docker exec "$NAME-box" python3 /stand/long.py "$from" "$new" "$2" "$3" ${5:-}
     # Whose journal it is; everything in it comes from the ingester.
     docker exec "$NAME-db" psql -U mc -d mission_control -Atq -c "insert into chat_sessions (id, chat_id, native_session_id) values (gen_random_uuid(), '$2', '$new')" ;;
-*) sed -n '2,16p' "$0"; exit 2 ;;
+*) sed -n '2,17p' "$0"; exit 2 ;;
 esac
