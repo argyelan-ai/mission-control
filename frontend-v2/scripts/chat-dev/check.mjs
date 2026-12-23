@@ -720,6 +720,7 @@ const CHECKS = {
     for (const m of ["second", "third"]) await until(async () => (await p.phase(`short, the ${m}`)) === "queued", `the ${m} waits`);
     same(await p.btn(T.message.retry).count(), 1, "one card for one outage");
     same(await p.page.getByText(T.message.down).count(), 2, "and they do not claim that the agent is at work");
+    await until(async () => (await p.text()).includes(T.notOpen.waits.split(".")[0]), "and why, with the time of the next try");
     await p.shot("06a-agent-cannot-start");
     await dev("broken", { on: false });
     await p.say("short, the fourth");
@@ -735,6 +736,20 @@ const CHECKS = {
     await p.turns.last().waitFor();
     same(await p.order(), ["short", "short, the second", "short, the third", "short, the fourth", "short, the first"], "also after a reload");
     await p.shot("06c-sent-again");
+  },
+  "a new chat that cannot open EIN-01 EIN-06": async () => {
+    if (!server.real) throw new NotThere("only the real agent's program can fail to start");
+    await dev("broken");
+    const p = await open("empty");
+    await p.say("short, the very first");
+    await until(async () => (await p.text()).includes(T.notOpen.waits.split(".")[0]), "it says that the program does not start", 30_000);
+    await until(async () => (await p.phase("short, the very first")) === "queued", "and the message waits for that");
+    assert(!(await p.text()).includes(T.message.starting), "nothing claims to start");
+    await p.shot("06e-new-chat-cannot-open");
+    await dev("broken", { on: false });
+    await until(async () => (await p.text()).includes("A short answer."), "it is tried again by itself, and runs", 90_000);
+    assert(!(await p.text()).includes(T.notOpen.waits.split(".")[0]), "the word is gone");
+    same([await p.messages(), userEntries(await p.look()).length], [1, 1], "once");
   },
   "a message that never ran SEN-05": async () => {
     if (server.real) throw new NotThere("the real agent always confirms plan mode; its outage is a path of its own");

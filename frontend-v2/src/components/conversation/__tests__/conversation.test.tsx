@@ -1802,20 +1802,46 @@ describe("a message that waits", () => {
     expect(button(M.takeBack)).toBeEnabled();
   });
 
-  const queued = (working: "yes" | "no") => state(2, { working, turn: { status: "idle" }, queue: [{ messageId: "m", origin: "operator", state: "queued", text: "first words" }] });
-  it.each([
-    ["the program is gone", { reason: "error", code: "rpc_error" }, "no", M.down],
-    ["it was started anew", { reason: "interrupted", code: "restarted" }, "no", M.down],
-    ["a helper still works", { reason: "error", code: "rpc_error" }, "yes", M.queued],
-    ["nobody confirmed the stop", { reason: "error", code: "stop_incomplete" }, "no", M.queued],
-    ["it was answered since", { reason: "completed" }, "no", M.queued],
-  ] as const)("nothing of the chat runs and %s: it does not wait for a work that is not there", async (_, last, working, words) => {
-    server.write("t0", turn("ended", { reason: "error", code: "rpc_error" }), { turn: "S" });
-    server.write("t", turn("ended", last), { turn: "T" });
-    server.state = queued(working);
+  const closed = (more: object = {}, of: "queued" | "starting" | "lost" = "queued") => state(2, { working: "unknown", turn: { status: "unknown" }, notOpen: { since: stamp(1), reason: "process_exit", nextTry: null }, queue: [{ messageId: "m", origin: "operator", state: of, text: "first words", ...(of === "lost" ? { reason: "process_exit" } : {}) }], ...more });
+  const O = en.conversation.notOpen;
+  const line = () => document.querySelector('[data-region="working"]');
+
+  it.each(["queued", "starting"] as const)("the program does not start: a message that is %s waits for that, and nothing claims to start", async (of) => {
+    server.state = closed({}, of);
     await show();
-    expect(document.querySelector("article")).toHaveTextContent(words);
+    expect(document.querySelector("article")).toHaveTextContent(M.down);
+    expect(document.body).not.toHaveTextContent(M.starting);
     expect(button(M.takeBack)).toBeEnabled();
+  });
+
+  it.each([
+    ["nobody tries it by itself", null, O.waits],
+    ["right now", -3, O.now],
+    ["soon", 20, O.soon],
+    ["later", 200, "It is tried again in about 4 minutes."],
+  ])("says once when it is tried again: %s", async (_, secs, words) => {
+    const nextTry = secs === null ? null : new Date(Date.now() + secs * 1000).toISOString();
+    server.state = closed({ notOpen: { since: stamp(1), reason: "process_exit", nextTry } });
+    await show();
+    expect(line()).toHaveTextContent(words);
+    expect(line()).toHaveAttribute("role", "status");
+    expect(document.body).not.toHaveTextContent(en.conversation.composer.unheard);
+  });
+
+  it("given up: the message is lost, with its button", async () => {
+    server.state = closed({ notOpen: { since: stamp(1), reason: "chat_open_failed", nextTry: null } }, "lost");
+    await show();
+    expect(document.querySelector("article")).toHaveTextContent(M.lost);
+    expect(button(M.retry)).toBeEnabled();
+    expect(line()).toHaveTextContent(O.waits);
+  });
+
+  it("a broken answer alone is no outage: what waits, waits for the agent", async () => {
+    server.write("t", turn("ended", { reason: "error", code: "rpc_error" }), { turn: "T" });
+    server.state = state(2, { queue: [{ messageId: "m", origin: "operator", state: "queued", text: "first words" }] });
+    await show();
+    expect(document.querySelector("article")).toHaveTextContent(M.queued);
+    expect(line()).toBeNull();
   });
 
   it("kept by a stop: that is said, also when the program is gone", async () => {
@@ -1826,7 +1852,7 @@ describe("a message that waits", () => {
     fireEvent.click(button(en.conversation.composer.stop)!);
     await tick();
     server.write("t", turn("ended", { reason: "error", code: "process_exit" }), { turn: "T" });
-    server.state = queued("no");
+    server.state = closed();
     server.push({ type: "state", state: server.state });
     await tick();
     expect(document.querySelector("article")).toHaveTextContent(M.kept);

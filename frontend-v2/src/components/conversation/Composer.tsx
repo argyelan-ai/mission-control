@@ -85,16 +85,27 @@ interface StatusProps {
   onStop: () => void;
 }
 
+/** The chat's program does not start: when it is tried again. In minutes, so that
+ *  the words do not change under a screen reader's voice. */
+function NotOpen({ nextTry }: { nextTry: string | null }) {
+  const t = useTranslations("conversation.notOpen");
+  useNow(5_000);
+  const at = Date.parse(nextTry ?? "");
+  const left = at - serverNow();
+  return <span className="min-w-0 flex-1">{Number.isNaN(at) ? t("waits") : left <= 0 ? t("now") : left < 60_000 ? t("soon") : t("later", { minutes: Math.ceil(left / 60_000) })}</span>;
+}
+
 /** Above the field while anything of the chat works, also when the answer is
  *  finished and only a helper works on. Silent while the connection is gone:
  *  the strip under the header says what is known then. */
 function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, escAgain, onStop }: StatusProps) {
   const t = useTranslations("conversation");
   const { since, waiting, helpers, work, working } = chat.timeline;
+  const notOpen = chat.store.state?.notOpen ?? null;
   const stopUnconfirmed = chat.timeline.stopUnconfirmed || chat.stopOpen !== null;
   if (text !== "gone" && !chat.stopHeld) {
     if (chat.link.kind !== "ok" && chat.link.kind !== "back") return null;
-    if (working === "no" && !stopUnconfirmed) return null;
+    if (working === "no" && !stopUnconfirmed && !notOpen) return null;
   }
   const stop = mayStop && !chat.stopHeld && (stopHere || stopUnconfirmed) ? (
     <span className="sticky top-0 z-10 ml-auto shrink-0 bg-ui-background @max-[16rem]:-order-1">
@@ -108,6 +119,7 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   else if (stopUnconfirmed && text !== "gone") line = <><IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} /><span className="min-w-0 flex-1">{t(chat.timeline.stopUnconfirmed ? "turn.stopUnconfirmed" : "composer.stopOpen")}</span></>;
   else if (text) line = <span className="min-w-0 flex-1">{text === "gone" ? t(`composer.gone.${gone}`) : t(`composer.${{ answer: "isAnswer", choose: "begunBefore", blocked: "waitsAbove" }[text]}`)}</span>;
   else if (elsewhere) line = <span className="min-w-0 flex-1">{t("composer.waitsPermission")}</span>;
+  else if (notOpen) line = <NotOpen nextTry={notOpen.nextTry} />;
   else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
   else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} waited={waited} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
   const choices = !!text && (!stopUnconfirmed || text === "gone");
@@ -118,7 +130,7 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   // on top, always in sight.
   return (
     <div className={cn(ROW, "@container flex min-h-8 shrink flex-col")}>
-      <div data-region="working" role={text || stopUnconfirmed || escAgain || chat.stopHeld ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2 text-xs @max-[16rem]:px-0 md:px-1", choices && "[@container_view_(max-height:20rem)]:pb-0.5", waiting || stopUnconfirmed || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
+      <div data-region="working" role={text || stopUnconfirmed || escAgain || chat.stopHeld || notOpen ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2 text-xs @max-[16rem]:px-0 md:px-1", choices && "[@container_view_(max-height:20rem)]:pb-0.5", waiting || stopUnconfirmed || notOpen || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
         <div className={cn("flex min-w-0 flex-1 items-center gap-2", stop && "@max-[16rem]:basis-full", choices && "[@container_view_(max-height:20rem)]:sr-only")}>{line}</div>
         {stop}
         {choices ? (

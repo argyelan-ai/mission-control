@@ -6770,7 +6770,7 @@
       "edit": "Bearbeiten",
       "signIn": "Anmelden",
       "queued": "Wartet, bis der Agent fertig ist",
-      "down": "Wartet, bis der Agent wieder startet",
+      "down": "Wartet, bis der Agent startet",
       "takeBack": "Zurückziehen",
       "starting": "Startet …",
       "lost": "Agent hat sie nicht erhalten",
@@ -6978,6 +6978,12 @@
     "prose": {
       "footnotes": "Fussnoten",
       "footnoteBack": "Zurück zu Anmerkung {n} im Text"
+    },
+    "notOpen": {
+      "now": "Das Programm des Agenten startet nicht. Es wird gerade nochmals versucht.",
+      "soon": "Das Programm des Agenten startet nicht. Es wird in weniger als einer Minute nochmals versucht.",
+      "later": "Das Programm des Agenten startet nicht. Es wird in {minutes, plural, one {etwa # Minute} other {etwa # Minuten}} nochmals versucht.",
+      "waits": "Das Programm des Agenten startet nicht. Es wird nochmals versucht, wenn du eine Nachricht sendest."
     },
     "say": {
       "finished": "Antwort fertig",
