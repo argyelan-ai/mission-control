@@ -809,7 +809,7 @@ least two).
 
 A permission omp asks for (`session/request_permission`) becomes the same line with `permission: true`, one field `choice`, and what
 the agent wants to do as `input`: whole, or, over 64 Ki characters, nested too deep or without any content, `inputCut: true`. `message` is only its title, at
-most 200 characters and with `…` when it goes on. Each choice has its `kind`, and `lasts: true` when it counts for more than this one time. Then
+most 200 characters. It ends with `…` when the daemon cut it; omp cuts a title at 80 characters itself and does not say so, so only `input` is what is allowed. Each choice has its `kind`, and `lasts: true` when it counts for more than this one time. Then
 **`covers`** says for what: `{"tool": "bash", "until": "session"}` means that every use of this tool is allowed from now on, whatever the command, until
 omp's session ends. `tool` is null when nobody knows it.
 
@@ -818,12 +818,23 @@ with another one, the answer is 409 `question_changed`. `decline` and `cancel` n
 with an id of its own (`perm:<turn>:<call>:2`), so an answer that is still on its way for the first is `elicitation_not_pending`.
 
 **What `ask` covers** (`OMP_ACP_PERMISSIONS=ask` together with omp's `approvalMode: write`). No agent is set to it yet, and none may be
-before the first two points are done:
+before the first point is done:
 
 - **`eval` and `task` do not come this way.** omp asks about them with an ordinary question ("Approve / Approve … for this session /
   Deny"), and its text is cut without a sign. Such a card is not a permission: nobody can see all of what he approves.
-- **`ask` guards against mistakes, not against a program that wants to get around it.** What the agent starts runs as the same user as the
-  chat daemon.
+- **`ask` guards against mistakes, not against a program that wants to get around it.** What an agent can do at the worst is decided by the
+  walls of its place. The chat daemon, omp and everything omp starts run
+  as one user, and so all of it reaches the daemon's socket, which takes every answer. Two ways to change that were weighed on 23 December
+  2026, and neither is built:
+  - **The daemon under a user of its own.** The agent no longer reaches its socket, the journal and the state file. It is the larger change:
+    the daemon must start omp as another user and still be able to end it, both need the session folder, and both images, the entrypoint and
+    MC's way to the daemon change.
+  - **MC signs each answer and the daemon checks it.** It takes a key pair, because the same user could read a shared secret. It closes the
+    way of the answer only, and the daemon itself stays within reach.
+  - **Both leave open** that omp itself decides whether a tool runs, and that what it starts runs as the same user as omp. So neither makes
+    `ask` a wall. If more is wanted, the first way comes first: the second alone would look safer than it is.
+
+  All agents run without questions today. Whoever wants to set the first one to `ask` puts this before the operator.
 - omp does not ask at all for what it counts as writing in this mode: `write` makes its file without a question.
 - `yolo` asks nobody. A kind it does not know is refused as before, without a card.
 

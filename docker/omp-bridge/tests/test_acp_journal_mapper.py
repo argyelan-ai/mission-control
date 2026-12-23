@@ -638,6 +638,16 @@ def test_a_permission_asked_again_is_another_request(m):
     assert written(m, "request_opened")[0]["data"]["choices"][0]["covers"] == {"tool": None, "until": "session"}
 
 
+def test_a_call_named_like_the_second_asking_of_another_gets_an_id_of_its_own(m):
+    def ask(call, command="ls"):
+        return m.permission_opened({"toolCall": {"toolCallId": call, "rawInput": {"command": command}}, "options": []}, auto=False)
+
+    m.turn_started("go")
+    ids = [ask("a"), ask("a", "rm"), ask("a:2"), ask("a", "cp"), ask("a:2", "mv"), ask("a?2"), ask("a_2")]
+    assert len(set(ids)) == len(ids), ids
+    assert ask("a:2", "mv") == ids[4], "the same line twice, and it is open"
+
+
 def test_a_request_ends_with_its_turn_and_an_answer_after_that_is_none(m):
     m.turn_started("go")
     chunk(m, "I ask")

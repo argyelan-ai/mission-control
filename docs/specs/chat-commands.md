@@ -265,7 +265,7 @@ approval it stops the agent).
   `bad_answer`) and the request stays open.
 - A choice with **`lasts: true`** counts for more than this one time, whatever its name says. The client says so on its button, and for
   what: **`covers: {"tool": "bash", "until": "session"}`** allows every use of that tool in this session, not only this command.
-- **What is allowed must have been readable, whole.** `title` can be shortened (`…`); `input` is what the agent wants to do. A
+- **What is allowed must have been readable, whole.** `title` can be shortened, also without a sign; `input` is what the agent wants to do. A
   client that finds no `input`, or a `cut` or `replaced` beside it, offers only the "no".
   `cut` also names `data.input` when MC itself left something of it out, because it lay too deep or was no real number, and when nothing stands in it (`{}`, only empty values).
 - What this covers, and what the agent does without asking: `chat-over-acp.md`, "What `ask` covers".

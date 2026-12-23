@@ -254,7 +254,8 @@ class JournalMapper:
         self._requests: dict[str, dict] = {}
         self._early: dict[str, dict] = {}  # questions that wait for their call
         self._nameless: dict[str, dict] = {}  # those that went without one
-        self._asked: dict[str, tuple[int, dict]] = {}  # how often a permission was asked for a call, and what
+        self._asked: dict[str, tuple[str, dict]] = {}  # the last permission asked for a call: its id, and what
+        self._given: set[str] = set()  # ids of permissions, never given twice
         self._named: set[str] = set()  # calls that have their question
         self._state: dict[str, Any] = {}
         self._usage_window: Optional[dict] = None
@@ -678,13 +679,16 @@ class JournalMapper:
         # is still on its way was for the first one. Only the same line twice,
         # while the first is open, is one.
         asked = wire.permission_asked(params, tool_name)
-        base, (nth, before) = request_id, self._asked.get(request_id, (0, None))
-        if nth > 1:
+        last, before = self._asked.get(request_id, (None, None))
+        if last in self._requests and before == asked:
+            return last
+        base, nth = request_id, 1
+        while request_id in self._given:  # a call can be named like the second asking of another
+            nth += 1
             request_id = f"{base}:{nth}"
-        if before == asked and request_id in self._requests:
-            return request_id
-        self._asked[base] = nth + 1, asked
-        return self._request_opened(f"{base}:{nth + 1}" if nth else base, "permission", asked)
+        self._given.add(request_id)
+        self._asked[base] = request_id, asked
+        return self._request_opened(request_id, "permission", asked)
 
     def question_opened(self, request_id: str, message: str, schema: dict,
                         plan_approval: bool = False) -> str:
