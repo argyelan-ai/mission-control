@@ -129,8 +129,6 @@ const PREPARED = {
   empty: () => fresh(),
   "weather-done": async () => (await stand("box", "weather", "fast"), fresh(TEXTS.question, ended)),
   "weather-running": async () => (await stand("box", "weather", "slow"), fresh(TEXTS.question, (all) => all.some((e) => e.kind === "tool" && e.status === "running" && /npm run build/.test(e.title)))),
-  // Too far up to be loaded at once, and as the last thing there is.
-  gaps: () => long(150, 5),
   "gap-at-the-end": () => long(3, 3),
   long: () => long(150),
   "very-long": () => long(1250),

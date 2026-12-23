@@ -32,7 +32,7 @@ async def main() -> None:
             await db.execute(text(line))
         token, token_hash = generate_agent_token()
         Path("/shared/agent.token").write_text(token)
-        agent = Agent(name="Stand", slug="stand", agent_runtime="cli-bridge", harness="omp", sealed=False,
+        agent = Agent(name="Stand", slug="stand", agent_runtime="cli-bridge", harness="omp", sealed=False, model="mc-openai/fake",
                       agent_token_hash=token_hash, scopes=["chat:write"])
         db.add(agent)
         await db.commit()
