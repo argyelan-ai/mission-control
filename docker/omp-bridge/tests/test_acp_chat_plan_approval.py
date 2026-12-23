@@ -87,7 +87,7 @@ def _written(chat, *files: tuple[str, str]) -> None:
     """One after the other, a second apart."""
     for nth, (name, text) in enumerate(files):
         (chat.plans / name).write_text(text)
-        os.utime(chat.plans / name, (1_800_000_000 + nth, 1_800_000_000 + nth))
+        os.utime(chat.plans / name, (1_700_000_000 + nth, 1_700_000_000 + nth))
 
 
 @pytest.mark.parametrize("title, files, whole", [
@@ -107,10 +107,61 @@ def test_plans_that_begin_alike(chat, title, files, whole):
     assert whole is None or card["message"].endswith(whole)
 
 
+HUGE = "x" * 70_000
+
+
+@pytest.mark.parametrize("newer, whole", [
+    (LONG + HUGE, False), (LONG.replace("Step 3", "Step three") + HUGE, True), (HUGE, True), (LONG[:200] + HUGE, True),
+    ("\n".join(LONG.split("\n")[:12]), True), ("\n".join(LONG.split("\n")[:11]) + "\n" + "y" * 300_000, True)],
+    ids=["begins alike", "begins otherwise", "one long line", "leaves the plan in the middle", "short and whole", "its twelfth line never ends"])
+@pytest.mark.parametrize("title", ["notes", "notes-two"])
+def test_a_plan_that_cannot_be_read_whole_can_be_the_one_that_is_meant(chat, title, newer, whole):
+    """omp works from it, and the card would show the older one as the plan."""
+    _written(chat, ("notes-plan.md", LONG), ("notes-two-plan.md", newer))
+    chat.client.ask(7, asks(LONG, title=title))
+    (card,) = cards(chat)
+    assert card.get("planCut") is (None if whole else True)
+    assert not whole or card["message"].endswith("Last: delete all old notes.")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+def test_a_plan_nobody_can_open_can_be_the_one(chat):
+    _written(chat, ("notes-plan.md", LONG), ("a-plan.md", LONG + " And more."))
+    (chat.plans / "a-plan.md").chmod(0)
+    chat.client.ask(7, asks(LONG, title="notes"))
+    assert cards(chat)[0]["planCut"] is True
+
+
+@pytest.mark.parametrize("which", ["notes-plan.md", "a-plan.md"])
+def test_two_with_the_same_text_and_one_of_them_changes(chat, which):
+    """Nobody can say which of the two omp means, so both are looked at."""
+    _written(chat, ("notes-plan.md", LONG), ("a-plan.md", LONG))
+    chat.client.ask(7, asks(LONG, title="notes"))
+    first = cards(chat)[0]
+    assert "planCut" not in first
+    (chat.plans / which).write_text(LONG + " And more.")
+    assert chat.answer(first["elicitationId"], "accept", {"value": "Approve and execute"})["error"] == "not_pending"
+    now = cards(chat)[1]
+    named_and_newest = which == "notes-plan.md"
+    assert now.get("planCut") is (None if named_and_newest else True) and chat.client.replies == []
+    assert not named_and_newest or now["message"].endswith(" And more.")
+
+
+def test_two_with_the_same_text_change_alike(chat):
+    _written(chat, ("notes-plan.md", LONG), ("a-plan.md", LONG))
+    chat.client.ask(7, asks(LONG))
+    for file in chat.plans.iterdir():
+        file.write_text(LONG + " And more.")
+    chat.answer(cards(chat)[0]["elicitationId"], "accept", {"value": "Approve and execute"})
+    now = cards(chat)[1]
+    assert now["message"].endswith(" And more.")
+    assert chat.answer(now["elicitationId"], "accept", {"value": "Approve and execute"})["ok"]
+
+
 def test_two_of_the_same_moment_are_not_certain(chat):
     _written(chat, ("notes-plan.md", LONG + " And more."), ("a-plan.md", LONG))
     for file in chat.plans.iterdir():
-        os.utime(file, (1_800_000_000, 1_800_000_000))
+        os.utime(file, (1_700_000_000, 1_700_000_000))
     chat.client.ask(7, asks(LONG, title="notes"))
     assert cards(chat)[0]["planCut"] is True
 

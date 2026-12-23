@@ -823,49 +823,78 @@ def _as_omp_shows(plan: str) -> str:
     return "\n".join(lines[:_PLAN_LINES]) + ("\n\u2026" if len(lines) > _PLAN_LINES else "")
 
 
-def read_plan(path: Path) -> Optional[str]:
-    """The whole file; None when it cannot be read or is too long to be read
-    by anybody."""
+def _read_beginning(path: Path) -> Optional[str]:
+    """So much of a file that a plan fits in, and one byte more. None: it
+    cannot be read."""
     fh = open_regular(path)
     if fh is None:
         return None
     try:
         with fh:
-            text = fh.buffer.read(4 * _INPUT_MAX_CHARS + 1).decode("utf-8", "replace")
+            return fh.buffer.read(4 * _INPUT_MAX_CHARS + 1).decode("utf-8", "replace")
     except OSError:
         return None
-    return text if len(text) <= _INPUT_MAX_CHARS else None
+
+
+def read_plan(path: Path) -> Optional[str]:
+    """The whole file; None when it cannot be read or is too long to be read
+    by anybody."""
+    text = _read_beginning(path)
+    return text if text is not None and len(text) <= _INPUT_MAX_CHARS else None
 
 
 #: More plans than that in one session are not looked through.
 _PLANS = 200
 
 
-def find_plan(session_file: Optional[Path], title: Optional[str], shown: Optional[str]) -> Optional[tuple[Path, str]]:
-    """The plan file of this session that omp asks about, and all of it. None
-    when it is not certain which one that is.
+@dataclass(frozen=True)
+class Plan:
+    path: Path
+    text: str
+    #: Every file it can be: they had the same text, or this one was chosen.
+    files: tuple[Path, ...]
 
-    omp takes the file named after the title it was given, else the newest
-    one. Several can begin alike: a refined plan is often a file of its own.
-    With the same text it does not matter which; else it has to be the one
-    with the title's name and the newest."""
+
+def find_plan(session_file: Optional[Path], title: Optional[str], shown: Optional[str]) -> Optional[Plan]:
+    """The plan file of this session that omp asks about, and all of it. None
+    when it is not certain which one that is."""
     if session_file is None or shown is None:
         return None
     try:
-        files = [p for p in (session_file.with_suffix("") / "local").iterdir() if re.search(r"plan\.md$", p.name, re.I)]
-        if len(files) > _PLANS:
-            return None
-        fits = [(p, text) for p in files if (text := read_plan(p)) is not None and _as_omp_shows(text) == shown]
-        if not fits:
-            return None
-        newest = max(fits, key=lambda f: f[0].stat().st_mtime_ns)
-        named = f"{re.sub(r'-plan$', '', title or '', flags=re.I)}-plan.md"
-        if len({text for _, text in fits}) > 1 and (newest[0].name != named or sum(
-                f[0].stat().st_mtime_ns == newest[0].stat().st_mtime_ns for f in fits) > 1):
-            return None
+        files = [p for p in (session_file.with_suffix("") / "local").iterdir()
+                 if re.search(r"plan\.md$", p.name, re.I) and p.is_file()]
+    except OSError:
+        return None
+    if len(files) > _PLANS:
+        return None
+    # One that cannot be read counts: it can be the one that is meant.
+    return _which_plan([p for p in files if (text := _read_beginning(p)) is None or _as_omp_shows(text) == shown], title)
+
+
+def plan_again(plan: Plan, title: Optional[str]) -> Optional[Plan]:
+    """The same after a file has changed."""
+    return _which_plan(list(plan.files), title)
+
+
+def _which_plan(files: list[Path], title: Optional[str]) -> Optional[Plan]:
+    """omp takes the file named after the title it was given, else the newest
+    one. Several can begin alike: a refined plan is often a file of its own.
+    With the same text it does not matter which; else it has to be the one
+    with the title's name and the newest."""
+    texts = {p: read_plan(p) for p in files}
+    try:
+        times = {p: p.stat().st_mtime_ns for p in files}
     except OSError:
         return None  # one went away while it was looked at
-    return next((f for f in fits if f[0].name == named), newest)
+    if not files or None in texts.values():
+        return None
+    newest = max(files, key=times.__getitem__)
+    named = f"{re.sub(r'-plan$', '', title or '', flags=re.I)}-plan.md"
+    if len(set(texts.values())) == 1:
+        return Plan(newest, texts[newest], tuple(files))
+    if newest.name != named or list(times.values()).count(times[newest]) > 1:
+        return None
+    return Plan(newest, texts[newest], (newest,))
 
 
 def _whole_or_not(asked: dict[str, Any]) -> dict[str, Any]:

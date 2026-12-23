@@ -4245,7 +4245,7 @@ class ChatSession:
             return
         self._ask_question(rpc_id, message.strip()[:_MAX_MESSAGE_CHARS], schema)
 
-    def _ask_plan(self, rpc_id: Any, sentence: str, title: Optional[str], shown: Optional[str], found: Optional[tuple[Path, str]],
+    def _ask_plan(self, rpc_id: Any, sentence: str, title: Optional[str], shown: Optional[str], found: "Optional[acp_chat_events.Plan]",
                   values: list[str]) -> None:
         """The card with the whole plan. When it is not certain that it is
         whole, it says so and does not offer to approve it."""
@@ -4253,10 +4253,10 @@ class ChatSession:
         choices = [{"const": v, "title": v, **({"code": code} if (code := acp_chat_events.PLAN_CODES.get(v)) else {})}
                    for v in values if found is not None or v != approve]
         schema = {"type": "object", "properties": {"value": {"type": "string", "oneOf": choices}}, "required": ["value"]}
-        text = found[1] if found is not None else shown
+        text = found.text if found is not None else shown
         self._ask_question(
             rpc_id, (sentence if text is None else f"{sentence}\n{text}").strip(), schema, plan_approval=True, plan_title=title,
-            plan=None if found is None else {"path": found[0], "text": found[1], "asked": (sentence, title), "values": values, "approve": approve})
+            plan=None if found is None else {"found": found, "asked": (sentence, title), "values": values, "approve": approve})
 
     def _plan_has_changed(self, elicitation_id: str, content: Any) -> bool:
         """Somebody approves a plan that is another one by now, and the agent
@@ -4267,8 +4267,8 @@ class ChatSession:
         plan = (pending or {}).get("plan")
         if plan is None or not isinstance(content, dict) or content.get("value") != plan["approve"]:
             return False
-        now = acp_chat_events.read_plan(plan["path"])
-        if now == plan["text"]:
+        found = plan["found"]
+        if all(acp_chat_events.read_plan(path) == found.text for path in found.files):
             return False
         with self._lock:
             if self._elicitations.get(elicitation_id) is not pending:
@@ -4276,7 +4276,7 @@ class ChatSession:
             del self._elicitations[elicitation_id]
         self._emit_transcript(self._mapper.map_elicitation_result(elicitation_id, "expired", reason="plan_changed"))
         self._journal_do("request_closed", elicitation_id, "expired", reason="plan_changed")
-        self._ask_plan(pending["rpcId"], *plan["asked"], None, None if now is None else (plan["path"], now), plan["values"])
+        self._ask_plan(pending["rpcId"], *plan["asked"], None, acp_chat_events.plan_again(found, plan["asked"][1]), plan["values"])
         return True
 
     def _ask_question(self, rpc_id: Any, message: str, schema: dict, *, plan_approval: bool = False,
