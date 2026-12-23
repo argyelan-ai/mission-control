@@ -4240,7 +4240,7 @@ class ChatSession:
         message = str(params.get("message") or "")
         if is_plan_approval(message, schema):
             sentence, title, shown = acp_chat_events.plan_asked(message)
-            self._ask_plan(rpc_id, sentence, title, shown, acp_chat_events.find_plan(self._omp_session_file(), shown),
+            self._ask_plan(rpc_id, sentence, title, shown, acp_chat_events.find_plan(self._omp_session_file(), title, shown),
                            schema["properties"]["value"]["enum"])
             return
         self._ask_question(rpc_id, message.strip()[:_MAX_MESSAGE_CHARS], schema)

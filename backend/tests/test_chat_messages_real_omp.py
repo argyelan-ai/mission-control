@@ -798,6 +798,38 @@ async def test_a_long_plan_is_shown_whole_before_it_is_approved(chat, daemon, bo
     assert _set_to(await daemon.state())["mode"] == ("plan" if then == "refined" else "default")
 
 
+async def test_a_plan_refined_into_another_file_can_be_approved_twice(chat, daemon, box):  # noqa: F811
+    """Both begin alike, and the model writes the refined one beside the first."""
+    begin = "# Demo\n\n" + "\n".join(f"Step {i}: do the thing number {i}." for i in range(1, 30))
+    opened = lambda: [x for x in _asked(box) if x["type"] == "request_opened"]  # noqa: E731
+
+    async def write(name, text):
+        mid = str(uuid.uuid4())
+        await chat.send(_call("write", path=f"local://{name}-plan.md", content=text), mid)
+        await until(chat, mid, "ended")
+
+    async def propose(name, answer, whole):
+        nth, mid = len(opened()), str(uuid.uuid4())
+        await chat.send(_call("write", path="xd://propose", content=name), mid)
+        for _ in range(100):
+            if len(opened()) > nth:
+                break
+            await asyncio.sleep(0.1)
+        one = opened()[nth]
+        assert one["data"]["message"].endswith(whole) and "plan_cut" not in one["data"], (name, one["data"]["message"][-80:])
+        assert one["data"]["plan_title"] == name
+        assert (await daemon.answer(one["key"].removeprefix("req:"), "accept", {"value": answer}))["ok"]
+        await until(chat, mid, "ended")
+
+    for nth in (1, 2):
+        assert (await daemon.config("mode", "plan"))["ok"]
+        await write(f"demo-{nth}", begin + f"\nLast of {nth}.")
+        await propose(f"demo-{nth}", "Refine plan", f"Last of {nth}.")
+        await write(f"demo-{nth}-refined", begin + f"\nLast of {nth}, refined.")
+        await propose(f"demo-{nth}-refined", "Approve and execute", f"Last of {nth}, refined.")
+        assert _set_to(await daemon.state())["mode"] == "default"
+
+
 async def test_a_skill_the_operator_calls_is_his_message(chat, daemon, box, tmp_path):  # noqa: F811
     box._exec("mkdir -p /workspace/chat/.omp/skills/demo; printf -- '---\\nname: demo\\ndescription: A demo.\\n---\\nSay the "
               "second message.\\n' > /workspace/chat/.omp/skills/demo/SKILL.md")

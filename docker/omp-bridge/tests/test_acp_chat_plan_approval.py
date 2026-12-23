@@ -69,8 +69,8 @@ def test_the_card_has_the_whole_plan(chat, plan):
 
 @pytest.mark.parametrize("files", [
     {}, {"notes-plan.md": LONG.replace("Step 3", "Step three")}, {"a-plan.md": LONG, "b-plan.md": LONG + " And more."},
-    {"a-plan.md": LONG, "b-plan.md": LONG}, {"notes.md": LONG}, {"notes-plan.md": LONG + "x" * 70_000}],
-    ids=["no file", "another plan", "two that begin alike", "two alike", "no plan file", "too long to be read"])
+    {"notes.md": LONG}, {"notes-plan.md": LONG + "x" * 70_000}, {"notes-plan.md": LONG, **{f"{i}-plan.md": "x" for i in range(200)}}],
+    ids=["no file", "another plan", "two that begin alike", "no plan file", "too long to be read", "more than anybody looks through"])
 def test_what_is_not_certain_is_said_and_cannot_be_approved(chat, files):
     for name, text in files.items():
         (chat.plans / name).write_text(text)
@@ -81,6 +81,38 @@ def test_what_is_not_certain_is_said_and_cannot_be_approved(chat, files):
     key = card["elicitationId"]
     assert chat.answer(key, "accept", {"value": "Approve and execute"})["error"] == "bad_content" and chat.client.replies == []
     assert chat.answer(key, "accept", {"value": "Refine plan"})["ok"]
+
+
+def _written(chat, *files: tuple[str, str]) -> None:
+    """One after the other, a second apart."""
+    for nth, (name, text) in enumerate(files):
+        (chat.plans / name).write_text(text)
+        os.utime(chat.plans / name, (1_800_000_000 + nth, 1_800_000_000 + nth))
+
+
+@pytest.mark.parametrize("title, files, whole", [
+    ("Notes", [("a-plan.md", LONG), ("b-plan.md", LONG)], LONG),
+    ("notes-two", [("notes-plan.md", LONG), ("notes-two-plan.md", LONG + " And more.")], LONG + " And more."),
+    ("notes-two-plan", [("notes-plan.md", LONG), ("notes-two-plan.md", LONG + " And more.")], LONG + " And more."),
+    ("notes", [("notes-plan.md", LONG), ("notes-two-plan.md", LONG + " And more.")], None),
+    ("other", [("notes-plan.md", LONG), ("notes-two-plan.md", LONG + " And more.")], None),
+], ids=["the same text twice", "refined into a file of its own", "the title says plan", "the named one is older", "none has the name"])
+def test_plans_that_begin_alike(chat, title, files, whole):
+    """Without a title omp takes the newest and makes a title of its heading,
+    so a name alone can be chance."""
+    _written(chat, *files)
+    chat.client.ask(7, asks(LONG, title=title))
+    (card,) = cards(chat)
+    assert card.get("planCut") is (None if whole else True)
+    assert whole is None or card["message"].endswith(whole)
+
+
+def test_two_of_the_same_moment_are_not_certain(chat):
+    _written(chat, ("notes-plan.md", LONG + " And more."), ("a-plan.md", LONG))
+    for file in chat.plans.iterdir():
+        os.utime(file, (1_800_000_000, 1_800_000_000))
+    chat.client.ask(7, asks(LONG, title="notes"))
+    assert cards(chat)[0]["planCut"] is True
 
 
 def test_another_form_of_the_question_is_not_certain(chat):

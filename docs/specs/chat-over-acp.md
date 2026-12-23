@@ -809,7 +809,8 @@ least two).
 
 **A plan to approve.** omp asks with the first twelve lines of the plan and `…`, but after a yes the agent works from the plan's file
 (`<session file without .jsonl>/local/…plan.md`). So the daemon reads that file, up to 64 Ki characters, and the card has all of it: `message` is
-omp's sentence, a line break and the plan. It takes a file only when exactly one begins as omp shows it. Otherwise the line has
+omp's sentence, a line break and the plan. It takes a file that begins as omp shows it. Several can: a refined plan is often a file of its own. With the same text it does not
+matter which; else it has to be the newest and be named after the title (`<title>-plan.md`), which is how omp chooses. Otherwise the line has
 `planCut: true`, `message` is what omp showed, and approving is not among the choices, so an answer that approves is `bad_content`. `planTitle` is the title
 by itself, and the choices have a `code` when they are omp's known words. When somebody approves, the file is read again: a plan that is another
 one by then ends the card as `expired` with the reason `plan_changed`, and the new plan is a new question for the same request of omp.

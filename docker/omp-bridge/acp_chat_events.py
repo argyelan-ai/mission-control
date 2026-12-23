@@ -837,17 +837,35 @@ def read_plan(path: Path) -> Optional[str]:
     return text if len(text) <= _INPUT_MAX_CHARS else None
 
 
-def find_plan(session_file: Optional[Path], shown: Optional[str]) -> Optional[tuple[Path, str]]:
-    """The plan file of this session that omp shows the beginning of, and all
-    of it. None when it is not certain: none fits, or more than one."""
+#: More plans than that in one session are not looked through.
+_PLANS = 200
+
+
+def find_plan(session_file: Optional[Path], title: Optional[str], shown: Optional[str]) -> Optional[tuple[Path, str]]:
+    """The plan file of this session that omp asks about, and all of it. None
+    when it is not certain which one that is.
+
+    omp takes the file named after the title it was given, else the newest
+    one. Several can begin alike: a refined plan is often a file of its own.
+    With the same text it does not matter which; else it has to be the one
+    with the title's name and the newest."""
     if session_file is None or shown is None:
         return None
     try:
         files = [p for p in (session_file.with_suffix("") / "local").iterdir() if re.search(r"plan\.md$", p.name, re.I)]
+        if len(files) > _PLANS:
+            return None
+        fits = [(p, text) for p in files if (text := read_plan(p)) is not None and _as_omp_shows(text) == shown]
+        if not fits:
+            return None
+        newest = max(fits, key=lambda f: f[0].stat().st_mtime_ns)
+        named = f"{re.sub(r'-plan$', '', title or '', flags=re.I)}-plan.md"
+        if len({text for _, text in fits}) > 1 and (newest[0].name != named or sum(
+                f[0].stat().st_mtime_ns == newest[0].stat().st_mtime_ns for f in fits) > 1):
+            return None
     except OSError:
-        return None
-    fits = [(p, text) for p in files[:200] if (text := read_plan(p)) is not None and _as_omp_shows(text) == shown]
-    return fits[0] if len(fits) == 1 else None
+        return None  # one went away while it was looked at
+    return next((f for f in fits if f[0].name == named), newest)
 
 
 def _whole_or_not(asked: dict[str, Any]) -> dict[str, Any]:
