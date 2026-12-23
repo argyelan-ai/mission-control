@@ -5,6 +5,7 @@ itself, as a person types it."""
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from types import SimpleNamespace
 
@@ -48,6 +49,27 @@ async def works(capsys, what: str, which, **kw) -> str:
     return out
 
 
+async def foretold(capsys, what: str, which, reason: str) -> None:
+    """Refused, and told before the deed how many entries --all-the-same sets
+    aside, and that 'restore' shows them: then exactly that is done."""
+    moves = await handover.moves(which)
+    told = await says_no(capsys, what, which, reason)
+    assert await handover.moves(which) == moves, "counted, and nothing of it stays"
+    done = await works(capsys, what, which, all_the_same=True)
+    before, taken, aside, after = re.search(r"before (\d+) · taken over (\d+) · set aside (\d+) · after (\d+)", done).groups()
+    assert (f"With --all-the-same, {aside} of the {before} entries the chat shows now are set aside and {taken} are "
+            f"shown in their place ({after} then); 'restore' shows the set-aside ones again.") in told, told
+
+
+def grow(chat, *lines: dict) -> None:
+    """Lines at the end of the chat's journal, as its program writes them."""
+    rows = [json.loads(x) for x in chat.paths["journal"].read_text().splitlines()]
+    n = max(x["n"] for x in rows)
+    with open(chat.paths["journal"], "a") as f:
+        for i, line in enumerate(lines, 1):
+            f.write(json.dumps({"n": n + i, "at": "2026-12-22T21:00:00.000Z", **line}) + "\n")
+
+
 async def _set(chat_id, **values) -> None:
     async with _db() as s:
         row = await s.get(Chat, chat_id)
@@ -59,7 +81,8 @@ async def _set(chat_id, **values) -> None:
 async def test_every_reason_has_a_way_out():
     reasons = {"core_is_not_on", "chat_gone", "chat_deleted", "no_agent", "chat_archived", "agent_busy", "went_on",
                "compare_running", "compare_not_clean", "session_not_known", "current_session_not_known", "nothing_to_move",
-               "old_copy_incomplete", "numbers_do_not_add_up", "move_unknown", "message_waits", "copy_ids_changed"}
+               "old_copy_incomplete", "numbers_do_not_add_up", "move_unknown", "message_waits", "copy_ids_changed",
+               "turn_open"}
     assert reasons == set(handover.WAY_OUT)
 
 
@@ -153,8 +176,7 @@ async def test_compare_running(place, capsys, monkeypatch):
 async def test_compare_not_clean(place, capsys):
     chat = await place.add(_without_answers(load("story")))
     await place.read_all()
-    await says_no(capsys, "there", chat.id, "compare_not_clean")
-    await works(capsys, "there", chat.id, all_the_same=True)
+    await foretold(capsys, "there", chat.id, "compare_not_clean")
     back = await handover.moves(chat.id)
     assert back[0]["direction"] == "there" and back[0]["set_aside"] > 0, "and 'restore' has something to show again"
 
@@ -165,8 +187,7 @@ async def test_session_not_known(place, capsys):
     await place.read_all()
     chat.paths["journal"].unlink()
     rest(chat)
-    await says_no(capsys, "there", chat.id, "session_not_known")
-    await works(capsys, "there", chat.id, all_the_same=True)
+    await foretold(capsys, "there", chat.id, "session_not_known")
 
 
 async def test_current_session_not_known_then_new(place, capsys):
@@ -183,6 +204,23 @@ async def test_current_session_not_known_then_new(place, capsys):
     await place.read_all()
     await works(capsys, "there", chat.id, all_the_same=True)
     assert not Counter(before) - Counter(await shown(chat.id)), "the old conversation stays as it was"
+
+
+async def test_a_dead_turn_is_closed_by_the_agents_next_start(place, capsys):
+    """What a crashed agent leaves: an answer that began and has no end. Its
+    program's next start closes it (``close_left_open``: ``interrupted``,
+    ``by: next_start``), and then the chat moves."""
+    chat = await place.add(load("story"))
+    grow(chat, {"type": "turn_started", "turn": "t-dead", "trigger": "message", "message": "m-dead",
+                "ts": "2026-12-22T21:00:00.000Z"})
+    await place.read_all()
+    await says_no(capsys, "there", chat.id, "turn_open")
+    await says_no(capsys, "there", chat.id, "turn_open", all_the_same=True)
+    # "send it a message, or start it again": what its next start writes
+    grow(chat, {"type": "turn_ended", "turn": "t-dead", "reason": "interrupted", "by": "next_start",
+                "ts": "2026-12-22T21:00:01.000Z"})
+    await place.read_all()
+    await works(capsys, "there", chat.id)
 
 
 async def test_nothing_to_move(place, capsys):
@@ -241,9 +279,8 @@ async def test_copy_ids_changed(place, capsys):
     await handover.hand_over(chat.id)
     path = chat.paths["today"]
     path.write_text(path.read_text().replace("acp", "bcp"))
-    out = await says_no(capsys, "back", chat.id, "copy_ids_changed")
-    assert "other ids" in out
-    await works(capsys, "back", chat.id, all_the_same=True)  # "with --all-the-same"
+    assert "other ids" in await says_no(capsys, "back", chat.id, "copy_ids_changed")
+    await foretold(capsys, "back", chat.id, "copy_ids_changed")  # "with --all-the-same"
     async with _db() as s:
         assert (await s.get(Chat, chat.id)).core_since is None
 
@@ -254,8 +291,7 @@ async def test_old_copy_incomplete(place, capsys):
     path = chat.paths["today"]
     lines = path.read_text().splitlines(True)
     path.write_text("".join(lines[: len(lines) // 2]))
-    await says_no(capsys, "back", chat.id, "old_copy_incomplete")
-    await works(capsys, "back", chat.id, all_the_same=True)
+    await foretold(capsys, "back", chat.id, "old_copy_incomplete")
     async with _db() as s:
         assert (await s.get(Chat, chat.id)).core_since is None
 

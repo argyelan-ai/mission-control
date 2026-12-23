@@ -223,6 +223,8 @@ async def _without_files(agent: Any, found: set[str]) -> list[ChatReport]:
     return out
 
 
+#: Why a session with a turn that has not ended cannot be compared yet.
+TURN_OPEN = "An answer is still being written, or was never closed."
 #: :func:`_one` of a session of another chat than the one asked for.
 _NOT_ASKED = object()
 
@@ -262,7 +264,7 @@ async def _one(
     if row.last_error:
         out.differences.append(cc.Difference("journal", "is damaged or has a hole", None, row.last_error))
     if (row.journal_state or {}).get("turns"):
-        out.verdict, out.why = LATER, "An answer is still being written, or was never closed."
+        out.verdict, out.why = LATER, TURN_OPEN
         return out
 
     def look() -> tuple[cc.Result, int, list[float]] | None:

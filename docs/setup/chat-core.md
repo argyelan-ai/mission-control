@@ -122,7 +122,9 @@ questions that only the database has are named and set aside; `back` shows them 
 and tries again.
 
 **When it refuses, nothing was changed, and it says what helps.** If there are two reasons for `--all-the-same`, one refusal names
-both. There is always a way:
+both. When `--all-the-same` would help, the refusal also says in one sentence what it would do now: how many of the
+entries the chat shows are set aside, how many come in their place, and that `restore` shows them again (the move is made and
+undone to count it). There is always a way:
 
 | Reason | What it means | What helps |
 |---|---|---|
@@ -131,6 +133,7 @@ both. There is always a way:
 | `went_on` | something came in while it moved (`there` tries eight times first) | again, when the chat rests |
 | `compare_not_clean` | the two records differ; it names every message that would go out of sight | `--all-the-same`: today's entries are set aside, `restore` shows them |
 | `session_not_known` | of an older session nobody can say what the core has (its journal is gone or damaged) | `--all-the-same`: these sessions stay in the chat as they are |
+| `turn_open` | an answer of the agent began and has no end: it still works, or its program stopped or crashed in the middle | wait for the end, or Stop. After a crash the program's next start closes the answer (`interrupted`): start the agent again, or send it a message |
 | `current_session_not_known` | the same, and the chat goes on with that session | `/new` in the chat and a message. If that began a new conversation in this chat: `--all-the-same`. If it opened another chat (the new view, or `CHAT_RECORD_NEW_AS_CHAT`): go on in that one, it can move; this one stays with today's writers and works as before |
 | `nothing_to_move` | the core has nothing of the chat yet | a message, then again |
 | `compare_running` | another comparison | again, in a few minutes |

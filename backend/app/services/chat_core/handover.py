@@ -34,13 +34,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import functools
 import json
 import logging
 import time
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -82,6 +83,16 @@ class CannotMove(Exception):
         #: ``and_differ``: beside the reason the records differ too, and
         #: ``why`` says how. ``--all-the-same`` is asked once, for both.
         self.reason, self.why, self.and_differ = reason, why or [], and_differ
+        #: What ``--all-the-same`` would do now: the numbers of the move, made
+        #: and undone (:func:`foretell`). ``None``: not known.
+        self.then: dict[str, Any] | None = None
+
+
+def foretell(counts: dict[str, Any]) -> str:
+    """Before the deed, in one sentence: what ``--all-the-same`` sets aside."""
+    return (f"With --all-the-same, {counts['set_aside']} of the {counts['before']} entries the chat shows now are set aside "
+            f"and {counts['taken_over']} are shown in their place ({counts['after']} then); 'restore' shows the set-aside "
+            "ones again.")
 
 
 _AGAIN = "Run the command again with --all-the-same."
@@ -95,6 +106,9 @@ WAY_OUT = {
                 "and works as before.",
     "chat_archived": "Take the chat out of the archive first.",
     "agent_busy": "Wait until the agent's turn has ended, answer its question, or press Stop. Then run the command again.",
+    "turn_open": "An answer of the agent began and has no end. If the agent still works, wait for its end, or press Stop. "
+                 "If it ended without one (its program stopped or crashed), the program's next start closes it: start the "
+                 "agent again, or send it a message. Then run the command again.",
     "message_waits": "A message waits to be sent. Take it back ('Take back' under it), or wait until the agent has "
                      "answered it. Then run the command again. A message the agent did not get does not hold it.",
     "went_on": "Something came in while it moved, and nothing was changed. Run the command again when the chat rests.",
@@ -125,6 +139,17 @@ def _step(what: str) -> None:
     """A long chat takes a while: whoever waits is told what for."""
     logger.info("%s", what)
     _show([what])
+
+
+@contextlib.contextmanager
+def _quiet() -> Iterator[None]:
+    """A move that is made only to be undone says nothing on the way."""
+    global SAY
+    said, SAY = SAY, None
+    try:
+        yield
+    finally:
+        SAY = said
 
 
 def _show(lines: Iterable[str]) -> None:
@@ -384,14 +409,20 @@ async def hand_over(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
                   for line in [c.verdict + (f" ({c.why})" if c.why else ""), *compare.told_before(c.differences)]]
         if unknown:
             told = [f"{n}: {why}" for n, why in unknown.items()]
-            if await _goes_on_with(chat_id) in unknown or not cuts:
+            current = await _goes_on_with(chat_id)
+            if unknown.get(current) == chat_compare.TURN_OPEN:
+                refused = CannotMove("turn_open", told + differ, and_differ=bool(differ))
+                continue
+            if current in unknown or not cuts:
                 refused = CannotMove("current_session_not_known", told + differ, and_differ=bool(differ))
                 continue
             if not all_the_same:
                 refused = CannotMove("session_not_known", told + differ, and_differ=bool(differ))
-                continue
-        if differ and not all_the_same:
+        elif differ and not all_the_same:
             refused = CannotMove("compare_not_clean", differ)
+        if not all_the_same and (unknown or differ):
+            if turn == ROUNDS - 1:
+                refused.then = await _rehearsed(chat_id, seen, cuts, differ=len(unlike), left_alone=len(unknown))
             continue
         _show(differ)  # who gives the order at once has not been told yet
         _step("moves the chat")
@@ -406,6 +437,16 @@ async def hand_over(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
     raise refused
 
 
+async def _rehearsed(*args: Any, **more: int) -> dict[str, Any] | None:
+    """The numbers of :func:`_move` with ``--all-the-same``, now: made and
+    undone. ``None``: it would not go now either."""
+    try:
+        with _quiet():
+            return await _move(*args, rehearse=True, **more)
+    except CannotMove:
+        return None
+
+
 async def _goes_on_with(chat_id: uuid.UUID) -> str | None:
     """The session the chat is in now: the one whose journal spoke last."""
     async with database.async_session_maker() as db:
@@ -415,10 +456,10 @@ async def _goes_on_with(chat_id: uuid.UUID) -> str | None:
 
 
 async def _move(
-    chat_id: uuid.UUID, compared: tuple[Any, dict[str, int]], cuts: dict[str, Cut], **more: int,
+    chat_id: uuid.UUID, compared: tuple[Any, dict[str, int]], cuts: dict[str, Cut], *, rehearse: bool = False, **more: int,
 ) -> dict[str, Any] | None:
     """The sessions of ``cuts``. ``None``: it is not what was compared any
-    more."""
+    more. ``rehearse``: only its numbers; nothing stays."""
     async with database.async_session_maker() as db:
         locked = await write.lock_chat(db, chat_id)
         chat = await db.get(Chat, chat_id, populate_existing=True)
@@ -451,6 +492,9 @@ async def _move(
         await db.flush()
         await write.refresh_state(db, chat_id)
         counts = await _add_up(db, move, before=before, set_aside=aside, taken_over=came, only_here=only_here, lists=lists, **more)
+        if rehearse:
+            await db.rollback()
+            return counts
         await db.commit()
     await _tidy(chat_id, move.id)
     logger.info("chat %s is the chat core's now (%d sessions): %s", chat_id, len(rows), counts)
@@ -627,6 +671,7 @@ async def take_back(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
         agent = agent_snapshot(agent) if agent is not None else None
         cleared = chat.cleared_at
         since, then = await _since_the_last_way_back(db, chat_id)
+    refused: CannotMove | None = None
     if agent is None:
         # Nobody writes this chat any more, and nobody has files of it.
         copies = [_Copy(r.id, r.native_session_id, there=False) for r in rows]
@@ -637,11 +682,28 @@ async def take_back(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
         missing = [f"{c.native}: {m}" for c in copies for m in c.lacks.missing]
         anew = [f"{c.native}: {c.anew}" for c in copies if c.anew is not None]
         if not all_the_same and missing:
-            raise CannotMove("old_copy_incomplete", missing)
-        if not all_the_same and anew:
-            raise CannotMove("copy_ids_changed", anew)
-        # Not refused for: they may still come. But a person sees them go.
-        _show(f"{c.native}: sets aside, its turn is not over: {what}" for c in copies for what in c.lacks.unfinished)
+            refused = CannotMove("old_copy_incomplete", missing)
+        elif not all_the_same and anew:
+            refused = CannotMove("copy_ids_changed", anew)
+        else:
+            # Not refused for: they may still come. But a person sees them go.
+            _show(f"{c.native}: sets aside, its turn is not over: {what}" for c in copies for what in c.lacks.unfinished)
+    if refused is None:
+        return await _taken_back(chat_id, copies, cleared, since)
+    # What --all-the-same would do, made and undone: the refusal says it.
+    try:
+        with _quiet():
+            refused.then = await _taken_back(chat_id, copies, cleared, since, rehearse=True)
+    except CannotMove:
+        pass
+    raise refused
+
+
+async def _taken_back(
+    chat_id: uuid.UUID, copies: list[_Copy], cleared: datetime | None, since: datetime | None, *, rehearse: bool = False,
+) -> dict[str, Any]:
+    """:func:`take_back` under the lock. ``rehearse``: only its numbers;
+    nothing stays."""
 
     async with database.async_session_maker() as db:
         # Before the lock, because it takes the longest: what today's copy
@@ -689,6 +751,9 @@ async def take_back(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
             broken_off=sum(x.broken_off for x in lacks), unfinished=sum(len(x.unfinished) for x in lacks),
             missing=sum(len(x.missing) for x in lacks), again=again, anew=sum(c.anew is not None for c in copies),
             without_copy=sum(not c.there for c in copies))
+        if rehearse:
+            await db.rollback()
+            return counts
         await db.commit()
     await _tidy(chat_id, move.id)
     logger.info("chat %s is today's record's again (%d sessions): %s", chat_id, len(copies), counts)
@@ -900,7 +965,8 @@ async def _main(what: str, which: str, all_the_same: bool = False) -> int:
             told = [str(no)[:300]]
             if refused:
                 ways = [no.reason, *(["compare_not_clean"] if no.and_differ else [])]
-                told = [*no.why, *(f"What helps: {WAY_OUT[way]}" for way in ways if way in WAY_OUT)]
+                told = [*no.why, *(f"What helps: {WAY_OUT[way]}" for way in ways if way in WAY_OUT),
+                        *([foretell(no.then)] if no.then is not None else [])]
         for line in told:
             print(f"  {line}")
     print(f"{len(targets) - failed} of {len(targets)} done.")
