@@ -164,7 +164,7 @@ async def test_signs_nobody_sees_and_defused_links_are_no_other_answer(tmp_path)
 
 async def test_a_journal_that_comes_later_has_no_old_part(tmp_path):
     async with _db() as s:
-        await words.since(s)
+        await words._begin(s)
         await s.commit()
     j = Now(tmp_path)
     j.ago = timedelta(days=30)

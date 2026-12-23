@@ -1145,6 +1145,7 @@ async def test_a_dismissed_message_that_shows_up_after_all_has_its_entry(chat, d
     await chat.call("POST", f"/messages/{ID}/dismiss")
     await _entry_of(chat.id)
     assert await chat.queue() == [] and await chat.back() == _no(409, "already_running")
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == (200, {}), "asked once more it is still done"
 
 
 @pytest.mark.parametrize("then, program, answer", [

@@ -13,7 +13,7 @@ import pytest
 from sqlmodel import select
 
 from app.models.chat_record import Chat, ChatEvent, ChatSession
-from app.services.chat_core import ingest, read, write
+from app.services.chat_core import ingest, read, words, write
 from app.services.chat_core.journal import OldPart
 from tests.test_chat_core_write import _db
 
@@ -107,7 +107,15 @@ def source(journal: Journal | Path, chat_id, **kw) -> ingest.Source:
     return ingest.Source(path=path, native_session_id=path.stem, bind=bind, **kw)
 
 
+async def words_kept() -> None:
+    """The backend has started and keeps the operator's words."""
+    async with _db() as s:
+        await words._begin(s)
+        await s.commit()
+
+
 async def to_end(src: ingest.Source) -> None:
+    await words_kept()
     for _ in range(1000):
         if not await ingest.ingest(src):
             return

@@ -274,10 +274,15 @@ def _measured(periods: list[Any], slugs: dict[str, str]) -> dict[str, Any] | Non
         agent, _, native = name.partition(":")
         return f"{slugs.get(agent, agent)}, " + ("its folder" if native == "*" else f"journal {native}")
 
+    # Between two times as well: how long a journal was at the end of the one
+    # before says where the time without MC's words began.
+    ends = [n for a, b in zip(periods, periods[1:]) for n, v in (a.ended or {}).items()
+            if v is None and (n.endswith(":*") or isinstance(b.journals.get(n), dict))]
     return {
         "since": _utc(now.since).isoformat(timespec="seconds"), "times": len(periods),
         "measured": sum(v is not None for v in now.journals.values()),
         "unknown": sorted(told(name) for name, v in now.journals.items() if v is None),
+        "unknownEnd": sorted(told(name) for name in set(ends)),
     }
 
 
@@ -401,6 +406,8 @@ def as_text(report: Report) -> str:
         out.append(f"MC has kept the operator's words since {w['since']}; {w['measured']} journals were there and could be read.")
         out += [f"! {name}: could not be read then. MC cannot say what in it is from before, so nothing in it counts as that."
                 for name in w["unknown"]]
+        out += [f"! {name}: could not be read when the new record was switched off. MC cannot say what was written until it was "
+                "on again, so nothing of that time counts as from before." for name in w["unknownEnd"]]
     if report.without_journal:
         out.append(f"Agents without any journal (nothing to compare): {', '.join(report.without_journal)}.")
     return "\n".join(out) + "\n"

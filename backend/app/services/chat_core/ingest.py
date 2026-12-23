@@ -33,6 +33,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +106,9 @@ class NotNow(Exception):
     """The chat takes nothing at the moment; the journal waits where it is."""
 
 
+NOBODY_KEEPS = "the backend does not keep the operator's words"
+
+
 # ── One piece ────────────────────────────────────────────────────────────
 
 
@@ -162,7 +166,10 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
             await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(
                 journal_offset=0, journal_n=0, journal_tail=None, journal_state=state.empty()))
             start = Position()
-        old = await _old_parts(db, source, row_id, start)
+        began = await words.since(db)
+        if began is None:
+            raise NotNow(NOBODY_KEEPS)
+        old = await _old_parts(db, source, row_id, start, began)
         await db.commit()
 
     piece = await asyncio.to_thread(_read, source, start, lines, old)
@@ -173,15 +180,16 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
             Gap(f"gap:{source.native_session_id}:b{start.offset}", LINE_UNREADABLE)], piece.more, piece.old)
 
     async with new_session() as db:
+        if await words.since(db) != began:
+            raise NotNow(NOBODY_KEEPS)  # the lines may be from after its end
         done = await _store(db, chat_id, row_id, piece)
         await db.commit()
     return piece.more or not done
 
 
-async def _old_parts(db: AsyncSession, source: Source, row_id: uuid.UUID, start: Position) -> list[OldPart]:
+async def _old_parts(db: AsyncSession, source: Source, row_id: uuid.UUID, start: Position, began: datetime) -> list[OldPart]:
     """What was written into the journal while MC did not keep the operator's
     words; nothing when all of it is behind us."""
-    began = await words.since(db)
     held = (await db.execute(select(_sessions.c.words_from, _sessions.c.words_since).where(_sessions.c.id == row_id))).one()
     known = held.words_from is not None and chat_record._aware(held.words_since) == began
     if known and start.offset >= held.words_from:
@@ -360,6 +368,7 @@ class JournalIngester:
     def __init__(self, discover: Callable[[], Awaitable[list[Source]]] | None = None) -> None:
         self._discover = discover
         self._follows: dict[Path, _Follow] = {}
+        self._said_waiting = False
         self._task: asyncio.Task | None = None
         self.pieces = 0
         self.errors = 0
@@ -425,6 +434,7 @@ class JournalIngester:
         while more:
             more = await ingest(follow.source, lines=1 if follow.singles else PIECE_LINES)
             self.pieces += 1
+            self._said_waiting = False
             follow.singles, follow.failures = max(0, follow.singles - 1), 0
         follow.seen = stat
 
@@ -432,7 +442,10 @@ class JournalIngester:
         name = follow.source.path.name
         try:
             await work
-        except NotNow:
+        except NotNow as exc:
+            if exc.args == (NOBODY_KEEPS,) and not self._said_waiting:
+                self._said_waiting = True
+                logger.warning("chat journals are not read: %s (is it on there?)", NOBODY_KEEPS)
             follow.wait_until = time.monotonic() + ASK_AGAIN_S
         except FileNotFoundError:
             pass  # the next discovery sees it

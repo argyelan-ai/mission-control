@@ -23,7 +23,7 @@ from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.services.chat_core import ingest, words
 from app.services.chat_core.journal import sums_of, whole_bytes
 from app.utils import utcnow
-from tests.chat_journal_kit import Journal, core_chat, entries, source, to_end
+from tests.chat_journal_kit import Journal, core_chat, entries, source, to_end, words_kept
 from tests.test_chat_core_read import _row
 from tests.test_chat_core_write import _db
 from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
@@ -64,9 +64,7 @@ async def _start(tmp_path, *, there=None, **chat):
     j = Now(tmp_path)
     j.open()
     if there is None:
-        async with _db() as s:
-            await words.since(s)
-            await s.commit()
+        await words_kept()
     else:
         j.ago = timedelta(days=30)
         j.write(*there(j))
@@ -255,6 +253,75 @@ async def test_a_time_with_the_core_switched_off_is_a_before_too(tmp_path, monke
     j.write(j.user("m2", "of now"))
     await to_end(source(j, chat.id))
     assert (await _shown(chat.id, "msg:m2"))["record"] == "none"
+
+
+async def test_an_old_worker_begins_no_time_of_its_own(tmp_path, monkeypatch):
+    """Switching off: the backend is new already, the worker still runs as before."""
+    j, chat = await _start(tmp_path)
+    monkeypatch.setattr(settings, "chat_core_mode", "off")
+    await words.mark_start()
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    j.write(j.user("m1", "typed while nobody kept the words"))
+    with pytest.raises(ingest.NotNow, match="keep"):
+        await ingest.ingest(source(j, chat.id))
+    async with _db() as s:
+        assert [p.ended_at is not None for p in await words.periods(s)] == [True]
+    assert not await entries(chat.id)
+
+    async def there():
+        return await asyncio.to_thread(words._measured, [source(j, None)])
+
+    monkeypatch.setattr(words, "_journals", there)
+    await words.mark_start()
+    await to_end(source(j, chat.id))
+    assert (await _shown(chat.id))["record"] == "before"
+
+
+async def test_a_piece_read_while_it_was_switched_off_is_not_stored(tmp_path, monkeypatch):
+    j, chat = await _start(tmp_path)
+    j.write(j.user("m1", "one"))
+    real, asked = words.since, []
+
+    async def ended_meanwhile(db):
+        asked.append(1)
+        return await real(db) if len(asked) == 1 else None
+
+    monkeypatch.setattr(words, "since", ended_meanwhile)
+    with pytest.raises(ingest.NotNow, match="keep"):
+        await ingest.ingest(source(j, chat.id))
+    monkeypatch.setattr(words, "since", real)
+    assert len(asked) == 2 and not await entries(chat.id)
+
+
+async def test_the_worker_says_once_that_it_waits(tmp_path, caplog):
+    j = Now(tmp_path).open()
+    chat = await core_chat(j.native)
+
+    async def found():
+        return [source(j, chat.id)]
+
+    ingester = ingest.JournalIngester(found)
+    await ingester.discover()
+    for _ in range(2):
+        for follow in ingester._follows.values():
+            follow.wait_until = 0
+        await ingester.tick()
+    assert len([r for r in caplog.records if "are not read" in r.getMessage()]) == 1 and ingester.errors == 0
+
+
+async def test_the_start_is_tried_until_it_is_noted(monkeypatch):
+    real, tries = words._journals, []
+
+    async def away_at_first():
+        tries.append(1)
+        if len(tries) < 3:
+            raise OSError("away")
+        return await real()
+
+    monkeypatch.setattr(words, "_journals", away_at_first)
+    await words.mark_start_surely(every=0)
+    async with _db() as s:
+        assert len(tries) == 3 and await words.since(s) is not None
 
 
 async def test_a_restart_begins_no_new_time():
@@ -510,7 +577,7 @@ async def test_in_the_shadow_the_words_are_mcs_too(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "chat_core_mode", "shadow")
     async with _db() as s:
         await s.execute(text("TRUNCATE chat_shadow.chats CASCADE"))
-        await words.since(s)
+        await words._begin(s)
         chat = Chat(title="t")
         s.add(chat)
         await s.commit()
