@@ -290,3 +290,66 @@ async def test_the_journal_says_yes_and_nobody_has_said_it(permit):
     ask = permit.asked
     await ask.feed_only(ask.journal.line("request_closed", key=PERM, turn="t1", status="answered", answer={"choice": "forever"}))
     assert (await permit.shown())["record"] == "none"
+
+
+async def _today(permit, client, body) -> tuple[int, dict]:
+    async with _db() as s:
+        agent = (await s.get(Chat, permit.asked.id)).legacy_agent_id
+    _u, auth = await _user(role="admin")
+    got = await client.post(f"/api/v1/agents/{agent}/chat/elicitation/{PERM[4:]}", headers=auth, json=body)
+    return got.status_code, got.json()
+
+
+async def test_todays_card_has_the_same_fingerprint_and_needs_it_too(permit, client):
+    from app.services.omp_chat import _elicitation_event
+
+    yes = {"action": "accept", "content": {"choice": "allow_once"}}
+    seen = await permit.opened()
+    card = _elicitation_event({"data": {
+        "elicitationId": PERM[4:], "message": "$ rm -r build", "permission": True, **ALLOW,
+        "schema": {"type": "object", "properties": {"choice": {"type": "string"}}}}}, "x", None, "")
+    assert card["fingerprint"] == seen and card["input"] == ALLOW["input"]
+    changed = (409, {"reason": "question_changed"})
+    assert await _today(permit, client, yes) == changed and permit.asked.answers == []
+    await permit.opened(ALLOW | {"input": {"command": "rm -r /"}})
+    assert await _today(permit, client, yes | {"question": seen}) == changed and permit.asked.answers == []
+    now = (await permit.shown())["fingerprint"]
+    assert (await _today(permit, client, yes | {"question": now}))[0] == 200 and len(permit.asked.answers) == 1
+
+
+async def test_a_no_needs_nothing_seen(permit, client):
+    await permit.opened()
+    assert await permit.answer(None, action="decline") == (200, {})
+    assert (await _today(permit, client, {"action": "cancel"}))[0] == 200
+    assert [a[1] for a in permit.asked.answers] == ["decline", "cancel"]
+
+
+async def test_what_mc_knows_as_closed_never_reaches_the_agent(permit, client):
+    seen = await permit.opened()
+    ask = permit.asked
+    await ask.feed_only(ask.journal.line("request_closed", key=PERM, turn="t1", status="expired", answer=None, reason="stopped"))
+    assert await permit.answer(seen) == _no(409, "conflict")
+    body = {"action": "accept", "content": {"choice": "allow_once"}, "question": seen}
+    assert await _today(permit, client, body) == (409, {"reason": "elicitation_not_pending"})
+    assert ask.answers == [] and await _answers() == []
+
+
+@pytest.mark.parametrize("nothing", [{}, {"command": "", "cwd": None}, {"args": [], "env": {}}, "  "])
+async def test_an_input_that_says_nothing_is_not_the_whole(permit, nothing):
+    await permit.opened(ALLOW | {"input": nothing})
+    assert "data.input" in (await permit.shown())["cut"]
+
+
+async def test_a_long_title_says_that_it_goes_on(permit):
+    await permit.opened(ALLOW | {"title": "x" * 4000})
+    assert (await permit.shown())["title"] == "x" * 4000
+    await permit.opened(ALLOW | {"title": "x" * 4001})
+    assert (await permit.shown())["title"] == "x" * 3999 + "…"
+
+
+async def test_a_choice_that_lasts_says_for_what(permit):
+    covers = {"tool": "bash", "until": "session"}
+    lasting = {"id": "a", "name": "Always", "kind": "allow_always", "covers": covers | {"more": 1}}
+    seen = await permit.opened(ALLOW | {"choices": [lasting]})
+    assert (await permit.shown())["choices"] == [{"id": "a", "name": "Always", "kind": "allow_always", "lasts": True, "covers": covers}]
+    assert await permit.opened(ALLOW | {"choices": [lasting | {"covers": covers | {"tool": "write"}}]}) != seen

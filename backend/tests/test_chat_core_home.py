@@ -73,7 +73,7 @@ async def test_what_asks_for_an_entry_finds_it_where_it_is(tmp_path, handed_over
         assert [r.message_id for r in await chat_messages._waiting_rows(s, chat.id, "queued")] == ["m2"], \
             "an answered message does not wait, also when its entry is only in the shadow"
     async with await home.session_of(chat.id) as s:
-        assert await ingest.question_in(s, chat.id, "req:el-1") == {"type": "question", **KEEP}
+        assert await ingest.question_in(s, chat.id, "req:el-1") == ({"type": "question", **KEEP}, False)
     await _row_in_mc(chat.id, "m3", "late")
     await words.settle(chat.id, "m3")
     async with await home.session_of(chat.id) as s:

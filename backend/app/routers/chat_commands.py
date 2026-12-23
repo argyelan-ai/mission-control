@@ -275,13 +275,11 @@ async def answer(key: str, body: AnswerBody, place: Place = Depends(acting_on)) 
     ``question``: the ``fingerprint`` of the entry as the operator saw it; 409
     ``question_changed`` when another question or other choices stand there.
     A permission is answered the same way: ``accept`` with the ``id`` of one
-    of its choices in ``content.choice``, or ``decline``. Only with
-    ``question``: nobody allows what he may not have seen."""
+    of its choices in ``content.choice``, or ``decline``. ``accept`` only
+    with ``question``: nobody allows what he may not have seen."""
     question = _QUESTION.fullmatch(key)
     if question is None:
         raise _no("conflict")  # no such request is open
-    if chat_input.is_permission(question.group(1)) and body.question is None:
-        raise _no("question_changed")
     if body.content is not None and len(json.dumps(body.content, ensure_ascii=False).encode()) > _MAX_ANSWER_BYTES:
         raise _no("bad_answer")
     async with _said_as_a_code(place):

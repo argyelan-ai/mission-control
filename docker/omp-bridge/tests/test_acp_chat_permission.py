@@ -122,7 +122,50 @@ def test_a_long_command_is_shown_whole_or_said_to_be_cut(chat):
     chat.client.ask(8, {**wants(), "toolCall": {"toolCallId": "d", "rawInput": {"command": "x" * 70_000}}})
     assert _shown(chat)["inputCut"] is True and "input" not in _shown(chat)
     chat.client.ask(9, {**wants(), "toolCall": {"toolCallId": "e", "title": "Something"}})
-    assert not {"input", "inputCut"} & set(_shown(chat))
+    assert _shown(chat)["inputCut"] is True, "a title alone can be cut, so it is never all"
+    chat.client.ask(10, {**wants(), "toolCall": {"toolCallId": "f", "title": "$ " + long}})
+    assert _shown(chat)["title"].endswith("…") and _shown(chat)["inputCut"] is True
+    chat.client.ask(11, {**wants(), "toolCall": {"toolCallId": "g", "rawInput": "rm -r /"}})
+    assert _shown(chat)["input"] == "rm -r /" and "inputCut" not in _shown(chat)
+
+
+def test_an_answer_to_the_first_asking_is_none_to_the_second(tmp_path):
+    """The same call with another command, and a yes that is still on its way.
+    With a journal, which names a request by its call."""
+    gate = threading.Event()
+    client = Asking(session_result=SESSION_RESULT, turns=[{"chunks": ["x"], "gate": gate}])
+    sess = make_session(tmp_path, client, elicitation=True, permission_policy="ask", journal=True)
+    sess.start()
+    sess.prompt("go", origin="operator")
+    for _ in range(200):
+        if any(c[0] == "prompt" for c in client.calls):
+            break
+        time.sleep(0.01)
+    client.ask(7, wants())
+    first = card(sess)
+    client.ask(8, {**wants(), "toolCall": {"toolCallId": "call_1", "kind": "execute", "rawInput": {"command": "rm -r /"}}})
+    assert first.startswith("perm:") and card(sess) == first + ":2"
+    assert sess.answer(first, "accept", {"choice": "allow_once"}) == {"ok": False, "error": "not_pending"}
+    client.ask(9, wants())
+    assert card(sess) == first + ":3", "also when the first command comes back"
+    assert client.replies == [(7, None), (8, None)]
+    assert sess.answer(card(sess), "accept", {"choice": "allow_once"})["ok"] and client.replies[2:] == [(9, "allow_once")]
+    lines = [x for x in read_lines(next(tmp_path.rglob("journal/*.jsonl"))) if x["type"].startswith("request_")]
+    assert [(x["key"].removeprefix(f"req:{first}"), x["type"], x.get("status")) for x in lines] == [
+        ("", "request_opened", None), ("", "request_closed", "expired"),
+        (":2", "request_opened", None), (":2", "request_closed", "expired"),
+        (":3", "request_opened", None), (":3", "request_closed", "answered")]
+    gate.set()
+    sess.close()
+
+
+def test_what_lasts_says_for_what(chat, monkeypatch):
+    monkeypatch.setattr(chat, "_resolve_tool_name", {"call_1": "bash"}.get)
+    chat.client.ask(7, wants())
+    shown = _shown(chat)
+    for one, beside in zip(shown["schema"]["properties"]["choice"]["oneOf"], shown["choices"], strict=True):
+        lasts = one["const"].endswith("_always")
+        assert one.get("covers") == beside.get("covers") == ({"tool": "bash", "until": "session"} if lasts else None)
 
 
 def test_the_turn_ends(chat):
@@ -206,12 +249,11 @@ def test_two_at_once_and_a_question_do_not_mix(chat):
     assert len(chat.state()["elicitations"]) == 1 and chat.client.replies[2:] == [(7, None)], "only the one whose time is up"
 
 
-@pytest.mark.parametrize("kind, asks", [("execute", False), ("edit", False), ("switch_mode", True), ("", True)])
-def test_yolo_answers_what_it_answered_before_and_the_rest_becomes_a_card(chat, kind, asks):
+@pytest.mark.parametrize("kind, said", [("execute", acp_client.ALLOW_ALWAYS), ("edit", acp_client.ALLOW_ALWAYS),
+                                        ("switch_mode", acp_client.REJECT_ONCE), ("", acp_client.REJECT_ONCE)])
+def test_yolo_answers_what_it_answered_before_and_asks_nobody(chat, kind, said):
     chat._permission_policy = "yolo"
-    said = chat.client.ask(7, wants(kind=kind))
-    assert (said is None) == asks and len(chat.state()["elicitations"]) == int(asks)
-    assert asks or said == acp_client.ALLOW_ALWAYS
+    assert chat.client.ask(7, wants(kind=kind)) == said and chat.state()["elicitations"] == []
 
 
 def test_one_without_a_choice_is_a_no(chat):

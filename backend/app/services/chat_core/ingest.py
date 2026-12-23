@@ -289,16 +289,19 @@ async def _ask_again(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, ke
     return True
 
 
-async def question_in(db: AsyncSession, chat_id: uuid.UUID, key: str) -> dict[str, Any] | None:
+async def question_in(db: AsyncSession, chat_id: uuid.UUID, key: str) -> tuple[dict[str, Any] | None, bool]:
     """The question as it stands in the chat now, and nobody changes it until
-    ``db`` (``home.session_of``) commits. ``None``: the core has none."""
+    ``db`` (``home.session_of``) commits. ``None``: the core has none. And
+    whether it is closed."""
     try:
         await write.lock_chat(db, chat_id)
     except NoResultFound:
-        return None  # nothing of this chat was read yet
+        return None, False  # nothing of this chat was read yet
     payload = (await db.execute(select(_entries.c.payload).where(
         _entries.c.chat_id == chat_id, _entries.c.source_key == key))).scalar_one_or_none()
-    return words.asked_of(payload) if payload is not None and payload.get("kind") == "request" else None
+    if payload is None or payload.get("kind") != "request":
+        return None, False
+    return words.asked_of(payload), payload.get("status") != "open"
 
 
 async def _stored(db: AsyncSession, chat_id: uuid.UUID, keys: set[str]) -> dict[str, Entry]:

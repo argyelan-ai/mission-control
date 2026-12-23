@@ -256,15 +256,19 @@ approval it stops the agent).
 ```
 
 - `choice` is the `id` of a choice, exactly as the entry has it. `decline` means no; so does `cancel`.
-- **`question` is needed here.** Without it: 409 `question_changed`. The fingerprint covers the title, the kind, the command or
-  the path, and every choice.
+- **`accept` needs `question`.** Without it: 409 `question_changed`. The fingerprint covers the title, the kind, the command or
+  the path, and every choice. A "no" needs none.
+- **An id is used once.** Asked again for the same call it is another request (`req:perm:<turn>:<call>:2`). A request that is closed in the
+  entry is answered 409 `conflict` without asking the agent.
 - **No answer is never a yes.** The request ends as `expired` when its turn ends, at a Stop, when nobody answers for ten minutes, when
   the agent or its chat service is gone; `reason` of the entry says which. A choice that was not offered is refused (422
   `bad_answer`) and the request stays open.
-- A choice with **`lasts: true`** counts for more than this one time, whatever its name says. The client says so on its button.
-- **What is allowed must have been readable, whole.** `title` is shortened without a sign; `input` is what the agent wants to do. A
+- A choice with **`lasts: true`** counts for more than this one time, whatever its name says. The client says so on its button, and for
+  what: **`covers: {"tool": "bash", "until": "session"}`** allows every use of that tool in this session, not only this command.
+- **What is allowed must have been readable, whole.** `title` can be shortened (`…`); `input` is what the agent wants to do. A
   client that finds no `input`, or a `cut` or `replaced` beside it, offers only the "no".
-  `cut` also names `data.input` when MC itself left something of it out, because it lay too deep or was no real number.
+  `cut` also names `data.input` when MC itself left something of it out, because it lay too deep or was no real number, and when nothing stands in it (`{}`, only empty values).
+- What this covers, and what the agent does without asking: `chat-over-acp.md`, "What `ask` covers".
 - Only this route and today's route for questions answer it, both for an admin. That binds the agent as far as the agent's program
   can be trusted: in a sealed place the program belongs to the place, and what it may do outside is decided by the walls of that place.
 

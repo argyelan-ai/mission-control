@@ -1548,6 +1548,9 @@ async def answer_elicitation(
 
     from app.services import chat_messages
 
+    if is_permission(elicitation_id) and action == "accept" and seen is None:
+        # Whichever way it comes: nobody allows what he may not have seen.
+        raise chat_messages.Refused("question_changed")
     kept = await chat_messages.keep_answer(agent, chat_id, f"req:{elicitation_id}", action, content, seen=seen)
     try:
         answer = await _control_transport(agent, chat_id).answer(

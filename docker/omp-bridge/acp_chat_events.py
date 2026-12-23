@@ -734,14 +734,27 @@ TURN_END_REASONS = ("aborted", "error")
 _INPUT_MAX_CHARS = 64 * 1024
 
 
-def _whole_input(given: Any) -> dict[str, Any]:
-    """What the call would do, whole or not at all: whoever allows half of a
-    command allows the other half too, without having seen it."""
-    if not isinstance(given, dict) or not given:
-        return {}
-    if len(json.dumps(given, ensure_ascii=False, default=str)) > _INPUT_MAX_CHARS:
+def permission_asked(params: dict[str, Any], tool_name: Optional[str]) -> dict[str, Any]:
+    """What omp asks for, for both records: what is allowed must be the same
+    in both. omp keeps an "always" by the tool, not by the command, until its
+    session ends, and says neither."""
+    tool = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
+    return {
+        "title": ACPEventMapper.tool_title(tool), "tool_kind": tool.get("kind"),
+        "call": tool.get("toolCallId"), "input": tool.get("rawInput"),
+        "choices": [
+            {"id": o.get("optionId"), "name": o.get("name"), "kind": o.get("kind"),
+             **({"covers": {"tool": tool_name, "until": "session"}} if str(o.get("kind")).endswith("_always") else {})}
+            for o in params.get("options") or [] if isinstance(o, dict)],
+    }
+
+
+def _whole_or_not(asked: dict[str, Any]) -> dict[str, Any]:
+    """Whole or not at all: whoever allows half of a command allows the other
+    half too, without having seen it."""
+    if len(json.dumps(asked, ensure_ascii=False, default=str)) > _INPUT_MAX_CHARS:
         return {"inputCut": True}
-    return {"input": given}
+    return {**asked, **({} if asked.get("input") else {"inputCut": True})}  # the title alone can be cut
 
 
 @dataclass
@@ -995,7 +1008,7 @@ class ACPEventMapper:
     def map_elicitation(
         self, elicitation_id: str, message: str, schema: dict[str, Any],
         *, plan_approval: bool = False, counted: bool = False, permission: bool = False,
-        given: Any = None,
+        asked: Optional[dict[str, Any]] = None,
     ) -> list[dict[str, Any]]:
         """An open question (``elicitation/create``) -> one visible
         ``custom_message``/``acp-elicitation`` line. ``schema`` is the
@@ -1021,7 +1034,7 @@ class ACPEventMapper:
                     # The message only says how many questions there are.
                     **({"counted": True} if counted else {}),
                     # The message is what the agent wants to do, shortened.
-                    **({"permission": True, **_whole_input(given)} if permission else {}),
+                    **({"permission": True, **_whole_or_not(asked or {})} if permission else {}),
                 },
             }
         ]
@@ -1300,17 +1313,27 @@ class ACPEventMapper:
             self.seq += 1
             return f"{_ID_PREFIX}{self.seq:05x}"
 
+    @classmethod
+    def _tool_title_of(cls, tool: dict[str, Any]) -> str:
+        return cls._title_in_full(tool)[:_TITLE_TRUNCATE_LEN]
+
+    @classmethod
+    def tool_title(cls, tool: dict[str, Any]) -> str:
+        """Shortened with a sign, for whoever decides by it."""
+        title = cls._title_in_full(tool)
+        return title if len(title) <= _TITLE_TRUNCATE_LEN else title[:_TITLE_TRUNCATE_LEN - 1] + "…"
+
     @staticmethod
-    def _tool_title_of(tool: dict[str, Any]) -> str:
+    def _title_in_full(tool: dict[str, Any]) -> str:
         title = tool.get("title")
         if isinstance(title, str) and title.strip():
-            return title.strip()[:_TITLE_TRUNCATE_LEN]
+            return title.strip()
         raw = tool.get("rawInput")
         if isinstance(raw, dict):
             cmd = raw.get("command")
             if isinstance(cmd, str) and cmd.strip():
-                return ("$ " + cmd.strip())[:_TITLE_TRUNCATE_LEN]
-        return str(tool.get("kind") or "tool")[:_TITLE_TRUNCATE_LEN]
+                return "$ " + cmd.strip()
+        return str(tool.get("kind") or "tool")
 
     def _usage_block(self) -> Optional[dict[str, Any]]:
         """message.usage in the shape omp_chat._parse_assistant reads:

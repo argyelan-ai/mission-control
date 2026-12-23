@@ -239,7 +239,8 @@ async def test_what_cannot_be_answered(ask, wire, place):
         return await ask(place.own, f"/requests/{key}/answer", body)
 
     decline = {"action": "decline"}
-    assert await said("req:perm:t-1:call_1", decline) == _no(409, "question_changed"), "nobody has said what he saw"
+    assert await said("req:perm:t-1:call_1", {"action": "accept", "content": {"choice": "allow_once"}}) == \
+        _no(409, "question_changed"), "nobody has said what he saw"
     for odd in ("req:el-XYZ", "el-0123456789ab", "msg:m-1", QUESTION + "0"):
         assert await said(odd, decline) == _no(409, "conflict")
     assert await said(QUESTION, {"action": "accept"}) == _no(422, "bad_answer")

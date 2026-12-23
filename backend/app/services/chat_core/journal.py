@@ -507,7 +507,8 @@ class Fold:
         always = ("message", "schema") if sort == "question" else ("choices",)
         asked = values.shaped(values.ASKED[sort], data, always)
         entry = self._put(item["key"], item, {**asked, "kind": "request", "type": sort, "status": "open"})
-        if sort == "permission" and isinstance(data, dict) and not values.whole(data.get("input"), asked.get("input")):
+        if sort == "permission" and isinstance(data, dict) and data.get("input") is not None \
+                and not values.tells_all(data["input"], asked.get("input")):
             # Whoever allows it must have seen all of it.
             entry.payload["cut"] = [*entry.payload.get("cut", []), "data.input"]
 

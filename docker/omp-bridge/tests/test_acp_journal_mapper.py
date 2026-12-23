@@ -624,6 +624,20 @@ def test_the_key_of_a_permission_fits_into_an_address(m):
     assert call == "call_1_____" and not set(key) & set("/ ?#%")
 
 
+def test_a_permission_asked_again_is_another_request(m):
+    def ask(command):
+        return m.permission_opened({"toolCall": {"toolCallId": "c1", "rawInput": {"command": command}},
+                                    "options": [{"optionId": "a", "kind": "allow_always"}]}, auto=False)
+
+    m.turn_started("go")
+    first = ask("ls")
+    assert ask("ls") == first and len(written(m, "request_opened")) == 1, "the same line twice, and it is open"
+    assert ask("rm") == first + ":2"
+    m.request_closed(first + ":2", "expired")
+    assert ask("rm") == first + ":3" and ask("ls") == first + ":4", "never an id that was used"
+    assert written(m, "request_opened")[0]["data"]["choices"][0]["covers"] == {"tool": None, "until": "session"}
+
+
 def test_a_request_ends_with_its_turn_and_an_answer_after_that_is_none(m):
     m.turn_started("go")
     chunk(m, "I ask")

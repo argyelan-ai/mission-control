@@ -254,6 +254,7 @@ class JournalMapper:
         self._requests: dict[str, dict] = {}
         self._early: dict[str, dict] = {}  # questions that wait for their call
         self._nameless: dict[str, dict] = {}  # those that went without one
+        self._asked: dict[str, tuple[int, dict]] = {}  # how often a permission was asked for a call, and what
         self._named: set[str] = set()  # calls that have their question
         self._state: dict[str, Any] = {}
         self._usage_window: Optional[dict] = None
@@ -663,23 +664,27 @@ class JournalMapper:
 
     # -- requests --------------------------------------------------------------
 
-    def permission_opened(self, params: dict, *, auto: bool) -> Optional[str]:
+    def permission_opened(self, params: dict, *, auto: bool, tool_name: Optional[str] = None) -> Optional[str]:
         """``auto``: a rule answers and nobody is asked, so there is no
         request (the approvals stage writes what a rule decided)."""
         if auto:
             return None
         tool = params.get("toolCall") or {}
-        options = [{"id": o.get("optionId"), "name": o.get("name"), "kind": o.get("kind")}
-                   for o in params.get("options") or [] if isinstance(o, dict)]
-        # One question per call: asked again, it is the same request.
         turn, call = self.prompt or self.own, tool.get("toolCallId")
         # The id goes into an address, so it has only signs that may stand there.
-        request_id = f"perm:{turn['id']}:{re.sub(r'[^A-Za-z0-9_.:-]', '_', str(call))}"[:200] \
+        request_id = f"perm:{turn['id']}:{re.sub(r'[^A-Za-z0-9_.:-]', '_', str(call))}"[:180] \
             if turn and call else f"perm-{self._new_id()}"
-        return self._request_opened(request_id, "permission", {
-            "title": wire.ACPEventMapper._tool_title_of(tool), "tool_kind": tool.get("kind"),
-            "call": tool.get("toolCallId"), "input": tool.get("rawInput"),
-            "choices": options})
+        # Asked again for the same call it is another request: an answer that
+        # is still on its way was for the first one. Only the same line twice,
+        # while the first is open, is one.
+        asked = wire.permission_asked(params, tool_name)
+        base, (nth, before) = request_id, self._asked.get(request_id, (0, None))
+        if nth > 1:
+            request_id = f"{base}:{nth}"
+        if before == asked and request_id in self._requests:
+            return request_id
+        self._asked[base] = nth + 1, asked
+        return self._request_opened(f"{base}:{nth + 1}" if nth else base, "permission", asked)
 
     def question_opened(self, request_id: str, message: str, schema: dict,
                         plan_approval: bool = False) -> str:

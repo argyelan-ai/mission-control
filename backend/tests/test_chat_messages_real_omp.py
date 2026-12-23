@@ -840,6 +840,7 @@ async def test_omp_asks_and_does_what_was_answered(chat, daemon, box, answer, ra
     one = await _open(chat, box, daemon)
     print("@@ asked", json.dumps(one["data"])[:600])
     assert "echo ran" in json.dumps(one["data"]["input"]) and {c["kind"] for c in one["data"]["choices"]} >= {"allow_once", "reject_once"}
+    assert [c["covers"] for c in one["data"]["choices"] if c["kind"] == "allow_always"] == [{"tool": "bash", "until": "session"}]
     await asyncio.sleep(1.5)
     assert box._exec("ls /workspace/chat/made.txt 2>/dev/null") == "", "nothing runs before somebody has said so"
     choice = next((c["id"] for c in one["data"]["choices"] if c["kind"] == answer), None)

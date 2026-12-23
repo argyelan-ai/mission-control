@@ -1277,7 +1277,7 @@ class ChatSession:
         client.on_event(self._on_event)
         client.on_permission(self._on_permission)
         if self._elicitation_enabled and hasattr(client, "on_permission_request"):
-            # The chat has cards: it asks there, and nobody waits in silence.
+            # The chat has cards, so it asks there.
             client.on_permission_request(self._on_permission_request)
         if self._journal is not None and hasattr(client, "on_report"):
             client.on_report(self._on_report)
@@ -4061,40 +4061,38 @@ class ChatSession:
         itself goes the old way. Everything else becomes a card, answered like
         a question (:meth:`answer`); it is refused when the turn ends, at a
         Stop, when nobody answers in time, and when the daemon starts anew."""
-        import bridge  # lazy: the daemon must boot without the driver
-
         tool = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
-        if self._permission_policy == "yolo" and str(tool.get("kind") or "") in bridge.ACP_YOLO_KINDS:
-            return self._on_permission(params)
+        if self._permission_policy == "yolo":
+            return self._on_permission(params)  # nobody watches: no card, also for a kind that is refused
         options = [{"const": o["optionId"], "title": str(o.get("name") or o["optionId"])[:200], "kind": str(o.get("kind") or "")}
                    for o in params.get("options") or [] if isinstance(o, dict) and isinstance(o.get("optionId"), str) and o["optionId"]]
         if not options:
             logger.warning("a permission without a choice is refused")
             return acp_client.REJECT_ONCE
-        title = acp_chat_events.ACPEventMapper._tool_title_of(tool)
-        request_id = self._journal_do("permission_opened", params, auto=False) or f"perm-{uuid.uuid4().hex[:12]}"
-        schema = {"type": "object", "required": ["choice"], "properties": {"choice": {
-            "type": "string", "oneOf": [
-                {**o, **({"lasts": True} if o["kind"].endswith("_always") else {})} for o in options]}}}
-        waits = threading.Timer(self.PERMISSION_WAITS_S, self._expire_elicitations, kwargs={"reason": "timeout", "only": request_id})
-        waits.daemon = True
         call = str(tool.get("toolCallId") or "") or None
         with self._lock:
-            # Asked once more about the same call: the first card is that one,
-            # or, without a journal to name it, it is closed.
-            before = [k for k, e in self._elicitations.items() if call and e.get("call") == call and k != request_id]
+            # Asked once more about the same call: the first card is closed,
+            # before the new one gets its id.
+            before = [k for k, e in self._elicitations.items() if call and e.get("call") == call]
         for other in before:
             self._expire_elicitations(only=other)
+        # omp asks before it says which tool the call is of, but its own file
+        # has it already.
+        tool_name = self._resolve_tool_name(call) if call else None
+        asked = acp_chat_events.permission_asked(params, tool_name)
+        covers = {c["id"]: c["covers"] for c in asked["choices"] if "covers" in c}
+        request_id = self._journal_do("permission_opened", params, auto=False, tool_name=tool_name) or f"perm-{uuid.uuid4().hex[:12]}"
+        schema = {"type": "object", "required": ["choice"], "properties": {"choice": {
+            "type": "string", "oneOf": [
+                {**o, **({"lasts": True, "covers": covers[o["const"]]} if o["const"] in covers else {})} for o in options]}}}
+        waits = threading.Timer(self.PERMISSION_WAITS_S, self._expire_elicitations, kwargs={"reason": "timeout", "only": request_id})
+        waits.daemon = True
         with self._lock:
-            old = self._elicitations.pop(request_id, None)
             self._elicitations[request_id] = {
-                "id": request_id, "rpcId": rpc_id, "message": title[:_MAX_MESSAGE_CHARS], "schema": schema,
+                "id": request_id, "rpcId": rpc_id, "message": asked["title"], "schema": schema,
                 "at": _now_iso(), "planApproval": False, "options": options, "call": call, "timer": waits}
-        if old is not None:
-            old["timer"].cancel()
-            self._refuse_quietly(old)
         waits.start()
-        self._emit_transcript(self._mapper.map_elicitation(request_id, title[:_MAX_MESSAGE_CHARS], schema, permission=True, given=tool.get("rawInput")))
+        self._emit_transcript(self._mapper.map_elicitation(request_id, asked["title"], schema, permission=True, asked=asked))
         self._write_state()
         return None
 
