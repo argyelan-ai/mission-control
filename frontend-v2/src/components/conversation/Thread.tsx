@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, memo, useContext, useEffect, useMemo, useRef } from "react";
+import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { IconArrowDown } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
@@ -66,6 +66,15 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
         return !id || !back.has(id);
       }) : timeline.items, shown);
   const { box, content, atEnd, toEnd, isReading, anchor, keep } = useFollow();
+
+  // Who sends something wants to see it, and whether it went out: also from
+  // further up. What others add never pulls a reader away.
+  const { went } = chat;
+  const seen = useRef(went);
+  useLayoutEffect(() => {
+    if (seen.current !== went) toEnd();
+    seen.current = went;
+  }, [went, toEnd]);
 
   // Going up in a long chat brings what is older by itself, before the top is
   // reached. The button stays for the case that it did not come.

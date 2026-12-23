@@ -21,11 +21,15 @@ export function useFollow() {
   const [atEnd, setAtEnd] = useState(true);
   const following = useRef(true);
   const last = useRef({ top: 0, height: 0 });
+  /** Opened by the reader at the end. They have not gone up: what comes below is
+   *  followed as long as this stays in sight. */
+  const opened = useRef<{ el: Element; height: number } | null>(null);
 
   const toEnd = useCallback(() => {
     const el = box.current;
     if (!el) return;
     following.current = true;
+    opened.current = null;
     el.scrollTop = el.scrollHeight;
     last.current = { top: el.scrollTop, height: el.scrollHeight };
     setAtEnd(true);
@@ -76,10 +80,17 @@ export function useFollow() {
       else if (gap <= NEAR) following.current = true;
       last.current = { top: el.scrollTop, height: el.scrollHeight };
       setAtEnd(following.current);
+      if (!own) opened.current = null;
       if (!own) note();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
-    const grown = new ResizeObserver(() => (following.current ? toEnd() : keep()));
+    const mayFollow = () => {
+      // Measured from the tap on: `last` knows what was just drawn already.
+      if (!opened.current?.el.isConnected || el.scrollHeight <= opened.current.height) return false;
+      const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
+      return opened.current.el.getBoundingClientRect().top - gap >= el.getBoundingClientRect().top;
+    };
+    const grown = new ResizeObserver(() => (following.current || mayFollow() ? toEnd() : keep()));
     grown.observe(el);
     grown.observe(inner);
     return () => {
@@ -98,6 +109,8 @@ export function useFollow() {
   const held = useRef<{ el: Element; top: number } | null>(null);
   const anchor = useMemo<ScrollAnchor>(() => ({
     capture(el) {
+      // Opening one thing after the other is still no way up.
+      opened.current = el && (following.current || opened.current) ? { el, height: Infinity } : null;
       following.current = false;
       held.current = el ? { el, top: el.getBoundingClientRect().top } : null;
     },
@@ -108,6 +121,8 @@ export function useFollow() {
       held.current = null;
       last.current = { top: el.scrollTop, height: el.scrollHeight };
       following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+      if (following.current) opened.current = null;
+      else if (opened.current) opened.current.height = el.scrollHeight;
       setAtEnd(following.current);
       note();
     },
