@@ -220,7 +220,7 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
 #: A message MC has handed over, and nothing has a trace of it for this long:
 #: its program is asked what became of it (``chat_messages.look_up``), and
 #: that word is written down. The clock says only when to ask, never what.
-UNTRACED_S = 60.0
+UNTRACED_S = 15.0
 #: When each attempt was last asked after, so that a chat read every few
 #: seconds asks once a while: ``(chat, message, attempt, given up)`` -> monotonic time.
 _asked: dict[tuple[uuid.UUID, str, int, bool], float] = {}
