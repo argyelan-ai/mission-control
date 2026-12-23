@@ -209,3 +209,26 @@ async def test_first_asked_after_twenty_seconds_then_once_a_minute(chat, daemon,
     later(31)
     await seen(chat)
     assert asked == [ID, ID], "again a minute later"
+
+
+async def test_over_two_minutes_it_is_asked_twice(chat, daemon, note, monkeypatch):  # noqa: F811
+    """Read every 5 s for two minutes, as a watched chat is: one ask at 20 s,
+    one at 80 s, and no more; a long opening costs one look a minute."""
+    asked = []
+    real = daemon.delivery
+
+    async def delivery(message_id):
+        asked.append(message_id)
+        return await real(message_id)
+
+    clock = [1000.0]
+    monkeypatch.setattr(read.time, "monotonic", lambda: clock[0])
+    daemon.delivery = delivery
+    daemon.busy = True
+    await chat.send("one")
+    await opened(chat)
+    for _ in range(24):
+        clock[0] += 5
+        await older(5)
+        await seen(chat)
+    assert asked == [ID, ID]
