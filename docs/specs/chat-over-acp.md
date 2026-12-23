@@ -937,7 +937,8 @@ When `OMP_DRIVER=acp`, `start_native` additionally opens tmux window 3 `win3`: `
   own to say it in: when the tries are used up, its messages count as `lost` and the card `chat_open_failed` stands in the agent's
   own chat. A Stop holds them there too, and `queue_clear` takes them back.
   Whoever writes on begins the pauses anew; it is tried again at once, but not sooner than five seconds after the last try. A program that answers and refuses is no outage: that is said at once.
-  A machine that cannot make a process at that moment is one.
+  A machine that cannot make a process at that moment is one. Why such a chat waits, and until when, stands in the
+  state file of the agent's own chat: `chatsNotOpen: {<chat id>: {since, code, nextTry}}`.
 - `/new` works without a living child: it is the way out of a session that kills every process that loads it.
 - The same when the daemon itself starts (until 12/2026 it began a new conversation then): the chat is there with its history
   and the card, and the next message or setting opens the same session. `sessionId` in the state is `null` until then.

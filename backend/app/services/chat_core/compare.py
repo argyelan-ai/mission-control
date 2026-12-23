@@ -234,6 +234,8 @@ BEFORE = "From before MC wrote down what the operator sends. The words are the a
 UNCHECKED = "Today's view does not send the question back. MC keeps the one that stood in the chat."
 NOT_ARRIVED = "The agent could not be reached when the operator answered, and then the question ended. MC says so in the chat."
 FOR_THE_MODEL = "A note of the program to the model, or its own bookkeeping. It was decided that a chat does not show it."
+WRITTEN_LATER = ("The agent did something by itself between the sending and its writing the message down. The new record goes by "
+                 "the sending.")
 OWN_FILE_ONLY = "The result was sent in another form; the agent's own file has what the new record has."
 
 
@@ -339,7 +341,8 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
                        _short(item.text or item.data.get("what") or item.data.get("name") or "")))
 
     order: list[Item] = []
-    for item in own:
+    alone = _unasked(own)
+    for at, item in enumerate(own):
         if item.kind == "failed":
             add(Difference("agent", "a try without a word", FAILED_TRY, item.data["what"]))
         elif item.kind == "left out":
@@ -385,10 +388,13 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
                 add(Difference(item.kind, "stands in an earlier conversation", SENT_AGAIN, _short(item.text)))
                 continue
             order.append(mine)
-            _time(add, mine, item, "the agent's file")
-    for a, b in zip(order, order[1:]):
+            late = item.kind == "operator" and _was_at_work(own, at, mine.at, alone)
+            _time(add, mine, item, "the agent's file", WRITTEN_LATER if late else None)
+    for n, (a, b) in enumerate(zip(order, order[1:])):
         if a.at and b.at and a.at > b.at:
-            add(Difference(b.kind, "stands at another place than in the agent's file", None, _short(b.text or b.data.get("title"))))
+            before = [i for i in order[:n + 1] if i.at and i.at > b.at]
+            reason = WRITTEN_LATER if b.kind == "operator" and all(id(found[id(i)]) in alone for i in before) else None
+            add(Difference(b.kind, "stands at another place than in the agent's file", reason, _short(b.text or b.data.get("title"))))
     commands = {i.turn for i in core if i.kind == "operator" and i.turn and i.text.lstrip().startswith("/")}
     for item in core:
         if item.kind not in ("operator", "agent", "thought", "step") or id(item) in found or item.data.get("elsewhere"):
@@ -403,6 +409,41 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
         add(Difference(item.kind, "is in the new record, not in the agent's file", reason,
                        _short(item.text or item.data.get("title"))))
     return found
+
+
+def _unasked(own: list[Item]) -> set[int]:
+    """What the agent did without being asked, by its own file alone: behind
+    the report of a helper or a note of the program, when the operator's last
+    message has its answer. What stands between a message and its answer
+    begins nothing. The new record's word for it is what is tested here."""
+    works = {i.ref for i in own if i.kind == "step"}
+    out, answered, alone = set(), True, False
+    for item in own:
+        what = item.data.get("what")
+        if item.kind == "operator" or item.data.get("by_operator"):
+            answered = alone = False
+        elif item.kind == "report" and what != "fileMention" or what == "hidden message":
+            alone = alone or answered
+        elif alone:
+            out.add(id(item))
+        elif item.kind == "agent" and item.ref not in works or item.kind == "failed" and what == "aborted":
+            answered = True  # its last word, not one before a step
+    return out
+
+
+def _was_at_work(own: list[Item], n: int, sent: datetime | None, alone: set[int]) -> bool:
+    """Did only such work go on between the sending of the message ``own[n]``
+    and its writing down? With a real model that can take minutes."""
+    since = 0
+    while n > 0 and sent is not None:
+        n -= 1
+        if own[n].at is not None and own[n].at <= sent:
+            break
+        if own[n].kind in ("agent", "thought", "step", "operator"):
+            if id(own[n]) not in alone:
+                return False
+            since += 1
+    return since > 0
 
 
 def _same_files(mine: str, own: str) -> bool:
@@ -447,14 +488,14 @@ def _is_cut_of(a: Item, b: Item) -> bool:
     return bool(cut) and x[:_HEAD] == y[:_HEAD]
 
 
-def _time(add, mine: Item, other: Item, whose: str) -> None:
+def _time(add, mine: Item, other: Item, whose: str, reason: str | None = None) -> None:
     """The core says when a thing began, the others when it was written down:
     that lies between its beginning and the journal's last word about it."""
     began = parse_ts(mine.data.get("began")) or mine.at
     if other.at is None or began is None:
         add(Difference(mine.kind, f"has no time, or {whose} has none", None, _short(mine.text)))
     elif not began - SLACK <= other.at <= max(mine.until or began, began) + SLACK:
-        add(Difference(mine.kind, f"has another time than in {whose}", None,
+        add(Difference(mine.kind, f"has another time than in {whose}", reason,
                        f"{began.isoformat()} / {other.at.isoformat()} {_short(mine.text, 40)}"))
 
 

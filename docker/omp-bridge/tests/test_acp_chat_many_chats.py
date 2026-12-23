@@ -544,6 +544,63 @@ def test_messages_of_a_new_chat_wait_for_the_end_of_an_outage(outage):
     assert all(c.closed for c in outage.clients[:-1]), "no half-started program is left"
 
 
+def _why(outage):
+    return json.loads(outage.default.state_file.read_text())["chatsNotOpen"].get(A)
+
+
+def test_a_new_chat_says_why_it_waits_and_until_when(outage):
+    outage.pauses(60, 60)
+    outage.say("one")
+    assert _soon(lambda: _why(outage))
+    first = _why(outage)
+    assert first["code"] == "process_exit" and first["since"] < first["nextTry"]
+    outage.say("two")
+    assert _soon(lambda: len(outage.clients) == 2 and outage.clients[1].closed)
+    assert _soon(lambda: _why(outage)["nextTry"]) and _why(outage)["since"] == first["since"], "since the first try"
+    DeadClient.broken = False
+    outage.say("three")
+    assert outage.chat(A) is not None and _why(outage) is None
+
+
+def test_a_new_chat_that_was_given_up_says_so_until_somebody_writes(outage, tmp_path, monkeypatch):
+    outage.say("zero")
+    assert outage.chat(A) is None and _why(outage)["nextTry"] is None
+    gate, real = threading.Event(), DeadClient.initialize
+    monkeypatch.setattr(DeadClient, "initialize", lambda self, **kw: (gate.wait(5), real(self))[1])
+    outage.say("one")
+    assert _soon(lambda: _why(outage) is None), "it is being tried"
+    gate.set()
+    assert outage.chat(A) is None
+    assert (_why(outage)["code"], _why(outage)["nextTry"]) == ("chat_open_failed", None)
+    again = acp_chat.ChatSession(client_factory=lambda: FakeClient(session_result=dict(SESSION_RESULT)), cwd=str(tmp_path / "work"),
+                                 state_dir=outage.sessions_dir, sessions_dir=outage.sessions_dir)
+    outage.default.close()
+    again.start()
+    assert again.state()["chatsNotOpen"][A]["code"] == "chat_open_failed", "a new daemon knows it too"
+    again.close()
+
+
+def test_a_stop_in_a_new_chat_is_said_at_once(outage):
+    outage.pauses(60)
+    outage.say("one")
+    assert _soon(lambda: (_why(outage) or {}).get("nextTry"))
+    outage.send({"op": "cancel", "chatId": A})
+    assert _soon(lambda: _why(outage)["nextTry"] is None)
+
+
+def test_what_waited_in_a_new_chat_is_lost_with_the_daemon(outage, tmp_path):
+    """It was killed and could say nothing."""
+    said = json.loads(outage.default.state_file.read_text())
+    outage.default.close()
+    outage.default.state_file.write_text(json.dumps({**said, "chatsNotOpen": {A: {
+        "since": "2026-12-23T12:00:00Z", "code": "process_exit", "nextTry": "2026-12-23T12:00:15Z"}, B: "junk"}}))
+    again = acp_chat.ChatSession(client_factory=lambda: FakeClient(session_result=dict(SESSION_RESULT)), cwd=str(tmp_path / "work"),
+                                 state_dir=outage.sessions_dir, sessions_dir=outage.sessions_dir)
+    again.start()
+    assert again.state()["chatsNotOpen"] == {A: {"since": "2026-12-23T12:00:00Z", "code": "chat_open_failed", "nextTry": None}}
+    again.close()
+
+
 def test_an_outage_of_a_new_chat_that_does_not_end_is_said_once(outage):
     outage.say("one")
     assert outage.chat(A) is None and len(outage.clients) == 4
@@ -633,6 +690,7 @@ def test_a_stop_holds_what_waits_in_a_new_chat_until_somebody_writes(outage):
     outage.say("one")
     assert _soon(lambda: len(outage.clients) == 1 and outage.clients[0].closed)
     assert outage.send({"op": "cancel", "chatId": A})["ok"]
+    assert _soon(lambda: _why(outage) and _why(outage)["nextTry"] is None) and _why(outage)["code"] == "process_exit", "held, not given up"
     DeadClient.broken = False
     time.sleep(0.5)
     assert outage.pool._opening and len(outage.clients) == 1
@@ -711,6 +769,7 @@ def test_a_new_chat_in_an_outage_does_not_go_on_for_nothing(outage, how):
         outage.pool.close()
     assert _soon(lambda: not outage.pool._opening), "its place is free"
     cards = _cards(outage.default.transcript_path, "chat_open_failed")
+    assert _why(outage) is None if how == "taken back" else (_why(outage)["code"], _why(outage)["nextTry"]) == ("chat_open_failed", None)
     assert len(outage.clients) == 1 and len(cards) == (0 if how == "taken back" else 1), "a message nobody took back is named"
 
 

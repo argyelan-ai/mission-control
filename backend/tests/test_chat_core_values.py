@@ -374,6 +374,7 @@ DOC = fields(
     background_=fields(running_=number, steps_=each(text)),
     queue_=each(fields(messageId_=text, state_=one_of("queued", "starting", "lost"), attempt_=number, origin_=doc_text, at_=maybe(when), text_=text, chars=number, record=one_of("mc", "place", "none"), attachments=anything, reason=text)),
     requests_=each(fields(key_=text, type_=one_of("question", "permission"), turn_=doc_text, at_=maybe(when))),
+    notOpen_=maybe(fields(since_=maybe(when), reason_=code, nextTry_=maybe(when))),
     lastStop_=maybe(fields(turn_=doc_text, outcome_=text, at_=maybe(when))),
     model_=fields(confirmed_=doc_text, requested_=doc_text), effort_=fields(confirmed_=doc_text, requested_=doc_text),
     mode_=maybe(fields(value_=doc_text, options_=each(fields(value_=text, name_=text)))),
@@ -385,7 +386,8 @@ DOC = fields(
 STATE_LINES = [
     {"type": "opened", "harness": {"version": "1"}, "session": "s"},
     {"type": "state", "model": "a/b", "effort": "high", "mode": "plan", "title": "T", "options": [
-        {"id": "mode", "name": "Mode", "category": "mode", "currentValue": "plan", "options": [{"value": "plan", "name": "Plan"}]}]},
+        {"id": "mode", "name": "Mode", "category": "mode", "currentValue": "plan", "options": [{"value": "plan", "name": "Plan"}]}],
+     "not_open": {"since": AT, "code": "process_exit", "next_try": AT}},
     {"type": "message", "id": "m", "status": "accepted", "attempt": 1, "origin": "operator", "queued": True, "text": "t"},
     *TURN[:1], {"type": "request_opened", "turn": "t", "key": "req:1", "request": "question", "ts": AT, "began": AT},
     entry("tool", GOOD["tool"]), {"type": "stopped", "turn": "t", "confirmed": True},

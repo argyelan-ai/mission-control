@@ -43,7 +43,7 @@ def empty() -> dict[str, Any]:
     return {
         "heard": None, "opened": None, "closed": None, "version": None, "n": 0,
         "turns": {}, "ended": [], "helpers": {}, "unsure": False, "queue": [], "requests": {},
-        "settings": {}, "context": None, "lastStop": None,
+        "settings": {}, "context": None, "lastStop": None, "notOpen": None,
     }
 
 
@@ -90,7 +90,7 @@ def fold(facts: dict[str, Any] | None, items: list[dict[str, Any] | Gap]) -> dic
 def _opened(f: dict[str, Any], line: dict[str, Any]) -> None:
     # A session has one process: with a new one, what a Stop could not confirm
     # is over. The helpers of the last one have had their lines.
-    f.update(opened=values.when(line.get("at")), closed=None, unsure=False)
+    f.update(opened=values.when(line.get("at")), closed=None, unsure=False, notOpen=None)
     harness = line.get("harness")
     f["version"] = _text(harness.get("version"), 80) if isinstance(harness, dict) else None
 
@@ -215,6 +215,18 @@ def _state(f: dict[str, Any], line: dict[str, Any]) -> None:
         held["titleAt"] = values.when(line.get("at"))
     if isinstance(line.get("options"), list):
         held["options"] = _settings_of(line["options"])
+    if "not_open" in line:
+        f["notOpen"] = not_open(line["not_open"], "next_try")
+
+
+def not_open(said: Any, next_try: str = "nextTry") -> dict[str, Any] | None:
+    """The chat's program does not start: since when, a code for why, and when
+    it is tried again. ``nextTry: null``: nobody tries it until somebody
+    writes."""
+    if not isinstance(said, dict):
+        return None
+    return {"since": values.when(said.get("since")), "reason": values.code(said.get("code")) or "process_exit",
+            "nextTry": values.when(said.get(next_try))}
 
 
 def _settings_of(options: list[Any]) -> list[dict[str, Any]]:
@@ -268,6 +280,7 @@ def merge(sessions: list[tuple[str, dict[str, Any]]]) -> dict[str, Any] | None:
     native, newest = max(known, key=lambda s: (s[1]["opened"] or "", s[1]["heard"] or ""))
     out: dict[str, Any] = {k: newest[k] for k in ("closed", "version", "settings", "context", "lastStop", "heard", "n")}
     out["session"] = native
+    out["notOpen"] = newest.get("notOpen")
     out["turns"] = sorted((
         {"id": i, **{k: t[k] for k in ("trigger", "message", "at")}, "heard": f["heard"]}
         for _, f in known for i, t in f["turns"].items()
@@ -362,6 +375,8 @@ def document(
             "running": len(helpers), "steps": sorted({h["step"] for h in helpers if h["step"]}),
         },
         "queue": state["queue"],
+        # A message at work is the proof that it opens.
+        "notOpen": None if any(t["trigger"] == "message" for t in turns) else state.get("notOpen"),
         "requests": requests,
         "lastStop": state["lastStop"],
         "model": {"confirmed": settings.get("model"), "requested": requested_model},
@@ -377,10 +392,10 @@ def document(
     }
 
 
-def unknown_document(queue: list[dict[str, Any]], **known: Any) -> dict[str, Any]:
+def unknown_document(queue: list[dict[str, Any]], *, not_open: dict[str, Any] | None = None, **known: Any) -> dict[str, Any]:
     """MC holds a message of the chat and no journal was read yet: what waits
     is known, everything else is not, and that is no "idle"."""
-    doc = document(empty() | {"turns": [], "helpers": [], "requests": [], "queue": queue}, rev=0, **known)
+    doc = document(empty() | {"turns": [], "helpers": [], "requests": [], "queue": queue, "notOpen": not_open}, rev=0, **known)
     doc |= {"working": "unknown", "canStop": "unknown", "turn": {"status": "unknown", "turns": []}, "background": None}
     doc["adapter"]["alive"] = "unknown"
     return doc

@@ -188,6 +188,8 @@ def open_again_in(tries: int) -> float:
     return OPEN_AGAIN_S[tries] * random.uniform(0.9, 1.1)
 
 
+#: A further chat was given up before it ever opened.
+CHAT_OPEN_FAILED = "chat_open_failed"
 #: The notice for that.
 STILL_CLOSED = "still_closed"
 _STILL_CLOSED_TEXT = (
@@ -369,7 +371,11 @@ _AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
 
 def _now_iso() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return _iso_in(0)
+
+
+def _iso_in(seconds: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + seconds))
 
 
 def default_socket_path() -> str:
@@ -567,6 +573,12 @@ class ChatSession:
         self._tries = 0  # by itself, in this outage
         # The session a failed reopening still has to open (`_restart_child`).
         self._to_open: Optional[dict] = None
+        #: Since when it does not open, and when the next try is: said in the
+        #: journal (``not_open``), so that the chat can say why nothing goes on.
+        self._shut_since: Optional[str] = None
+        self._next_try: Optional[str] = None
+        #: The same for further chats that have no journal yet (`note_not_open`).
+        self._chats_not_open: dict[str, dict] = {}
         # What the operator chose, kept on disk (`_read_choices`): a session
         # that is opened again has forgotten its mode (omp 18.14.2).
         self._choices: dict[str, Any] = {}
@@ -697,6 +709,9 @@ class ChatSession:
         begins_with = _read_json_object(self.state_file).get("newChat")
         if isinstance(begins_with, list):
             self._new_chat = [o for o in begins_with if isinstance(o, dict)]
+        shut = _read_json_object(self.state_file).get("chatsNotOpen")
+        if isinstance(shut, dict):  # nobody tries them any more, until somebody writes
+            self._chats_not_open = {k: {**v, "code": CHAT_OPEN_FAILED, "nextTry": None} for k, v in shut.items() if isinstance(v, dict)}
         fill = self._previous_context(persisted.get("sessionId"))
         with self._lock:
             self._unreported = interrupted
@@ -1010,6 +1025,8 @@ class ChatSession:
         if job is not None:
             acp_chat_delivery.taken_back.keep(self._state_dir, message_id, job["text"])
             self._queue.remove(job)
+            if not self._queue:
+                self._nobody_tries_locked()
         self._journal_do("message_withdrawn", message_id)
         return row
 
@@ -1048,6 +1065,8 @@ class ChatSession:
                 self._record_reset(VIA_NEW_SESSION, RESET_WITHDRAWN, previous=self._session_id,
                                    request_id=job.get("requestId"))
             taken.append(job)
+        if not self._queue:
+            self._nobody_tries_locked()
         return taken, kept
 
     def take_back_early(self, jobs: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -1411,6 +1430,7 @@ class ChatSession:
         logger.error("session %s could not be opened at the start: %s", sid, exc)
         with self._lock:
             self._to_open = {"sessionId": sid, "transcript": str(transcript), "source": "restart"}
+            self._shut_since = self._shut_since or _now_iso()
             self._sink = sink = acp_chat_events.ChatEventSink.appending(transcript, sid)
             self._mapper.set_session_id(sid)
             self._preview = acp_chat_events.PreviewEventSink.beside(sink.path, sid)
@@ -2485,7 +2505,7 @@ class ChatSession:
             # Whoever stops now means what waits as well, also what he wrote
             # a moment ago.
             self._goes_on = False
-            self._not_again_locked()
+            self._nobody_tries_locked()
             if busy:
                 self._stop_requested = True
                 self._journal_do("stop_begins")
@@ -2981,6 +3001,7 @@ class ChatSession:
                 "transcript": str(self.transcript_path) if self.transcript_path else None,
                 "configOptions": json.loads(json.dumps(self._config_options)),
                 "newChat": json.loads(json.dumps(self._new_chat)),
+                "chatsNotOpen": {k: dict(v) for k, v in self._chats_not_open.items()},
                 "commands": json.loads(json.dumps(self._commands)),
                 "queue": [
                     {**{k: v for k, v in job.items() if k not in ("context", "journalId")},
@@ -3189,9 +3210,17 @@ class ChatSession:
         self._idle.set()
 
     def _not_again_locked(self) -> None:
-        timer, self._again = self._again, None  # one that has just rung finds that it is over
+        # One that has just rung finds that it is over.
+        timer, self._again, self._next_try = self._again, None, None
         if timer is not None:
             timer.cancel()
+
+    def _nobody_tries_locked(self) -> None:
+        """Stop was pressed, or nothing waits any more: the chat says so."""
+        said = self._next_try
+        self._not_again_locked()
+        if said is not None:
+            self._write_state()
 
     def _open_again_later_locked(self) -> None:
         """Messages wait and no session opens: nobody should have to write
@@ -3200,17 +3229,20 @@ class ChatSession:
         if self._tries >= len(OPEN_AGAIN_S):
             self._emit_notice(STILL_CLOSED, _STILL_CLOSED_TEXT)
             return
-        self._again = threading.Timer(open_again_in(self._tries), lambda: self._open_again(mine))
+        pause = open_again_in(self._tries)
+        self._again = threading.Timer(pause, lambda: self._open_again(mine))
         mine = self._again
         self._again.daemon = True
+        self._next_try = _iso_in(pause)
         self._again.start()
 
     def _open_again(self, mine: Any) -> None:
         with self._lock:
             if self._again is not mine:
                 return  # a Stop came while it rang
-            self._again = None
+            self._again = None  # `_next_try` stays until it is known how it went
             if self._closed or self._busy or not self._outage or not self._queue or self._hold_queue_locked():
+                self._nobody_tries_locked()
                 return
             self._tries += 1
             job = self._claim_locked(self._queue.pop(0))
@@ -3265,6 +3297,7 @@ class ChatSession:
             )
             return
         self._to_open = None
+        self._opens_again()
         result = getattr(client, "last_session_result", None)
         if previous and previous != new_id and hasattr(client, "close_session"):
             try:
@@ -3683,10 +3716,38 @@ class ChatSession:
                 return False  # the operator's wish, not a failure
             card = functools.partial(self._emit_error, "process_exit", f"restart failed: {exc}",
                                      data=retry_data(offer, False) if offer else None)
+            self._shut_since = self._shut_since or _now_iso()
             card() if cards is None else cards.append(card)
             return False
         self._to_open = None
+        self._opens_again()
         return True
+
+    def _opens_again(self) -> None:
+        """Said before anything runs: no reader sees a message at work in a
+        chat that does not open."""
+        if self._shut_since is not None:
+            self._shut_since = None
+            self._journal_do("state", **self._not_open())
+
+    def _not_open(self) -> dict:
+        """The field ``not_open`` of the journal, for as long as there is
+        something to say or to take back."""
+        since = self._shut_since
+        if since is not None:
+            return {"not_open": {"since": since, "code": "process_exit", "next_try": self._next_try}}
+        return {"not_open": None} if self._journal_do("known_state", "not_open") else {}
+
+    def note_not_open(self, chat_id: str, facts: Optional[dict]) -> None:
+        """A further chat that has never opened has no journal to say it in."""
+        with self._lock:
+            if facts is None and chat_id not in self._chats_not_open:
+                return
+            if facts is None:
+                del self._chats_not_open[chat_id]
+            else:
+                self._chats_not_open[chat_id] = facts
+        self._write_state()
 
     # ------------------------------------------------------------------
     # ACP events
@@ -4150,7 +4211,7 @@ class ChatSession:
                     "state", model=self._config_value("model"), mode=self._config_value("mode"),
                     effort=self._config_value(thinking) if thinking else None,
                     title=self._session_info.get("title"), options=self._config_options,
-                    commands=self._commands)
+                    commands=self._commands, **self._not_open())
             payload = self.state()
             tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
             try:

@@ -300,7 +300,8 @@ asks once; two questions that look alike without those words get none, because n
 **Only what changed**; a field that is not there is as before. After an `opened` everything known is said
 again, in **several** lines: a part comes when the harness sends it (its commands, for instance, a moment
 later). Until then the value from before is the best there is. `options` are the harness's settings with
-their choices, `commands` its slash commands,
+their choices, `commands` its slash commands, `not_open` says that the harness's process does not start:
+`{"since","code","next_try"}`, taken back with `null` or by the next `opened`,
 `native_ids` is `ok` or `missing` (with `native_ids_reason`). The context reading is on
 `turn_ended`.
 
