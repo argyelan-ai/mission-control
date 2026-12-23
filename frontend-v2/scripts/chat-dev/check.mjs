@@ -128,7 +128,8 @@ async function open(chat, { on = ctx, wait = true } = {}) {
     },
     text: () => page.locator("main").innerText(),
   };
-  if (wait && chat !== "empty" && chat !== "playground") await page.locator("article, section[data-turn]").first().waitFor();
+  // Before it is loaded nothing can be sent: whoever cuts the line then checks something else.
+  if (wait) await page.locator("article, section[data-turn]").or(page.getByText(T.empty, { exact: true })).first().waitFor();
   return p;
 }
 /** From here on the real stand cannot do it; what came before counts. */
@@ -1015,7 +1016,7 @@ const CHECKS = {
     await p.say("helpers");
     const step = p.page.locator('[data-step="agent"]');
     const seen = [];
-    await step.waitFor();
+    if (!server.real) await step.waitFor(); // the real one is done within a second, and its row is folded away
     for (let i = 0; i < 100 && (await p.page.locator('section[data-status="running"]').count()); i++) {
       const s = await step.getAttribute("data-status", { timeout: 200 }).catch(() => null);
       if (s && s !== seen.at(-1)) seen.push(s);

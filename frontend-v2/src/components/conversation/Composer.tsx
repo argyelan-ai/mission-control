@@ -53,7 +53,7 @@ const atDesk = () => window.matchMedia?.("(min-width: 768px) and (pointer: fine)
  *  make the line higher. A long label breaks, it never leaves the screen. With
  *  very large letters 44 px are still enough for a finger: the room is for words. */
 const LineButton = ({ onClick, disabled, variant = "ghost", children }: { onClick: () => void; disabled?: boolean; variant?: "ghost" | "outline"; children: ReactNode }) => (
-  <Button variant={variant} size="sm" className="h-auto min-h-7 max-w-full min-w-0 shrink text-left whitespace-normal text-ui-foreground @max-[16rem]:touch:min-h-[44px]" disabled={disabled} onClick={onClick}>{children}</Button>
+  <Button variant={variant} size="sm" className="h-auto min-h-7 max-w-full min-w-0 shrink text-left whitespace-normal text-ui-foreground @max-[16rem]:px-2 @max-[16rem]:touch:min-h-[44px] @max-[16rem]:touch:px-2" disabled={disabled} onClick={onClick}>{children}</Button>
 );
 
 /**
@@ -119,7 +119,7 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   // on top, always in sight.
   return (
     <div className={cn(ROW, "@container flex min-h-8 shrink flex-col")}>
-      <div data-region="working" role={text || stopUnconfirmed || escAgain ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2 text-xs md:px-1", waiting || stopUnconfirmed || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
+      <div data-region="working" role={text || stopUnconfirmed || escAgain ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2 text-xs @max-[16rem]:px-0 md:px-1", waiting || stopUnconfirmed || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
         <div className={cn("flex min-w-0 flex-1 items-center gap-2", stop && "@max-[16rem]:basis-full")}>{line}</div>
         {stop}
         {text && (!stopUnconfirmed || text === "gone") ? (
