@@ -42,15 +42,25 @@ _stops = ChatStop.__table__
 
 async def once(chat_id: uuid.UUID, stop_id: uuid.UUID, stop: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
     """The answer of ``stop``, which runs for the first request with this id
-    only. It raises ``HTTPException``; below 500 that is an answer too."""
-    if not await _begin(chat_id, stop_id):
-        return await _answer_of_the_first(chat_id, stop_id)
+    only. It raises ``HTTPException``; below 500 that is an answer too, and
+    so is one with texts. ``not_stored`` only as long as nobody was asked."""
     try:
+        first = await _begin(chat_id, stop_id)
+    except chat_messages.DATABASE_GONE as exc:
+        logger.exception("stop %s of chat %s is not stored", stop_id, chat_id)
+        raise Refused("not_stored") from exc  # nothing went to the agent
+    try:
+        if not first:
+            return await _answer_of_the_first(chat_id, stop_id)
         said = await stop()
     except HTTPException as exc:
-        if exc.status_code < 500:
+        texts = isinstance(exc.detail, dict) and exc.detail.get("withdrawn")
+        if first and (exc.status_code < 500 or texts):
             await _keep(chat_id, stop_id, {"status": exc.status_code, "detail": exc.detail})
         raise
+    except chat_messages.DATABASE_GONE as exc:
+        logger.exception("stop %s of chat %s: its outcome is not known", stop_id, chat_id)
+        raise Refused("stop_unknown") from exc
     # The texts stand in the messages. One without an id has no other place.
     await _keep(chat_id, stop_id, {**said, "withdrawn": [
         {"messageId": m["messageId"]} if await _stored(chat_id, m["messageId"]) else m for m in said["withdrawn"]]})

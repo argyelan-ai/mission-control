@@ -227,11 +227,7 @@ async def cancel(
     if body.stopId is None:
         return await _stop(place, body.takeBack)
     async with _said_as_a_code():
-        try:
-            return await chat_stops.once(place.chat.id, body.stopId, lambda: _stop(place, body.takeBack))
-        except SQLAlchemyError as exc:
-            logger.exception("stop %s not stored", body.stopId)
-            raise _no("not_stored") from exc
+        return await chat_stops.once(place.chat.id, body.stopId, lambda: _stop(place, body.takeBack))
 
 
 async def _stop(place: Place, take_back: bool) -> dict[str, Any]:

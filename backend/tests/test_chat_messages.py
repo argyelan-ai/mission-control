@@ -407,7 +407,8 @@ async def test_a_daemon_that_is_not_sure_is_not_quoted_as_sure(chat, daemon):
 
         daemon.delivery = daemon.withdraw = unsure
         assert await chat.ask() == ACCEPTED
-        assert await chat.back() == _no(503, "agent_unreachable")
+        nobody_knows = (409, {"detail": {"reason": "outcome_unknown", **back("hello")}})
+        assert await chat.back() == (nobody_knows if "certain" in answer else _no(503, "agent_unreachable"))
 
 
 # ── An agent that knows no ids ───────────────────────────────────────────
@@ -1137,6 +1138,106 @@ async def test_what_nobody_can_tell_is_dismissed_by_the_operator(chat, daemon):
     assert await chat.ask() == (200, {"messageId": ID, "delivery": words("dismissed")})
     assert (await chat.send("precious"))[1]["duplicate"] is (await chat.again())[1]["duplicate"] is True
     assert daemon.ran == [], "it never goes to an agent again"
+
+
+async def _waits_in_the_journal(chat, text="precious", **more) -> None:
+    """The usual case: the agent wrote "accepted, queued" into its journal."""
+    async with _db() as s:
+        facts = state.empty() | {"queue": [{"messageId": ID, "state": "queued", "attempt": 1, "origin": "operator",
+                                            "at": "2026-12-23T00:00:00+00:00", "text": text, **more}]}
+        (await s.get(Chat, chat.id)).state = state.merge([("s", facts)])
+        await s.commit()
+
+
+async def _another_harness(chat) -> None:
+    async with _db() as s:
+        (await s.get(Agent, chat.agent.id)).harness = "claude"
+        await s.commit()
+
+
+async def test_what_mc_is_done_with_does_not_wait_because_the_journal_says_so(chat, daemon):
+    daemon.busy = True
+    await chat.send("precious")
+    await _waits_in_the_journal(chat)
+    await _no_program(chat)
+    assert [q[0] for q in await chat.queue()] == [ID]
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == (200, {}) and await chat.queue() == []
+    await chat_messages._note(chat.id, ID, {"state": "queued", "attempt": 1})
+    assert [r.state for r in await rows()] == ["dismissed"], "a word that comes late does not bring it back"
+    await _set(state="withdrawn")
+    assert await chat.queue() == []
+
+
+async def test_what_only_the_journal_has_is_given_as_far_as_it_goes(chat, daemon):
+    """Sent before MC kept the words, and no program runs the chat now."""
+    await _waits_in_the_journal(chat, "the beginning", chars=9000)
+    await _another_harness(chat)
+    unsure = (409, {"detail": {"reason": "outcome_unknown", **back("the beginning", origin=None), "chars": 9000}})
+    assert await chat.back() == unsure and await rows() == [], "it is not taken back"
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == (200, {})
+    assert await chat.queue() == [] and await chat.back() == unsure
+    assert await chat.call("POST", f"/messages/{LATER}/dismiss") == _no(404, "message_unknown")
+
+
+async def test_what_only_the_journal_has_and_was_lost_is_taken_back(chat, daemon):
+    await _waits_in_the_journal(chat, "the beginning", chars=9000, state="lost")
+    await _another_harness(chat)
+    for _ in range(2):
+        assert await chat.back() == (200, back("the beginning", origin=None) | {"chars": 9000})
+    assert await chat.queue() == []
+
+
+async def test_a_program_that_only_does_not_know_it_proves_nothing(chat, daemon):
+    """It ran in an image that kept no ids; the one of now never heard of it."""
+    daemon.knows_ids = False
+    prompt = daemon.prompt
+
+    async def its_answer_is_lost(*a, **k):
+        await prompt(*a, **k)
+        raise AcpChatUnreachableError("timeout")
+
+    daemon.prompt = its_answer_is_lost
+    await chat.send("precious")
+    daemon.prompt, daemon.knows_ids = prompt, True
+    await a_while_later()
+    unsure = (409, {"detail": {"reason": "outcome_unknown", **back("precious")}})
+    for _ in range(2):
+        assert await chat.back() == unsure
+    assert await chat.stop() == (202, {"withdrawn": [], "kept": [ID]}) and daemon.ledger == {}
+    assert [q[0] for q in await chat.queue()] == [ID]
+    daemon.down = True
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == _no(503, "agent_unreachable")
+    daemon.down = False
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == (200, {})
+    assert await chat.queue() == [] and await chat.back() == unsure and daemon.ran == ["precious"]
+
+
+async def test_what_was_lost_is_certain_also_for_a_program_that_forgot_it(chat, daemon):
+    daemon.busy = True
+    await chat.send("precious")
+    await _set(state="lost")
+    daemon.ledger.clear()
+    assert await chat.back() == (200, back("precious"))
+    assert daemon.ledger[ID]["reason"] == "withdrawn", "and it is told, for what still arrives"
+
+
+async def test_a_dismissed_message_whose_program_is_back_and_still_has_it(chat, daemon):
+    """It must not begin after all: now it can be taken back for certain."""
+    daemon.busy = True
+    await chat.send("precious")
+    await _no_program(chat)
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == (200, {})
+    async with _db() as s:
+        (await s.get(Agent, chat.agent.id)).harness = "omp"
+        await s.commit()
+    assert await chat.back() == (200, back("precious"))
+    assert daemon.ledger[ID]["reason"] == "withdrawn" and [r.state for r in await rows()] == ["withdrawn"]
+
+
+async def test_the_journal_has_it_and_the_program_does_not_know_it(chat, daemon):
+    await _waits_in_the_journal(chat)
+    assert await chat.back() == (409, {"detail": {"reason": "outcome_unknown", **back("precious", origin=None)}})
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == (200, {}) and await chat.queue() == []
 
 
 async def test_a_dismissed_message_that_shows_up_after_all_has_its_entry(chat, daemon):

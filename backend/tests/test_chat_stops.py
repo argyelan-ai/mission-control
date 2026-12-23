@@ -11,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 from sqlmodel import select
 
 from app.models.chat_record import Chat, ChatSentMessage, ChatStop
-from app.services import chat_record, chat_record_import, chat_stops
+from app.services import chat_messages, chat_record, chat_record_import, chat_stops
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from tests.test_chat_core_read import _act
 from tests.test_chat_core_write import _db
@@ -227,3 +227,56 @@ async def test_the_ids_go_after_a_day_and_with_the_chat(chat, daemon, stop, monk
     await _act(chat.id, chat_record.delete_chat)
     await _act(chat.id, chat_record.purge_chat)
     assert await stops() == []
+
+
+@pytest.mark.parametrize("with_id", [True, False])
+async def test_the_database_dies_after_the_stop_and_the_texts_come_along(chat, daemon, monkeypatch, with_id):  # noqa: F811
+    """They stand nowhere else: one was sent without an id."""
+    daemon.busy = True
+    await chat.send("one")
+    daemon.ledger[None] = {"text": "typed in the old view", "state": "queued", "attempt": 1}
+    find, cancel = chat_messages.find, daemon.cancel
+
+    async def gone(*_a, **_k):
+        raise OperationalError("x", {}, Exception("gone"))
+
+    async def stops(**kw):
+        monkeypatch.setattr(chat_messages, "find", gone)
+        return await cancel(**kw)
+
+    daemon.cancel = stops
+    body = {"takeBack": True, **({"stopId": TAP} if with_id else {})}
+    said = await chat.call("POST", "/cancel", json=body)
+    texts = [back("one", origin=None), {**back("typed in the old view", origin=None), "messageId": None}]
+    assert said == (503, {"detail": {"reason": "stop_unknown", "withdrawn": texts, "kept": []}})
+    monkeypatch.setattr(chat_messages, "find", find)
+    if with_id:
+        assert await chat.call("POST", "/cancel", json=body) == said and len(daemon.stopped) == 1, "the repeat has them too"
+
+
+async def test_the_database_dies_while_a_repeat_waits(chat, daemon, stop, monkeypatch):  # noqa: F811
+    daemon.busy = True
+    await stop()
+
+    async def gone(*_a):
+        raise OperationalError("x", {}, Exception("gone"))
+
+    monkeypatch.setattr(chat_stops, "_answer_of_the_first", gone)
+    assert await stop() == UNKNOWN, "the first one may well have reached the agent"
+
+
+async def test_half_way_through_what_was_known_is_kept(chat, daemon, stop, monkeypatch):  # noqa: F811
+    daemon.busy = True
+    for text, message_id in (("one", ID), ("two", LATER)):
+        await chat.send(text, message_id)
+    find, asked = chat_messages.find, []
+
+    async def dies_at_the_second(db, chat_id, message_id, **kw):
+        asked.append(message_id)
+        if len(asked) == 2:
+            raise OperationalError("x", {}, Exception("gone"))
+        return await find(db, chat_id, message_id, **kw)
+
+    monkeypatch.setattr(chat_messages, "find", dies_at_the_second)
+    status, said = await stop()
+    assert (status, said["detail"]["withdrawn"]) == (503, [back("one"), back("two", LATER, origin=None)])

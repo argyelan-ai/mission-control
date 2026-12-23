@@ -95,21 +95,27 @@ Takes a message back that the agent does not have.
   sends this too, and a request that arrives late cannot surprise anybody.
 - **200** also for a `lost` message while the program is away, or when no program can run the chat any more (its agent is
   gone or has another harness): the server gives back what it has.
-- **409** `outcome_unknown`, when no program can run the chat any more and nobody knows whether the agent got the message.
+- **409** `outcome_unknown`, when nobody knows whether the agent got the message: no program can run the chat any more, or
+  the one that runs does not know the id and that proves nothing (one before it kept no ids).
   It is not taken back, but **the whole message stands beside the code**, as in the answer above:
   `{"detail": {"reason": "outcome_unknown", "messageId": "…", "text": "…", "attachments": […], "origin": …}}`. The client can put it into
   the field and says that the agent may have it already.
+- `chars` beside the text, with 200 or 409: the server never had more than this beginning, and the whole text had so many
+  characters. The client says that it is cut. Only for a message that was sent before the server kept the words.
 - **409** `already_running`: the agent has it. **409** `unsupported`: this chat's program cannot take one back.
 - **503** `agent_unreachable`: nobody can say, so it is **not** withdrawn. Ask again later.
 
 ### `POST /messages/{id}/dismiss`
 
 "I have seen it", for a message whose `DELETE` says `outcome_unknown`, without a body. It leaves `state.queue`, and its word is
-`dismissed`. It never goes to an agent again; `DELETE` still has its text. If the journal shows one day that it ran, its
-entry is there like any other.
+`dismissed`. The server never hands it to an agent again; `DELETE` still has its text, and takes it back for certain if the
+program that had it is there again. If the journal shows one day that it ran, its
+entry is there like any other. **The server does not check that anybody has seen the text.** The client sees to it: it sends
+`DELETE` first, shows the text, and offers this only then.
 
 - **200** `{}`, however often.
-- **409** `unsupported`: somebody can tell: the chat's program runs, or the message is `lost` or taken back. Use `DELETE`.
+- **409** `unsupported`: somebody can tell: the chat's program knows the message or proves that it never came, or the
+  message is `lost` or taken back. Use `DELETE`. **503** `agent_unreachable`: the program does not answer; try again.
 - **409** `already_running`: its entry is in the chat. **404** `message_unknown`.
 
 ### `POST /attachments`
@@ -199,8 +205,11 @@ messages back, so that none of them begins the next turn.
   with an id is carried out **once**, and its id is on the server's disk before the chat's program is asked:
   - The same id again gets the first answer, with the same texts, for a day. It waits up to 20 seconds while the first
     one is still under way, and it **never stops anything**, also not what has begun since.
+  - **503** `not_stored`: the id could not be stored, so nobody was asked and nothing was stopped.
   - **503** `stop_unknown`: the first one began, and nobody knows its outcome (the server died in between, or the
-    program did not answer). Never `nothing_running`. The client looks at the state, sends `DELETE` for each message it
+    program did not answer, or the database went away after the stop). Never `nothing_running`. Beside the code can stand
+    `withdrawn` and `kept`, as in the 202: texts the server had in its hand and could not store. The client treats them
+    like those of a 202. The client looks at the state, sends `DELETE` for each message it
     saw waiting, and offers Stop again, with a **new** id.
 - **Without a `stopId`** the second one is a stop of its own: it answers `nothing_running` (409), or 202 with an empty
   `withdrawn`, while the first one has the texts, and perhaps nobody got it. So after a 409 or an empty list, too, the
@@ -265,5 +274,5 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 422 | `install_blocked` | send: such a command does not go through the chat | edit |
 | 422 | `session_command_blocked` | send: the same | edit |
 | 503 | `agent_unreachable` | everywhere | like no answer: nobody knows whether it was done |
-| 503 | `not_stored` | send | like no answer; nothing went to the agent |
-| 503 | `stop_unknown` | cancel, a repeated `stopId` | look at the state, `DELETE` what waited, offer Stop with a new id |
+| 503 | `not_stored` | send, answer, cancel with a `stopId` | like no answer; nothing went to the agent |
+| 503 | `stop_unknown` | cancel; `withdrawn` and `kept` can be beside it | look at the state, `DELETE` what waited, offer Stop with a new id |
