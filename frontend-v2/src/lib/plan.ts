@@ -12,9 +12,10 @@ export interface Plan {
   title: string | null;
   /** All of it, with signs that cannot be seen written out. */
   body: string;
-  /** Something of it is missing, so nobody can approve it. */
-  cut: boolean;
-  field: Field;
+  /** Why nobody can approve it: something of it is missing, or it is asked for in a
+   *  form this app does not know. */
+  closed: "cut" | "odd" | null;
+  field: Field | null;
   choices: ElicitationChoice[];
 }
 
@@ -25,24 +26,27 @@ interface Asks {
   cut?: boolean;
 }
 
-/** Null: not a question with one choice; then it is shown as any other. */
-export function planOf({ message, schema, title, cut = false }: Asks): Plan | null {
+/** Every way to end a line. */
+const LINE_ENDS = /\r\n?|[\u0085\u2028\u2029]/g;
+
+/** A plan is always shown as one, also when it is asked for in a form nobody
+ *  expects: then nothing approves it. */
+export function planOf({ message, schema, title, cut = false }: Asks): Plan {
   const fields = schema ? fieldsOf({ schema }) : [];
-  if (fields.length !== 1 || fields[0].prop.type !== "string" || (!fields[0].choices.length && !cut)) return null;
-  const [field] = fields;
+  const field = fields.length === 1 && fields[0].prop.type === "string" && (fields[0].choices.length || cut) ? fields[0] : null;
   // All of it as plain text, never as markdown: that swallows lines (a comment, a
   // reference) and hides where a link leads, and what is approved has to be seen.
-  const text = (message ?? "").replace(/\r\n/g, "\n");
-  const name = title?.trim() || null;
+  const text = (message ?? "").replace(LINE_ENDS, "\n");
+  const name = title?.trim() ? title : null;
   const at = text.indexOf("\n");
   // The program's own sentence is the first line and says no more than the name. It
   // goes only when the name came by itself; its words are not looked at.
-  const body = (name && at >= 0 ? text.slice(at + 1) : name ? "" : text).trim();
+  const body = name && at >= 0 ? text.slice(at + 1) : name ? "" : text;
   // Without the plan itself there is nothing anybody could have read.
-  const whole = !cut && at >= 0 && !!body;
-  // A plan that is not complete can only be sent back.
-  const choices = field.choices.filter((c) => whole || c.code === "plan_refine");
-  return { title: name, body: exact(body), cut: !whole, field, choices };
+  const missing = cut || at < 0 || !body.trim();
+  // One that is not complete can only be sent back.
+  const choices = (field?.choices ?? []).filter((c) => !missing || c.code === "plan_refine");
+  return { title: name, body: exact(body), closed: missing ? "cut" : field ? null : "odd", field, choices };
 }
 
 const WORDS = { plan_approve: "approve", plan_refine: "refine" } as const;
@@ -51,6 +55,7 @@ export const planWord = (c: Pick<ElicitationChoice, "code"> | undefined): "appro
 
 /** The choice that was answered with. */
 export const planChoice = (plan: Plan, answer: unknown): ElicitationChoice | undefined => {
-  const value = (answer as Record<string, unknown> | null | undefined)?.[plan.field.key];
-  return plan.field.choices.find((c) => c.const === value);
+  const { field } = plan;
+  const value = field && (answer as Record<string, unknown> | null | undefined)?.[field.key];
+  return field?.choices.find((c) => c.const === value);
 };

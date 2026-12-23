@@ -2159,3 +2159,11 @@ it.each(["agent_ended_by_stop", "memory_cut"] as const)("%s: seen without openin
   expect(said()).toHaveLength(1);
   expect(document.body).not.toHaveTextContent(en.conversation.code[code]);
 });
+
+it.each([[{ type: "object", properties: { value: { type: "string" } } }], [null]])("a plan is never answered by what stands in the field, and always stands in its card: %j", async (schema) => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("p", { kind: "request", type: "question", status: "open", message: "Approve?\n# Steps", plan_approval: true, plan_title: "Move", schema } as unknown as EntryEvent, { turn: "T" });
+  await show();
+  expect(screen.queryByRole("textbox", { name: en.conversation.composer.answer })).toBeNull();
+  expect(document.querySelector("[data-plan]")).toHaveTextContent("# Steps");
+});

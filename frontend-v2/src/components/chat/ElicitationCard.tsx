@@ -95,7 +95,7 @@ function useAnswer({ ev, result, agentId, chatId }: ElicitationCardProps) {
     try {
       // The chat id only for a further chat: the agent's own chat keeps its call.
       const chatArg: [] | [string] = chatId ? [chatId] : [];
-      const res = ev.permission === true && action === "accept"
+      const res = (ev.permission === true || (ev.planApproval && ev.fingerprint)) && action === "accept"
         ? await api.chat.answerElicitation(agentId, ev.elicitationId, action, content, chatId, ev.fingerprint)
         : await api.chat.answerElicitation(agentId, ev.elicitationId, action, content, ...chatArg);
       setSent({ status: res.status, content });
@@ -212,7 +212,7 @@ function PlanElicitation({ plan, ...props }: ElicitationCardProps & { plan: Plan
   const why = useId();
   const chosen = planChoice(plan, content);
   const word = planWord(chosen);
-  const outcome = props.result?.reason === "plan_changed" ? t("changed") : status === "answered" ? (word ? t(`done.${word}`) : chosen ? exact(chosen.title) : q("answered")) : status === "cancelled" ? q("cancelledStopped") : status ? q(status) : props.agentId == null ? q("waiting") : null;
+  const outcome = props.result?.reason === "plan_changed" ? t("changed") : status === "answered" ? (word ? t(`done.${word}`) : chosen ? <q>{exact(chosen.title)}</q> : q("answered")) : status === "cancelled" ? q("cancelledStopped") : status ? q(status) : props.agentId == null ? q("waiting") : null;
   /** Whatever is not known to change nothing has to be read first. */
   const button = (key: string, words: React.ReactNode, reads: boolean, then: () => void) => (
     <button
@@ -224,7 +224,7 @@ function PlanElicitation({ plan, ...props }: ElicitationCardProps & { plan: Plan
       aria-disabled={tap.shut || (reads && !tap.read) || undefined}
       aria-describedby={reads && !tap.read && tap.long ? why : undefined}
       onClick={tap.press(reads, then)}
-      className="min-h-11 md:min-h-9 rounded-md border px-3 py-2 text-left text-sm transition-[color,opacity] duration-150 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+      className="min-h-11 md:min-h-9 max-w-full min-w-0 [overflow-wrap:anywhere] rounded-md border px-3 py-2 text-left text-sm transition-[color,opacity] duration-150 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
       style={{ borderColor: C.borderActive, color: C.textPrimary }}
     >
       {words}
@@ -245,23 +245,23 @@ function PlanElicitation({ plan, ...props }: ElicitationCardProps & { plan: Plan
         <p className="text-sm" style={{ color: C.textPrimary }}>{t("heading")}</p>
         {/* Open it stands there in full; afterwards it folds like any long text. */}
         <div ref={tap.wanted} data-testid="plan-wanted" className="flex min-w-0 flex-col gap-2 break-words text-sm">
-          {plan.title && <p className="font-semibold">{exact(plan.title)}</p>}
+          {plan.title && <p className="whitespace-pre-wrap font-semibold">{exact(plan.title)}</p>}
           {plan.body && (interactive ? <p data-plan className="whitespace-pre-wrap [overflow-wrap:anywhere]">{plan.body}</p> : <ClampedContent text={plan.body} testId="elicitation-message" className="text-sm leading-snug" style={{ color: C.textSecondary }}><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{plan.body}</p></ClampedContent>)}
         </div>
-        {interactive && plan.cut && <p className="text-xs" style={{ color: C.warning }}>{t("cut")}</p>}
+        {interactive && plan.closed && <p className="text-xs" style={{ color: C.warning }}>{t(plan.closed)}</p>}
         {interactive && (
           <div ref={tap.buttons} {...tap.watch} className="flex flex-col gap-3">
             <div className="flex flex-wrap items-start gap-2">
               {plan.choices.map((c) => {
                 const known = planWord(c);
-                return button(c.const, known ? t(known) : <q>{exact(c.title)}</q>, known !== "refine", () => void submit("accept", { [plan.field.key]: c.const }));
+                return button(c.const, known ? t(known) : <q>{exact(c.title)}</q>, known !== "refine", () => void submit("accept", { [plan.field!.key]: c.const }));
               })}
               {button("cancel", q("cancelStops"), false, () => void submit("cancel"))}
             </div>
           </div>
         )}
         {/* Under the buttons, so that it moves none of them; its place stays when it has been read. */}
-        {interactive && tap.long && !plan.cut && <p id={why} className={tap.read ? "invisible text-xs" : "text-xs"} style={{ color: C.warning }}>{t("readFirst")}</p>}
+        {interactive && tap.long && !plan.closed && <p id={why} className={tap.read ? "invisible text-xs" : "text-xs"} style={{ color: C.warning }}>{t("readFirst")}</p>}
         {outcome && <p data-testid="elicitation-outcome" className="text-xs" style={{ color: C.textMuted }}>{outcome}</p>}
       </div>
     </div>

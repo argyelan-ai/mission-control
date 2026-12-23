@@ -303,6 +303,16 @@ describe("ElicitationCard", () => {
     expect(await screen.findByTestId("elicitation-outcome")).toHaveTextContent("Cancelled — the agent stopped");
   });
 
+  it("the yes to a plan names the plan that was read, if the server gave it a name", async () => {
+    mockAnswer.mockResolvedValue({ status: "answered" });
+    const plan = { ...card(SELECT, "Approve it?\nStep 1"), planApproval: true, planTitle: "Move", fingerprint: "f9", schema: { type: "object", properties: { value: { type: "string", oneOf: [{ const: "go", title: "Go", code: "plan_approve" }] } } } } as never;
+    render(<ElicitationCard ev={plan} result={null} agentId="a1" />);
+    const yes = screen.getByRole("button", { name: "Approve and carry out" });
+    await waitFor(() => expect(yes).not.toHaveAttribute("aria-disabled"), { timeout: 3000 });
+    fireEvent.click(yes);
+    await waitFor(() => expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "accept", { value: "go" }, undefined, "f9"));
+  });
+
   it("an ordinary question keeps Skip", () => {
     render(<ElicitationCard ev={card(SELECT)} result={null} agentId="a1" />);
     expect(screen.getByTestId("elicitation-skip")).toHaveTextContent("Skip");

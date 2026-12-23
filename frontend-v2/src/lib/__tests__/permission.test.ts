@@ -59,6 +59,7 @@ describe("what a permission says", () => {
   it("the row of a plan has its name, not all of it", () => {
     const text = (more: object) => requestStep("k", { kind: "request", type: "question", status: "answered", plan_approval: true, message: "Approve it?\n# All of it", ...more } as RequestEvent, false).text;
     expect([text({ plan_title: "Move house" }), text({})]).toEqual(["Move house", "Approve it?"]);
+    expect(text({ plan_title: "Delete\u0007 all" })).toBe("Delete⟨U+0007⟩ all");
   });
 
   it("the row afterwards writes out what cannot be seen, as the card did", () => {

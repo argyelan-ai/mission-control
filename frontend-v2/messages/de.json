@@ -5061,6 +5061,7 @@
       "heading": "Der Agent hat einen Plan und fragt, ob er ihn ausführen darf",
       "approve": "Genehmigen und ausführen",
       "refine": "Weiter planen",
+      "odd": "Dieser Plan kam in einer Form, die die App nicht kennt, darum lässt er sich hier nicht genehmigen. Lass den Agenten ihn in den Chat schreiben.",
       "cut": "Das ist nur der Anfang des Plans, darum lässt er sich hier nicht genehmigen. Lass den Agenten den ganzen Plan in den Chat schreiben.",
       "readFirst": "Scroll zuerst durch den ganzen Plan, dann kannst du ihn genehmigen.",
       "changed": "Der Plan hat sich geändert: Der neue steht weiter unten",

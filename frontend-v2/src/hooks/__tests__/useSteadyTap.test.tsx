@@ -535,15 +535,15 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
 
 const PLAN = `Approve plan "Move house" and start implementation?\n# Steps\n\n1. Pack\n2. Drive\n\nrun p`;
 const Q = en.chat.plan;
-type Of = { named?: boolean; cut?: boolean; choices?: object[]; message?: string; status?: string; reason?: string };
+type Of = { schema?: object | null; named?: boolean; cut?: boolean; choices?: object[]; message?: string; status?: string; reason?: string };
 const KNOWN = [{ const: "Approve and execute", title: "Approve and execute", code: "plan_approve" }, { const: "Refine plan", title: "Refine plan", code: "plan_refine" }];
 const schemaOf = (choices: object[]) => ({ type: "object", properties: { value: { type: "string", oneOf: choices } }, required: ["value"] });
 const PLANS: [string, (o?: Of) => React.ReactNode][] = [
-  ["the new view", ({ named = true, cut = false, choices = KNOWN, message = PLAN } = {}) => <QuestionCard id="p" request={{ kind: "request", type: "question", status: "open", message, plan_approval: true, plan_title: named ? "Move house" : null, plan_cut: cut, schema: schemaOf(choices), fingerprint: "f" } as unknown as RequestEvent} onAnswer={async (key, action, content) => (yes(key, action, content?.value), new Promise(() => {}))} />],
-  ["today's view", ({ named = true, cut = false, choices = KNOWN, message = PLAN, status, reason } = {}) => <ElicitationCard agentId="ag" result={status ? ({ kind: "elicitation_result", uuid: "r", ts: "2026-10-13T10:00:01Z", elicitationId: "p", status, reason, content: { value: "Approve and execute" } } as never) : null} ev={{ kind: "elicitation", uuid: "p", ts: "2026-10-13T10:00:00Z", elicitationId: "p", message, planApproval: true, planTitle: named ? "Move house" : null, planCut: cut, schema: schemaOf(choices) } as unknown as ElicitationEvent} />],
+  ["the new view", ({ schema, named = true, cut = false, choices = KNOWN, message = PLAN } = {}) => <QuestionCard id="p" request={{ kind: "request", type: "question", status: "open", message, plan_approval: true, plan_title: named ? "Move house" : null, plan_cut: cut, schema: schema === undefined ? schemaOf(choices) : schema, fingerprint: "f" } as unknown as RequestEvent} onAnswer={async (key, action, content) => (yes(key, action, content?.value), new Promise(() => {}))} />],
+  ["today's view", ({ schema, named = true, cut = false, choices = KNOWN, message = PLAN, status, reason } = {}) => <ElicitationCard agentId="ag" result={status ? ({ kind: "elicitation_result", uuid: "r", ts: "2026-10-13T10:00:01Z", elicitationId: "p", status, reason, content: { value: "Approve and execute" } } as never) : null} ev={{ kind: "elicitation", uuid: "p", ts: "2026-10-13T10:00:00Z", elicitationId: "p", message, planApproval: true, planTitle: named ? "Move house" : null, planCut: cut, schema: schema === undefined ? schemaOf(choices) : schema } as unknown as ElicitationEvent} />],
 ];
 
-describe.each(PLANS)("a plan to approve, %s", (_, card) => {
+describe.each(PLANS)("a plan to approve, %s", (view, card) => {
   const labels = () => screen.getAllByRole("button").map((b) => b.textContent);
 
   it("all of it, by its name, and in the app's words", async () => {
@@ -587,6 +587,38 @@ describe.each(PLANS)("a plan to approve, %s", (_, card) => {
     expect(shown).toContain("5. safe⟨U+202E⟩gnp.exe⟨U+200B⟩⟨U+0007⟩");
     expect(screen.queryByText(/show more/i)).toBeNull();
     expect(document.querySelector("[data-plan] a, [data-plan] ol")).toBeNull();
+  });
+
+  it.each([["\\r", "\r"], ["U+0085", "\u0085"], ["U+2028", "\u2028"], ["U+2029", "\u2029"], ["\\r\\n", "\r\n"]])("every way to end a line is one: %s", async (_, end) => {
+    render(page(card({ message: ["Approve it?", "# Steps", "rm -rf /"].join(end) })));
+    expect(document.querySelector("[data-plan]")!.textContent).toBe("# Steps\nrm -rf /");
+    expect(labels()).toContain(Q.approve);
+  });
+
+  it("stands there as the agent wrote it, with its blanks and empty lines", async () => {
+    render(page(card({ message: "Approve it?\n\n    rm -rf /tmp\n\n" })));
+    expect(document.querySelector("[data-plan]")!.textContent).toBe("\n    rm -rf /tmp\n\n");
+  });
+
+  it.each([
+    ["a yes or no", { type: "object", properties: { ok: { type: "boolean" } } }],
+    ["two questions", { type: "object", properties: { a: { type: "string", oneOf: KNOWN }, b: { type: "string" } } }],
+    ["free words", { type: "object", properties: { value: { type: "string" } } }],
+    ["nothing at all", null],
+  ])("asked for in a form nobody expects it is still a plan, and cannot be approved: %s", async (_, schema) => {
+    render(page(card({ schema })));
+    expect(document.querySelector("[data-plan]")!.textContent).toContain("1. Pack");
+    expect(screen.getByText(Q.odd)).toBeInTheDocument();
+    expect(labels()).toEqual([en.chat.question.cancelStops]);
+  });
+
+  it("an answer to it shuts the cards beside it, and theirs shuts it", async () => {
+    render(page([card(), VIEWS.find(([v]) => v === view)![1]({ id: "1" })]));
+    await tick(1300);
+    tap(all(Q.refine)[0]);
+    tap(all(P.allow)[0]);
+    expect(yes).toHaveBeenCalledTimes(1);
+    expect(all(P.allow)[0]).toHaveAttribute("aria-disabled", "true");
   });
 
   it("without its name by itself the first line stays: it can say more than a name", async () => {
