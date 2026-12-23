@@ -175,7 +175,7 @@ class ChatTransport(Protocol):
 
     async def delivery(self, message_id: str) -> dict: ...
 
-    async def cancel(self, take_back: bool = False) -> dict: ...
+    async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None) -> dict: ...
 
     async def config(self, id: str, value: str) -> dict: ...
 
@@ -186,6 +186,17 @@ class ChatTransport(Protocol):
     async def stop_for_switch(self) -> dict: ...
 
     async def switch(self, payload: dict[str, Any]) -> dict: ...
+
+
+def _cancel_op(take_back: bool | list[str], turn: str | None) -> tuple[str, dict[str, Any] | None]:
+    """``take_back``: stop, and in the same step take every waiting message
+    back (``withdrawn`` with the whole texts); a list of ids: only these, and
+    ``lost`` names the others. An answer WITHOUT ``withdrawn`` comes from an
+    image older than that: it has stopped and taken nothing back. ``turn``:
+    only while that one runs, else ``turn_over``. That is an op of its own, so
+    an image that does not know it stops nothing."""
+    payload = {**({"takeBack": take_back} if take_back is not False else {}), **({"turn": turn} if turn is not None else {})}
+    return "cancel" if turn is None else "cancel_turn", payload or None
 
 
 def _answer_payload(id: str, action: str, content: dict | None) -> dict[str, Any]:
@@ -369,12 +380,9 @@ class DockerCtlTransport:
         """What became of a message, without sending it again."""
         return await self._call("delivery", {"messageId": message_id})
 
-    async def cancel(self, take_back: bool = False) -> dict:
-        """``take_back``: stop, and in the same step take every waiting
-        message back (``withdrawn`` with the whole texts). An answer WITHOUT
-        ``withdrawn`` comes from an image older than that: it has stopped and
-        taken nothing back."""
-        return await self._call("cancel", {"takeBack": True} if take_back else None)
+    async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None) -> dict:
+        """See :func:`_cancel_op`."""
+        return await self._call(*_cancel_op(take_back, turn))
 
     async def config(self, id: str, value: str) -> dict:
         return await self._call("config", {"id": id, "value": value})
@@ -456,12 +464,9 @@ class HttpCtlTransport:
         """What became of a message, without sending it again."""
         return await self._call("delivery", {"messageId": message_id})
 
-    async def cancel(self, take_back: bool = False) -> dict:
-        """``take_back``: stop, and in the same step take every waiting
-        message back (``withdrawn`` with the whole texts). An answer WITHOUT
-        ``withdrawn`` comes from an image older than that: it has stopped and
-        taken nothing back."""
-        return await self._call("cancel", {"takeBack": True} if take_back else None)
+    async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None) -> dict:
+        """See :func:`_cancel_op`."""
+        return await self._call(*_cancel_op(take_back, turn))
 
     async def config(self, id: str, value: str) -> dict:
         return await self._call("config", {"id": id, "value": value})

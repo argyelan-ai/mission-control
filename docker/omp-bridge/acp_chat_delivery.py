@@ -326,7 +326,8 @@ class EarlyMessages:
     under its own lock.
 
     A message that was taken back stays here without its text
-    (``withdrawn``), until the delivery states have it."""
+    (``withdrawn``), until the delivery states have it; one that a Stop
+    ended (``stopped``) stays with it."""
 
     PREFIX = "acp-chat-early."
 
@@ -346,7 +347,8 @@ class EarlyMessages:
 
     def add(self, message_id: Optional[str], text: str, attempt: int = 1) -> None:
         """Raises NotRecorded, and then the message is not kept."""
-        rows = [*self.rows, {"id": message_id, "text": text, "attempt": attempt}]
+        rows = [*(r for r in self.rows if message_id is None or r["id"] != message_id),
+                {"id": message_id, "text": text, "attempt": attempt}]
         try:
             self._write(rows)
         except OSError as exc:
@@ -354,7 +356,7 @@ class EarlyMessages:
         self.rows = rows
 
     def waiting(self) -> list[dict]:
-        return [r for r in self.rows if not r.get("withdrawn")]
+        return [r for r in self.rows if not (r.get("withdrawn") or r.get("stopped"))]
 
     def done(self) -> None:
         """The first one that waits is on record elsewhere, or taken back
@@ -376,6 +378,16 @@ class EarlyMessages:
             self._write(rows)
         except OSError as exc:
             raise NotRecorded(f"not taken back: {exc}") from exc
+        self.rows = rows
+
+    def stop(self, message_id: str) -> None:
+        """A Stop has ended the waiting: it is lost, and can be sent again.
+        Raises NotRecorded, and then it still waits."""
+        rows = [{**r, "stopped": True} if r["id"] == message_id else r for r in self.rows]
+        try:
+            self._write(rows)
+        except OSError as exc:
+            raise NotRecorded(f"not noted: {exc}") from exc
         self.rows = rows
 
     def forget_text(self, text: str) -> None:
@@ -463,7 +475,7 @@ class EarlyMessages:
                 if message_id is not None and _DIGEST_RE.fullmatch(str(row.get("digest"))):
                     found.append({**head, "digest": row["digest"], "withdrawn": True})
             elif isinstance(row.get("text"), str):
-                found.append({**head, "text": row["text"]})
+                found.append({**head, "text": row["text"], **({"stopped": True} if row.get("stopped") is True and message_id else {})})
         return found
 
     def reported(self) -> None:

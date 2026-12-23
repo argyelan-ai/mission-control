@@ -750,18 +750,31 @@ async def _waiting_rows(session: AsyncSession, chat_id: uuid.UUID, *states: str)
     ).order_by(ChatSentMessage.accepted_at))).all())
 
 
-async def stop_and_take_back(place: Place) -> tuple[list[dict[str, Any]], list[str]]:
+async def stop_and_take_back(
+    place: Place, back: bool | list[str] = True, turn: str | None = None,
+) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     """Stop first, and in the same step of the daemon nothing that waits can
     begin. Then what MC has taken and the daemon has not seen yet: it refuses
     it when it arrives. Of two callers one gets the texts.
 
-    Returns what was taken back, and the ids of what still waits all the
-    same. Whatever goes wrong after the stop is ``stop_unknown``, with the
+    ``back``: the ids of the messages that are to come back. Every other one
+    that waits is ``lost`` to the Stop (``cancelled``) and can be sent again;
+    one the program has not seen yet was sent after the Stop, and goes its
+    way. ``turn``: only while that turn runs (``turn_over``).
+
+    Returns what was taken back, the ids of what still waits all the same,
+    and the ids of the lost ones. Whatever goes wrong after the stop is ``stop_unknown``, with the
     texts that are at hand: some of them stand nowhere else."""
-    said = await transport_for(place.agent, **place.chat_kw).cancel(take_back=True)
+    said = await transport_for(place.agent, **place.chat_kw).cancel(take_back=back, **({"turn": turn} if turn is not None else {}))
+    if not said.get("ok") and turn is not None:
+        if said.get("error") == "turn_over":
+            raise Refused("turn_over")
+        raise Refused("unsupported")
+    if back is False:
+        return [], [], []
     out: list[dict[str, Any]] = []
     try:
-        return await _after_the_stop(place, said, out)
+        return *await _after_the_stop(place, said, out, None if back is True else back), [str(i) for i in said.get("lost") or []]
     except DATABASE_GONE as exc:
         logger.exception("chat %s has stopped, and what was taken back is not all known", place.chat.id)
         have = {m["messageId"] for m in out if m["messageId"]}
@@ -774,7 +787,9 @@ def _of_program(one: dict[str, Any]) -> dict[str, Any]:
     return {"messageId": one.get("messageId"), "text": str(one.get("text") or ""), "attachments": [], "origin": None}
 
 
-async def _after_the_stop(place: Place, said: dict[str, Any], out: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+async def _after_the_stop(
+    place: Place, said: dict[str, Any], out: list[dict[str, Any]], mine: list[str] | None,
+) -> tuple[list[dict[str, Any]], list[str]]:
     """``out`` is filled as it goes, first with ``said["withdrawn"]``."""
     if not isinstance(said.get("withdrawn"), list):
         # An image from before that: it has stopped, and that is all.
@@ -789,8 +804,10 @@ async def _after_the_stop(place: Place, said: dict[str, Any], out: list[dict[str
             continue
         out.append(given_back(row))
         await _note(place.chat.id, row.message_id, {"state": WITHDRAWN})
+    for lost in said.get("lost") or []:
+        await _note(place.chat.id, str(lost), {"state": "lost", "reason": "cancelled"})
     async with database.async_session_maker() as db:
-        late = await _waiting_rows(db, place.chat.id, UNPROVEN)
+        late = [r for r in await _waiting_rows(db, place.chat.id, UNPROVEN) if mine is None or r.message_id in mine]
     for row in late:
         try:
             answer = await _withdraw(place, row.message_id, row)

@@ -1014,22 +1014,30 @@ class ChatPool:
         op, message_id = request["op"], request.get("messageId")
         if op == "queue_clear":
             with chat._lock:
-                taken, _ = chat.take_back_early([j for j in waiting if j.get("op") == "prompt"])
+                taken, _, _ = chat.take_back_early([j for j in waiting if j.get("op") == "prompt"])
                 waiting[:] = [j for j in waiting if j not in taken]
                 dropped = chat.queue_clear()["dropped"] if chat._session_id is not None else []
                 return {"ok": True, "dropped": [*dropped, *(
                     {"kind": "prompt", "text": j["text"], "messageId": j.get("messageId")} for j in taken)]}
+        if op == "cancel_turn" and chat._session_id is None:
+            return {"ok": False, "error": "turn_over"}  # none has begun here
         if op == "cancel" and not _takes_back(request):
             with chat._lock:
                 chat.early_hold = True  # what is not in the chat yet comes in and waits
                 return chat.cancel() if chat._session_id is not None else {"ok": True}
-        if op == "cancel":
+        if op in ("cancel", "cancel_turn"):
             with chat._lock:
-                answer = chat.cancel(take_back=True) if chat._session_id is not None \
+                answer = acp_chat.dispatch(chat, request) if chat._session_id is not None \
                     else {"ok": True, **acp_chat.taken_back([], [])}
-                taken, kept = chat.take_back_early([j for j in waiting if j.get("op") == "prompt"])
-                waiting[:] = [j for j in waiting if j not in taken]
-                more = acp_chat.taken_back(taken, kept)
+                back = acp_chat.take_back_of(request)
+                if not answer["ok"] or back is False:
+                    chat.early_hold = chat.early_hold or answer["ok"]
+                    return answer
+                taken, kept, lost = chat.take_back_early(
+                    [j for j in waiting if j.get("op") == "prompt"], None if back is True else frozenset(back))
+                still = {id(j) for j in kept}
+                waiting[:] = [j for j in waiting if j.get("op") != "prompt" or id(j) in still]
+                more = acp_chat.taken_back(taken, kept, lost)
                 return {**answer, **{k: answer.get(k, []) + more[k] for k in more}}
         if acp_chat_delivery.message_id_of(message_id) is None:
             return {"ok": False, "error": "bad_message_id"}
@@ -1279,7 +1287,7 @@ class ChatPool:
 
 
 #: Ops about what waits; they work before the session is open too.
-_WAITING_OPS = (*acp_chat.MESSAGE_OPS, "cancel", "queue_clear")
+_WAITING_OPS = (*acp_chat.MESSAGE_OPS, "cancel", "cancel_turn", "queue_clear")
 #: Ops that need the chat's session running; the rest only act on an open one.
 _STARTING_OPS = ("prompt", "config")
 
@@ -1296,7 +1304,7 @@ def _keep(chat: Any, job: dict) -> Optional[dict]:
 
 
 def _takes_back(request: dict) -> bool:
-    return request.get("op") == "cancel" and request.get("takeBack") is True
+    return request.get("op") == "cancel" and acp_chat.take_back_of(request) is not False
 
 
 def _accepted(chat_id: str, chat: Any, job: dict) -> dict:
@@ -1316,6 +1324,8 @@ def _not_open(op: Any, chat_id: str, *, opening: bool = False) -> dict:
         return {"ok": True, "texts": [], "cleared": 0}
     if op == "cancel":
         return {"ok": True}
+    if op == "cancel_turn":
+        return {"ok": False, "error": "turn_over"}
     if op == "new_session":
         return {"ok": False, "error": "chat_pinned"}
     if op == "stop_for_switch":

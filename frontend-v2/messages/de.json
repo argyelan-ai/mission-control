@@ -6798,6 +6798,7 @@
       "message_unknown": "die Nachricht ist nicht da",
       "conflict": "der Chat ist weitergegangen",
       "nothing_running": "es läuft nichts",
+      "turn_over": "diese Antwort war schon zu Ende, darum wurde nichts gestoppt",
       "agent_busy": "der Agent arbeitet noch",
       "message_id_conflict": "diese Nachricht wurde schon mit anderem Text gesendet",
       "outcome_unknown": "niemand kann sagen, ob der Agent sie bekommen hat",

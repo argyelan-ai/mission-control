@@ -723,13 +723,18 @@ waiting messages can begin; then all of them are taken back, oldest first, with 
 them, the other an empty list. `"kept":["…"]` names messages whose withdrawal could not be written: they
 still wait, held by the stop. Lost messages are not touched. **An answer without `withdrawn` comes from an
 older image**: it has stopped and taken nothing back.
+With a **list of ids** only these come back; every other message that waits is `lost` with the reason `cancelled`, `lost` names them, and
+each can be sent again under its id. One without an id always comes back, because nobody could ask for it later.
+**`cancel_turn`** is the same for one turn, by its id in the journal: when that one does not run any more it answers `turn_over` and touches
+nothing. It is an op of its own so that an image that does not know it stops nothing.
 
 A message for a chat that is still opening is answered with `messageId` and `delivery` (`queued`) like
 every other. It is kept on disk (`acp-chat-early.*.json` in the chat's state folder) until the session
 is open; a daemon that dies before says so at the next start (`queue_lost`, and `lost` for the id).
 
 The queue lives in the daemon's memory only. A daemon restart (container recreate, bridge reload) drops held jobs; the restarted daemon reads the old `queue` from the state mirror and posts one `queue_lost` card listing them. The composer shows held messages from its own optimistic echo, so after a page reload or on another device they are not shown until they run (follow-up: render them from the state file's `queue`).
-| `cancel` | `{"op":"cancel","takeBack"?:true}` | `{"ok":true}` at once. `takeBack`: see "Stop and take back". Stop also ends the background work, see "Stop ends the sub-agents too". Stop ends the run, not only the turn: messages held behind the cancelled turn do NOT start when it ends — they stay in the queue (state mirror `queue`, never dropped) and run, oldest first, ahead of the next prompt sent. The cancelled turn ends in the transcript with an assistant line `stopReason: "aborted"` (`content: []` when nothing else was written — no bubble) |
+| `cancel_turn` | `{"op":"cancel_turn","turn":"t-…","takeBack"?}` | as `cancel`, or `{"ok":false,"error":"turn_over"}` and nothing was touched |
+| `cancel` | `{"op":"cancel","takeBack"?:true\|["<id>"]}` | `{"ok":true}` at once. `takeBack`: see "Stop and take back". Stop also ends the background work, see "Stop ends the sub-agents too". Stop ends the run, not only the turn: messages held behind the cancelled turn do NOT start when it ends — they stay in the queue (state mirror `queue`, never dropped) and run, oldest first, ahead of the next prompt sent. The cancelled turn ends in the transcript with an assistant line `stopReason: "aborted"` (`content: []` when nothing else was written — no bubble) |
 | `config` | `{"op":"config","id":"thinking","value":"high"}` | `{"ok":true,"configOptions":[...]}` / `{"ok":false,"error":"rpc_error","detail":"..."}` |
 | `state` | `{"op":"state"}` | `{"ok":true, ...state}` |
 | `answer` (P3) | `{"op":"answer","id":"el-…","action":"accept"\|"decline"\|"cancel","content"?:{…}}` | `{"ok":true,"status":"answered"\|"declined"\|"cancelled"}` · `{"ok":false,"error":"not_pending"}` (answered elsewhere, turn over, daemon restarted) · `{"ok":false,"error":"bad_content"\|"bad_action","detail":"…"}` (checked against the question's schema before omp sees it) |

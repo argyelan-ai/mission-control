@@ -549,7 +549,10 @@ async def test_one_message_by_its_id_on_both_transports(monkeypatch, acp_slug):
     await transport.delivery("m-1")
     await transport.cancel(take_back=True)
     await transport.cancel()
-    assert [c[-3] for c in calls] == ["withdraw", "delivery", "cancel", "cancel"]
+    await transport.cancel(take_back=["m-1"], turn="t-1")
+    assert [c[-3] for c in calls] == ["withdraw", "delivery", "cancel", "cancel", "cancel_turn"]
+    assert json.loads(calls[4][-1]) == {
+        "takeBack": ["m-1"], "turn": "t-1", "chatId": "aaaaaaaa-0000-4000-8000-000000000001"}
     assert json.loads(calls[2][-1])["takeBack"] is True and "takeBack" not in calls[3][-1]
     assert json.loads(calls[0][-1]) == json.loads(calls[1][-1]) == {
         "messageId": "m-1", "chatId": "aaaaaaaa-0000-4000-8000-000000000001"}
@@ -565,7 +568,9 @@ async def test_one_message_by_its_id_on_both_transports(monkeypatch, acp_slug):
     await http.withdraw("m-1")
     await http.delivery("m-1")
     await http.cancel(take_back=True)
-    assert [str(r.url).rsplit("/", 1)[1] for r in seen] == ["withdraw", "delivery", "cancel"]
+    await http.cancel(take_back=[], turn="t-1")
+    assert [str(r.url).rsplit("/", 1)[1] for r in seen] == ["withdraw", "delivery", "cancel", "cancel_turn"]
+    assert json.loads(seen[3].content) == {"takeBack": [], "turn": "t-1"}, "an empty list is a list"
     assert json.loads(seen[2].content) == {"takeBack": True}
     assert json.loads(seen[0].content) == {"messageId": "m-1"}
 

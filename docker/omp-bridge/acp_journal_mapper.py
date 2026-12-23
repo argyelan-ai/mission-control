@@ -282,6 +282,9 @@ class JournalMapper:
     def known_state(self, name: str) -> Any:
         return self._state.get(name)
 
+    def open_turns(self) -> list[str]:
+        return [t["id"] for t in self._turns()]
+
     def busy(self) -> bool:
         return bool(self._turns() or self.accepted)
 
@@ -316,10 +319,11 @@ class JournalMapper:
         message is not known yet."""
         return self.own is None or self._own_end is not None
 
-    def message_dropped(self, message_id: str, status: str) -> None:
+    def message_dropped(self, message_id: str, status: str, reason: Optional[str] = None) -> None:
         """``withdrawn`` · ``lost`` · ``moved`` (goes on in the next session)."""
         if self.accepted.pop(message_id, None) is not None:
-            self.journal.write({"type": "message", "id": message_id, "status": status}, sync=True)
+            self.journal.write({"type": "message", "id": message_id, "status": status,
+                                **({"reason": reason} if reason else {})}, sync=True)
             self._touch(True)
 
     # -- turns ---------------------------------------------------------------

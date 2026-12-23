@@ -61,6 +61,45 @@ async def test_a_repeat_gets_the_first_answer_and_stops_nothing(chat, daemon, st
     assert long not in str([r.answer for r in await stops()]), "the text stands in the message only"
 
 
+async def test_mine_come_back_and_the_others_can_be_sent_again(chat, daemon):  # noqa: F811
+    daemon.busy = True
+    await chat.send("mine")
+    await chat.send("another device's", LATER)
+    body = {"takeBack": [ID, str(uuid.uuid4())], "stopId": TAP}
+    first = await chat.call("POST", "/cancel", json=body)
+    assert first == (202, {"withdrawn": [back("mine")], "kept": [], "lost": [LATER]})
+    assert await chat.call("POST", "/cancel", json=body) == first and len(daemon.stopped) == 1, "the same answer, and no second stop"
+    assert await chat.queue() == [(LATER, "lost", "another device's")]
+    assert (await chat.ask(LATER))[1]["delivery"] == {"state": "lost", "attempt": 1, "reason": "cancelled"}
+    status, said = await chat.again(LATER)
+    assert (status, said["delivery"]["attempt"]) == (200, 2) and (await chat.queue())[0][1] != "lost"
+
+
+async def test_nothing_comes_back_when_none_is_mine(chat, daemon):  # noqa: F811
+    daemon.busy = True
+    await chat.send("another device's")
+    assert await chat.call("POST", "/cancel", json={"takeBack": []}) == (202, {"withdrawn": [], "kept": [], "lost": [ID]})
+    assert (await chat.back())[1]["text"] == "another device's", "thrown away, on any device"
+
+
+async def test_a_stop_for_a_turn_that_is_over_touches_nothing(chat, daemon):  # noqa: F811
+    daemon.busy = True
+    await chat.send("waits")
+    body = {"turn": "t-0", "takeBack": [ID], "stopId": TAP}
+    for _ in range(2):
+        assert await chat.call("POST", "/cancel", json=body) == _no(409, "turn_over")
+    assert daemon.stopped == [] and daemon.busy and (await chat.queue())[0][1] == "queued"
+    daemon.turn = "t-0"
+    assert await chat.call("POST", "/cancel", json=body) == _no(409, "turn_over"), "the first answer, whatever runs now"
+    assert (await chat.call("POST", "/cancel", json=body | {"stopId": NEXT}))[0] == 202 and daemon.stopped == [[ID]]
+    assert (await chat.call("POST", "/cancel", json={"turn": "t-0"})) == (202, {"withdrawn": [], "kept": []})
+
+
+async def test_an_image_that_cannot_stop_one_turn_stops_nothing(chat, daemon):  # noqa: F811
+    daemon.busy, daemon.turn = True, None
+    assert await chat.call("POST", "/cancel", json={"turn": "t-1"}) == _no(409, "unsupported") and daemon.busy
+
+
 async def test_the_id_is_on_disk_before_the_agent_is_asked(chat, daemon, stop):  # noqa: F811
     seen, cancel = [], daemon.cancel
 

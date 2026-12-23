@@ -60,7 +60,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Iterator, Mapping, Optional
+from typing import Any, Callable, Collection, Iterator, Mapping, Optional, Union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -885,7 +885,7 @@ class ChatSession:
             return _withdrawn(message_id, _early_delivery(kept))
         if kept is not None:
             digest = acp_chat_delivery.digest_of(kept["text"])
-            delivery = self._early_state(kept)
+            delivery = None if kept.get("stopped") else self._early_state(kept)
         elif (row := self._ledger_on_disk().get(message_id)) is not None:
             if row.get("reason") == acp_chat_delivery.WITHDRAWN:
                 return _withdrawn(message_id, acp_chat_delivery.public(row))
@@ -908,7 +908,7 @@ class ChatSession:
             known = self._known_early(message_id, text)
             if known is not None:
                 return known
-            row = self._ledger_on_disk().get(message_id) if message_id is not None else None
+            row = (self._early_kept.get(message_id) or self._ledger_on_disk().get(message_id)) if message_id is not None else None
             try:
                 self._early_kept.add(message_id, text, row["attempt"] + 1 if row else 1)
             except acp_chat_delivery.NotRecorded as exc:
@@ -929,18 +929,26 @@ class ChatSession:
                     known = self._deliveries.get(row["id"])
                     if known is not None and known["attempt"] >= row["attempt"]:
                         continue  # it got further: that is reported as it is
+                    if row.get("stopped"):
+                        self._record_stopped(row)
+                        continue
                     self._record_lost(row["id"], row["text"])
                 lost.append(_job("prompt", row["text"]))
         return lost
 
-    def _record_lost(self, message_id: str, text: str) -> None:
+    def _record_lost(self, message_id: str, text: str, reason: str = acp_chat_delivery.RESTARTED) -> bool:
         """Accepted, and it will not run: the same id is a new attempt.
         Caller holds `_lock`."""
         try:
             self._deliveries.accept(message_id, text)
-            self._deliveries.finish(message_id, acp_chat_delivery.RESTARTED)
+            self._deliveries.finish(message_id, reason)
         except acp_chat_delivery.NotRecorded as exc:
             logger.error("message %s is lost, which could not be recorded: %s", message_id, exc)
+            return False
+        return True
+
+    def _record_stopped(self, row: dict) -> bool:
+        return self._record_lost(row["id"], row["text"], acp_chat_delivery.CANCELLED)
 
     def _record_withdrawn(self, row: dict) -> bool:
         """What was taken back while the session was not open. Caller holds
@@ -956,8 +964,8 @@ class ChatSession:
     def settle_early(self) -> None:
         """Every message taken before the session was open is on record; now
         those that were taken back are too. Caller holds `_lock`."""
-        for row in [r for r in self._early_kept.rows if r.get("withdrawn")]:
-            if self._record_withdrawn(row):
+        for row in [r for r in self._early_kept.rows if r.get("withdrawn") or r.get("stopped")]:
+            if self._record_stopped(row) if row.get("stopped") else self._record_withdrawn(row):
                 self._early_kept.forget(row["id"])
 
     def early_failed(self) -> None:
@@ -970,6 +978,8 @@ class ChatSession:
             for row in self._early_kept.rows:
                 if row.get("withdrawn"):
                     self._record_withdrawn(row)
+                elif row.get("stopped"):
+                    self._record_stopped(row)
             self._early_kept.clear()
 
     # -- one message by its id (ADR-117 §5.2) ------------------------------------
@@ -1035,18 +1045,27 @@ class ChatSession:
         return _delivery_answer(message_id, delivery, text=text if text is not None else
                                 acp_chat_delivery.taken_back.text(self._state_dir, message_id))
 
-    def _take_back_locked(self) -> tuple[list[dict], list[dict]]:
+    def _take_back_locked(self, mine: Optional[Collection[str]] = None) -> tuple[list[dict], list[dict], list[str]]:
         """Every waiting job, oldest first: (taken back, those that could not
-        be recorded and still wait). Caller holds `_lock`."""
+        be recorded and still wait, ids of the lost ones). ``mine``: only
+        these messages are taken back; the others are lost to the Stop
+        (``cancelled``) and can be sent again. One without an id comes back in
+        any case: nobody could ask for it later. Caller holds `_lock`."""
         if self._early is not None:
-            taken, kept = self.take_back_early(
-                [_job("prompt", str(e["text"] or ""), message_id=e["message_id"]) for e in self._early])
+            taken, kept, lost = self.take_back_early(
+                [_job("prompt", str(e["text"] or ""), message_id=e["message_id"]) for e in self._early], mine)
             still = {j["messageId"] for j in kept}
             self._early = [e for e in self._early if e["message_id"] in still]
-            return taken, kept
-        taken, kept = [], []
+            return taken, kept, lost
+        taken, kept, lost = [], [], []
         for job in list(self._queue):
             message_id = job.get("messageId")
+            if mine is not None and message_id is not None and message_id not in mine:
+                self._queue.remove(job)
+                self._deliveries.finish(message_id, acp_chat_delivery.CANCELLED)
+                self._journal_do("message_dropped", job.get("journalId") or message_id, "lost", acp_chat_delivery.CANCELLED)
+                lost.append(message_id)
+                continue
             if message_id is None:
                 self._queue.remove(job)
             else:
@@ -1067,14 +1086,22 @@ class ChatSession:
             taken.append(job)
         if not self._queue:
             self._nobody_tries_locked()
-        return taken, kept
+        return taken, kept, lost
 
-    def take_back_early(self, jobs: list[dict]) -> tuple[list[dict], list[dict]]:
+    def take_back_early(self, jobs: list[dict], mine: Optional[Collection[str]] = None) -> tuple[list[dict], list[dict], list[str]]:
         """The same for messages that wait for the session to open. The caller
-        takes the first ones out of its line, and holds `_lock`."""
-        taken, kept = [], []
+        takes all but the second ones out of its line, and holds `_lock`."""
+        taken, kept, lost = [], [], []
         for job in jobs:
             message_id = job.get("messageId")
+            if mine is not None and message_id is not None and message_id not in mine:
+                try:
+                    self._early_kept.stop(message_id)
+                    lost.append(message_id)
+                except acp_chat_delivery.NotRecorded as exc:
+                    logger.error("message %s still waits after a Stop: %s", message_id, exc)
+                    kept.append(job)
+                continue
             if message_id is None:
                 self._early_kept.forget_text(job["text"])
             else:
@@ -1086,7 +1113,7 @@ class ChatSession:
                     continue
                 acp_chat_delivery.taken_back.keep(self._state_dir, message_id, job["text"])
             taken.append(job)
-        return taken, kept
+        return taken, kept, lost
 
     def early_message_op(self, op: str, message_id: str) -> dict:
         """The same while the session is not open. What is not among the
@@ -1124,7 +1151,7 @@ class ChatSession:
         left = self._early_kept.find_left(message_id)
         if left is not None and op == "delivery":
             delivery = _early_delivery(left)
-            return _delivery_answer(message_id, delivery if left.get("withdrawn") else {
+            return _delivery_answer(message_id, delivery if left.get("withdrawn") or left.get("stopped") else {
                 **delivery, "state": acp_chat_delivery.LOST, "reason": acp_chat_delivery.RESTARTED})
         with self._lock:
             row = self._deliveries.get(message_id)
@@ -2345,6 +2372,11 @@ class ChatSession:
         holds `_lock`."""
         if message_id is None:
             return None
+        kept = self._early_kept.get(message_id)
+        if kept is not None and kept["attempt"] > 1 and self._deliveries.get(message_id) is None:
+            # A Stop ended it before the session was open, and then it was
+            # sent again: this is the second attempt.
+            self._record_stopped(kept)
         try:
             self._deliveries.accept(message_id, text)
         except acp_chat_delivery.NotRecorded as exc:
@@ -2478,19 +2510,24 @@ class ChatSession:
         and Stop put the texts back into the input — nothing held is lost
         without the operator seeing it."""
         with self._lock:
-            dropped, _ = self._take_back_locked()
+            dropped, _, _ = self._take_back_locked()
         if dropped:
             self._write_state()
         return {"ok": True, "dropped": [dict(job) for job in dropped]}
 
-    def cancel(self, take_back: bool = False) -> dict:
+    def cancel(self, take_back: Union[bool, Collection[str]] = False, turn: Optional[str] = None) -> dict:
         """`session/cancel`, then the end of the background work
         (`_settle_stop`). Never an error.
+
+        `turn`: only while this turn runs (its id in the journal), else
+        `turn_over` and nothing is touched. Asked under the same lock, so the
+        turn after it is never hit.
 
         `take_back`: in the same moment every waiting message is taken back
         and answered (`withdrawn`, with its whole text; `kept`: ids that could
         not be recorded and still wait). One lock: nothing that waits can
-        begin between the two, and of two callers one gets the messages.
+        begin between the two, and of two callers one gets the messages. Ids
+        instead of True: only these come back, and `lost` names the others.
 
         Idle, it ends the background work alone: a turn can end while a
         sub-agent it started works on, and omp then wakes the model by
@@ -2501,6 +2538,8 @@ class ChatSession:
         (`_stop_requested`, read in `_work`). Held messages stay in the
         state mirror and run, oldest first, with the next message sent."""
         with self._lock:
+            if turn is not None and turn not in (self._journal_do("open_turns") or ()):
+                return {"ok": False, "error": "turn_over"}
             client, sid, busy = self._client, self._session_id, self._busy
             # Whoever stops now means what waits as well, also what he wrote
             # a moment ago.
@@ -2510,9 +2549,9 @@ class ChatSession:
                 self._stop_requested = True
                 self._journal_do("stop_begins")
             answer: dict = {"ok": True}
-            if take_back:
-                taken, kept = self._take_back_locked()
-                answer.update(taken_back(taken, kept))
+            if take_back is not False:
+                taken, kept, lost = self._take_back_locked(None if take_back is True else frozenset(take_back))
+                answer.update(taken_back(taken, kept, lost))
             settling, moving, opening = self._stop_settled, self._moving, self._opening
             if opening is not None and opening["serves"] and opening["client"] is None:
                 opening = None  # `/new` on the process that serves: `_watch_stop`
@@ -2528,7 +2567,7 @@ class ChatSession:
                 job = self._claim_locked(_job("stop", ""))
                 self._stop_requested = True
                 self._journal_do("stop_begins")
-        if job is not None or answer.get("withdrawn"):
+        if job is not None or answer.get("withdrawn") or answer.get("lost"):
             self._write_state()
         if job is not None:
             self._spawn(job)
@@ -4797,6 +4836,9 @@ def _early_delivery(kept: dict) -> dict:
     if kept.get("withdrawn"):
         return {"state": acp_chat_delivery.ENDED, "attempt": kept["attempt"],
                 "reason": acp_chat_delivery.WITHDRAWN}
+    if kept.get("stopped"):
+        return {"state": acp_chat_delivery.LOST, "attempt": kept["attempt"],
+                "reason": acp_chat_delivery.CANCELLED}
     return {"state": acp_chat_delivery.QUEUED, "attempt": kept["attempt"]}
 
 
@@ -4815,11 +4857,18 @@ def _withdrawn(message_id: str, delivery: dict) -> dict:
     return {"ok": False, "error": "message_withdrawn", "messageId": message_id, "delivery": delivery}
 
 
-def taken_back(taken: list[dict], kept: list[dict]) -> dict:
+def take_back_of(request: dict) -> Union[bool, list[str]]:
+    """`takeBack` of a `cancel`: everything (True), the messages with these
+    ids, or, for anything else, nothing."""
+    said = request.get("takeBack")
+    return [str(i) for i in said] if isinstance(said, list) else said is True
+
+
+def taken_back(taken: list[dict], kept: list[dict], lost: Collection[str] = ()) -> dict:
     """What `cancel` with `takeBack` answers beside `ok`."""
     return {"withdrawn": [{"messageId": j.get("messageId"),
                            "text": "/new" if j.get("kind") == "new_session" else j["text"]} for j in taken],
-            **({"kept": [j["messageId"] for j in kept]} if kept else {})}
+            **({"kept": [j["messageId"] for j in kept]} if kept else {}), **({"lost": list(lost)} if lost else {})}
 
 
 def dispatch(session: ChatSession, request: dict) -> dict:
@@ -4844,7 +4893,11 @@ def dispatch(session: ChatSession, request: dict) -> dict:
     if op in MESSAGE_OPS:
         return session.message_op(op, request.get("messageId"))
     if op == "cancel":
-        return session.cancel(take_back=True) if request.get("takeBack") is True else session.cancel()
+        return session.cancel(take_back=take_back_of(request))
+    if op == "cancel_turn":
+        # An op of its own: an image that does not know it must not stop
+        # whatever runs.
+        return session.cancel(take_back=take_back_of(request), turn=str(request.get("turn") or ""))
     if op == "config":
         if request.get("id") == "model":
             return session.pick_model(request.get("value"))

@@ -61,7 +61,9 @@ class Daemon:
         self.dies: str | None = None
         self.down = False
         self.refuses: str | None = None
-        self.stopped: list[bool] = []
+        self.stopped: list[bool | list[str]] = []
+        #: The turn that runs; ``None`` = an image that cannot stop one alone.
+        self.turn: str | None = "t-1"
 
     def restart(self) -> None:
         self.down, self.dies = False, None
@@ -143,16 +145,22 @@ class Daemon:
         self._up()
         return {"ok": True, "busy": self.busy, "queue": [r for r in self.ledger.values() if r["state"] == "queued"]}
 
-    async def cancel(self, take_back=False):
+    async def cancel(self, take_back=False, turn=None):
         self._up()
+        if turn is not None and turn != self.turn:
+            return {"ok": False, "error": "turn_over" if self.turn else "unknown_op"}
         self.stopped.append(take_back)
         self.busy = False
-        out = []
+        out, lost = [], []
         for message_id, row in self.ledger.items():
-            if take_back and self.knows_ids and row["state"] == "queued":
+            if take_back is not False and self.knows_ids and row["state"] == "queued":
+                if take_back is not True and message_id not in take_back:
+                    row.update(state="lost", reason="cancelled")
+                    lost.append(message_id)
+                    continue
                 row.update(state="ended", reason="withdrawn")
                 out.append({"messageId": message_id, "text": row["text"]})
-        return {"ok": True, **({"withdrawn": out} if take_back and self.knows_ids else {})}
+        return {"ok": True, **({"withdrawn": out} if take_back is not False and self.knows_ids else {}), **({"lost": lost} if lost else {})}
 
 
 @pytest.fixture
@@ -1361,6 +1369,23 @@ async def _noted_and_never_told(chat, daemon):
     daemon.withdraw = withdraw
     assert [r.state for r in await rows()] == ["unproven"]
     return sending, arrives
+
+
+async def test_a_stop_leaves_what_nobody_can_tell_of_another_device_alone(chat, daemon):
+    sending, arrives = await _noted_and_never_told(chat, daemon)
+    asked = []
+    withdraw = daemon.withdraw
+
+    async def look(message_id):
+        asked.append(message_id)
+        return await withdraw(message_id)
+
+    daemon.withdraw = look
+    assert (await chat.call("POST", "/cancel", json={"takeBack": [LATER]}))[0] == 202
+    assert asked == [] and [r.state for r in await rows()] == ["unproven"]
+    assert (await chat.call("POST", "/cancel", json={"takeBack": [ID]}))[0] == 202 and asked == [ID], "its own is asked for"
+    arrives.set()
+    await sending
 
 
 async def test_what_arrived_although_it_was_forbidden_is_still_asked_for(chat, daemon, monkeypatch):
