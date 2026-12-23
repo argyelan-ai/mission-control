@@ -272,7 +272,7 @@ line about it.
 
 ```json
 {"type":"request_opened","key":"req:el-3f…","turn":"t-9c…","request":"question","ts":"…",
- "data":{"message":"…","schema":{…},"plan_approval":false}}
+ "data":{"message":"…","schema":{…},"plan_approval":false,"call":"call_2"}}
 {"type":"request_opened","key":"req:perm:t-9c…:call_1","turn":"t-9c…","request":"permission","ts":"…",
  "data":{"title":"$ ls","tool_kind":"execute","call":"call_1","input":{…},"choices":[{"id","name","kind"}]}}
 {"type":"request_closed","key":"req:el-3f…","turn":"t-9c…","status":"answered","answer":{"q0":"Red"},"reason":null,"ts":"…"}
@@ -281,7 +281,11 @@ line about it.
 `status`: `answered` · `declined` · `cancelled` · `expired`. A chat needs the operator exactly while a
 request is open. A permission that a rule answers without asking anybody is **no** request and has no line.
 The last line of a key counts: **`request_opened` after `request_closed` under the same key opens it
-again** (the harness asked again about the same call). No request stays open after its turn's end.
+again** (the harness asked again about the same call). `call` of a question: the step that asks it, missing when nobody
+knows. omp asks before it names the call, so the question waits for it, half a second at most, and is then written
+**once**. Nothing is added to it later: that would look like an exchange. With the call come the words of a question that
+has no choices, which omp leaves out of its form when it asks several. A call
+asks once; two questions that look alike without those words get none, because nobody can say which is whose. No request stays open after its turn's end.
 
 ### State
 

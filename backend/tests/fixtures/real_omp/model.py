@@ -13,6 +13,11 @@ ANSWERS = {
 }
 
 
+QUESTIONS = {"i": "Asking", "questions": [
+    {"id": "colour", "question": "Which colour?", "options": [{"label": "Red"}, {"label": "Blue"}]},
+    {"id": "name", "header": "Name", "question": "What is it called?", "options": []}]}
+
+
 def text_of(message):
     content = message.get("content")
     return content if isinstance(content, str) else "\n".join(p.get("text", "") for p in content or [])
@@ -46,11 +51,14 @@ class Model(BaseHTTPRequestHandler):
         for status in (400, 401, 429):
             if f"refuse with {status}" in newest:
                 return self._refuse(status)
-        if "a tool, then refuse" in newest:
-            if asked["messages"][-1]["role"] == "tool":
-                return self._refuse(400)
+        done = asked["messages"][-1]["role"] == "tool"
+        if "a tool, then refuse" in newest and done:
+            return self._refuse(400)
+        call = ("bash", {"command": "echo ran", "i": "x"}) if "a tool, then refuse" in newest else \
+            ("ask", QUESTIONS) if "ask me two" in newest and not done else None
+        if call:
             self._head("text/event-stream")
-            step = {"index": 0, "id": "t1", "type": "function", "function": {"name": "bash", "arguments": json.dumps({"command": "echo ran", "i": "x"})}}
+            step = {"index": 0, "id": "t1", "type": "function", "function": {"name": call[0], "arguments": json.dumps(call[1])}}
             for delta, finish in (({"role": "assistant", "tool_calls": [step]}, None), ({}, "tool_calls")):
                 self.wfile.write(("data: " + json.dumps({"id": "c", "object": "chat.completion.chunk", "model": "fake", "choices": [
                     {"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n").encode())

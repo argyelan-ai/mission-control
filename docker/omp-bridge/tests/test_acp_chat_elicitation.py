@@ -21,6 +21,8 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
@@ -419,6 +421,33 @@ def test_session_info_update_is_mirrored_not_shown(tmp_path):
     lines = read_lines(sess.transcript_path)
     assert not [l for l in lines if "Login form" in json.dumps(l)]
     sess.close()
+
+
+@pytest.mark.parametrize("call_comes", [True, False])
+def test_the_journal_waits_a_moment_for_the_call(tmp_path, monkeypatch, call_comes):
+    import chat_journal
+    monkeypatch.setattr(acp_chat.ChatSession, "QUESTION_WAITS_S", 0.2)
+    client = ElicitingClient(session_result=SESSION_RESULT)
+    sess = make_session(tmp_path, client, elicitation=True, journal=True)
+    sess.start()
+    try:
+        client.ask(5, ASK_PARAMS)
+        assert len(_cards(read_lines(sess.transcript_path))) == 1, "today's chat does not wait"
+        path = next((tmp_path / "sessions" / ".mc" / "journal").glob("*.jsonl"))
+
+        def opened():
+            return [x for x in chat_journal.read_lines(path) if x["type"] == "request_opened"]
+
+        assert opened() == []
+        if call_comes:
+            sess._journal.do("_call_has_come", "c1", {"questions": [
+                {"question": "Which framework?", "options": [{"label": "React"}, {"label": "Vue"}]},
+                {"question": "Which checks?", "multi": True, "options": [{"label": "lint"}, {"label": "test"}]}]})
+            assert opened()[0]["data"]["call"] == "c1"
+        time.sleep(0.5)
+        assert len(opened()) == 1 and opened()[0]["data"].get("call") == ("c1" if call_comes else None)
+    finally:
+        sess.close()
 
 
 # ── tool names (ACP sends only a coarse kind) ────────────────────────────────

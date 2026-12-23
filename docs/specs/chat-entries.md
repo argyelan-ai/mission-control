@@ -51,7 +51,7 @@ for the state document.
 | `plan` | `items` | `items`: `{content, status}`, `content` a text, `status`: `pending` `in_progress` `completed`, any other is `pending` |
 | `error` | `code`, `text`, `data` | `code`: `a-z0-9_` or null · text: `text` · number: `chars` · yes/no: `incomplete` · `data`: texts, numbers and yes/no only |
 | `notice` | `code`, `text`, `data` | the same: `code`, `text`, `chars`, `incomplete`, `data` |
-| `request`, a question | `message`, `schema` | `message`: a text · `schema`: an object with at least one property of a known type, or **null**: then the question is shown and cannot be filled in · `plan_approval`: yes/no |
+| `request`, a question | `message`, `schema` | `message`: a text · `schema`: an object with at least one property of a known type, or **null**: then the question is shown and cannot be filled in · `plan_approval`: yes/no · `call`: text or null, the `call` of the step that asks it. A client leaves that step out, also after the answer: the question's own row says what was asked and answered. Only a step that failed is shown |
 | `request`, a permission | `choices` | `title`, `call`: text or null · `tool_kind`, `input`: as in `tool` · `choices`: `{id, name}`, texts; one without a real `id` is left out, never a button |
 | `turn` | | `trigger`: `message` `harness` or null · `cause`: `{kind, text, native_ref}`, texts · `reason`: `completed` `cancelled` `error` `interrupted`, else missing · `code`: as in `error` · text or null: `message`, `model`, `effort`, `stop_reason`, `detail`, `by`, `background` · numbers: `attempt`, and inside `usage` and `context` · `cost`: texts and numbers |
 
@@ -148,7 +148,7 @@ it says so: `working`, `canStop` and `turn.status` are `unknown`, `background` i
  "requests":[{"key":"req:el-3f…","type":"question","turn":"t-9c…","at":"…"}],
  "lastStop":{"turn":"t-8b…","outcome":"stopped","at":"…"},
  "model":{"confirmed":"mc-openai/x","requested":null},"effort":{"confirmed":"high","requested":null},
- "mode":{"value":"default","options":[{"value":"plan","name":"Plan"}]},"options":[…],
+ "mode":{"value":"default","options":[{"value":"plan","name":"Plan"}]},"options":[…],"settingsFrom":"chat",
  "context":{"used":9639,"size":1048576,"usedPct":0.9,"at":"…"},
  "adapter":{"alive":"yes","heardAt":"…","version":"18.14.2"},"record":{"complete":true},
  "capabilities":{"cancel":"yes","queue":"adapter","messageIds":true,"attachments":["file","image"],
@@ -164,8 +164,9 @@ it says so: `working`, `canStop` and `turn.status` are `unknown`, `background` i
 | `queue` | messages that are no entry yet, from the moment MC accepts one, with its `attachments`. `accepted`: nobody knows more yet · `starting`: taken, its turn has not begun · `queued`: waits behind a turn · `lost`: the agent never got it, a restart dropped it; it stays until it is sent again or taken back. `text` is a preview, cut at 4 000 characters (`chars` = its length): never send it again ([chat-commands.md](chat-commands.md)) |
 | `requests` | the open ones, by the `key` of their entry |
 | `lastStop` | the last Stop. `stopped`: confirmed, nothing works on · `incomplete`: not confirmed, something may work on · `unknown`: this harness cannot tell. `turn: null`: only helpers were stopped. `null` once a new message has begun a turn |
-| `model`, `effort` | `confirmed`: what the harness reported, the only one to show as the state. `requested`: what MC knows was asked for, `null` where MC keeps nothing (effort, today) |
+| `model`, `effort` | `confirmed`: what the harness reported, the only one to show as the state. `requested`: what MC knows was asked for, `null` where MC keeps nothing (effort, today). In a chat that has not begun: the model it will run |
 | `mode`, `options` | the harness's settings with their choices, as it named them. What is not there is not offered |
+| `settingsFrom` | who says `model`, `effort`, `mode` and `options`. `chat`: this chat's program · `agent`: it starts with the first message; this is what the agent's last new chat began with. When that ran another model than this chat will, `confirmed` and the `value`s are `null` and only the choices are there: show `model.requested` then · `null`: nobody has said anything |
 | `context` | the reading after the last turn that had one, and when that was |
 | `adapter` | is the program that writes the journal there? `no`: it said that it ended |
 | `record.complete` | `false`: something of this chat is missing, see the `gap` entries |

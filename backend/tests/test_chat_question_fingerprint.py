@@ -89,6 +89,18 @@ async def test_another_question_or_other_choices_are_not_answered(ask, other):
     assert await ask.answer(now) == (200, {}), "seen again, it can be answered"
 
 
+async def test_which_step_asks_is_no_part_of_the_question(ask):
+    """An older daemon wrote no ``call``; the same journal is read by both."""
+    seen = await ask.feed(ask.opened())
+    now = await ask.feed(ask.opened(KEEP | {"call": "call_1"}))
+    assert now == seen and (await ask.shown())["call"] == "call_1"
+    assert await ask.answer(seen) == (200, {}) and len(ask.answers) == 1
+    await ask.feed(ask.opened(KEEP | {"call": "call_2"}),
+                   ask.journal.line("request_closed", key=KEY, turn="t1", status="answered", answer={"q": "Yes"}))
+    said = await ask.shown()
+    assert "differs" not in said and said["record"] == "mc"
+
+
 async def test_a_change_elsewhere_in_the_entry_does_not_refuse(ask):
     seen = await ask.feed(ask.opened())
     now = await ask.feed(ask.journal.line("ref", turn="t1", keys=[KEY], native_ref="n1", role="assistant"), ask.opened())
