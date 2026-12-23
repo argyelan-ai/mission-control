@@ -463,3 +463,25 @@ async def test_a_tap_on_the_switch_and_a_message_while_the_child_is_dead(chat, d
     said = await tap
     if gap:  # with none, the message may have been the first
         assert said["ok"] and _set_to(await daemon.state())["mode"] == "plan", "tapped first, it holds"
+
+
+async def test_a_process_that_does_not_start_ends_no_conversation(chat, daemon, box):  # noqa: F811
+    """Every child is killed for a while; then the same session goes on."""
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    before = (await daemon.state())["sessionId"]
+    box._background("i=0; while [ $i -lt 80 ]; do pkill -9 omp; i=$((i+1)); sleep .05; done")
+    await asyncio.sleep(0.3)
+    for _ in range(4):
+        mid = str(uuid.uuid4())
+        await chat.send("This is the second message.", mid)
+        for _ in range(100):
+            said = (await chat.ask(mid))[1]["delivery"]
+            if said["state"] in ("ended", "lost"):
+                break
+            await asyncio.sleep(0.2)
+        if said.get("reason") == "answered":
+            break
+        await asyncio.sleep(1.5)
+    assert said["reason"] == "answered"
+    assert (await daemon.state())["sessionId"] == before

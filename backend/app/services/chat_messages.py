@@ -495,7 +495,8 @@ def _words(row: ChatSentMessage) -> dict[str, Any]:
     from app.services.chat_core.state import TEXT_CHARS
 
     cut = {"chars": len(row.text)} if len(row.text) > TEXT_CHARS else {}
-    return {"text": row.text[:TEXT_CHARS], "attachments": row.attachments, "record": words.MC, **cut}
+    return {"text": row.text[:TEXT_CHARS], "attachments": row.attachments, "record": words.MC, **cut,
+            **({"reason": row.reason} if row.reason else {})}
 
 
 # ── Ask for one, take back ───────────────────────────────────────────────

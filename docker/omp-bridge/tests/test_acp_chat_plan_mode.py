@@ -501,3 +501,60 @@ def test_stop_holds_up_a_message_that_waits_for_the_opening(chat, opened_by):
         tap.join(5)
     assert [x for c in chat.children for x in c.ran_in] == []
     assert chat.send("next")[0][0] == "next", "and the chat goes on"
+
+
+def test_a_refused_switch_holds_only_for_the_message_behind_it(chat):
+    """The switch says no and shows it, so what is sent later goes in."""
+    chat.child().dies()
+    chat.slow, chat.takes = 0.3, "no"
+    said = []
+    tap = threading.Thread(target=lambda: said.append(chat.sess.config("mode", "plan")))
+    tap.start()
+    time.sleep(0.1)
+    assert chat.send("one", origin="operator") == []
+    tap.join(5)
+    assert not said[0]["ok"] and chat.value("mode") == "default"
+    assert chat.send("later") == [("later", "default")]
+    chat.again()
+    assert chat.send("anew") == [("anew", "default")]
+
+
+@pytest.mark.parametrize("takes", ["no", "yes"])
+def test_two_devices_switch_it_on(chat, takes):
+    chat.child().dies()
+    chat.slow, chat.takes = 0.2, takes
+    said = []
+    taps = [threading.Thread(target=lambda: said.append(chat.sess.config("mode", "plan"))) for _ in range(2)]
+    for t in taps:
+        t.start()
+        time.sleep(0.05)
+    for t in taps:
+        t.join(5)
+    assert [x["ok"] for x in said] == [takes == "yes"] * 2
+    assert chat.send() == [("go", "plan" if takes == "yes" else "default")]
+
+
+def test_two_devices_and_a_message_behind_them(chat):
+    chat.child().dies()
+    chat.slow, chat.takes = 0.3, "no"
+    taps = [threading.Thread(target=chat.sess.config, args=("mode", "plan")) for _ in range(2)]
+    for t in taps:
+        t.start()
+        time.sleep(0.05)
+    assert chat.send("one") == []
+    for t in taps:
+        t.join(5)
+    assert chat.send("later") == [("later", "default")], "both were told that it is not on"
+
+
+def test_off_while_on_is_still_being_opened(chat):
+    chat.child().dies()
+    chat.slow = 0.3
+    said = []
+    tap = threading.Thread(target=lambda: said.append(chat.sess.config("mode", "plan")))
+    tap.start()
+    time.sleep(0.1)
+    assert chat.sess.config("mode", "default")["ok"]
+    tap.join(5)
+    assert said[0]["ok"] is False, "it is not on"
+    assert chat.send() == [("go", "default")] and chat.value("mode") == "default"

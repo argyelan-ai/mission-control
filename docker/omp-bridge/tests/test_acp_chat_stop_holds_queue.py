@@ -38,10 +38,11 @@ def _prompts(client) -> list[str]:
 
 
 def _wait_busy(sess, timeout=3.0):
+    """The agent has the message. Stopped before that, it never gets it."""
     deadline = time.time() + timeout
-    while not sess.state()["busy"] and time.time() < deadline:
+    while not _prompts(sess._client) and time.time() < deadline:
         time.sleep(0.01)
-    assert sess.state()["busy"], "the first turn never started"
+    assert _prompts(sess._client) and sess.state()["busy"], "the first turn never started"
 
 
 def test_stop_ends_the_turn_and_the_queued_message_does_not_start(tmp_path):
