@@ -135,11 +135,25 @@ def has_entry(session: AsyncSession, *, after: datetime | None = None):
     return or_(*map(in_, _both_events if postgres else [_events]))
 
 
+def _attempt_begun(session: AsyncSession):
+    """Whether a turn of this attempt of the message has begun. The entry
+    ``msg:<id>`` is the same for every attempt, so after a Try again it says
+    only that an earlier one began; a turn says which attempt it is."""
+    postgres = session.bind is None or session.bind.dialect.name == "postgresql"
+
+    def in_(t: Any) -> Any:
+        return exists().where(
+            t.c.chat_id == _rows.c.chat_id, t.c.kind == "turn", t.c.payload["message"].as_string() == _rows.c.message_id,
+            t.c.payload["attempt"].as_integer() >= _rows.c.attempt)
+
+    return or_(*map(in_, _both_events if postgres else [_events]))
+
+
 def _no_entry_yet(session: AsyncSession):
     """The words of the daemon are the last thing MC heard, not what is true
     now: it answers ``queued`` to every message, and nobody notes that its
     turn began. The entry says that. Only a new attempt waits beside one."""
-    return ~has_entry(session) | (ChatSentMessage.state.is_(None) & (ChatSentMessage.attempt > 1))
+    return ~has_entry(session) | (ChatSentMessage.attempt > 1) & (ChatSentMessage.state.is_(None) | ~_attempt_begun(session))
 
 
 # ── The row ──────────────────────────────────────────────────────────────

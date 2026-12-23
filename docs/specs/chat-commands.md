@@ -43,7 +43,7 @@ today's view. A client has no second rule for them.
 `delivery` in the answers below is `{"state": <word>, "attempt": 1, "reason"?: "…"}`.
 
 **From the moment a message is accepted it is in `state.queue`**, from MC's own table, and it leaves the queue when it
-is an entry or was taken back. So the state document exists as soon as MC holds a message of the chat; what else is
+is an entry or was taken back. After a Try again the entry of an earlier attempt does not count: the new attempt stays in the queue until a turn of that attempt has begun. So the state document exists as soon as MC holds a message of the chat; what else is
 not known there is `unknown` ([chat-entries.md](chat-entries.md)). Until the device that sent it sees it there, it shows its own bubble.
 A message that stays `accepted` for a minute: the client asks for it (`GET`). Only then the server asks the chat's
 program, and what it hears stands in the queue afterwards.
