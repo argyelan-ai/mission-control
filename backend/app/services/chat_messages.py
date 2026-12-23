@@ -300,7 +300,9 @@ async def send(place: Place, user: Any, message_id: str, text: str, attachments:
             if row.state != WITHDRAWN and (row.text != text or row.attachments != shown):
                 raise Refused("message_id_conflict")
             known = await _known(db, row)
-            row.asked_at = utcnow()  # somebody was told that MC has it
+            # Somebody was told that MC has it (:func:`_forget`). Nothing is
+            # given to the agent now, so the time stays: it is the proof.
+            row.asked_at += timedelta(microseconds=1)
             db.add(row)
             await db.commit()
             return known

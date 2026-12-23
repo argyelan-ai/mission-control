@@ -625,3 +625,41 @@ async def test_a_daemon_that_starts_while_nothing_opens_keeps_the_conversation(c
     await chat.send("This is the second message.")
     assert (await until(chat, ID, "ended"))["reason"] == "answered"
     assert (await daemon.state())["sessionId"] == session
+
+
+async def test_a_message_right_after_a_frozen_agent_was_ended_runs(chat, daemon, box):  # noqa: F811
+    """The new process still opens the session while the chat says "stopped"."""
+    await chat.send("Please say nothing.")
+    await asyncio.sleep(2)
+    box._exec("pkill -STOP omp")
+    assert (await chat.stop())[0] == 202
+    while (await daemon.state())["lastStop"] is None:
+        await asyncio.sleep(0.02)
+    after = str(uuid.uuid4())
+    await chat.send("This is the second message.", after)
+    assert (await until(chat, after, "ended"))["reason"] == "answered"
+
+
+async def test_messages_in_an_outage_wait_and_run_in_order(chat, daemon, box):  # noqa: F811
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    session = (await daemon.state())["sessionId"]
+    box.kill()
+    box._background("while [ ! -e /tmp/enough ]; do pkill -9 omp; sleep .05; done")
+    box.up()
+    ids = [str(uuid.uuid4()) for _ in range(4)]
+    for i, mid in enumerate(ids[:3]):
+        await chat.send(f"This is the second message, number {i}.", mid)
+        for _ in range(100):
+            if not (await daemon.state())["busy"]:
+                break
+            await asyncio.sleep(0.1)
+    state = await daemon.state()
+    assert [q["messageId"] for q in state["queue"]] == ids[1:3], "the first one has its card, the others wait"
+    box._exec("touch /tmp/enough")
+    await asyncio.sleep(0.3)
+    await chat.send("This is the second message, the last.", ids[3])
+    for mid in ids[1:]:
+        assert (await until(chat, mid, "ended"))["reason"] == "answered"
+    assert (await chat.again(ids[0]))[0] == 200 and (await until(chat, ids[0], "ended"))["reason"] == "answered"
+    assert (await daemon.state())["sessionId"] == session

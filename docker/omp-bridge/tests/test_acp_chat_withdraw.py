@@ -338,7 +338,34 @@ def test_what_was_forgotten_makes_only_older_messages_uncertain(tmp_path, monkey
         book.write_text(json.dumps({k: v for k, v in kept.items() if k != "forgottenUntil"} | ({"forgottenUntil": bad} if bad else {})))
         assert again()["since"] == ends[3], "a full book from before this: with the last change at the latest"
     book.write_text("{broken")
-    assert again()["certain"] is False
+    first = again()
+    assert first["certain"] is False
+    assert again()["since"] >= first["since"] > ends[3], "the one after it does not take the new book for a whole one"
+
+
+def test_a_book_that_is_gone_is_missed(tmp_path):
+    client = FakeClient(session_result=SESSION_RESULT)
+    sess = make_session(tmp_path, client)
+    sess.start()
+    assert sess.prompt("x", message_id="m-0")["ok"] and sess.wait_idle(5)
+    sess._write_state()
+    sess.close()
+    sess._deliveries._path.unlink()
+    again = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT))
+    again.start()
+    assert ask(again, "delivery", "m-0")["since"] is not None
+    again.close()
+
+
+def test_a_clock_that_is_set_back_makes_nothing_look_older(tmp_path, monkeypatch):
+    hours = iter([12] + [11] * 50)
+    monkeypatch.setattr(acp_chat_delivery, "_now_iso", lambda: f"2026-12-22T{next(hours)}:00:00Z")
+    monkeypatch.setattr(acp_chat_delivery, "KEEP", 2)
+    book = acp_chat_delivery.DeliveryLedger(tmp_path / "book.json")
+    for i in range(4):
+        book.accept(f"m-{i}", "x")
+        book.finish(f"m-{i}", "answered")
+    assert book.get("m-0") is None and book.forgotten_until == "2026-12-22T12:00:00Z"
 
 
 # ---- before the session is open -------------------------------------------------------------

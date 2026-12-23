@@ -499,7 +499,9 @@ class ChatSession:
         # turn — live 13.12.2026 a queued message started 3 ms after the
         # cancelled turn and ran on for minutes, so Stop looked ignored.
         self._stop_requested = False
-        self._new_after_stop = False  # `/new` was typed after it, and runs at once
+        # Something was typed after it that lets the queue go on: `/new`, or a
+        # message that came when the stop was over (`_stop_is_over`).
+        self._goes_on = self._stop_is_over = False
         # The agent does not answer to Stop: who ends its process, and what
         # came of it (`_watch_stop`).
         self._hung: Optional[dict] = None
@@ -537,6 +539,9 @@ class ChatSession:
         # mode to go back to when it was refused with a message behind it.
         self._plan_lock = threading.Lock()
         self._plan_refused: Optional[dict] = None
+        # A message could not be given to the agent because no session opens,
+        # and its card is out. The ones after it wait.
+        self._outage = False
         # The session a failed reopening still has to open (`_restart_child`).
         self._to_open: Optional[dict] = None
         # What the operator chose, kept on disk (`_read_choices`): a session
@@ -1501,6 +1506,8 @@ class ChatSession:
         if said.get("messageIds") is not True:
             return _now_iso()
         since = said.get("idsSince")
+        if said.get("idsKept") is True and not os.path.lexists(self._state_dir / acp_chat_delivery.FILENAME):
+            return _now_iso()  # there was a book, and it is gone
         return since if isinstance(since, str) else None
 
     def _previous_queue(self) -> list[dict]:
@@ -2305,7 +2312,7 @@ class ChatSession:
         one there, so its turn can name it."""
         if self._journal is None or job["kind"] != "prompt":
             return job
-        message = job.get("messageId") or f"local-{uuid.uuid4().hex[:12]}"
+        message = job.get("messageId") or job.get("journalId") or f"local-{uuid.uuid4().hex[:12]}"
         self._journal_do("message_accepted", message, job["text"], queued=queued,
                          origin=job.get("origin"), attempt=self._attempt(job.get("messageId")))
         return {**job, "journalId": message}
@@ -2454,8 +2461,8 @@ class ChatSession:
                 taken, kept = self._take_back_locked()
                 answer.update(taken_back(taken, kept))
             settling, moving, opening = self._stop_settled, self._moving, self._opening
-            if opening is not None and opening["client"] is None:
-                opening = None  # no process of its own yet, or `/new` on the one that serves
+            if opening is not None and opening["serves"] and opening["client"] is None:
+                opening = None  # `/new` on the process that serves: `_watch_stop`
             if busy and opening is not None:
                 if not opening["over"]:
                     opening["over"] = True
@@ -2486,12 +2493,13 @@ class ChatSession:
         return answer
 
     @contextlib.contextmanager
-    def _opens(self):
+    def _opens(self, serves: bool = False):
         """While the worker opens a session: nothing was sent yet, so Stop
         ends the process that is tried, whatever it hangs in. The same
-        session is opened again with the next message."""
+        session is opened again with the next message. ``serves``: it is
+        opened on the process that serves, unless a new one is needed."""
         with self._lock:
-            self._opening = opening = {"client": None, "over": False}
+            self._opening = opening = {"client": None, "over": False, "serves": serves}
         try:
             yield opening
         finally:
@@ -2653,7 +2661,7 @@ class ChatSession:
         after the prompt returned."""
         with self._lock:
             if not (self._stop_requested or time_is_up) or self._stop_settled or self._closed \
-                    or self._jobs_command is None:
+                    or self._jobs_command is None and self._hung is None:
                 return None
             self._stop_settled = True
             turn, hung, self._hung = self._turn, self._hung, None
@@ -2683,7 +2691,7 @@ class ChatSession:
         stop = {"turn": turn, "outcome": "stopped" if problem is None else "incomplete",
                 "via": via, "at": _now_iso(), **({"detail": problem} if problem else {})}
         with self._lock:
-            self._last_stop = stop
+            self._last_stop, self._stop_is_over = stop, True
         opening = bool(hung and hung.get("opening"))
         return {**stop, "ended": hung is not None, "opening": opening}
 
@@ -2931,6 +2939,8 @@ class ChatSession:
                 # Since when without a break; None = always. A program before
                 # that ran here and kept no ids.
                 "idsSince": self._since_ids(),
+                # There is a book of them (`_since_ids`).
+                **({"idsKept": True} if os.path.lexists(self._state_dir / acp_chat_delivery.FILENAME) else {}),
                 "driver": self._driver,
                 "sessionId": self._session_id,
                 "busy": self._busy,
@@ -3020,9 +3030,13 @@ class ChatSession:
                "at": _now_iso()}
         if kind == "new_session" and self._stop_requested:
             self._queue.insert(0, job)
-            self._new_after_stop = True
+            self._goes_on = True
         else:
             self._queue.append(job)
+            # A new process can still be opening while the chat already says
+            # "stopped": whoever writes now has seen that, and nobody would
+            # start the queue afterwards.
+            self._goes_on = self._goes_on or self._stop_is_over and origin not in _MC_ORIGINS
         position = self._queue.index(job) + 1
         self._write_state()
         return {"ok": True, "queued": True, "queueId": job["id"],
@@ -3035,6 +3049,7 @@ class ChatSession:
         self._busy = True
         self._stop_settled = False
         self._hung = self._watched = None
+        self._stop_is_over = False
         self._idle.clear()
         if job["kind"] == "prompt":
             self._turn += 1
@@ -3064,7 +3079,7 @@ class ChatSession:
             outcome: Optional[dict] = None
             try:
                 if job["kind"] == "new_session":
-                    with self._opens():
+                    with self._opens(serves=True):
                         self._renew_session(job)
                 elif job["kind"] == "switch":
                     self._run_switch(job)
@@ -3074,7 +3089,7 @@ class ChatSession:
                 else:
                     outcome = self._run_turn(
                         job["text"], job["turn"], job.get("origin"), job.get("context"),
-                        job.get("messageId"),
+                        job.get("messageId"), may_wait=job.get("origin") not in _MC_ORIGINS,
                         **({"journal_id": job["journalId"]} if job.get("journalId") else {}))
             except Exception:  # noqa: BLE001 — one broken job must not strand the queue busy
                 logger.exception("chat job %s failed", job.get("kind"))
@@ -3094,16 +3109,22 @@ class ChatSession:
                 self._journal_do("stop_settled", None if self._jobs_command is None else True)
             with self._lock:
                 closed = self._closed
-                if job.get("messageId") and not closed:
+                waits = bool((outcome or {}).get("waits")) and not closed
+                if waits:
+                    self._queue.insert(0, self._journal_accepted({
+                        "id": uuid.uuid4().hex[:12], "at": _now_iso(), **{k: v for k, v in job.items() if k != "turn"}}, True))
+                elif job.get("messageId") and not closed:
                     # A retired session records nothing: the file is the next
                     # daemon's now, and it reads the open row as broken off.
                     self._deliveries.finish(job["messageId"], _ended_reason(outcome))
                 # The job is over; the next queued one (if any) is current.
                 self._current = None
                 stopped, self._stop_requested = self._stop_requested, False
-                if self._new_after_stop:
-                    stopped = self._new_after_stop = False
-                if (outcome or {}).get("notOpened"):
+                if self._goes_on:
+                    stopped = self._goes_on = False
+                if waits:
+                    stopped = True
+                elif (outcome or {}).get("notOpened"):
                     # The rest would fail the same way, one by one, or run
                     # while the ones before them did not. `/new` is the way out.
                     stopped = not (self._queue and self._queue[0]["kind"] == "new_session")
@@ -3238,7 +3259,7 @@ class ChatSession:
 
     def _run_turn(self, text: str, turn: int, origin: Optional[str] = None,
                   context: Optional[str] = None, message_id: Optional[str] = None,
-                  journal_id: Optional[str] = None) -> dict:
+                  journal_id: Optional[str] = None, may_wait: bool = False) -> dict:
         """One turn. Returns its outcome — `{"code", "detail", "usage",
         "stopReason"}`, `code` None for a turn that answered — for a caller
         that has to report it (the first prompt of a chat switch, the
@@ -3270,6 +3291,12 @@ class ChatSession:
                 cards: list = []
                 restart_failed = not_opened = not self._reopen_if_dead(
                     offer=text if origin == ORIGIN_OPERATOR else None, cards=cards)
+            with self._lock:
+                before, self._outage = self._outage, not_opened
+                if not_opened and before and may_wait and not self._stop_requested:
+                    # Still the same outage, and it has been said. Nothing of
+                    # this message is in the chat yet: it waits.
+                    return {"code": None, "detail": "", "usage": None, "stopReason": "", "waits": True}
             # The runtime may have moved on since the session was opened.
             self._follow_runtime_model()
             # A prompt Mission Control wrote is its event in the chat, not
@@ -3345,7 +3372,7 @@ class ChatSession:
 
         final_text = "".join(self._full_text)
         stop_reason = getattr(result, "stopReason", "") if result is not None else ""
-        alive = self._client_alive()
+        alive = self._client_alive() or bool((stop or {}).get("opening"))  # nothing was given to it
         # Did the model answer at all (S1-R6)? Decided BEFORE the reply line
         # is written: omp's error line is cut off the end of the reply (the
         # card below says it instead); when nothing is left, there is no

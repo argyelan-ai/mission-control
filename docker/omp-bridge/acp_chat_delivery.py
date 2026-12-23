@@ -213,7 +213,8 @@ class DeliveryLedger:
         except (OSError, ValueError):
             logger.error("delivery states unreadable: %s — a repeated message of the "
                          "previous run would be delivered again", self._path)
-            self._unreadable = True
+            # What it said is forgotten, for the daemons after this one too.
+            self._unreadable, self._forgotten = True, _now_iso()
             return found
         rows = data.get("messages") if isinstance(data, dict) else None
         for raw in rows if isinstance(rows, list) else []:
@@ -276,7 +277,10 @@ class DeliveryLedger:
         """Store one row, on disk first: raises NotRecorded and changes
         nothing when the file cannot be written."""
         rows = {k: v for k, v in self._rows.items() if k != row["id"]}
-        row = {**row, "at": _now_iso()}
+        # Never before what stands here already: a clock that was set back
+        # would make a message look older than it is, and "forgotten until"
+        # with it.
+        row = {**row, "at": max([_now_iso(), self._forgotten or "", *map(_when, self._rows.values())])}
         rows[row["id"]] = row
         excess, forgotten = len(rows) - KEEP, self._forgotten
         if excess > 0:

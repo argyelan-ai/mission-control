@@ -64,12 +64,14 @@ def test_the_same_conversation_is_opened_until_it_works(chat, monkeypatch, how, 
     path = chat.sess.transcript_path
     chat.child().dies()
     fails(chat, monkeypatch, times, how)
-    for _ in range(times + 1):
+    for sent in range(1, times + 2):
         if by == "setting":
             chat.sess.config("thinking", "low")
         if chat.send("go", origin="operator"):
             break
-    assert len([x for c in chat.children for x in c.ran_in if x[0] == "go"]) == 1
+    # The first one failed and has its card, the others waited for the end.
+    failed = [c for c in chat.cards() if c.get("retryText")]
+    assert len(failed) <= 1 and len([x for c in chat.children for x in c.ran_in if x[0] == "go"]) == sent - len(failed)
     assert chat.sess.state()["sessionId"] == "sid-1" and chat.sess.transcript_path == path
     assert all("new_session" not in calls for calls in opened(chat)[1:])
     cards = [c for c in chat.cards() if c["code"] == "process_exit"]
@@ -193,9 +195,54 @@ def test_what_waits_does_not_overtake_what_could_not_run(chat, monkeypatch):  # 
     assert [j["text"] for j in chat.sess.state()["queue"]] == ["w1", "w2", "w3"]
     chat.sess.prompt("w4", origin="operator")
     assert chat.sess.wait_idle(8)
-    assert ran() == [] and [j["text"] for j in chat.sess.state()["queue"]] == ["w2", "w3", "w4"]
+    assert ran() == [] and [j["text"] for j in chat.sess.state()["queue"]] == ["w1", "w2", "w3", "w4"]
+    assert len(chat.cards()) == 1
     chat.sess.prompt("w5", origin="operator")
-    assert chat.sess.wait_idle(8) and ran() == ["w2", "w3", "w4", "w5"]
+    assert chat.sess.wait_idle(8) and ran() == ["w1", "w2", "w3", "w4", "w5"]
+    assert chat.sess._deliveries.get("m-1")["reason"] == "answered" and chat.sess._deliveries.get("m-0")["state"] == "lost"
+
+
+@pytest.mark.parametrize("journal", [False, True])
+def test_messages_sent_one_after_the_other_in_an_outage_wait_too(chat, monkeypatch, journal):  # noqa: F811
+    """Each found the chat at rest, failed by itself, and had to be tapped."""
+    chat.child().dies()
+    fails(chat, monkeypatch, 3, "no child")
+    said = []
+    if journal:
+        monkeypatch.setattr(chat.sess, "_journal", object())
+        monkeypatch.setattr(chat.sess, "_journal_do", lambda what, *a, **k: said.append((what, *a[:1], k.get("queued"))) if what == "message_accepted" else None)
+        monkeypatch.setattr(chat.sess, "_journal_status", lambda: {"ok": True})
+    for i in range(3):
+        chat.sess.prompt(f"w{i}", message_id=f"m-{i}", origin="operator")
+        assert chat.sess.wait_idle(8)
+    assert [c["code"] for c in chat.cards()] == ["process_exit"]
+    assert [j["messageId"] for j in chat.sess.state()["queue"]] == ["m-1", "m-2"] and not chat.sess.state()["busy"]
+    if journal:
+        assert ("message_accepted", "m-1", True) in said, "the chat shows it as waiting"
+        return
+    assert chat.sess.queue_clear()["dropped"][0]["text"] == "w1", "and it can be taken back"
+
+
+def test_what_mc_itself_sends_does_not_pile_up_in_an_outage(chat, monkeypatch):  # noqa: F811
+    chat.child().dies()
+    fails(chat, monkeypatch, 3, "no child")
+    for _ in range(3):
+        chat.sess.prompt("wake up", origin="nudge")
+        assert chat.sess.wait_idle(8)
+    assert chat.sess.state()["queue"] == []
+
+
+def test_stop_ends_a_message_that_would_wait(chat, monkeypatch):  # noqa: F811
+    chat.child().dies()
+    fails(chat, monkeypatch, 2, "no child")
+    chat.sess.prompt("one", message_id="m-1", origin="operator")
+    assert chat.sess.wait_idle(8)
+    gate = opens_not_before(chat, monkeypatch)
+    chat.sess.prompt("two", message_id="m-2", origin="operator")
+    chat.sess.cancel()
+    gate.set()
+    assert chat.sess.wait_idle(8) and chat.sess.state()["queue"] == []
+    assert chat.sess._deliveries.get("m-2")["reason"] == "cancelled"
 
 
 def test_a_new_conversation_that_waits_is_not_held(chat, monkeypatch):  # noqa: F811

@@ -466,6 +466,39 @@ def test_the_number_of_a_child_that_is_over_is_somebody_elses():
         other.wait()
 
 
+def test_a_message_right_after_the_end_runs_although_the_new_process_still_opens(chat, soon, monkeypatch):
+    """The chat says "stopped", the person writes, and nothing runs: it lay
+    there until the message after it."""
+    chat.delegate()
+    real, opening = chat.sess._restart_child, threading.Event()
+    monkeypatch.setattr(chat.sess, "_restart_child", lambda *a: (opening.set(), time.sleep(0.5), real(*a))[2])
+    chat.sess.prompt("waits", mode="queue")
+    _freeze(chat)
+    chat.sess.cancel()
+    assert opening.wait(5) and chat.end_of_turn() == "aborted"
+    chat.sess.prompt("wake up", mode="queue", origin="nudge")
+    assert not chat.sess._goes_on, "MC itself does not undo a Stop"
+    assert chat.sess.prompt("next", mode="queue", origin="operator")["queued"]
+    assert chat.sess.wait_idle(8)
+    assert chat.sess.state()["queue"] == [] and [x for x in chat.asked() if not x.startswith("/jobs")] == [
+        "delegate", "waits", "wake up", "next"], "oldest first, as after every Stop"
+
+
+def test_a_message_before_the_stop_is_over_stays_held(chat):
+    chat.delegate()
+    real, sent = chat.sess._settle_stop, []
+
+    def settle(*a):
+        if not sent:
+            sent.append(chat.sess.prompt("on its way", mode="queue", origin="operator"))
+        return real(*a)
+
+    chat.sess._settle_stop = settle
+    chat.sess.cancel()
+    assert chat.sess.wait_idle(8)
+    assert "on its way" in [j["text"] for j in chat.sess.state()["queue"]]
+
+
 def test_two_presses_end_it_once(chat, soon, monkeypatch):
     chat.delegate()
     ended, real = [], chat.children[0].end_hard
