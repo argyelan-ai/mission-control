@@ -1,5 +1,5 @@
 #!/bin/sh
-# Inside the agent's container: setup | model | daemon | ready | kill | heard | weather <fast|slow>.
+# Inside the agent's container: setup | model | daemon | ready | kill | heard | weather <fast|slow> | freeze <all|omp> | thaw.
 # As backend/tests/fixtures/real_omp/box.sh, but its folders are where MC looks.
 export HOME=/tmp/box OMP_HOME=/tmp/box/.omp OMP_PROFILE=mc-agent OMP_MODEL_SELECTOR=mc-openai/fake
 export PI_CODING_AGENT_DIR=$OMP_HOME/profiles/mc-agent/agent OMP_ACP_CHAT_SOCKET=/shared/chat.sock
@@ -55,6 +55,9 @@ ready)
     case "$said" in *'"opening": true'*) exit 1 ;; *'"ok": true'*) ;; *) exit 1 ;; esac ;;
 state) python3 /src/acp_chat_ctl.py state ;;
 kill) pkill -9 -f acp_chat.py; pkill -9 omp; sleep .3; rm -f "$OMP_ACP_CHAT_SOCKET" ;;
+freeze) # they are there and say nothing: all of it, or only the program the daemon started
+    pkill -STOP omp; [ "$2" = omp ] || pkill -STOP -f acp_chat.py ;;
+thaw) pkill -CONT -f acp_chat.py; pkill -CONT omp ;;
 heard) # of one chat, or of the agent's own
     session=$(python3 - "$SESSIONS" "${2:-}" <<'PY'
 import glob, json, sys

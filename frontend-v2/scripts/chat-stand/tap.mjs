@@ -85,6 +85,7 @@ const control = {
   fault: (f) => (trouble.faults.push({ times: 1, ...f }), {}),
 };
 let alive = true;
+let frozen = false;
 /** The agent dies, or comes back and is ready: a check that ended early must not leave it dead for the next. */
 async function agent(on) {
   if (on === alive) return {};
@@ -111,9 +112,9 @@ async function fresh(text, until) {
   throw new Error(`the stand's agent did not come so far: ${text}`);
 }
 const ended = (events) => events.some((e) => e.kind === "turn" && e.status === "ended");
-async function long(turns) {
+async function long(turns, gap) {
   const id = await fresh();
-  await stand("long", id, String(turns), await fresh("short", ended));
+  await stand("long", id, String(turns), await fresh("short", ended), ...(gap ? [String(gap)] : []));
   for (let i = 0; i < 240; i++) {
     const { entries } = await call(`/api/v1/chat-record/chats/${id}/entries?limit=10`);
     if (entries.some((e) => (e.event.text ?? "").startsWith(`Answer ${turns}.`))) return id;
@@ -128,6 +129,9 @@ const PREPARED = {
   empty: () => fresh(),
   "weather-done": async () => (await stand("box", "weather", "fast"), fresh(TEXTS.question, ended)),
   "weather-running": async () => (await stand("box", "weather", "slow"), fresh(TEXTS.question, (all) => all.some((e) => e.kind === "tool" && e.status === "running" && /npm run build/.test(e.title)))),
+  // Too far up to be loaded at once, and as the last thing there is.
+  gaps: () => long(150, 5),
+  "gap-at-the-end": () => long(3, 3),
   long: () => long(150),
   "very-long": () => long(1250),
 };
@@ -136,6 +140,7 @@ const names = new Map();
 /** The rest, on the real stand. */
 const real = {
   reset: async () => {
+    if (frozen) await real.silent({ on: false });
     if (!alive) await agent(true);
     // The daemon holds three further chats at most, and a working one stays open.
     for (const id of new Set([chat, ...names.values()])) await fetch(new URL(`/api/v1/chat-record/chats/${id}/cancel`, TO), { method: "POST", headers: head, body: JSON.stringify({ takeBack: true }) }).catch(() => {});
@@ -155,6 +160,10 @@ const real = {
     return { ...page, received: Array.from({ length: heard }, (_, i) => i) };
   },
   agent: (said) => agent(said.alive),
+  /** The agent is there and says nothing any more. */
+  silent: async ({ on }) => (await stand("box", ...(on ? ["freeze", "all"] : ["thaw"])), (frozen = on), {}),
+  /** The program under the daemon does not hear it any more: nobody can confirm a stop. */
+  stopFails: async ({ on = true }) => (await stand("box", ...(on ? ["freeze", "omp"] : ["thaw"])), (frozen = on), {}),
   /** Three other chats of the agent work: the daemon has no place for one more. */
   fill: async () => {
     for (let n = 0; n < 3; n++) names.set(`busy${n}`, await fresh("sleep", (all) => all.some((e) => e.kind === "tool" && e.status === "running")));

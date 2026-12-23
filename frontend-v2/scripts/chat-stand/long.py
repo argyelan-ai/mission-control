@@ -1,8 +1,9 @@
-"""A long chat out of a recorded one: python3 long.py <recorded session> <new session> <chat> <turns>
+"""A long chat out of a recorded one: python3 long.py <recorded session> <new session> <chat> <turns> [<gap>]
 
 Takes the journal the daemon wrote for one short turn and writes its lines again
 and again, as many turns of a new session, each with its own ids, times and
-words. The ingester reads it like any other journal."""
+words. The ingester reads it like any other journal. `gap`: behind that turn
+stands a line that broke off, as a full disk or a crash leaves it."""
 import copy
 import glob
 import json
@@ -11,6 +12,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 recorded, session, chat, turns = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+gap = int(sys.argv[5]) if len(sys.argv) > 5 else None
 source = glob.glob(f"/shared/home/.mc/agents/stand/omp-sessions/*/.mc/journal/{recorded}.jsonl")[0]
 lines = [json.loads(line) for line in open(source)]
 first = next(i for i, x in enumerate(lines) if x["type"] == "message")
@@ -54,8 +56,15 @@ for n in range(turns):
             if x.get(k):
                 x[k] = f"{n:05x}{x[k][:3]}"
         out.append(x)
+    if n + 1 == gap:
+        out.append(None)
 path = os.path.join(os.path.dirname(source), f"{session}.jsonl")
 with open(path + ".part", "w") as f:
-    for n, x in enumerate(out, 1):
+    n = 0
+    for x in out:
+        if x is None:
+            f.write('{"n": 0, "at": "2026-\n')
+            continue
+        n += 1
         f.write(json.dumps({**x, "n": n}, ensure_ascii=False) + "\n")
 os.rename(path + ".part", path)

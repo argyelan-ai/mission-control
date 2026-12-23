@@ -498,12 +498,12 @@ const CHECKS = {
   "nobody heard of it EIN-06": async () => {
     const p = await open("weather-running");
     await dev("silent", { chat: "weather-running", on: true });
-    await until(async () => (await p.text()).includes(T.composer.silent), "says that it is not known");
+    await until(async () => (await p.text()).includes(T.composer.silent), "says that it is not known", server.real ? 150_000 : undefined); // the real server waits 100 seconds
     same(await p.page.locator(".ui-spin, .ui-ping").count(), 0, "nothing looks alive");
     assert(await p.btn(T.composer.stop).isEnabled(), "stop stays");
     await p.shot("04g-no-word-from-the-agent");
     await dev("silent", { chat: "weather-running", on: false });
-    await until(async () => !(await p.text()).includes(T.composer.silent), "and takes it back");
+    await until(async () => !(await p.text()).includes(T.composer.silent), "and takes it back", server.real ? 30_000 : undefined);
   },
   "sending EIN-02 SEN-08 ALL-06 ALL-08": async () => {
     const p = await open("playground");
@@ -585,10 +585,11 @@ const CHECKS = {
   },
   "stop not confirmed EIN-03": async () => {
     const p = await open("playground");
-    await dev("stopFails");
+    if (!server.real) await dev("stopFails");
     await p.say("sleep");
     await p.runs();
     await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+    if (server.real) await dev("stopFails"); // it can only be frozen once it is there
     await p.btn(T.composer.stop).click();
     await p.ended(1);
     const text = await p.text();
@@ -1281,10 +1282,13 @@ const CHECKS = {
     await g.field.waitFor();
     await sleep(500);
     assert(!(await g.text()).includes(T.gap.incomplete), "read once, not said again");
-    await dev("put", { chat: "gaps", key: "m", event: { kind: "message", role: "assistant", text: "Before the gap." } });
-    await dev("put", { chat: "gaps", key: "gap:1", event: { kind: "gap", reason: "not_written", lost: null } });
-    await until(async () => (await g.page.locator("[data-scroller]").innerText()).trim().endsWith(T.gap.not_written), "a gap at the very end stands at the end");
-    await g.shot("02d-gap-at-the-end");
+    if (!server.real) {
+      await dev("put", { chat: "gaps", key: "m", event: { kind: "message", role: "assistant", text: "Before the gap." } });
+      await dev("put", { chat: "gaps", key: "gap:1", event: { kind: "gap", reason: "not_written", lost: null } });
+    }
+    const last = server.real ? await open("gap-at-the-end") : g;
+    await until(async () => (await last.page.locator("[data-scroller]").innerText()).trim().endsWith(server.real ? T.gap.line_unreadable : T.gap.not_written), "a gap at the very end stands at the end");
+    await last.shot("02d-gap-at-the-end");
     const e = await open("empty");
     same(await e.page.getByRole("heading", { level: 1 }).innerText(), T.newChat, "a chat without a title has the translated word");
     await until(async () => (await e.text()).includes(T.empty), "one sentence for an empty chat");
