@@ -15,7 +15,7 @@ from app.services import chat_messages, chat_record, chat_record_import, chat_st
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from tests.test_chat_core_read import _act
 from tests.test_chat_core_write import _db
-from tests.test_chat_messages import ID, LATER, Died, _no, back, chat, daemon, rows  # noqa: F401 — fixtures used by name
+from tests.test_chat_messages import ID, LATER, Died, _no, back, chat, daemon  # noqa: F401 — fixtures used by name
 from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("flag_on", "host_home")]
@@ -151,9 +151,11 @@ async def test_an_older_image_touches_nothing_then_and_that_is_said(chat, daemon
 
 
 async def test_mine_that_arrives_before_mc_can_forbid_it_does_not_run(chat, daemon):  # noqa: F811
-    daemon.busy, real, withdraw, arrives = True, daemon.prompt, daemon.withdraw, asyncio.Event()
+    daemon.busy, real, withdraw = True, daemon.prompt, daemon.withdraw
+    under_way, arrives = asyncio.Event(), asyncio.Event()
 
     async def slow(*a, **k):
+        under_way.set()  # MC has stored it
         await arrives.wait()
         return await real(*a, **k)
 
@@ -164,8 +166,7 @@ async def test_mine_that_arrives_before_mc_can_forbid_it_does_not_run(chat, daem
 
     daemon.prompt, daemon.withdraw = slow, later
     sending = asyncio.create_task(chat.send("precious"))
-    while not await rows():
-        await asyncio.sleep(0.01)
+    await under_way.wait()
     assert (await chat.call("POST", "/cancel", json={"takeBack": [ID], "others": []}))[0] == 202
     assert await sending == _no(409, "message_withdrawn") and daemon.ran == []
     assert (await chat.back()) == (200, back("precious"))

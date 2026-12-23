@@ -280,6 +280,21 @@ async def test_what_is_written_after_the_stop_runs(chat, daemon, box, gap, body)
         assert (await chat.back(LATER))[1]["text"] == "waits here" and box.heard() == 2
 
 
+async def test_a_stop_that_arrives_when_the_next_answer_runs_leaves_it(chat, daemon, box):  # noqa: F811
+    """Pressed while the first one ran, which then ended by itself."""
+    third = str(uuid.uuid4())
+    await chat.send("This is the first message.")
+    await until(chat, ID, "ended")
+    pressed_at = [x["turn"] for x in _three_sides(box)["journal"] if x["type"] == "turn_started"][-1]
+    await chat.send("Please say it as long text.", LATER)
+    await until(chat, LATER, "handed_over")
+    await chat.send("mine", third)
+    status, said = await chat.call("POST", "/cancel", json={"turn": pressed_at, "takeBack": [third], "others": []})
+    assert (status, said["stopped"], said["reason"], [m["text"] for m in said["withdrawn"]]) == (200, False, "turn_over", ["mine"])
+    assert (await until(chat, LATER, "ended"))["reason"] == "answered", "not broken off"
+    assert box.heard() == 2
+
+
 async def test_files_read_along_are_named_and_never_shown(chat, daemon, box):  # noqa: F811
     box._exec("mkdir -p /workspace/chat/sub /tmp/somewhere; echo THE-CONTENT > /workspace/chat/sub/in.txt;"
               " printf 'THE-CONTENT\\n2\\n' > /tmp/somewhere/far.txt")
