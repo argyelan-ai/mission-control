@@ -562,6 +562,54 @@ def test_a_new_chat_says_why_it_waits_and_until_when(outage):
     assert outage.chat(A) is not None and _why(outage) is None
 
 
+def _opens(outage):
+    return outage.send({"op": "open", "chatId": A})
+
+
+def test_a_new_chat_is_tried_again_when_somebody_asks_for_it(outage):
+    outage.pauses(60, 60, 60)
+    nothing = {"ok": False, "error": "nothing_to_open", "chatId": A}
+    assert {**_opens(outage), "chatId": A} == nothing, "nobody has written there"
+    outage.say("one")
+    assert _soon(lambda: _why(outage))
+    first = len(outage.clients)
+    for n in (1, 2):
+        assert _opens(outage) == {"ok": True, "chatId": A}
+        assert _soon(lambda n=n: len(outage.clients) == first + n and outage.clients[-1].closed and _why(outage)["nextTry"])
+        time.sleep(0.05)
+    time.sleep(0.2)
+    assert len(outage.clients) == first + 2, "each time one"
+    DeadClient.broken = False
+    assert _opens(outage)["ok"]
+    chat = outage.chat(A)
+    _wait(chat)
+    assert user_texts(read_lines(chat.transcript_path)) == ["one"] and _opens(outage) == nothing
+
+
+def test_asked_while_a_new_chat_is_being_tried_it_is_that_try(outage, monkeypatch):
+    outage.pauses(60, 60, 60)
+    gate, real = threading.Event(), DeadClient.initialize
+    monkeypatch.setattr(DeadClient, "initialize", lambda self, **kw: (gate.wait(5), real(self))[1])
+    outage.say("one")
+    assert _soon(lambda: outage.clients)
+    assert _opens(outage)["ok"] and _opens(outage)["ok"]
+    gate.set()
+    assert _soon(lambda: (_why(outage) or {}).get("nextTry"))
+    time.sleep(0.2)
+    assert len(outage.clients) == 1
+
+
+def test_asking_does_not_undo_a_stop_in_a_new_chat(outage):
+    outage.pauses(60, 60)
+    outage.say("one")
+    assert _soon(lambda: _why(outage))
+    outage.send({"op": "cancel", "chatId": A})
+    tried = len(outage.clients)
+    assert _opens(outage)["error"] == "nothing_to_open"
+    time.sleep(0.2)
+    assert len(outage.clients) == tried and outage.of("one")["state"] != "ended"
+
+
 def test_a_new_chat_that_was_given_up_says_so_until_somebody_writes(outage, tmp_path, monkeypatch):
     outage.say("zero")
     assert outage.chat(A) is None and _why(outage)["nextTry"] is None

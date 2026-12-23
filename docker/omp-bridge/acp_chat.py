@@ -3218,6 +3218,8 @@ class ChatSession:
                 # This daemon delivers one message id once and can say what
                 # became of it (ADR-117 §5.2). An older one says nothing.
                 "messageIds": True,
+                # It knows the op `open`.
+                "opensNow": True,
                 # Since when without a break; None = always. A program before
                 # that ran here and kept no ids.
                 "idsSince": self._since_ids(),
@@ -3489,6 +3491,20 @@ class ChatSession:
             job = self._claim_locked(self._queue.pop(0))
         self._write_state()
         self._spawn(job)
+
+    def open_now(self) -> dict:
+        """`open`: the next try to open the session comes now instead of after
+        its pause. Nothing else changes: not what waits, not how often it is
+        still tried. While a try is at work it is that one."""
+        with self._lock:
+            if self._closed:
+                return {"ok": False, "error": "not_started"}
+            timer = self._again
+            if timer is None:
+                return {"ok": True} if self._outage and self._busy else dict(NOTHING_TO_OPEN)
+            timer.cancel()
+            self._open_again(timer)
+        return {"ok": True}
 
     def _renew_session(self, job: Optional[dict] = None) -> None:
         """The `new_session` job: a fresh `session/new` on the same child.
@@ -5107,6 +5123,8 @@ def validate_content(schema: dict, content: Any) -> Optional[str]:
 
 #: Ops about one message, named by its id.
 MESSAGE_OPS = ("withdraw", "delivery")
+#: The answer of `open` when no next try is waited for.
+NOTHING_TO_OPEN = {"ok": False, "error": "nothing_to_open"}
 
 
 def _early_delivery(kept: dict) -> dict:
@@ -5173,7 +5191,7 @@ def taken_back(taken: list[dict], kept: list[dict], lost: Collection[str] = ()) 
 #: Every op of `dispatch`. The other lists (`acp_chat_ctl.OPS`, the host
 #: bridge's) are held against it in the tests.
 OPS = ("prompt", "new_session", "queue_clear", *MESSAGE_OPS, "cancel", "cancel_turn", "config", "answer", "state",
-       "switch", "stop_for_switch")
+       "switch", "stop_for_switch", "open")
 
 
 def dispatch(session: ChatSession, request: dict) -> dict:
@@ -5198,6 +5216,8 @@ def dispatch(session: ChatSession, request: dict) -> dict:
                                    request_id=request.get("requestId"))
     if op == "queue_clear":
         return session.queue_clear()
+    if op == "open":
+        return session.open_now()
     if op in MESSAGE_OPS:
         return session.message_op(op, request.get("messageId"))
     if op == "cancel":

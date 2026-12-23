@@ -829,6 +829,8 @@ class _Opening:
         self.tries = 0
         #: Somebody has written since the last try: the pauses begin anew.
         self.anew = False
+        #: Somebody wants the next try now.
+        self.now = False
         #: Stop was pressed: what waits is held until somebody writes.
         self.held = False
         #: ... and no program runs meanwhile, so it takes no place.
@@ -853,7 +855,7 @@ class _Opening:
             client.close()
         if not broke_off:
             return False
-        tried, self.waited = time.monotonic(), True
+        tried, self.waited, self.now = time.monotonic(), True, False
         until: Optional[float] = None
         while self.pending and not stopping.is_set():
             with chat._lock:
@@ -866,6 +868,8 @@ class _Opening:
                 if self.tries >= len(acp_chat.OPEN_AGAIN_S):
                     return False
                 until, self.tries = tried + acp_chat.open_again_in(self.tries), self.tries + 1
+            if self.now:
+                until = time.monotonic()
             left = None if held else until - time.monotonic()
             say("process_exit", None if held else acp_chat._iso_in(left))
             if left is not None and left <= 0:
@@ -979,6 +983,12 @@ class ChatPool:
                             refused.setdefault("chatId", chat_id)
                             return refused
                         opening.add(inner)
+                    elif op == "open":
+                        if opening.held or not opening.pending:
+                            return {**acp_chat.NOTHING_TO_OPEN, "chatId": chat_id}
+                        opening.now = True
+                        opening.wake.set()
+                        return {"ok": True, "chatId": chat_id}
                     elif op in _WAITING_OPS:
                         if op == "cancel":
                             with opening.chat._lock:
@@ -1417,6 +1427,8 @@ def _not_open(op: Any, chat_id: str, *, opening: bool = False) -> dict:
         return {"ok": True}
     if op == "cancel_turn":
         return {"ok": False, "error": "turn_over"}
+    if op == "open":
+        return dict(acp_chat.NOTHING_TO_OPEN)
     if op == "new_session":
         return {"ok": False, "error": "chat_pinned"}
     if op == "stop_for_switch":

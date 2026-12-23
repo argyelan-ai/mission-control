@@ -2901,6 +2901,15 @@
         ]
       }
     },
+    "/api/v1/chat-record/chats/{chat_id}/open": {
+      "post": {
+        "operationId": "open_now_api_v1_chat_record_chats__chat_id__open_post",
+        "summary": "Open Now",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/chats/{chat_id}/requests/{key}/answer": {
       "post": {
         "operationId": "answer_api_v1_chat_record_chats__chat_id__requests__key__answer_post",

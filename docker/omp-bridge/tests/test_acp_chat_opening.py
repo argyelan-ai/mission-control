@@ -398,6 +398,81 @@ def test_what_waits_goes_by_itself_when_the_outage_is_over(chat, monkeypatch, sh
     assert [c["code"] for c in chat.cards()] == ["process_exit"], "one card, however often it was tried"
 
 
+def shut(chat, monkeypatch, pauses=(60.0,) * 6):  # noqa: F811
+    """No program starts. Two messages wait, and the next try is far away."""
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", pauses)
+    chat.child().dies()
+    real, tried = chat.sess._new_client, []
+
+    def new(*a, **k):
+        tried.append(1)
+        if chat.broken:
+            raise acp_client.ACPError("cannot start")
+        return real(*a, **k)
+
+    chat.broken = True
+    monkeypatch.setattr(chat.sess, "_new_client", new)
+    for text in ("one", "two"):
+        chat.sess.prompt(text, mode="queue", origin="operator", message_id=text)
+    assert waits(chat)
+    return tried
+
+
+def waits(chat):  # noqa: F811
+    return _wait_until(lambda: chat.sess._again is not None and not chat.sess.state()["busy"])
+
+
+def opens(chat):  # noqa: F811
+    return acp_chat.dispatch(chat.sess, {"op": "open"})
+
+
+NOTHING = {"ok": False, "error": "nothing_to_open"}
+
+
+def test_the_next_try_comes_when_somebody_asks_for_it(chat, monkeypatch):  # noqa: F811
+    assert opens(chat) == NOTHING, "the program runs"
+    tried = shut(chat, monkeypatch)
+    before, queue = len(tried), [q["text"] for q in chat.sess.state()["queue"]]
+    assert opens(chat) == {"ok": True}
+    assert waits(chat) and len(tried) > before
+    assert [q["text"] for q in chat.sess.state()["queue"]] == queue and chat.sess._tries == 1, "one of the tries, and nothing else changed"
+    chat.broken = False
+    assert opens(chat) == {"ok": True}
+    assert _wait_until(lambda: _ran(chat) == queue) and chat.sess.wait_idle(5)
+    assert opens(chat) == NOTHING and _ran(chat) == queue
+
+
+def test_pressed_many_times_it_is_one_try(chat, monkeypatch):  # noqa: F811
+    tried, gate = shut(chat, monkeypatch), threading.Event()
+    before, new = len(tried), chat.sess._new_client
+    monkeypatch.setattr(chat.sess, "_new_client", lambda *a, **k: (gate.wait(5), new(*a, **k))[1])
+    said, threads = [], [threading.Thread(target=lambda: said.append(opens(chat))) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join(5) for t in threads]
+    assert said == [{"ok": True}] * 8 and chat.sess._tries == 1
+    chat.broken = False
+    gate.set()
+    assert _wait_until(lambda: len(_ran(chat)) >= 1) and chat.sess.wait_idle(5)
+    assert len(tried) == before + 1
+
+
+@pytest.mark.parametrize("by", ["stop", "given up", "taken back", "closed"])
+def test_there_is_nothing_to_open_when_no_try_is_waited_for(chat, monkeypatch, by):  # noqa: F811
+    tried = shut(chat, monkeypatch, (0.05,) * 2 if by == "given up" else (60.0,) * 6)
+    if by == "stop":
+        chat.sess.cancel()
+    elif by == "given up":
+        assert _wait_until(lambda: _notices(chat) == 1)
+    elif by == "taken back":
+        chat.sess.queue_clear()
+    else:
+        chat.sess.close()
+    before = len(tried)
+    assert opens(chat) == ({"ok": False, "error": "not_started"} if by == "closed" else NOTHING)
+    time.sleep(0.2)
+    assert len(tried) == before and _ran(chat) == []
+
+
 def test_it_gives_up_and_says_so_once(chat, monkeypatch, short):  # noqa: F811
     chat.child().dies()
     fails(chat, monkeypatch, 1000, "no child")
