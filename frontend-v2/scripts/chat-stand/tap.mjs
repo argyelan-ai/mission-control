@@ -83,9 +83,24 @@ const control = {
   delay: ({ ms }) => ((trouble.delay = ms), {}),
   fault: (f) => (trouble.faults.push({ times: 1, ...f }), {}),
 };
+let alive = true;
+/** The agent dies, or comes back and is ready: a check that ended early must not leave it dead for the next. */
+async function agent(on) {
+  if (on === alive) return {};
+  await stand("box", on ? "daemon" : "kill");
+  for (let i = 0; on && i < 60; i++) {
+    if (await stand("box", "ready").then(() => true, () => false)) break;
+    await sleep(500);
+  }
+  alive = on;
+  return {};
+}
 /** The rest, on the real stand. */
 const real = {
   reset: async () => {
+    if (!alive) await agent(true);
+    // The daemon holds three further chats at most, and a working one stays open.
+    await fetch(new URL(`/api/v1/chat-record/chats/${chat}/cancel`, TO), { method: "POST", headers: { authorization: `Bearer ${STAND.token}`, "content-type": "application/json" }, body: JSON.stringify({ takeBack: true }) }).catch(() => {});
     chat = JSON.parse(await stand("chat")).chat;
     return { chat };
   },
@@ -94,11 +109,11 @@ const real = {
     const heard = Number(await stand("heard", chat));
     return { ...page, received: Array.from({ length: heard }, (_, i) => i) };
   },
-  agent: async ({ alive }) => (await stand("box", alive ? "daemon" : "kill"), {}),
+  agent: (said) => agent(said.alive),
 };
 
 const server = createServer(async (req, res) => {
-  const cors = { "access-control-allow-origin": req.headers.origin ?? "*", "access-control-allow-credentials": "true", "access-control-allow-headers": "authorization,content-type", "access-control-allow-methods": "GET,POST,DELETE", "access-control-expose-headers": "date" };
+  const cors = { "access-control-allow-origin": req.headers.origin ?? "*", "access-control-allow-credentials": "true", "access-control-allow-headers": "authorization,content-type", "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE", "access-control-expose-headers": "date" };
   const chunks = [];
   for await (const c of req) chunks.push(c);
   const body = Buffer.concat(chunks);
@@ -140,7 +155,7 @@ const server = createServer(async (req, res) => {
     back.on("data", (c) => {
       res.write(c);
       if (own) return;
-      text += c;
+      text += String(c).replaceAll("\r", ""); // the real server ends its lines with both
       for (let end; stream && (end = text.indexOf("\n\n")) >= 0; text = text.slice(end + 2)) {
         const frame = text.slice(0, end);
         const name = /^event: ?(.*)$/m.exec(frame)?.[1];

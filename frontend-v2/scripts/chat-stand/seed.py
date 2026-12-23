@@ -2,10 +2,12 @@
 import asyncio
 import json
 import sys
+from pathlib import Path
 
 import httpx
-from sqlmodel import select
+from sqlalchemy import text
 
+from app.auth import generate_agent_token
 from app.database import async_session_maker
 from app.models.agent import Agent
 from app.models.chat_record import Chat
@@ -19,7 +21,18 @@ async def main() -> None:
         got.raise_for_status()
         login = got.json()
     async with async_session_maker() as db:
-        agent = Agent(name="Stand", slug="stand", agent_runtime="cli-bridge", harness="omp", sealed=False)
+        # Nothing hands a session over to the core yet (docs/setup/chat-core.md).
+        # Here every session is the core's from the first moment: the old writer
+        # makes the row too, and would put everything into the chat a second time.
+        for line in (
+            "CREATE FUNCTION stand_core() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.writer := 'core'; RETURN NEW; END $$",
+            "CREATE TRIGGER stand_core BEFORE INSERT ON chat_sessions FOR EACH ROW EXECUTE FUNCTION stand_core()",
+        ):
+            await db.execute(text(line))
+        token, token_hash = generate_agent_token()
+        Path("/shared/agent.token").write_text(token)
+        agent = Agent(name="Stand", slug="stand", agent_runtime="cli-bridge", harness="omp", sealed=False,
+                      agent_token_hash=token_hash, scopes=["chat:write"])
         db.add(agent)
         await db.commit()
         await db.refresh(agent)

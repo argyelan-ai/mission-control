@@ -2,7 +2,8 @@
 together with much that a test stand must not start.
 
 Beside it runs what nothing in the app does yet (docs/setup/chat-core.md): every
-session of the stand's agent is handed over to the core as soon as it exists."""
+session of the stand's agent gets its row as soon as it exists; that it is the
+core's says a trigger (`seed.py`)."""
 import asyncio
 import logging
 
@@ -34,10 +35,6 @@ async def hand_over() -> None:
             row = (await db.exec(select(ChatSession).where(ChatSession.native_session_id == native))).first()
             if row is None:
                 db.add(ChatSession(chat_id=chat.id, native_session_id=native, writer=write.CORE))
-                logger.info("handed over: %s of %s", native, chat.id)
-            elif row.writer != write.CORE:
-                row.writer = write.CORE
-                db.add(row)
         await db.commit()
 
 

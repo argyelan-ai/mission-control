@@ -35,13 +35,16 @@ const M = catalog(LANG);
 const T = M.conversation;
 if (OUT) mkdirSync(OUT, { recursive: true });
 
+let realChat = null;
 /** The real stand cannot do this: the path does not apply there. */
 class NotThere extends Error {}
 const dev = async (what, body = {}) => {
   const got = await fetch(`${DEV}/__dev/${what}`, { method: "POST", body: JSON.stringify(body) });
   if (got.status === 501) throw new NotThere((await got.json()).error);
   if (!got.ok) throw new Error(`/__dev/${what}: ${(await got.text()).slice(0, 300)}`);
-  return got.json();
+  const said = await got.json();
+  if (what === "reset") realChat = said.chat ?? null;
+  return said;
 };
 const TOKEN = arg("--token", null);
 const server = await dev("token").catch(() => null);
@@ -50,7 +53,6 @@ if (!TOKEN || server?.token !== TOKEN) {
   process.exit(2);
 }
 /** On the real stand every path gets a chat of its own. */
-let realChat = null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, what, ms = 8000) => {
   const end = Date.now() + ms;
@@ -71,7 +73,16 @@ const assert = (ok, what) => {
 };
 const same = (got, want, what) => assert(JSON.stringify(got) === JSON.stringify(want), `${what}: got ${JSON.stringify(got)?.slice(0, 300)}, want ${JSON.stringify(want)}`);
 
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+// Without the switch Chrome makes a copy of itself at every start, and leaves it when it is killed.
+const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--disable-features=MacAppCodeSignClone"], handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+/** However this ends, the browser goes with it. */
+const leave = async (code, why) => {
+  if (why) console.error(why);
+  await browser.close().catch(() => {});
+  process.exit(code);
+};
+for (const s of ["SIGINT", "SIGTERM", "SIGHUP", "SIGALRM"]) process.once(s, () => leave(130, `ended by ${s}`));
+for (const s of ["uncaughtException", "unhandledRejection"]) process.once(s, (e) => leave(1, e));
 let ctx;
 async function context(more = {}) {
   const c = await browser.newContext({ viewport: PHONE ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark", hasTouch: PHONE, isMobile: PHONE, ...more });
@@ -110,7 +121,9 @@ async function open(chat, { on = ctx, wait = true } = {}) {
     messages: () => page.locator("article").count(),
     turns: page.locator("section[data-turn]"),
     look: () => dev("look", { chat }),
-    ended: (n) => until(async () => (await page.locator('section[data-turn][data-status="ended"]').count()) >= n, `${n} ended turns`, 20000),
+    /** The agent is at it: with a real one a turn begins a moment after the send. */
+    runs: () => page.locator('section[data-turn][data-status="running"]').first().waitFor(),
+    ended: (n) => until(async () => (await page.locator('section[data-turn][data-status="ended"]').count()) >= n, `${n} ended turns`, server.real ? 60000 : 20000),
     shot: async (name) => {
       if (OUT) await page.screenshot({ path: join(OUT, `${name}-${PHONE ? "phone" : "desktop"}-${LANG}.png`) });
     },
@@ -132,11 +145,11 @@ const CHECKS = {
     await p.say("ask me");
     await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
     await p.field.fill("neither, take green");
-    await until(async () => (await line.innerText()).includes(T.composer.waitsAbove), "says who waits for whom");
-    assert(await p.btn(T.composer.send).isDisabled(), "it is not queued");
+    await until(async () => (await line.innerText()).includes(server.real ? T.composer.isAnswer : T.composer.waitsAbove), "says who waits for whom");
+    if (!server.real) assert(await p.btn(T.composer.send).isDisabled(), "it is not queued");
     assert(await p.btn(T.composer.stop, line).isEnabled(), "stop is still there");
     await p.shot("04h-question-other-text");
-    await p.btn(T.composer.skipAndSend).click();
+    await p.btn(server.real ? T.composer.asMessage : T.composer.skipAndSend).click();
     await p.ended(2);
     same(userEntries(await p.look()).map((e) => e.event.text), ["ask me", "neither, take green"], "skipped, and the text went out as a message");
     await p.say("one word");
@@ -163,6 +176,7 @@ const CHECKS = {
   },
   "permission GES-16": async () => {
     const p = await open("playground");
+    if (server.real) throw new NotThere("the real stand's agent asks for no permission");
     await p.say("permit this");
     const card = p.page.getByRole("region", { name: T.request.permission });
     await card.waitFor();
@@ -184,7 +198,7 @@ const CHECKS = {
     await put("msg:d", { kind: "message", role: "user", origin: "voice", text: "Yes, go on", message: "d" }, 4);
     await until(async () => (await p.text()).includes(T.origin.handoff) && (await p.text()).includes(T.origin.voice), "named as what they are");
     await p.say("sleep");
-    await p.btn(T.composer.stop).waitFor();
+    await p.runs();
     await p.say("waiting one");
     await until(async () => (await p.phase("waiting one")) === "queued", "waits");
     await dev("doubt", { on: true });
@@ -208,6 +222,7 @@ const CHECKS = {
   "stop while typing EIN-06": async () => {
     const p = await open("playground");
     await p.say("sleep");
+    await p.runs();
     const line = p.page.locator('[data-region="working"]');
     await line.waitFor();
     await p.field.fill("half a thought");
@@ -291,7 +306,7 @@ const CHECKS = {
   "long text taken back EIN-04": async () => {
     const p = await open("playground");
     await p.say("sleep");
-    await p.btn(T.composer.stop).waitFor();
+    await p.runs();
     const long = `${"word ".repeat(1200)}END`;
     await p.say(long);
     await until(async () => (await p.page.locator('article[data-phase="queued"]').count()) === 1, "waits");
@@ -305,8 +320,9 @@ const CHECKS = {
   },
   "a new chat by command EIN-01": async () => {
     const p = await open("playground");
+    const first = new URL(p.page.url()).searchParams.get("chat");
     await p.say("/new");
-    await until(async () => /chat=new-/.test(p.page.url()), "goes to the new chat");
+    await until(async () => !p.page.url().includes(first) && /chat=/.test(p.page.url()), "goes to the new chat");
     await until(async () => (await p.text()).includes(T.newChat), "which is empty");
   },
   "very large font with a question open ALL-12": async () => {
@@ -346,14 +362,15 @@ const CHECKS = {
       await p.say("ask me");
       await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
       await p.field.fill("something typed");
-      await fits("question", [T.composer.skipAndSend]);
+      await fits("question", [server.real ? T.composer.asMessage : T.composer.skipAndSend]);
       await p.btn(T.composer.stop, line).click();
       await p.ended(1);
       await p.field.fill("");
-      await p.say("sleep");
+      await p.say(server.real ? "later" : "sleep"); // the real agent asks by itself after a while
+      await p.runs();
       await line.waitFor();
       await p.field.fill("begun before");
-      await dev("put", { chat: "playground", key: "req:late", turn: turnEntries(await p.look()).at(-1).turn, event: { kind: "request", type: "question", status: "open", message: "Which folder?", schema: { type: "object", properties: { a: { type: "string" } } } } });
+      if (!server.real) await dev("put", { chat: "playground", key: "req:late", turn: turnEntries(await p.look()).at(-1).turn, event: { kind: "request", type: "question", status: "open", message: "Which folder?", schema: { type: "object", properties: { a: { type: "string" } } } } });
       await until(async () => (await line.innerText()).includes(T.composer.begunBefore), "asked meanwhile");
       await fits("choice", [T.composer.sendAsAnswer, T.composer.asMessage]);
       await p.page.close();
@@ -487,6 +504,7 @@ const CHECKS = {
   "stop EIN-03 GES-11": async () => {
     const p = await open("playground");
     await p.say("sleep");
+    await p.runs();
     await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
     await dev("delay", { ms: 500 });
     await p.btn(T.composer.stop).click();
@@ -530,6 +548,7 @@ const CHECKS = {
     const p = await open("playground");
     await dev("stopFails");
     await p.say("sleep");
+    await p.runs();
     await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
     await p.btn(T.composer.stop).click();
     await p.ended(1);
@@ -557,7 +576,7 @@ const CHECKS = {
   "waiting EIN-04": async () => {
     const p = await open("playground");
     await p.say("sleep");
-    await p.btn(T.composer.stop).waitFor();
+    await p.runs();
     await p.field.fill("first extra");
     same(await p.btn(T.composer.stop).count(), 1, "typing turns the button into send, stop moves above the field");
     await p.btn(T.composer.send).click();
@@ -584,8 +603,8 @@ const CHECKS = {
     await p.shot("02a-uploading");
     await dev("delay", { ms: 0 });
     await until(async () => p.btn(T.composer.send).isEnabled(), "upload done");
-    await pick([{ name: "huge.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(5_500_000) }]);
-    await until(async () => (await p.text()).includes(T.reason.too_large_max.replace("{max}", "5")), "too large is said, with the allowed size");
+    await pick([{ name: "huge.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(server.real ? 27_000_000 : 5_500_000) }]);
+    await until(async () => (await p.text()).includes(T.reason.too_large_max.replace("{max}", server.real ? "25" : "5")), "too large is said, with the allowed size");
     assert(await p.btn(T.composer.send).isDisabled(), "nothing is sent without the file");
     await until(async () => (await p.page.locator("li img").evaluate((e) => e.naturalWidth)) > 0, "a small preview in the field");
     await p.shot("02b-files");
@@ -607,9 +626,9 @@ const CHECKS = {
     await p.ended(1);
     await p.turns.first().getByRole("button").first().click();
     const row = (t) => p.page.locator("[data-step]", { hasText: t }).first();
-    assert((await p.text()).includes(T.gap.title), "a gap in the record is said");
+    if (!server.real) assert((await p.text()).includes(T.gap.title), "a gap in the record is said");
     assert((await row("missing.ts").innerText()).includes(T.step.failed), "a missing file is a failure");
-    assert(/\b0 /.test(await row("nothing").innerText()), "0 matches");
+    assert(/\b0 /.test(await row(server.real ? "nowhere" : "nothing").innerText()), "0 matches");
     const failed = row("exit 3");
     assert((await failed.innerText()).includes("3"), "names the code");
     const green = await p.page.evaluate(() => getComputedStyle(document.querySelector(".ui-scope")).getPropertyValue("--ui-ok"));
@@ -619,14 +638,17 @@ const CHECKS = {
     await p.btn(T.step.showAll).first().waitFor();
     await row("seq 10000").scrollIntoViewIfNeeded();
     await p.shot("05g-every-step");
-    await row("deploy").getByRole("button").click();
-    assert(!(await row("deploy").innerText()).includes("abcdef0123456789"), "a secret is masked");
-    await row("new.ts").getByRole("button").click();
-    assert((await row("new.ts").innerText()).includes("folder/new.ts"), "a long path can be read in full");
+    const secret = server.real ? "Authorization" : "deploy";
+    await row(secret).getByRole("button").click();
+    assert(!(await row(secret).innerText()).includes("abcdef0123456789"), "a secret is masked");
+    if (!server.real) {
+      await row("new.ts").getByRole("button").click();
+      assert((await row("new.ts").innerText()).includes("folder/new.ts"), "a long path can be read in full");
+    }
     const wide = await p.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert(wide <= 0, `the page is not wider than the screen (${wide})`);
     const inner = await p.page.locator("table, pre").evaluateAll((l) => l.some((e) => e.parentElement.scrollWidth > e.parentElement.clientWidth || e.scrollWidth > e.clientWidth));
-    assert(inner, "wide content scrolls in itself");
+    assert(server.real || inner, "wide content scrolls in itself");
     await p.page.locator("table").scrollIntoViewIfNeeded();
     await p.shot("05h-markdown");
   },
@@ -815,6 +837,8 @@ const CHECKS = {
     await dev("delay", { ms: 300 });
     await card.getByRole("button", { name: /Red/ }).click();
     await other.click();
+    // omp offers a field for an own answer with every question: a tap chooses, it does not send yet.
+    if (server.real) for (const x of [p, q]) await x.btn(M.chat.question.send).click();
     await until(async () => (await q.text()).includes(T.notice.already_answered), "the second device hears it is answered");
     await dev("delay", { ms: 0 });
     await p.ended(1);
@@ -826,16 +850,20 @@ const CHECKS = {
     await p.btn(/On the box/).click();
     await p.btn(/Now/).click();
     await p.btn(/At night/).click();
-    await p.page.getByRole("textbox", { name: "Anything else?" }).fill("no");
+    if (!server.real) await p.page.getByRole("textbox", { name: "Anything else?" }).fill("no");
     await p.shot("04e-question-form");
     await send.click();
     await p.ended(2);
     const given = (await p.look()).entries.filter((e) => e.event.kind === "request").at(-1).event.answer;
-    same(given, { where: "box", when: ["now", "night"], note: "no" }, "exactly what was chosen");
+    same(given, server.real ? { q0: "On the box", q1: ["Now", "At night"] } : { where: "box", when: ["now", "night"], note: "no" }, "exactly what was chosen");
   },
   "agent's list, helpers, plan GES-16 GES-05": async () => {
     const p = await open("playground");
     const plan = p.btn(M.chat.mode.plan);
+    if (server.real) {
+      await p.say("hello"); // a new chat has no agent, and so no modes, before its first message
+      await p.ended(1);
+    }
     await plan.click();
     await until(async () => (await plan.getAttribute("aria-pressed")) === "true", "plan mode is on");
     await plan.click();
@@ -846,7 +874,7 @@ const CHECKS = {
     await strip.getByRole("button").click();
     await sleep(100);
     await p.shot("04f-todo");
-    await p.ended(1);
+    await p.ended(server.real ? 2 : 1);
     await until(async () => (await strip.count()) === 0, "gone when all is done");
     await p.say("helpers");
     const step = p.page.locator('[data-step="agent"]');
@@ -938,10 +966,11 @@ const CHECKS = {
     const q = await open("playground");
     await dev("agent", { chat: "playground", alive: false });
     await p.say("anybody there?");
-    await until(async () => (await p.phase("anybody there")) === "starting", "starting, not 'not sent'");
+    await until(async () => (await p.phase("anybody there")) === (server.real ? "accepted" : "starting"), "no 'not sent'");
     await p.shot("05n-starting");
-    await dev("agent", { chat: "playground", alive: false });
-    for (const x of [p, q]) await until(async () => (await x.phase("anybody there")) === "lost", "both devices see that the agent did not get it");
+    // The real server can only tell once the agent is back.
+    await dev("agent", { chat: "playground", alive: server.real });
+    for (const x of [p, q]) await until(async () => (await x.phase("anybody there")) === "lost", "both devices see that the agent did not get it", server.real ? 90000 : undefined);
     await p.shot("05o-agent-did-not-get-it");
     await dev("agent", { chat: "playground", alive: true });
     await dev("delay", { ms: 500 });
@@ -1163,15 +1192,14 @@ const CHECKS = {
   await c.close();
   if (origin !== new URL(DEV).origin) {
     console.error(`${APP} talks to ${origin}, not to ${DEV}; nothing was touched`);
-    await browser.close();
-    process.exit(2);
+    await leave(2);
   }
 }
 
 let failed = 0;
 for (const [name, run] of Object.entries(CHECKS)) {
   if (ONLY && !name.includes(ONLY)) continue;
-  realChat = (await dev("reset")).chat ?? null;
+  await dev("reset");
   ctx = await context();
   try {
     await run();
@@ -1191,6 +1219,5 @@ for (const [name, run] of Object.entries(CHECKS)) {
 }
 if (!server.real) await dev("reset");
 await dev("save").catch(() => {}); // the tap writes its record
-await browser.close();
 console.log(failed ? `${failed} failed` : "all green");
-process.exit(failed ? 1 : 0);
+await leave(failed ? 1 : 0);

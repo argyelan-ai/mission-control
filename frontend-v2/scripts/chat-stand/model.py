@@ -8,6 +8,7 @@ the model stand behind the operator's newest message says which. The tools and
 their arguments are omp's, as in the recordings of the replay bench
 (docker/omp-bridge/rpc)."""
 import json
+import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -51,10 +52,11 @@ SCENES = {
     "ask": [ask({"id": "colour", "header": "Colour", "question": "Which colour do you prefer?", "options": [option("Red", "Warm"), option("Blue")]}),
             {"after": lambda heard: say(f"You chose **{'Red' if 'Red' in heard else 'Blue' if 'Blue' in heard else 'nothing'}**.")}],
     "form": [ask({"id": "where", "header": "Where", "question": "Where should it run?", "options": [option("On this machine"), option("On the box")]},
-                 {"id": "when", "header": "When", "question": "When?", "multiSelect": True, "options": [option("Now"), option("At night")]}),
+                 {"id": "when", "header": "When", "question": "When?", "multi": True, "options": [option("Now"), option("At night")]}),
              say("Thanks, I have what I need.")],
     "one word": [ask({"id": "name", "header": "Name", "question": "What shall the file be called?", "options": []}),
-                 {"after": lambda heard: say(f"The answer was: {heard[:80]}")}],
+                 {"after": lambda heard: say(f"It is called {'report.md' if 'report.md' in heard else 'nothing'} now.")}],
+    "later": [call("bash", command="sleep 6"), ask({"id": "folder", "header": "Folder", "question": "Which folder?", "options": []}), say("Good.")],
     "todo": [todo(0), call("bash", command="sleep 1.5"), todo(1), call("bash", command="sleep 1.5"), todo(2), call("bash", command="sleep 1.5"),
              todo(3), say("All three are done.")],
     "helpers": [helper("StyleReader", "Look at the styles"), say("The helper found it.")],
@@ -62,7 +64,7 @@ SCENES = {
                say("The helper is done. It found nothing wrong.")],
     "nothing": [{}],
     "fail": [{"think": "I start with the file.", "calls": [("read", {"path": "src/app.ts"})]}, {"status": 400}],
-    "many": [*[call("bash", command=f"echo step {n}") for n in range(1, 61)], say("60 steps.")],
+    "many": [*[call("bash", command=f"echo step {n}") for n in range(1, 201)], say("200 steps.")],
     "long answer": [say(" ".join(f"word{i}" for i in range(1500)), 0.004)],
     "change a file": [call("write", path="greeting.ts", content="export const hello = 1;\nexport const bye = 2;\n"),
                       call("edit", path="greeting.ts", old_string="hello = 1", new_string="hello = 11"), say("The file is changed.")],
@@ -72,8 +74,8 @@ SCENES = {
               call("bash", command="echo 'Authorization: Bearer abcdef0123456789'"), call("frobnicate", thing="x"), say(MARKDOWN)],
 }
 #: Everything else: a thought, a command, an answer.
-SHORT = [{"think": "A short look first.", "calls": [("bash", {"command": "echo looked"})]},
-         say("Here is the answer, written while you watch. It ends exactly where it stopped growing.", 0.08)]
+SHORT = [{"think": "I look at the folder first, and then I say in a few words what is in it and what is not.", "calls": [("bash", {"command": "sleep 1; echo looked"})]},
+         say("Here is the answer, written while you watch. It ends exactly where it stopped growing.", 0.25)]
 
 
 def text_of(message):
@@ -81,11 +83,17 @@ def text_of(message):
     return content if isinstance(content, str) else "\n".join(p.get("text", "") for p in content or [] if isinstance(p, dict))
 
 
+def words_of(message):
+    """What was asked, without omp's own reminders; empty for a message that is omp's alone."""
+    return re.sub(r"<(system-[a-z]+)\b.*?</\1>", "", text_of(message), flags=re.S).strip().lower()
+
+
 def step_of(messages):
-    asked = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=-1)
+    # A note of omp (a helper is done, an answer was empty) goes on with the same scene.
+    asked = max((i for i, m in enumerate(messages) if m["role"] == "user" and words_of(m)), default=-1)
     behind = messages[asked + 1:]
-    words = text_of(messages[asked]).lower() if asked >= 0 else ""
-    scene = next((s for word, s in SCENES.items() if word in words), SHORT)
+    words = words_of(messages[asked]) if asked >= 0 else ""
+    scene = next((s for word, s in SCENES.items() if re.search(rf"\b{word}\b", words)), SHORT)
     at = sum(m["role"] == "assistant" for m in behind)
     step = scene[min(at, len(scene) - 1)]
     if "after" in step:
@@ -111,7 +119,8 @@ class Model(BaseHTTPRequestHandler):
         asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
         step = step_of(asked["messages"])
         with open("/tmp/asked.jsonl", "a") as log:  # which tools omp really offers, and what it was told
-            log.write(json.dumps({"tools": [t["function"]["name"] for t in asked.get("tools", [])], "last": asked["messages"][-1]["role"], "step": str(step)[:200]}) + "\n")
+            log.write(json.dumps({"tools": [t["function"]["name"] for t in asked.get("tools", [])], "last": asked["messages"][-1]["role"], "step": str(step)[:200],
+                                  "user": next((text_of(m) for m in reversed(asked["messages"]) if m["role"] == "user"), "")[-600:]}) + "\n")
         if "status" in step:
             self._head(step["status"], "application/json")
             self.wfile.write(json.dumps({"error": {"message": "The stand says no.", "type": "invalid_request_error"}}).encode())

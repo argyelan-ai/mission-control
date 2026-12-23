@@ -79,16 +79,14 @@ ENV
     docker run -d $LIMITS --name "$NAME-redis" --network "$NAME-in" --network-alias redis --memory 96m \
         redis:7-alpine redis-server --save '' --maxmemory 64mb >/dev/null
 
-    # The agent: the omp image, its chat daemon from this checkout, no network.
+    # The agent: the omp image, its chat daemon from this checkout. It reaches the backend only.
     # shellcheck disable=SC2086
-    docker run -d $LIMITS --name "$NAME-box" --network none --memory 2g --user 1000:1000 --read-only \
+    docker run -d $LIMITS --name "$NAME-box" --network "$NAME-in" --memory 2500m --user 1000:1000 --read-only \
         --tmpfs /tmp:size=128m,exec,mode=1777 --tmpfs /workspace:size=32m,mode=1777 \
         -v "$NAME-shared:/shared" -v "$HERE:/stand:ro" -v "$REPO/docker/omp-bridge:/src:ro" \
         --entrypoint sh "$OMP" -c 'sh /stand/box.sh setup && exec sleep infinity' >/dev/null
     until_ok "the agent's folder" 20 docker exec "$NAME-box" test -d /shared/home/.mc/agents/stand/omp-sessions
     docker exec -d "$NAME-box" sh /stand/box.sh model
-    docker exec -d "$NAME-box" sh /stand/box.sh daemon
-    until_ok "the chat daemon" 60 docker exec "$NAME-box" sh /stand/box.sh ready
 
     until_ok "the database" 40 docker exec "$NAME-db" pg_isready -U mc -d mission_control -h 127.0.0.1
     python_in backend -d --memory 1g --network-alias backend -- uvicorn app.main:app --host 0.0.0.0 --port 8000 >/dev/null
@@ -99,6 +97,9 @@ ENV
     until_ok "the backend" 180 curl -sf -m 3 "http://127.0.0.1:$PORT/health"
     python_in seed --rm --memory 512m -e MC_SKIP_MIGRATIONS=1 -e PYTHONPATH=/app -- python3 /stand/seed.py > "$OUT/seed.out"
     tail -1 "$OUT/seed.out" > "$OUT/stand.json"
+    # It asks the backend with its own token before it opens a further chat.
+    docker exec -d "$NAME-box" sh /stand/box.sh daemon
+    until_ok "the chat daemon" 60 docker exec "$NAME-box" sh /stand/box.sh ready
     python_in ingester -d --memory 512m -e MC_SKIP_MIGRATIONS=1 -e PYTHONPATH=/app -- python3 /stand/ingester.py >/dev/null
     echo "stand: http://127.0.0.1:$PORT  $OUT/stand.json"
 }

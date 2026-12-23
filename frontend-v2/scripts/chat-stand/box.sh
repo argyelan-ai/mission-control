@@ -23,7 +23,8 @@ Y
 model) exec python3 /stand/model.py 2>/tmp/model.log ;;
 daemon)
     export OMP_ACP_CHAT_JOURNAL=1 OMP_ACP_PERMISSIONS=yolo OMP_ACP_CWD=/workspace/chat OMP_CHAT_EXT_FILE=/src/mc-chat-ext.mjs
-    cd /src && exec python3 acp_chat.py --serve 2>/tmp/daemon.log ;;
+    export MC_API_URL=http://backend:8000 MC_AGENT_TOKEN=$(cat /shared/agent.token)
+    cd /src && exec python3 acp_chat.py --serve 2>>/tmp/daemon.log ;;
 ready)
     said=$(python3 /src/acp_chat_ctl.py state)
     case "$said" in *'"opening": true'*) exit 1 ;; *'"ok": true'*) ;; *) exit 1 ;; esac ;;
