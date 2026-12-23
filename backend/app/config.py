@@ -520,6 +520,10 @@ class Settings(BaseSettings):
     # whose environment takes no ${...}. What each combination with
     # chat_core_mode means: docs/setup/chat-core.md.
     omp_acp_chat_journal: bool = False
+    # How many chats beside its own an omp agent keeps open at once. Empty =
+    # the chat daemon's own number (acp_chat_pool.DEFAULT_MAX_OPEN). Env
+    # OMP_ACP_CHAT_MAX_OPEN; MC needs it for sealed places, as above.
+    omp_acp_chat_max_open: str = ""
 
     # Knowledge in one place, slice 1 (ADR-104). False = no folder under
     # ~/.mc/knowledge is made, the index stays empty and /api/v1/knowledge-root

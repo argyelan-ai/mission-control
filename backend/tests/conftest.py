@@ -873,9 +873,9 @@ def pytest_sessionstart(session):
 
 
 def pytest_unconfigure(config):
-    from tests.exit_watch import watch_the_exit
+    from tests.exit_watch import watch_the_end_of_a_worker, watch_the_exit
 
-    watch_the_exit()
+    (watch_the_end_of_a_worker if hasattr(config, "workerinput") else watch_the_exit)()
 
 
 def pytest_sessionfinish(session, exitstatus):

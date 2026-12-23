@@ -22,6 +22,7 @@ MAIN = {
     "CHAT_RECORD_ENABLED": "${CHAT_RECORD_ENABLED:-false}",
     "CHAT_CORE_MODE": "${CHAT_CORE_MODE:-off}",
     JOURNAL: f"${{{JOURNAL}:-0}}",
+    "OMP_ACP_CHAT_MAX_OPEN": "${OMP_ACP_CHAT_MAX_OPEN:-}",
 }
 
 _FLEET = """\
@@ -59,6 +60,7 @@ def test_an_omp_agent_gets_the_journal_switch_and_nobody_else(monkeypatch):
     monkeypatch.setattr(settings, "omp_driver_default", "acp")
     once = _rewrite_compose(_FLEET, {})
     assert LINE in _env(once, "alpha")
+    assert "OMP_ACP_CHAT_MAX_OPEN=${OMP_ACP_CHAT_MAX_OPEN:-}" in _env(once, "alpha"), "the way to lower it"
     assert not [e for e in _env(once, "gamma") if JOURNAL in e]
     assert _rewrite_compose(once, {}) == once
     assert LINE in _build_new_agent_block("delta", OMP_IMAGE, False)
@@ -87,4 +89,11 @@ def test_without_the_chat_daemon_there_is_no_journal(monkeypatch):
 @pytest.mark.parametrize("on, expected", [(True, {JOURNAL: "1"}), (False, {})])
 def test_a_sealed_place_gets_the_value_itself(monkeypatch, on, expected):
     monkeypatch.setattr(settings, "omp_acp_chat_journal", on)
+    assert sealed_places.journal_environment() == expected
+
+
+@pytest.mark.parametrize("count, expected", [("", {}), (" 2 ", {"OMP_ACP_CHAT_MAX_OPEN": "2"}), ("0", {}), ("many", {})])
+def test_a_sealed_place_gets_the_number_of_open_chats(monkeypatch, count, expected):
+    monkeypatch.setattr(settings, "omp_acp_chat_journal", False)
+    monkeypatch.setattr(settings, "omp_acp_chat_max_open", count)
     assert sealed_places.journal_environment() == expected
