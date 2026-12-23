@@ -1053,7 +1053,7 @@ class ChatSession:
         any case: nobody could ask for it later. Caller holds `_lock`."""
         if self._early is not None:
             taken, kept, lost = self.take_back_early(
-                [_job("prompt", str(e["text"] or ""), message_id=e["message_id"]) for e in self._early], mine)
+                [_job("prompt", str(e["text"] or ""), e["origin"], message_id=e["message_id"]) for e in self._early], mine)
             still = {j["messageId"] for j in kept}
             self._early = [e for e in self._early if e["message_id"] in still]
             return taken, kept, lost
@@ -2521,7 +2521,8 @@ class ChatSession:
 
         `turn`: only while this turn runs (its id in the journal), else
         `turn_over` and nothing is touched. Asked under the same lock, so the
-        turn after it is never hit.
+        turn after it is never hit. `turn_not_alone`: omp began it by itself,
+        and a message runs beside it that a stop would end too.
 
         `take_back`: in the same moment every waiting message is taken back
         and answered (`withdrawn`, with its whole text; `kept`: ids that could
@@ -2538,8 +2539,14 @@ class ChatSession:
         (`_stop_requested`, read in `_work`). Held messages stay in the
         state mirror and run, oldest first, with the next message sent."""
         with self._lock:
-            if turn is not None and turn not in (self._journal_do("open_turns") or ()):
-                return {"ok": False, "error": "turn_over"}
+            if turn is not None:
+                if self._journal is None:
+                    return {"ok": False, "error": "unsupported"}  # turns have no name here
+                which = (self._journal_do("open_turns") or {}).get(turn)
+                if which is None:
+                    return {"ok": False, "error": "turn_over"}
+                if which == "own" and self._busy and (self._current or {}).get("kind") == "prompt":
+                    return {"ok": False, "error": "turn_not_alone"}  # omp has one stop for both
             client, sid, busy = self._client, self._session_id, self._busy
             # Whoever stops now means what waits as well, also what he wrote
             # a moment ago.
@@ -4865,10 +4872,20 @@ def take_back_of(request: dict) -> Union[bool, list[str]]:
 
 
 def taken_back(taken: list[dict], kept: list[dict], lost: Collection[str] = ()) -> dict:
-    """What `cancel` with `takeBack` answers beside `ok`."""
+    """What `cancel` with `takeBack` answers beside `ok`. MC's own words are
+    taken back too, and not named: they go into nobody's field."""
+    for job in taken:
+        if job.get("origin") in _MC_ORIGINS:
+            logger.info("a word of MC's own that waited is dropped by a Stop (%s, %d characters)", job["origin"], len(job["text"]))
     return {"withdrawn": [{"messageId": j.get("messageId"),
-                           "text": "/new" if j.get("kind") == "new_session" else j["text"]} for j in taken],
+                           "text": "/new" if j.get("kind") == "new_session" else j["text"]} for j in taken if j.get("origin") not in _MC_ORIGINS],
             **({"kept": [j["messageId"] for j in kept]} if kept else {}), **({"lost": list(lost)} if lost else {})}
+
+
+#: Every op of `dispatch`. The other lists (`acp_chat_ctl.OPS`, the host
+#: bridge's) are held against it in the tests.
+OPS = ("prompt", "new_session", "queue_clear", *MESSAGE_OPS, "cancel", "cancel_turn", "config", "answer", "state",
+       "switch", "stop_for_switch")
 
 
 def dispatch(session: ChatSession, request: dict) -> dict:

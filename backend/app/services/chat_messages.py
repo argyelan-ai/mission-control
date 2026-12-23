@@ -185,7 +185,11 @@ async def _write(chat_id: uuid.UUID, message_id: str, values: dict[str, Any], *,
     ``as_seen`` any more. ``dismissed`` gives way only to ``withdrawn``: the
     program is back, and certain."""
     final = (WITHDRAWN,) if values.get("state") == WITHDRAWN else (WITHDRAWN, DISMISSED)
-    still = () if as_seen is None else (_rows.c.state == as_seen.state, _rows.c.attempt == as_seen.attempt)
+    still: tuple[Any, ...] = () if as_seen is None else (_rows.c.state == as_seen.state, _rows.c.attempt == as_seen.attempt)
+    if values.get("state") in ("queued", "starting"):
+        # Said before a Stop ended it, heard after.
+        still += (or_(_rows.c.state.is_distinct_from("lost"), _rows.c.reason.is_distinct_from("cancelled"),
+                      _rows.c.attempt < values.get("attempt", 0)),)
     async with database.async_session_maker() as db:
         done = await db.execute(
             update(_rows).where(_rows.c.chat_id == chat_id, _rows.c.message_id == message_id,
@@ -769,6 +773,8 @@ async def stop_and_take_back(
     if not said.get("ok") and turn is not None:
         if said.get("error") == "turn_over":
             raise Refused("turn_over")
+        if said.get("error") == "turn_not_alone":
+            raise Refused("turn_not_alone")
         raise Refused("unsupported")
     if back is False:
         return [], [], []

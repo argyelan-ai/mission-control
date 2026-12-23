@@ -282,8 +282,9 @@ class JournalMapper:
     def known_state(self, name: str) -> Any:
         return self._state.get(name)
 
-    def open_turns(self) -> list[str]:
-        return [t["id"] for t in self._turns()]
+    def open_turns(self) -> dict[str, str]:
+        """The open turns: ``prompt`` or ``own``, which the agent began by itself."""
+        return {t["id"]: "own" if t is self.own else "prompt" for t in self._turns()}
 
     def busy(self) -> bool:
         return bool(self._turns() or self.accepted)

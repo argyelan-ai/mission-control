@@ -238,6 +238,72 @@ def test_a_stop_for_one_turn_never_hits_the_next(tmp_path):
     sess.close()
 
 
+def _omp_begins_by_itself(sess):
+    sess._on_report({"type": "message", "session": sess._session_id, "run": "r1", "id": "n1", "parent": None,
+                     "role": "custom", "custom": "async-result", "by": "agent", "text": "done"})
+    return turn_of(sess)
+
+
+def test_a_stop_for_omps_own_turn_does_not_break_off_ours(tmp_path):
+    """omp has one stop for both."""
+    gate = threading.Event()
+    client = FakeClient(session_result=SESSION_RESULT, turns=[{"chunks": ["x"], "gate": gate}])
+    sess = make_session(tmp_path, client, journal=True)
+    sess.start()
+    own = _omp_begins_by_itself(sess)
+    sess.prompt("mine", mode="queue", message_id="m-1")
+    assert wait_for(lambda: prompts(client) == ["mine"])
+    sess.prompt("waits", mode="queue", message_id="m-2")
+    said = acp_chat.dispatch(sess, {"op": "cancel_turn", "turn": own, "takeBack": ["m-2"]})
+    assert said == {"ok": False, "error": "turn_not_alone"}
+    assert not any(c[0] == "cancel" for c in client.calls) and not sess._stop_requested
+    assert [q["text"] for q in sess.state()["queue"]] == ["waits"]
+    ours = next(t for t, whose in sess._journal_do("open_turns").items() if whose == "prompt")
+    assert sess.cancel(turn=ours)["ok"], "ours can be stopped by its own name"
+    gate.set()
+    assert sess.wait_idle(5)
+    sess.close()
+
+
+def test_omps_own_turn_alone_is_stopped(tmp_path):
+    client = FakeClient(session_result=SESSION_RESULT)
+    sess = make_session(tmp_path, client, journal=True)
+    sess.start()
+    assert sess.cancel(turn=_omp_begins_by_itself(sess)) == {"ok": True}
+    assert sess.wait_idle(8)
+    sess.close()
+
+
+def test_without_a_journal_nobody_can_say_which_turn_it_is(tmp_path):
+    sess, client, gate = held(tmp_path, False)
+    assert acp_chat.dispatch(sess, {"op": "cancel_turn", "turn": "t-1", "takeBack": []}) == {"ok": False, "error": "unsupported"}
+    assert not sess._stop_requested and len(sess.state()["queue"]) == 2
+    gate.set()
+    assert sess.wait_idle(5)
+    sess.close()
+
+
+@pytest.mark.parametrize("take_back", [True, ["m-1"]])
+def test_mcs_own_words_come_back_to_nobody(tmp_path, take_back):
+    sess, _client, gate = held(tmp_path, n=1)
+    assert sess.prompt("a task is there", mode="queue", origin="task")["queued"]
+    assert sess.prompt("of a person", mode="queue", origin="operator")["queued"]
+    assert sess.cancel(take_back=take_back)["withdrawn"] == [
+        {"messageId": "m-1", "text": "m1"}, {"messageId": None, "text": "of a person"}]
+    assert sess.state()["queue"] == []
+    gate.set()
+    assert sess.wait_idle(5)
+    sess.close()
+
+
+def test_mcs_own_words_come_back_to_nobody_before_the_start(tmp_path):
+    sess = real(tmp_path)
+    sess.open_later()
+    assert sess.prompt("a task is there", origin="task")["ok"] and sess.prompt("mine", origin="operator")["ok"]
+    assert sess.cancel(take_back=True)["withdrawn"] == [{"messageId": None, "text": "mine"}]
+    sess.close()
+
+
 def test_in_the_moment_the_next_turn_starts_the_stop_hits_its_own_or_none(tmp_path):
     client = FakeClient(session_result=SESSION_RESULT)
     sess = make_session(tmp_path, client, journal=True)

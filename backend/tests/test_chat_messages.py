@@ -64,6 +64,8 @@ class Daemon:
         self.stopped: list[bool | list[str]] = []
         #: The turn that runs; ``None`` = an image that cannot stop one alone.
         self.turn: str | None = "t-1"
+        #: One it began by itself, with ``turn`` beside it.
+        self.own: str | None = None
 
     def restart(self) -> None:
         self.down, self.dies = False, None
@@ -147,6 +149,8 @@ class Daemon:
 
     async def cancel(self, take_back=False, turn=None):
         self._up()
+        if turn is not None and turn == self.own:
+            return {"ok": False, "error": "turn_not_alone"}
         if turn is not None and turn != self.turn:
             return {"ok": False, "error": "turn_over" if self.turn else "unknown_op"}
         self.stopped.append(take_back)

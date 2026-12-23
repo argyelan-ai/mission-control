@@ -228,6 +228,34 @@ async def test_one_tap_that_arrives_three_times_stops_once(chat, daemon, box):  
     await until(chat, third, "handed_over")
     assert await chat.call("POST", "/cancel", json=tap) == said[0]
     assert (await until(chat, third, "ended"))["reason"] == "answered", "the late repeat did not touch it"
+
+
+async def test_a_stop_for_one_turn_and_only_my_messages(chat, daemon, box):  # noqa: F811
+    async def turn() -> str:
+        return [x["turn"] for x in _three_sides(box)["journal"] if x["type"] == "turn_started"][-1]
+
+    third = str(uuid.uuid4())
+    await chat.send("This is the first message.")
+    await until(chat, ID, "ended")
+    over = await turn()
+    await chat.send("Please say it as long text.", LATER)
+    await until(chat, LATER, "handed_over")
+    await chat.send("of another device", third)
+    tap = {"turn": over, "takeBack": [third]}
+    assert await chat.call("POST", "/cancel", json=tap) == _no(409, "turn_over")
+    assert (await chat.ask(LATER))[1]["delivery"]["state"] == "handed_over", "it still runs"
+    now = await turn()
+    assert now != over
+    assert await chat.call("POST", "/cancel", json={"turn": now, "takeBack": []}) == (
+        202, {"withdrawn": [], "kept": [], "lost": [third]})
+    assert (await until(chat, LATER, "ended"))["reason"] == "cancelled"
+    assert (await chat.ask(third))[1]["delivery"]["reason"] == "cancelled"
+    await asyncio.sleep(2)
+    assert box.heard() == 2, "it did not run by itself"
+    assert (await chat.again(third))[1]["delivery"]["attempt"] == 2
+    assert (await until(chat, third, "ended"))["reason"] in ("answered", "empty_turn") and box.heard() == 3
+
+
 async def test_files_read_along_are_named_and_never_shown(chat, daemon, box):  # noqa: F811
     box._exec("mkdir -p /workspace/chat/sub /tmp/somewhere; echo THE-CONTENT > /workspace/chat/sub/in.txt;"
               " printf 'THE-CONTENT\\n2\\n' > /tmp/somewhere/far.txt")

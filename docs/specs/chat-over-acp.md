@@ -724,9 +724,10 @@ them, the other an empty list. `"kept":["…"]` names messages whose withdrawal 
 still wait, held by the stop. Lost messages are not touched. **An answer without `withdrawn` comes from an
 older image**: it has stopped and taken nothing back.
 With a **list of ids** only these come back; every other message that waits is `lost` with the reason `cancelled`, `lost` names them, and
-each can be sent again under its id. One without an id always comes back, because nobody could ask for it later.
-**`cancel_turn`** is the same for one turn, by its id in the journal: when that one does not run any more it answers `turn_over` and touches
-nothing. It is an op of its own so that an image that does not know it stops nothing.
+each can be sent again under its id. One without an id always comes back, because nobody could ask for it later; MC's own words (`origin` `task`, `nudge`, `handoff`) are dropped
+and not named, because they belong into nobody's field.
+**`cancel_turn`** is the same for one turn, by its id in the journal: when that one does not run any more it answers `turn_over`, when omp began it by itself and a prompt of ours runs beside it `turn_not_alone`, and without a
+journal `unsupported`; each time it touches nothing. It is an op of its own so that an image that does not know it stops nothing.
 
 A message for a chat that is still opening is answered with `messageId` and `delivery` (`queued`) like
 every other. It is kept on disk (`acp-chat-early.*.json` in the chat's state folder) until the session

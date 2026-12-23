@@ -196,7 +196,8 @@ messages back, so that none of them begins the next turn.
   reaches the agent only after the stop goes its way. `true` keeps its meaning: all of them come back.
 - **`turn`**: the id of a turn (`state.turn.turns[].id`). The stop counts only while that turn runs, and the agent's program decides that in
   the same step as the stop. **409** `turn_over`: it was over already, and nothing was touched, no waiting message either. For a stop that was
-  pressed without a connection and is sent later. **409** `unsupported`: this chat cannot tell its turns apart (another harness, or an older image),
+  pressed without a connection and is sent later. **409** `turn_not_alone`: the agent began that turn by itself and works on a message beside
+  it. The agent's program has one stop for both, so nothing was touched; a stop without `turn` ends both. **409** `unsupported`: this chat cannot tell its turns apart (another harness, or an older image),
   and nothing was stopped.
 - **409** `nothing_running`: no error for the client. The server says it only when the state **and** the agent say so,
   and nothing waits that was to be taken back.
@@ -276,6 +277,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `chats_busy` | send, again, mode; `limit` and `chats` are beside it | say how many chats of this agent can work at once and which ones do (`chats`: `[{"chatId", "title"}]`, can be empty), and try again when one is done. A chat at rest makes room by itself |
 | 409 | `nothing_running` | cancel | nothing |
 | 409 | `turn_over` | cancel, with `turn` | nothing: what was to be stopped is over |
+| 409 | `turn_not_alone` | cancel, with `turn` | say that the agent works on the next message now, and offer Stop again (without `turn`) |
 | 409 | `conflict` | answer | "already answered" |
 | 409 | `already_running` | take back | nothing: the agent has it |
 | 409 | `too_early` | dismiss | nothing yet: the message can still arrive; offer it again after a minute |
