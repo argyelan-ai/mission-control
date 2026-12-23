@@ -6923,6 +6923,7 @@
       "agent_ended_by_stop": "Der Agent hat auf Stopp nicht geantwortet, darum wurde sein Prozess beendet",
       "memory_cut": "Der eigene Verlauf des Agenten ist beschädigt. Er weiss vielleicht nicht alles, was hier steht.",
       "background_result": "Ein Helfer hat sich gemeldet",
+      "file_mention": "Mit der Nachricht gelesene Dateien (Anzahl Zeilen)",
       "chat_started_fresh": "Nach einem Neustart neues Gespräch begonnen",
       "harness_message": "Nachricht vom Programm",
       "model_change_failed": "Das Modell wurde nicht gewechselt",

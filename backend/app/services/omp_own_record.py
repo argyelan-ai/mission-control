@@ -90,7 +90,8 @@ def _message(said: dict[str, Any], base: dict[str, Any], out: list, steps: dict[
         # Name and length only: what is in the file is nobody's words.
         files = [f for f in said.get("files") or [] if isinstance(f, dict)]
         out.append({**base, "kind": "report", "what": role, "text": "\n".join(
-            f"{str(f.get('path')).rsplit('/', 1)[-1]} ({f.get('lineCount')})" for f in files)})
+            str(f.get("path")).rsplit("/", 1)[-1] + (f" ({f['lineCount']})" if isinstance(f.get("lineCount"), int) else "")
+            for f in files)})
         return
     if role == "user":
         out.append({**base, "kind": "operator", "text": _text(content)})

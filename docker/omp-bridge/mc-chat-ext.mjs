@@ -17,6 +17,7 @@
 // and the journal says that the ids are missing.
 
 import { writeSync } from "node:fs";
+import { basename, isAbsolute, relative, resolve } from "node:path";
 
 const LIMIT = 128 * 1024; // characters per text, as in the journal
 const LOOK_MS = [0, 5, 20, 100, 500]; // omp stores the message right after the event
@@ -64,7 +65,17 @@ function entryOf(session, message) {
   return null;
 }
 
-function report(session, run, message, entry) {
+// Files omp reads along with a message (`@name`): the name and the number of
+// lines, never the content. Of a file outside the chat's folder no path.
+function filesOf(files, cwd) {
+  return (Array.isArray(files) ? files : []).filter((f) => f && typeof f.path === "string").slice(0, 100).map((f) => {
+    const inside = relative(cwd, resolve(cwd, f.path));
+    const out = f.path.startsWith("~") || !inside || inside.startsWith("..") || isAbsolute(inside);
+    return { name: out ? basename(f.path) : inside, ...(Number.isInteger(f.lineCount) && { lines: f.lineCount }) };
+  });
+}
+
+function report(session, run, message, entry, cwd) {
   const m = message, c = m.content, u = m.usage;
   send({
     type: "message", session: session.getSessionId(), run, id: entry.id, parent: entry.parentId ?? null,
@@ -79,6 +90,7 @@ function report(session, run, message, entry) {
     }),
     ...(m.role === "toolResult" && { call: m.toolCallId, tool: m.toolName, failed: Boolean(m.isError),
       details: small(m.details) }),
+    ...(m.role === "fileMention" && { files: filesOf(m.files, cwd) }),
     ...(m.role === "custom" && { custom: m.customType, details: small(m.details) }),
   });
 }
@@ -104,7 +116,7 @@ export default function mcChatExtension(api) {
         for (const ms of LOOK_MS) {
           await new Promise((done) => setTimeout(done, ms));
           const entry = entryOf(session, message);
-          if (entry) return report(session, mine, message, entry);
+          if (entry) return report(session, mine, message, entry, ctx.cwd || process.cwd());
         }
       } catch (_e) { /* never the chat's problem */ }
       return undefined;

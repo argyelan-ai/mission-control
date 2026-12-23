@@ -886,6 +886,8 @@ class JournalMapper:
         role = report.get("role")
         if role == "user":
             return [f"msg:{turn['message']}"] if turn["message"] else []
+        if role == "fileMention":
+            return self._files_read(turn, report)
         if role == "toolResult":
             step = turn["tools"].get(report.get("call"))
             if step is not None and step.get("told"):
@@ -918,6 +920,8 @@ class JournalMapper:
         of it). Returns their keys; none for a message without content."""
         role, native = report.get("role"), report["id"]
         text = str(report.get("text") or "")
+        if role == "fileMention":
+            return self._files_read(turn, report)
         if role == "toolResult":
             if turn is None or not isinstance(report.get("call"), str):
                 return self._told(turn, "notice", {"code": "tool_result", **self._text(text, MAX_RESULT_CHARS),
@@ -963,6 +967,23 @@ class JournalMapper:
         self._helpers_ended(turn, report)
         return self._told(turn, "notice", {"code": "background_result", **self._text(text, MAX_CAUSE_CHARS),
                                            "data": {"kind": report.get("custom")}}, report)
+
+    def _files_read(self, turn: Optional[_Turn], report: dict) -> list:
+        """The files the harness read along with a message: a line for each,
+        its name and (number of lines). Never what is in them, and no path
+        that leads out of the chat's folder."""
+        lines, files = [], report.get("files")
+        for one in files if isinstance(files, list) else []:
+            name = one.get("name") if isinstance(one, dict) else None
+            if not isinstance(name, str) or not name.strip():
+                continue
+            if name.startswith(("/", "~", "..")):
+                name = name.rsplit("/", 1)[-1]
+            count = one.get("lines")
+            known = isinstance(count, int) and not isinstance(count, bool) and count >= 0
+            lines.append(" ".join(name.split())[:200] + (f" ({count})" if known else ""))
+        return self._told(turn, "notice", {"code": "file_mention", "text": "\n".join(lines),
+                                           "data": {"files": len(lines)}}, report) if lines else []
 
     def _told(self, turn: Optional[_Turn], kind: str, data: dict, report: dict) -> list:
         key = self._key(turn) if turn is not None else f"card:{self._new_id()}"
