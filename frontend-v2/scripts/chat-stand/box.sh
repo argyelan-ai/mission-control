@@ -25,13 +25,14 @@ daemon)
     export OMP_ACP_CHAT_JOURNAL=1 OMP_ACP_PERMISSIONS=yolo OMP_ACP_CWD=/workspace/chat OMP_CHAT_EXT_FILE=/src/mc-chat-ext.mjs
     export PATH=/tmp/bin:$PATH MC_API_URL=http://backend:8000 MC_AGENT_TOKEN=$(cat /shared/agent.token)
     cd /src && exec python3 acp_chat.py --serve 2>>/tmp/daemon.log ;;
+build) printf %s "$2" > /tmp/build ;; # fast: a build that runs ends now
 weather) # the files as they are before the agent mends them, and whether the build ends
     mkdir -p /tmp/bin /workspace/chat/src/components && cd /workspace/chat && printf %s "$2" > /tmp/build
     cat > /tmp/bin/npm <<'N'
 #!/bin/sh
 case "$1" in
 test) printf '✓ src/components/Forecast.test.tsx (6 tests)\n✓ src/api/weather.test.ts (17 tests)\nTests  23 passed (23)\n' ;;
-*) [ "$(cat /tmp/build)" = slow ] && exec sleep 300; printf '✓ 412 modules transformed.\n✓ built in 8.4s\n' ;;
+*) while [ "$(cat /tmp/build)" = slow ]; do sleep .3; done; printf '✓ 412 modules transformed.\n✓ built in 8.4s\n' ;;
 esac
 N
     chmod +x /tmp/bin/npm

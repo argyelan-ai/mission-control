@@ -155,6 +155,8 @@ const real = {
     return { ...page, received: Array.from({ length: heard }, (_, i) => i) };
   },
   agent: (said) => agent(said.alive),
+  /** The build of the weather chat ends, and the agent goes on to its answer. */
+  finish: async () => (await stand("box", "build", "fast"), {}),
 };
 
 const server = createServer(async (req, res) => {

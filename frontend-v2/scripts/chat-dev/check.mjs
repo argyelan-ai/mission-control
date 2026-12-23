@@ -907,8 +907,6 @@ const CHECKS = {
     await dev("delay", { ms: 300 });
     await card.getByRole("button", { name: /Red/ }).click();
     await other.click();
-    // omp offers a field for an own answer with every question: a tap chooses, it does not send yet.
-    if (server.real) for (const x of [p, q]) await x.btn(M.chat.question.send).click();
     await until(async () => (await q.text()).includes(T.notice.already_answered), "the second device hears it is answered");
     await dev("delay", { ms: 0 });
     await p.ended(1);
@@ -954,6 +952,12 @@ const CHECKS = {
       const s = await step.getAttribute("data-status", { timeout: 200 }).catch(() => null);
       if (s && s !== seen.at(-1)) seen.push(s);
       await sleep(40);
+    }
+    if (server.real) {
+      // The helper works on after the answer, and its end is a turn of its own.
+      await p.ended(4);
+      await until(async () => (await p.page.locator('section[data-turn]').nth(2).getByRole("button").first().innerText()).length > 0, "its turn is there");
+      return until(async () => (await p.page.locator('[data-region="working"]').count()) === 0, "nothing works on any more");
     }
     same(seen, ["running", "done", "running", "done"], "done, then running again, then done");
   },
@@ -1102,6 +1106,18 @@ const CHECKS = {
     assert(y.y > 40, "covers nothing");
     same(await p.page.locator("[data-status=running] .ui-spin").count(), 0, "nothing spins without a connection");
     await p.shot("13a-no-connection");
+    if (server.real) {
+      // The agent goes on while nobody here can hear it.
+      await dev("finish");
+      await sleep(4000);
+      assert(!(await p.text()).includes(TEXTS.answer.slice(0, 30)), "nothing of it is here yet");
+      await dev("down", { on: false });
+      await p.page.locator('[data-link="back"]').waitFor({ timeout: 25000 });
+      assert((await p.page.getByRole("separator").innerText()).includes("1"), "one new entry, the finished step is not one");
+      assert((await p.text()).includes(TEXTS.answer.slice(0, 30)), "the answer is there");
+      await p.ended(1);
+      return;
+    }
     const step = (key, event) => dev("put", { chat: "weather-running", key, event, turn: "weather" });
     const now = () => new Date().toISOString();
     const running = (await p.look()).entries.find((e) => e.event.title === "$ npm run build").event;
@@ -1125,13 +1141,18 @@ const CHECKS = {
     const p = await open("weather-running");
     await dev("down", { on: true });
     await p.page.locator('[data-link="lost"]').waitFor();
-    const done = await (await fetch(`${DEV}/__dev/look`, { method: "POST", body: JSON.stringify({ chat: "weather-done" }) })).json();
-    const now = new Date().toISOString();
-    const at = "weather";
-    const answer = done.entries.find((e) => e.event.kind === "message" && e.event.role === "assistant").event;
-    await dev("put", { chat: "weather-running", key: "10", event: { ...answer, ts: now }, turn: at });
-    const turn = turnEntries(await p.look())[0].event;
-    await dev("put", { chat: "weather-running", key: "turn:weather", event: { ...turn, status: "ended", ended_at: now, reason: "completed" } });
+    if (server.real) {
+      await dev("finish");
+      await sleep(4000);
+    } else {
+      const done = await (await fetch(`${DEV}/__dev/look`, { method: "POST", body: JSON.stringify({ chat: "weather-done" }) })).json();
+      const now = new Date().toISOString();
+      const at = "weather";
+      const answer = done.entries.find((e) => e.event.kind === "message" && e.event.role === "assistant").event;
+      await dev("put", { chat: "weather-running", key: "10", event: { ...answer, ts: now }, turn: at });
+      const turn = turnEntries(await p.look())[0].event;
+      await dev("put", { chat: "weather-running", key: "turn:weather", event: { ...turn, status: "ended", ended_at: now, reason: "completed" } });
+    }
     await dev("down", { on: false });
     await p.page.locator('[data-link="back"]').waitFor({ timeout: 25000 });
     assert(/\b1\b/.test(await p.page.getByRole("separator").innerText()), "one new entry");
