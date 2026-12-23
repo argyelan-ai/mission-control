@@ -301,6 +301,8 @@ class ChatDaemon:
                 # `messageId`: the same id twice is one delivery (ADR-117 §5.2).
                 if payload.get("messageId") is not None:
                     extra["message_id"] = payload["messageId"]
+                    if payload.get("again") is True:
+                        session.sent_again(payload["messageId"])
                 answer = session.prompt(text, mode, **extra) if mode \
                     else session.prompt(text, **extra)
             elif op == "new_session":

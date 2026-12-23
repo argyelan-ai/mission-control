@@ -434,6 +434,7 @@ async def _hand_over(place: Place, message_id: str, text: str, *, before: dict[s
         said = await chat_input.send_text(
             agent, text, origin=ORIGIN_OPERATOR, context=await _run_context(agent),
             **place.chat_kw, **({"message_id": message_id} if headless else {}), stored=True,
+            **({"again": True} if headless and before is not None else {}),
         )
         if said is None and headless:
             raise Refused("queue_full")  # the one refusal it does not raise
@@ -760,7 +761,7 @@ def _utc(at: datetime) -> datetime:
 
 async def stop_and_take_back(
     place: Place, back: bool | list[str] = True, turn: str | None = None, others: list[str] | None = None,
-) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+) -> tuple[list[dict[str, Any]], list[str], list[str], str | None]:
     """Stop first, and in the same step of the daemon nothing that waits can
     begin. Then what MC has taken and the daemon has not seen yet: it refuses
     it when it arrives. Of two callers one gets the texts.
@@ -769,10 +770,11 @@ async def stop_and_take_back(
     that waits is ``lost`` to the Stop (``cancelled``) and can be sent again.
     ``others``: then only these are lost. **A Stop concerns what was there when
     it was pressed**: one that is in neither list was written later and runs.
-    ``turn``: only while that turn runs (``turn_over``).
+    ``turn``: only while that turn runs (``turn_over``). The lists count then
+    all the same.
 
     Returns what was taken back, the ids of what still waits all the same,
-    and the ids of the lost ones. Whatever goes wrong after the stop is ``stop_unknown``, with the
+    the ids of the lost ones, and why nothing was stopped (``None``: it was). Whatever goes wrong after the stop is ``stop_unknown``, with the
     texts that are at hand: some of them stand nowhere else."""
     pressed = utcnow()
     said = await transport_for(place.agent, **place.chat_kw).cancel(
@@ -784,10 +786,11 @@ async def stop_and_take_back(
             raise Refused("turn_not_alone")
         raise Refused("unsupported")
     if back is False:
-        return [], [], []
+        return [], [], [], None
     out: list[dict[str, Any]] = []
     try:
-        return *await _after_the_stop(place, said, out, None if back is True else back, pressed), [str(i) for i in said.get("lost") or []]
+        return *await _after_the_stop(place, said, out, None if back is True else back, pressed), [str(i) for i in said.get("lost") or []], \
+            str(said.get("reason") or "turn_over") if said.get("stopped") is False else None
     except DATABASE_GONE as exc:
         logger.exception("chat %s has stopped, and what was taken back is not all known", place.chat.id)
         have = {m["messageId"] for m in out if m["messageId"]}

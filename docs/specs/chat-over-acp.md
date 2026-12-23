@@ -730,7 +730,8 @@ either list that nobody here has seen yet was still on its way at the press: it 
 Lost ones: each can be sent again under its id. One without an id always comes back, because nobody could ask for it later; MC's own words (`origin` `task`, `nudge`, `handoff`) are dropped
 and not named, because they belong into nobody's field.
 **`cancel_turn`** is the same for one turn, by its id in the journal: when that one does not run any more it answers `turn_over`, when omp began it by itself and a prompt of ours runs beside it `turn_not_alone`, and without a
-journal `unsupported`; each time it touches nothing. It is an op of its own so that an image that does not know it stops nothing.
+journal `unsupported`; each time it touches nothing. With a list in `takeBack` the lists count
+in the first two cases: `{"ok":true,"stopped":false,"reason":…,"withdrawn":[…],"lost":[…]}`, and what runs is left alone. It is an op of its own so that an image that does not know it stops nothing.
 
 A message for a chat that is still opening is answered with `messageId` and `delivery` (`queued`) like
 every other. It is kept on disk (`acp-chat-early.*.json` in the chat's state folder) until the session

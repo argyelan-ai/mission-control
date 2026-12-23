@@ -529,9 +529,14 @@ class ChatSession:
         # Something was typed after it that lets the queue go on: `/new`, or a
         # message that came when the stop was over (`_stop_is_over`).
         self._goes_on = self._stop_is_over = False
+        #: ... or, in an outage, that the next try is due after its pause.
+        self._clock_after = False
         #: Messages a Stop has ended that are still on their way here: id ->
         #: when it was pressed, and what becomes of it (`ended_on_its_way`).
         self._ended_ahead: dict[str, tuple[float, str]] = {}
+        #: Jobs of the queue that a Stop holds. Only what came after it sets
+        #: the queue going, never another Stop.
+        self._held_jobs: set[str] = set()
         #: The turn that runs is a word of MC beside what a Stop holds.
         self._beside = False
         #: What waits waits because of a Stop, and not only for an outage's end.
@@ -2637,6 +2642,8 @@ class ChatSession:
         instead of True: only these come back, and `lost` names the others.
         `others`: the ids of the others that waited when Stop was pressed.
         What is in neither list came later, so it runs when the stop is over.
+        The lists count also when `turn` is over: nothing is stopped then
+        (`stopped`: False, `reason`), and what they name is ended all the same.
 
         Idle, it ends the background work alone: a turn can end while a
         sub-agent it started works on, and omp then wakes the model by
@@ -2651,10 +2658,10 @@ class ChatSession:
                 if self._journal is None:
                     return {"ok": False, "error": "unsupported"}  # turns have no name here
                 which = (self._journal_do("open_turns") or {}).get(turn)
-                if which is None:
-                    return {"ok": False, "error": "turn_over"}
-                if which == "own" and self._busy and (self._current or {}).get("kind") == "prompt":
-                    return {"ok": False, "error": "turn_not_alone"}  # omp has one stop for both
+                not_it = "turn_over" if which is None else "turn_not_alone" if which == "own" and self._busy \
+                    and (self._current or {}).get("kind") == "prompt" else None  # omp has one stop for both
+                if not_it is not None:
+                    return self._only_the_lists(not_it, take_back, others)
             client, sid, busy = self._client, self._session_id, self._busy
             # Whoever stops now means what waits as well, also what he wrote
             # a moment ago.
@@ -2668,9 +2675,11 @@ class ChatSession:
             if take_back is not False:
                 taken, kept, lost = self._take_back_locked(None if take_back is True else frozenset(take_back), others)
                 answer.update(taken_back(taken, kept, lost))
-            still = {j["messageId"] for j in kept} if take_back is not False else set()
-            came_later = others is not None and any(
-                j["kind"] == "prompt" and j.get("origin") not in _MC_ORIGINS and j.get("messageId") not in still for j in self._queue)
+            here = {j["id"] for j in self._queue}
+            self._held_jobs &= here
+            self._held_jobs |= here if others is None else {j["id"] for j in kept if "id" in j}
+            came_later = any(j["kind"] == "prompt" and j.get("origin") not in _MC_ORIGINS and j["id"] not in self._held_jobs
+                             for j in self._queue)
             if came_later:
                 self._held_by_stop = False
             if others is not None:
@@ -2690,12 +2699,11 @@ class ChatSession:
                 job = self._claim_locked(_job("stop", ""))
                 self._stop_requested = True
                 self._journal_do("stop_begins")
-            self._goes_on = came_later and self._busy
-            if came_later and not self._busy and not self._closed and not self._hold_queue_locked():
-                if self._outage:
-                    self._open_again_later_locked()
-                else:
-                    job = self._claim_locked(self._queue.pop(0))
+            # In an outage it keeps its pauses: a Stop does not start the program.
+            self._goes_on = came_later and self._busy and not self._outage
+            self._clock_after = came_later and self._busy and self._outage
+            if came_later and self._outage and not self._busy and not self._closed:
+                self._open_again_later_locked()
         if job is not None or answer.get("withdrawn") or answer.get("lost"):
             self._write_state()
         if job is not None:
@@ -2712,6 +2720,24 @@ class ChatSession:
                              name="acp-chat-stop", daemon=True).start()
             told.wait(1.0)
         return answer
+
+    def _only_the_lists(self, why: str, take_back: Union[bool, Collection[str]], others: Optional[Collection[str]]) -> dict:
+        """A Stop whose turn is not there to be stopped. What it names was
+        there when it was pressed, so that is ended; what runs now is left
+        alone. Without a list nothing is touched. Caller holds `_lock`."""
+        if isinstance(take_back, bool):
+            return {"ok": False, "error": why}
+        taken, kept, lost = self._take_back_locked(frozenset(take_back), others)
+        if others is not None:
+            self.end_ahead(take_back, others)
+        if taken or lost:
+            self._write_state()
+        return {"ok": True, "stopped": False, "reason": why, **taken_back(taken, kept, lost)}
+
+    def sent_again(self, message_id: Any) -> None:
+        """Somebody sends it anew: that one is not the one a Stop has ended."""
+        with self._lock:
+            self._ended_ahead.pop(str(message_id), None)
 
     @contextlib.contextmanager
     def _opens(self, serves: bool = False):
@@ -3268,6 +3294,8 @@ class ChatSession:
             self._goes_on = True
         else:
             self._queue.append(job)
+            if before_the_stop:
+                self._held_jobs.add(job["id"])
             # A Stop concerns what was there when it was pressed. Whoever
             # writes after it, while it is still at work or a new process
             # opens, means the agent to go on, and nobody would start the
@@ -3364,7 +3392,8 @@ class ChatSession:
                 # The job is over; the next queued one (if any) is current.
                 self._current = None
                 stopped = self._stop_requested
-                pressed = stopped and not self._goes_on
+                pressed = stopped and not self._goes_on and not self._clock_after
+                self._clock_after = False
                 self._stop_requested = False
                 still_held = self._beside and not self._goes_on
                 if self._goes_on:
@@ -5117,6 +5146,9 @@ def dispatch(session: ChatSession, request: dict) -> dict:
         extra = {"context": request["context"]} if request.get("context") is not None else {}
         if request.get("messageId") is not None:
             extra["message_id"] = request["messageId"]
+        # `again` (optional): a new attempt of a message that was lost.
+        if request.get("again") is True:
+            session.sent_again(request.get("messageId"))
         return session.prompt(request.get("text") or "", request.get("mode") or MODE_NOW,
                               origin=request.get("origin"), **extra)
     if op == "new_session":

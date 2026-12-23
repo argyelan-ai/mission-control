@@ -64,8 +64,12 @@ class Daemon:
         self.stopped: list[bool | list[str]] = []
         #: The turn that runs; ``None`` = an image that cannot stop one alone.
         self.turn: str | None = "t-1"
+        #: An image from before a late Stop's lists counted.
+        self.old_lists = False
         #: One it began by itself, with ``turn`` beside it.
         self.own: str | None = None
+        #: What a Stop named that has not arrived yet, and what becomes of it.
+        self.ended_ahead: dict[str, dict] = {}
 
     def restart(self) -> None:
         self.down, self.dies = False, None
@@ -90,9 +94,9 @@ class Daemon:
         if self.down:
             raise AcpChatUnreachableError("socket unreachable")
 
-    async def prompt(self, text, mode=None, origin=None, context=None, message_id=None):
+    async def prompt(self, text, mode=None, origin=None, context=None, message_id=None, again=False):
         self._up()
-        self.seen.append({"text": text, "origin": origin, "id": message_id})
+        self.seen.append({"text": text, "origin": origin, "id": message_id, **({"again": True} if again else {})})
         if self.refuses:
             return {"ok": False, "error": self.refuses}
         if self.dies == "before":
@@ -101,6 +105,11 @@ class Daemon:
         if not self.knows_ids or message_id is None:
             self.ran.append(text)
             return {"ok": True, "turn": 1}
+        fate = None if again else self.ended_ahead.pop(message_id, None)
+        if fate is not None:
+            self.ledger[message_id] = {"text": text, "attempt": 1, **fate}
+            if fate["state"] == "lost":
+                return {"ok": True, "messageId": message_id, "delivery": self._said(message_id)}
         known = self.ledger.get(message_id)
         if known and known.get("reason") == "withdrawn":
             return {"ok": False, "error": "message_withdrawn", "delivery": self._said(message_id)}
@@ -149,12 +158,17 @@ class Daemon:
 
     async def cancel(self, take_back=False, turn=None, others=None):
         self._up()
-        if turn is not None and turn == self.own:
-            return {"ok": False, "error": "turn_not_alone"}
-        if turn is not None and turn != self.turn:
-            return {"ok": False, "error": "turn_over" if self.turn else "unknown_op"}
-        self.stopped.append(take_back)
-        self.busy = False
+        not_it = None if turn is None else "turn_not_alone" if turn == self.own else "turn_over" if turn != self.turn else None
+        if turn is not None and self.turn is None:
+            return {"ok": False, "error": "unknown_op"}
+        if not_it is not None and (isinstance(take_back, bool) or self.old_lists):
+            return {"ok": False, "error": not_it}
+        if not_it is None:
+            self.stopped.append(take_back)
+            self.busy = False
+        if others is not None:
+            self.ended_ahead |= {i: {"state": "lost", "reason": "cancelled"} for i in others if i not in self.ledger} | {
+                i: {"state": "ended", "reason": "withdrawn"} for i in take_back if i not in self.ledger}
         out, lost = [], []
         for message_id, row in self.ledger.items():
             if take_back is not False and self.knows_ids and row["state"] == "queued":
@@ -166,7 +180,8 @@ class Daemon:
                     continue
                 row.update(state="ended", reason="withdrawn")
                 out.append({"messageId": message_id, "text": row["text"]})
-        return {"ok": True, **({"withdrawn": out} if take_back is not False and self.knows_ids else {}), **({"lost": lost} if lost else {})}
+        return {"ok": True, **({"stopped": False, "reason": not_it} if not_it else {}),
+                **({"withdrawn": out} if take_back is not False and self.knows_ids else {}), **({"lost": lost} if lost else {})}
 
 
 @pytest.fixture

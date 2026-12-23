@@ -222,7 +222,7 @@ class CancelBody(BaseModel):
 
 @router.post("/cancel", status_code=202)
 async def cancel(
-    request: Request, body: CancelBody | None = None, place: Place = Depends(acting_on),
+    request: Request, response: Response, body: CancelBody | None = None, place: Place = Depends(acting_on),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     """Ends everything of the chat that works, helpers after the reply
@@ -235,16 +235,21 @@ async def cancel(
     was pressed. Only these are lost, and what is in neither list was written
     later and runs.
     ``turn``: only while that turn runs, else 409 ``turn_over`` and nothing is
-    touched. ``stopId``: carried
+    touched; with a list in ``takeBack`` the lists count all the same, and the
+    answer is 200 with ``stopped: false`` and ``reason``. ``stopId``: carried
     out once; the same id again gets the first answer, or 503
     ``stop_unknown`` when nobody has it."""
     body = body or CancelBody()
     # A repeat waits for the first one: no connection is held meanwhile.
     await release_session(session, route=request.url.path)
     if body.stopId is None:
-        return await _stop(place, body)
-    async with _said_as_a_code(place):
-        return await chat_stops.once(place.chat.id, body.stopId, lambda: _stop(place, body))
+        said = await _stop(place, body)
+    else:
+        async with _said_as_a_code(place):
+            said = await chat_stops.once(place.chat.id, body.stopId, lambda: _stop(place, body))
+    if said.get("stopped") is False:
+        response.status_code = 200  # nothing is under way
+    return said
 
 
 async def _stop(place: Place, body: CancelBody) -> dict[str, Any]:
@@ -266,9 +271,10 @@ async def _stop(place: Place, body: CancelBody) -> dict[str, Any]:
             if not (now.get("busy") or now.get("queue") or now.get("opening") or back):
                 raise Refused("nothing_running")
         if take_back is not False or body.turn is not None:
-            withdrawn, kept, lost = await chat_messages.stop_and_take_back(
+            withdrawn, kept, lost, not_stopped = await chat_messages.stop_and_take_back(
                 place, take_back, body.turn, None if body.others is None else [str(i) for i in body.others])
-            return {"withdrawn": withdrawn, "kept": kept, **({"lost": lost} if isinstance(take_back, list) else {})}
+            return {**({"stopped": False, "reason": not_stopped} if not_stopped else {}),
+                    "withdrawn": withdrawn, "kept": kept, **({"lost": lost} if isinstance(take_back, list) else {})}
         await transport.cancel()
     return {"withdrawn": [], "kept": []}
 

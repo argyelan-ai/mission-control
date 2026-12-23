@@ -164,7 +164,7 @@ class ChatTransport(Protocol):
 
     async def prompt(self, text: str, mode: str | None = None,
                      origin: str | None = None, context: str | None = None,
-                     message_id: str | None = None) -> dict: ...
+                     message_id: str | None = None, again: bool = False) -> dict: ...
 
     async def new_session(self, mode: str | None = None,
                           request_id: str | None = None) -> dict: ...
@@ -362,9 +362,10 @@ class DockerCtlTransport:
 
     async def prompt(self, text: str, mode: str | None = None,
                      origin: str | None = None, context: str | None = None,
-                     message_id: str | None = None) -> dict:
+                     message_id: str | None = None, again: bool = False) -> dict:
+        """``again``: a new attempt of a message that was lost."""
         return await self._call(
-            "prompt", _prompt_payload(text, mode, origin, context, message_id))
+            "prompt", {**_prompt_payload(text, mode, origin, context, message_id), **({"again": True} if again else {})})
 
     async def new_session(self, mode: str | None = None,
                           request_id: str | None = None) -> dict:
@@ -446,9 +447,10 @@ class HttpCtlTransport:
 
     async def prompt(self, text: str, mode: str | None = None,
                      origin: str | None = None, context: str | None = None,
-                     message_id: str | None = None) -> dict:
+                     message_id: str | None = None, again: bool = False) -> dict:
+        """``again``: a new attempt of a message that was lost."""
         return await self._call(
-            "prompt", _prompt_payload(text, mode, origin, context, message_id))
+            "prompt", {**_prompt_payload(text, mode, origin, context, message_id), **({"again": True} if again else {})})
 
     async def new_session(self, mode: str | None = None,
                           request_id: str | None = None) -> dict:

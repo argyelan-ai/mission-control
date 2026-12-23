@@ -197,13 +197,19 @@ messages back, so that none of them begins the next turn.
   showed as waiting at that moment (at most 200): only these are lost. A message in **neither** list was written later. It is left alone and
   runs when the stop is over, also when the stop itself goes out late. A listed one that is still on its way to the agent is treated as
   listed when it arrives. Without `others`, every message that is not in `takeBack` is lost; `others` without such a list is 422. An agent's
-  image from before this ignores `others`.
+  image from before this ignores `others`. The agent's program remembers the ids that are still on their way for a minute and in memory only:
+  when it is started anew in that minute, such a message runs. When its disk is full, an own message can come back in `kept`: it still
+  waits, and runs before what was written later.
+- A Stop never starts anything: what one Stop holds is set going by a person's message after it, not by another Stop that does not know it.
 - What a person writes while the stop is still at work runs after it, and needs no second message. What was held before runs first.
 - **`turn`**: the id of a turn (`state.turn.turns[].id`). The stop counts only while that turn runs, and the agent's program decides that in
   the same step as the stop. **409** `turn_over`: it was over already, and nothing was touched, no waiting message either. For a stop that was
   pressed without a connection and is sent later. **409** `turn_not_alone`: the agent began that turn by itself and works on a message beside
   it. The agent's program has one stop for both, so nothing was touched; a stop without `turn` ends both. **409** `unsupported`: this chat cannot tell its turns apart (another harness, or an older image),
-  and nothing was stopped.
+  and nothing was stopped. **With a list in `takeBack` the lists count all the same**, because what they name was there at the press. When there is
+  nothing to stop the answer is then **200** `{"stopped": false, "reason": "turn_over"|"turn_not_alone", "withdrawn", "kept", "lost"}`, and
+  what runs now is left alone. A client sends `turn` from its first try on: a stop without it that arrives late breaks off the next answer.
+  An agent on an older image answers 409 then and has touched nothing.
 - **409** `nothing_running`: no error for the client. The server says it only when the state **and** the agent say so,
   and nothing waits that was to be taken back.
 - **No answer:** the texts may be taken back without any device having them. The client sends `DELETE` for each message

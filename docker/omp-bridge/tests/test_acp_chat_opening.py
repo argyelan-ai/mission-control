@@ -273,8 +273,10 @@ def test_a_stop_in_an_outage_ends_only_what_it_was_pressed_for(chat, monkeypatch
     assert _ran(chat) == ran and chat.sess.wait_idle(5)
 
 
-def test_what_a_stop_leaves_in_an_outage_keeps_the_pause(chat, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("jobs", [None, "jobs"])
+def test_what_a_stop_leaves_in_an_outage_keeps_the_pause(chat, monkeypatch, jobs):  # noqa: F811
     """It waits as before: a Stop does not start the program."""
+    chat.sess._jobs_command = jobs
     monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (60.0,) * 6)
     chat.child().dies()
     tried = []
@@ -290,6 +292,7 @@ def test_what_a_stop_leaves_in_an_outage_keeps_the_pause(chat, monkeypatch):  # 
     before = len(tried)
     acp_chat.dispatch(chat.sess, {"op": "cancel", "takeBack": ["one"], "others": []})
     time.sleep(0.3)
+    assert chat.sess.wait_idle(8)
     assert len(tried) == before and chat.sess._again is not None and chat.sess._next_try
     assert [q["text"] for q in chat.sess.state()["queue"]] == ["two"] and not chat.sess._held_by_stop
 

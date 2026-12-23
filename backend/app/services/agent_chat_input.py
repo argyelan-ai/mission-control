@@ -951,7 +951,7 @@ class MessageDelivery:
 async def send_text(agent, text: str, *, origin: str | None = None,
                     context: str | None = None, chat_id: str | None = None,
                     message_id: str | None = None,
-                    stored: bool = False,
+                    stored: bool = False, again: bool = False,
                     written_by: str | None = None) -> ChatReset | MessageDelivery | None:
     """Types ``text`` into the agent's live session.
 
@@ -1092,6 +1092,8 @@ async def send_text(agent, text: str, *, origin: str | None = None,
                 agent, chat_id, text, origin=written_by or origin, message_id=message_id)
         if message_id or kept:
             extra["message_id"] = message_id or kept.message_id
+        if again:
+            extra["again"] = True
         answer = await transport.prompt(text, mode="queue", origin=origin, **extra)
         if kept and answer.get("error") == "not_recorded" and not message_id:
             # Its book of ids cannot be written, so nothing was done, for
