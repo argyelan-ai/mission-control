@@ -9,6 +9,24 @@ by default**. Three lines in `.env` switch it. `.env` is the only place.
 | `OMP_ACP_CHAT_JOURNAL` | `0` · `1` | the omp agents **write**: a journal of each chat, a file beside their session |
 | `CHAT_CORE_MODE` | `off` · `shadow` · `on` | MC **reads** the journals: not at all, into a second database schema nobody sees, or into the real record |
 
+## How many chats stay open
+
+`OMP_ACP_CHAT_MAX_OPEN` in `.env`: how many chats beside its own an omp agent keeps open at once. Empty means 6. Each open chat is a
+process of its own; one more closes the idle chat that was used least recently, and when all of them work the new message is refused
+with the names of those chats.
+
+| One process of omp 18.14.2 | Memory of its own |
+|---|---|
+| opened, one short answer | 124 to 134 MB |
+| after 20 turns with a tool, or in a long chat (1.2 MB of text) | 171 to 192 MB |
+| after 30 seconds at rest, or with two helpers at work | 168 to 175 MB |
+| for a moment while it starts, all together | 307 to 331 MB |
+| while a command prints without end, all together | 500 to 1,000 MB |
+
+Measured on 23 December 2026, three runs in a throwaway box of the agents' image (arm64, 2 processors) with a scripted model. About
+76 MB of code come on top once. **Not measured:** MCP servers, a browser, a real model. So count about 200 MB for each open chat and
+1.2 GB for six, and lower the number on a small machine.
+
 ## What the combinations mean
 
 | Journal | Core | What happens |

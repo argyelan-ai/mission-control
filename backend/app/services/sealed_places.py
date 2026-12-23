@@ -246,11 +246,16 @@ async def token_env_clash(session: AsyncSession, agent: Agent) -> bool:
 
 
 def journal_environment() -> dict[str, str]:
-    """The chat journal's switch (ADR-117 §6). The value itself: a sealed
-    service takes no ``${...}``. Nothing while it is off."""
+    """The chat journal's switch (ADR-117 §6), and how many chats stay open.
+    The values themselves: a sealed service takes no ``${...}``. Nothing for
+    what is not set."""
     from app.config import settings
 
-    return {"OMP_ACP_CHAT_JOURNAL": "1"} if settings.omp_acp_chat_journal else {}
+    count = settings.omp_acp_chat_max_open.strip()
+    return {
+        **({"OMP_ACP_CHAT_JOURNAL": "1"} if settings.omp_acp_chat_journal else {}),
+        **({"OMP_ACP_CHAT_MAX_OPEN": count} if count.isdigit() and int(count) > 0 else {}),
+    }
 
 
 async def workload_for(session: AsyncSession, agent: Agent) -> sw.SealedWorkload:

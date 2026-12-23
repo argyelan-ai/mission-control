@@ -82,9 +82,14 @@ _CHAT_ID_RE = re.compile(
 #: chat copies' folder (`<session folder>/.mc/`).
 CHATS_DIRNAME = "chats"
 #: Further chats holding an `omp acp` child at once (env
-#: OMP_ACP_CHAT_MAX_OPEN). A placeholder until the memory of one child is
-#: measured (architecture study §4.2/§6.3), not a decision.
-DEFAULT_MAX_OPEN = 3
+#: OMP_ACP_CHAT_MAX_OPEN). Decided by what one child needs, measured with omp
+#: 18.14.2 in a throwaway box of this image (arm64, 2 processors, three runs):
+#: 124 to 134 MB of its own when opened, 171 to 192 MB after 20 turns with a
+#: tool or in a long chat, 307 to 331 MB for a moment at its start; about 76 MB
+#: beside that is code. A command that prints without end: 500 to 1,000 MB.
+#: NOT measured: MCP servers, a browser, a real model. So count 200 MB for each
+#: open chat, and 1.2 GB for six (docs/setup/chat-core.md).
+DEFAULT_MAX_OPEN = 6
 
 #: The card when MC refused the pin (another chat holds the id, or the chat
 #: is pinned to another session): the record would put this conversation
