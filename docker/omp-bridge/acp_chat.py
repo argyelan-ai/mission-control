@@ -180,6 +180,9 @@ _MACHINE_FULL = (errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE)
 #: While messages wait because no session opens, the daemon tries it again by
 #: itself after these pauses, eleven minutes in all. Then it says so and stops.
 OPEN_AGAIN_S = (15.0, 30.0, 60.0, 120.0, 210.0, 240.0)
+#: Somebody can ask for the next try (`open`): it comes at once, but not sooner
+#: than this after the last one began. Those tries are not counted.
+ASKED_AGAIN_S = 5.0
 
 
 def open_again_in(tries: int) -> float:
@@ -585,6 +588,11 @@ class ChatSession:
         self._outage = False
         self._again: Optional[threading.Timer] = None
         self._tries = 0  # by itself, in this outage
+        #: When the next one rings, when the last one began, and whether
+        #: somebody has asked for one since then.
+        self._rings_at = 0.0
+        self._try_began = float("-inf")
+        self._asked_for = False
         # The session a failed reopening still has to open (`_restart_child`).
         self._to_open: Optional[dict] = None
         #: Since when it does not open, and when the next try is: said in the
@@ -1049,8 +1057,7 @@ class ChatSession:
         if job is not None:
             acp_chat_delivery.taken_back.keep(self._state_dir, message_id, job["text"])
             self._queue.remove(job)
-            if not self._queue:
-                self._nobody_tries_locked()
+            self._only_what_a_stop_holds_locked()
         self._journal_do("message_withdrawn", message_id)
         return row
 
@@ -1108,9 +1115,20 @@ class ChatSession:
                 self._record_reset(VIA_NEW_SESSION, RESET_WITHDRAWN, previous=self._session_id,
                                    request_id=job.get("requestId"))
             taken.append(job)
+        self._only_what_a_stop_holds_locked()
+        return taken, kept, lost
+
+    def _only_what_a_stop_holds_locked(self) -> None:
+        """Something was taken back. When nothing waits any more that came
+        after the Stop, what had set the queue going is gone, and what the
+        Stop holds is held again. Caller holds `_lock`."""
         if not self._queue:
             self._nobody_tries_locked()
-        return taken, kept, lost
+        elif (self._goes_on or not self._busy) and all(
+                j["id"] in self._held_jobs or j["kind"] == "prompt" and j.get("origin") in _MC_ORIGINS for j in self._queue) \
+                and any(j["id"] in self._held_jobs for j in self._queue):
+            self._goes_on, self._held_by_stop = False, True
+            self._nobody_tries_locked()
 
     def take_back_early(self, jobs: list[dict], mine: Optional[Collection[str]] = None, others: Optional[Collection[str]] = None,
                         ) -> tuple[list[dict], list[dict], list[str]]:
@@ -1215,12 +1233,21 @@ class ChatSession:
             self.settle_early()
             early, self._early = self._early or [], None
             for request in early:
-                answer = self._prompt_now(**{**request, "mode": MODE_QUEUE})
+                stopped = request.pop("held", False)
+                answer = self.hold({**request, "messageId": request["message_id"]}) if stopped \
+                    else self._prompt_now(**{**request, "mode": MODE_QUEUE})
                 self._early_kept.done()
                 if not answer.get("ok"):
                     refused.append(self.early_refused(request["message_id"], request["text"], answer))
         if refused:
             self._report_lost_queue(refused)
+
+    def hold(self, job: dict) -> dict:
+        """A message that comes in after a Stop: it waits, as one that waited
+        here when Stop was pressed. Caller holds `_lock`."""
+        return self._enqueue_locked("prompt", job.get("text") or "", _origin_of(job.get("origin")),
+                                    context=_context_of(job.get("context")), message_id=job.get("messageId"),
+                                    before_the_stop=True)
 
     def early_refused(self, message_id: Optional[str], text: str, answer: dict) -> dict:
         """Its sender was told that it is taken, and now it cannot be: a job
@@ -1348,6 +1375,8 @@ class ChatSession:
         client._command = acp_model.launch_command(command, wanted)
 
     def _connect(self, persisted: dict) -> None:
+        with self._lock:
+            self._try_began, self._asked_for = time.monotonic(), False
         try:
             client = self._new_client()
         except Exception as exc:
@@ -2677,6 +2706,9 @@ class ChatSession:
             if take_back is not False:
                 taken, kept, lost = self._take_back_locked(None if take_back is True else frozenset(take_back), others)
                 answer.update(taken_back(taken, kept, lost))
+            for request in self._early or []:  # not open yet: they come in and wait (`_run_early`)
+                if others is None or request["message_id"] in {j.get("messageId") for j in kept}:
+                    request["held"] = True
             here = {j["id"] for j in self._queue}
             self._held_jobs &= here
             self._held_jobs |= here if others is None else {j["id"] for j in kept if "id" in j}
@@ -3116,6 +3148,8 @@ class ChatSession:
         if action not in ELICITATION_ACTIONS:
             return {"ok": False, "error": "bad_action", "detail": str(action)}
         elicitation_id = str(elicitation_id or "")
+        if action == "accept" and self._plan_has_changed(elicitation_id, content):
+            return {"ok": False, "error": "not_pending"}
         with self._lock:
             pending = self._elicitations.get(elicitation_id)
             if pending is None:
@@ -3196,6 +3230,8 @@ class ChatSession:
                 # This daemon delivers one message id once and can say what
                 # became of it (ADR-117 §5.2). An older one says nothing.
                 "messageIds": True,
+                # It knows the op `open`.
+                "opensNow": True,
                 # Since when without a break; None = always. A program before
                 # that ran here and kept no ids.
                 "idsSince": self._since_ids(),
@@ -3408,7 +3444,7 @@ class ChatSession:
                     self._busy = False
                     job = None
                     if self._outage and self._queue and not pressed and not still_held and not closed \
-                            and not (probed and self._tries >= len(OPEN_AGAIN_S)):  # that it has given up is said
+                            and not (probed and self._tries >= len(OPEN_AGAIN_S) and not self._asked_for):  # that it has given up is said
                         self._open_again_later_locked()
                     refused, self._plan_refused = self._plan_refused, None
                     if refused is not None and self._mode_in != (self._client, self._session_id):
@@ -3436,7 +3472,7 @@ class ChatSession:
 
     def _nobody_tries_locked(self) -> None:
         """Stop was pressed, or nothing waits any more: the chat says so."""
-        said = self._next_try
+        said, self._asked_for = self._next_try, False
         self._not_again_locked()
         if said is not None:
             self._write_state()
@@ -3445,17 +3481,30 @@ class ChatSession:
         """Messages wait and no session opens: nobody should have to write
         another one to get them going."""
         self._not_again_locked()
-        if self._tries >= len(OPEN_AGAIN_S):
+        if self._tries < len(OPEN_AGAIN_S):
+            self._ring_locked(open_again_in(self._tries))
+        if self._asked_for:
+            self._ring_sooner_locked()
+        elif self._again is None:
             self._emit_notice(STILL_CLOSED, _STILL_CLOSED_TEXT)
-            return
-        pause = open_again_in(self._tries)
-        self._again = threading.Timer(pause, lambda: self._open_again(mine))
+
+    def _ring_sooner_locked(self) -> None:
+        """Somebody has asked for the next try. One that comes by itself
+        before it may come stays as it is."""
+        # Never at once: whoever has just let go of a job still says so.
+        pause = max(self._try_began + ASKED_AGAIN_S - time.monotonic(), 0.05)
+        if self._again is None or time.monotonic() + pause < self._rings_at:
+            self._not_again_locked()
+            self._ring_locked(pause, counts=False)
+
+    def _ring_locked(self, pause: float, counts: bool = True) -> None:
+        self._again = threading.Timer(pause, lambda: self._open_again(mine, counts))
         mine = self._again
         self._again.daemon = True
-        self._next_try = _iso_in(pause)
+        self._next_try, self._rings_at = _iso_in(pause), time.monotonic() + pause
         self._again.start()
 
-    def _open_again(self, mine: Any) -> None:
+    def _open_again(self, mine: Any, counts: bool = True) -> None:
         with self._lock:
             if self._again is not mine:
                 return  # a Stop came while it rang
@@ -3463,10 +3512,26 @@ class ChatSession:
             if self._closed or self._busy or not self._outage or not self._queue or self._hold_queue_locked():
                 self._nobody_tries_locked()
                 return
-            self._tries += 1
+            self._tries += counts
             job = self._claim_locked(self._queue.pop(0))
         self._write_state()
         self._spawn(job)
+
+    def open_now(self) -> dict:
+        """`open`: the next try to open the session comes now instead of after
+        its pause (`ASKED_AGAIN_S`). Nothing else changes: not what waits, not
+        how often it is still tried by itself. Asked while a try is at work,
+        one more follows when that one fails."""
+        with self._lock:
+            if self._closed:
+                return {"ok": False, "error": "not_started"}
+            if self._again is None and not (self._outage and self._busy and not self._held_by_stop):
+                return dict(NOTHING_TO_OPEN)
+            self._asked_for = True
+            if self._again is not None:
+                self._ring_sooner_locked()
+        self._write_state()
+        return {"ok": True}
 
     def _renew_session(self, job: Optional[dict] = None) -> None:
         """The `new_session` job: a fresh `session/new` on the same child.
@@ -4050,7 +4115,11 @@ class ChatSession:
 
     def _on_report(self, report: dict) -> None:
         if report.get("type") == "retry":
+            if report.get("session") == self._session_id:
+                self._journal_do("nothing_is_written")
             self._on_retry(report)
+        elif report.get("type") == "writing":
+            self._journal_do("step_being_written", report)
         else:
             self._journal_do("report", report)
 
@@ -4191,8 +4260,8 @@ class ChatSession:
                 "id": request_id, "rpcId": rpc_id, "message": asked["title"], "schema": schema, "at": _now_iso(),
                 "planApproval": False, "options": options, "call": call, "timer": waits, "byQuestion": by_question}
         waits.start()
+        self._write_state()  # first, as in `_ask_question`
         self._emit_transcript(self._mapper.map_elicitation(request_id, asked["title"], schema, permission=True, asked=asked))
-        self._write_state()
 
     @staticmethod
     def _tell(client: Any, item: dict, choice: Optional[str]) -> None:
@@ -4333,24 +4402,74 @@ class ChatSession:
             call, given = self._journal_do("asked_step", about, params["message"]) or (None, None)
             self._ask_permission(rpc_id, acp_chat_events.tool_question_asked(about, params["message"], call, given), call, by_question=True)
             return
-        elicitation_id = "el-" + uuid.uuid4().hex[:12]
-        message = str(params.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
-        plan_approval = is_plan_approval(message, schema)
+        message = str(params.get("message") or "")
+        if is_plan_approval(message, schema):
+            sentence, title, shown = acp_chat_events.plan_asked(message)
+            self._ask_plan(rpc_id, sentence, title, shown, acp_chat_events.find_plan(self._omp_session_file(), title, shown),
+                           schema["properties"]["value"]["enum"])
+            return
+        self._ask_question(rpc_id, message.strip()[:_MAX_MESSAGE_CHARS], schema)
+
+    def _ask_plan(self, rpc_id: Any, sentence: str, title: Optional[str], shown: Optional[str], found: "Optional[acp_chat_events.Plan]",
+                  values: list[str]) -> None:
+        """The card with the whole plan. When it is not certain that it is
+        whole, it says so and does not offer to approve it. The one place
+        that decides it: no layer behind the daemon takes less."""
+        if len(sentence) > acp_chat_events.PLAN_SENTENCE_CHARS:
+            found = None
+        approve = acp_chat_events.PLAN_APPROVE if acp_chat_events.PLAN_APPROVE in values else values[0]
+        choices = [{"const": v, "title": v, **({"code": code} if (code := acp_chat_events.PLAN_CODES.get(v)) else {})}
+                   for v in values if found is not None or v != approve]
+        schema = {"type": "object", "properties": {"value": {"type": "string", "oneOf": choices}}, "required": ["value"]}
+        text = found.text if found is not None else shown
+        message = (sentence if text is None else f"{sentence}\n{text}").strip()
+        self._ask_question(
+            rpc_id, message if found is not None else message[:_MAX_MESSAGE_CHARS], schema, plan_approval=True,
+            plan_title=title[:300] if title else None,
+            plan=None if found is None else {"found": found, "asked": (sentence, title, shown), "values": values, "approve": approve})
+
+    def _plan_has_changed(self, elicitation_id: str, content: Any) -> bool:
+        """Somebody approves a plan that is another one by now, and the agent
+        works from the file: then the card is over, and the new plan is a new
+        question."""
         with self._lock:
+            pending = self._elicitations.get(elicitation_id)
+        plan = (pending or {}).get("plan")
+        if plan is None or not isinstance(content, dict) or content.get("value") != plan["approve"]:
+            return False
+        found = plan["found"]
+        if all(acp_chat_events.read_plan(path) == found.text for path in found.files):
+            return False
+        now = acp_chat_events.plan_again(found, plan["asked"][1])
+        with self._lock:  # one step: a turn that ends meanwhile finds the old card or the new one
+            if self._elicitations.get(elicitation_id) is not pending:
+                return False  # somebody was faster: `not_pending`
+            del self._elicitations[elicitation_id]
+            self._emit_transcript(self._mapper.map_elicitation_result(elicitation_id, "expired", reason="plan_changed"))
+            self._journal_do("request_closed", elicitation_id, "expired", reason="plan_changed")
+            self._ask_plan(pending["rpcId"], *plan["asked"], now, plan["values"])
+        return True
+
+    def _ask_question(self, rpc_id: Any, message: str, schema: dict, *, plan_approval: bool = False,
+                      plan_title: Optional[str] = None, plan: Optional[dict] = None) -> None:
+        """The card of a question, its row, and both records."""
+        elicitation_id = "el-" + uuid.uuid4().hex[:12]
+        cut = plan_approval and plan is None
+        with self._lock:  # one step: whatever ends it writes behind these lines
             self._elicitations[elicitation_id] = {
                 "id": elicitation_id, "rpcId": rpc_id, "message": message,
-                "schema": schema, "at": _now_iso(), "planApproval": plan_approval,
+                "schema": schema, "at": _now_iso(), "planApproval": plan_approval, "plan": plan,
             }
-        self._emit_transcript(self._mapper.map_elicitation(
-            elicitation_id, message, schema, plan_approval=plan_approval,
-            counted=acp_journal_mapper.only_counts(message, schema),
-        ))
-        self._journal_do("question_opened", elicitation_id, message, schema, plan_approval)
+            self._write_state()  # first: the next daemon ends the cards it finds there
+            self._emit_transcript(self._mapper.map_elicitation(
+                elicitation_id, message, schema, plan_approval=plan_approval, plan_cut=cut, plan_title=plan_title,
+                counted=acp_journal_mapper.only_counts(message, schema),
+            ))
+            self._journal_do("question_opened", elicitation_id, message, schema, plan_approval, cut, plan_title)
         if self._journal is not None:
             due = threading.Timer(self.QUESTION_WAITS_S, self._journal_do, ("question_due", elicitation_id))
             due.daemon = True
             due.start()
-        self._write_state()
 
     # ------------------------------------------------------------------
     # sinks + state
@@ -5085,6 +5204,8 @@ def validate_content(schema: dict, content: Any) -> Optional[str]:
 
 #: Ops about one message, named by its id.
 MESSAGE_OPS = ("withdraw", "delivery")
+#: The answer of `open` when no next try is waited for.
+NOTHING_TO_OPEN = {"ok": False, "error": "nothing_to_open"}
 
 
 def _early_delivery(kept: dict) -> dict:
@@ -5151,7 +5272,7 @@ def taken_back(taken: list[dict], kept: list[dict], lost: Collection[str] = ()) 
 #: Every op of `dispatch`. The other lists (`acp_chat_ctl.OPS`, the host
 #: bridge's) are held against it in the tests.
 OPS = ("prompt", "new_session", "queue_clear", *MESSAGE_OPS, "cancel", "cancel_turn", "config", "answer", "state",
-       "switch", "stop_for_switch")
+       "switch", "stop_for_switch", "open")
 
 
 def dispatch(session: ChatSession, request: dict) -> dict:
@@ -5176,6 +5297,8 @@ def dispatch(session: ChatSession, request: dict) -> dict:
                                    request_id=request.get("requestId"))
     if op == "queue_clear":
         return session.queue_clear()
+    if op == "open":
+        return session.open_now()
     if op in MESSAGE_OPS:
         return session.message_op(op, request.get("messageId"))
     if op == "cancel":

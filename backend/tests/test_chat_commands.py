@@ -20,6 +20,7 @@ from app.routers import chat_commands
 from app.services import agent_chat_input, chat_messages, chat_record
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.services.chat_core import state
+from app.services import chat_place
 from app.services.chat_place import REFUSALS
 from app.services.reference_ingest import MAX_BYTES
 from app.utils import utcnow
@@ -56,7 +57,7 @@ class Wire:
             return call
 
         return SimpleNamespace(cancel=op("cancel", {"ok": True}), state=op("state", {"ok": True, "busy": False}),
-                               answer=op("answer", {"ok": True, "status": "answered"}), config=op("config", {"ok": True}))
+                               open_now=op("open", {"ok": True}), answer=op("answer", {"ok": True, "status": "answered"}), config=op("config", {"ok": True}))
 
 
 @pytest.fixture
@@ -98,7 +99,7 @@ def _no(status: int, reason: str) -> tuple:
     return status, {"detail": {"reason": reason}}
 
 
-ALL = [("/cancel", {}), (f"/requests/{QUESTION}/answer", {"action": "decline"}), ("/mode", {"mode": "plan"})]
+ALL = [("/open", None), ("/cancel", {}), (f"/requests/{QUESTION}/answer", {"action": "decline"}), ("/mode", {"mode": "plan"})]
 
 
 # ── Who, and on what ─────────────────────────────────────────────────────
@@ -160,7 +161,7 @@ async def test_a_chat_without_a_place_or_on_another_harness(ask, wire, place):
 
 @pytest.mark.parametrize("path, body", ALL)
 async def test_no_answer_from_the_agent_is_never_a_no(ask, wire, place, path, body):
-    for op in ("cancel", "answer", "config"):
+    for op in ("open", "cancel", "answer", "config"):
         wire.says[op] = AcpChatUnreachableError("gone")
     assert await ask(place.own, path, body) == _no(503, "agent_unreachable")
 
@@ -318,15 +319,19 @@ async def test_files_that_are_refused(ask, wire, place, tmp_path, monkeypatch):
 
 
 async def test_the_state_says_what_the_chat_can_do(client, place, monkeypatch):
-    monkeypatch.setattr("app.services.acp_chat_transport.read_acp_chat_state", lambda _a: {"messageIds": True})
+    monkeypatch.setattr("app.services.acp_chat_transport.read_acp_chat_state", lambda _a: {"messageIds": True, **says})
+    says = {}
     await _knows(place.own)
     _u, auth = await _user()
 
     async def can():
         return (await client.get(f"{BASE}/{place.own}/entries", headers=auth)).json()["state"]["capabilities"]
 
-    assert await can() == {"cancel": "yes", "queue": "adapter", "messageIds": True, "attachments": ["file", "image"],
+    assert await can() == {"cancel": "yes", "queue": "adapter", "messageIds": True, "open": False, "attachments": ["file", "image"],
                            "attachmentLimits": {"bytes": MAX_BYTES, "count": 20}}
+    says["opensNow"] = True
+    chat_place._said.clear()
+    assert (await can())["open"] is True, "this image knows it"
     async with _db() as s:
         (await s.get(Chat, place.own)).harness = "unknown"
         await s.commit()
@@ -339,6 +344,15 @@ async def test_the_state_says_what_the_chat_can_do(client, place, monkeypatch):
     ("/mode", {"mode": "x" * 65}), (f"/requests/{QUESTION}/answer", {}), ("/attachments", {"file": 1})])
 async def test_a_request_of_the_wrong_shape_has_a_code_too(ask, wire, place, path, body):
     assert await ask(place.own, path, body) == _no(422, "bad_request") and wire.calls == []
+
+
+@pytest.mark.parametrize("said, answer", [
+    ({"ok": True}, (202, {})), ({"ok": False, "error": "nothing_to_open"}, _no(409, "nothing_to_open")),
+    ({"ok": False, "error": "unknown_op"}, _no(409, "unsupported")), ({"ok": False, "error": "odd"}, _no(409, "agent_refused"))], ids=str)
+async def test_the_next_try_comes_now(ask, wire, place, said, answer):
+    wire.says["open"] = said
+    assert await ask(place.own, "/open") == answer
+    assert [c[:2] for c in wire.calls] == [("open", None)]
 
 
 async def test_that_is_no_chat_id_at_all(ask):

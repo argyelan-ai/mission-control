@@ -51,7 +51,7 @@ for the state document.
 | `plan` | `items` | `items`: `{content, status}`, `content` a text, `status`: `pending` `in_progress` `completed`, any other is `pending` |
 | `error` | `code`, `text`, `data` | `code`: `a-z0-9_` or null · text: `text` · number: `chars` · yes/no: `incomplete` · `data`: texts, numbers and yes/no only |
 | `notice` | `code`, `text`, `data` | the same: `code`, `text`, `chars`, `incomplete`, `data` |
-| `request`, a question | `message`, `schema` | `message`: a text · `counted`: `true`, the message only says how many questions there are ("Answer 2 questions"), so a client can say that in its own language; missing: show the message · `schema`: an object with at least one property of a known type, or **null**: then the question is shown and cannot be filled in · `plan_approval`: yes/no · `call`: text or null, the `call` of the step that asks it. A client leaves that step out, also after the answer: the question's own row says what was asked and answered. Only a step that failed is shown |
+| `request`, a question | `message`, `schema` | `message`: a text · `counted`: `true`, the message only says how many questions there are ("Answer 2 questions"), so a client can say that in its own language; missing: show the message · `schema`: an object with at least one property of a known type, or **null**: then the question is shown and cannot be filled in · `plan_approval`: yes/no: the program asks whether a plan may be carried out. Then `message` is its sentence, and after the first line break the whole plan, as markdown · `plan_title`: text · `plan_cut`: `true`, not all of the plan is here, or the program did not say that it is; the form can then be without any choice, and declining still works; approving is then not among the choices, and a client says why · a choice in `oneOf` can have a `code` (`plan_approve`, `plan_refine`): a fixed choice of the program that a client can say in its own language; missing: show its `title` · `call`: text or null, the `call` of the step that asks it. A client leaves that step out, also after the answer: the question's own row says what was asked and answered. Only a step that failed is shown |
 | `request`, a permission | `choices` | `title`, `call`: text or null · `tool_kind`, `input`: as in `tool` · `choices`: `{id, name}`, texts, and `kind`; one without a real `id` is left out, never a button. `lasts: true`: it counts for more than this one time, whatever its name says, and `covers`: `{tool, until}` for what (`tool`: text or null, `until`: `session` or null). Answered: `answer` is `{"choice": id}`. Not answered: `expired`, and `reason` says why |
 | `turn` | | `trigger`: `message` `harness` or null · `cause`: `{kind, text, native_ref}`, texts · `reason`: `completed` `cancelled` `error` `interrupted`, else missing · `code`: as in `error` · text or null: `message`, `model`, `effort`, `stop_reason`, `detail`, `by`, `background` · numbers: `attempt`, and inside `usage` and `context` · `cost`: texts and numbers |
 
@@ -151,7 +151,7 @@ it says so: `working`, `canStop` and `turn.status` are `unknown`, `background` i
  "mode":{"value":"default","options":[{"value":"plan","name":"Plan"}]},"options":[…],"settingsFrom":"chat",
  "context":{"used":9639,"size":1048576,"usedPct":0.9,"at":"…"},
  "adapter":{"alive":"yes","heardAt":"…","version":"18.14.2"},"record":{"complete":true},
- "capabilities":{"cancel":"yes","queue":"adapter","messageIds":true,"attachments":["file","image"],
+ "capabilities":{"cancel":"yes","queue":"adapter","messageIds":true,"open":true,"attachments":["file","image"],
                  "attachmentLimits":{"bytes":26214400,"count":20}},"canSend":true,"paused":false}
 ```
 
@@ -174,7 +174,7 @@ it says so: `working`, `canStop` and `turn.status` are `unknown`, `background` i
 | `record.complete` | `false`: something of this chat is missing, see the `gap` entries |
 | `canSend` | whether **this reader** may write here: an admin, the chat is not archived, and its agent exists. `false`: no field and no send button. The server decides on its own with every command |
 | `paused` | `true`: this chat stands still, because the chat core writes it and is switched off. What is shown is old, and sending is refused (`chat_paused`). Say so for as long as it is `true`, keep the text in the field, and offer no sending. Stop and taking back still work |
-| `capabilities` | what this chat can do, declared by its adapter (ADR-117 §9). `cancel`: `yes` (with everything the turn started) · `turn-boundary` · `no`. `queue`: `native` · `adapter` · `no`. `messageIds`: its program confirms a message by its id; only such a chat is for a client of these pages. `attachments`: the kinds of files, `attachmentLimits`: the size of one and the number per message. `null` = not declared. A client follows these words, never `harness` |
+| `capabilities` | what this chat can do, declared by its adapter (ADR-117 §9). `cancel`: `yes` (with everything the turn started) · `turn-boundary` · `no`. `queue`: `native` · `adapter` · `no`. `messageIds`: its program confirms a message by its id; only such a chat is for a client of these pages. `attachments`: the kinds of files, `attachmentLimits`: the size of one and the number per message. `null` = not declared. A client follows these words, never `harness` · `open`: does the program that runs now know `POST /open` |
 
 **Unknown is an answer, and there are two of them:**
 
@@ -201,6 +201,9 @@ about four times a second while it changes. Everything that is not finished, eac
 - `event` looks like that of the entry it will become, and `key` is that entry's key.
 - `message` and `thinking`: show the part as long as there is no entry with its key. `tool`: its entry is there
   since the step began; the part has the newer output while the entry says `running`.
+- `tool` with **`status: "writing"`**: the model is still writing the input of a step that has not begun: `name`, `input` with only the
+  `path`, or null while it is not known, and `chars`, how much of the input there is (an emoji counts 2), never what. It comes from a second on, at most
+  once a second. The key is the one of the step's entry, which takes its place. No entry ever has this status.
 - A frame replaces the one before it. An empty list: nothing is growing any more.
 - It has no id and is never stored. After a reconnect it comes again.
 - A chat without a state gets the events of today's chat streams instead (`chat_event`), never both.

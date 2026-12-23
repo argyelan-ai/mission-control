@@ -6802,6 +6802,7 @@
       "message_unknown": "the message is not there",
       "conflict": "the chat has moved on",
       "nothing_running": "nothing is running",
+      "nothing_to_open": "no new try is waited for",
       "turn_over": "that reply was over already, so nothing was stopped",
       "turn_not_alone": "it works on your next message now, so nothing was stopped. Press Stop again if you want",
       "agent_busy": "the agent is still working",

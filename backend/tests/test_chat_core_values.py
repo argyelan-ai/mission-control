@@ -104,7 +104,7 @@ FORM = {
     "error": fields(kind_=text, code_=maybe(code), data_=lambda v: isinstance(v, dict) and all(plain(x) for x in v.values()), **SAID, **BASE),
     "request": fields(
         kind_=text, type_=maybe(one_of("question", "permission")), status_=one_of("open", "answered", "declined", "cancelled", "expired"),
-        message=text, plan_approval=flag, title=maybe(text), tool_kind=one_of(*TOOL), call=maybe(text), input=maybe(command_input),
+        message=text, plan_approval=flag, plan_cut=lambda v: v is True, title=maybe(text), tool_kind=one_of(*TOOL), call=maybe(text), input=maybe(command_input),
         schema=maybe(fields(type_=one_of("object"), properties_=lambda p: isinstance(p, dict) and p and all(
             prop(x) for x in p.values()), required=each(text))),
         choices=each(fields(id_=text, name_=text, kind=maybe(text))), answer=anything, reason=maybe(text), ended_at=maybe(when), fingerprint=text, **BASE),

@@ -119,13 +119,14 @@ async def page(
 
 
 async def _can(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
-    from app.services.chat_place import shows_ids
+    from app.services.chat_place import shows
 
     can = capabilities_for(chat.harness).chat
     if can is None:
         return None
+    says = await shows(session, chat)
     return {
-        "cancel": can.cancel, "queue": can.queue, "messageIds": can.message_ids and await shows_ids(session, chat),
+        "cancel": can.cancel, "queue": can.queue, "messageIds": can.message_ids and "messageIds" in says, "open": "opensNow" in says,
         "attachments": list(can.attachments),
         "attachmentLimits": {"bytes": MAX_BYTES, "count": state.MAX_ATTACHMENTS},
     }

@@ -1588,6 +1588,18 @@ async def answer_elicitation(
     raise AcpChatRefusedError(str(error or "unknown"))  # _raise_for_acp_refusal only returns for card refusals
 
 
+async def open_now(agent, *, chat_id: str | None = None) -> None:
+    """The next try to start the chat's program comes now (``open``).
+    :class:`AcpChatRefusedError` ``nothing_to_open`` when none is waited for."""
+    if headless_chat_kind(agent) is None:
+        raise InputNotSupportedError()
+    answer = await _control_transport(agent, chat_id).open_now()
+    if answer.get("ok"):
+        return
+    _raise_for_acp_refusal(answer.get("error"), getattr(agent, "slug", ""), answer)
+    raise AcpChatRefusedError(str(answer.get("error") or "unknown"), answer)
+
+
 #: The mode without plan. Going back to it is never refused here: a chat
 #: whose agent offers no modes any more would keep every message out
 #: (docs/specs/chat-over-acp.md, "What the operator chose holds").

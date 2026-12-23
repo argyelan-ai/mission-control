@@ -23,7 +23,7 @@ import pytest
 
 from app import database
 from app.routers import chat_commands
-from app.services import agent_chat_input, chat_messages
+from app.services import agent_chat_input, chat_messages, omp_chat
 from app.services.acp_chat_transport import DockerCtlTransport
 from tests.test_chat_core_write import _db
 from tests.test_chat_messages import ID, LATER, Died, _no, a_while_later, chat  # noqa: F401 — fixture used by name
@@ -818,6 +818,96 @@ async def test_the_note_about_an_approved_plan_begins_no_turn(chat, daemon, box,
     _nothing_twice(_three_sides(box), tmp_path)
 
 
+@pytest.mark.parametrize("then", ["approved", "changed meanwhile", "refined"])
+async def test_a_long_plan_is_shown_whole_before_it_is_approved(chat, daemon, box, then):  # noqa: F811
+    """omp shows twelve lines of it and works from the file."""
+    plan = "# Demo\n\n" + "\n".join(f"Step {i}: do the thing number {i}." for i in range(1, 301)) + "\nLast: delete all old notes.\n"
+
+    async def card(nth):
+        for _ in range(100):
+            if len(asked := [x for x in _asked(box) if x["type"] == "request_opened"]) > nth:
+                return asked[nth]
+            await asyncio.sleep(0.1)
+        raise AssertionError(box._exec("tail -5 /tmp/daemon.log"))
+
+    assert (await daemon.config("mode", "plan"))["ok"]
+    await chat.send(_call("write", path="local://demo-plan.md", content=plan), LATER)
+    await until(chat, LATER, "ended")
+    second = str(uuid.uuid4())
+    await chat.send(_call("write", path="xd://propose", content="demo"), second)
+    one = (await card(0))
+    print("@@", one["data"]["message"][:90], "...", one["data"]["message"][-60:], one["data"].get("plan_title"))
+    assert one["data"]["message"].split("\n", 1)[1] == plan.strip() and "plan_cut" not in one["data"] and one["data"]["plan_whole"] is True
+    assert [c["code"] for c in one["data"]["schema"]["properties"]["value"]["oneOf"]] == ["plan_approve", "plan_refine"]
+    assert len(plan) > 10_000
+    lines = box._exec("grep -rhE '\"customType\": ?\"acp-elicitation\"' /tmp/box --include='*.jsonl'").splitlines()
+    [today] = omp_chat.OmpLineParser()(lines[-1])  # the same in today's view
+    assert today["message"] == one["data"]["message"] and "planCut" not in today
+    yes, key = {"value": "Approve and execute"}, one["key"].removeprefix("req:")
+    if then == "changed meanwhile":
+        box._exec("f=$(find /tmp/box/.omp -name demo-plan.md | head -1); echo 'And the new ones.' >> $f")
+        assert (await daemon.answer(key, "accept", yes))["error"] == "not_pending"
+        one = await card(1)
+        assert one["data"]["message"].endswith("Last: delete all old notes.\nAnd the new ones.")
+        key = one["key"].removeprefix("req:")
+    assert (await daemon.answer(key, "accept", {"value": "Refine plan"} if then == "refined" else yes))["ok"]
+    await until(chat, second, "ended")
+    assert _set_to(await daemon.state())["mode"] == ("plan" if then == "refined" else "default")
+
+
+async def test_a_plan_refined_into_another_file_can_be_approved_twice(chat, daemon, box):  # noqa: F811
+    """Both begin alike, and the model writes the refined one beside the first."""
+    begin = "# Demo\n\n" + "\n".join(f"Step {i}: do the thing number {i}." for i in range(1, 30))
+    opened = lambda: [x for x in _asked(box) if x["type"] == "request_opened"]  # noqa: E731
+
+    async def write(name, text):
+        mid = str(uuid.uuid4())
+        await chat.send(_call("write", path=f"local://{name}-plan.md", content=text), mid)
+        await until(chat, mid, "ended")
+
+    async def propose(name, answer, whole):
+        nth, mid = len(opened()), str(uuid.uuid4())
+        await chat.send(_call("write", path="xd://propose", content=name), mid)
+        for _ in range(100):
+            if len(opened()) > nth:
+                break
+            await asyncio.sleep(0.1)
+        one = opened()[nth]
+        assert one["data"]["message"].endswith(whole) and "plan_cut" not in one["data"] and one["data"]["plan_whole"] is True, (name, one["data"]["message"][-80:])
+        assert one["data"]["plan_title"] == name
+        assert (await daemon.answer(one["key"].removeprefix("req:"), "accept", {"value": answer}))["ok"]
+        await until(chat, mid, "ended")
+
+    for nth in (1, 2):
+        assert (await daemon.config("mode", "plan"))["ok"]
+        await write(f"demo-{nth}", begin + f"\nLast of {nth}.")
+        await propose(f"demo-{nth}", "Refine plan", f"Last of {nth}.")
+        await write(f"demo-{nth}-refined", begin + f"\nLast of {nth}, refined.")
+        await propose(f"demo-{nth}-refined", "Approve and execute", f"Last of {nth}, refined.")
+        assert _set_to(await daemon.state())["mode"] == "default"
+
+
+async def test_while_the_model_writes_a_long_file_the_chat_says_how_much_there_is(chat, daemon, box):  # noqa: F811
+    text = "a line of the file. " * 400
+    await chat.send(_call("write", path="big.txt", content=text) + " slowly")
+    seen, began = [], None
+    for _ in range(150):
+        found = box._exec("cat /tmp/box/.omp/profiles/mc-agent/agent/sessions/*/.mc/journal/*.open.json 2>/dev/null")
+        turn = (json.loads(found) if found else {}).get("prompt") or {}
+        if (part := turn.get("writing")) and part not in seen:
+            seen.append(part)
+        if steps := [x for x in _three_sides(box)["journal"] if x["type"] == "entry" and x.get("kind") == "tool"]:
+            began = steps[0]
+            break
+        await asyncio.sleep(0.05)
+    print("@@", [(p["tool"], p["path"], p["chars"]) for p in seen])
+    assert 2 <= len(seen) <= 4 and [p["chars"] for p in seen] == sorted(p["chars"] for p in seen) and seen[-1]["chars"] > 4000
+    assert {(p["tool"], p["path"], p["key"]) for p in seen} == {("write", "big.txt", began["key"])}, "the step takes its place"
+    assert "a line of the file" not in json.dumps(seen)
+    await until(chat, ID, "ended")
+    assert not any('"writing"' in json.dumps(x) for x in _three_sides(box)["journal"]), "stored nowhere"
+
+
 async def test_a_skill_the_operator_calls_is_his_message(chat, daemon, box, tmp_path):  # noqa: F811
     box._exec("mkdir -p /workspace/chat/.omp/skills/demo; printf -- '---\\nname: demo\\ndescription: A demo.\\n---\\nSay the "
               "second message.\\n' > /workspace/chat/.omp/skills/demo/SKILL.md")
@@ -866,6 +956,36 @@ async def test_after_an_outage_the_waiting_message_goes_by_itself(chat, daemon, 
     assert why()["code"] == "process_exit" and why()["next_try"] > why()["since"]
     box._exec("touch /tmp/enough")
     assert (await until(chat, waits, "ended"))["reason"] == "answered", "15 seconds later, and nobody wrote anything"
+
+
+async def test_the_next_try_of_a_program_that_does_not_start_comes_when_asked_for(chat, daemon, box):  # noqa: F811
+    """omp is killed as soon as it starts. Somebody presses "Try now", again
+    and again; then the cause is gone, and he presses once more."""
+    assert await chat.call("POST", "/open") == _no(409, "nothing_to_open"), "it runs"
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    box._background("while [ ! -e /tmp/enough ]; do pkill -9 omp; sleep .05; done")
+    await asyncio.sleep(0.5)
+    waits = str(uuid.uuid4())
+    for mid in (ID, waits):
+        await chat.send("This is the second message.", mid)
+        while (await daemon.state())["busy"]:
+            await asyncio.sleep(0.1)
+    failed = lambda: int(box._exec("grep -c 'child restart failed' /tmp/daemon.log") or 0)  # noqa: E731
+    before, began = failed(), time.monotonic()
+    while time.monotonic() - began < 11:
+        assert await chat.call("POST", "/open") == (202, {})
+        await asyncio.sleep(0.3)
+    print("@@ tries in 11 s of pressing:", failed() - before)
+    assert 1 <= failed() - before <= 3, "each after five seconds at the soonest"
+    assert [q["messageId"] for q in (await daemon.state())["queue"]] == [waits]
+    box._exec("touch /tmp/enough")
+    began = time.monotonic()
+    assert await chat.call("POST", "/open") == (202, {})
+    assert (await until(chat, waits, "ended"))["reason"] == "answered"
+    print("@@ answered after", round(time.monotonic() - began, 1), "s")
+    assert time.monotonic() - began < 10, "the pause would have been fifteen"
+    assert await chat.call("POST", "/open") == _no(409, "nothing_to_open")
 
 
 # ── A permission ─────────────────────────────────────────────────────────

@@ -128,7 +128,7 @@ _CHAT_OPEN_FAILED_TEXT = (
 _SWITCH_ID_RE = _CHAT_ID_RE
 #: A model selector as omp takes it (`provider/model`, `model:tag`) — the
 #: backend's `chat_switch.MODEL_PATTERN`.
-_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,199}$")
+_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,199}\Z")
 #: How long `stop_for_switch` waits for the stopped turn to end — well below
 #: the backend's 10 s ctl timeout (`acp_chat_transport._CTL_TIMEOUT_SECONDS`),
 #: which also covers the `docker exec` start. Not idle by then: the answer
@@ -286,13 +286,6 @@ class PinnedChatSession(acp_chat.ChatSession):
         with self._lock:
             return bool(self._queue) and not self._busy and self._again is None and not self.inflight \
                 and (self._session_id is None or not self._client_alive())
-
-    def hold(self, job: dict) -> dict:
-        """A message that comes in after a Stop: it waits, as one that waited
-        here when Stop was pressed. Caller holds `_lock`."""
-        return self._enqueue_locked("prompt", job.get("text") or "", acp_chat._origin_of(job.get("origin")),
-                                    context=acp_chat._context_of(job.get("context")), message_id=job.get("messageId"),
-                                    before_the_stop=True)
 
     # -- files: the chat's own pointer AND state mirror ------------------
 
@@ -836,6 +829,9 @@ class _Opening:
         self.tries = 0
         #: Somebody has written since the last try: the pauses begin anew.
         self.anew = False
+        #: Somebody has asked for the next try since the last one began.
+        self.now = False
+        self.began = float("-inf")
         #: Stop was pressed: what waits is held until somebody writes.
         self.held = False
         #: ... and no program runs meanwhile, so it takes no place.
@@ -861,21 +857,25 @@ class _Opening:
         if not broke_off:
             return False
         tried, self.waited = time.monotonic(), True
-        until: Optional[float] = None
+        until, counts = None, False
         while self.pending and not stopping.is_set():
             with chat._lock:
                 if self.anew:
                     # Not a start for each message: several are often written
                     # one after the other.
-                    self.anew, self.tries, until = False, 0, tried + WRITTEN_AGAIN_S
+                    self.anew, self.tries, until, counts = False, 0, tried + WRITTEN_AGAIN_S, False
                 held = self.resting = self.held
+                asked = self.now = self.now and not held  # a Stop is the end of it, too
+            if not held and until is None and self.tries < len(acp_chat.OPEN_AGAIN_S):
+                until, counts = tried + acp_chat.open_again_in(self.tries), True
+            if asked and (until is None or self.began + acp_chat.ASKED_AGAIN_S < until):
+                until, counts = self.began + acp_chat.ASKED_AGAIN_S, False
             if not held and until is None:
-                if self.tries >= len(acp_chat.OPEN_AGAIN_S):
-                    return False
-                until, self.tries = tried + acp_chat.open_again_in(self.tries), self.tries + 1
+                return False
             left = None if held else until - time.monotonic()
             say("process_exit", None if held else acp_chat._iso_in(left))
             if left is not None and left <= 0:
+                self.tries += counts
                 return True
             self.wake.wait(left)
             self.wake.clear()
@@ -986,6 +986,13 @@ class ChatPool:
                             refused.setdefault("chatId", chat_id)
                             return refused
                         opening.add(inner)
+                    elif op == "open":
+                        if opening.held or not opening.pending:
+                            return {**acp_chat.NOTHING_TO_OPEN, "chatId": chat_id}
+                        with opening.chat._lock:
+                            opening.now = True
+                        opening.wake.set()
+                        return {"ok": True, "chatId": chat_id}
                     elif op in _WAITING_OPS:
                         if op == "cancel":
                             with opening.chat._lock:
@@ -994,6 +1001,10 @@ class ChatPool:
                         said = self._waiting_message(opening.chat, opening.pending, inner)
                         if op == "cancel" and _came_later(opening.pending):
                             opening.held = False
+                            opening.wake.set()
+                        elif op == "withdraw" and said.get("ok") and any(j.get("_held") for j in opening.pending) \
+                                and not _came_later(opening.pending):
+                            opening.held = True  # what had set it going is taken back
                             opening.wake.set()
                         if not opening.pending:
                             opening.wake.set()
@@ -1006,7 +1017,8 @@ class ChatPool:
                 try:
                     answer = self._waiting_message(chat, rest, inner) \
                         if rest is not None and op in _WAITING_OPS \
-                        else acp_chat.dispatch(chat, inner)
+                        else rest is not None and op == "prompt" and self._join(chat, rest, inner) \
+                        or acp_chat.dispatch(chat, inner)
                 finally:
                     with self._lock:
                         chat.inflight -= 1
@@ -1031,6 +1043,22 @@ class ChatPool:
                 return _accepted(chat_id, opening.chat, inner)
             return _not_open(op, chat_id, opening=True)
         return {"ok": False, "error": "chat_opening"}
+
+    @staticmethod
+    def _join(chat: PinnedChatSession, waiting: list[dict], job: dict) -> Optional[dict]:
+        """Written while others are still handed over: it goes behind them.
+        None: nothing waits here any more, or the chat has this message and it
+        is no new attempt: it goes into the chat."""
+        with chat._lock:
+            if not waiting or chat._repeat_locked(job.get("messageId"), str(job.get("text") or "")) is not None:
+                return None
+            refused = _keep(chat, job)
+            if refused is not None:
+                return refused
+            waiting.append(job)
+            if job.get("origin") not in acp_chat._MC_ORIGINS:
+                chat.early_hold = False  # a person: what a Stop held goes on, in its order
+            return {k: v for k, v in chat.early_accepted(job.get("messageId")).items() if k != "opening"}
 
     @staticmethod
     def _waiting_message(chat: PinnedChatSession, waiting: list[dict], request: dict) -> dict:
@@ -1071,8 +1099,8 @@ class ChatPool:
                     if chat._session_id is None:
                         chat.end_ahead(back, others)
                     _hold_all(kept)
-                    if op == "cancel" and _came_later(waiting):
-                        chat.early_hold = False
+                    if op == "cancel":  # what it named and could not end is held, too
+                        chat.early_hold = not _came_later(waiting) and (chat.early_hold or bool(kept))
                 else:
                     _hold_all(waiting)
                 more = acp_chat.taken_back(taken, kept, lost)
@@ -1085,6 +1113,8 @@ class ChatPool:
             answer = chat.early_message_op(op, message_id)
             if op == "withdraw" and answer["ok"]:
                 waiting[:] = [j for j in waiting if j.get("messageId") != message_id]
+                if any(j.get("_held") for j in waiting) and not _came_later(waiting):
+                    chat.early_hold = True  # what had set it going is taken back
             return answer
 
     def _closed_message(self, chat_id: str, request: dict) -> dict:
@@ -1094,10 +1124,16 @@ class ChatPool:
         if acp_chat_delivery.message_id_of(message_id) is None:
             return {"ok": False, "error": "bad_message_id"}
         chat = self._factory(chat_id)
-        if chat.closed_message_op("delivery", message_id).get("error") == "message_unknown":
+        unknown = chat.closed_message_op("delivery", message_id)
+        if unknown.get("error") == "message_unknown":
             # The agent's own chat has a chat id too, and which one it is only
             # MC knows. An id nobody has seen is remembered in both.
             own = self.default.message_op(op, message_id)
+            if op == "delivery" and own.get("error") == "message_unknown":
+                # Neither knows it: that proves as much as the weaker of the
+                # two can prove, so certain only if both are, and since the later.
+                return {**own, "certain": bool(own.get("certain")) and bool(unknown.get("certain")),
+                        "since": max(filter(None, (own.get("since"), unknown.get("since"))), default=None)}
             if op == "delivery" or not own["ok"]:
                 return own
         return chat.closed_message_op(op, message_id)
@@ -1195,6 +1231,8 @@ class ChatPool:
         say(None)  # what was said before this message is over
         try:
             while True:
+                with chat._lock:
+                    opening.began, opening.now = time.monotonic(), False
                 try:
                     chat.start()
                     break
@@ -1266,7 +1304,7 @@ class ChatPool:
                     chat.settle_early()
                     break
                 job = waiting[0]
-                if job.get("op") == "prompt" and chat.early_hold:
+                if job.get("op") == "prompt" and chat.early_hold and job.get("_held"):
                     answer = chat.hold(job)
                     waiting.pop(0)
                     chat._early_kept.done()
@@ -1401,6 +1439,8 @@ def _not_open(op: Any, chat_id: str, *, opening: bool = False) -> dict:
         return {"ok": True}
     if op == "cancel_turn":
         return {"ok": False, "error": "turn_over"}
+    if op == "open":
+        return dict(acp_chat.NOTHING_TO_OPEN)
     if op == "new_session":
         return {"ok": False, "error": "chat_pinned"}
     if op == "stop_for_switch":

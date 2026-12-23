@@ -250,7 +250,7 @@ _LOCATION_LEN = 500
 _IMAGE_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 _MAX_IMAGE_BYTES = 10 * 1024 * 1024
 _MAX_IMAGES = 8
-_MEDIA_NAME_RE = re.compile(r"^[a-f0-9]{64}\.(?:png|jpg|webp|gif)$")
+_MEDIA_NAME_RE = re.compile(r"^[a-f0-9]{64}\.(?:png|jpg|webp|gif)\Z")
 
 
 def sniff_image_mime(data: bytes) -> Optional[str]:
@@ -411,7 +411,7 @@ _KIND_TO_NAME = {
 
 
 #: A tool name as omp writes it (``ask``, ``browser``, ``web_search`` …).
-_TOOL_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
+_TOOL_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}\Z")
 
 #: How much of omp's own session file the name lookup reads (from the end):
 #: the call was written moments ago, so it sits near the end.
@@ -800,6 +800,109 @@ def is_asked_about(tool: str, given: Any, message: str) -> bool:
     return code.startswith(asked[1]) if asked[2] else code.strip() == asked[1].strip()
 
 
+# -- a plan to approve ----------------------------------------------------
+
+#: omp's question about a plan (18.14.2): the title, an empty line, and of the plan its first
+#: twelve lines, with "\u2026" when there are more. After a yes the agent works
+#: from the file.
+_PLAN_ASKED = re.compile(r'(Approve plan "(.*?)" and start implementation\?)(?:\n\n(.*))?', re.DOTALL)
+_PLAN_LINES = 12
+#: omp's sentence has the title in it. With a longer one the plan is not
+#: whole. A plan of _INPUT_MAX_CHARS and its sentence is what every layer
+#: behind the daemon must take (``omp_chat._PLAN_CHARS``).
+PLAN_SENTENCE_CHARS = 4000
+#: What omp calls its two choices, and what they are called for a view.
+PLAN_APPROVE = "Approve and execute"
+PLAN_CODES = {PLAN_APPROVE: "plan_approve", "Refine plan": "plan_refine"}
+
+
+def plan_asked(message: str) -> tuple[str, Optional[str], Optional[str]]:
+    """omp's sentence, the title in it, and what it shows of the plan."""
+    found = _PLAN_ASKED.fullmatch(message)
+    return (found[1], found[2], found[3]) if found is not None else (message, None, None)
+
+
+def _as_omp_shows(plan: str) -> str:
+    lines = plan.split("\n")
+    return "\n".join(lines[:_PLAN_LINES]) + ("\n\u2026" if len(lines) > _PLAN_LINES else "")
+
+
+def _read_beginning(path: Path) -> Optional[str]:
+    """So much of a file that a plan fits in, and one byte more. None: it
+    cannot be read, or it is a link, which can lead anywhere."""
+    fh = open_regular(path, follow=False)
+    if fh is None:
+        return None
+    try:
+        with fh:
+            return fh.buffer.read(4 * _INPUT_MAX_CHARS + 1).decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def read_plan(path: Path) -> Optional[str]:
+    """The whole file; None when it cannot be read or is too long to be read
+    by anybody."""
+    text = _read_beginning(path)
+    return text if text is not None and len(text) <= _INPUT_MAX_CHARS else None
+
+
+#: More plans than that in one session are not looked through.
+_PLANS = 200
+
+
+@dataclass(frozen=True)
+class Plan:
+    path: Path
+    text: str
+    #: Every file it can be: they had the same text, or this one was chosen.
+    files: tuple[Path, ...]
+
+
+def find_plan(session_file: Optional[Path], title: Optional[str], shown: Optional[str]) -> Optional[Plan]:
+    """The plan file of this session that omp asks about, and all of it. None
+    when it is not certain which one that is."""
+    if session_file is None or shown is None:
+        return None
+    folder = session_file.with_suffix("") / "local"
+    try:
+        if folder.is_symlink() or folder.parent.is_symlink():
+            return None
+        files = [p for p in folder.iterdir() if re.search(r"plan\.md$", p.name, re.I) and (p.is_symlink() or p.is_file())]
+    except OSError:
+        return None
+    if len(files) > _PLANS:
+        return None
+    # One that cannot be read counts: it can be the one that is meant.
+    return _which_plan([p for p in files if (text := _read_beginning(p)) is None or _as_omp_shows(text) == shown], title)
+
+
+def plan_again(plan: Plan, title: Optional[str]) -> Optional[Plan]:
+    """The same after a file has changed."""
+    return _which_plan(list(plan.files), title)
+
+
+def _which_plan(files: list[Path], title: Optional[str]) -> Optional[Plan]:
+    """omp takes the file named after the title it was given, else the newest
+    one. Several can begin alike: a refined plan is often a file of its own.
+    With the same text it does not matter which; else it has to be the one
+    with the title's name and the newest."""
+    texts = {p: read_plan(p) for p in files}
+    try:
+        times = {p: p.stat().st_mtime_ns for p in files}
+    except OSError:
+        return None  # one went away while it was looked at
+    if not files or None in texts.values():
+        return None
+    newest = max(files, key=times.__getitem__)
+    named = f"{re.sub(r'-plan$', '', title or '', flags=re.I)}-plan.md"
+    if len(set(texts.values())) == 1:
+        return Plan(newest, texts[newest], tuple(files))
+    if newest.name != named or list(times.values()).count(times[newest]) > 1:
+        return None
+    return Plan(newest, texts[newest], (newest,))
+
+
 def _whole_or_not(asked: dict[str, Any]) -> dict[str, Any]:
     """Whole or not at all: whoever allows half of a command allows the other
     half too, without having seen it."""
@@ -1058,18 +1161,21 @@ class ACPEventMapper:
 
     def map_elicitation(
         self, elicitation_id: str, message: str, schema: dict[str, Any],
-        *, plan_approval: bool = False, counted: bool = False, permission: bool = False,
+        *, plan_approval: bool = False, plan_cut: bool = True,
+        plan_title: Optional[str] = None, counted: bool = False, permission: bool = False,
         asked: Optional[dict[str, Any]] = None,
     ) -> list[dict[str, Any]]:
         """An open question (``elicitation/create``) -> one visible
         ``custom_message``/``acp-elicitation`` line. ``schema`` is the
         already-cleaned ``requestedSchema`` (see acp_chat.clean_schema)."""
         text = str(message or "").strip() or "?"
+        if not plan_approval:  # that one is whole, or cut already and says so
+            text = text[:_RESULT_TRUNCATE_LEN]
         return self._flush_text() + [
             {
                 "type": "custom_message",
                 "customType": ELICITATION_CUSTOM_TYPE,
-                "content": text[:_RESULT_TRUNCATE_LEN],
+                "content": text[:_RESULT_TRUNCATE_LEN],  # for a reader that knows no cards
                 "display": True,
                 "attribution": "agent",
                 "id": self._next_id(),
@@ -1077,11 +1183,14 @@ class ACPEventMapper:
                 "timestamp": _now_iso(),
                 "data": {
                     "elicitationId": elicitation_id,
-                    "message": text[:_RESULT_TRUNCATE_LEN],
+                    "message": text,
                     "schema": schema,
                     # omp's plan approval (acp_chat.is_plan_approval): the card
                     # offers "Cancel (stops agent)" instead of "Skip".
                     "planApproval": bool(plan_approval),
+                    # Only a plan that is said to be whole can be approved.
+                    **({"planCut" if plan_cut else "planWhole": True} if plan_approval else {}),
+                    **({"planTitle": plan_title} if plan_title else {}),
                     # The message only says how many questions there are.
                     **({"counted": True} if counted else {}),
                     # The message is what the agent wants to do, shortened.
@@ -1091,13 +1200,16 @@ class ACPEventMapper:
         ]
 
     def map_elicitation_result(
-        self, elicitation_id: str, status: str, content: Optional[dict[str, Any]] = None
+        self, elicitation_id: str, status: str, content: Optional[dict[str, Any]] = None,
+        reason: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """What became of a question -> one ``custom``/``acp-elicitation-result``
         line (state for the card, never a row of its own)."""
         data: dict[str, Any] = {"elicitationId": elicitation_id, "status": status}
         if content:
             data["content"] = content
+        if reason:
+            data["reason"] = reason
         return [
             {
                 "type": "custom",
@@ -1933,13 +2045,13 @@ def mc_sink_dir(folder: Path) -> Path:
     return target
 
 
-def open_regular(path: Path) -> Optional[Any]:
+def open_regular(path: Path, *, follow: bool = True) -> Optional[Any]:
     """``path`` opened for reading as text when it is a regular file, else
-    None. Never blocks: a FIFO named like a session would hang a plain
-    ``open()`` until a writer comes (non-blocking open, then a type check on
-    the open file). The caller closes the handle. Never raises."""
+    None. ``follow=False``: a link is none. Never blocks: a FIFO named like a
+    session would hang a plain ``open()`` until a writer comes (non-blocking
+    open, then a type check on the open file). The caller closes the handle. Never raises."""
     try:
-        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | (0 if follow else os.O_NOFOLLOW))
     except OSError:
         return None
     try:

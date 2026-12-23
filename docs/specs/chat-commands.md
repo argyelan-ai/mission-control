@@ -43,7 +43,7 @@ today's view. A client has no second rule for them.
 `delivery` in the answers below is `{"state": <word>, "attempt": 1, "reason"?: "…"}`.
 
 **From the moment a message is accepted it is in `state.queue`**, from MC's own table, and it leaves the queue when it
-is an entry or was taken back. So the state document exists as soon as MC holds a message of the chat; what else is
+is an entry or was taken back. After a Try again the entry of an earlier attempt does not count: where the journal writes turns (an earlier attempt has one), the new attempt stays in the queue until a turn of that attempt has begun. So the state document exists as soon as MC holds a message of the chat; what else is
 not known there is `unknown` ([chat-entries.md](chat-entries.md)). Until the device that sent it sees it there, it shows its own bubble.
 A message that stays `accepted` for a minute: the client asks for it (`GET`). Only then the server asks the chat's
 program, and what it hears stands in the queue afterwards.
@@ -202,7 +202,8 @@ messages back, so that none of them begins the next turn.
   image from before this ignores `others`. The agent's program remembers the ids that are still on their way for a minute and in memory only:
   when it is started anew in that minute, such a message runs. When its disk is full, an own message can come back in `kept`: it still
   waits, and runs before what was written later.
-- A Stop never starts anything: what one Stop holds is set going by a person's message after it, not by another Stop that does not know it.
+- A Stop never starts anything: what one Stop holds is set going by a person's message after it, not by another Stop that does not know it. Once a held one has begun because
+  of such a message, the rest follows, also when the message is taken back then: somebody did set it going, and sees it run.
 - What a person writes while the stop is still at work runs after it, and needs no second message. What was held before runs first.
 - **`turn`**: the id of a turn (`state.turn.turns[].id`). The stop counts only while that turn runs, and the agent's program decides that in
   the same step as the stop. **409** `turn_over`: it was over already, and nothing was touched, no waiting message either. For a stop that was
@@ -293,6 +294,18 @@ approval it stops the agent).
 - **409** `agent_busy`: not while a turn runs or a question is open. **409** `unsupported`: this chat does not offer it.
   `default` is always taken: it is the way out of a plan mode that cannot be set again.
 
+### `POST /open`
+
+No body. The chat's program does not start and is tried again after a pause (`state.notOpen.nextTry`): the next try comes now.
+
+- **202** `{}`: taken. It is tried at once, but not sooner than 5 seconds after the last try began; `nextTry` says when. How it went says
+  the state: `notOpen` is gone, or has its next time. However often and from however many devices it is pressed until then, it is one try.
+  Pressed while a try is at work, one more follows if that one fails.
+- It changes nothing else: not what waits, and not how often it is still tried by itself. The pause after it is the one that would have come.
+- **409** `nothing_to_open`: no next try is waited for. The program runs, nothing waits, a Stop holds what waits, or it has given up; then a
+  message starts it.
+- **409** `unsupported`: an agent's image from before this. `capabilities.open` says beforehand whether the program knows it.
+
 ## Every refusal
 
 A test compares this table with the code (`backend/app/services/chat_place.py`, `REFUSALS`), in both directions.
@@ -312,6 +325,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `agent_busy` | mode, send | try again in a moment |
 | 409 | `chats_busy` | send, again, mode; `limit` and `chats` are beside it | say how many chats of this agent can work at once and which ones do (`chats`: `[{"chatId", "title"}]`, can be empty), and try again when one is done. A chat at rest makes room by itself. A place is for a program: a chat in which a Stop holds messages and no program runs takes none, and can get this answer itself when somebody writes in it |
 | 409 | `nothing_running` | cancel | nothing |
+| 409 | `nothing_to_open` | open | nothing |
 | 409 | `turn_over` | cancel, with `turn` | nothing: what was to be stopped is over |
 | 409 | `turn_not_alone` | cancel, with `turn` | say that the agent works on the next message now, and offer Stop again (without `turn`) |
 | 409 | `conflict` | answer | "already answered" |

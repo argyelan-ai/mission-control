@@ -282,6 +282,9 @@ line about it.
 {"type":"request_closed","key":"req:el-3f…","turn":"t-9c…","status":"answered","answer":{"q0":"Red"},"reason":null,"ts":"…"}
 ```
 
+A question with `plan_approval: true` has `plan_whole: true` when `message` holds the whole plan, else `plan_cut: true`. A reader takes one
+with neither as cut and does not offer to approve it.
+
 `status`: `answered` · `declined` · `cancelled` · `expired`. A chat needs the operator exactly while a
 request is open. A permission that a rule answers without asking anybody is **no** request and has no line.
 The last line of a key counts: **`request_opened` after `request_closed` under the same key opens it
@@ -344,7 +347,7 @@ section with the code) and is shown until then by its English `text`.
 | `turn_ended.code` | `empty_turn` (only tools, no text; reason `completed`) · `job_failed` · `mode_not_set` · `model_unreachable` · `no_end_seen` · `not_ended` · `process_exit` · `provider_error` · `restarted` · `rpc_error` · `session_replaced` · `stop_incomplete` |
 | `turn_ended.by` | `harness` · `adapter` · `next_start` |
 | `turn_ended.background` | `jobs` · `process` |
-| `request_closed.reason` | `null` · `agent_gone` · `expired_by_switch` · `process_exit` · `restarted` · `session_replaced` · `stopped` · `timeout` · `turn_ended` |
+| `request_closed.reason` | `null` · `agent_gone` · `expired_by_switch` · `plan_changed` · `process_exit` · `restarted` · `session_replaced` · `stopped` · `timeout` · `turn_ended` |
 | `opened.via` | `new_session` · `pointer` · `state` · `mc` · `restart` · `switch` · `model_change` · `load_failed` · `open_failed` |
 | `closed.reason` | `new_session` · `switch` · `load_failed` · `open_failed` · `shutdown` |
 | `gap.reason` | `not_written` · `error` (the writer failed at an event) · `changed_outside` (somebody else changed the file) |
