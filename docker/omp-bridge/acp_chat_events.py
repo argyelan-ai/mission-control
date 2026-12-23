@@ -120,6 +120,7 @@ import sys
 import threading
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1939,9 +1940,15 @@ class ChatEventSink:
     - append-only, whole lines, one ``write`` call per batch (the tailer
       polls at 0.3 s and reads byte-wise — partial multi-byte UTF-8 across
       polls can't happen because each line is flushed complete)
-    - degrades to a no-op when the directory/file is unavailable — never
-      raises into the ACP turn
+    - never raises into the ACP turn. Without a folder it is a no-op. A write
+      that fails later is NOT the end: the lines wait here, in order, and
+      every further write tries them first (``retry`` for the time when none
+      comes). ``problem`` says that something waits, ``lost`` how many lines
+      had to be given up because too much waited
     """
+
+    #: So much waits at most while nothing can be written.
+    MAX_WAITING_BYTES = 8 * 1024 * 1024
 
     def __init__(
         self, directory: Optional[Path], session_id: str, task_id: Optional[str] = None
@@ -1956,6 +1963,10 @@ class ChatEventSink:
         self._dir = directory
         self._session_id = session_id or "acp-session"
         self._path: Optional[Path] = None
+        self._waiting: "deque[bytes]" = deque()
+        self._waiting_bytes = 0
+        self.problem: Optional[dict] = None
+        self.lost = 0
         if directory is not None:
             ts = time.strftime("%Y-%m-%dT%H-%M-%S", time.gmtime())
             header = {
@@ -2061,14 +2072,54 @@ class ChatEventSink:
     def write(self, lines: list[str]) -> None:
         if not lines or self._path is None:
             return
+        for line in lines:
+            data = (line + "\n").encode("utf-8", "surrogatepass")
+            self._waiting.append(data)
+            self._waiting_bytes += len(data)
+        while self._waiting_bytes > self.MAX_WAITING_BYTES and len(self._waiting) > 1:
+            self._waiting_bytes -= len(self._waiting.popleft())
+            self.lost += 1
+        self.retry()
+
+    def retry(self) -> bool:
+        """Writes what waits. ``True``: nothing waits any more."""
+        if not self._waiting or self._path is None:
+            return not self._waiting
         try:
-            with open(self._path, "a", encoding="utf-8") as fh:
-                for line in lines:
-                    fh.write(line + "\n")
+            fd = os.open(self._path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
+            try:
+                self._append(fd)
+            finally:
+                os.close(fd)
+        except OSError as exc:
+            if self.problem is None:
+                self.problem = {"code": "not_written", "since": _now_iso()}
+                print(f"[acp-chat] ERROR the chat copy {self._path.name} takes no writes, its lines wait: {exc}",
+                      file=sys.stderr, flush=True)
+            self.problem.update(waiting=len(self._waiting), lost=self.lost,
+                                detail=f"{type(exc).__name__}: {exc}"[:300])
+            return False
+        if self.problem is not None:
+            self.problem = None
+            print(f"[acp-chat] the chat copy {self._path.name} takes writes again, {self.lost} line(s) lost",
+                  file=sys.stderr, flush=True)
+        return True
+
+    def _append(self, fd: int) -> None:
+        """All that waits, in one piece or not at all."""
+        size = os.fstat(fd).st_size
+        data = b"".join(self._waiting)
+        if self.problem is not None and size and os.pread(fd, 1, size - 1) != b"\n":
+            data = b"\n" + data  # half a line that could not be taken back
+        try:
+            done = 0
+            while done < len(data):
+                done += os.write(fd, data[done:])
         except OSError:
-            # Disk gone/ro — keep the run alive; the chat stays empty
-            # (honest) instead of the turn dying.
-            self._path = None
+            os.ftruncate(fd, size)
+            raise
+        self._waiting.clear()
+        self._waiting_bytes = 0
 
 
 class PreviewEventSink:

@@ -425,6 +425,7 @@ RAW = "\nraw-http-request=/tmp/box/.omp/profiles/mc-agent/logs/http-400-requests
     ("400 The model says no. (type=invalid_request_error)" + RAW, "400 The model says no."),
     (AUTH_TEXT, AUTH_TEXT),
     ("429 Too many requests, slow down." + RAW, "429 Too many requests, slow down."),
+    ("Retry budget exhausted after 10 retries: 429 Slow down.", "429 Slow down."),
     ("The template refused it, see /srv/engine/logs/today.txt for more", "The template refused it, see … for more"),
     ("raw-http-request=/tmp/x/y.json", "the provider gave no reason"),
 ])
@@ -872,3 +873,33 @@ def test_18_model_errors_is_standard_library_only():
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0])
     assert imported <= {"__future__", "json", "re", "typing", "dataclasses"}, imported
+
+
+# ── The copy that takes no writes ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize("room", [10 ** 6, 200])
+def test_a_copy_that_takes_no_writes_goes_on_by_itself(tmp_path, monkeypatch, room):
+    """No new line has to come for it, and a loss is said in the chat."""
+    from test_acp_chat_interrupted import wait_for
+
+    monkeypatch.setattr(acp_chat.ChatSession, "COPY_RETRY_S", 0.05)
+    monkeypatch.setattr(acp_chat_events.ChatEventSink, "MAX_WAITING_BYTES", room)
+    sess = make_session(tmp_path, FakeClient(session_result=SESSION_RESULT, turns=[{"chunks": ["The answer."], "usage": USAGE}]))
+    sess.start()
+    path = sess.transcript_path
+    kept = path.read_bytes()
+    path.unlink()
+    path.mkdir()
+    sess.prompt(PROMPT, origin=OPERATOR)
+    assert sess.wait_idle(timeout=5)
+    assert sess.state()["copy"]["problem"]["waiting"] > 0
+    path.rmdir()
+    path.write_bytes(kept)
+    assert wait_for(lambda: "copy" not in sess.state())
+    lines = read_lines(path)
+    if room > 200:
+        assert replies(lines) == ["The answer."] and codes(lines) == []
+    else:
+        assert codes(lines) == ["copy_incomplete"]
+    sess.close()

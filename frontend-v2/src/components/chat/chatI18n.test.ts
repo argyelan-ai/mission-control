@@ -203,6 +203,7 @@ const ERROR_CODES = [
   "turn_interrupted",
   "stop_incomplete",
   "session_held",
+  "copy_incomplete",
   "model_unreachable",
   "generic",
 ];
@@ -217,6 +218,7 @@ const ERROR_TEXT_KEYS = [
   "turn_interruptedBody",
   "stop_incompleteBody",
   "session_heldBody",
+  "copy_incompleteBody",
   "process_exitBody",
   "process_exit_restart_failedBody",
   "resendQuoteLabel",

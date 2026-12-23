@@ -142,6 +142,11 @@ _MODEL_UNREACHABLE_TEXT = (
 )
 _MODEL_UNREACHABLE_NEUTRAL_TEXT = "The model is not answering — check the Runtimes page."
 
+#: The chat copy could not be written for so long that lines had to be given
+#: up. Only there: the journal says it with a gap of its own.
+COPY_INCOMPLETE = "copy_incomplete"
+_COPY_INCOMPLETE_TEXT = "Part of this conversation could not be saved here."
+
 #: Stop and background work. `session/cancel` ends the turn, but a sub-agent
 #: the turn started is a background job of omp and works on without a single
 #: event (measured, omp 18.14.2). `/jobs kill all` ends the session's jobs and,
@@ -526,6 +531,8 @@ class ChatSession:
         # An error inside the journal's own code (`_journal_do`); a disk that
         # takes no lines is in the journal's status.
         self._journal_problem: Optional[dict] = None
+        #: Copies whose lines wait for a disk that takes them.
+        self._copies_waiting: "list[acp_chat_events.ChatEventSink]" = []
         self._lock_problem: Optional[dict] = None  # the session has no lock (`_claim`)
         # Messages that came before the first session was open (`open_later`);
         # None: it is open, or nobody asked for that way of starting.
@@ -1837,6 +1844,9 @@ class ChatSession:
             self._closed = True
             client, moving = self._client, self._moving
             pump, self._pump = self._pump, None
+            for sink in {id(s): s for s in [*self._copies_waiting, self._sink] if s is not None}.values():
+                if not sink.retry():
+                    logger.error("the chat copy misses its last %d line(s)", len(sink._waiting))
         if moving is not None:
             self._give_up_move(moving, _MOVE_STOPPED)
         if pump is not None:
@@ -2443,6 +2453,8 @@ class ChatSession:
                 "lastError": json.loads(json.dumps(self._last_error))
                 if self._last_error else None,
                 **({"journal": self._journal_status()} if self._journal is not None else {}),
+                **({"copy": {"ok": False, "problem": dict(self._copies_waiting[0].problem or {})}}
+                   if self._copies_waiting else {}),
                 **({"opening": True, "held": self._held} if self._early is not None else {}),
             }
 
@@ -3269,12 +3281,42 @@ class ChatSession:
                 ))
             except Exception:  # noqa: BLE001 — the chat view never kills the turn
                 logger.exception("transcript write failed")
+            self._look_after_copy(self._sink)
             # D7: a text segment is on record — a withheld snapshot of it
             # never follows it into the preview channel, and the next
             # segment's first snapshot goes out at once.
             if any(acp_chat_events.is_text_line(e) for e in entries):
                 self._throttle["pending"] = None
                 self._throttle["chars"] = -10 ** 9
+
+    #: Seconds until lines of the copy that wait are tried again although no
+    #: new one comes.
+    COPY_RETRY_S = 5.0
+
+    def _look_after_copy(self, sink: "acp_chat_events.ChatEventSink") -> None:
+        """Under `_lock`. The copy did not take its lines: they are tried
+        again until it does, also when another session is open by then. What
+        had to be given up is said in the chat."""
+        if sink.problem is not None:
+            if sink not in self._copies_waiting:
+                self._copies_waiting.append(sink)
+                timer = threading.Timer(self.COPY_RETRY_S, self._retry_copy, [sink])
+                timer.daemon = True
+                timer.start()
+            return
+        if sink.lost:
+            lost, sink.lost = sink.lost, 0
+            sink.write(acp_chat_events.ACPEventMapper.dump(self._mapper.map_chat_error(
+                COPY_INCOMPLETE, f"{lost} line(s)", _COPY_INCOMPLETE_TEXT)))
+
+    def _retry_copy(self, sink: "acp_chat_events.ChatEventSink") -> None:
+        with self._lock:
+            self._copies_waiting.remove(sink)
+            sink.retry()
+            if not self._closed or sink.problem is None:
+                self._look_after_copy(sink)
+            if not self._closed:
+                self._write_state()
 
     def _emit_preview(self, entries: list[dict]) -> None:
         if not entries:

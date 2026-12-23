@@ -4978,6 +4978,8 @@
       "turn_interrupted": "Unterbrochen",
       "session_held": "Anderswo geöffnet",
       "session_heldBody": "Ein anderer Prozess hat dieses Gespräch geöffnet, darum wird von hier nichts gesendet. Der Chat geht von selbst weiter, sobald der andere beendet ist.",
+      "copy_incomplete": "Ein Teil des Chats fehlt",
+      "copy_incompleteBody": "Der Speicher des Agenten nahm eine Zeit lang nichts an. Was dann gesagt wurde, fehlt hier.",
       "stop_incomplete": "Stopp nicht bestätigt",
       "stop_incompleteBody": "Die Antwort ist beendet, aber im Hintergrund arbeitet vielleicht noch etwas und ändert Dateien. Starte den Agenten neu, um sicher zu sein.",
       "model_unreachable": "Modell antwortet nicht",

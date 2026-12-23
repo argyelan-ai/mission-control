@@ -523,6 +523,71 @@ def test_sink_degrades_to_noop_on_unwritable_dir(tmp_path):
     sink.write(["{}"])  # must not raise
 
 
+def _texts(path):
+    return [json.loads(x)["x"] for x in path.read_text().splitlines()[1:]]
+
+
+def _line(x):
+    return json.dumps({"x": x})
+
+
+def test_one_failed_write_is_not_the_end_of_the_copy(tmp_path, monkeypatch, capsys):
+    """It took one, and the chat stood still until the next restart."""
+    sink = acp_chat_events.ChatEventSink(tmp_path, "s")
+    sink.write([_line(1)])
+    real, full = os.write, [True]
+
+    def write(fd, data):
+        if full[0]:
+            real(fd, data[:5])  # the disk takes a piece, and then no more
+            raise OSError(28, "No space left on device")
+        return real(fd, data)
+
+    monkeypatch.setattr(acp_chat_events.os, "write", write)
+    for n in (2, 3):
+        sink.write([_line(n)])
+    assert _texts(sink.path) == [1] and sink.path.read_bytes().endswith(b"\n"), "no half line stays"
+    assert (sink.problem["waiting"], sink.problem["lost"]) == (2, 0)
+    full[0] = False
+    assert sink.retry() and _texts(sink.path) == [1, 2, 3] and sink.problem is None
+    sink.write([_line(4)])
+    assert _texts(sink.path) == [1, 2, 3, 4]
+    assert capsys.readouterr().err.count("takes no writes") == 1, "said once, not with every line"
+
+
+def test_half_a_line_that_could_not_be_taken_back_breaks_only_itself(tmp_path, monkeypatch):
+    sink = acp_chat_events.ChatEventSink(tmp_path, "s")
+    real = os.write
+
+    def write(fd, data):
+        real(fd, data[:5])
+        raise OSError(5, "Input/output error")
+
+    with monkeypatch.context() as m:
+        m.setattr(acp_chat_events.os, "write", write)
+        m.setattr(acp_chat_events.os, "ftruncate", lambda *_a: (_ for _ in ()).throw(OSError(5, "x")))
+        sink.write([_line(1)])
+    assert sink.retry()
+    rows = sink.path.read_text().splitlines()
+    assert len(rows) == 3 and json.loads(rows[2]) == {"x": 1}
+
+
+def test_what_waits_has_a_limit_and_the_loss_is_counted(tmp_path, monkeypatch):
+    monkeypatch.setattr(acp_chat_events.ChatEventSink, "MAX_WAITING_BYTES", 40)
+    sink = acp_chat_events.ChatEventSink(tmp_path, "s")
+    path = sink.path
+    kept = path.read_bytes()
+    path.unlink()
+    path.mkdir()  # nobody can write a folder
+    for n in range(10):
+        sink.write([_line(n)])
+    assert sink.lost == 6 and sink.problem["waiting"] == 4
+    path.rmdir()
+    path.write_bytes(kept)
+    sink.write([_line(10)])
+    assert _texts(path) == [7, 8, 9, 10] and sink.lost == 7
+
+
 def test_session_dir_follows_omp_profile_not_pi_dir(tmp_path, monkeypatch):
     # Live finding 14.09.2026: with OMP_PROFILE set, omp itself keeps its agent
     # dir under $OMP_HOME/profiles/<profile>/agent — the path the compose bind

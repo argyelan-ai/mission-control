@@ -4978,6 +4978,8 @@
       "turn_interrupted": "Interrupted",
       "session_held": "Open elsewhere",
       "session_heldBody": "Another process has this conversation open, so nothing is sent from here. The chat goes on by itself as soon as that one has ended.",
+      "copy_incomplete": "Part of the chat is missing",
+      "copy_incompleteBody": "The agent's disk took no writes for a while. What was said then is missing here.",
       "stop_incomplete": "Stop not confirmed",
       "stop_incompleteBody": "The reply ended, but background work may still be running and changing files. Restart the agent to be sure.",
       "model_unreachable": "Model not responding",

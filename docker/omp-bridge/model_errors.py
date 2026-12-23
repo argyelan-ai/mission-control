@@ -311,7 +311,7 @@ def classify_chat_turn(*, stop_reason: str, final_text: str, error_text: str = "
             return NOTHING
         line, kind = _omp_error_line(message), MODEL_UNREACHABLE
         if line is None:
-            line, kind = for_people(message) or "the provider gave no reason", PROVIDER_ERROR
+            line, kind = for_people(_RETRY_BUDGET_RE.sub("", message)) or "the provider gave no reason", PROVIDER_ERROR
         forms = omp_line_forms(message, omp_retried)
         reply = reply_without_omp_line(text, forms)
         return ChatTurnVerdict(kind, line,
