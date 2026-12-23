@@ -46,6 +46,9 @@ logger = logging.getLogger(__name__)
 BATCH = 200
 #: How often the half-written answer is looked at while a turn is open.
 LIVE_S = 0.25
+#: How often it looks at a chat that has messages and no journal yet: why its
+#: program does not start stands in a file, and nothing wakes the stream for it.
+UNHEARD_S = 3.0
 #: So long it waits for an entry that is on its way.
 WAIT_FOR_ENTRY_S = 2.0
 #: What passes from today's live channels; everything else on them is either
@@ -222,6 +225,10 @@ def growing(state: dict[str, Any] | None) -> bool:
     return state is not None and bool(state["turn"]["turns"])
 
 
+def unheard(state: dict[str, Any] | None) -> bool:
+    return state is not None and not _from_journal(state) and bool(state["queue"])
+
+
 async def frames(user: Any, chat: Any, rev: int | None) -> AsyncGenerator[dict[str, str], None]:
     """The stream of ``chat`` for a client that holds ``rev``. ``chat`` is
     only asked for its id and its channel."""
@@ -259,10 +266,14 @@ async def frames(user: Any, chat: Any, rev: int | None) -> AsyncGenerator[dict[s
                     yield _frame("caught_up", {"rev": rev}, rev)
                     await sse.undisturbed(source.keep(user))
                     look_at = time.monotonic() + settings.sse_ping_interval
+                again_at = time.monotonic() + UNHEARD_S if unheard(state) else float("inf")
                 while True:
                     if (frame := await growth.frame(found)) is not None:
                         yield frame
-                    left = look_at - time.monotonic()
+                    now = time.monotonic()
+                    if now >= again_at and now < look_at:
+                        break
+                    left = min(look_at, again_at) - now
                     if left <= 0:
                         yield _frame("ping", {})
                         await sse.undisturbed(source.keep(user))

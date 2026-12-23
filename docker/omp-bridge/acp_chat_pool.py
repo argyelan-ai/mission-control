@@ -110,7 +110,7 @@ _CHAT_LOAD_FAILED_TEXT = (
     "Start a new chat to go on."
 )
 #: The card when a further chat could not open (child, handshake, MC).
-CHAT_OPEN_FAILED = "chat_open_failed"
+CHAT_OPEN_FAILED = acp_chat.CHAT_OPEN_FAILED
 _CHAT_OPEN_FAILED_TEXT = (
     "This chat could not be opened — the message was not sent."
 )
@@ -831,7 +831,8 @@ class _Opening:
                 self.anew, self.held = True, False
             self.wake.set()
 
-    def try_again(self, chat: PinnedChatSession, exc: Exception, stopping: threading.Event) -> bool:
+    def try_again(self, chat: PinnedChatSession, exc: Exception, stopping: threading.Event,
+                  say: Callable[[Optional[str], Optional[str]], None]) -> bool:
         """An outage, as in a chat that is open (`ChatSession._open_again`):
         what waits is tried again after a pause. False: it is no outage, it has
         lasted too long, or nothing waits any more."""
@@ -855,6 +856,7 @@ class _Opening:
                     return False
                 until, self.tries = tried + acp_chat.open_again_in(self.tries), self.tries + 1
             left = None if held else until - time.monotonic()
+            say("process_exit", None if held else acp_chat._iso_in(left))
             if left is not None and left <= 0:
                 return True
             self.wake.wait(left)
@@ -966,6 +968,7 @@ class ChatPool:
                         if op == "cancel":
                             with opening.chat._lock:
                                 opening.held = True
+                            opening.wake.set()  # so that it says it
                         said = self._waiting_message(opening.chat, opening.pending, inner)
                         if not opening.pending:
                             opening.wake.set()
@@ -1138,6 +1141,12 @@ class ChatPool:
     def _open(self, chat_id: str, opening: _Opening) -> None:
         chat = opening.chat
         error: Optional[BaseException] = None
+        since = acp_chat._now_iso()
+
+        def say(code: Optional[str], next_try: Optional[str] = None) -> None:
+            self.default.note_not_open(chat_id, {"since": since, "code": code, "nextTry": next_try} if code else None)
+
+        say(None)  # what was said before this message is over
         try:
             while True:
                 try:
@@ -1152,7 +1161,7 @@ class ChatPool:
                 except (acp_client.ACPError, OSError) as exc:
                     if not opening.waited:
                         logger.error("chat %s does not open: %s", chat_id, exc)
-                    if not opening.try_again(chat, exc, self._stopping):
+                    if not opening.try_again(chat, exc, self._stopping, say):
                         raise
         except BaseException as exc:  # noqa: BLE001 — every failure is a card
             error = exc
@@ -1168,6 +1177,8 @@ class ChatPool:
         try:
             if error is not None or closed:
                 given_up = opening.waited and not pending  # all of it was taken back
+                refused = isinstance(error, acp_chat.SessionLoadRefused)  # said in the chat's own journal
+                say(None if given_up or refused else CHAT_OPEN_FAILED)
                 if error is not None and not given_up and not isinstance(error, acp_chat.SessionLoadRefused):
                     logger.error("chat %s did not open: %s: %s", chat_id,
                                  type(error).__name__, error)
@@ -1176,6 +1187,7 @@ class ChatPool:
                     chat.early_failed()  # a card has said it
                 chat.close()
                 return
+            say(None)
             self._hand_over(chat, pending)
         finally:
             if error is None and not closed:

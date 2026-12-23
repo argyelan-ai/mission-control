@@ -239,6 +239,13 @@ def _notices(chat):  # noqa: F811
     return chat.sess.transcript_path.read_text().count('"still_closed"')
 
 
+def works(chat):  # noqa: F811
+    """The next turn runs until the gate opens."""
+    gate = threading.Event()
+    chat.child().turns = [{"chunks": ["ok"], "gate": gate}]
+    return gate
+
+
 def _ran(chat):  # noqa: F811
     return [x[0] for c in chat.children for x in c.ran_in]
 
@@ -347,13 +354,14 @@ def test_somebody_who_writes_begins_the_pauses_anew(chat, monkeypatch, short):  
 
 def test_the_clock_starts_nothing_beside_a_turn_that_runs(chat):  # noqa: F811
     """Somebody was quicker by a hair: the outage is over, one runs, one waits."""
-    chat.slow = 1
+    gate = works(chat)
     chat.sess.prompt("one", origin="operator")
     chat.sess.prompt("two", mode="queue", origin="operator")
     chat.sess._outage = True
     chat.sess._again = ring = object()
     chat.sess._open_again(ring)
     assert [j["text"] for j in chat.sess.state()["queue"]] == ["two"]
+    gate.set()
     assert chat.sess.wait_idle(8) and _ran(chat) == ["one", "two"]
 
 
@@ -375,10 +383,11 @@ def test_a_stop_while_it_tries_holds_the_rest(chat, monkeypatch, short):  # noqa
 
 def test_no_outage_no_trying(chat, monkeypatch, short):  # noqa: F811
     """What a Stop holds is held."""
-    chat.slow = 1
+    gate = works(chat)
     chat.sess.prompt("one", origin="operator")
     chat.sess.prompt("two", mode="queue", origin="operator")
     chat.sess.cancel()
+    gate.set()
     assert chat.sess.wait_idle(5)
     time.sleep(0.4)
     assert [j["text"] for j in chat.sess.state()["queue"]] == ["two"]

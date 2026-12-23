@@ -154,6 +154,19 @@ async def _begins_with(session: AsyncSession, chat: Chat) -> tuple[dict[str, Any
     return state.settings_from(offered, current=False) if isinstance(offered, list) and offered else None, model
 
 
+async def _not_open(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
+    """Why a chat that has never opened does not: it has no journal to say it
+    in, so its agent's program says it in the file with its state."""
+    from app.models.agent import Agent
+    from app.services.acp_chat_transport import headless_chat_kind, read_acp_chat_state
+
+    agent = await session.get(Agent, chat.legacy_agent_id) if chat.legacy_agent_id else None
+    if agent is None or headless_chat_kind(agent) is None:
+        return None
+    said = (await asyncio.to_thread(read_acp_chat_state, agent) or {}).get("chatsNotOpen")
+    return state.not_open(said.get(str(chat.id))) if isinstance(said, dict) else None
+
+
 async def _still_open(session: AsyncSession, chat_id: uuid.UUID, requests: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A journal can open a request once more that MC has settled. Its entry
     stays what it is, so nobody could answer it, and nobody is asked to."""
@@ -188,8 +201,14 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
         # MC's own knowledge, not the journal's: the pick, else nothing.
         "requested_model": (chat.model or "").strip() or follows, "begins_with": begins_with,
     }
-    doc = state.unknown_document(queue, **known) if facts is None else state.document(
-        {**facts, "queue": queue}, rev=chat.state_rev, **known)
+    if facts is None:
+        shut = await _not_open(session, chat) if queue else None
+        if shut is not None and shut["reason"] == "chat_open_failed":
+            # The program has given them up. Sent again, each is a new try.
+            queue = [{**m, "state": "lost"} for m in queue]
+        doc = state.unknown_document(queue, not_open=shut, **known)
+    else:
+        doc = state.document({**facts, "queue": queue}, rev=chat.state_rev, **known)
     return doc | {"title": await title_of(session, chat, doc["title"], queue), "canSend": await may_command(session, user, chat)}
 
 

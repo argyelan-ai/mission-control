@@ -69,6 +69,8 @@ def _line(line: dict[str, Any], out: list[dict[str, Any]], steps: dict[str, dict
         _message(line["message"], base, out, steps)
     elif kind == "custom_message":
         hidden = line.get("display") is False
+        if not hidden and line.get("attribution") == "user":
+            base["by_operator"] = True  # a skill he called stands where his message would be
         out.append({**base, "kind": "left out", "what": "hidden message"} if hidden else
                    {**base, "kind": "report", "what": str(line.get("customType")), "text": _text(line.get("content"))})
     elif kind == "branch_summary" and isinstance(line.get("summary"), str) and line["summary"].strip():

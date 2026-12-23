@@ -778,5 +778,10 @@ async def test_after_an_outage_the_waiting_message_goes_by_itself(chat, daemon, 
         while (await daemon.state())["busy"]:
             await asyncio.sleep(0.1)
     assert [q["messageId"] for q in (await daemon.state())["queue"]] == [waits]
+    def why():
+        return [x["not_open"] for x in map(json.loads, box._exec(
+            "cat /tmp/box/.omp/profiles/mc-agent/agent/sessions/*/.mc/journal/*.jsonl").splitlines()) if "not_open" in x][-1]
+
+    assert why()["code"] == "process_exit" and why()["next_try"] > why()["since"]
     box._exec("touch /tmp/enough")
     assert (await until(chat, waits, "ended"))["reason"] == "answered", "15 seconds later, and nobody wrote anything"

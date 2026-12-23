@@ -148,6 +148,100 @@ async def test_what_the_shared_receiver_loses_is_found_by_the_third_count(case, 
 # ── One thing changed ────────────────────────────────────────────────────
 
 
+def _sent_again(sides, sent: str, wrote: str, m: str = "9", text: str = "And now?") -> None:
+    """A further message, and when the agent wrote it down."""
+    sent, wrote, n = f"2026-12-22T20:04:{sent}Z", f"2026-12-22T20:04:{wrote}Z", max(x["n"] for x in sides["journal"])
+    said = {"role": "user", "origin": "operator", "message": f"m-{m}", "text": text}
+    sides["journal"] += [
+        {"n": n + 1, "at": sent, "type": "turn_started", "turn": f"t-{m}", "trigger": "message", "message": f"m-{m}", "ts": sent},
+        {"n": n + 2, "at": sent, "type": "entry", "turn": f"t-{m}", "key": f"msg:m-{m}", "kind": "message", "ts": sent, "native_ref": f"u{m}", "data": said},
+        {"n": n + 3, "at": wrote, "type": "turn_ended", "turn": f"t-{m}", "reason": "completed", "ts": wrote}]
+    sides["own"].append({"type": "message", "id": f"u{m}", "timestamp": wrote, "message": {"role": "user", "content": [{"type": "text", "text": text}]}})
+
+
+@pytest.mark.parametrize("own, alone", [
+    ("he says report by-itself", "by-itself"), ("he report says", ""), ("he says note by-itself he says", "by-itself"),
+    ("he stopped report by-itself", "by-itself"), ("he failed report says", ""), ("report by-itself", "by-itself"),
+    ("he works report says report by-itself", "by-itself"), ("he says files says", ""), ("he says report by-itself skill says", "by-itself"),
+    ("he says report by-itself note more", "by-itself more"),
+])
+async def test_what_the_agent_did_by_itself_by_its_own_file(own, alone):
+    kinds = {"he": ("operator", {}), "report": ("report", {"what": "async-result"}), "note": ("left out", {"what": "hidden message"}),
+             "files": ("report", {"what": "fileMention"}), "skill": ("report", {"what": "skill-prompt", "by_operator": True}),
+             "stopped": ("failed", {"what": "aborted"}), "failed": ("failed", {"what": "error"})}
+    items = []
+    for n, word in enumerate(own.split()):
+        kind, data = kinds.get(word, ("agent", {}))
+        items.append(cc.Item(kind, word, None, None, str(n), None, data))
+        if word == "works":
+            items.append(cc.Item("step", "", None, None, str(n), None, {}))
+    found = cc._unasked(items)
+    assert " ".join(i.text for i in items if id(i) in found) == alone
+
+
+@pytest.mark.parametrize("before", ["a helper's report", "a note", "nothing"])
+@pytest.mark.parametrize("wrote", ["54.100", "59.900"])
+async def test_the_agent_did_something_by_itself_before_it_wrote_the_message_down(tmp_path, before, wrote):
+    """Sent at 53.900; from 53.944 the agent answers a helper."""
+    sides = load("wake")
+    _sent_again(sides, "53.900", wrote)
+    for n, line in enumerate(sides["own"]):
+        if line["type"] == "custom_message":
+            if before == "nothing":
+                del sides["own"][n]
+                break
+            line["display"] = before != "a note"
+    found = [d for d in judge(tmp_path, sides).differences if d.kind == "operator" and "agent's file" in d.what]
+    assert {d.reason for d in found} == {None if before == "nothing" else cc.WRITTEN_LATER}
+    assert len(found) == (1 if wrote == "54.100" else 2), "another place, and later another time too"
+
+
+async def test_a_message_ends_what_the_agent_did_by_itself(tmp_path):
+    """Behind the helper's report there is a message, and its answer is no
+    work of the agent's own any more."""
+    sides, at = load("wake"), "2026-12-22T20:04:56.500Z"
+    _sent_again(sides, "55.000", "55.010", "8", "How far?")
+    n = max(x["n"] for x in sides["journal"])
+    sides["journal"].append({"n": n + 1, "at": at, "type": "entry", "turn": "t-8", "key": "e:t-8:1", "kind": "message", "ts": at,
+                             "native_ref": "a8", "data": {"role": "assistant", "text": "Half way."}})
+    sides["own"].append({"type": "message", "id": "a8", "timestamp": at, "message": {
+        "role": "assistant", "content": [{"type": "text", "text": "Half way."}]}})
+    _sent_again(sides, "55.900", "56.600")
+    assert ("operator", "stands at another place than in the agent's file") in open_ones(judge(tmp_path, sides))
+
+
+@pytest.mark.parametrize("between", ["nothing", "files read along", "a note", "a helper's report", "a skill he called", "a step and a report"])
+async def test_an_answer_taken_for_the_agents_own_explains_nothing(tmp_path, between):
+    """The fault of 23 December: the journal says that the agent did it by
+    itself. The next message, which then stands at the wrong place, was the
+    only thing that told. It stands behind the first one, so nothing else
+    speaks against it."""
+    sides = load("queue")
+    first, second = [x["turn"] for x in sides["journal"] if x["type"] == "turn_started"][:2]
+    answer = next(x for x in sides["journal"] if x["type"] == "entry" and x["turn"] == first and x["key"].startswith("e:"))
+    asked = next(x for x in sides["journal"] if x["type"] == "entry" and x["turn"] == first and x["key"].startswith("msg:"))
+    early = (datetime.fromisoformat(answer["ts"].replace("Z", "+00:00")) - timedelta(milliseconds=2)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    assert asked["ts"] < early < answer["ts"]
+    for line in sides["journal"]:
+        if line["type"] == "turn_started" and line["turn"] == first:
+            line.update(trigger="harness", cause={"kind": "plan-mode-context", "text": "x"})
+        if line["type"] == "entry" and line["turn"] == second and line["key"].startswith("msg:"):
+            line["ts"] = early
+    n, his = next((n, x) for n, x in enumerate(sides["own"]) if (x.get("message") or {}).get("role") == "user")
+    note = {"type": "custom_message", "id": "x1", "timestamp": his["timestamp"], "content": "x", "attribution": "agent", "display": True}
+    step = {"type": "message", "id": "x0", "timestamp": his["timestamp"], "message": {"role": "assistant", "content": [
+        {"type": "text", "text": "I look."}, {"type": "toolCall", "id": "c9", "name": "bash", "arguments": {}}]}}
+    sides["own"][n + 1:n + 1] = {
+        "nothing": [], "a skill he called": [], "a helper's report": [{**note, "customType": "async-result"}],
+        "files read along": [{"type": "message", "id": "x1", "timestamp": his["timestamp"], "message": {
+            "role": "fileMention", "files": [{"path": "a.md", "lineCount": 3}]}}],
+        "a note": [{**note, "customType": "image-attachment-description", "display": False}],
+        "a step and a report": [step, {**note, "customType": "async-result"}]}[between]
+    if between == "a skill he called":
+        sides["own"][n] = {**note, "customType": "skill-prompt", "attribution": "user"}
+    assert ("operator", "stands at another place than in the agent's file") in open_ones(judge(tmp_path, sides))
+
+
 async def test_other_words_another_time_another_place(tmp_path):
     sides = load("queue")
     first = _in_journal(sides, "First answer")[-1]

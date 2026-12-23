@@ -604,6 +604,103 @@ async def test_an_agent_that_says_nothing(new_chat, said, harness):
     assert doc["mode"] is None and doc["options"] == [] and doc["settingsFrom"] is None
 
 
+SHUT = {"since": "2026-12-23T12:00:00Z", "code": "process_exit", "nextTry": "2026-12-23T12:00:15Z"}
+
+
+@pytest.fixture
+def waits_in_mc(monkeypatch):
+    """A message of a chat of which nobody has heard anything."""
+    async def waiting(_session, _chat_id, _known):
+        return [{"messageId": "m1", "attempt": 1, "origin": "operator", "state": "starting", "at": None, "text": "hello", "record": "mc"}]
+
+    monkeypatch.setattr("app.services.chat_messages.waiting", waiting)
+
+
+@pytest.mark.parametrize("said, not_open, word", [
+    (SHUT, {"since": SHUT["since"], "reason": "process_exit", "nextTry": SHUT["nextTry"]}, "starting"),
+    ({**SHUT, "code": "chat_open_failed", "nextTry": None}, {"since": SHUT["since"], "reason": "chat_open_failed", "nextTry": None}, "lost"),
+    ({**SHUT, "nextTry": None}, {"since": SHUT["since"], "reason": "process_exit", "nextTry": None}, "starting"),
+    ({"since": 5, "code": "<b>", "nextTry": []}, {"since": None, "reason": "process_exit", "nextTry": None}, "starting"),
+    ("junk", None, "starting"), (None, None, "starting"),
+])
+async def test_a_chat_that_has_never_opened_says_why(new_chat, waits_in_mc, monkeypatch, said, not_open, word):
+    from app.services.chat_core import read
+
+    real = read._not_open
+
+    async def of_this_chat(session, chat):
+        monkeypatch.setattr("app.services.acp_chat_transport.read_acp_chat_state",
+                            lambda _a: {"chatsNotOpen": {str(chat.id): said, "another": SHUT}})
+        return await real(session, chat)
+
+    monkeypatch.setattr(read, "_not_open", of_this_chat)
+    doc = await new_chat({})
+    assert doc["notOpen"] == not_open and [m["state"] for m in doc["queue"]] == [word]
+
+
+async def test_a_chat_with_a_journal_says_there_why_it_does_not_open(told):
+    told.say("message", id="m1", status="accepted", attempt=1, queued=True, text="one")
+    shut = {"since": "2026-12-23T12:00:00Z", "code": "process_exit", "next_try": None}
+    told.say("state", not_open=shut)
+    assert told.doc()["notOpen"] == {"since": shut["since"], "reason": "process_exit", "nextTry": None}
+    assert [m["state"] for m in told.doc()["queue"]] == ["queued"], "the program still has it"
+    told.say("state", mode="plan")
+    assert told.doc()["notOpen"] is not None, "what is not said is as before"
+    assert told.turn("t1", "m1").doc()["notOpen"] is None, "never both"
+    told.say("turn_ended", turn="t1", reason="error").say("state", not_open=None)
+    assert told.doc()["notOpen"] is None
+    told.say("state", not_open=shut).say("opened", format=1, session=told.j.native, harness={"version": "19"})
+    assert told.doc()["notOpen"] is None, "it has opened"
+
+
+async def test_the_facts_of_an_older_backend_have_no_such_field(told):
+    del told.facts["notOpen"]
+    assert told.doc()["notOpen"] is None
+
+
+async def test_the_stream_looks_by_itself_while_a_chat_does_not_open(wired, waits_in_mc, monkeypatch):  # noqa: F811
+    from app.services.chat_core import read, stream
+
+    monkeypatch.setattr(stream, "UNHEARD_S", 0.1)
+    monkeypatch.setattr(settings, "sse_ping_interval", 60)
+    said = [None]
+
+    async def not_open(_session, _chat):
+        return state.not_open(said[0])
+
+    monkeypatch.setattr(read, "_not_open", not_open)
+    user, _ = await _user()
+    async with _db() as s:
+        chat = Chat(title="new", harness="omp", owner_user_id=user.id)
+        s.add(chat)
+        await s.commit()
+    async with Open(user, await _row(chat.id), 0) as s:
+        heard: list[dict] = []
+
+        async def listen() -> None:  # a read that is given up would end the stream
+            while (frame := await s.next(timeout=60)) is not None:
+                heard.append(frame)
+
+        async def until(count: int) -> None:
+            for _ in range(500):
+                if len(heard) >= count:
+                    return
+                await asyncio.sleep(0.01)
+            raise AssertionError(heard)
+
+        listening = asyncio.create_task(listen())
+        await until(2)
+        await asyncio.sleep(0.5)  # the word that it is subscribed has come, which wakes it too
+        assert [f["event"] for f in heard] == ["state", "caught_up"] and heard[0]["data"]["notOpen"] is None
+        said[0] = SHUT
+        await until(3)
+        await asyncio.sleep(0.4)
+        assert [(f["event"], f["data"]["notOpen"]["reason"]) for f in heard[2:]] == [("state", "process_exit")], "once"
+        listening.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await listening
+
+
 async def test_the_agents_own_chat_is_set_to_what_it_is_set_to(new_chat):
     doc = await new_chat({"newChat": [MODES, LEVELS, MODEL], "configOptions": [MODES, {**LEVELS, "currentValue": "off"}, MODEL]}, agent_default=True)
     assert doc["effort"]["confirmed"] == "off"

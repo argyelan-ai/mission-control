@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -484,6 +485,73 @@ def test_without_the_extension_the_chat_goes_on_and_the_journal_says_so(tmp_path
 
 
 # ---- real processes ----------------------------------------------------------------------------
+
+
+def test_a_chat_that_does_not_open_says_why_and_until_when(tmp_path, monkeypatch):
+    client = FakeClient(session_result=SESSION_RESULT)
+    sess = start(tmp_path, client)
+    said = lambda: [(x["type"], x.get("not_open", "-")) for x in lines(tmp_path) if x["type"] in ("opened", "turn_started") or "not_open" in x]  # noqa: E731
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.5, 60))
+    real_new, broken = sess._new_client, [True]
+
+    def new(*a, **kw):
+        if broken[0]:
+            raise acp_client.ACPError("omp acp child exited (code 1)")
+        client._proc = None
+        return real_new(*a, **kw)
+
+    monkeypatch.setattr(sess, "_new_client", new)
+    client._proc = SimpleNamespace(poll=lambda: 1)
+    try:
+        for text in ("one", "two"):
+            sess.prompt(text, origin="operator")
+            assert sess.wait_idle(5)
+        first, waits = [x[1] for x in said() if x[0] == "state"][-2:]
+        assert (first["code"], first["next_try"]) == ("process_exit", None), "one has its card, and nothing waits"
+        assert waits["since"] == first["since"] and waits["next_try"] >= waits["since"]
+        broken[0] = False
+        for _ in range(300):
+            if user_texts(read_lines(sess.transcript_path)) == ["one", "two"] and not sess.state()["busy"]:
+                break
+            time.sleep(0.01)
+        assert said()[-3:] == [("state", waits), ("opened", "-"), ("turn_started", "-")], "a session that opens takes it back"
+        real_connect = sess._connect
+        monkeypatch.setattr(sess, "_connect", lambda p: (real_connect(p), sess._write_state()))
+        client._proc = SimpleNamespace(poll=lambda: 1)
+        sess._shut_since = "2026-12-23T12:00:00Z"
+        sess.prompt("three", origin="operator")
+        assert sess.wait_idle(5)
+        assert [x for x in said() if x[0] != "opened"][-2:] == [("state", None), ("turn_started", "-")], "said again in between"
+    finally:
+        sess.close()
+
+
+@pytest.mark.parametrize("then", ["Stop", "Stop that takes back", "taken back by id", "queue_clear", "the clock finds nothing"])
+def test_a_chat_that_nobody_tries_any_more_says_no_time(tmp_path, monkeypatch, then):
+    client = FakeClient(session_result=SESSION_RESULT)
+    sess = start(tmp_path, client)
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (60,))
+
+    def new(*_a, **_kw):
+        raise acp_client.ACPError("omp acp child exited (code 1)")
+
+    monkeypatch.setattr(sess, "_new_client", new)
+    client._proc = SimpleNamespace(poll=lambda: 1)
+    last = lambda: [x["not_open"] for x in lines(tmp_path) if "not_open" in x][-1]  # noqa: E731
+    try:
+        for text in ("one", "two"):
+            sess.prompt(text, origin="operator", message_id=f"m-{text}")
+            assert sess.wait_idle(5)
+        assert last()["next_try"] is not None
+        if then == "the clock finds nothing":
+            sess._outage = False
+            sess._open_again(sess._again)
+        else:
+            {"Stop": sess.cancel, "Stop that takes back": lambda: sess.cancel(take_back=True), "queue_clear": sess.queue_clear,
+             "taken back by id": lambda: sess.message_op("withdraw", "m-two")}[then]()
+        assert last()["next_try"] is None and last()["code"] == "process_exit" and sess._again is None
+    finally:
+        sess.close()
 
 
 def real(tmp, store="store", refuse=(), hangs=None, journal=True, **kw):
