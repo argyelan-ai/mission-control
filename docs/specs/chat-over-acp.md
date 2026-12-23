@@ -927,7 +927,8 @@ When `OMP_DRIVER=acp`, `start_native` additionally opens tmux window 3 `win3`: `
 - Only an answer that refuses the session (`unknown session`, a model that is gone) begins a new one, with the card
   `session_reset`; a further chat never does (`chat_load_failed`).
 - **One card for one outage.** The first message that cannot be given to the agent fails, with the card and its text. The ones after
-  it wait in the queue, also when each is sent by itself, and run in order as soon as a session opens. What MC itself sends (a task,
+  it wait in the queue, also when each is sent by itself. The next message, a further one or one sent again, tries the opening once
+  more, and when it works they run in order, the oldest first. Nothing tries it in between. What MC itself sends (a task,
   a wake-up) does not wait: its sender tries again.
 - `/new` works without a living child: it is the way out of a session that kills every process that loads it.
 - The same when the daemon itself starts (until 12/2026 it began a new conversation then): the chat is there with its history

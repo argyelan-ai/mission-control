@@ -484,6 +484,24 @@ def test_a_message_right_after_the_end_runs_although_the_new_process_still_opens
         "delegate", "waits", "wake up", "next"], "oldest first, as after every Stop"
 
 
+@pytest.mark.parametrize("chat", [{}, {"mode": "hang"}], indirect=True)
+def test_the_second_stop_holds_again(chat):
+    """A message written at rest let the queue go on, and the word stayed:
+    the next Stop ended one turn, and the others started all the same."""
+    chat.delegate()
+    for text in ("delegate a", "delegate b"):
+        chat.sess.prompt(text, mode="queue", origin="operator")
+    chat.stop()
+    assert [j["text"] for j in chat.sess.state()["queue"]] == ["delegate a", "delegate b"]
+    real, gate = chat.sess._run_turn, threading.Event()
+    chat.sess._run_turn = lambda *a, **k: (gate.wait(5), real(*a, **k))[1]
+    chat.sess.prompt("delegate c", mode="queue", origin="operator")  # "a" begins
+    chat.sess.cancel()
+    gate.set()
+    assert chat.sess.wait_idle(15)
+    assert [j["text"] for j in chat.sess.state()["queue"]] == ["delegate b", "delegate c"]
+
+
 def test_a_message_before_the_stop_is_over_stays_held(chat):
     chat.delegate()
     real, sent = chat.sess._settle_stop, []

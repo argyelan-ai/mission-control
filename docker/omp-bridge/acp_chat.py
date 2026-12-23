@@ -3036,7 +3036,8 @@ class ChatSession:
             # A new process can still be opening while the chat already says
             # "stopped": whoever writes now has seen that, and nobody would
             # start the queue afterwards.
-            self._goes_on = self._goes_on or self._stop_is_over and origin not in _MC_ORIGINS
+            if self._busy and self._stop_is_over and origin not in _MC_ORIGINS:
+                self._goes_on = True
         position = self._queue.index(job) + 1
         self._write_state()
         return {"ok": True, "queued": True, "queueId": job["id"],
@@ -3049,7 +3050,9 @@ class ChatSession:
         self._busy = True
         self._stop_settled = False
         self._hung = self._watched = None
-        self._stop_is_over = False
+        # Each job has a Stop of its own: a word for the last one is no word
+        # against the next.
+        self._stop_is_over = self._goes_on = False
         self._idle.clear()
         if job["kind"] == "prompt":
             self._turn += 1
