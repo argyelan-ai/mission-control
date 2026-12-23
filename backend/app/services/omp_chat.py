@@ -971,6 +971,8 @@ _PATH_TOOLS = {"read": "Read", "write": "Write", "edit": "Edit"}
 #: only at merge time, here already when joining the blocks, so that a
 #: 500 KB bash result does not first land completely in memory.
 _RESULT_TRUNCATE_LEN = 4000
+#: The chat daemon sends a plan up to 64 Ki characters, and its sentence.
+_PLAN_CHARS = 70_000
 
 #: Longest operator message a ``chat_error`` card may offer to send again
 #: (``data.retryText``). Longer ones get no button rather than a cut text.
@@ -2055,11 +2057,14 @@ def _elicitation_event(
         "uuid": entry_id,
         "ts": ts,
         "elicitationId": elicitation_id,
-        "message": message[:_RESULT_TRUNCATE_LEN],
+        # A plan is approved, so it is here whole, or ``planCut`` says it is not.
+        "message": message[:_RESULT_TRUNCATE_LEN if data.get("planApproval") is not True else _PLAN_CHARS],
         "schema": schema,
         # omp's plan approval (bridge: acp_chat.is_plan_approval) — the card
         # offers "Cancel (stops agent)" instead of "Skip".
         "planApproval": data.get("planApproval") is True,
+        **({"planCut": True} if data.get("planCut") is True else {}),
+        **({"planTitle": data["planTitle"]} if isinstance(data.get("planTitle"), str) else {}),
         **({"counted": True} if data.get("counted") is True else {}),
         **permission,
     }

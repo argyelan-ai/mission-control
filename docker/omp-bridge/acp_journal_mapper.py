@@ -709,12 +709,15 @@ class JournalMapper:
         return self._request_opened(request_id, "permission", asked)
 
     def question_opened(self, request_id: str, message: str, schema: dict,
-                        plan_approval: bool = False) -> str:
+                        plan_approval: bool = False, plan_cut: bool = False,
+                        plan_title: Optional[str] = None) -> str:
         """omp asks before it says which call asks (18.14.2, both at the same
         moment). The question waits for the call, so that there is only ever
         ONE version of it: what is added later would look like an exchange.
         :meth:`question_due` after a moment writes it as it is."""
         data = {"message": message, "schema": schema, "plan_approval": bool(plan_approval),
+                **({"plan_cut": True} if plan_cut else {}),
+                **({"plan_title": plan_title} if plan_title else {}),
                 **({"counted": True} if only_counts(message, schema) else {})}
         if _is_ask_form(schema):
             calls = [(call, step["data"]["input"]) for turn in self._turns() for call, step in turn["tools"].items()

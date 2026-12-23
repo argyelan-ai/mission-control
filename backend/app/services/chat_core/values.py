@@ -220,7 +220,9 @@ def _choices(value: Any) -> list[dict[str, str]]:
         if isinstance(one, dict) and isinstance(one.get("const"), str):
             # ``const`` goes back to the agent as it came.
             out.append({"const": one["const"], "title": name(one.get("title")) or shown(one["const"])[:_NAME],
-                        **({"description": title(one["description"])} if isinstance(one.get("description"), str) else {})})
+                        **({"description": title(one["description"])} if isinstance(one.get("description"), str) else {}),
+                        # A choice of the program itself, known by its words: a view can say it in its own.
+                        **({"code": known} if (known := code(one.get("code"))) is not None else {})})
     return out
 
 
@@ -335,7 +337,8 @@ _ALWAYS = {
 }
 #: A ``request_opened`` line's ``data``, by what it asks.
 ASKED: dict[str, dict[str, Check]] = {
-    "question": {"message": needed(said), "schema": schema, "plan_approval": flag, "call": name,
+    "question": {"message": needed(said), "schema": schema, "plan_approval": flag,
+                 "plan_cut": lambda v: True if v is True else None, "plan_title": name, "call": name,
                  "counted": lambda v: True if v is True else None},
     "permission": {
         "title": _title_decided_by, "tool_kind": one_of(*TOOL_KINDS, other="other"), "call": name, "input": given,

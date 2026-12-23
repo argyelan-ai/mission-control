@@ -765,6 +765,39 @@ async def test_the_note_about_an_approved_plan_begins_no_turn(chat, daemon, box,
     _nothing_twice(_three_sides(box), tmp_path)
 
 
+@pytest.mark.parametrize("then", ["approved", "changed meanwhile", "refined"])
+async def test_a_long_plan_is_shown_whole_before_it_is_approved(chat, daemon, box, then):  # noqa: F811
+    """omp shows twelve lines of it and works from the file."""
+    plan = "# Demo\n\n" + "\n".join(f"Step {i}: do the thing number {i}." for i in range(1, 46)) + "\nLast: delete all old notes.\n"
+
+    async def card(nth):
+        for _ in range(100):
+            if len(asked := [x for x in _asked(box) if x["type"] == "request_opened"]) > nth:
+                return asked[nth]
+            await asyncio.sleep(0.1)
+        raise AssertionError(box._exec("tail -5 /tmp/daemon.log"))
+
+    assert (await daemon.config("mode", "plan"))["ok"]
+    await chat.send(_call("write", path="local://demo-plan.md", content=plan), LATER)
+    await until(chat, LATER, "ended")
+    second = str(uuid.uuid4())
+    await chat.send(_call("write", path="xd://propose", content="demo"), second)
+    one = (await card(0))
+    print("@@", one["data"]["message"][:90], "...", one["data"]["message"][-60:], one["data"].get("plan_title"))
+    assert one["data"]["message"].split("\n", 1)[1] == plan.strip() and "plan_cut" not in one["data"]
+    assert [c["code"] for c in one["data"]["schema"]["properties"]["value"]["oneOf"]] == ["plan_approve", "plan_refine"]
+    yes, key = {"value": "Approve and execute"}, one["key"].removeprefix("req:")
+    if then == "changed meanwhile":
+        box._exec("f=$(find /tmp/box/.omp -name demo-plan.md | head -1); echo 'And the new ones.' >> $f")
+        assert (await daemon.answer(key, "accept", yes))["error"] == "not_pending"
+        one = await card(1)
+        assert one["data"]["message"].endswith("Last: delete all old notes.\nAnd the new ones.")
+        key = one["key"].removeprefix("req:")
+    assert (await daemon.answer(key, "accept", {"value": "Refine plan"} if then == "refined" else yes))["ok"]
+    await until(chat, second, "ended")
+    assert _set_to(await daemon.state())["mode"] == ("plan" if then == "refined" else "default")
+
+
 async def test_a_skill_the_operator_calls_is_his_message(chat, daemon, box, tmp_path):  # noqa: F811
     box._exec("mkdir -p /workspace/chat/.omp/skills/demo; printf -- '---\\nname: demo\\ndescription: A demo.\\n---\\nSay the "
               "second message.\\n' > /workspace/chat/.omp/skills/demo/SKILL.md")

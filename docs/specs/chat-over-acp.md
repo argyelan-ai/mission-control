@@ -807,6 +807,13 @@ Backend: `POST /agents/{id}/chat/elicitation/{elicitation_id}` (admin, 409
 `capabilities.modeOptions`, which lists modes only when the agent reports at
 least two).
 
+**A plan to approve.** omp asks with the first twelve lines of the plan and `…`, but after a yes the agent works from the plan's file
+(`<session file without .jsonl>/local/…plan.md`). So the daemon reads that file, up to 64 Ki characters, and the card has all of it: `message` is
+omp's sentence, a line break and the plan. It takes a file only when exactly one begins as omp shows it. Otherwise the line has
+`planCut: true`, `message` is what omp showed, and approving is not among the choices, so an answer that approves is `bad_content`. `planTitle` is the title
+by itself, and the choices have a `code` when they are omp's known words. When somebody approves, the file is read again: a plan that is another
+one by then ends the card as `expired` with the reason `plan_changed`, and the new plan is a new question for the same request of omp.
+
 A permission omp asks for (`session/request_permission`) becomes the same line with `permission: true`, one field `choice`, and what
 the agent wants to do as `input`: whole, or, over 64 Ki characters, nested too deep or without any content, `inputCut: true`. `message` is only its title, at
 most 200 characters. It ends with `…` when the daemon cut it; omp cuts a title at 80 characters itself and does not say so, so only `input` is what is allowed. Each choice has its `kind`, and `lasts: true` when it counts for more than this one time. Then

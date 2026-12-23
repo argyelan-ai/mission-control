@@ -340,6 +340,14 @@ def test_plan_approval_flag_reaches_the_card_event():
                  "schema": SCHEMA, "planApproval": True},
     }
     assert _parse(line)[0]["planApproval"] is True
+    assert not {"planCut", "planTitle"} & set(_parse(line)[0])
+    line["data"] |= {"planCut": True, "planTitle": "Login"}
+    assert (_parse(line)[0]["planCut"], _parse(line)[0]["planTitle"]) == (True, "Login")
+    line["data"] |= {"planCut": 1, "planTitle": ["x"]}
+    assert not {"planCut", "planTitle"} & set(_parse(line)[0])
+    for approval, chars in ((True, 60_000), (False, 4000)):
+        long = line | {"data": line["data"] | {"message": "x" * 60_000, "planApproval": approval}}
+        assert len(_parse(long)[0]["message"]) == chars, "a plan is approved, so all of it is there"
     line["data"]["planApproval"] = "yes"  # only a real boolean counts
     assert _parse(line)[0]["planApproval"] is False
     assert "counted" not in _parse(line)[0]

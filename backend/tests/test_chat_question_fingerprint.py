@@ -353,3 +353,17 @@ async def test_a_choice_that_lasts_says_for_what(permit):
     seen = await permit.opened(ALLOW | {"choices": [lasting]})
     assert (await permit.shown())["choices"] == [{"id": "a", "name": "Always", "kind": "allow_always", "lasts": True, "covers": covers}]
     assert await permit.opened(ALLOW | {"choices": [lasting | {"covers": covers | {"tool": "write"}}]}) != seen
+
+
+async def test_a_plan_is_there_whole_or_says_that_it_is_not(ask):
+    choices = [{"const": "Approve and execute", "title": "Approve and execute", "code": "plan_approve"},
+               {"const": "Later", "title": "Later", "code": "Not A Code"}]
+    plan = {"message": "Approve?\n" + "line\n" * 12_000 + "delete all", "plan_approval": True, "plan_title": "Notes",
+            "schema": {"type": "object", "properties": {"value": {"type": "string", "oneOf": choices}}}}
+    seen = await ask.feed(ask.opened(plan))
+    said = await ask.shown()
+    assert said["message"] == plan["message"] and (said["plan_title"], "plan_cut" in said) == ("Notes", False)
+    assert [c.get("code") for c in said["schema"]["properties"]["value"]["oneOf"]] == ["plan_approve", None]
+    assert await ask.feed(ask.opened(plan | {"message": plan["message"] + " and more"})) != seen, "another plan is another question"
+    await ask.feed(ask.opened(plan | {"plan_cut": True}))
+    assert (await ask.shown())["plan_cut"] is True

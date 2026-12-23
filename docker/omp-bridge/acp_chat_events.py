@@ -800,6 +800,56 @@ def is_asked_about(tool: str, given: Any, message: str) -> bool:
     return code.startswith(asked[1]) if asked[2] else code.strip() == asked[1].strip()
 
 
+# -- a plan to approve ----------------------------------------------------
+
+#: omp's question about a plan (18.14.2): the title, an empty line, and of the plan its first
+#: twelve lines, with "\u2026" when there are more. After a yes the agent works
+#: from the file.
+_PLAN_ASKED = re.compile(r'(Approve plan "(.*?)" and start implementation\?)(?:\n\n(.*))?', re.DOTALL)
+_PLAN_LINES = 12
+#: What omp calls its two choices, and what they are called for a view.
+PLAN_APPROVE = "Approve and execute"
+PLAN_CODES = {PLAN_APPROVE: "plan_approve", "Refine plan": "plan_refine"}
+
+
+def plan_asked(message: str) -> tuple[str, Optional[str], Optional[str]]:
+    """omp's sentence, the title in it, and what it shows of the plan."""
+    found = _PLAN_ASKED.fullmatch(message)
+    return (found[1], found[2], found[3]) if found is not None else (message, None, None)
+
+
+def _as_omp_shows(plan: str) -> str:
+    lines = plan.split("\n")
+    return "\n".join(lines[:_PLAN_LINES]) + ("\n\u2026" if len(lines) > _PLAN_LINES else "")
+
+
+def read_plan(path: Path) -> Optional[str]:
+    """The whole file; None when it cannot be read or is too long to be read
+    by anybody."""
+    fh = open_regular(path)
+    if fh is None:
+        return None
+    try:
+        with fh:
+            text = fh.buffer.read(4 * _INPUT_MAX_CHARS + 1).decode("utf-8", "replace")
+    except OSError:
+        return None
+    return text if len(text) <= _INPUT_MAX_CHARS else None
+
+
+def find_plan(session_file: Optional[Path], shown: Optional[str]) -> Optional[tuple[Path, str]]:
+    """The plan file of this session that omp shows the beginning of, and all
+    of it. None when it is not certain: none fits, or more than one."""
+    if session_file is None or shown is None:
+        return None
+    try:
+        files = [p for p in (session_file.with_suffix("") / "local").iterdir() if re.search(r"plan\.md$", p.name, re.I)]
+    except OSError:
+        return None
+    fits = [(p, text) for p in files[:200] if (text := read_plan(p)) is not None and _as_omp_shows(text) == shown]
+    return fits[0] if len(fits) == 1 else None
+
+
 def _whole_or_not(asked: dict[str, Any]) -> dict[str, Any]:
     """Whole or not at all: whoever allows half of a command allows the other
     half too, without having seen it."""
@@ -1058,7 +1108,8 @@ class ACPEventMapper:
 
     def map_elicitation(
         self, elicitation_id: str, message: str, schema: dict[str, Any],
-        *, plan_approval: bool = False, counted: bool = False, permission: bool = False,
+        *, plan_approval: bool = False, plan_cut: bool = False,
+        plan_title: Optional[str] = None, counted: bool = False, permission: bool = False,
         asked: Optional[dict[str, Any]] = None,
     ) -> list[dict[str, Any]]:
         """An open question (``elicitation/create``) -> one visible
@@ -1082,6 +1133,9 @@ class ACPEventMapper:
                     # omp's plan approval (acp_chat.is_plan_approval): the card
                     # offers "Cancel (stops agent)" instead of "Skip".
                     "planApproval": bool(plan_approval),
+                    # Not all of the plan is here, so it cannot be approved.
+                    **({"planCut": True} if plan_cut else {}),
+                    **({"planTitle": plan_title} if plan_title else {}),
                     # The message only says how many questions there are.
                     **({"counted": True} if counted else {}),
                     # The message is what the agent wants to do, shortened.
@@ -1091,13 +1145,16 @@ class ACPEventMapper:
         ]
 
     def map_elicitation_result(
-        self, elicitation_id: str, status: str, content: Optional[dict[str, Any]] = None
+        self, elicitation_id: str, status: str, content: Optional[dict[str, Any]] = None,
+        reason: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """What became of a question -> one ``custom``/``acp-elicitation-result``
         line (state for the card, never a row of its own)."""
         data: dict[str, Any] = {"elicitationId": elicitation_id, "status": status}
         if content:
             data["content"] = content
+        if reason:
+            data["reason"] = reason
         return [
             {
                 "type": "custom",
