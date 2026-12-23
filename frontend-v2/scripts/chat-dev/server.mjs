@@ -60,7 +60,7 @@ class Chat {
       canStop: untouched ? "unknown" : working,
       turn: { status: untouched ? "unknown" : turns.length ? "running" : "idle" },
       background: { running: this.helpers.length, steps: this.helpers },
-      queue: this.queue.map((id) => ({ messageId: id, origin: "operator", state: this.sent.get(id).state === "lost" ? "lost" : this.turn ? "queued" : "starting", ...preview(this.sent.get(id).text), attachments: this.sent.get(id).attachments })),
+      queue: this.queue.map((id) => ({ messageId: id, origin: "operator", state: ["lost", "accepted"].includes(this.sent.get(id).state) ? this.sent.get(id).state : this.turn ? "queued" : "starting", ...preview(this.sent.get(id).text), attachments: this.sent.get(id).attachments })),
       ...this.known,
       rev: this.stateRev,
     };
@@ -443,7 +443,8 @@ const dev = {
     const c = chats.get(chat);
     c.agentAlive = alive;
     if (alive) return void next(c);
-    for (const id of c.queue) c.sent.get(id).state = "lost";
+    // Nobody knows yet that it never got them: see `outcome`.
+    for (const id of c.queue) if (c.sent.get(id).state === "queued") c.sent.get(id).state = "accepted";
     c.setState();
     if (c.turn) Object.assign(c.turn, { stopped: true, lost: true });
   },
@@ -523,15 +524,33 @@ function take(chat, { messageId, text, attachments }) {
   if (!chat.queue.includes(messageId)) chat.queue.push(messageId);
   chat.setState();
   void next(chat);
+  const away = !chat.agentAlive && !trouble.opening;
+  if (away) {
+    chat.sent.get(messageId).state = "accepted";
+    chat.setState();
+    return null;
+  }
   // `trouble.opening`: a chat that is just being opened knows no more yet.
   return { messageId, duplicate: false, delivery: trouble.opening ? null : { state: "queued", attempt: chat.sent.get(messageId).attempt } };
+}
+
+/** What became of a message. While the agent is away nobody can say; that it
+ *  never got one comes out only when it is back AND somebody asks. */
+function outcome(chat, id) {
+  const sent = chat.sent.get(id);
+  if (sent.state === "accepted" && !chat.agentAlive) return [503, { reason: "agent_unreachable" }];
+  if (sent.state === "accepted") {
+    Object.assign(sent, { state: "lost", reason: "not_handed_over" });
+    chat.setState();
+  }
+  return [200, { messageId: id, delivery: { state: sent.state, attempt: sent.attempt, reason: sent.reason } }];
 }
 
 /** Takes a message back, as often as it is asked; an id nobody knows is
  *  withdrawn from now on. */
 function withdraw(chat, id) {
   const sent = chat.sent.get(id);
-  if (sent && !["queued", "lost", "withdrawn"].includes(sent.state)) return [409, { reason: "already_running" }];
+  if (sent && !["queued", "accepted", "lost", "withdrawn"].includes(sent.state)) return [409, { reason: "already_running" }];
   if (sent && trouble.doubt) return [409, { reason: "outcome_unknown", messageId: id, text: sent.text, attachments: sent.attachments }];
   if (!sent) chat.sent.set(id, { text: "", attachments: [], state: "withdrawn" });
   else if (sent.state !== "withdrawn") {
@@ -542,6 +561,9 @@ function withdraw(chat, id) {
   const { text, attachments } = chat.sent.get(id);
   return [200, { messageId: id, text, attachments }];
 }
+
+/** Kept by the server, but the agent is away. */
+const answered = (taken) => (taken ? [200, taken] : [503, { reason: "agent_unreachable" }]);
 
 async function command(req, chat, rest, raw) {
   const body = req.headers["content-type"]?.startsWith("application/json") && raw.length ? JSON.parse(raw) : {};
@@ -554,14 +576,14 @@ async function command(req, chat, rest, raw) {
       chats.set(id, new Chat(id, null));
       return [201, { messageId: body.messageId, duplicate: false, delivery: null, newChat: { id } }];
     }
-    return [200, take(chat, body)];
+    return answered(take(chat, body));
   }
   if (what === "messages") {
     const sent = chat.sent.get(id);
     if (req.method === "DELETE") return withdraw(chat, id);
     if (!sent) return [404, { reason: "message_unknown" }];
-    if (sub === "again") return sent.state === "withdrawn" ? [409, { reason: "message_withdrawn" }] : [200, take(chat, { messageId: id, text: sent.text, attachments: sent.attachments.map((a) => a.id) })];
-    if (req.method === "GET") return [200, { messageId: id, delivery: { state: sent.state, attempt: sent.attempt, reason: sent.reason } }];
+    if (sub === "again") return sent.state === "withdrawn" ? [409, { reason: "message_withdrawn" }] : answered(take(chat, { messageId: id, text: sent.text, attachments: sent.attachments.map((a) => a.id) }));
+    if (req.method === "GET") return outcome(chat, id);
   }
   if (what === "cancel") {
     const outcome = trouble.stopFails ? "incomplete" : "stopped";
@@ -588,10 +610,10 @@ async function command(req, chat, rest, raw) {
   }
   if (what === "requests" && sub === "answer") {
     if (!chat.turn || chat.turn.open !== id) return [409, { reason: "conflict" }];
-    const answered = body.action === "accept";
-    chat.patch(id, { status: answered ? "answered" : "cancelled", answer: body.content ?? null, ended_at: stamp() });
+    const accepted = body.action === "accept";
+    chat.patch(id, { status: accepted ? "answered" : "cancelled", answer: body.content ?? null, ended_at: stamp() });
     chat.turn.open = null;
-    chat.turn.answers.set(id, answered ? body.content : null);
+    chat.turn.answers.set(id, accepted ? body.content : null);
     return [200, {}];
   }
   if (what === "mode") {

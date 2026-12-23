@@ -1040,13 +1040,12 @@ const CHECKS = {
     const q = await open("playground");
     await dev("agent", { chat: "playground", alive: false });
     await p.say("anybody there?");
-    await until(async () => (await p.phase("anybody there")) === (server.real ? "accepted" : "starting"), "no 'not sent'");
-    await p.shot("05n-starting");
-    // The real server can only tell once the agent is back.
-    await dev("agent", { chat: "playground", alive: server.real });
-    for (const x of [p, q]) await until(async () => (await x.phase("anybody there")) === "lost", "both devices see that the agent did not get it", server.real ? 90000 : undefined);
-    await p.shot("05o-agent-did-not-get-it");
+    await until(async () => (await p.phase("anybody there")) === "accepted", "no 'not sent'");
+    await p.shot("05n-accepted");
+    // The server can only tell once the agent is back, and when it is asked.
     await dev("agent", { chat: "playground", alive: true });
+    for (const x of [p, q]) await until(async () => (await x.phase("anybody there")) === "lost", "both devices see that the agent did not get it", 30000);
+    await p.shot("05o-agent-did-not-get-it");
     await dev("delay", { ms: 500 });
     await Promise.all([p.btn(T.message.retry).click(), q.btn(T.message.retry).click()]);
     await p.shot("05r-trying-again");
