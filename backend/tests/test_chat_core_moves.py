@@ -172,6 +172,24 @@ async def test_a_copy_with_other_ids_is_refused_and_taken_as_it_is_all_the_same(
 
 
 @pytest.mark.parametrize("copy", ["lost", "written anew"])
+async def test_a_copy_with_other_ids_is_refused_a_month_later_too(place, copy):
+    """What the copy looked like when the chat moved is kept as long as the
+    chat is moved: the month after which set-aside rows go is no reason."""
+    chat = await place.add(older(load("story")))
+    await place.read_all()
+    await handover.hand_over(chat.id)
+    async with _db() as s:
+        await chat_record.forget_set_aside(s, before=utcnow() + timedelta(days=1))
+    path = chat.paths["today"]
+    path.unlink() if copy == "lost" else _anew(path)
+    await _refused(chat.id, "copy_ids_changed", handover.take_back)
+    await handover.take_back(chat.id, all_the_same=True)
+    async with _db() as s:
+        await chat_record.forget_set_aside(s, before=utcnow() + timedelta(days=1))
+        assert (await s.exec(select(ChatMove))).all() == [], "once it is back, its moves go after the month"
+
+
+@pytest.mark.parametrize("copy", ["lost", "written anew"])
 async def test_moving_twice_after_other_ids_doubles_nothing(place, copy):
     """There, the ids change, back all the same, there and back once more:
     each message stands there once."""
@@ -575,7 +593,8 @@ async def test_it_goes_after_a_month_and_not_before(place):
         assert await chat_record.forget_set_aside(s, before=utcnow() - chat_record.SET_ASIDE_KEPT) == 0
         (await s.exec(select(ChatMove))).one().at = utcnow() - timedelta(days=30, minutes=1)
         await s.commit()
-        assert await chat_record.forget_set_aside(s, before=utcnow() - chat_record.SET_ASIDE_KEPT) == 1
+        assert await chat_record.forget_set_aside(s, before=utcnow() - chat_record.SET_ASIDE_KEPT) == 0
+        assert (await s.exec(select(ChatMove))).one(), "the move stays while the chat is moved: it says what the copy was"
     assert await aside() == [] and (await picture(chat.id))["core"], "the chat itself is not touched"
 
 

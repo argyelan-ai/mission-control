@@ -110,7 +110,7 @@ docker compose exec -u mcuser backend python -m app.services.chat_core.handover 
 docker compose exec -u mcuser backend python -m app.services.chat_core.handover back <chat id>
 ```
 
-**No move deletes anything.** What goes out of sight is set aside for 30 days. Each move says its numbers: before, taken over, set
+**No move deletes anything.** What goes out of sight is set aside for 30 days. A move itself stays as long as the chat is moved: it says what today's copy looked like then, so `back` still sees a copy written anew after the month. Each move says its numbers: before, taken over, set
 aside, after. The number that should have come is counted where it comes from; if it is not there afterwards, nothing happens.
 Clearing or deleting a chat reaches what is set aside too. A very long chat can take a minute. The command says every few seconds what it
 is doing, and the chat can be used meanwhile.

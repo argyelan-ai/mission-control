@@ -1064,7 +1064,8 @@ ONLY_THE_KEY = "-"
 
 
 async def forget_set_aside(session: AsyncSession, *, before: datetime) -> int:
-    """Moves from before ``before``, with what they set aside. Commits. Of a
+    """Moves from before ``before``, with what they set aside, except the
+    moves of a chat that is moved since it last came back. Commits. Of a
     message whose words MC still has, the bare key stays: it alone says that
     the agent has begun it, and without it the message would wait again."""
     rows, sent = ChatSetAside.__table__, ChatSentMessage.__table__
@@ -1074,7 +1075,14 @@ async def forget_set_aside(session: AsyncSession, *, before: datetime) -> int:
     await session.execute(update(rows).where(rows.c.move_id.in_(old), rows.c.payload_hash != ONLY_THE_KEY).values(
         payload={}, search_text=None, native_ref=None, payload_bytes=0, payload_hash=ONLY_THE_KEY))
     left = sa_select(rows.c.move_id)
-    gone = await session.execute(delete(ChatMove).where(ChatMove.at < before, ChatMove.id.not_in(left)))
+    # A chat that is moved keeps its moves since it last came back: they say
+    # what today's copy looked like then (``ChatMove.copies``), and without
+    # that the way back takes a copy with other ids for the same one.
+    moves, later = ChatMove.__table__.alias("m"), ChatMove.__table__.alias("later")
+    standing = sa_select(moves.c.id).where(moves.c.direction != "back", ~exists().where(
+        later.c.chat_id == moves.c.chat_id, later.c.direction == "back", later.c.at > moves.c.at))
+    gone = await session.execute(delete(ChatMove).where(
+        ChatMove.at < before, ChatMove.id.not_in(left), ChatMove.id.not_in(standing)))
     await session.commit()
     return gone.rowcount
 
