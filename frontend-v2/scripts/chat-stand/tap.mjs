@@ -65,7 +65,7 @@ const template = (path) => path.replace(/chats\/[^/]+/, "chats/{chat}").replace(
 
 // ── trouble on the way ───────────────────────────────────────────────────
 
-const trouble = { down: false, delay: 0, faults: [] };
+const trouble = { down: false, delay: 0, faults: [], events: null };
 const open = new Set();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -82,6 +82,12 @@ const control = {
     return {};
   },
   delay: ({ ms }) => ((trouble.delay = ms), {}),
+  /** The live stream alone does not work: `refused` at once, or `silent` (open, and nothing comes). Everything else goes. */
+  events: ({ are = null }) => {
+    trouble.events = are;
+    if (are) for (const s of open) s.destroy();
+    return {};
+  },
   fault: (f) => (trouble.faults.push({ times: 1, ...f }), {}),
 };
 let alive = true;
@@ -209,7 +215,7 @@ const server = createServer(async (req, res) => {
   const own = /^\/__dev\/(\w+)/.exec(req.url)?.[1];
   if (own) {
     const said = body.length ? JSON.parse(body) : {};
-    if (own === "reset") Object.assign(trouble, { down: false, delay: 0, faults: [] });
+    if (own === "reset") Object.assign(trouble, { down: false, delay: 0, faults: [], events: null });
     if (own === "save") return save(), json(200, {});
     if (control[own]) return json(200, (await control[own](said)) ?? {});
     if (STAND) {
@@ -219,6 +225,7 @@ const server = createServer(async (req, res) => {
   } else {
     if (trouble.down) return req.socket.destroy();
     if (req.method === "OPTIONS") return res.writeHead(204, cors).end();
+    if (trouble.events && /\/events(\?|$)/.test(req.url)) return trouble.events === "refused" ? json(503, {}) : void res.writeHead(200, { ...cors, "content-type": "text/event-stream" }).flushHeaders();
     if (trouble.delay) await sleep(trouble.delay);
   }
   const line = `${req.method} ${req.url.replace(/^.*?\/chats\/[^/]+/, "")}`;

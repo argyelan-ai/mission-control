@@ -74,13 +74,12 @@ describe("connection", () => {
     server.write("m", said("go", "x"));
     server.write("t", turn("running"), { turn: "T" });
     server.write("s1", command("a", "running"), { turn: "T" });
-    let release = () => {};
     const real = server.transport();
     let hold = false;
-    const s = await open({ stream: (after, h) => real.stream(after, { ...h, onFrame: (f) => {
-      if (f.type === "caught_up" && hold) release = () => h.onFrame(f);
-      else h.onFrame(f);
-    } }) });
+    const s = await open({
+      stream: (after, h) => real.stream(after, { ...h, onFrame: (f) => void (f.type === "caught_up" && hold ? null : h.onFrame(f)) }),
+      changes: async (rev) => { if (hold) throw new Unreachable(); return real.changes(rev); },
+    });
     server.reachable = false;
     server.cut();
     await tick(LOST_GRACE_MS + 10);
@@ -93,11 +92,148 @@ describe("connection", () => {
     server.reachable = true;
     await tick(20_000);
     expect(s.getSnapshot().link).toMatchObject({ kind: "lost" }); // everything is here, but the server has not said so
-    release();
+    hold = false;
+    await tick(20_000);
     // the changed step and the turn are no new entries
     expect(s.getSnapshot()).toMatchObject({ link: { kind: "back", reloaded: false }, away: { count: 2, firstKey: "s2" } });
     s.dismissLink();
     expect(s.getSnapshot()).toMatchObject({ link: { kind: "ok" }, away: null });
+  });
+
+  describe("a stream that never speaks, while requests go through (a seventh tab)", () => {
+    /** Opened, and nothing ever comes: a browser that has no connection left. After a while it counts as closed. */
+    const mute: Transport["stream"] = (_, h) => {
+      const id = setTimeout(h.onClosed, 35_000);
+      return () => clearTimeout(id);
+    };
+    const ended = async () => ({ delivery: { state: "ended" } }) as never;
+
+    it("shows the message and its answer all the same, and claims no lost connection", async () => {
+      const s = await open({ stream: mute });
+      s.send("hello", []);
+      await tick(200);
+      server.write("t", turn("ended", { message: "id1" }), { turn: "T" });
+      server.write("a", answer("Hello to you."), { turn: "T" });
+      for (let i = 0; i < 40; i++) {
+        await tick(5_000);
+        expect(texts(s)).toEqual(["hello"]);
+        expect(s.getSnapshot().link).toEqual({ kind: "ok" });
+      }
+      expect(s.getSnapshot().timeline.items.flatMap((i) => (i.type === "turn" ? i.answers.map((a) => a.text) : []))).toEqual(["Hello to you."]);
+      expect(phases(s)).toEqual([]);
+    });
+
+    it("an own copy stays when nobody has shown its entry, whatever the server says of its turn", async () => {
+      server.write("m1", said("one", "x1"));
+      server.write("m2", said("two", "x2"));
+      server.pageSize = 1;
+      const s = await open({ stream: mute, send: async () => ({ delivery: null, duplicate: false }), message: ended, changes: async () => { throw new Unreachable(); } });
+      s.send("hello", []);
+      for (let i = 0; i < 60; i++) {
+        await tick(5_000);
+        expect(phases(s)).toHaveLength(1);
+      }
+    });
+
+    it("also when the whole chat is loaded and it is not there", async () => {
+      const s = await open({ stream: mute, send: async () => ({ delivery: null, duplicate: false }), message: ended });
+      s.send("hello", []);
+      await tick(300_000);
+      expect(phases(s)).toHaveLength(1);
+    });
+
+    it("it goes when everything is up to date and it can only stand on an older page", async () => {
+      server.write("m1", said("one", "x1"));
+      server.write("m2", said("two", "x2"));
+      server.pageSize = 1;
+      const s = await open({ stream: mute, send: async () => ({ delivery: null, duplicate: false }), message: ended });
+      s.send("hello", []);
+      await tick(50_000);
+      expect(phases(s)).toHaveLength(1);
+      await tick(30_000);
+      expect(phases(s)).toEqual([]);
+    });
+
+    it("a stream that is refused at once: the same, and it is not asked for again and again", async () => {
+      const opened = vi.fn();
+      const s = await open({ stream: (_, h) => {
+        opened();
+        const id = setTimeout(h.onClosed, 5);
+        return () => clearTimeout(id);
+      } });
+      s.send("hello", []);
+      await tick(200);
+      server.write("a", answer("Hello to you."));
+      for (let i = 0; i < 40; i++) {
+        await tick(5_000);
+        expect(texts(s)).toEqual(["hello"]);
+        expect(s.getSnapshot().link).toEqual({ kind: "ok" });
+      }
+      expect(s.getSnapshot().store.entries.size).toBe(2);
+      expect(opened.mock.calls.length).toBeLessThan(20); // in 200 seconds
+    });
+
+    it("a stream that spoke and falls silent without closing", async () => {
+      let dumb = false;
+      const real = server.transport();
+      const s = await open({ stream: (after, h) => real.stream(after, { ...h, onFrame: (f) => void (dumb ? null : h.onFrame(f)) }) });
+      dumb = true;
+      server.write("a", said("from another device", "x9"));
+      await tick(25_000);
+      expect(texts(s)).toEqual(["from another device"]);
+    });
+
+    it("requests that fail are said before the browser gives the stream up", async () => {
+      const s = await open({ stream: mute });
+      server.reachable = false;
+      await tick(25_000);
+      expect(s.getSnapshot().link).toMatchObject({ kind: "lost" });
+    });
+
+    it("says 'no connection' when the requests fail as well, and takes it back with the first that comes through", async () => {
+      const s = await open({ stream: mute });
+      server.reachable = false;
+      await tick(40_000);
+      expect(s.getSnapshot().link).toMatchObject({ kind: "lost" });
+      server.write("a", answer("meanwhile"));
+      server.reachable = true;
+      await tick(20_000);
+      expect(s.getSnapshot()).toMatchObject({ link: { kind: "back" }, away: { count: 1 } });
+    });
+
+    it("back in the foreground it is up to date at once, not after the next pause", async () => {
+      const s = await open({ stream: mute });
+      server.reachable = false;
+      await tick(40_000);
+      server.write("a", answer("meanwhile"));
+      server.reachable = true;
+      s.wake();
+      await tick(50);
+      expect(s.getSnapshot()).toMatchObject({ link: { kind: "back" }, away: { count: 1 } });
+    });
+
+    it("what the server says must be loaded anew is loaded anew", async () => {
+      server.write("m1", said("one", "x1"));
+      const s = await open({ stream: mute });
+      server.entries.clear();
+      server.write("m2", said("two", "x2"));
+      server.resetRev = server.nextRev - 1;
+      await tick(20_000);
+      expect(texts(s)).toEqual(["two"]);
+    });
+  });
+
+  it("asks nothing by itself while the stream speaks", async () => {
+    const changes = vi.fn(server.transport().changes);
+    const real = server.transport();
+    const s = await open({ changes, stream: (after, h) => {
+      const id = setInterval(() => h.onFrame({ type: "ping" }), 15_000);
+      const stop = real.stream(after, h);
+      return () => (clearInterval(id), stop());
+    } });
+    await tick(300_000);
+    expect(changes).not.toHaveBeenCalled();
+    expect(s.getSnapshot().link).toEqual({ kind: "ok" });
   });
 
   it("back in the foreground: a stream that died unnoticed is opened again, a living one is left alone", async () => {
@@ -667,7 +803,7 @@ describe("nothing typed is lost, and nothing is claimed that nobody knows", () =
 
   it("signed out is not called 'no connection', and coming back signed in goes on", async () => {
     let out = false;
-    const s = await open({ probe: async () => { if (out) throw new Refused(401, "signed_out"); } });
+    const s = await open({ changes: async (rev) => { if (out) throw new Refused(401, "signed_out"); return server.transport().changes(rev); } });
     out = true;
     server.cut();
     await tick(20_000);

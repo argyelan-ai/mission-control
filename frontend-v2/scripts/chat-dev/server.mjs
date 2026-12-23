@@ -521,6 +521,13 @@ function stream(req, res, chat, after) {
 function page(chat, query) {
   const limit = Number(query.get("limit") ?? 200);
   const all = chat.sorted();
+  const after = query.get("after_rev");
+  if (after !== null) {
+    // What changed since then, in the order it changed.
+    const reload = Number(after) < chat.resetRev || Number(after) >= chat.nextRev;
+    const changed = reload ? [] : all.filter((e) => e.rev > Number(after)).sort((a, b) => a.rev - b.rev);
+    return { entries: changed.slice(0, limit), rev: changed.length > limit ? changed[limit - 1].rev : chat.nextRev - 1, resetRev: chat.resetRev, hasMore: changed.length > limit, reload, state: chat.state };
+  }
   const before = query.get("before");
   const end = before ? Math.max(0, all.findIndex((e) => e.id === before)) : all.length;
   const start = Math.max(0, end - limit);

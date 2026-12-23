@@ -611,7 +611,7 @@ it("is only for chats whose program confirms the ids of messages", async () => {
 
 it("signed out: says so with the way to sign in, not 'no connection'", async () => {
   await show();
-  transport.probe = async () => { throw new Refused(401, "signed_out"); };
+  transport.changes = async () => { throw new Refused(401, "signed_out"); };
   server.cut();
   await act(() => vi.advanceTimersByTimeAsync(8_000));
   expect(document.querySelector('[data-link="signed_out"]')).toHaveTextContent(en.conversation.link.signedOut);

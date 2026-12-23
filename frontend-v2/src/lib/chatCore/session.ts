@@ -40,6 +40,14 @@ const AWAY_ASK_MS = 10_000;
 const LATE_MS = 20_000;
 /** A stop nobody says anything about can be tried again after this. */
 export const STOP_PATIENCE_MS = 60_000;
+/** The live stream has said nothing for so long after it was opened: ordinary
+ *  requests ask what is new, until it speaks. A browser allows six connections
+ *  to one address, so in a seventh tab it can wait for ever. */
+const POLL_FIRST_MS = 4_000;
+const POLL_BUSY_MS = 5_000;
+const POLL_MS = 15_000;
+/** Of one catching up; what is left comes with the next. */
+const CHANGE_PAGES = 20;
 const FRAME_MS = 16;
 const RETRY_BASE_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
@@ -160,6 +168,11 @@ export class ChatSession {
   private attempt = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private graceTimer: ReturnType<typeof setTimeout> | undefined;
+  private pollTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The stream that is open has brought everything up to now. */
+  private live = false;
+  /** What is on its way was asked about since the last break. */
+  private checked = false;
   private undoTimer: ReturnType<typeof setTimeout> | undefined;
   private backTimer: ReturnType<typeof setTimeout> | undefined;
   /** Entries known when the connection went away; `null` while it is fine. */
@@ -220,7 +233,7 @@ export class ChatSession {
     return {
       newest: check(() => t.newest()),
       older: check((before: string) => t.older(before)),
-      probe: check((rev: number) => t.probe(rev)),
+      changes: check((rev: number) => t.changes(rev)),
       stream: (rev, handlers) => t.stream(rev, handlers),
       send: check((m: Parameters<Transport["send"]>[0]) => t.send(m)),
       message: check((id: string) => t.message(id)),
@@ -280,6 +293,53 @@ export class ChatSession {
     if (this.queued.length) this.apply(...this.queued.splice(0));
   };
 
+  /**
+   * Everything that changed since the held rev, by ordinary requests. True: the
+   * loaded part is proved to be as the server has it now. False: there is more,
+   * or it has to be loaded anew (`mustReload`). Throws when nobody answers.
+   */
+  private async catchUp(): Promise<boolean> {
+    for (let i = 0; i < CHANGE_PAGES; i++) {
+      const page = await this.transport.changes(this.snap.store.rev);
+      if (!this.running) return false;
+      this.flush();
+      if (page.reload || page.resetRev > this.snap.store.rev) {
+        this.apply({ type: "reload" });
+        return false;
+      }
+      this.apply(
+        ...page.entries.map((entry): ChatAction => ({ type: "entry", entry })),
+        { type: "caught_up", rev: page.rev },
+        ...(page.state ? [{ type: "state", state: page.state } as ChatAction] : []),
+      );
+      if (!page.hasMore) return true;
+    }
+    return false;
+  }
+
+  /** The stream speaks: it brings what is new by itself. */
+  private streamLives = () => this.live && this.now() - this.heardAt < QUIET_MS;
+
+  /** A chat without a stream is slower, but never wrong. What has to be loaded
+   *  anew is loaded by `connect`, with its pauses. */
+  private poll(delay: number) {
+    clearTimeout(this.pollTimer);
+    if (!this.running) return;
+    this.pollTimer = setTimeout(async () => {
+      if (!this.streamLives() && this.snap.store.loaded && !this.snap.store.mustReload && this.snap.link.kind !== "signed_out" && this.snap.link.kind !== "changed") {
+        try {
+          if (await this.catchUp()) this.upToDate();
+          else if (this.snap.store.mustReload) void this.connect();
+        } catch (e) {
+          if (this.isGone(e)) return;
+          if (isSignedOut(e)) return this.signedOut();
+          this.unreached();
+        }
+      }
+      this.poll(this.snap.timeline.working === "no" && !this.snap.outbox.some((i) => i.phase === "accepted") ? POLL_MS : POLL_BUSY_MS);
+    }, delay);
+  }
+
   private apply(...actions: ChatAction[]) {
     const store = actions.reduce(reduce, this.snap.store);
     if (store === this.snap.store) return;
@@ -333,8 +393,9 @@ export class ChatSession {
     this.closeStream = null;
     clearTimeout(this.awayTimer);
     this.awayTimer = undefined;
+    clearTimeout(this.pollTimer);
     clearTimeout(this.retryTimer);
-    clearTimeout(this.graceTimer);
+    this.noGrace();
     clearTimeout(this.undoTimer);
     clearTimeout(this.backTimer);
     clearTimeout(this.stopTimer);
@@ -363,6 +424,19 @@ export class ChatSession {
     clearTimeout(this.retryTimer);
     this.closeStream?.();
     this.closeStream = null;
+    this.live = false;
+    if (this.snap.store.loaded && !this.snap.store.mustReload && this.attempt > 0) {
+      // After a break: was it the connection, or is the chat gone by now? What
+      // was missed comes with the answer.
+      try {
+        if (await this.catchUp() && generation === this.generation) this.upToDate();
+      } catch (e) {
+        if (generation !== this.generation || this.isGone(e)) return;
+        if (isSignedOut(e)) return this.signedOut();
+        return this.dropped();
+      }
+      if (generation !== this.generation) return;
+    }
     if (!this.snap.store.loaded || this.snap.store.mustReload) {
       const reload = this.snap.store.loaded;
       try {
@@ -379,22 +453,13 @@ export class ChatSession {
         this.set({ loadFailed: reasonOf(e) });
         return this.dropped();
       }
-    } else if (this.attempt > 0) {
-      // After a break: was it the connection, or is the chat gone by now?
-      try {
-        await this.transport.probe(this.snap.store.rev);
-      } catch (e) {
-        if (generation !== this.generation || this.isGone(e)) return;
-        if (isSignedOut(e)) return this.signedOut();
-        return this.dropped();
-      }
-      if (generation !== this.generation) return;
     }
     this.heardAt = this.now();
     this.closeStream = this.transport.stream(this.snap.store.rev, {
       onFrame: (frame) => generation === this.generation && this.onFrame(frame),
       onClosed: () => generation === this.generation && this.dropped(),
     });
+    this.poll(POLL_FIRST_MS);
   }
 
   /** Asking again cannot help: only signing in does. Coming back to the page
@@ -408,7 +473,8 @@ export class ChatSession {
     this.closeStream?.();
     this.closeStream = null;
     clearTimeout(this.retryTimer);
-    clearTimeout(this.graceTimer);
+    clearTimeout(this.pollTimer);
+    this.noGrace();
     clearTimeout(this.backTimer);
     this.knownAtLoss ??= this.snap.store.loaded ? new Set(this.snap.store.entries.keys()) : null;
     this.set({ link, away: null, ...(this.snap.store.loaded ? {} : { loadFailed: "signed_out" }) });
@@ -442,21 +508,43 @@ export class ChatSession {
     this.generation++;
     this.closeStream?.();
     this.closeStream = null;
+    this.live = false;
     if (!this.running) return;
-    if (!this.knownAtLoss && this.snap.store.loaded) {
-      this.knownAtLoss = new Set(this.snap.store.entries.keys());
-      clearTimeout(this.backTimer);
-      const since = this.now();
-      this.graceTimer = setTimeout(() => this.set({ link: { kind: "lost", since }, away: null }), LOST_GRACE_MS);
-    }
+    this.unreached();
+    // Was it only the stream? A request tells, and brings what is new.
+    this.poll(0);
     const delay = Math.min(RETRY_BASE_MS * 2 ** this.attempt++, RETRY_MAX_MS);
     this.retryTimer = setTimeout(() => void this.connect(), delay);
   }
 
-  /** The only place that may say "nothing missed" (§7.4). */
+  private noGrace() {
+    clearTimeout(this.graceTimer);
+    this.graceTimer = undefined;
+  }
+
+  /** Neither stream nor request came through. For a moment that is nothing. */
+  private unreached() {
+    if (!this.snap.store.loaded || this.graceTimer || this.snap.link.kind === "lost" || this.snap.link.kind === "signed_out" || this.snap.link.kind === "changed") return;
+    this.knownAtLoss ??= new Set(this.snap.store.entries.keys());
+    clearTimeout(this.backTimer);
+    const since = this.now();
+    this.graceTimer = setTimeout(() => {
+      this.graceTimer = undefined;
+      this.set({ link: { kind: "lost", since }, away: null });
+    }, LOST_GRACE_MS);
+  }
+
   private caughtUp() {
     this.attempt = 0;
-    clearTimeout(this.graceTimer);
+    this.live = true;
+    this.checked = false;
+    this.upToDate();
+  }
+
+  /** The only place that may say "nothing missed" (§7.4): the stream, or a
+   *  request, has brought everything up to now. */
+  private upToDate() {
+    this.noGrace();
     const known = this.knownAtLoss;
     this.knownAtLoss = null;
     if (known && (this.snap.link.kind === "lost" || this.snap.link.kind === "signed_out")) {
@@ -469,6 +557,9 @@ export class ChatSession {
     }
     else if (this.snap.link.kind === "signed_out") this.set({ link: { kind: "ok" } });
     this.reloaded = false;
+    // Once after a break: a request every few seconds has nothing new to ask.
+    if (this.checked && !known) return;
+    this.checked = true;
     for (const i of this.snap.outbox) {
       // Signed in again: it can go out now.
       if (i.reason === "signed_out") this.setItem(i.messageId, { reason: undefined });
@@ -602,7 +693,7 @@ export class ChatSession {
       try {
         const known = await this.transport.message(messageId);
         if (!current()) return;
-        if (known || this.now() >= late) return this.settle(messageId, known);
+        if (known || this.now() >= late) return void (await this.settle(messageId, known));
       } catch (e) {
         if (!current()) return;
         if (e instanceof Refused) this.setItem(messageId, { phase: "unconfirmed", unsure: true });
@@ -614,16 +705,21 @@ export class ChatSession {
   }
 
   /** The server has said what it knows of a message. */
-  private settle(messageId: string, known: { delivery: { state: string } | null } | null) {
+  private async settle(messageId: string, known: { delivery: { state: string } | null } | null) {
     this.asking.delete(messageId);
     const item = this.itemOf(messageId);
     if (!item) return;
     if (!known) return this.setItem(messageId, { phase: "failed", reason: "no_connection", unsure: false });
     if (known.delivery?.state === "withdrawn") return this.setItem(messageId, { phase: "failed", reason: "message_withdrawn", unsure: false });
     if (known.delivery?.state === "dismissed") return this.forget(messageId);
-    // Its turn is over and its entry stands on an older page.
-    if (known.delivery?.state === "ended" && this.now() - item.createdAt > ACCEPTED_KEPT_MS) return this.forget(messageId);
     this.accepted(messageId);
+    if (known.delivery?.state !== "ended") return;
+    // Its turn is over, so its entry is there. Only what was seen lets this copy
+    // go, or the proof that the loaded part is complete without it: then it
+    // stands on an older page.
+    const complete = await this.catchUp().catch(() => false);
+    if (this.snap.store.mustReload) void this.connect();
+    else if (complete && this.snap.store.from && this.itemOf(messageId)?.phase === "accepted" && this.now() - item.createdAt > ACCEPTED_KEPT_MS) this.forget(messageId);
   }
 
   /** An accepted message shows up as an entry or in the queue. If it does not,
@@ -643,7 +739,7 @@ export class ChatSession {
         if (isSignedOut(e) && current()) return this.signedOut();
       }
       if (!current()) return;
-      if (known !== undefined) this.settle(messageId, known);
+      if (known !== undefined) await this.settle(messageId, known);
       if (this.itemOf(messageId)?.phase === "accepted") this.watch(messageId, ACCEPTED_KEPT_MS * 2 ** (asked + 1), asked + 1);
     }, delay));
   }

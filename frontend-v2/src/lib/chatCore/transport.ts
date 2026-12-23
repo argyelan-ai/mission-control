@@ -85,9 +85,10 @@ export interface Withdrawn {
 export interface Transport {
   newest(): Promise<EntriesPage>;
   older(before: string): Promise<EntriesPage>;
-  /** May the chat still be read? Refused if not. An `EventSource` only says
-   *  "error", so this tells a deleted chat from a missing connection. */
-  probe(rev: number): Promise<unknown>;
+  /** What changed since a rev, by an ordinary request. Refused when the chat may
+   *  not be read any more: an `EventSource` only says "error", so this also
+   *  tells a deleted chat from a missing connection. */
+  changes(rev: number): Promise<EntriesPage>;
   stream(afterRev: number, handlers: StreamHandlers): () => void;
   /** Sending the same id again never makes a second message (§5.2).
    *  `delivery: null` = accepted, and nobody knows more yet (a chat that is
@@ -200,7 +201,7 @@ export function httpTransport(chatId: string): Transport {
   return {
     newest: () => call(`${base}/entries?limit=${PAGE}`),
     older: (before) => call(`${base}/entries?limit=${OLDER_PAGE}&before=${encodeURIComponent(before)}`),
-    probe: (rev) => call(`${base}/entries?limit=1&after_rev=${rev}`),
+    changes: (rev) => call(`${base}/entries?limit=${PAGE}&after_rev=${rev}`),
     stream: (afterRev, handlers) => openStream(`${BASE_URL}${base}/events?after_rev=${afterRev}`, handlers),
     send: ({ messageId, text, attachments }) => post("/messages", { messageId, text, attachments: attachments.map((a) => a.id) }),
     message: async (id) => {
