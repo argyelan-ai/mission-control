@@ -872,6 +872,12 @@ def pytest_sessionstart(session):
         session.config.stash[_HOST_GUARD_KEY] = (targets, _host_guard_snapshot(targets))
 
 
+def pytest_unconfigure(config):
+    from tests.exit_watch import watch_the_exit
+
+    watch_the_exit()
+
+
 def pytest_sessionfinish(session, exitstatus):
     state = session.config.stash.get(_HOST_GUARD_KEY, None)
     if state is None:

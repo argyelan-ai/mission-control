@@ -15,6 +15,7 @@ jobs:
   leak-gate:
     name: Leak gate (gitleaks + forbidden files)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: No secret-bearing files in the tree
@@ -37,6 +38,7 @@ jobs:
   backend:
     name: Backend Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: backend
@@ -89,6 +91,7 @@ jobs:
   backend-postgres:
     name: Backend Tests (Postgres lane)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: backend
@@ -133,6 +136,7 @@ jobs:
   omp-bridge:
     name: omp-bridge Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
@@ -161,6 +165,7 @@ jobs:
   cdp-gateway:
     name: cdp-gateway Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
@@ -187,6 +192,7 @@ jobs:
     # without this lane they only ran by hand (PR #941 review).
     name: mc-playwright Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
@@ -221,6 +227,7 @@ jobs:
     # Pinned: ubuntu-latest moved to 26.04 (2026-11), which has no Python 3.9
     # build for setup-python. 24.04 still does; macOS still ships 3.9.
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -255,6 +262,7 @@ jobs:
     # supports (macOS ships 3.9).
     name: mc-update crash matrix
     runs-on: ubuntu-24.04  # Python 3.9 — see the mc-update job above
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
@@ -271,6 +279,7 @@ jobs:
   mc-cli:
     name: mc-cli Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
@@ -295,6 +304,7 @@ jobs:
   frontend-v2:
     name: Frontend Checks
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: frontend-v2
@@ -319,6 +329,7 @@ jobs:
   deploy-portability:
     name: Fresh-boot E2E (setup.sh → migrations → register)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       # No "chmod 777 ~/.mc" here any more: the runner user is uid 1001, the
@@ -422,6 +433,7 @@ jobs:
   docker:
     name: Docker Build Check
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
