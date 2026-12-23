@@ -61,8 +61,7 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
         const id = i.type === "message" ? i.messageId : i.type === "note" ? i.waits?.messageId : null;
         return !id || !back.has(id);
       }) : timeline.items, shown);
-  const [first] = items;
-  const { box, content, atEnd, toEnd, isReading, anchor } = useFollow(first ? ("type" in first ? first.key : first.messageId) : null);
+  const { box, content, atEnd, toEnd, isReading, anchor } = useFollow();
 
   // Going up in a long chat brings what is older by itself, before the top is
   // reached. The button stays for the case that it did not come.

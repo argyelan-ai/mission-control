@@ -143,6 +143,7 @@ const CHECKS = {
     same(await card.getByRole("link").getAttribute("href"), "/sessions?all=1", "the way to the other view");
     await p.field.fill("no, do not");
     const line = await p.page.locator('[data-region="working"]').innerText();
+    assert(await p.btn(T.composer.sendLater).isEnabled(), "the button says that it goes out later");
     assert(line.includes(T.composer.waitsPermission) && !line.includes(T.composer.waitsAbove), `claims no answer above (${line})`);
     await p.shot("04l-permission");
   },
@@ -682,16 +683,82 @@ const CHECKS = {
     same(covered, 0, "the button covers no button, no field and no message");
     await p.btn(label).click();
     await until(async () => (await gap()) <= 1, "back at the end");
-    await box.evaluate((e) => (e.scrollTop = 0));
-    await sleep(150);
-    const anchor = p.page.locator("article").nth(1);
-    const at = (await anchor.boundingBox()).y;
-    const id = await anchor.getAttribute("data-message");
-    const count = await p.messages();
-    await p.btn(T.loadOlder).click();
-    await until(async () => (await p.messages()) > count, "older ones came");
-    const moved = Math.abs((await p.page.locator(`article[data-message="${id}"]`).boundingBox()).y - at);
-    assert(moved <= 60, `the line being read stays (${moved})`);
+  },
+  "going back in a very long chat GES-15 GES-03": async () => {
+    const p = await open("very-long");
+    const box = p.page.locator("[data-scroller]");
+    // Notes every movement of what is read that the reader did not cause.
+    await box.evaluate((e) => {
+      window.jumps = [];
+      let seen = null;
+      const look = () => {
+        const mid = e.getBoundingClientRect().top + e.clientHeight / 2;
+        if (seen?.el.isConnected && !window.moving) {
+          const now = seen.el.getBoundingClientRect().top;
+          if (Math.abs(now - seen.top) > 1) window.jumps.push(Math.round(now - seen.top));
+        }
+        const el = [...e.querySelectorAll("article")].find((x) => x.getBoundingClientRect().bottom > mid) ?? null;
+        seen = window.moving ? null : el && { el, top: el.getBoundingClientRect().top };
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    const start = Date.now();
+    let steps = 0;
+    for (; steps < 400 && !(await p.page.locator('article[data-message="l0"]').count()); steps++) {
+      await box.evaluate((e) => new Promise((done) => {
+        window.moving = true;
+        e.scrollTop = Math.max(1, e.scrollTop - 2500);
+        requestAnimationFrame(() => requestAnimationFrame(() => ((window.moving = false), done())));
+      }));
+      await sleep(60);
+    }
+    const ms = Date.now() - start;
+    await sleep(500);
+    same(await p.page.locator('article[data-message="l0"]').count(), 1, `the first message is reached by scrolling alone (${steps} steps)`);
+    same(await p.page.evaluate(() => window.jumps), [], "what is read never moves by itself");
+    console.log(`      back to the first of 3,750 entries by scrolling: ${ms} ms, ${steps} steps (development build)`);
+    const typing = Date.now();
+    await p.field.pressSequentially("twenty one characters");
+    console.log(`      21 letters with all of it loaded: ${Date.now() - typing} ms`);
+  },
+  "drafts of two tabs EIN-01": async () => {
+    const p = await open("playground");
+    await p.page.locator('input[type="file"]').setInputFiles([{ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") }]);
+    await until(async () => (await p.text()).includes("notes.txt"), "attached");
+    await p.field.fill("typed in the first tab");
+    await until(async () => p.btn(T.composer.send).isEnabled(), "uploaded");
+    await p.page.reload();
+    await until(async () => (await p.field.inputValue()) === "typed in the first tab", "the text survives a reload");
+    await until(async () => p.btn(T.composer.remove.replace("{name}", "notes.txt")).isVisible(), "and so does the file");
+    const q = await open("playground");
+    const offer = q.page.locator('[data-region="other-draft"]');
+    await offer.waitFor();
+    same(await q.field.inputValue(), "", "an open tab's draft is offered, not taken");
+    await q.shot("02d-other-draft");
+    await q.btn(T.draft.take).click();
+    await until(async () => (await q.field.inputValue()) === "typed in the first tab", "taken");
+    await until(async () => (await p.field.inputValue()) === "", "it does not stand in both");
+    await q.btn(T.composer.send).click();
+    await q.ended(1);
+    same(userEntries(await q.look())[0].event.attachments.map((a) => a.name), ["notes.txt"], "the file went with it");
+    await p.field.fill("left behind");
+    await sleep(100);
+    await p.page.close();
+    await q.page.reload();
+    await until(async () => (await q.field.inputValue()) === "left behind", "of a tab that is gone it comes back by itself");
+  },
+  "Esc EIN-03": async () => {
+    const p = await open("playground");
+    await p.say("todo");
+    const list = p.page.locator('[data-region="todo"] button');
+    await list.click();
+    await p.page.keyboard.press("Escape");
+    same(await list.getAttribute("aria-expanded"), "false", "closes the list first");
+    same(await p.page.locator('section[data-turn][data-status="ended"]').count(), 0, "and stops nothing");
+    await p.page.keyboard.press("Escape");
+    await p.ended(1);
+    assert((await p.text()).includes(T.turn.stopped.split("{")[0].trim()), "then it stops");
   },
   "long ALL-09 GES-01 GES-03 GES-11": async () => {
     const p = await open("long");

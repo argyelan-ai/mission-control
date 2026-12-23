@@ -371,10 +371,10 @@ function weather(id, { done }) {
   return c;
 }
 
-function long(id) {
+function long(id, turns = 150) {
   const c = add(id, `A very long title that does not fit on a phone and has to end in three dots, ${"really ".repeat(8)}`);
-  for (let n = 0; n < 150; n++) {
-    const at = { ts: stamp(Date.now() - (200 - n) * 60_000), turn: `t${n}` };
+  for (let n = 0; n < turns; n++) {
+    const at = { ts: stamp(Date.now() - (turns + 50 - n) * 60_000), turn: `t${n}` };
     c.put(`turn:t${n}`, { kind: "turn", status: "ended", trigger: "message", message: `l${n}`, ended_at: stamp(Date.parse(at.ts) + 12_000), reason: "completed" }, at);
     c.put(`msg:l${n}`, userMessage(`l${n}`, n === 148 ? `${"x".repeat(300)} ${"A long message. ".repeat(320)}` : `Question ${n + 1}`, []), at);
     c.put(`a${n}`, say(`Answer ${n + 1}. ${"It has a few words more than the question. ".repeat(3)}`), at);
@@ -399,6 +399,7 @@ function reset() {
   add("gaps", "Something is missing");
   chats.get("gaps").setState({ record: { complete: false } });
   long("long");
+  long("very-long", 1250);
   for (const f of readdirSync(RECORDED)) recorded(f.replace(/\.json$/, ""));
 }
 

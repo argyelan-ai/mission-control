@@ -10,7 +10,7 @@ import type { ScrollAnchor } from "@/components/chat/useScrollAnchor";
 
 const NEAR = 24;
 
-export function useFollow(firstKey: string | null) {
+export function useFollow() {
   const box = useRef<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement | null>(null);
   const [atEnd, setAtEnd] = useState(true);
@@ -26,6 +26,33 @@ export function useFollow(firstKey: string | null) {
     setAtEnd(true);
   }, []);
 
+  /** The first part in sight, and where it stands. */
+  const line = useRef<{ el: Element; top: number } | null>(null);
+  const note = useCallback(() => {
+    const el = box.current;
+    const parts = content.current?.children;
+    if (!el || !parts) return;
+    const edge = el.getBoundingClientRect().top;
+    let [low, high] = [0, parts.length - 1];
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (parts[mid].getBoundingClientRect().bottom > edge) high = mid;
+      else low = mid + 1;
+    }
+    const part = parts[low];
+    line.current = part ? { el: part, top: part.getBoundingClientRect().top } : null;
+  }, []);
+  const keep = useCallback(() => {
+    const el = box.current;
+    if (!el || following.current) return;
+    if (line.current?.el.isConnected) {
+      const moved = line.current.el.getBoundingClientRect().top - line.current.top;
+      if (Math.abs(moved) > 0.5) el.scrollTop += moved;
+    }
+    last.current = { top: el.scrollTop, height: el.scrollHeight };
+    note();
+  }, [note]);
+
   useEffect(() => {
     const el = box.current;
     const inner = content.current;
@@ -38,29 +65,22 @@ export function useFollow(firstKey: string | null) {
       else if (gap <= NEAR) following.current = true;
       last.current = { top: el.scrollTop, height: el.scrollHeight };
       setAtEnd(following.current);
+      note();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
-    const grown = new ResizeObserver(() => following.current && toEnd());
+    const grown = new ResizeObserver(() => (following.current ? toEnd() : keep()));
     grown.observe(el);
     grown.observe(inner);
     return () => {
       el.removeEventListener("scroll", onScroll);
       grown.disconnect();
     };
-  }, [toEnd]);
+  }, [toEnd, keep, note]);
 
-  // Older entries came in above: the reader keeps their line. Browsers that
+  // Whoever reads further up keeps their line, whatever comes or goes above
+  // it: older entries, a picture, the button that led there. Browsers that
   // anchor by themselves are switched off for this box (`overflow-anchor`).
-  const before = useRef({ key: firstKey, height: 0 });
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    if (before.current.key !== null && before.current.key !== firstKey && !following.current) {
-      el.scrollTop += el.scrollHeight - before.current.height;
-      last.current = { top: el.scrollTop, height: el.scrollHeight };
-    }
-    before.current = { key: firstKey, height: el.scrollHeight };
-  });
+  useLayoutEffect(keep);
 
   // Something is opened or closed: the tapped row, not the end, is what the
   // reader looks at now.
@@ -78,8 +98,9 @@ export function useFollow(firstKey: string | null) {
       last.current = { top: el.scrollTop, height: el.scrollHeight };
       following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
       setAtEnd(following.current);
+      note();
     },
-  }), []);
+  }), [note]);
 
   const isReading = useCallback(() => !following.current, []);
   return { box, content, atEnd, toEnd, isReading, anchor };
