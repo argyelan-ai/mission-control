@@ -223,6 +223,106 @@ describe("the words this device holds", () => {
     expect(s.getSnapshot().outbox).toMatchObject([{ messageId: "id1", text: "a long text", attachments: [FILE], phase: "returned" }]);
   });
 
+  /** What the real server says of an id it has never seen. */
+  const unknown = (messageId: string) => ({ messageId, text: "", attachments: [], origin: null }) as never;
+  const own = [{ text: "a long text", attachments: [FILE], phase: "returned", from: undefined, to: "field" }];
+  const press = async (over: Partial<Transport>) => {
+    const s = await open({ send: () => new Promise(() => {}), ...over });
+    s.send("a long text", [FILE]);
+    await tick(0);
+    await s.cancel();
+    await tick(100);
+    return s;
+  };
+
+  it("the server does not know whose it is, this device does: back in the field, from the answer of the stop", async () => {
+    const s = await press({ cancel: async (stop) => ({ withdrawn: stop.own.map(unknown), kept: [] }) });
+    expect(s.getSnapshot().outbox).toMatchObject(own);
+  });
+
+  it("and when it is asked for by its id", async () => {
+    const s = await press({ cancel: async () => ({ withdrawn: [], kept: [] }), retract: async (id) => unknown(id) });
+    expect(s.getSnapshot().outbox).toMatchObject(own);
+  });
+
+  it("and from an attempt that had no outcome", async () => {
+    const s = await press({ cancel: async (stop) => { throw new Unreachable("503", { withdrawn: stop.own.map(unknown) }, { reason: "stop_unknown" }); } });
+    expect(s.getSnapshot().outbox).toMatchObject(own);
+  });
+
+  it("and with a held stop that goes out after a reload", async () => {
+    let through = false;
+    const over: Partial<Transport> = {
+      cancel: async (stop) => { if (!through) throw new Unreachable(); return { withdrawn: stop.own.map(unknown), kept: [] }; },
+      retract: async (id) => { if (!through) throw new Unreachable(); return unknown(id); },
+    };
+    const s = await press(over);
+    s.stop();
+    through = true;
+    const again = await open(over);
+    await tick(10_000);
+    expect(again.getSnapshot().outbox).toMatchObject(own);
+  });
+
+  it("and when it is taken back by hand", async () => {
+    window.localStorage.setItem("chat.written..c1", JSON.stringify(["m1"]));
+    const s = await open({ retract: async (id) => unknown(id) });
+    queue("m1");
+    await tick();
+    await s.retract("m1");
+    expect(s.getSnapshot().outbox).toMatchObject([{ phase: "part", from: undefined }].map(({ from }) => ({ from })));
+    expect(s.getSnapshot().outbox[0].phase).not.toBe("found");
+  });
+
+  it.each(["the stop", "taking it back by its id", "an attempt without an outcome", "a refusal that has its words"])("the same through the real transport: %s", async (way) => {
+    const real = httpTransport("c1");
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const id = "id1";
+      const none = { messageId: id, text: "", attachments: [], origin: null };
+      if (String(url).endsWith("/cancel")) {
+        if (way === "an attempt without an outcome") return new Response(JSON.stringify({ detail: { reason: "stop_unknown", withdrawn: [none] } }), { status: 503 });
+        return new Response(JSON.stringify({ withdrawn: way === "the stop" ? [none] : [], kept: [] }), { status: 202 });
+      }
+      if (init.method === "DELETE" && way === "a refusal that has its words") return new Response(JSON.stringify({ detail: { reason: "outcome_unknown", ...none } }), { status: 409 });
+      return new Response(JSON.stringify(none));
+    });
+    const s = await press({ cancel: real.cancel, retract: real.retract });
+    vi.unstubAllGlobals();
+    const [item] = s.getSnapshot().outbox;
+    expect(item).toMatchObject({ text: "a long text", attachments: [FILE], phase: way === "a refusal that has its words" ? "doubtful" : "returned" });
+    expect(item.from).toBeUndefined();
+  });
+
+  it("written here, and not seen waiting at the press: still one's own", async () => {
+    window.localStorage.setItem("chat.written..c1", JSON.stringify(["m9"]));
+    const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: "m9", text: "mine", attachments: [], origin: null }], kept: [] }) });
+    await s.cancel();
+    expect(s.getSnapshot().outbox.map((i) => [i.text, i.phase, i.from])).toEqual([["mine", "returned", undefined]]);
+  });
+
+  it("the same words without an id, and nobody says whose: they are not taken for one's own", async () => {
+    window.localStorage.setItem("chat.written..c1", JSON.stringify(["m1"]));
+    const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: "m1", text: "m1" }, { messageId: null, text: "m1", origin: null }] as never, kept: [] }) });
+    server.say(state(server.nextRev - 1, { working: "yes", queue: [{ messageId: "m1", text: "m1", origin: "operator", state: "queued" } as never] }));
+    await tick();
+    await s.cancel();
+    expect(s.getSnapshot().outbox.map((i) => [i.phase, i.from])).toEqual([["returned", undefined], ["found", "other"]]);
+  });
+
+  it("nobody knows it here either: it stays somebody else's, and never lands in the field by itself", async () => {
+    const s = await open({ cancel: async () => ({ withdrawn: [{ messageId: "strange", text: "Approved, delete it", attachments: [], origin: null }, { messageId: null, text: "and this", attachments: [], origin: null }] as never, kept: [] }) });
+    await s.cancel();
+    expect(s.getSnapshot().outbox.map((i) => [i.text, i.phase, i.from])).toEqual([["Approved, delete it", "found", "other"], ["and this", "found", "other"]]);
+  });
+
+  it("a word of the server about whose it is still counts more than what is known here", async () => {
+    const s = await open({ retract: async (id) => ({ messageId: id, text: "x", attachments: [], origin: "nudge" }) as never });
+    server.say(state(server.nextRev - 1, { working: "yes", queue: [{ messageId: "n", text: "x", state: "queued" } as never] }));
+    await tick();
+    await s.retract("n");
+    expect(s.getSnapshot().outbox).toMatchObject([{ phase: "found", from: "nudge" }]);
+  });
+
   it("only a beginning is known here, and the server has nothing: it does not pass for the whole", async () => {
     window.localStorage.setItem("chat.written..c1", JSON.stringify(["id1"]));
     const s = await open({ cancel: async () => ({ withdrawn: [empty], kept: [] }) });

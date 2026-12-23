@@ -578,14 +578,15 @@ function withdraw(chat, id) {
   const sent = chat.sent.get(id);
   if (sent && !["queued", "accepted", "lost", "withdrawn"].includes(sent.state)) return [409, { reason: "already_running" }];
   if (sent && trouble.doubt) return [409, { reason: "outcome_unknown", messageId: id, text: sent.text, attachments: sent.attachments }];
-  if (!sent) chat.sent.set(id, { text: "", attachments: [], state: "withdrawn" });
+  // Never seen: withdrawn for good all the same, and nobody here knows whose it is.
+  if (!sent) chat.sent.set(id, { text: "", attachments: [], state: "withdrawn", origin: null });
   else if (sent.state !== "withdrawn") {
     sent.state = "withdrawn";
     chat.queue = chat.queue.filter((q) => q !== id);
     chat.setState();
   }
-  const { text, attachments } = chat.sent.get(id);
-  return [200, { messageId: id, text, attachments }];
+  const { text, attachments, origin = "operator" } = chat.sent.get(id);
+  return [200, { messageId: id, text, attachments, origin }];
 }
 
 /** Kept by the server, but the agent is away. */

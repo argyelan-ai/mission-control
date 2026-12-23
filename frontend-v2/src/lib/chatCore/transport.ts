@@ -149,6 +149,10 @@ const TIMEOUT_MS = 15_000;
 const STOP_TIMEOUT_MS = 25_000;
 const UPLOAD_TIMEOUT_MS = 120_000;
 
+/** Whose words they are, as the server says it. `null` stays `null`: it does not
+ *  know, and this device may. A word this version does not know is somebody. */
+const saidOf = (m: { origin?: unknown; record?: unknown }): Origin | null => (m.origin === null || m.origin === undefined ? null : whoOf(m));
+
 /** Codes for answers without a `reason` of their own. */
 const REASON_BY_STATUS: Record<number, string> = {
   401: "signed_out",
@@ -191,7 +195,7 @@ async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_M
   if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`, {}, detailOf(body));
   if (!res.ok) {
     const said = detailOf(body);
-    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...(typeof said.chars === "number" ? { chars: said.chars } : {}), ...("origin" in said ? { origin: whoOf(said) } : {}) }, said.reason === "chats_busy" ? busyOf(said) : null);
+    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...(typeof said.chars === "number" ? { chars: said.chars } : {}), ...("origin" in said ? { origin: saidOf(said) } : {}) }, said.reason === "chats_busy" ? busyOf(said) : null);
   }
   return (body ? JSON.parse(body) : undefined) as T;
 }
@@ -210,8 +214,7 @@ const busyOf = ({ limit, chats }: Record<string, unknown>): Busy => ({
   chats: (Array.isArray(chats) ? chats : []).flatMap((c: { chatId?: unknown; title?: unknown } | null) => (typeof c?.chatId === "string" ? [{ chatId: c.chatId, title: typeof c.title === "string" ? c.title : null }] : [])),
 });
 
-/** An origin this version does not know is nobody known. */
-const withOrigin = (m: Withdrawn): Withdrawn => ("origin" in m ? { ...m, origin: whoOf(m) } : m);
+const withOrigin = (m: Withdrawn): Withdrawn => ("origin" in m ? { ...m, origin: saidOf(m) } : m);
 
 const chatPath = (chatId: string) => `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`;
 /** Where a sent file can be read again (with the token in the header). */

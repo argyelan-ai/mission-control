@@ -1709,6 +1709,39 @@ const CHECKS = {
     await late.ended(3);
     same(turnEntries(await late.look()).map((e) => e.event.reason), ["cancelled", "cancelled", "completed"], "written before the late stop was out: it runs");
   },
+  "a stop faster than the message EIN-03 SEN-05": async () => {
+    for (const file of [true, false]) {
+      await dev("reset");
+      const p = await open("playground");
+      await p.say("sleep");
+      await p.runs();
+      await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+      if (file) {
+        await p.page.locator('input[type="file"]').setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("a note") });
+        await until(async () => (await p.text()).includes("note.txt"), "the file is there");
+        await p.field.fill("x");
+        await until(() => p.btn(T.composer.send).isEnabled(), "and uploaded");
+      }
+      // The message itself is on a slow line; everything else gets through.
+      await p.page.route(/\/messages$/, async (r) => (r.request().method() === "POST" && (await sleep(4_000)), r.continue().catch(() => {})));
+      await p.say("short, still on its way");
+      await sleep(300);
+      await p.btn(T.composer.stop).first().click();
+      await p.ended(1);
+      await until(async () => (await p.field.inputValue()) === "short, still on its way", "its words are back in the field, by themselves", 15_000);
+      if (file) assert((await p.text()).includes("note.txt"), "and its file");
+      assert(!(await p.text()).includes(M.conversation.origin.other), "nobody is said to be unknown");
+      await p.shot(`13g-stop-faster-than-the-message${file ? "-file" : ""}`);
+      await sleep(5_000); // its request comes to its end
+      same([await p.field.inputValue(), await p.messages()], ["short, still on its way", 1], "and it stays there, once");
+      await p.page.unroute(/\/messages$/);
+      await p.btn(T.composer.send).click();
+      await p.ended(2);
+      const sent = (await p.look()).entries.map((e) => e.event).filter((e) => e.kind === "message" && e.role === "user").at(-1);
+      same([sent.text, sent.attachments?.length ?? 0], ["short, still on its way", file ? 1 : 0], "sent again it is all there");
+      await p.page.close();
+    }
+  },
   "stop without a connection EIN-03": async () => {
     const p = await open("playground");
     await p.say("sleep");

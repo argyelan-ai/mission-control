@@ -1654,7 +1654,7 @@ describe("whose a text is that came back", () => {
   it.each([
     [{ origin: "operator" }, "returned", undefined],
     [{ origin: "voice" }, "found", "voice"],
-    [{ origin: null }, "found", "other"],
+    [{ origin: null }, "returned", undefined], // the server does not know; it was written on this device
     [{}, "returned", undefined], // a server that does not say it yet: what the queue said
   ])("the server's word counts: %o", async (item, phase, from) => {
     expect(await stopped(item)).toEqual([[phase, from]]);
@@ -1701,7 +1701,7 @@ describe("the words of the stop and of what comes back", () => {
 
   it("a stop nobody knows the outcome of can carry texts that stand nowhere else: they are kept", async () => {
     said(503, { reason: "stop_unknown", withdrawn: [{ messageId: null, text: "nowhere else", attachments: [], origin: null }], kept: ["b"] });
-    await expect(httpTransport("c").cancel({ stopId: "s", own: [], others: [] })).rejects.toMatchObject({ beside: { withdrawn: [{ text: "nowhere else", origin: "other" }], kept: ["b"] } });
+    await expect(httpTransport("c").cancel({ stopId: "s", own: [], others: [] })).rejects.toMatchObject({ beside: { withdrawn: [{ text: "nowhere else", origin: null }], kept: ["b"] } });
     server.state = two();
     let n = 0;
     const s = await open({

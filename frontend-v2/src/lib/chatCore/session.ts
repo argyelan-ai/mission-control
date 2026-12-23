@@ -162,10 +162,11 @@ const sameAnswer = (given: unknown, content: Record<string, unknown>): boolean =
 /** Its turn has begun after all. */
 const hasEntry = (s: ChatStore, messageId: string) => [...s.entries.values()].some((e) => e.key === `msg:${messageId}`);
 
-/** Whose a text is that came back: the server's word, else what is known here.
- *  `undefined` = the operator's own. */
+/** Whose a text is that came back: the server's word if it has one, else what is
+ *  known here. `null` is no word: the SERVER does not know, for example of a
+ *  message that a stop was faster than. `undefined` = the operator's own. */
 const whoseIs = (said: Pick<Withdrawn, "origin"> | undefined, known: OutboxItem["from"]): OutboxItem["from"] =>
-  said?.origin === undefined ? known : said.origin === "operator" ? undefined : (said.origin ?? "other");
+  !said?.origin ? known : said.origin === "operator" ? undefined : said.origin;
 
 /** What is known of a message that waits: enough to ask for the rest. */
 type Waiting = Pick<OutboxItem, "messageId" | "text" | "cut" | "attachments" | "from">;
@@ -1182,8 +1183,10 @@ export class ChatSession {
      *  says to be theirs is not taken for it; sent from the field it would go
      *  out in their name. */
     const whose = (m: Withdrawn): OutboxItem["from"] => {
-      if (m.origin !== undefined) return whoseIs(m, undefined);
-      const known = m.messageId ? waiting.find((w) => w.messageId === m.messageId) : waiting.find((w) => !w.from && isText(w, m.text ?? ""));
+      if (m.origin) return whoseIs(m, undefined);
+      if (m.messageId && own.has(m.messageId)) return undefined;
+      // By its words alone only where the server says nothing at all of whose they are.
+      const known = m.messageId ? waiting.find((w) => w.messageId === m.messageId) : m.origin === undefined ? waiting.find((w) => !w.from && isText(w, m.text ?? "")) : undefined;
       return known ? known.from : (nameless.find((n) => isText(n, m.text ?? ""))?.from ?? "other");
     };
     let last = now + waiting.length;
