@@ -342,11 +342,16 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   useLayoutEffect(() => {
     const el = field.current;
     if (!el) return;
+    // Its frame keeps its height while it is measured: else the conversation above
+    // gets more room for a moment, and the browser scrolls it.
+    const frame = el.parentElement!;
+    frame.style.minHeight = `${frame.offsetHeight}px`;
     el.style.height = "auto";
     const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
     const max = Math.max(line, Math.min(line * MAX_ROWS, (window.visualViewport?.height ?? window.innerHeight) * MAX_SHARE));
     el.style.height = `${Math.min(el.scrollHeight, max)}px`;
     el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
+    frame.style.minHeight = "";
     setAbove(el.scrollTop > 2);
   }, [draft.text, inSight]);
 

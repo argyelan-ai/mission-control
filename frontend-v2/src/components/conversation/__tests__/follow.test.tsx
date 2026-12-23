@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
 import { FakeServer, answer, said, thought, turn } from "@/lib/chatCore/__tests__/fakeServer";
 import { Refused, type Transport } from "@/lib/chatCore/transport";
@@ -13,6 +13,8 @@ let over: Partial<Transport>;
 vi.mock("@/lib/chatCore/transport", async (original) => ({ ...(await original<object>()), httpTransport: () => server.transport(over) }));
 
 const SCREEN = 600;
+/** The room of the conversation: the field and the line above it take from it. */
+let room: number;
 let height: number;
 let top: number;
 let grown: (() => void)[];
@@ -21,7 +23,7 @@ let headAt: number;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  [height, top, headAt, grown] = [3000, 0, 2800, []];
+  [height, top, headAt, grown, room] = [3000, 0, 2800, [], SCREEN];
   vi.stubGlobal("ResizeObserver", class {
     constructor(private readonly told: () => void) { grown.push(told); }
     observe() {}
@@ -29,9 +31,9 @@ beforeEach(() => {
   });
   const box = (el: Element) => el.hasAttribute("data-scroller");
   vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return box(this) ? height : 0; });
-  vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) { return box(this) ? SCREEN : 0; });
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) { return box(this) ? room : 0; });
   vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) { return box(this) ? top : 0; });
-  vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (this: Element, to: number) { if (box(this)) top = Math.max(0, Math.min(to, height - SCREEN)); });
+  vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (this: Element, to: number) { if (box(this)) top = Math.max(0, Math.min(to, height - room)); });
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const at = box(this) ? 0 : this.closest("section[data-turn]") && this.tagName === "BUTTON" ? headAt - top : -top;
     return { top: at, bottom: at + 40, left: 0, right: 0, width: 0, height: 40, x: 0, y: at, toJSON: () => ({}) };
@@ -56,7 +58,7 @@ const show = async () => {
   render(<NextIntlClientProvider locale="en" messages={en}><ConversationView chatId="c" /></NextIntlClientProvider>);
   await tick();
 };
-const end = () => height - SCREEN;
+const end = () => height - room;
 const scrollTo = async (to: number) => {
   top = to;
   fireEvent.scroll(document.querySelector("[data-scroller]")!);
@@ -178,4 +180,119 @@ it("an answer written into the field is sent by the operator too", async () => {
   fireEvent.click(screen.getByRole("button", { name: en.conversation.composer.send }));
   await tick();
   expect(top).toBe(end());
+});
+
+/** A scroll event of the browser, without anything else before the next frame. */
+const event = () => fireEvent.scroll(document.querySelector("[data-scroller]")!);
+
+describe("what the browser moves is not the reader", () => {
+  it("the field is measured and the answer grows before the scroll event: it goes on following", async () => {
+    await show();
+    room = 686;
+    top = end(); // the box was higher for a moment, so there was less to scroll
+    room = 654;
+    height += 49;
+    event();
+    await grow(0);
+    expect(top).toBe(end());
+    await grow(200);
+    expect(top).toBe(end());
+    expect(screen.queryByRole("button", { name: en.conversation.toEnd })).toBeNull();
+  });
+
+  it("the room changes for good and comes back in the same moment: also nobody's hand", async () => {
+    await show();
+    top = end() - 48;
+    room -= 32;
+    event();
+    expect(top).toBe(end());
+  });
+
+  it.each([
+    ["the wheel", (el: Element) => fireEvent.wheel(el, { deltaY: -80 })],
+    ["a finger", (el: Element) => fireEvent.touchMove(el)],
+    ["a key", (el: Element) => fireEvent.keyDown(el, { key: "PageUp" })],
+    ["the bar at the side", (el: Element) => fireEvent.pointerDown(el)],
+  ])("a reader who goes up while the answer grows is let go: %s", async (_, by) => {
+    await show();
+    by(document.querySelector("[data-scroller]")!);
+    top -= 60;
+    height += 20;
+    event();
+    await grow(100);
+    expect(top).toBe(3000 - SCREEN - 60);
+  });
+
+  it.each([
+    ["a tap on something in it", () => fireEvent.pointerDown(document.querySelector("article")!)],
+    ["a key that does not scroll", () => fireEvent.keyDown(document.querySelector("article")!, { key: "Enter" })],
+    ["a mouse that only passes", () => fireEvent.pointerMove(document.querySelector("article")!)],
+  ])("no hand on it: %s", async (_, by) => {
+    await show();
+    by();
+    top -= 60;
+    height += 20;
+    event();
+    expect(top).toBe(end());
+  });
+
+  it("nothing has changed its size: then it was the reader, however it was done", async () => {
+    await show();
+    top -= 60; // a search in the page, a screen reader
+    event();
+    await grow(100);
+    expect(top).toBe(3000 - SCREEN - 60);
+  });
+
+  it("whoever goes up with Tab keeps what has the focus in sight, also while it grows", async () => {
+    await show();
+    act(() => document.querySelector<HTMLElement>("section[data-turn] button")!.focus());
+    top -= 60;
+    height += 20;
+    event();
+    await grow(100);
+    expect(top).toBe(3000 - SCREEN - 60);
+  });
+
+  it("a focus that only came with a tap is no way up", async () => {
+    await show();
+    const row = document.querySelector<HTMLElement>("section[data-turn] button")!;
+    fireEvent.pointerDown(row);
+    act(() => row.focus());
+    top -= 60;
+    height += 20;
+    event();
+    expect(top).toBe(end());
+  });
+
+  it("found by a search of the browser, a few lines up: nothing tells of it but the way", async () => {
+    await show();
+    top -= 150;
+    height += 20;
+    event();
+    await grow(100);
+    expect(top).toBe(3000 - SCREEN - 150);
+  });
+
+  it("a long way up is the reader as well, also while it grows", async () => {
+    await show();
+    top -= 900;
+    height += 20;
+    event();
+    await grow(100);
+    expect(top).toBe(3000 - SCREEN - 900);
+  });
+});
+
+it("measuring the field does not change the room of the conversation", async () => {
+  await show();
+  const field = screen.getByRole("textbox", { name: en.conversation.composer.placeholder });
+  const held: string[] = [];
+  vi.spyOn(field, "scrollHeight", "get").mockImplementation(() => (held.push(`${field.style.height}/${field.parentElement!.style.minHeight}`), 48));
+  vi.spyOn(field.parentElement!, "offsetHeight", "get").mockImplementation(() => 96);
+  fireEvent.change(field, { target: { value: "two\nlines" } });
+  await tick();
+  expect(held[0]).toBe("auto/96px");
+  expect(field.parentElement!.style.minHeight).toBe("");
+  expect(field.style.height).toBe("48px");
 });

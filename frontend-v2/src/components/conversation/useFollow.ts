@@ -14,13 +14,22 @@ export const Grown = createContext<() => void>(() => {});
 
 const NEAR = 24;
 const HELD = 4;
+/** What a reader scrolls with, and for how long a movement is theirs after it. */
+const HANDS = ["wheel", "touchmove", "keydown", "pointerdown", "pointermove", "focusin"] as const;
+const UP_KEYS = new Set(["PageUp", "ArrowUp", "Home", " "]);
+const HAND_MS = 500;
+/** Further than the browser moves it by itself, when something around it changes. A
+ *  search in the page tells of itself by nothing else. */
+const FAR = 120;
 
 export function useFollow() {
   const box = useRef<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement | null>(null);
   const [atEnd, setAtEnd] = useState(true);
   const following = useRef(true);
-  const last = useRef({ top: 0, height: 0 });
+  const last = useRef({ top: 0, height: 0, room: 0 });
+  /** When the reader last took hold of it: wheel, finger, key, the bar. */
+  const hand = useRef(-Infinity);
   /** Opened by the reader at the end. They have not gone up: what comes below is
    *  followed as long as this stays in sight. */
   const opened = useRef<{ el: Element; height: number } | null>(null);
@@ -31,7 +40,7 @@ export function useFollow() {
     following.current = true;
     opened.current = null;
     el.scrollTop = el.scrollHeight;
-    last.current = { top: el.scrollTop, height: el.scrollHeight };
+    last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
     setAtEnd(true);
   }, []);
 
@@ -61,7 +70,7 @@ export function useFollow() {
       const moved = line.el.getBoundingClientRect().top - line.top;
       if (Math.abs(moved) > 0.5) el.scrollTop += moved;
     }
-    last.current = { top: el.scrollTop, height: el.scrollHeight };
+    last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
     note();
   }, [note]);
 
@@ -75,15 +84,34 @@ export function useFollow() {
       // the places held stay the old ones.
       const own = Math.abs(el.scrollTop - last.current.top) < 1;
       const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
-      // Up, although nothing got shorter: that was the reader.
-      if (el.scrollTop < last.current.top - 1 && el.scrollHeight >= last.current.height && gap > NEAR / 4) following.current = false;
-      else if (gap <= NEAR) following.current = true;
-      last.current = { top: el.scrollTop, height: el.scrollHeight };
+      const { top, height, room } = last.current;
+      const up = top - el.scrollTop;
+      // Up, although nothing got shorter: that was the reader. Unless something
+      // changed its size just now and nobody took hold of it: then the browser had
+      // less to scroll for a moment, and moved it by itself.
+      if (up > 1 && el.scrollHeight >= height && gap > NEAR / 4) {
+        const still = el.scrollHeight === height && el.clientHeight === room;
+        if (still || performance.now() - hand.current < HAND_MS || up > FAR) following.current = false;
+        else if (following.current) return toEnd();
+      } else if (gap <= NEAR) following.current = true;
+      last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
       setAtEnd(following.current);
       if (!own) opened.current = null;
       if (!own) note();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
+    let tapped = -Infinity;
+    const onHand = (e: Event) => {
+      if (e.type === "pointerdown") tapped = performance.now();
+      // The focus that goes up with Tab scrolls; one that comes with a tap does not.
+      if (e.type === "focusin" && performance.now() - tapped < HAND_MS) return;
+      // A tap on something in it, or a mouse that only passes, moves nothing.
+      if (e.type === "keydown" && !UP_KEYS.has((e as KeyboardEvent).key)) return;
+      if (e.type === "pointerdown" && e.target !== el) return;
+      if (e.type === "pointermove" && !(e as PointerEvent).buttons) return;
+      hand.current = performance.now();
+    };
+    for (const by of HANDS) el.addEventListener(by, onHand, { passive: true });
     const mayFollow = () => {
       // Measured from the tap on: `last` knows what was just drawn already.
       if (!opened.current?.el.isConnected || el.scrollHeight <= opened.current.height) return false;
@@ -95,6 +123,7 @@ export function useFollow() {
     grown.observe(inner);
     return () => {
       el.removeEventListener("scroll", onScroll);
+      for (const by of HANDS) el.removeEventListener(by, onHand);
       grown.disconnect();
     };
   }, [toEnd, keep, note]);
@@ -119,7 +148,7 @@ export function useFollow() {
       if (!el) return;
       if (held.current) el.scrollTop += held.current.el.getBoundingClientRect().top - held.current.top;
       held.current = null;
-      last.current = { top: el.scrollTop, height: el.scrollHeight };
+      last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
       following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
       if (following.current) opened.current = null;
       else if (opened.current) opened.current.height = el.scrollHeight;
