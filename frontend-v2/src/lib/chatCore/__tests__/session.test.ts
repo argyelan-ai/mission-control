@@ -1064,23 +1064,8 @@ it("sent from here, but the entry does not say by whom: it stands there once", a
   expect([s.getSnapshot().outbox.length, s.getSnapshot().timeline.items.length]).toEqual([0, 1]);
 });
 
-it("the revision goes out with the answer", async () => {
-  const fetched = vi.fn(async (..._: unknown[]) => new Response("{}"));
-  vi.stubGlobal("fetch", fetched);
-  await httpTransport("c").answer("req:1", "accept", { a: 1 }, 7);
-  expect(JSON.parse((fetched.mock.calls[0][1] as { body: string }).body)).toEqual({ action: "accept", content: { a: 1 }, rev: 7 });
-  vi.unstubAllGlobals();
-});
-
-it("an answer names the question as it was seen, and a changed one is said", async () => {
-  server.write("t", turn("running"), { turn: "T" });
-  const question = server.write("q", { kind: "request", type: "question", status: "open", message: "Delete?", schema: { type: "object", properties: { a: { type: "boolean" } } } }, { turn: "T" });
-  const reply = vi.fn(async (..._: unknown[]) => { throw new Refused(409, "question_changed"); });
-  const s = await open({ answer: reply });
-  const [item] = s.getSnapshot().timeline.items;
-  if (item.type !== "turn") throw new Error();
-  expect(item.waiting[0].rev).toBe(question.rev);
-  expect(await s.answer("q", "accept", { a: true }, item.waiting[0].rev)).toBe(false);
-  expect(reply.mock.calls).toEqual([["q", "accept", { a: true }, question.rev]]);
+it("the question has changed since it was seen: that is said, and it stays open", async () => {
+  const s = await open({ answer: async () => { throw new Refused(409, "question_changed"); } });
+  expect(await s.answer("q", "accept", { a: true })).toBe(false);
   expect(s.getSnapshot().notice?.code).toBe("question_changed");
 });

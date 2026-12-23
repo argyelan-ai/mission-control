@@ -253,7 +253,7 @@ describe("text while a question is open", () => {
     expect(screen.queryByText(en.conversation.composer.waitsAbove)).toBeNull();
     fireEvent.click(screen.getAllByRole("button", { name: "Send" }).at(-1)!);
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", content, expect.any(Number)]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", content]]);
     expect(send).not.toHaveBeenCalled();
     expect(own).toHaveValue("");
   });
@@ -291,6 +291,17 @@ describe("text while a question is open", () => {
   });
 });
 
+it("a question that has changed says so instead of taking the answer", async () => {
+  transport = server.transport({ answer: async () => { throw new Refused(409, "question_changed"); } });
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("q", asks({ a: { type: "string", oneOf: COLOURS } }), { turn: "T" });
+  await show();
+  fireEvent.click(button("Red")!);
+  await tick();
+  expect(screen.getByText(en.conversation.notice.question_changed)).toBeInTheDocument();
+  expect(button("Red")).toBeEnabled();
+});
+
 describe("a form", () => {
   it("asks for what the schema requires, says what is missing, and what is optional", async () => {
     server.write("t", turn("running"), { turn: "T" });
@@ -318,7 +329,7 @@ describe("a form", () => {
     fireEvent.change(card.getByLabelText("How many"), { target: { value: "3" } });
     fireEvent.click(card.getByRole("button", { name: en.chat.question.send }));
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", { n: 3 }, expect.any(Number)]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", { n: 3 }]]);
   });
 
   it("shows the words that were chosen, not the values behind them", async () => {
@@ -584,7 +595,7 @@ describe("a text while the agent asks", () => {
     expect(button("Stop")).toBeEnabled();
     fireEvent.click(button(C.sendAsAnswer)!);
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", { a: "everything is fine, go on" }, expect.any(Number)]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", { a: "everything is fine, go on" }]]);
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -606,7 +617,7 @@ describe("a text while the agent asks", () => {
     expect(button(C.asMessage)).toBeEnabled();
     fireEvent.keyDown(own(), { key: "Enter" });
     await tick();
-    expect(reply.mock.calls).toEqual([["q", "accept", { a: "blue" }, expect.any(Number)]]);
+    expect(reply.mock.calls).toEqual([["q", "accept", { a: "blue" }]]);
   });
 
   it("emptied and begun anew it belongs to the question; the next question asks again", async () => {

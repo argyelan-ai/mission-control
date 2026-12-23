@@ -72,10 +72,8 @@ export interface Transport {
   send(message: OutgoingMessage): Promise<Taken>;
   /** `null` = the server does not know this message. */
   message(messageId: string): Promise<{ delivery: Delivery | null } | null>;
-  /** Answers a request by the key of its entry (`req:…`). `rev`: of that entry
-   *  when the operator saw it; a server that knows it refuses when the question
-   *  has changed since (`question_changed`). */
-  answer(key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, rev?: number): Promise<void>;
+  /** Answers a request by the key of its entry (`req:…`). */
+  answer(key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<void>;
   /** Delivers a message of the server once more, with the server's own text. */
   again(messageId: string): Promise<Taken>;
   /** Takes back a message the agent does not have yet; refused otherwise. Can
@@ -178,7 +176,7 @@ export function httpTransport(chatId: string): Transport {
     again: (id) => call(`${messagePath(id)}/again`, { method: "POST" }),
     retract: (id) => call(messagePath(id), { method: "DELETE" }),
     cancel: (stopId) => post("/cancel", { takeBack: true, stopId }, STOP_TIMEOUT_MS),
-    answer: (key, action, content, rev) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content, rev }),
+    answer: (key, action, content) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content }),
     setMode: (mode) => post("/mode", { mode }),
     upload: (file, signal) => {
       const form = new FormData();

@@ -43,8 +43,6 @@ export interface MessageItem {
 export interface OpenRequest {
   key: string;
   request: RequestEvent;
-  /** The question as it was seen: an answer names it. */
-  rev: number;
 }
 
 export interface TurnItem {
@@ -309,7 +307,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
       const on = runs(e.turn);
       const step = once(ev, `${on}`, () => requestStep(e.key, ev, on));
       addStep(item, step);
-      if (step.status === "waiting") item.waiting.push({ key: e.key, request: ev, rev: e.rev });
+      if (step.status === "waiting") item.waiting.push({ key: e.key, request: ev });
       continue;
     }
     // What was read along with the message: between it and the answer, also when

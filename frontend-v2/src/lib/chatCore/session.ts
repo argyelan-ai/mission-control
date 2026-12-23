@@ -845,9 +845,9 @@ export class ChatSession {
     for (const m of missing) void this.bringBack(m.messageId);
   };
 
-  readonly answer = async (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, rev?: number): Promise<boolean> => {
+  readonly answer = async (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): Promise<boolean> => {
     try {
-      await this.transport.answer(key, action, content, rev);
+      await this.transport.answer(key, action, content);
       return true;
     } catch (e) {
       if (isSignedOut(e)) this.signedOut();
