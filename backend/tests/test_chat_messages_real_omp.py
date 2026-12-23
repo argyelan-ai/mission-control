@@ -958,6 +958,36 @@ async def test_after_an_outage_the_waiting_message_goes_by_itself(chat, daemon, 
     assert (await until(chat, waits, "ended"))["reason"] == "answered", "15 seconds later, and nobody wrote anything"
 
 
+async def test_the_next_try_of_a_program_that_does_not_start_comes_when_asked_for(chat, daemon, box):  # noqa: F811
+    """omp is killed as soon as it starts. Somebody presses "Try now", again
+    and again; then the cause is gone, and he presses once more."""
+    assert await chat.call("POST", "/open") == _no(409, "nothing_to_open"), "it runs"
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    box._background("while [ ! -e /tmp/enough ]; do pkill -9 omp; sleep .05; done")
+    await asyncio.sleep(0.5)
+    waits = str(uuid.uuid4())
+    for mid in (ID, waits):
+        await chat.send("This is the second message.", mid)
+        while (await daemon.state())["busy"]:
+            await asyncio.sleep(0.1)
+    failed = lambda: int(box._exec("grep -c 'child restart failed' /tmp/daemon.log") or 0)  # noqa: E731
+    before, began = failed(), time.monotonic()
+    while time.monotonic() - began < 11:
+        assert await chat.call("POST", "/open") == (202, {})
+        await asyncio.sleep(0.3)
+    print("@@ tries in 11 s of pressing:", failed() - before)
+    assert 1 <= failed() - before <= 3, "each after five seconds at the soonest"
+    assert [q["messageId"] for q in (await daemon.state())["queue"]] == [waits]
+    box._exec("touch /tmp/enough")
+    began = time.monotonic()
+    assert await chat.call("POST", "/open") == (202, {})
+    assert (await until(chat, waits, "ended"))["reason"] == "answered"
+    print("@@ answered after", round(time.monotonic() - began, 1), "s")
+    assert time.monotonic() - began < 10, "the pause would have been fifteen"
+    assert await chat.call("POST", "/open") == _no(409, "nothing_to_open")
+
+
 # ── A permission ─────────────────────────────────────────────────────────
 
 

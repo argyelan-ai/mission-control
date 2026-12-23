@@ -151,7 +151,7 @@ it says so: `working`, `canStop` and `turn.status` are `unknown`, `background` i
  "mode":{"value":"default","options":[{"value":"plan","name":"Plan"}]},"options":[…],"settingsFrom":"chat",
  "context":{"used":9639,"size":1048576,"usedPct":0.9,"at":"…"},
  "adapter":{"alive":"yes","heardAt":"…","version":"18.14.2"},"record":{"complete":true},
- "capabilities":{"cancel":"yes","queue":"adapter","messageIds":true,"attachments":["file","image"],
+ "capabilities":{"cancel":"yes","queue":"adapter","messageIds":true,"open":true,"attachments":["file","image"],
                  "attachmentLimits":{"bytes":26214400,"count":20}},"canSend":true}
 ```
 
@@ -173,7 +173,7 @@ it says so: `working`, `canStop` and `turn.status` are `unknown`, `background` i
 | `adapter` | is the program that writes the journal there? `no`: it said that it ended |
 | `record.complete` | `false`: something of this chat is missing, see the `gap` entries |
 | `canSend` | whether **this reader** may write here: an admin, the chat is not archived, and its agent exists. `false`: no field and no send button. The server decides on its own with every command |
-| `capabilities` | what this chat can do, declared by its adapter (ADR-117 §9). `cancel`: `yes` (with everything the turn started) · `turn-boundary` · `no`. `queue`: `native` · `adapter` · `no`. `messageIds`: its program confirms a message by its id; only such a chat is for a client of these pages. `attachments`: the kinds of files, `attachmentLimits`: the size of one and the number per message. `null` = not declared. A client follows these words, never `harness` |
+| `capabilities` | what this chat can do, declared by its adapter (ADR-117 §9). `cancel`: `yes` (with everything the turn started) · `turn-boundary` · `no`. `queue`: `native` · `adapter` · `no`. `messageIds`: its program confirms a message by its id; only such a chat is for a client of these pages. `attachments`: the kinds of files, `attachmentLimits`: the size of one and the number per message. `null` = not declared. A client follows these words, never `harness` · `open`: does the program that runs now know `POST /open` |
 
 **Unknown is an answer, and there are two of them:**
 

@@ -180,6 +180,9 @@ _MACHINE_FULL = (errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE)
 #: While messages wait because no session opens, the daemon tries it again by
 #: itself after these pauses, eleven minutes in all. Then it says so and stops.
 OPEN_AGAIN_S = (15.0, 30.0, 60.0, 120.0, 210.0, 240.0)
+#: Somebody can ask for the next try (`open`): it comes at once, but not sooner
+#: than this after the last one began. Those tries are not counted.
+ASKED_AGAIN_S = 5.0
 
 
 def open_again_in(tries: int) -> float:
@@ -585,6 +588,11 @@ class ChatSession:
         self._outage = False
         self._again: Optional[threading.Timer] = None
         self._tries = 0  # by itself, in this outage
+        #: When the next one rings, when the last one began, and whether
+        #: somebody has asked for one since then.
+        self._rings_at = 0.0
+        self._try_began = float("-inf")
+        self._asked_for = False
         # The session a failed reopening still has to open (`_restart_child`).
         self._to_open: Optional[dict] = None
         #: Since when it does not open, and when the next try is: said in the
@@ -1367,6 +1375,8 @@ class ChatSession:
         client._command = acp_model.launch_command(command, wanted)
 
     def _connect(self, persisted: dict) -> None:
+        with self._lock:
+            self._try_began, self._asked_for = time.monotonic(), False
         try:
             client = self._new_client()
         except Exception as exc:
@@ -3220,6 +3230,8 @@ class ChatSession:
                 # This daemon delivers one message id once and can say what
                 # became of it (ADR-117 §5.2). An older one says nothing.
                 "messageIds": True,
+                # It knows the op `open`.
+                "opensNow": True,
                 # Since when without a break; None = always. A program before
                 # that ran here and kept no ids.
                 "idsSince": self._since_ids(),
@@ -3432,7 +3444,7 @@ class ChatSession:
                     self._busy = False
                     job = None
                     if self._outage and self._queue and not pressed and not still_held and not closed \
-                            and not (probed and self._tries >= len(OPEN_AGAIN_S)):  # that it has given up is said
+                            and not (probed and self._tries >= len(OPEN_AGAIN_S) and not self._asked_for):  # that it has given up is said
                         self._open_again_later_locked()
                     refused, self._plan_refused = self._plan_refused, None
                     if refused is not None and self._mode_in != (self._client, self._session_id):
@@ -3460,7 +3472,7 @@ class ChatSession:
 
     def _nobody_tries_locked(self) -> None:
         """Stop was pressed, or nothing waits any more: the chat says so."""
-        said = self._next_try
+        said, self._asked_for = self._next_try, False
         self._not_again_locked()
         if said is not None:
             self._write_state()
@@ -3469,17 +3481,30 @@ class ChatSession:
         """Messages wait and no session opens: nobody should have to write
         another one to get them going."""
         self._not_again_locked()
-        if self._tries >= len(OPEN_AGAIN_S):
+        if self._tries < len(OPEN_AGAIN_S):
+            self._ring_locked(open_again_in(self._tries))
+        if self._asked_for:
+            self._ring_sooner_locked()
+        elif self._again is None:
             self._emit_notice(STILL_CLOSED, _STILL_CLOSED_TEXT)
-            return
-        pause = open_again_in(self._tries)
-        self._again = threading.Timer(pause, lambda: self._open_again(mine))
+
+    def _ring_sooner_locked(self) -> None:
+        """Somebody has asked for the next try. One that comes by itself
+        before it may come stays as it is."""
+        # Never at once: whoever has just let go of a job still says so.
+        pause = max(self._try_began + ASKED_AGAIN_S - time.monotonic(), 0.05)
+        if self._again is None or time.monotonic() + pause < self._rings_at:
+            self._not_again_locked()
+            self._ring_locked(pause, counts=False)
+
+    def _ring_locked(self, pause: float, counts: bool = True) -> None:
+        self._again = threading.Timer(pause, lambda: self._open_again(mine, counts))
         mine = self._again
         self._again.daemon = True
-        self._next_try = _iso_in(pause)
+        self._next_try, self._rings_at = _iso_in(pause), time.monotonic() + pause
         self._again.start()
 
-    def _open_again(self, mine: Any) -> None:
+    def _open_again(self, mine: Any, counts: bool = True) -> None:
         with self._lock:
             if self._again is not mine:
                 return  # a Stop came while it rang
@@ -3487,10 +3512,26 @@ class ChatSession:
             if self._closed or self._busy or not self._outage or not self._queue or self._hold_queue_locked():
                 self._nobody_tries_locked()
                 return
-            self._tries += 1
+            self._tries += counts
             job = self._claim_locked(self._queue.pop(0))
         self._write_state()
         self._spawn(job)
+
+    def open_now(self) -> dict:
+        """`open`: the next try to open the session comes now instead of after
+        its pause (`ASKED_AGAIN_S`). Nothing else changes: not what waits, not
+        how often it is still tried by itself. Asked while a try is at work,
+        one more follows when that one fails."""
+        with self._lock:
+            if self._closed:
+                return {"ok": False, "error": "not_started"}
+            if self._again is None and not (self._outage and self._busy and not self._held_by_stop):
+                return dict(NOTHING_TO_OPEN)
+            self._asked_for = True
+            if self._again is not None:
+                self._ring_sooner_locked()
+        self._write_state()
+        return {"ok": True}
 
     def _renew_session(self, job: Optional[dict] = None) -> None:
         """The `new_session` job: a fresh `session/new` on the same child.
@@ -5163,6 +5204,8 @@ def validate_content(schema: dict, content: Any) -> Optional[str]:
 
 #: Ops about one message, named by its id.
 MESSAGE_OPS = ("withdraw", "delivery")
+#: The answer of `open` when no next try is waited for.
+NOTHING_TO_OPEN = {"ok": False, "error": "nothing_to_open"}
 
 
 def _early_delivery(kept: dict) -> dict:
@@ -5229,7 +5272,7 @@ def taken_back(taken: list[dict], kept: list[dict], lost: Collection[str] = ()) 
 #: Every op of `dispatch`. The other lists (`acp_chat_ctl.OPS`, the host
 #: bridge's) are held against it in the tests.
 OPS = ("prompt", "new_session", "queue_clear", *MESSAGE_OPS, "cancel", "cancel_turn", "config", "answer", "state",
-       "switch", "stop_for_switch")
+       "switch", "stop_for_switch", "open")
 
 
 def dispatch(session: ChatSession, request: dict) -> dict:
@@ -5254,6 +5297,8 @@ def dispatch(session: ChatSession, request: dict) -> dict:
                                    request_id=request.get("requestId"))
     if op == "queue_clear":
         return session.queue_clear()
+    if op == "open":
+        return session.open_now()
     if op in MESSAGE_OPS:
         return session.message_op(op, request.get("messageId"))
     if op == "cancel":

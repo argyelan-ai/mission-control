@@ -517,6 +517,7 @@ def outage(tmp_path, monkeypatch):
     monkeypatch.setattr(DeadClient, "broken", True)
     monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.1, 0.1, 0.1))
     monkeypatch.setattr(acp_chat_pool, "WRITTEN_AGAIN_S", 0.1)
+    monkeypatch.setattr(acp_chat, "ASKED_AGAIN_S", 0.0)
     h = Harness(tmp_path, FakeMc(), client_class=DeadClient)
     h.pauses = lambda *s: monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", s)
     h.say = lambda text, **k: h.send({"op": "prompt", "text": text, "chatId": A, "messageId": f"m-{text}", **k})
@@ -560,6 +561,99 @@ def test_a_new_chat_says_why_it_waits_and_until_when(outage):
     DeadClient.broken = False
     outage.say("three")
     assert outage.chat(A) is not None and _why(outage) is None
+
+
+def _opens(outage):
+    return outage.send({"op": "open", "chatId": A})
+
+
+def test_a_new_chat_is_tried_again_when_somebody_asks_for_it(outage):
+    outage.pauses(60, 60, 60)
+    nothing = {"ok": False, "error": "nothing_to_open", "chatId": A}
+    assert {**_opens(outage), "chatId": A} == nothing, "nobody has written there"
+    outage.say("one")
+    assert _soon(lambda: _why(outage))
+    first = len(outage.clients)
+    for n in (1, 2):
+        assert _opens(outage) == {"ok": True, "chatId": A}
+        assert _soon(lambda n=n: len(outage.clients) == first + n and outage.clients[-1].closed and _why(outage)["nextTry"])
+        time.sleep(0.05)
+    time.sleep(0.2)
+    assert len(outage.clients) == first + 2, "each time one"
+    DeadClient.broken = False
+    assert _opens(outage)["ok"]
+    chat = outage.chat(A)
+    _wait(chat)
+    assert user_texts(read_lines(chat.transcript_path)) == ["one"] and _opens(outage) == nothing
+
+
+@pytest.mark.parametrize("when", ["initialize", "close"])
+def test_asked_while_a_new_chat_is_being_tried_and_fails_one_more_follows(outage, monkeypatch, when):
+    """While the program starts, and while the failed one still closes."""
+    outage.pauses(60, 60, 60)
+    gate, at_it, real = threading.Event(), threading.Event(), getattr(DeadClient, when)
+    monkeypatch.setattr(DeadClient, when, lambda self, *a, **kw: (at_it.set(), gate.wait(5), real(self, *a, **kw))[2])
+    outage.say("one")
+    assert at_it.wait(5)
+    assert _opens(outage)["ok"] and _opens(outage)["ok"]
+    gate.set()
+    assert _soon(lambda: len(outage.clients) == 2 and (_why(outage) or {}).get("nextTry"))
+    time.sleep(0.3)
+    assert len(outage.clients) == 2
+
+
+def test_asking_in_a_new_chat_uses_up_no_try_and_makes_no_storm(outage, monkeypatch):
+    monkeypatch.setattr(acp_chat, "ASKED_AGAIN_S", 0.4)
+    outage.pauses(60)  # one by itself, then it would be given up
+    outage.say("one")
+    for n in range(1, 4):
+        assert _soon(lambda n=n: len(outage.clients) == n and (_why(outage) or {}).get("nextTry"))
+        assert all(_opens(outage)["ok"] for _ in range(10))
+        time.sleep(0.1)
+        assert len(outage.clients) == n
+    assert _soon(lambda: len(outage.clients) == 4) and _why(outage)["code"] == "process_exit"
+
+
+def test_asked_during_the_last_try_of_a_new_chat_one_more_follows(outage, monkeypatch):
+    outage.pauses()
+    gate, at_it, real = threading.Event(), threading.Event(), DeadClient.initialize
+    monkeypatch.setattr(DeadClient, "initialize", lambda self, **kw: (at_it.set(), gate.wait(5), real(self))[2])
+    outage.say("one")
+    assert at_it.wait(5) and _opens(outage)["ok"]
+    gate.set()
+    assert outage.chat(A) is None and len(outage.clients) == 2 and _why(outage)["code"] == "chat_open_failed"
+
+
+def test_a_try_of_a_new_chat_that_comes_by_itself_sooner_stays(outage, monkeypatch):
+    monkeypatch.setattr(acp_chat, "ASKED_AGAIN_S", 30.0)
+    outage.pauses(0.3, 60)
+    outage.say("one")
+    assert _soon(lambda: _why(outage)) and _opens(outage)["ok"]
+    assert _soon(lambda: len(outage.clients) == 2, 2)
+
+
+def test_a_stop_in_a_new_chat_is_the_end_of_what_was_asked(outage, monkeypatch):
+    monkeypatch.setattr(acp_chat, "ASKED_AGAIN_S", 0.3)
+    monkeypatch.setattr(acp_chat_pool, "WRITTEN_AGAIN_S", 1.5)
+    outage.pauses(60, 60)
+    outage.say("one")
+    assert _soon(lambda: _why(outage)) and _opens(outage)["ok"]
+    outage.send({"op": "cancel", "chatId": A})
+    time.sleep(0.5)
+    outage.say("two")
+    time.sleep(0.3)
+    assert len(outage.clients) == 1, "a written message has its own pause"
+
+
+def test_asking_does_not_undo_a_stop_in_a_new_chat(outage):
+    outage.pauses(60, 60)
+    outage.say("one")
+    assert _soon(lambda: _why(outage))
+    outage.send({"op": "cancel", "chatId": A})
+    tried = len(outage.clients)
+    assert _opens(outage)["error"] == "nothing_to_open"
+    time.sleep(0.2)
+    assert len(outage.clients) == tried and outage.of("one")["state"] != "ended"
 
 
 def test_a_new_chat_that_was_given_up_says_so_until_somebody_writes(outage, tmp_path, monkeypatch):
