@@ -48,8 +48,6 @@ logger = logging.getLogger(__name__)
 
 MC, PLACE, BEFORE, NONE = "mc", "place", "before", "none"
 NO_RECORD = "no_record"
-#: What the place's own program may put in under its own name.
-_OWN = ("task", "nudge", "handoff")
 
 
 # ── Since when MC keeps the words ────────────────────────────────────────
@@ -244,7 +242,7 @@ def _message(
         return held  # its words are settled; the journal cannot change them
     if not fresh or not _is_said(payload):
         return {**payload, **back} if payload.get("record") == NONE else payload
-    if payload.get("origin") in _OWN:
+    if payload.get("origin") in values.OWN_ORIGINS:  # the place's own program may put these in
         return {**payload, "record": PLACE}
     waited = old.waited.get(message_id or "")
     if old.lines or waited is not None and _words(waited) == _words(payload.get("text") or "") and _words(waited):

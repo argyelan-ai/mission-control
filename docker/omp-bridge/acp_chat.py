@@ -5127,19 +5127,31 @@ class ChatSocketServer:
         None = a request with `chatId` is refused (`chats_unsupported`)."""
         self._path = str(socket_path)
         Path(self._path).parent.mkdir(parents=True, exist_ok=True)
-        # A stale socket file from a killed daemon would block bind().
-        if os.path.exists(self._path):
-            try:
-                os.unlink(self._path)
-            except OSError:
-                pass
-        self._server = _UnixServer(self._path, _Handler)
-        self._server.chat_session = session
-        self._server.chat_pool = pool
+        # Made under a name of its own and then put in its place: whoever sees
+        # the file is heard, and only its owner can open it. `bind` alone
+        # already makes the file, and until `listen` a connection is refused.
+        # That also takes the place of the file a killed daemon left.
+        making = f"{self._path}.{os.getpid()}"
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(making)
+        self._server = _UnixServer(making, _Handler)
         try:
-            os.chmod(self._path, 0o600)
-        except OSError:
-            pass
+            self._server.chat_session = session
+            self._server.chat_pool = pool
+            with contextlib.suppress(OSError):  # a mount that has no rights
+                os.chmod(making, 0o600)
+            self._file = self._which(making)
+            os.replace(making, self._path)
+        except BaseException:
+            self._server.server_close()
+            with contextlib.suppress(OSError):
+                os.unlink(making)
+            raise
+
+    @staticmethod
+    def _which(path: str) -> tuple[int, int]:
+        found = os.lstat(path)
+        return found.st_dev, found.st_ino
 
     @property
     def path(self) -> str:
@@ -5157,10 +5169,9 @@ class ChatSocketServer:
             self._server.shutdown()
         finally:
             self._server.server_close()
-            try:
-                os.unlink(self._path)
-            except OSError:
-                pass
+            with contextlib.suppress(OSError):
+                if self._which(self._path) == self._file:  # else it is the next daemon's
+                    os.unlink(self._path)
 
 
 def request(socket_path: str, payload: dict, timeout: float = 30.0) -> dict:

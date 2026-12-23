@@ -22,6 +22,13 @@ from typing import Any
 Check = Callable[[Any], Any]
 
 TOOL_KINDS = ("read", "edit", "delete", "move", "search", "execute", "think", "fetch", "other")
+#: What MC itself writes into a chat: a task, a reminder, the package of a
+#: handoff. The chat daemon has the same list (``_MC_ORIGINS``); a test
+#: compares the two.
+OWN_ORIGINS = ("task", "nudge", "handoff")
+#: Who can have written a message, as far as the chat's program can say.
+ORIGINS = ("operator", *OWN_ORIGINS)
+
 _NAME, _TITLE = 300, 4000
 _MANY = 2000
 _DEPTH = 12
@@ -280,7 +287,7 @@ _CARD = {"code": code, "data": scalars, **_SAID}
 ENTRY: dict[str, dict[str, Check]] = {
     "message": {
         "role": one_of("user", "assistant", other=None), "message": name,
-        "origin": one_of("operator", "task", "nudge", "handoff", other=None), **_SAID,
+        "origin": one_of(*ORIGINS, other=None), **_SAID,
     },
     "thinking": {"duration_ms": number, **_SAID},
     "tool": {

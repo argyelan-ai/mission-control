@@ -35,7 +35,7 @@ from app.models.reference_file import ReferenceFile
 from app.services import agent_chat_input as chat_input
 from app.services import chat_attachments
 from app.services.acp_chat_transport import ORIGIN_OPERATOR, AcpChatUnreachableError, headless_chat_kind, transport_for
-from app.services.chat_core import shadow, words
+from app.services.chat_core import shadow, values, words
 from app.services.chat_core.journal import parse_ts
 from app.services.chat_core.signal import mark_changed
 from app.services.chat_core.state import MAX_ATTACHMENTS
@@ -843,7 +843,7 @@ LATER: set[asyncio.Task] = set()
 #: Who wrote a message. ``voice``: the voice model, in its own words;
 #: ``request``: an agent, and the operator approved it. A place cannot say
 #: these two (``chat_core/values.py``).
-_WRITERS = frozenset({ORIGIN_OPERATOR, "task", "nudge", "handoff", "voice", "request"})
+_WRITERS = frozenset({*values.ORIGINS, "voice", "request"})
 
 
 @dataclass(frozen=True)
