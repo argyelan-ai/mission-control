@@ -235,6 +235,7 @@ class JournalMapper:
         self._own_failed: Optional[tuple] = None  # (error text, when it is final)
         self._holding_own_end = False
         self._runs: "OrderedDict[str, str]" = OrderedDict()
+        self._notes: list[dict] = []  # what a run began with that says nothing yet about whose it is
         self._loose: Optional[dict] = None  # what the harness says outside every turn
         self._requests: dict[str, dict] = {}
         self._early: dict[str, dict] = {}  # questions that wait for their call
@@ -753,8 +754,13 @@ class JournalMapper:
     # -- reports of the chat extension -----------------------------------------
     #
     # A report belongs to an agent run, and omp works on one run at a time. A
-    # run of our prompt begins with the operator's message (measured); one that
-    # begins with anything else before that message was reported is omp's own.
+    # run of our prompt begins with the operator's message, and one that omp
+    # begins by itself with what a person may read too (a helper is done). But
+    # omp puts notes for the model BEFORE either of them, in the same run: plan
+    # mode, a goal, a plan that was approved, tools that came or went, what an
+    # image shows (18.14.2, `hidden`). Such a note says nothing about whose run
+    # it is: while a prompt of ours is out it is that one's, and else the next
+    # report of the run decides.
 
     def report(self, report: dict) -> None:
         """Something is in the harness's session under ``report["id"]``."""
@@ -767,8 +773,17 @@ class JournalMapper:
         if report.get("type") == "compaction":
             self._compaction(report)
             return
+        if report.get("role") == "custom" and report.get("by") == "user" and not report.get("hidden"):
+            report = {**report, "role": "user"}  # `/skill:…`: omp stores the skill where the message would be
         run, began = report.get("run"), len(self._runs)
+        self._notes = [n for n in self._notes if n.get("run") == run]
+        if report.get("hidden") and run not in self._runs and (self.prompt is None or self.prompt["answered"]):
+            self._notes.append(report)
+            return
         turn = self._owner(run, report)
+        notes, self._notes = self._notes, []
+        for note in notes:
+            self._ref(turn["id"] if turn else None, [], note)
         if turn is None:
             self._ref(None, self._unplaced(None, report), report)
             return
@@ -801,7 +816,15 @@ class JournalMapper:
                 if role != "custom" or not own["replied"]:
                     return own
             elif prompt is not None and prompt["id"] == known and (asked or role != "custom"):
-                return prompt
+                if role != "custom" and not prompt["user_seen"]:
+                    self._own_is_over("no_end_seen")
+                    prompt["user_seen"] = True
+                if prompt["user_seen"] or report.get("hidden"):
+                    return prompt
+                # Only notes so far, and now a cause: it was not our message.
+            elif role == "user" and ended is not None and ended["id"] == known and not ended["user_seen"]:
+                ended["user_seen"] = True
+                return ended
             elif role != "custom" and ended is not None and ended["id"] == known \
                     and (self._fits(ended, report) or self._near(ended, report)
                          or not _has_content(report)):
@@ -817,7 +840,7 @@ class JournalMapper:
                     return turn
             return None
         if role == "custom":
-            return prompt if asked and prompt["user_seen"] else self._own_begins(report)
+            return prompt if asked and (prompt["user_seen"] or report.get("hidden")) else self._own_begins(report)
         for turn in (prompt, ended):
             if turn is not None and self._fits(turn, report):
                 return turn
@@ -965,6 +988,8 @@ class JournalMapper:
             return self._told(turn, "message", {"role": "user", "origin": None, "message": None,
                                                 **self._text(text)}, report)
         self._helpers_ended(turn, report)
+        if report.get("hidden"):
+            return []
         return self._told(turn, "notice", {"code": "background_result", **self._text(text, MAX_CAUSE_CHARS),
                                            "data": {"kind": report.get("custom")}}, report)
 
@@ -1077,9 +1102,10 @@ class JournalMapper:
         self._own_is_over("no_end_seen")
         own = self.own = _Turn.new(f"t-{self._new_id()}")
         cause = None
-        if report.get("role") == "custom":
-            cause = {"kind": report.get("custom"), "native_ref": report["id"],
-                     **self._text(str(report.get("text") or ""), MAX_CAUSE_CHARS)}
+        why = report if report.get("role") == "custom" else self._notes[-1] if self._notes else None
+        if why is not None:
+            cause = {"kind": why.get("custom"), "native_ref": why["id"],
+                     **self._text(str(why.get("text") or ""), MAX_CAUSE_CHARS)}
         self.journal.write({"type": "turn_started", "turn": own["id"], "trigger": "harness",
                             "message": None, "cause": cause,
                             "model": self._state.get("model"), "effort": self._state.get("effort"),

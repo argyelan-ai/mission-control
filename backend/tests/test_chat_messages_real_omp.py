@@ -676,3 +676,92 @@ async def test_messages_in_an_outage_wait_and_run_in_order(chat, daemon, box):  
         assert (await until(chat, mid, "ended"))["reason"] == "answered"
     assert (await chat.again(ids[0]))[0] == 200 and (await until(chat, ids[0], "ended"))["reason"] == "answered"
     assert (await daemon.state())["sessionId"] == session
+
+
+# ── What omp puts before a message ───────────────────────────────────────
+
+
+_SESSIONS = "/tmp/box/.omp/profiles/mc-agent/agent/sessions"
+
+
+def _three_sides(box) -> dict[str, list[dict]]:
+    """The journal, today's copy and omp's own file, as the comparison reads them."""
+    return {side: [json.loads(x) for x in box._exec(f"cat {_SESSIONS}/{where}").splitlines()]
+            for side, where in (("journal", "*/.mc/journal/*.jsonl"), ("today", "*/.mc/*.jsonl"), ("own", "*/*.jsonl"))}
+
+
+def _nothing_twice(sides, tmp_path, *begun_by: str) -> None:
+    from tests.test_chat_core_compare import judge, open_ones
+
+    if out := os.environ.get("MC_KEEP_SIDES"):
+        for side, lines in sides.items():
+            Path(out, f"{side}.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines))
+    began = [x for x in sides["journal"] if x["type"] == "turn_started"]
+    print("@@", [(x["trigger"], (x.get("cause") or {}).get("kind")) for x in began],
+          [x.get("customType") for x in sides["own"] if x["type"] == "custom_message"])
+    assert [x["cause"]["kind"] for x in began if x["trigger"] == "harness"] == list(begun_by)
+    assert open_ones(judge(tmp_path, sides)) == []
+
+
+async def test_a_note_of_plan_mode_before_a_message_begins_no_turn(chat, daemon, box, tmp_path):  # noqa: F811
+    """omp writes it before every message while the mode is on, also in a new process."""
+    await chat.send("The first message.", LATER)
+    await until(chat, LATER, "ended")
+    assert (await daemon.config("mode", "plan"))["ok"]
+    box.kill()
+    box.up()
+    for mid in (ID, str(uuid.uuid4())):
+        await chat.send("This is the second message.", mid)
+        assert (await until(chat, mid, "ended"))["reason"] == "answered"
+    await asyncio.sleep(1)
+    sides = _three_sides(box)
+    assert [x["customType"] for x in sides["own"] if x["type"] == "custom_message"].count("plan-mode-context") >= 2
+    _nothing_twice(sides, tmp_path)
+
+
+async def test_the_note_about_an_approved_plan_begins_no_turn(chat, daemon, box, tmp_path):  # noqa: F811
+    assert (await daemon.config("mode", "plan"))["ok"]
+    await chat.send(_call("write", path="local://demo-plan.md", content="# Demo\n\nDo nothing."), LATER)
+    await until(chat, LATER, "ended")
+    second, third = str(uuid.uuid4()), str(uuid.uuid4())
+    await chat.send(_call("write", path="xd://propose", content="demo"), second)
+    for _ in range(100):
+        if asked := (await daemon.state())["elicitations"]:
+            break
+        await asyncio.sleep(0.1)
+    assert (await daemon.answer(asked[0]["id"], "accept", {"value": "Approve and execute"}))["ok"]
+    await until(chat, second, "ended")
+    await chat.send("This is the second message.", third)
+    await until(chat, third, "ended")
+    await asyncio.sleep(1)
+    _nothing_twice(_three_sides(box), tmp_path)
+
+
+async def test_a_skill_the_operator_calls_is_his_message(chat, daemon, box, tmp_path):  # noqa: F811
+    box._exec("mkdir -p /workspace/chat/.omp/skills/demo; printf -- '---\\nname: demo\\ndescription: A demo.\\n---\\nSay the "
+              "second message.\\n' > /workspace/chat/.omp/skills/demo/SKILL.md")
+    box.kill()
+    box.up()
+    await chat.send("/skill:demo now")
+    assert (await until(chat, ID, "ended"))["reason"] == "answered"
+    await asyncio.sleep(1)
+    sides = _three_sides(box)
+    assert "skill-prompt" in [x.get("customType") for x in sides["own"]]
+    _nothing_twice(sides, tmp_path)
+
+
+@pytest.mark.parametrize("mode", ["default", "plan"])
+async def test_a_helper_that_is_done_begins_a_turn_in_every_mode(chat, daemon, box, tmp_path, mode):  # noqa: F811
+    """In plan mode the note comes first: the helper is the cause all the same."""
+    if mode == "plan":
+        assert (await daemon.config("mode", "plan"))["ok"]
+    await chat.send(_call("task", context="x", tasks=[{"name": "Late", "agent": "task", "task": "The first message."}]))
+    await until(chat, ID, "ended")
+    for _ in range(100):
+        journal = _three_sides(box)["journal"]
+        begun = [x["turn"] for x in journal if x["type"] == "turn_started" and x["trigger"] == "harness"]
+        if begun and begun[-1] in [x.get("turn") for x in journal if x["type"] == "turn_ended"]:
+            break
+        await asyncio.sleep(0.3)
+    await asyncio.sleep(2)
+    _nothing_twice(_three_sides(box), tmp_path, "async-result")
