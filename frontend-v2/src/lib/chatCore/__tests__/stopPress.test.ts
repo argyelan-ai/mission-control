@@ -203,6 +203,143 @@ describe("the turn that was seen at the press", () => {
   });
 });
 
+describe("the words this device holds", () => {
+  const FILE = { id: "f1", name: "plan.pdf" } as never;
+  const empty = { messageId: "id1", text: "", attachments: [], state: "withdrawn" } as never;
+
+  it.each(["at once", "late"])("win over an answer without words: the stop was faster than the message, %s", async (when) => {
+    let through = when === "at once";
+    const s = await open({
+      send: () => new Promise(() => {}),
+      retract: async () => { if (!through) throw new Unreachable(); return empty; },
+      cancel: async (stop) => { stops.push(stop); if (!through) throw new Unreachable(); return { withdrawn: [empty], kept: [] }; },
+    });
+    s.send("a long text", [FILE]);
+    await tick(0);
+    await s.cancel();
+    await tick(100);
+    through = true;
+    await tick(30_000);
+    expect(s.getSnapshot().outbox).toMatchObject([{ messageId: "id1", text: "a long text", attachments: [FILE], phase: "returned" }]);
+  });
+
+  it("only a beginning is known here, and the server has nothing: it does not pass for the whole", async () => {
+    window.localStorage.setItem("chat.written..c1", JSON.stringify(["id1"]));
+    const s = await open({ cancel: async () => ({ withdrawn: [empty], kept: [] }) });
+    server.say(state(server.nextRev - 1, { working: "yes", queue: [{ messageId: "id1", text: "only the begin", chars: 900, origin: "operator", state: "queued" } as never] }));
+    await tick();
+    await s.cancel();
+    expect(s.getSnapshot().outbox).toMatchObject([{ text: "only the begin", phase: "part" }]);
+  });
+});
+
+describe("two stops, one after the other", () => {
+  type Answer = { yes: (v: unknown) => void; no: (e: unknown) => void };
+  let third: Answer | undefined;
+  /** Stop A has no answer yet, its turn has ended, B runs and is stopped too. */
+  const both = async () => {
+    const answers: Answer[] = [];
+    const s = await open({ cancel: (stop) => { stops.push(stop); return new Promise((yes, no) => { third = { yes: yes as never, no }; answers.push(third); }); } });
+    void s.cancel();
+    await tick();
+    server.write("t", turn("ended", { reason: "cancelled" }));
+    server.write("t2", turn("running"), { turn: "T2" });
+    await tick();
+    expect(s.getSnapshot().stopping).toBeNull();
+    void s.cancel();
+    await tick();
+    expect(stops.map((x) => x.turn)).toEqual(["T", "T2"]);
+    return { s, a: answers[0], b: answers[1] };
+  };
+
+  it.each([
+    ["it has stopped", (a: { yes: (v: unknown) => void }) => a.yes({ withdrawn: [], kept: [] })],
+    ["the turn was over", (a: { yes: (v: unknown) => void }) => a.yes({ stopped: false, reason: "turn_over", withdrawn: [], kept: [] })],
+    ["not alone", (a: { yes: (v: unknown) => void }) => a.yes({ stopped: false, reason: "turn_not_alone", withdrawn: [], kept: [] })],
+    ["refused", (a: { no: (e: unknown) => void }) => a.no(new Refused(403, "not_allowed"))],
+    ["over, from an older image", (a: { no: (e: unknown) => void }) => a.no(new Refused(409, "turn_over"))],
+    ["nobody knows", (a: { no: (e: unknown) => void }) => a.no(new Unreachable("503", {}, { reason: "stop_unknown" }))],
+    ["no connection", (a: { no: (e: unknown) => void }) => a.no(new Unreachable())],
+  ])("the answer to the first one leaves the second one alone: %s", async (_, say) => {
+    const { s, a } = await both();
+    say(a as never);
+    await tick(50);
+    // The first one may be asked once more; that answer is no news either.
+    expect(s.getSnapshot()).toMatchObject({ stopping: "T2", stopHeld: null, stopOpen: null, notice: null });
+    expect(createOutbox("c1", window.localStorage, "").heldStop()).toMatchObject({ turn: "T2" });
+    // Its own patience still counts.
+    await tick(60_000);
+    expect(s.getSnapshot()).toMatchObject({ stopping: null, stopOpen: "T2", notice: { code: "stop_unanswered" } });
+  });
+
+  it("the first one gets no connection at all: it is not kept in the place of the second", async () => {
+    const { s, a } = await both();
+    a.no(new Unreachable());
+    await tick(20);
+    expect(stops.map((x) => x.turn)).toEqual(["T", "T2", "T"]);
+    third!.no(new Unreachable());
+    await tick(50);
+    expect(s.getSnapshot()).toMatchObject({ stopping: "T2", stopHeld: null });
+    expect(createOutbox("c1", window.localStorage, "").heldStop()).toMatchObject({ turn: "T2" });
+  });
+
+  it.each([
+    ["stopped", (x: Answer) => x.yes({ withdrawn: [], kept: [] })],
+    ["not alone", (x: Answer) => x.yes({ stopped: false, reason: "turn_not_alone" })],
+    ["over", (x: Answer) => x.no(new Refused(409, "turn_over"))],
+    ["refused", (x: Answer) => x.no(new Refused(403, "not_allowed"))],
+    ["no connection", (x: Answer) => x.no(new Unreachable())],
+  ])("a first one that went out late leaves the second one alone as well: %s", async (_, say) => {
+    const late: Answer[] = [];
+    let n = 0;
+    const s = await open({ cancel: (stop) => { stops.push(stop); return n++ < 2 ? Promise.reject(new Unreachable()) : new Promise((yes, no) => late.push({ yes: yes as never, no })); } });
+    await s.cancel();
+    expect(s.getSnapshot().stopHeld).toBe("T");
+    await tick(5_100);
+    expect(late).toHaveLength(1);
+    server.write("t", turn("ended"));
+    server.write("t2", turn("running"), { turn: "T2" });
+    await tick();
+    void s.cancel();
+    await tick();
+    say(late[0]);
+    await tick(50);
+    expect(s.getSnapshot()).toMatchObject({ stopping: "T2", stopHeld: null, stopOpen: null, notice: null });
+    expect(createOutbox("c1", window.localStorage, "").heldStop()).toMatchObject({ turn: "T2" });
+  });
+
+  it("the words of the first one come back all the same", async () => {
+    window.localStorage.setItem("chat.written..c1", JSON.stringify(["m1"]));
+    const { s, a } = await both();
+    a.yes({ withdrawn: [{ messageId: "m1", text: "m1", origin: "operator" } as never], kept: [] });
+    await tick(50);
+    expect(s.getSnapshot().outbox.map((i) => [i.text, i.phase])).toEqual([["m1", "returned"]]);
+  });
+
+  it("a word about the end of another turn is not the end of this one", async () => {
+    const { s } = await both();
+    server.say(state(server.nextRev - 1, { working: "yes", lastStop: { turn: "T", outcome: "stopped", at: "2026-01-05T09:00:09Z" } as never }));
+    await tick();
+    expect(s.getSnapshot().stopping).toBe("T2");
+    server.say(state(server.nextRev - 1, { working: "yes", lastStop: { turn: "T2", outcome: "incomplete", at: "2026-01-05T09:00:10Z" } as never }));
+    await tick();
+    expect(s.getSnapshot().stopping).toBeNull();
+  });
+});
+
+it("an agent that cannot stop one turn alone, and by now another one runs: nothing more is sent", async () => {
+  const s = await open({ cancel: async (stop) => {
+    stops.push(stop);
+    server.write("t", turn("ended"));
+    server.write("t2", turn("running"), { turn: "T2" });
+    await new Promise((r) => setTimeout(r, 100));
+    throw new Refused(409, "unsupported");
+  } });
+  void s.cancel();
+  await tick(1_000);
+  expect(stops).toHaveLength(1);
+});
+
 it("what is lost already does not wait: it is not named to a stop", async () => {
   const s = await open();
   server.say(state(server.nextRev - 1, { working: "yes", queue: [...waits("w"), { messageId: "gone", preview: "gone", text: "gone", origin: "operator", state: "lost", reason: "cancelled" } as never, { messageId: "far", text: "far", origin: "handoff", state: "lost" } as never] }));

@@ -632,9 +632,11 @@ async function command(req, chat, rest, raw) {
     if (over && !Array.isArray(body.takeBack)) return [409, { reason: "turn_over" }];
     // Only what the asking device wrote goes back to it; the rest stays as not sent.
     const own = Array.isArray(body.takeBack) ? body.takeBack : body.takeBack ? [...chat.queue] : [];
-    const withdrawn = chat.turn || over ? own.filter((m) => chat.queue.includes(m)).map((m) => withdraw(chat, m)[1]).filter((m) => m?.messageId) : [];
+    // Also when only a helper works: the lists count for every stop.
+    const settles = chat.turn || over || (chat.helpers.length && Array.isArray(body.takeBack));
+    const withdrawn = settles ? own.filter((m) => chat.queue.includes(m)).map((m) => withdraw(chat, m)[1]).filter((m) => m?.messageId) : [];
     // `others`: those the view saw waiting. What is in neither list was written after the press, and runs.
-    if ((chat.turn || over) && Array.isArray(body.takeBack)) for (const m of chat.queue) if ((!body.others || body.others.includes(m)) && ["queued", "accepted"].includes(chat.sent.get(m).state)) Object.assign(chat.sent.get(m), { state: "lost", reason: "cancelled" });
+    if (settles && Array.isArray(body.takeBack)) for (const m of chat.queue) if ((!body.others || body.others.includes(m)) && ["queued", "accepted"].includes(chat.sent.get(m).state)) Object.assign(chat.sent.get(m), { state: "lost", reason: "cancelled" });
     // Nothing is stopped then, and the lists count all the same.
     if (over) return chat.setState(), [200, { stopped: false, reason: "turn_over", withdrawn, kept: [] }];
     if (chat.turn) {
@@ -655,7 +657,7 @@ async function command(req, chat, rest, raw) {
     await sleep(400);
     chat.known.lastStop = { turn: null, outcome, at: stamp() };
     await chat.helperEnds("stopped");
-    return [202, {}];
+    return [202, { withdrawn }];
   }
   if (what === "requests" && sub === "answer") {
     if (!chat.turn || chat.turn.open !== id) return [409, { reason: "conflict" }];

@@ -183,6 +183,8 @@ export class ChatSession {
   private closeStream: (() => void) | null = null;
   private heardAt = 0;
   private stopSeen: string | null = null;
+  /** Counts the presses of Stop: an answer settles only its own. */
+  private presses = 0;
   private attempt = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private graceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -388,6 +390,12 @@ export class ChatSession {
     }, delay);
   }
 
+  /** A new word about the stop of this work, not about one before it. */
+  private saysOf(store: ChatStore, work: string): boolean {
+    const turn = store.state?.lastStop?.turn;
+    return lastStopOf(store) !== this.stopSeen && (!turn || work === "background" || work.split(" ").includes(turn));
+  }
+
   private apply(...actions: ChatAction[]) {
     const store = actions.reduce(reduce, this.snap.store);
     if (store === this.snap.store) return;
@@ -406,7 +414,7 @@ export class ChatSession {
       const kept = [...this.snap.kept].filter((id) => waits.has(id));
       if (kept.length !== this.snap.kept.size) patch.kept = new Set(kept);
     }
-    if (this.snap.stopOpen && (timeline.work !== this.snap.stopOpen || lastStopOf(store) !== this.stopSeen)) {
+    if (this.snap.stopOpen && (timeline.work !== this.snap.stopOpen || this.saysOf(store, this.snap.stopOpen))) {
       patch.stopOpen = null;
       // What was to be stopped is over: that is the answer.
       if (this.snap.notice?.code === "stop_unanswered") patch.notice = null;
@@ -418,7 +426,7 @@ export class ChatSession {
     }
     // Over when nothing of it works any more, or when a new word about a stop
     // came: it can also say that nobody could confirm it, once more.
-    if (this.snap.stopping && (timeline.work !== this.snap.stopping || lastStopOf(store) !== this.stopSeen)) {
+    if (this.snap.stopping && (timeline.work !== this.snap.stopping || this.saysOf(store, this.snap.stopping))) {
       clearTimeout(this.stopTimer);
       patch.stopping = null;
     }
@@ -1058,6 +1066,9 @@ export class ChatSession {
     const { work, items } = this.snap.timeline;
     if (!work || this.snap.stopping === work || this.snap.stopHeld) return;
     this.stopSeen = lastStopOf(this.snap.store);
+    const press = ++this.presses;
+    /** Another turn can have been stopped since: then this one only brings its words. */
+    const current = () => press === this.presses;
     this.set({ stopping: work });
     clearTimeout(this.stopTimer);
     this.stopTimer = setTimeout(() => {
@@ -1112,7 +1123,7 @@ export class ChatSession {
     try {
       answer = await this.transport.cancel(stop).catch((e: unknown) => {
         // This agent cannot tell its turns apart. Pressed just now, it means what runs.
-        if (e instanceof Refused && e.reason === "unsupported" && turn && this.now() - now < FRESH_MS) return this.transport.cancel({ stopId: this.newId(), own: order, others });
+        if (e instanceof Refused && e.reason === "unsupported" && turn && this.now() - now < FRESH_MS && this.snap.timeline.work?.split(" ").includes(turn)) return this.transport.cancel({ stopId: this.newId(), own: order, others });
         if (e instanceof Refused) throw e;
         // No answer: the same stop is asked for once more. It brings back also
         // what has no id.
@@ -1124,8 +1135,10 @@ export class ChatSession {
       note(e);
       // "Nothing runs" is what was asked for: the end is on its way.
       const fine = e instanceof Refused && ["nothing_running", "turn_over"].includes(e.reason);
-      clearTimeout(this.stopTimer);
-      this.set({ stopping: null });
+      if (current()) {
+        clearTimeout(this.stopTimer);
+        this.set({ stopping: null });
+      }
       if (isSignedOut(e)) this.signedOut();
       if (e instanceof Refused && !fine) {
         // Whatever it says, it says it of this attempt. One before it may have
@@ -1136,8 +1149,12 @@ export class ChatSession {
         const left = waiting.filter((_, n) => stays[n]);
         for (const m of left) letGo(m.messageId);
         waiting = waiting.filter((_, n) => !stays[n]);
-        if (unanswered || waiting.length || e.reason === "unsupported") this.stopUnanswered();
+        if (!current()) {
+          // Its turn is over, whatever became of it.
+        } else if (unanswered || waiting.length || e.reason === "unsupported") this.stopUnanswered();
         else if (!isSignedOut(e)) this.notify(e.reason);
+      } else if (!current()) {
+        // The words it held are asked for below.
       } else if (!fine && turn && e instanceof Unreachable && !e.said.reason) {
         // It did not get through, or its answer did not. It is asked for again
         // when somebody answers: the same stop, and only for this turn.
@@ -1145,8 +1162,8 @@ export class ChatSession {
         this.hold({ ...stop, turn }, this.now());
       } else if (!fine) this.stopUnanswered();
     }
-    if (!this.held) this.outboxStore.holdStop(null);
-    if (answer) this.set({ stopOpen: null });
+    if (current() && !this.held) this.outboxStore.holdStop(null);
+    if (current() && answer) this.set({ stopOpen: null });
     // The second attempt can bring the same ones again.
     const withdrawn = [...(answer?.withdrawn ?? [])];
     for (const m of beside.withdrawn) if (!withdrawn.some((w) => w.messageId === m.messageId && (m.messageId || w.text === m.text))) withdrawn.push(m);
@@ -1156,7 +1173,7 @@ export class ChatSession {
       this.set({ kept: new Set([...this.snap.kept, ...kept]) });
       this.notify("kept");
     }
-    this.nothingStopped(answer);
+    if (current()) this.nothingStopped(answer);
     // In the order they were sent; one without an id came from the other view.
     const after = this.end();
     const isText = (m: Pick<Waiting, "text" | "cut">, text: string) => (m.cut ? text.startsWith(m.text) : text === m.text);
@@ -1170,7 +1187,14 @@ export class ChatSession {
       return known ? known.from : (nameless.find((n) => isText(n, m.text ?? ""))?.from ?? "other");
     };
     let last = now + waiting.length;
-    for (const m of withdrawn) this.keep({ messageId: m.messageId ?? this.newId(), text: m.text ?? "", attachments: m.attachments ?? [], after, createdAt: m.messageId && order.includes(m.messageId) ? place(m.messageId) : last++, phase: whose(m) ? "found" : "returned", from: whose(m), to: "field", batch });
+    for (const m of withdrawn) {
+      // A stop can be faster than the message: then the server has no words of it,
+      // and the ones here are all there are.
+      const here = m.messageId ? waiting.find((w) => w.messageId === m.messageId) : undefined;
+      const text = m.text || here?.text || "";
+      const cut = m.text ? !!m.chars : !!here?.cut;
+      this.keep({ messageId: m.messageId ?? this.newId(), text, cut, attachments: m.attachments?.length ? m.attachments : (here?.attachments ?? []), after, createdAt: m.messageId && order.includes(m.messageId) ? place(m.messageId) : last++, phase: whose(m) ? "found" : cut ? "part" : "returned", from: whose(m), to: "field", batch });
+    }
     const named = new Set([...withdrawn.map((m) => m.messageId), ...kept]);
     const missing = waiting.filter((m) => !named.has(m.messageId));
     // Words that came without their id may be those of a message that is named
@@ -1218,19 +1242,23 @@ export class ChatSession {
       return this.set({ stopHeld: null });
     }
     this.stopSeen = lastStopOf(this.snap.store);
+    const press = ++this.presses;
+    const current = () => press === this.presses;
     this.set({ stopHeld: null, stopping: work });
     clearTimeout(this.stopTimer);
     this.stopTimer = setTimeout(() => this.stopUnanswered(), STOP_PATIENCE_MS);
     try {
       const said = await this.transport.cancel(held);
       this.settleHeld(held, said);
-      this.nothingStopped(said);
+      if (current()) this.nothingStopped(said);
       // What has no id stands only here.
       for (const m of said?.withdrawn ?? []) if (!m.messageId) this.keep({ messageId: this.newId(), text: m.text ?? "", attachments: m.attachments ?? [], after: this.end(), createdAt: this.now(), phase: "found", from: whoseIs(m, "other") ?? "other" });
     } catch (e) {
+      if (isSignedOut(e)) this.signedOut();
+      if (!current()) return;
       clearTimeout(this.stopTimer);
       this.set({ stopping: null });
-      if (isSignedOut(e)) return this.signedOut();
+      if (isSignedOut(e)) return;
       // `turn_over`, `nothing_running`: what was to be stopped has ended by itself.
       // This chat cannot stop one turn alone: whether to stop what runs now is the operator's word.
       if (e instanceof Refused && e.reason === "unsupported") return this.stopUnanswered();
@@ -1246,7 +1274,7 @@ export class ChatSession {
       if (this.snap.link.kind === "ok" && this.now() - heldSince > STOP_PATIENCE_MS) return this.stopUnanswered();
       this.hold(held, heldSince);
     } finally {
-      if (!this.held) this.outboxStore.holdStop(null);
+      if (current() && !this.held) this.outboxStore.holdStop(null);
     }
   }
 
