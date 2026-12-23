@@ -43,6 +43,20 @@ class Model(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _writes_slowly(self, name, given):
+        """The input in pieces, three and a half seconds in all."""
+        self._head("text/event-stream")
+        text = json.dumps(given)
+        size = max(1, len(text) // 70)
+        pieces = [{"index": 0, "id": "t1", "type": "function", "function": {"name": name, "arguments": ""}}]
+        pieces += [{"index": 0, "function": {"arguments": text[i:i + size]}} for i in range(0, len(text), size)]
+        for delta, finish in [({"tool_calls": [p]}, None) for p in pieces] + [({}, "tool_calls")]:
+            self.wfile.write(("data: " + json.dumps({"id": "c", "object": "chat.completion.chunk", "model": "fake", "choices": [
+                {"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n").encode())
+            self.wfile.flush()
+            time.sleep(0.05)
+        self.wfile.write(b"data: [DONE]\n\n")
+
     def do_GET(self):
         self._head("application/json")
         self.wfile.write(json.dumps({"object": "list", "data": [{"id": "fake", "object": "model"}]}).encode())
@@ -63,6 +77,8 @@ class Model(BaseHTTPRequestHandler):
         if "say nothing" in newest or os.path.exists("/tmp/silent"):
             self._head("text/event-stream")
             return time.sleep(600)
+        if call and "slowly" in newest:
+            return self._writes_slowly(*call)
         if call:
             self._head("text/event-stream")
             step = {"index": 0, "id": "t1", "type": "function", "function": {"name": call[0], "arguments": json.dumps(call[1])}}

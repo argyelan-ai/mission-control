@@ -648,6 +648,165 @@ def test_a_call_named_like_the_second_asking_of_another_gets_an_id_of_its_own(m)
     assert ask("a:2", "mv") == ids[4], "the same line twice, and it is open"
 
 
+def writes(m, chars, call="c1", **more):
+    m.step_being_written({"type": "writing", "session": "s1", "run": "r1", "call": call, "tool": "write", "chars": chars, **more})
+
+
+def begins(m, run="r1", message="go", native="u1"):
+    """A turn whose message the harness has: then it is known whose run it is."""
+    turn = m.turn_started(message)
+    report(m, "user", native, run, text=message)
+    return turn
+
+
+def now_written(m, turn="prompt"):
+    """In the file, where the views read it, and in the memory: always the same."""
+    there = ((m.journal.read_open() or {}).get(turn) or {}).get("writing")
+    assert (there is None) == ((getattr(m, turn) or {}).get("writing") is None)
+    return there
+
+
+def test_a_step_that_is_being_written_stands_in_the_open_state_only(m):
+    turn = begins(m)
+    writes(m, 4200)
+    writes(m, 9000, path="big.txt")
+    one = now_written(m)
+    assert {k: one[k] for k in ("key", "tool", "path", "chars")} == {
+        "key": f"tool:{turn}:c1", "tool": "write", "path": "big.txt", "chars": 9000}
+    writes(m, 100)
+    assert (now_written(m)["chars"], now_written(m)["path"], now_written(m)["ts"]) == (9000, "big.txt", one["ts"]), "it never goes back"
+    lines = written(m)
+    tool(m, "c1", kind="edit", rawInput={"path": "big.txt", "content": "x"})
+    assert now_written(m) is None and written(m)[len(lines):][0]["key"] == one["key"], "the step takes its place"
+    writes(m, 9001)
+    assert now_written(m) is None, "told late"
+    assert not any("writing" in json.dumps(x) for x in written(m)), "stored nowhere"
+
+
+@pytest.mark.parametrize("then", ["another step", "words", "the turn ends"])
+def test_a_step_that_never_comes_is_gone(m, then):
+    begins(m)
+    writes(m, 4200)
+    if then == "another step":
+        writes(m, 10, "c2")
+        assert (now_written(m)["chars"], now_written(m)["key"][-3:]) == (10, ":c2"), "a new one has a key and a number of its own"
+    elif then == "words":
+        chunk(m, "Something else.")
+        assert now_written(m) is None
+    else:
+        m.turn_ended("cancelled")
+        assert now_written(m) is None
+
+
+@pytest.mark.parametrize("odd", [{"session": "s2"}, {"call": None}, {"call": ""}, {"tool": "no such\nname"}, {"tool": "write\n"}, {"chars": 10 ** 10}, {"chars": 10 ** 4000}, {"tool": 1}, {"chars": "9"},
+                                 {"chars": True}, {"chars": -1}, {"run": ["r1"]}, {"run": {}}, {"run": None}, {"run": "r2"}])
+def test_what_is_odd_or_of_a_sub_agent_is_not_shown(m, odd):
+    begins(m)
+    m.step_being_written({"session": "s1", "run": "r1", "call": "c1", "tool": "write", "chars": 5, **odd})
+    assert now_written(m) is None
+
+
+def test_without_a_turn_there_is_nothing_to_show(m):
+    writes(m, 5)
+    assert now_written(m) is None and now_written(m, "own") is None
+
+
+def test_the_next_daemon_does_not_say_that_somebody_writes(m, tmp_path):
+    begins(m)
+    writes(m, 4200)
+    journal = chat_journal.ChatJournal(chat_journal.journal_dir(tmp_path), "s1", clock=lambda: m.now[0])
+    anew = JournalMapper(journal, media=lambda name, data: True, open_interval_ms=0)
+    anew.restore()
+    assert (anew.prompt or {}).get("writing") is None
+
+
+@pytest.mark.parametrize("field", ["path", "call", "tool"])
+def test_half_a_sign_in_it_never_harms_the_journal(m, field):
+    """Legal in JSON, illegal in UTF-8; any program can send it."""
+    begins(m)
+    wire_line = json.dumps({"session": "s1", "run": "r1", "call": "c1", "tool": "write", "path": "a", "chars": 5, field: "x\ud83d"})
+    m.step_being_written(json.loads(wire_line))
+    assert field == "tool" or now_written(m)["chars"] == 5, "and it is said"
+    writes(m, 9, "c2", path="b.txt")
+    chunk(m, "It goes on.")
+    m.turn_ended("end_turn")
+    assert [x["data"]["text"] for x in written(m, "entry")] == ["go", "It goes on."]
+
+
+def test_a_word_about_writing_that_cannot_be_kept_costs_only_itself(m, monkeypatch):
+    begins(m)
+    monkeypatch.setattr(m, "_touch", lambda *_: 1 / 0)
+    writes(m, 5)
+    monkeypatch.undo()
+    chunk(m, "It goes on.")
+    assert m.prompt["text"]["text"] == "It goes on."
+
+
+def test_whose_run_is_not_known_is_not_said_of_the_turn_that_is_there(m):
+    """A run of omp's own is at work, the operator's message waits: the wrong
+    turn would say that it writes."""
+    waits = m.turn_started("go")
+    writes(m, 5, run="r2")
+    assert now_written(m) is None
+    report(m, "custom", "h1", "r2", custom="async-result", text="done")
+    writes(m, 6, run="r2")
+    assert now_written(m) is None and now_written(m, "own")["chars"] == 6
+    report(m, "user", "u1", "r3", text="go")
+    writes(m, 7, "c9", run="r3")
+    assert now_written(m)["key"] == f"tool:{waits}:c9"
+
+
+def test_the_last_words_of_a_stopped_run_are_not_the_next_turns(m):
+    begins(m)
+    m.turn_ended("cancelled")
+    m.turn_started("again")
+    writes(m, 5)
+    assert now_written(m) is None
+
+
+def test_a_turn_that_has_answered_writes_nothing_any_more(m):
+    begins(m)
+    writes(m, 5)
+    m.prompt_answered()
+    assert now_written(m) is None
+    m.reply_done()
+    writes(m, 6)
+    assert now_written(m) is None
+
+
+@pytest.mark.parametrize("stop", ["stop", "error"])
+def test_an_own_turn_that_has_replied_writes_nothing_any_more(m, stop):
+    """After a failure it stays open for a while: omp can try again."""
+    report(m, "custom", "h1", "r2", custom="async-result", text="done")
+    report(m, "assistant", "a1", "r2", text="Seen.", stop=stop)
+    assert (m.own is not None) is (stop == "error")
+    writes(m, 6, run="r2")
+    assert now_written(m, "own") is None
+
+
+def test_a_step_that_begins_leaves_another_that_is_still_written(m):
+    begins(m)
+    writes(m, 4200, "c2")
+    tool(m, "c1", kind="read", rawInput={"path": "a"})
+    assert now_written(m)["key"][-3:] == ":c2"
+    tool(m, "c2", kind="edit", rawInput={"path": "b"})
+    assert now_written(m) is None
+
+
+@pytest.mark.parametrize("by", ["the message is complete", "omp asks the model again"])
+def test_a_step_that_broke_off_is_not_written_for_ever(m, by):
+    """What takes its place can be a step that is written in no time."""
+    begins(m)
+    writes(m, 4200, "c2")
+    if by == "the message is complete":
+        report(m, "assistant", "a1", text="", stop="error", calls=[])
+    else:
+        m.nothing_is_written()
+        assert now_written(m) is None, "also in the file: it can be minutes until something else is said"
+    tool(m, "c3", kind="read", rawInput={"path": "a"})
+    assert now_written(m) is None
+
+
 def test_a_request_ends_with_its_turn_and_an_answer_after_that_is_none(m):
     m.turn_started("go")
     chunk(m, "I ask")

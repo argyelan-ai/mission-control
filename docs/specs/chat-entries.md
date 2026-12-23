@@ -200,6 +200,9 @@ about four times a second while it changes. Everything that is not finished, eac
 - `event` looks like that of the entry it will become, and `key` is that entry's key.
 - `message` and `thinking`: show the part as long as there is no entry with its key. `tool`: its entry is there
   since the step began; the part has the newer output while the entry says `running`.
+- `tool` with **`status: "writing"`**: the model is still writing the input of a step that has not begun: `name`, `input` with only the
+  `path`, or null while it is not known, and `chars`, how much of the input there is (an emoji counts 2), never what. It comes from a second on, at most
+  once a second. The key is the one of the step's entry, which takes its place. No entry ever has this status.
 - A frame replaces the one before it. An empty list: nothing is growing any more.
 - It has no id and is never stored. After a reconnect it comes again.
 - A chat without a state gets the events of today's chat streams instead (`chat_event`), never both.

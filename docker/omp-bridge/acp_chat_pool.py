@@ -128,7 +128,7 @@ _CHAT_OPEN_FAILED_TEXT = (
 _SWITCH_ID_RE = _CHAT_ID_RE
 #: A model selector as omp takes it (`provider/model`, `model:tag`) — the
 #: backend's `chat_switch.MODEL_PATTERN`.
-_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,199}$")
+_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,199}\Z")
 #: How long `stop_for_switch` waits for the stopped turn to end — well below
 #: the backend's 10 s ctl timeout (`acp_chat_transport._CTL_TIMEOUT_SECONDS`),
 #: which also covers the `docker exec` start. Not idle by then: the answer
