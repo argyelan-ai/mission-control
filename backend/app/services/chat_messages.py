@@ -481,7 +481,7 @@ async def waiting(session: AsyncSession, chat_id: uuid.UUID, known: list[dict[st
             ChatSentMessage.message_id.in_(ids) | (
                 _no_entry_yet(session) & ChatSentMessage.new_chat_id.is_(None)
                 & (ChatSentMessage.state.is_(None)
-                   | ChatSentMessage.state.in_(("queued", "starting", "handed_over", "ended", "lost", UNPROVEN)))),
+                   | ChatSentMessage.state.in_(("queued", "starting", "handed_over", "lost", UNPROVEN)))),
         ).order_by(ChatSentMessage.accepted_at).limit(100)
     )).all()
     mine = {r.message_id: r for r in rows}
@@ -501,8 +501,8 @@ async def waiting(session: AsyncSession, chat_id: uuid.UUID, known: list[dict[st
         word = delivery_of(row)["state"]
         out.append({
             "messageId": row.message_id, "attempt": row.attempt, "origin": row.origin,
-            # The agent has it (or ran it), and its entry is a moment away.
-            "state": "starting" if word in ("handed_over", "ended") else word,
+            # The agent has it, and its entry is a moment away.
+            "state": "starting" if word == "handed_over" else word,
             "at": row.accepted_at.replace(tzinfo=row.accepted_at.tzinfo or timezone.utc).isoformat(), **_words(row),
         })
     return out

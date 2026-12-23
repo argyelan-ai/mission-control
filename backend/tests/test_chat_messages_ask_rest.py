@@ -51,15 +51,20 @@ async def test_an_old_attempts_word_does_not_overwrite_the_attempt_under_way(cha
     await press
 
 
-async def test_what_the_program_says_ended_stays_until_its_entry_is_there(chat, daemon, note):  # noqa: F811
+async def test_a_finished_message_without_an_entry_is_not_shown_as_starting(chat, daemon, note):  # noqa: F811
+    """An ended message whose entry never comes (no journal, an agent of
+    another kind, a chat from before the journal) must not stand in the queue
+    for ever: nothing in MC tells whether its entry is still on its way."""
     daemon.busy = True
-    await chat.send("one")
+    for i, message_id in enumerate((ID, "22222222-2222-4222-8222-222222222222")):
+        await chat.send(f"m{i}", message_id)
     await opened(chat)
     await older()
-    daemon.ledger[ID].update(state="ended", reason="answered")
-    await seen(chat)  # asks, and the word is written down
+    for row in daemon.ledger.values():
+        row.update(state="ended", reason="answered")
+    await seen(chat)  # asks, and the words are written down
     assert await words_of(ID) == ("ended", "answered", 1)
-    assert await seen(chat) == [(ID, "starting")], "neither in the queue nor in the chat is a gap"
+    assert await seen(chat) == []
 
 
 async def test_a_message_the_journal_knows_and_its_program_forgot_is_asked_after(chat, daemon, note):  # noqa: F811
