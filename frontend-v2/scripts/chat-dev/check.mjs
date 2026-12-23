@@ -1613,6 +1613,49 @@ const CHECKS = {
     same(await part(q), await part(p), "same picture");
     await other.close();
   },
+  "stop with two devices EIN-03 ALL-10": async () => {
+    const other = await context();
+    const p = await open("playground");
+    const q = await open("playground", { on: other });
+    await p.say("sleep");
+    await p.runs();
+    await q.runs();
+    await p.say("mine, from one");
+    await q.say("yours, from two");
+    for (const x of [p, q]) await until(async () => (await x.page.locator('article[data-phase="queued"]').count()) === 2, "both wait, on both");
+    await p.btn(T.composer.stop).click();
+    await p.ended(1);
+    await until(async () => (await p.field.inputValue()) === "mine, from one", "what was written here is back in the field here");
+    await until(async () => (await q.phase("yours, from two")) === "lost", "what was written there stays there, as not sent");
+    assert((await q.text()).includes(T.message.stoppedElsewhere), "and says why");
+    same(await q.field.inputValue(), "", "nothing jumps into the other field");
+    same([await p.messages(), await q.messages()], [2, 2], "it stands once on each, and nothing stands twice");
+    await q.shot("05x-stopped-on-another-device");
+    await q.btn(T.message.retry).click();
+    await q.ended(2);
+    const sent = userEntries(await p.look()).map((e) => e.event.text);
+    same(sent, ["sleep", "yours, from two"], "sent again it runs, once");
+    await other.close();
+  },
+  "stop without a connection EIN-03": async () => {
+    const p = await open("playground");
+    await p.say("sleep");
+    await p.runs();
+    await p.page.locator('[data-step="command"][data-status="running"]').waitFor();
+    await dev("down", { on: true });
+    await p.btn(T.composer.stop).click();
+    await until(async () => (await p.text()).includes(T.composer.stopHeld), "it says that the stop goes out later");
+    await sleep(6_000);
+    assert((await p.text()).includes(T.composer.stopHeld), "and keeps saying it");
+    await p.shot("13e-stop-waits-for-the-connection");
+    await dev("down", { on: false });
+    await p.ended(1);
+    same(turnEntries(await p.look())[0].event.reason, "cancelled", "with the connection it went out by itself");
+    assert(!(await p.text()).includes(T.composer.stopHeld), "the word is gone");
+    await p.say("short, and now?");
+    await p.ended(2);
+    same(turnEntries(await p.look()).map((e) => e.event.reason), ["cancelled", "completed"], "the next turn is not stopped");
+  },
   "confirmed only ALL-16": async () => {
     const p = await open("weather-done");
     const word = (l) => M.common.effortLevel[l];

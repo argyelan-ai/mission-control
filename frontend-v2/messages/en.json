@@ -6792,7 +6792,8 @@
       "withdrawn": "You took this message back. The agent’s record shows that it ran.",
       "found": "Taken back with the stop",
       "seen": "Seen, remove it",
-      "stoppedBefore": "Stopped before the agent had it"
+      "stoppedBefore": "Stopped before the agent had it",
+      "stoppedElsewhere": "Not sent: stopped on another device"
     },
     "reason": {
       "no_connection": "no connection",
@@ -6876,6 +6877,7 @@
       "begunBefore": "The agent asked something while you were typing",
       "sendAsAnswer": "Send as answer",
       "asMessage": "Skip the question and send as a message",
+      "stopHeld": "Stop is sent as soon as there is a connection",
       "waitsPermission": "The agent waits for something you answer in the other view. A message goes out after that.",
       "readOnly": "You can read this chat, but not write in it.",
       "sendLater": "Send, it goes out when the agent goes on",
