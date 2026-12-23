@@ -470,6 +470,12 @@ class ChatRecordSync:
                 logger.info("chat record sweep: purged %d event(s) of cleared chats", dropped)
         except Exception:  # noqa: BLE001 — the purge never stops the import
             logger.warning("chat record sweep: purge failed", exc_info=True)
+        try:
+            from app.services import chat_compare_nights
+
+            await chat_compare_nights.run_if_due()
+        except Exception:  # noqa: BLE001 — nor does the comparison
+            logger.warning("chat record sweep: the nightly comparison failed", exc_info=True)
         if stats.errors:
             logger.warning("chat record sweep: %d file(s) failed: %s", len(stats.errors), stats.errors[:5])
         self.last = stats

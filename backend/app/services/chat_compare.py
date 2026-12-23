@@ -1,7 +1,8 @@
 """The comparison before the switch to the chat core (ADR-117, etappe 1,
 PR 9): today's record, the core's and the harness's own file, for every
-session that changed. By hand only: ``GET /api/v1/chat-record/core/compare``
-or ``python -m app.services.chat_compare``. It reads and writes nothing.
+session that changed. By hand: ``GET /api/v1/chat-record/core/compare`` or
+``python -m app.services.chat_compare``; it reads and writes nothing. Once a
+night by itself: ``chat_compare_nights``.
 
 What is compared and how is ``chat_core.compare``; this module finds the
 three sides and says the result in words. It goes 30 days after the switch,
@@ -13,6 +14,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import uuid
 from collections import Counter
 from collections.abc import Sequence
@@ -27,6 +29,7 @@ from app import database
 from app.config import settings
 from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services import chat_journals, chat_turn_state, sealed_chat_mirror
+from app.services.acp_chat_transport import headless_chat_kind
 from app.services.chat_core import compare as cc
 from app.services.chat_core import home, read, words, write
 from app.services.chat_core.journal import Entry, parse_ts
@@ -59,6 +62,8 @@ class ChatReport:
     counts: dict[str, dict[str, int]] = field(default_factory=dict)
     before: int = 0
     delays: list[float] = field(default_factory=list)
+    #: The version of the agent's program.
+    version: str | None = None
 
 
 @dataclass
@@ -71,6 +76,14 @@ class Report:
     deleted: int = 0
     #: Agents that could write a journal and have none: nothing to compare.
     without_journal: list[str] = field(default_factory=list)
+    #: Agents (by slug) that are meant to write journals (:func:`_covered`),
+    #: have worked since MC keeps the words, and have none that can be read:
+    #: nobody knows what they said.
+    unheard: list[str] = field(default_factory=list)
+    #: Those that worked and are not meant to: their chats do not move.
+    not_covered: list[str] = field(default_factory=list)
+    #: Sealed places that could not be asked now: compared up to the last copy.
+    last_copy: list[str] = field(default_factory=list)
     #: Since when MC keeps the operator's words, how many journals it could
     #: measure then, and the ones it could not (``chat_core/words.py``).
     words: dict[str, Any] | None = None
@@ -113,6 +126,35 @@ def _sessions_of(adapter: Any, agent: Any, root: Path) -> list[_Files]:
         if times and (native in journals or began is not None and max(times) > began + _PATIENCE):
             out.append(_Files(native, journals.get(native), today.get(native), max(times)))
     return out
+
+
+def _covered(agent: Any, adapter: Any) -> bool:
+    """Is this agent meant to write journals? Its harness can, and its chat
+    runs on the service that writes them. That the journal is switched on goes
+    with ``CHAT_CORE_MODE``: without it there is nothing to compare."""
+    return None not in (adapter.journal_files, adapter.own_record, adapter.todays_state) and headless_chat_kind(agent) is not None
+
+
+def _unreadable(root: Path) -> bool:
+    """Is there a folder nobody can look into? The adapters pass over it."""
+    failed: list[OSError] = []
+    for folder, below, _files in os.walk(root, onerror=failed.append):
+        if len(Path(folder).relative_to(root).parts) >= 4:
+            below.clear()
+    return bool(failed)
+
+
+async def _has_worked(agent: Any, since: datetime | None) -> bool:
+    """By today's record: MC got something from it since then."""
+    query = select(ChatEvent.id).join(Chat, Chat.id == ChatEvent.chat_id).where(Chat.legacy_agent_id == agent.id)
+    if since is not None:
+        query = query.where(ChatEvent.created_at > since)
+    async with database.async_session_maker() as db:
+        return (await db.exec(query.limit(1))).first() is not None
+
+
+def _file_since(adapter: Any, root: Path, since: datetime | None) -> bool:
+    return any(at is not None and (since is None or at > since) for at in map(_changed_at, session_files(adapter, root)))
 
 
 def _lines(path: Path, limit: int | None = None) -> list[dict[str, Any]]:
@@ -163,6 +205,21 @@ async def _core_side(chat_id: uuid.UUID, native: str) -> tuple[ChatSession, list
         return row, mine, others
 
 
+async def _without_files(agent: Any, found: set[str]) -> list[ChatReport]:
+    """What the core has of this agent and no file is there for any more."""
+    async with database.async_session_maker() as db:
+        chats = (await db.exec(select(Chat).where(
+            Chat.legacy_agent_id == agent.id, Chat.deleted_at.is_(None), Chat.purged_at.is_(None)))).all()
+    out = []
+    for chat in chats:
+        async with await home.session_of(chat.id) as db:
+            natives = (await db.exec(select(ChatSession.native_session_id).where(
+                ChatSession.chat_id == chat.id, ChatSession.writer == write.CORE))).all()
+        out += [ChatReport(chat.title or agent.name or agent.slug, NOT_CHECKED, str(chat.id), n, "Its files are gone. MC still has it.")
+                for n in natives if n not in found]
+    return out
+
+
 async def _one(agent: Any, adapter: Any, root: Path, files: _Files) -> ChatReport | None:
     """``None``: the chat was deleted, its record is meant to be gone."""
     native = files.native
@@ -189,6 +246,7 @@ async def _one(agent: Any, adapter: Any, root: Path, files: _Files) -> ChatRepor
         out.why = f"The new record has read {said} so far."
         return out
     row, rows, others = core
+    out.version = (row.journal_state or {}).get("version")
     if row.last_error:
         out.differences.append(cc.Difference("journal", "is damaged or has a hole", None, row.last_error))
     if (row.journal_state or {}).get("turns"):
@@ -292,18 +350,28 @@ async def _all(since: datetime, chat_id: uuid.UUID | None) -> Report:
     report = Report(datetime.now(timezone.utc), since, settings.chat_core_mode)
     async with database.async_session_maker() as db:
         agents = [agent_snapshot(a) for a in (await db.exec(select(Agent).order_by(Agent.slug))).all()]
-        report.words = _measured(await words.periods(db), {str(a.id): a.slug for a in agents})
+        periods = await words.periods(db)
+        report.words = _measured(periods, {str(a.id): a.slug for a in agents})
+        kept = _utc(periods[-1].since) if report.words else None
     for agent in agents:
         adapter = adapter_for(agent)
-        if adapter.journal_files is None or adapter.own_record is None or adapter.todays_state is None:
+        if not _covered(agent, adapter):
+            if await _has_worked(agent, kept):
+                report.not_covered.append(agent.slug)
             continue
-        await sealed_chat_mirror.refresh(agent)
+        if await sealed_chat_mirror.refresh(agent, max_age=0) is None and agent.sealed:
+            report.last_copy.append(agent.slug)
         root = adapter.resolve_transcript_dir(agent)
-        if root is None:
+        if root is None or not root.is_dir():
+            if await _has_worked(agent, kept):
+                report.unheard.append(agent.slug)
             continue
         sessions = await asyncio.to_thread(_sessions_of, adapter, agent, root)
         if not sessions:
             report.without_journal.append(agent.name or agent.slug)
+        if await asyncio.to_thread(_unreadable, root) or not sessions and (
+                await asyncio.to_thread(_file_since, adapter, root, kept) or await _has_worked(agent, kept)):
+            report.unheard.append(agent.slug)
         for files in sorted(sessions, key=lambda f: f.changed, reverse=True):
             if files.changed < since:
                 report.unchanged += 1
@@ -318,6 +386,7 @@ async def _all(since: datetime, chat_id: uuid.UUID | None) -> Report:
                 report.deleted += 1
             elif chat_id is None or one.chat_id == str(chat_id):
                 report.chats.append(one)
+        report.chats += [c for c in await _without_files(agent, {f.native for f in sessions}) if chat_id is None or c.chat_id == str(chat_id)]
     return report
 
 
@@ -413,13 +482,40 @@ def as_text(report: Report) -> str:
     return "\n".join(out) + "\n"
 
 
-async def _main(hours: float) -> int:  # pragma: no cover — the command line
+async def _main(asked: argparse.Namespace) -> int:
+    from app.services import chat_compare_nights as nights
+
+    if asked.leave_out or asked.count_again:
+        if asked.leave_out and not (asked.reason or "").strip():
+            print("Say why with --reason: the reason is kept and shown.")
+            return 2
+        try:
+            await nights.leave_out(uuid.UUID(asked.leave_out or asked.count_again), asked.reason.strip() if asked.leave_out else None)
+        except ValueError as exc:
+            print(exc)
+            return 2
+        return 0
+    if asked.days:
+        print(await nights.as_text(asked.days), end="")
+        return 0
+    return await _compare_now(asked.hours)
+
+
+async def _compare_now(hours: float) -> int:  # pragma: no cover — the command line
     report = await compare_all(since=datetime.now(timezone.utc) - timedelta(hours=hours))
     print(as_text(report))
     return 0 if report.ready else 1
 
 
-if __name__ == "__main__":  # pragma: no cover
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Compare the chat core's record with today's.")
-    parser.add_argument("--hours", type=float, default=48)
-    raise SystemExit(asyncio.run(_main(parser.parse_args().hours)))
+    parser.add_argument("--hours", type=float, default=48, help="compare now what changed since then")
+    parser.add_argument("--days", type=int, help="show the results of the last nights instead")
+    parser.add_argument("--leave-out", metavar="CHAT", help="the differences of this chat do not count any more (a test chat)")
+    parser.add_argument("--reason", help="why, for --leave-out")
+    parser.add_argument("--count-again", metavar="CHAT", help="takes --leave-out back")
+    return parser
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(asyncio.run(_main(_parser().parse_args())))
