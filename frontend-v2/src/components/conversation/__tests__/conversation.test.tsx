@@ -2316,3 +2316,10 @@ describe("a program that does not start can be asked to try now", () => {
     expect(document.body).toHaveTextContent(en.conversation.reason.not_allowed);
   });
 });
+
+it("a chat that is paused offers no sending: trying again waits as well, taking back does not", async () => {
+  server.state = state(1, { working: "no", paused: true, queue: [{ messageId: "m", origin: "operator", state: "lost", text: "later" }] } as object);
+  await show();
+  expect(button(en.conversation.message.retry)).toBeDisabled();
+  expect(button(en.conversation.message.discard)).toBeEnabled();
+});

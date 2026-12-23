@@ -22,7 +22,7 @@ import { Clamp } from "./Clamp";
 import { Foreign, RecordHints } from "./Foreign";
 import { plain } from "@/lib/chatCore/steps";
 import { reasonText, wordOf } from "./format";
-import { MayWrite } from "./PermissionCard";
+import { MayWrite, Paused } from "./PermissionCard";
 import { SentFile } from "./Picture";
 
 const STROKE = 1.75;
@@ -81,7 +81,7 @@ function Trouble({ children }: { children: React.ReactNode }) {
 function Retry({ onClick }: { onClick: () => void }) {
   const t = useTranslations("conversation.message");
   return (
-    <LineButton className="gap-1.5 px-2 touch:px-2" onClick={onClick}>
+    <LineButton className="gap-1.5 px-2 touch:px-2" disabled={useContext(Paused)} onClick={onClick}>
       <IconRefresh aria-hidden stroke={STROKE} />
       {t("retry")}
     </LineButton>

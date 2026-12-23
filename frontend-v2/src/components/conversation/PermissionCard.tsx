@@ -22,6 +22,9 @@ import type { AnswerFn } from "./QuestionCard";
 /** `false`: this person may only read the chat, so nothing offers to act. */
 export const MayWrite = createContext(true);
 
+/** The chat stands still, and the server takes no message: nothing offers to send. */
+export const Paused = createContext(false);
+
 /** Where this chat stands in today's view. */
 export const OtherView = createContext(ALL_CHATS_HREF);
 

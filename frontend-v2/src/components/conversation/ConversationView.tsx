@@ -20,7 +20,7 @@ import { Composer } from "./Composer";
 import { Announcer } from "./Announcer";
 import { Guard } from "./Guard";
 import { SignIn } from "./OperatorMessage";
-import { MayWrite, OtherView } from "./PermissionCard";
+import { MayWrite, Paused, OtherView } from "./PermissionCard";
 import { Thread } from "./Thread";
 import { ChatId } from "./Picture";
 import { TodoStrip } from "./TodoStrip";
@@ -187,7 +187,7 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
       <LinkStrip chat={chat} typed={draft.text.trim()} onClose={session.dismissLink} />
       <Incomplete session={session} chat={chat} />
       {chat.store.state?.paused ? <p role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{t("paused")}</p> : null}
-      <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Thread session={session} chat={chat} /></MayWrite.Provider></ChatId.Provider>
+      <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Paused.Provider value={!!chat.store.state?.paused}><Thread session={session} chat={chat} /></Paused.Provider></MayWrite.Provider></ChatId.Provider>
       <Announcer chat={chat} />
       <div className="max-h-[30%] min-h-0 shrink overflow-y-auto [&:has(p,button)]:min-h-8">
         <Messages session={session} chat={chat} />
