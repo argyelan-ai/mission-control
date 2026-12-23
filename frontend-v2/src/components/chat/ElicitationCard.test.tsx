@@ -163,8 +163,10 @@ describe("ElicitationCard", () => {
   it("a heading that only counts is said in the app's words, any other as it is", () => {
     const { rerender } = render(<ElicitationCard ev={{ ...card(ASK, "Answer 2 questions"), counted: true }} result={null} agentId="a1" />);
     expect(screen.getByTestId("elicitation-message")).toHaveTextContent(/^2 questions$/);
-    rerender(<ElicitationCard ev={card(ASK, "Answer 2 questions")} result={null} agentId="a1" />);
-    expect(screen.getByTestId("elicitation-message")).toHaveTextContent(/^Answer 2 questions$/);
+    for (const more of [{}, { counted: "yes" as unknown as boolean }]) {
+      rerender(<ElicitationCard ev={{ ...card(ASK, "Answer 2 questions"), ...more }} result={null} agentId="a1" />);
+      expect(screen.getByTestId("elicitation-message")).toHaveTextContent(/^Answer 2 questions$/);
+    }
   });
 
   it("skip sends cancel without content", async () => {
