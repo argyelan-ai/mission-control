@@ -73,6 +73,8 @@ export interface ToolEvent extends Base {
   /** The last state counts: `running` can come after `done`. */
   status: "running" | "done" | "failed" | "stopped" | "unfinished";
   tool_kind?: ToolKind | null;
+  /** Names this call: a request can say that it came of it. */
+  call?: string | null;
   name?: string | null;
   title?: string | null;
   input?: Record<string, unknown> | null;
@@ -129,6 +131,8 @@ export interface RequestEvent extends Base, Recorded {
   ended_at?: string | null;
   /** Names the question as it stands: goes back with the answer, unchanged. */
   fingerprint?: string | null;
+  /** The tool call that asked it. */
+  call?: string | null;
   reason?: string | null;
 }
 
@@ -219,6 +223,9 @@ export interface ChatStateDoc {
   context?: { usedPct?: number | null } | null;
   /** `false`: this person may only read. Missing: nobody has said so. */
   canSend?: boolean;
+  /** The part of the server this chat belongs to is switched off: nothing can
+   *  be sent, for nobody. Stop and taking back work. */
+  paused?: boolean;
   /** `false`: something of this chat is missing (its `gap` entries). */
   record?: { complete: boolean } | null;
   /** What the harness can do (ADR-117 §9). `messageIds`: does it confirm the

@@ -63,12 +63,24 @@ export interface OutboxItem {
   batch?: string;
   /** Its words came back already, without their id. */
   twin?: boolean;
+  /** Only a preview of it is known here: it cannot be called seen. */
+  unshown?: boolean;
   /** It never left this device: there is nothing to take back. */
   unsent?: boolean;
 }
 
+/** The question a text was begun for. */
+export interface Aim {
+  key: string;
+  fingerprint: string | null;
+  /** Nothing older was put before it since: it is the answer by itself. */
+  sure: boolean;
+}
+
 export interface Draft {
   text: string;
+  /** It was begun as an answer; it never becomes a message silently. */
+  aim?: Aim | null;
   /** Uploaded already; the server keeps them for a day. */
   files: SentAttachment[];
 }
@@ -126,12 +138,17 @@ function stored(json: string | null): OutboxItem | null {
   }
 }
 
+const aimOf = (v: unknown): Aim | null => {
+  const a = v as Partial<Aim> | null | undefined;
+  return typeof a?.key === "string" ? { key: a.key, fingerprint: typeof a.fingerprint === "string" ? a.fingerprint : null, sure: a.sure === true } : null;
+};
+
 /** Before every tab had its own, a draft was the bare text. */
 function draftOf(stored: string | null): (Draft & { at: number }) | null {
   if (!stored) return null;
   try {
-    const d = JSON.parse(stored) as { text?: unknown; files?: unknown; at?: unknown } | null;
-    if (d && typeof d === "object" && typeof d.text === "string") return { text: d.text, files: attachments(d.files), at: Number(d.at) || 0 };
+    const d = JSON.parse(stored) as { text?: unknown; files?: unknown; at?: unknown; aim?: unknown } | null;
+    if (d && typeof d === "object" && typeof d.text === "string") return { text: d.text, files: attachments(d.files), at: Number(d.at) || 0, aim: aimOf(d.aim) };
   } catch {
     // the bare text
   }
@@ -171,7 +188,7 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
     told: (what) => attempt((s) => s.getItem(toldKey(what)) !== null, false),
     setTold: (what) => write((s) => s.setItem(toldKey(what), "1")),
     draft: () => attempt((s) => draftOf(s.getItem(draftKey())), null) ?? { text: "", files: [] },
-    saveDraft: ({ text, files }) => write((s) => (text || files.length ? s.setItem(draftKey(), JSON.stringify({ text, files, at: Date.now() })) : s.removeItem(draftKey()))),
+    saveDraft: ({ text, files, aim }) => write((s) => (text || files.length ? s.setItem(draftKey(), JSON.stringify({ text, files, at: Date.now(), ...(aim ? { aim } : {}) })) : s.removeItem(draftKey()))),
     otherDrafts: () =>
       attempt((s) => {
         const found: OtherDraft[] = [];

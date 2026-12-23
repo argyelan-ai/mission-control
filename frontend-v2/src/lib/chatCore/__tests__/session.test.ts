@@ -1224,3 +1224,87 @@ describe("seen: a message whose outcome nobody knows", () => {
     expect(s.getSnapshot()).toMatchObject({ outbox: [{ phase: "doubtful" }], notice: { code: "no_connection" } });
   });
 });
+
+/** What #1229 brought to the contract. */
+describe("the words of the stop and of what comes back", () => {
+  const two = () => state(1, { working: "yes", queue: ["a", "b"].map((id) => ({ messageId: id, origin: "operator" as const, state: "queued" as const, text: id, chars: 7 })) });
+  const said = (status: number, detail: object) => vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ detail }), { status }));
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("a stop nobody knows the outcome of can carry texts that stand nowhere else: they are kept", async () => {
+    said(503, { reason: "stop_unknown", withdrawn: [{ messageId: null, text: "nowhere else", attachments: [], origin: null }], kept: ["b"] });
+    await expect(httpTransport("c").cancel("s")).rejects.toMatchObject({ beside: { withdrawn: [{ text: "nowhere else", origin: "other" }], kept: ["b"] } });
+    server.state = two();
+    let n = 0;
+    const s = await open({
+      cancel: async () => { throw new Unreachable("HTTP 503", n++ ? {} : { withdrawn: [{ messageId: "a", text: "whole a", attachments: [], origin: "operator" }, { messageId: null, text: "nowhere else", origin: "other" }], kept: ["b"] }); },
+      retract: async () => { throw new Unreachable(); },
+    });
+    await s.cancel();
+    await tick();
+    expect(s.getSnapshot().outbox.map((i) => [i.text, i.phase])).toEqual([["whole a", "returned"], ["nowhere else", "found"]]);
+    expect(s.getSnapshot().kept.has("b")).toBe(true);
+  });
+
+  it("a stop that could not be stored stopped nothing: that is a refusal", async () => {
+    said(503, { reason: "not_stored" });
+    await expect(httpTransport("c").cancel("s")).rejects.toMatchObject({ status: 503, reason: "not_stored" });
+  });
+
+  it("the server had only the beginning: that is said, it does not pass for the whole", async () => {
+    server.state = two();
+    said(409, { reason: "outcome_unknown", text: "begin", chars: 900, attachments: [] });
+    await expect(httpTransport("c").retract("a")).rejects.toMatchObject({ beside: { text: "begin", chars: 900 } });
+    const s = await open({ retract: async (id) => ({ messageId: id, text: "begin", chars: 900, attachments: [] }) });
+    await s.retract("a");
+    expect(s.getSnapshot().outbox).toMatchObject([{ text: "begin", phase: "part", cut: true }]);
+  });
+
+  it("only what was shown whole can be called seen: never beside a cut preview", async () => {
+    server.state = two();
+    let text: string | null = null;
+    const s = await open({ retract: async () => { throw new Refused(409, "outcome_unknown", { text }); } });
+    await s.retract("a");
+    expect(s.getSnapshot().outbox).toMatchObject([{ phase: "doubtful", cut: true, unshown: true }]);
+    text = "the whole of a";
+    s.returnAgain("a");
+    await tick();
+    expect(s.getSnapshot().outbox).toMatchObject([{ phase: "doubtful", text, cut: false, unshown: false }]);
+  });
+});
+
+describe("an answer whose confirmation was lost", () => {
+  const question = (status: string, more: object = {}) => ({ kind: "request", type: "question", status, message: "?", schema: { type: "object", properties: { a: { type: "string" } } }, ...more }) as never;
+  const lostAnswer = async (given: unknown) => {
+    server.write("t", turn("running"), { turn: "T" });
+    server.write("req:1", question("open"), { turn: "T" });
+    const s = await open({ answer: async () => { throw new Unreachable(); } });
+    expect(await s.answer("req:1", "accept", { a: "mine" })).toBe(false);
+    expect(s.getSnapshot().notice?.code).toBe("no_connection");
+    server.write("req:1", question("answered", { answer: given }));
+    await tick();
+    return s;
+  };
+
+  it("the entry shows this very answer: it arrived, and no error stays", async () => {
+    const s = await lostAnswer({ a: "mine" });
+    expect(s.getSnapshot().answered.get("req:1")).toEqual({ a: "mine" });
+    expect(s.getSnapshot().notice).toBeNull();
+    // Asked for once more in between: refused by then, and still answered.
+    expect(await s.answer("req:1", "accept", { a: "mine" })).toBe(true);
+  });
+
+  it("the entry shows another one: nothing is claimed", async () => {
+    const s = await lostAnswer({ a: "somebody else's" });
+    expect(s.getSnapshot().answered.size).toBe(0);
+  });
+});
+
+it("a question names the call that asked it: that call is no step of its own", async () => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("tool:1", { kind: "tool", tool_kind: "other", name: "whatever", title: "x", status: "running", call: "c1" } as never, { turn: "T" });
+  server.write("tool:2", { kind: "tool", tool_kind: "other", name: "whatever", title: "y", status: "done", call: "c2" } as never, { turn: "T" });
+  server.write("req:1", { kind: "request", type: "question", status: "open", message: "?", schema: { type: "object", properties: { a: { type: "string" } } }, call: "c1" } as never, { turn: "T" });
+  const s = await open();
+  expect(s.getSnapshot().timeline.items.flatMap((i) => (i.type === "turn" ? i.steps.map((x) => x.key) : []))).toEqual(["tool:2", "req:1"]);
+});

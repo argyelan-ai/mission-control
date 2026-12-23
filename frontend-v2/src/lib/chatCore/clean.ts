@@ -44,6 +44,7 @@ function tool(ev: Raw): Omit<ToolEvent, "kind"> {
   return {
     status: oneOf(ev.status, TOOL_STATUS, "unfinished"),
     tool_kind: oneOf(ev.tool_kind, TOOL_KINDS, "other"),
+    call: str(ev.call),
     name: str(ev.name),
     title: str(ev.title),
     input: isObject(ev.input) ? ev.input : null,
@@ -112,7 +113,7 @@ function cleaned(raw: unknown): EntryEvent {
         ...(raw.beginning === "unknown" ? { beginning: "unknown" as const } : {}),
       } satisfies TurnEvent;
     case "request":
-      return { ...base, ...recorded(raw), kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, answer: raw.answer, ended_at: str(raw.ended_at), fingerprint: str(raw.fingerprint), reason: str(raw.reason) };
+      return { ...base, ...recorded(raw), kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, answer: raw.answer, ended_at: str(raw.ended_at), fingerprint: str(raw.fingerprint), call: str(raw.call), reason: str(raw.reason) };
     case "compaction":
       return { ...base, kind, text };
     case "gap":
@@ -164,6 +165,7 @@ export function cleanState(raw: unknown): ChatStateDoc | null {
     mode: isObject(mode) ? { value: str(mode.value), options: objects(mode.options).flatMap((o) => (str(o.value) ? [{ value: o.value as string, name: str(o.name) ?? (o.value as string) }] : [])) } : null,
     context: isObject(context) ? { usedPct: num(context.usedPct) } : null,
     ...(typeof raw.canSend === "boolean" ? { canSend: raw.canSend } : {}),
+    ...(raw.paused === true ? { paused: true } : {}),
     record: isObject(record) ? { complete: record.complete !== false } : null,
     capabilities: isObject(capabilities)
       ? {

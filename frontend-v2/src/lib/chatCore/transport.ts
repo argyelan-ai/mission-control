@@ -13,6 +13,11 @@ import { attachments, whoOf } from "./clean";
 import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, LivePart, Origin, SentAttachment } from "./types";
 
 /** The server answered "no". `reason` is a code the view translates. */
+export interface Stopped {
+  withdrawn?: Withdrawn[];
+  kept?: string[];
+}
+
 export class Refused extends Error {
   /** `beside`: what stands beside the code (the words of a message, with
    *  `outcome_unknown`). */
@@ -21,7 +26,13 @@ export class Refused extends Error {
   }
 }
 /** No answer: the request may or may not have arrived. */
-export class Unreachable extends Error {}
+export class Unreachable extends Error {
+  /** `beside`: texts a stop had in its hand when nobody knew its outcome any
+   *  more (`stop_unknown`). They may stand nowhere else. */
+  constructor(message?: string, readonly beside: Stopped = {}, readonly said: Record<string, unknown> = {}) {
+    super(message);
+  }
+}
 
 export type StreamFrame =
   | { type: "entry"; entry: ChatEntry }
@@ -60,6 +71,9 @@ export interface Withdrawn {
   /** Whose words they are; `null` = nobody knows. Missing: the server does not
    *  say it yet. */
   origin?: Origin | null;
+  /** `text` is only the beginning of so many characters: the server never had
+   *  more. */
+  chars?: number | null;
 }
 
 export interface Transport {
@@ -92,7 +106,7 @@ export interface Transport {
    *  id again gives the same answer and stops nothing a second time (a server
    *  that does not know it yet ignores it). No answer also when the server says
    *  that nobody knows its outcome (503 `stop_unknown`). */
-  cancel(stopId: string): Promise<{ withdrawn?: Withdrawn[]; kept?: string[] } | undefined>;
+  cancel(stopId: string): Promise<Stopped | undefined>;
   setMode(mode: string): Promise<void>;
   upload(file: File, signal: AbortSignal): Promise<SentAttachment>;
 }
@@ -144,10 +158,10 @@ async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_M
   }
   // A server that broke, or a proxy answering for one: the request may have
   // been carried out all the same.
-  if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`);
+  if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`, {}, detailOf(body));
   if (!res.ok) {
     const said = detailOf(body);
-    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...("origin" in said ? { origin: whoOf(said) } : {}) });
+    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...(typeof said.chars === "number" ? { chars: said.chars } : {}), ...("origin" in said ? { origin: whoOf(said) } : {}) });
   }
   return (body ? JSON.parse(body) : undefined) as T;
 }
@@ -193,8 +207,16 @@ export function httpTransport(chatId: string): Transport {
     },
     dismiss: (id) => call(`${messagePath(id)}/dismiss`, { method: "POST" }),
     cancel: async (stopId) => {
-      const said = await post<{ withdrawn?: Withdrawn[]; kept?: string[] } | undefined>("/cancel", { takeBack: true, stopId }, STOP_TIMEOUT_MS);
-      return said && { ...said, withdrawn: said.withdrawn?.map(withOrigin) };
+      const texts = (said: Stopped): Stopped => ({ withdrawn: Array.isArray(said.withdrawn) ? said.withdrawn.filter((m) => m && typeof m === "object").map(withOrigin) : [], kept: Array.isArray(said.kept) ? said.kept.filter((k) => typeof k === "string") : [] });
+      try {
+        const said = await post<Stopped | undefined>("/cancel", { takeBack: true, stopId }, STOP_TIMEOUT_MS);
+        return said && texts(said);
+      } catch (e) {
+        if (!(e instanceof Unreachable)) throw e;
+        // Its id could not be stored, so nobody was asked: nothing is stopped.
+        if (e.said.reason === "not_stored") throw new Refused(503, "not_stored");
+        throw e.said.reason === "stop_unknown" ? new Unreachable(e.message, texts(e.said), e.said) : e;
+      }
     },
     answer: (key, action, content, question) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content, ...(question ? { question } : {}) }),
     setMode: (mode) => post("/mode", { mode }),

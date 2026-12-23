@@ -9,7 +9,7 @@ import { createOutbox, type Outbox, type Draft, type OtherDraft, type OutboxItem
 import { EMPTY, comparePosition, reduce, visibleEntries, type ChatAction, type ChatStore, type Position } from "./store";
 import { buildTimeline, isReadable, waitingOf, type MessageItem, type Timeline } from "./timeline";
 import type { Tab } from "./tab";
-import { Refused, type StreamFrame, type Transport, type Withdrawn } from "./transport";
+import { Refused, Unreachable, type StreamFrame, type Transport, type Withdrawn, type Stopped } from "./transport";
 import type { SentAttachment } from "./types";
 
 /** Shorter interruptions are not worth a word. */
@@ -67,6 +67,8 @@ export interface Away {
 export interface Notice {
   code: string;
   at: number;
+  /** The request it is about. */
+  of?: string;
 }
 
 export interface ChatSnapshot {
@@ -88,6 +90,9 @@ export interface ChatSnapshot {
   stopping: string | null;
   /** What was said once and read on this device. */
   told: Record<Told, boolean>;
+  /** Requests whose entry shows the answer this device gave, by their key:
+   *  it arrived, whatever became of its confirmation. */
+  answered: ReadonlyMap<string, Record<string, unknown>>;
   /** A command that failed, as a code. */
   notice: Notice | null;
   /** `/new` or `/clear` opened this chat: go there. */
@@ -114,6 +119,13 @@ const askDelay = (tries: number) => Math.min(ASK_BASE_MS * 2 ** tries, ASK_MAX_M
 /** On their way from the server to the field: not shown as sent any more. */
 const RETURNING = new Set<OutboxItem["phase"]>(["returning", "returned", "unreturned", "part", "doubtful", "found"]);
 const isReturning = (i: OutboxItem) => RETURNING.has(i.phase);
+
+/** The very answer that was given. */
+const sameAnswer = (given: unknown, content: Record<string, unknown>): boolean => {
+  const said = (given ?? {}) as Record<string, unknown>;
+  const keys = Object.keys(content);
+  return typeof said === "object" && keys.length > 0 && Object.keys(said).length === keys.length && keys.every((k) => JSON.stringify(said[k]) === JSON.stringify(content[k]));
+};
 
 /** Its turn has begun after all. */
 const hasEntry = (s: ChatStore, messageId: string) => [...s.entries.values()].some((e) => e.key === `msg:${messageId}`);
@@ -180,6 +192,7 @@ export class ChatSession {
       retrying: new Set(),
       kept: new Set(),
       stopping: null,
+      answered: new Map(),
       told: { incomplete: this.outboxStore.told("incomplete"), plan: this.outboxStore.told("plan") },
       notice: null,
       newChat: null,
@@ -235,6 +248,8 @@ export class ChatSession {
    * together, once per picture: one timeline and one render, not one per
    * frame — React stops with "maximum update depth" otherwise.
    */
+  /** Answers this device gave, until their entry says what it was answered with. */
+  private readonly tried = new Map<string, Record<string, unknown>>();
   private awayTimer: ReturnType<typeof setTimeout> | undefined;
   /** The answer comes back with the state document, to every device. */
   private askAboutAccepted() {
@@ -277,6 +292,14 @@ export class ChatSession {
     if (this.snap.stopping && (timeline.work !== this.snap.stopping || lastStopOf(store) !== this.stopSeen)) {
       clearTimeout(this.stopTimer);
       patch.stopping = null;
+    }
+    for (const [key, content] of this.tried) {
+      const e = [...store.entries.values()].find((x) => x.key === key)?.event;
+      if (e?.kind !== "request" || e.status === "open") continue;
+      this.tried.delete(key);
+      if (e.status !== "answered" || !sameAnswer(e.answer, content)) continue;
+      patch.answered = new Map([...(patch.answered ?? this.snap.answered), [key, content]]);
+      if (this.snap.notice?.of === key) patch.notice = null;
     }
     this.set(patch);
     this.askAboutAccepted();
@@ -765,7 +788,7 @@ export class ChatSession {
           return item.batch ? undefined : this.notify("already_arrived");
         }
         if (e.reason === "outcome_unknown" && item.to !== "chat")
-          return this.setItem(messageId, { phase: "doubtful", text: e.beside.text || item.text, cut: item.cut && !e.beside.text, attachments: e.beside.attachments?.length ? e.beside.attachments : item.attachments, from: whoseIs(e.beside, item.from) });
+          return this.setItem(messageId, { phase: "doubtful", text: e.beside.text || item.text, cut: e.beside.text ? !!e.beside.chars : !!item.cut, unshown: !e.beside.text && !!item.cut, attachments: e.beside.attachments?.length ? e.beside.attachments : item.attachments, from: whoseIs(e.beside, item.from) });
         return this.notReturned(item, e.reason);
       }
       if (tries >= RETURN_TRIES) return this.notReturned(item, reasonOf(e));
@@ -784,7 +807,7 @@ export class ChatSession {
     this.withdrawn.add(messageId);
     if (item.to === "chat") return this.asNew(item);
     if (item.twin) return this.forget(messageId);
-    const whole: OutboxItem = { ...item, text: back?.text || item.text, attachments: back?.attachments?.length ? back.attachments : item.attachments, cut: item.cut && !back?.text, phase: "returned", from: whoseIs(back, item.from) };
+    const whole: OutboxItem = { ...item, text: back?.text || item.text, attachments: back?.attachments?.length ? back.attachments : item.attachments, cut: back?.text ? !!back.chars : item.cut, phase: "returned", from: whoseIs(back, item.from) };
     if (item.to === "bin") {
       this.forget(messageId);
       return this.toBin(whole.cut ? { ...whole, phase: "part" } : whole);
@@ -845,15 +868,24 @@ export class ChatSession {
     };
     let answer: Awaited<ReturnType<Transport["cancel"]>>;
     let unanswered = false;
+    /** What an attempt without an outcome had in its hand. */
+    const beside: Required<Stopped> = { withdrawn: [], kept: [] };
+    const note = (e: unknown) => {
+      if (!(e instanceof Unreachable)) return;
+      beside.withdrawn.push(...(e.beside.withdrawn ?? []));
+      beside.kept.push(...(e.beside.kept ?? []));
+    };
     try {
       answer = await this.transport.cancel(batch).catch((e: unknown) => {
         if (e instanceof Refused) throw e;
         // No answer: the same stop is asked for once more. It brings back also
         // what has no id.
         unanswered = true;
+        note(e);
         return this.transport.cancel(batch);
       });
     } catch (e) {
+      note(e);
       // "Nothing runs" is what was asked for: the end is on its way.
       const fine = e instanceof Refused && e.reason === "nothing_running";
       clearTimeout(this.stopTimer);
@@ -866,7 +898,10 @@ export class ChatSession {
       // for by its id.
       if (e instanceof Refused && !fine && !unanswered) return waiting.forEach((m) => letGo(m.messageId));
     }
-    const { withdrawn = [], kept = [] } = answer ?? {};
+    // The second attempt can bring the same ones again.
+    const withdrawn = [...(answer?.withdrawn ?? [])];
+    for (const m of beside.withdrawn) if (!withdrawn.some((w) => w.messageId === m.messageId && (m.messageId || w.text === m.text))) withdrawn.push(m);
+    const kept = [...new Set([...(answer?.kept ?? []), ...beside.kept])];
     if (kept.length) {
       kept.forEach(letGo);
       this.set({ kept: new Set([...this.snap.kept, ...kept]) });
@@ -901,12 +936,17 @@ export class ChatSession {
   };
 
   readonly answer = async (key: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>, question?: string | null): Promise<boolean> => {
+    const arrived = () => !!content && sameAnswer(this.snap.answered.get(key), content);
+    if (arrived()) return true;
+    if (action === "accept" && content) this.tried.set(key, content);
     try {
       await this.transport.answer(key, action, content, question);
       return true;
     } catch (e) {
       if (isSignedOut(e)) this.signedOut();
-      this.notify(e instanceof Refused && e.reason === "conflict" ? "already_answered" : reasonOf(e));
+      // Its entry can be faster than the answer to this request.
+      if (arrived()) return true;
+      this.notify(e instanceof Refused && e.reason === "conflict" ? "already_answered" : reasonOf(e), key);
       return false;
     }
   };
@@ -940,8 +980,8 @@ export class ChatSession {
   };
   readonly dropDraft = (tab: string): void => this.outboxStore.dropDraft(tab);
 
-  private notify(code: string) {
-    this.set({ notice: { code, at: this.now() } });
+  private notify(code: string, of?: string) {
+    this.set({ notice: { code, at: this.now(), ...(of ? { of } : {}) } });
   }
   readonly dismissNotice = () => this.set({ notice: null });
 }

@@ -217,6 +217,8 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   const runs = (turn: string | null) => turn !== null && turns.get(turn)?.status === "running";
   const entries = withLive(s, stored, runs);
   const alive = new Set(s.state?.background?.steps);
+  /** The calls that asked something: the request says it, never a tool's name. */
+  const asking = new Set([...s.entries.values()].flatMap((e) => (e.event.kind === "request" && e.event.call ? [e.event.call] : [])));
 
   const items: TimelineItem[] = [];
   const turnItems = new Map<string, TurnItem>();
@@ -295,6 +297,8 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
       continue;
     }
     if (ev.kind === "tool") {
+      // The question itself says what this call was.
+      if (ev.call && asking.has(ev.call)) continue;
       const item = itemOf(e);
       const [on, works] = [runs(e.turn), alive.has(e.key)];
       const step = once(ev, `${on}${works}`, () => toolStep(e.key, ev, on, works));
