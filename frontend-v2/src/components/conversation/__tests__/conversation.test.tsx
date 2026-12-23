@@ -2323,3 +2323,15 @@ it("a chat that is paused offers no sending: trying again waits as well, taking 
   expect(button(en.conversation.message.retry)).toBeDisabled();
   expect(button(en.conversation.message.discard)).toBeEnabled();
 });
+
+it("a word of the page stands under the header, in the place of the view's own", async () => {
+  server.state = state(1, { working: "no", paused: true } as object);
+  const view = (notice?: string) => <NextIntlClientProvider locale="en" messages={en}><ConversationView chatId="c" notice={notice} /></NextIntlClientProvider>;
+  const { rerender } = render(view("Switched off right now."));
+  await tick();
+  const strips = () => [...document.querySelectorAll('[data-region="paused"]')].map((e) => e.textContent);
+  expect(strips()).toEqual(["Switched off right now."]);
+  expect(document.querySelector("header")!.compareDocumentPosition(document.querySelector('[data-region="paused"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  rerender(view());
+  expect(strips()).toEqual([en.conversation.paused]);
+});

@@ -133,6 +133,9 @@ function Messages({ session, chat }: { session: ChatSession; chat: ChatSnapshot 
 /** It fills the box it is put into: a whole page, or a panel beside one. The
  *  box has a height; the page around it has the `<main>`. */
 export interface ConversationViewProps {
+  /** A word of the page about this chat, right under its header. It takes the
+   *  place of the view's own word that the chat is paused: one of them is enough. */
+  notice?: ReactNode;
   chatId: string;
   /** Leaves the chat on a phone; without it there is no back button. */
   onBack?: () => void;
@@ -144,7 +147,7 @@ export interface ConversationViewProps {
   actions?: ReactNode;
 }
 
-function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewProps) {
+function Conversation({ chatId, notice, onBack, onOpenChat, actions }: ConversationViewProps) {
   const t = useTranslations("conversation");
   const { session, chat } = useChat(chatId);
   const draft = useDraft(session, chat);
@@ -186,7 +189,7 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
       </header>
       <LinkStrip chat={chat} typed={draft.text.trim()} onClose={session.dismissLink} />
       <Incomplete session={session} chat={chat} />
-      {chat.store.state?.paused ? <p role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{t("paused")}</p> : null}
+      {notice || chat.store.state?.paused ? <div role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{notice || t("paused")}</div> : null}
       <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Paused.Provider value={!!chat.store.state?.paused}><Thread session={session} chat={chat} /></Paused.Provider></MayWrite.Provider></ChatId.Provider>
       <Announcer chat={chat} />
       <div className="max-h-[30%] min-h-0 shrink overflow-y-auto [&:has(p,button)]:min-h-8">
