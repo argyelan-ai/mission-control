@@ -322,6 +322,56 @@ def test_mcs_own_words_never_set_going_what_waits(chat, monkeypatch, held_by):  
     assert [j["text"] for j in chat.sess.state()["queue"]] == ["w1"]
 
 
+def _held(chat, *texts):  # noqa: F811
+    gate = works(chat)
+    chat.sess.prompt("stopped", origin="operator")
+    for text in texts:
+        chat.sess.prompt(text, mode="queue", origin="operator")
+    chat.sess.cancel()
+    gate.set()
+    assert chat.sess.wait_idle(8) and [j["text"] for j in chat.sess.state()["queue"]] == list(texts)
+
+
+def test_mcs_word_after_a_stop_runs_beside_what_is_held(chat):  # noqa: F811
+    _held(chat, "a", "b")
+    for n in range(2):
+        assert chat.sess.prompt(f"mail {n}", origin="nudge")["ok"] and chat.sess.wait_idle(8)
+    assert _ran(chat)[-2:] == ["mail 0", "mail 1"] and [j["text"] for j in chat.sess.state()["queue"]] == ["a", "b"]
+    chat.sess.prompt("I am back", origin="operator")
+    assert _wait_until(lambda: _ran(chat)[-3:] == ["a", "b", "I am back"])
+
+
+@pytest.mark.parametrize("then", ["", "Stop", "another wake-up"])
+def test_who_writes_while_mcs_word_runs_lifts_the_stop(chat, then):  # noqa: F811
+    _held(chat, "a")
+    gate = works(chat)
+    assert chat.sess.prompt("mail", origin="nudge")["ok"]
+    if then == "another wake-up":
+        assert chat.sess.prompt("mail", mode="queue", origin="nudge")["ok"]
+    else:
+        assert chat.sess.prompt("I am back", mode="queue", origin="operator")["ok"]
+    if then == "Stop":
+        chat.sess.cancel()
+    gate.set()
+    if then:
+        assert chat.sess.wait_idle(8)
+        time.sleep(0.2)
+        assert [j["text"] for j in chat.sess.state()["queue"]] == ["a", "I am back" if then == "Stop" else "mail"]
+    else:
+        assert _wait_until(lambda: _ran(chat)[-3:] == ["mail", "a", "I am back"]), "first what was held"
+
+
+def test_an_outage_in_mcs_turn_leaves_the_stop_as_it_is(chat, monkeypatch, short):  # noqa: F811
+    _held(chat, "a")
+    chat.child().dies()
+    fails(chat, monkeypatch, 1, "no child")
+    chat.sess.prompt("mail", origin="nudge")
+    assert chat.sess.wait_idle(8)
+    time.sleep(0.5)
+    assert chat.sess._again is None and [j["text"] for j in chat.sess.state()["queue"]] == ["a"] and "a" not in _ran(chat)
+    assert chat.sess.prompt("mail", origin="nudge") == {"ok": False, "error": "busy"}, "the outage is known"
+
+
 def test_the_chats_of_an_agent_do_not_all_try_at_the_same_moment():
     pauses = {acp_chat.open_again_in(0) for _ in range(20)}
     assert len(pauses) > 10 and all(0.9 <= p / acp_chat.OPEN_AGAIN_S[0] <= 1.1 for p in pauses)

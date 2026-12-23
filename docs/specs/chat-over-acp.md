@@ -931,7 +931,9 @@ When `OMP_DRIVER=acp`, `start_native` additionally opens tmux window 3 `win3`: `
   more, and when it works they run in order, the oldest first. While something waits the daemon also tries it by itself, after 15 s, 30 s,
   1, 2, 3.5 and 4 minutes; then the notice `still_closed` says that it has stopped. The pauses vary by a
   tenth, so that the chats of an agent do not all start its program at once. A Stop ends that too. **Only a person who writes sets going
-  what waits**, after a Stop as in an outage; MC's own words are refused with `busy` then. What MC itself sends (a task,
+  what waits**, after a Stop as in an outage; MC's own words never do. After a Stop they run as a turn of their own and leave what is held where it is; in an outage they are
+  refused with `busy`, else each would start the program past the pauses. A person is whoever gives the order: an approved request
+  (`origin: "request"`) counts as one. What MC itself sends (a task,
   a wake-up) does not wait: its sender tries again.
 - A further chat whose **first** opening fails for that reason waits and tries in the same way. It has no session yet, so no file of its
   own to say it in: when the tries are used up, its messages count as `lost` and the card `chat_open_failed` stands in the agent's

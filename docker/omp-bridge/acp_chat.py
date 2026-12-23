@@ -529,6 +529,8 @@ class ChatSession:
         # Something was typed after it that lets the queue go on: `/new`, or a
         # message that came when the stop was over (`_stop_is_over`).
         self._goes_on = self._stop_is_over = False
+        #: The turn that runs is a word of MC beside what a Stop holds.
+        self._beside = False
         # The agent does not answer to Stop: who ends its process, and what
         # came of it (`_watch_stop`).
         self._hung: Optional[dict] = None
@@ -2372,10 +2374,12 @@ class ChatSession:
         """prompt() body: the answer, and the job to start now (or None).
         Caller holds `_lock`."""
         held = self._hold_queue_locked()
-        # What waits here was held by a Stop, or by an outage that has its own
-        # clock. A person who writes sets it going; MC's words never do.
-        others = bool(self._queue) and origin in _MC_ORIGINS
-        if self._busy or held or others:
+        # What waits here is held by a Stop, or by an outage that has its own
+        # clock. A person who writes sets it going; MC's words never do. After
+        # a Stop they run beside it, else the agent would hear nothing from MC
+        # until somebody writes. In an outage each would start the program.
+        beside = bool(self._queue) and origin in _MC_ORIGINS
+        if self._busy or held or beside and self._outage:
             if (mode == MODE_QUEUE or held) and not self._closed:
                 # A switch MC is about to send holds the chat
                 # (`_hold_queue_locked`): nothing starts on the old pair,
@@ -2399,7 +2403,7 @@ class ChatSession:
             return {"ok": False, "error": "busy"}, None
         if self._closed or self._client is None:
             return {"ok": False, "error": "not_started"}, None
-        if self._queue:
+        if self._queue and not beside:
             # Idle with messages still held (a Stop ended the run before
             # they ran): they were typed first, so they run first, and
             # this one waits behind them.
@@ -2416,6 +2420,7 @@ class ChatSession:
             return refused, None
         job = self._claim_locked(self._journal_accepted(
             _job("prompt", text, origin, context=context, message_id=message_id), False))
+        self._beside = beside
         return {"ok": True, "turn": job["turn"]}, job
 
     def new_session(self, mode: str = MODE_NOW, request_id: Any = None) -> dict:
@@ -3090,7 +3095,8 @@ class ChatSession:
             # A new process can still be opening while the chat already says
             # "stopped": whoever writes now has seen that, and nobody would
             # start the queue afterwards.
-            if self._busy and self._stop_is_over and origin not in _MC_ORIGINS:
+            # The same beside MC's word: first what was held, then this one.
+            if self._busy and (self._stop_is_over or self._beside) and origin not in _MC_ORIGINS:
                 self._goes_on = True
         position = self._queue.index(job) + 1
         self._write_state()
@@ -3106,7 +3112,7 @@ class ChatSession:
         self._hung = self._watched = None
         # Each job has a Stop of its own: a word for the last one is no word
         # against the next.
-        self._stop_is_over = self._goes_on = False
+        self._stop_is_over = self._goes_on = self._beside = False
         self._idle.clear()
         if job["kind"] == "prompt":
             self._turn += 1
@@ -3178,8 +3184,10 @@ class ChatSession:
                 self._current = None
                 stopped = pressed = self._stop_requested
                 self._stop_requested = False
+                still_held = self._beside and not self._goes_on
                 if self._goes_on:
                     stopped = self._goes_on = False
+                stopped = stopped or still_held
                 if waits:
                     stopped = True
                 elif (outcome or {}).get("notOpened"):
@@ -3189,7 +3197,7 @@ class ChatSession:
                 if closed or not self._queue or self._hold_queue_locked() or stopped:
                     self._busy = False
                     job = None
-                    if self._outage and self._queue and not pressed and not closed:
+                    if self._outage and self._queue and not pressed and not still_held and not closed:
                         self._open_again_later_locked()
                     refused, self._plan_refused = self._plan_refused, None
                     if refused is not None and self._mode_in != (self._client, self._session_id):
