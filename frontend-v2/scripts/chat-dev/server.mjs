@@ -422,7 +422,7 @@ const dev = {
   /** Whose server this is: `check.mjs` asks before it touches anything. */
   token: () => ({ token: arg("--token", null), real: false }),
   reset: () => {
-    Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, opening: false, doubt: false, full: false });
+    Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, slowStop: false, opening: false, doubt: false, full: false });
     reset();
   },
   /** Nobody answers, and every open connection breaks. */
@@ -436,6 +436,8 @@ const dev = {
   fill: () => ((trouble.full = true), { count: 3, called: [TEXTS.title, "A very long title"] }),
   /** From now on a stop cannot be confirmed. */
   stopFails: ({ on = true }) => void (trouble.stopFails = on),
+  /** The agent takes five seconds to end what it does. */
+  slowStop: ({ on = true }) => void (trouble.slowStop = on),
   opening: () => void (trouble.opening = true),
   delay: ({ ms }) => void (trouble.delay = ms),
   /** {match, times, status, reason} refuses; {match, dropAnswer} does the work and cuts the answer. */
@@ -576,14 +578,15 @@ function withdraw(chat, id) {
   const sent = chat.sent.get(id);
   if (sent && !["queued", "accepted", "lost", "withdrawn"].includes(sent.state)) return [409, { reason: "already_running" }];
   if (sent && trouble.doubt) return [409, { reason: "outcome_unknown", messageId: id, text: sent.text, attachments: sent.attachments }];
-  if (!sent) chat.sent.set(id, { text: "", attachments: [], state: "withdrawn" });
+  // Never seen: withdrawn for good all the same, and nobody here knows whose it is.
+  if (!sent) chat.sent.set(id, { text: "", attachments: [], state: "withdrawn", origin: null });
   else if (sent.state !== "withdrawn") {
     sent.state = "withdrawn";
     chat.queue = chat.queue.filter((q) => q !== id);
     chat.setState();
   }
-  const { text, attachments } = chat.sent.get(id);
-  return [200, { messageId: id, text, attachments }];
+  const { text, attachments, origin = "operator" } = chat.sent.get(id);
+  return [200, { messageId: id, text, attachments, origin }];
 }
 
 /** Kept by the server, but the agent is away. */
@@ -626,14 +629,21 @@ async function command(req, chat, rest, raw) {
     const outcome = trouble.stopFails ? "incomplete" : "stopped";
     // The turn ends with the next tick; before that the queue is empty.
     // A stop that went out late names its turn: another one is not to be ended.
-    if (body.turn && chat.turn?.id !== body.turn) return [409, { reason: "turn_over" }];
+    const over = !!body.turn && chat.turn?.id !== body.turn;
+    if (over && !Array.isArray(body.takeBack)) return [409, { reason: "turn_over" }];
     // Only what the asking device wrote goes back to it; the rest stays as not sent.
     const own = Array.isArray(body.takeBack) ? body.takeBack : body.takeBack ? [...chat.queue] : [];
-    const withdrawn = chat.turn ? own.filter((m) => chat.queue.includes(m)).map((m) => withdraw(chat, m)[1]).filter((m) => m?.messageId) : [];
-    if (chat.turn && Array.isArray(body.takeBack)) for (const m of chat.queue) if (["queued", "accepted"].includes(chat.sent.get(m).state)) Object.assign(chat.sent.get(m), { state: "lost", reason: "cancelled" });
+    // Also when only a helper works: the lists count for every stop.
+    const settles = chat.turn || over || (chat.helpers.length && Array.isArray(body.takeBack));
+    const withdrawn = settles ? own.filter((m) => chat.queue.includes(m)).map((m) => withdraw(chat, m)[1]).filter((m) => m?.messageId) : [];
+    // `others`: those the view saw waiting. What is in neither list was written after the press, and runs.
+    if (settles && Array.isArray(body.takeBack)) for (const m of chat.queue) if ((!body.others || body.others.includes(m)) && ["queued", "accepted"].includes(chat.sent.get(m).state)) Object.assign(chat.sent.get(m), { state: "lost", reason: "cancelled" });
+    // Nothing is stopped then, and the lists count all the same.
+    if (over) return chat.setState(), [200, { stopped: false, reason: "turn_over", withdrawn, kept: [] }];
     if (chat.turn) {
-      Object.assign(chat.turn, { stopped: true, unsure: trouble.stopFails });
       const { id: turn } = chat.turn;
+      if (trouble.slowStop) await sleep(5_000);
+      if (chat.turn?.id === turn) Object.assign(chat.turn, { stopped: true, unsure: trouble.stopFails });
       while (chat.turn?.id === turn) await sleep(20);
       chat.setState({ lastStop: { turn, outcome, at: stamp() } });
       return [202, { withdrawn }];
@@ -648,7 +658,7 @@ async function command(req, chat, rest, raw) {
     await sleep(400);
     chat.known.lastStop = { turn: null, outcome, at: stamp() };
     await chat.helperEnds("stopped");
-    return [202, {}];
+    return [202, { withdrawn }];
   }
   if (what === "requests" && sub === "answer") {
     if (!chat.turn || chat.turn.open !== id) return [409, { reason: "conflict" }];

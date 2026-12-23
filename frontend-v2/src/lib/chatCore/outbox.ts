@@ -13,6 +13,7 @@
  */
 import { attachments } from "./clean";
 import type { Position } from "./store";
+import type { Stop } from "./transport";
 import type { Origin, SentAttachment } from "./types";
 
 export type OutboxPhase =
@@ -90,6 +91,9 @@ export interface OtherDraft extends Draft {
   at: number;
 }
 
+/** With its turn it can end nothing else, however late it goes out. */
+export type HeldStop = Stop & { turn: string };
+
 export type Told = "incomplete" | "plan";
 
 export interface Outbox {
@@ -102,6 +106,9 @@ export interface Outbox {
    *  back into its field. */
   written(): string[];
   wrote(messageId: string): void;
+  /** A stop that was pressed and has no answer yet, over a reload too. */
+  heldStop(): HeldStop | null;
+  holdStop(stop: HeldStop | null): void;
   /** What this tab has in its field. */
   draft(): Draft;
   saveDraft(draft: Draft): void;
@@ -121,7 +128,8 @@ const OUTBOX = "chat.outbox.";
 const DRAFT = "chat.draft.";
 const TOLD = "chat.told.";
 const WRITTEN = "chat.written.";
-/** Of one chat: more never wait at the same time. */
+const STOP = "chat.stop.";
+/** Of one chat: more never wait at the same time (the agent takes 20). */
 const WRITTEN_KEPT = 200;
 
 /** Changed by every signing out. A chat that is still open somewhere (another
@@ -131,7 +139,7 @@ const FORGOTTEN = "chat.forgotten";
 /** Signing out: no unsent word of anybody stays on this device. */
 export function forgetUnsent(storage: Storage): void {
   storage.setItem(FORGOTTEN, `${Date.now()}.${Math.random()}`);
-  for (const key of Object.keys(storage)) if ([OUTBOX, DRAFT, TOLD, WRITTEN].some((p) => key.startsWith(p))) storage.removeItem(key);
+  for (const key of Object.keys(storage)) if ([OUTBOX, DRAFT, TOLD, WRITTEN, STOP].some((p) => key.startsWith(p))) storage.removeItem(key);
 }
 
 /** A damaged one is left out, it must not hide the others. */
@@ -149,6 +157,13 @@ const aimOf = (v: unknown): Aim | null => {
   const a = v as Partial<Aim> | null | undefined;
   return typeof a?.key === "string" ? { key: a.key, fingerprint: typeof a.fingerprint === "string" ? a.fingerprint : null, sure: a.sure === true } : null;
 };
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+function stopOf(json: string | null): HeldStop | null {
+  const s = JSON.parse(json ?? "null") as Partial<HeldStop> | null;
+  return typeof s?.stopId === "string" && typeof s.turn === "string" ? { stopId: s.stopId, turn: s.turn, own: strings(s.own), others: strings(s.others) } : null;
+}
 
 /** Before every tab had its own, a draft was the bare text. */
 function draftOf(stored: string | null): (Draft & { at: number }) | null {
@@ -177,15 +192,18 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
       return fallback;
     }
   };
-  const written = (): string[] =>
+  const stopKey = `${STOP}${userId}.${chatId}`;
+  /** Of this page: a storage that takes nothing must not make them somebody else's. */
+  const here = new Set<string>();
+  const kept = (): string[] =>
     attempt((s) => {
-      const ids: unknown = JSON.parse(s.getItem(writtenKey) ?? "[]");
-      return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [];
+      return strings(JSON.parse(s.getItem(writtenKey) ?? "[]"));
     }, []);
   const born = attempt((s) => s.getItem(FORGOTTEN), null);
   const write = (fn: (s: Storage) => void) => attempt((s) => (s.getItem(FORGOTTEN) === born ? fn(s) : undefined), undefined);
+  const valid = () => attempt((s) => s.getItem(FORGOTTEN) === born, true);
   return {
-    valid: () => attempt((s) => s.getItem(FORGOTTEN) === born, true),
+    valid,
     load: () =>
       attempt((s) => {
         const items: OutboxItem[] = [];
@@ -198,8 +216,13 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
       }, []),
     save: (item) => write((s) => s.setItem(prefix + item.messageId, JSON.stringify(item))),
     remove: (id) => attempt((s) => s.removeItem(prefix + id), undefined),
-    written: () => written(),
-    wrote: (id) => write((s) => s.setItem(writtenKey, JSON.stringify([...written().filter((x) => x !== id), id].slice(-WRITTEN_KEPT)))),
+    written: () => [...new Set([...kept(), ...(valid() ? here : [])])],
+    wrote: (id) => {
+      here.add(id);
+      write((s) => s.setItem(writtenKey, JSON.stringify([...kept().filter((x) => x !== id), id].slice(-WRITTEN_KEPT))));
+    },
+    heldStop: () => attempt((s) => stopOf(s.getItem(stopKey)), null),
+    holdStop: (stop) => write((s) => (stop ? s.setItem(stopKey, JSON.stringify(stop)) : s.removeItem(stopKey))),
     told: (what) => attempt((s) => s.getItem(toldKey(what)) !== null, false),
     setTold: (what) => write((s) => s.setItem(toldKey(what), "1")),
     draft: () => attempt((s) => draftOf(s.getItem(draftKey())), null) ?? { text: "", files: [] },
