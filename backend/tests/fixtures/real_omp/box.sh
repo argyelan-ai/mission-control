@@ -16,10 +16,11 @@ providers:
       - {id: fake, name: fake, contextWindow: 200000, maxTokens: 8000, input: [text], reasoning: true}
       - {id: other, name: other, contextWindow: 200000, maxTokens: 8000, input: [text], reasoning: true}
 Y
+    [ "$2" = asks ] && { echo ask > /tmp/permissions; printf 'tools: {approvalMode: write}\n' >> "$PI_CODING_AGENT_DIR/config.yml"; }
     printf 'modelRoles: {default: mc-openai/fake, smol: mc-openai/fake, tiny: mc-openai/fake, task: mc-openai/fake}\nstartup: {setupWizard: false}\nsetupVersion: 1\n' \
-        > "$PI_CODING_AGENT_DIR/config.yml" ;;
+        >> "$PI_CODING_AGENT_DIR/config.yml" ;;
 daemon)
-    export OMP_ACP_CHAT_JOURNAL=1 OMP_ACP_PERMISSIONS=yolo OMP_ACP_CWD=/workspace/chat OMP_ACP_CHAT_SOCKET=/tmp/chat.sock
+    export OMP_ACP_CHAT_JOURNAL=1 OMP_ACP_PERMISSIONS=$(cat /tmp/permissions 2>/dev/null || echo yolo) OMP_ACP_CWD=/workspace/chat OMP_ACP_CHAT_SOCKET=/tmp/chat.sock
     export OMP_CHAT_EXT_FILE=/src/mc-chat-ext.mjs
     cd /src && exec python3 acp_chat.py --serve 2>/tmp/daemon.log ;;
 kill) pkill -9 -f acp_chat.py; pkill -9 omp; sleep .3; rm -f /tmp/chat.sock ;;

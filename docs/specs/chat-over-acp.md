@@ -56,7 +56,7 @@ acp_chat_ctl.py <op>  (CLI shim used by docker exec)      ·      hermes-bridge.
 - Thinking (20.10.2026): a thought's preview line carries `data: {"block": "thinking", "chars": <full size>, "startedAt": <iso>}` and only the END of the thought as `content` (≤ 2 000 chars — the file grows linearly). The backend passes these on the `preview` SSE event; the chat shows "Thinking · ≈N tokens · m:ss" instead of an answer preview. When the thought ends (next answer chunk, tool call, plan, the turn's final line or a chat error) ONE assistant line with a `{"type": "thinking", "thinking", "durationMs"}` block lands in the transcript. Usage/config updates do not end a thought.
 - Running task in the agent chat (20.10.2026): the agent chat shows the chat daemon's session only (#898); a task runs in a session of its own (bridge header `taskId`). `GET /agents/{id}/chat/task-activity` reads that session through the same adapter (`find_task_session`, `tasks_in_own_session`) and the chat renders it as a separate "From the task" block — delivery, the newest steps, the running thought, more inbox tasks. Harnesses whose task runs inside the chat answer `applies: false` — Claude Code, omp under the native driver, and Hermes (over ACP the hermes-bridge hands a task to the chat daemon itself).
 - `configOptions` (from `session/new`/`session/load` result and `config_option_update` notifications) and `available_commands_update` are kept in memory and mirrored to `sessions_dir/acp-chat-state.json` after every change.
-- Permissions: `OMP_ACP_PERMISSIONS` policy (yolo → allow), same helper as the bridge.
+- Permissions: `OMP_ACP_PERMISSIONS` policy (yolo → allow), same helper as the bridge. `ask`: see "What `ask` covers".
 - **Steps had run already:** a card that offers "Send again" carries `ran: true` when the turn had called a tool. The card says that sending
   it again can repeat that. Only a tap sends.
 - **omp asks the model again by itself** (429, 5xx, no connection), up to ten times, for minutes, and says nothing of it on ACP. The chat
@@ -806,6 +806,37 @@ Backend: `POST /agents/{id}/chat/elicitation/{elicitation_id}` (admin, 409
 `elicitation_not_pending`), `POST /agents/{id}/chat/mode` (admin; only values in
 `capabilities.modeOptions`, which lists modes only when the agent reports at
 least two).
+
+A permission omp asks for (`session/request_permission`) becomes the same line with `permission: true`, one field `choice`, and what
+the agent wants to do as `input`: whole, or, over 64 Ki characters, nested too deep or without any content, `inputCut: true`. `message` is only its title, at
+most 200 characters. It ends with `…` when the daemon cut it; omp cuts a title at 80 characters itself and does not say so, so only `input` is what is allowed. Each choice has its `kind`, and `lasts: true` when it counts for more than this one time. Then
+**`covers`** says for what: `{"tool": "bash", "until": "session"}` means that every use of this tool is allowed from now on, whatever the command, until
+omp's session ends. `tool` is null when nobody knows it.
+
+The event has the `fingerprint` of the request, the same as the entry of the chat core. `accept` sends it back as `question`; without it, or
+with another one, the answer is 409 `question_changed`. `decline` and `cancel` need none. The same call asked again is another request
+with an id of its own (`perm:<turn>:<call>:2`), so an answer that is still on its way for the first is `elicitation_not_pending`.
+
+**What `ask` covers** (`OMP_ACP_PERMISSIONS=ask` together with omp's `approvalMode: write`). No agent is set to it yet, and none may be
+before the first point is done:
+
+- **`eval` and `task` do not come this way.** omp asks about them with an ordinary question ("Approve / Approve … for this session /
+  Deny"), and its text is cut without a sign. Such a card is not a permission: nobody can see all of what he approves.
+- **`ask` guards against mistakes, not against a program that wants to get around it.** What an agent can do at the worst is decided by the
+  walls of its place. The chat daemon, omp and everything omp starts run
+  as one user, and so all of it reaches the daemon's socket, which takes every answer. Two ways to change that were weighed on 23 December
+  2026, and neither is built:
+  - **The daemon under a user of its own.** The agent no longer reaches its socket, the journal and the state file. It is the larger change:
+    the daemon must start omp as another user and still be able to end it, both need the session folder, and both images, the entrypoint and
+    MC's way to the daemon change.
+  - **MC signs each answer and the daemon checks it.** It takes a key pair, because the same user could read a shared secret. It closes the
+    way of the answer only, and the daemon itself stays within reach.
+  - **Both leave open** that omp itself decides whether a tool runs, and that what it starts runs as the same user as omp. So neither makes
+    `ask` a wall. If more is wanted, the first way comes first: the second alone would look safer than it is.
+
+  All agents run without questions today. Whoever wants to set the first one to `ask` puts this before the operator.
+- omp does not ask at all for what it counts as writing in this mode: `write` makes its file without a question.
+- `yolo` asks nobody. A kind it does not know is refused as before, without a card.
 
 `state` / `acp-chat-state.json` schema:
 

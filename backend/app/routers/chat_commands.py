@@ -41,8 +41,7 @@ from app.services.reference_ingest import ReferenceIngestError, ReferenceTooLarg
 
 logger = logging.getLogger(__name__)
 
-_QUESTION = re.compile(r"req:(el-[0-9a-f]{12})")
-_PERMISSION = "req:perm:"
+_QUESTION = re.compile(rf"req:({chat_input.REQUEST_ID})")
 _MAX_ANSWER_BYTES = 32 * 1024
 
 
@@ -275,9 +274,9 @@ async def answer(key: str, body: AnswerBody, place: Place = Depends(acting_on)) 
     open any more. 422 ``bad_answer``: it does not fit the question.
     ``question``: the ``fingerprint`` of the entry as the operator saw it; 409
     ``question_changed`` when another question or other choices stand there.
-    Permissions cannot be answered yet (409 ``unsupported``)."""
-    if key.startswith(_PERMISSION):
-        raise _no("unsupported")
+    A permission is answered the same way: ``accept`` with the ``id`` of one
+    of its choices in ``content.choice``, or ``decline``. ``accept`` only
+    with ``question``: nobody allows what he may not have seen."""
     question = _QUESTION.fullmatch(key)
     if question is None:
         raise _no("conflict")  # no such request is open

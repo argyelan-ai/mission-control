@@ -609,6 +609,45 @@ def test_a_heading_that_only_counts_is_named(m, message, fields, counts):
     assert line["data"].get("counted") is (True if counts else None) and line["data"]["message"] == message
 
 
+@pytest.mark.parametrize("code, reason", [("restarted", "restarted"), ("process_exit", "process_exit"), ("no_end_seen", "turn_ended")])
+def test_a_request_says_why_nobody_can_answer_it_any_more(m, code, reason):
+    m.turn_started("go")
+    m.permission_opened({"toolCall": {"toolCallId": "c1", "title": "ls"}, "options": []}, auto=False)
+    m.interrupt("next_start", code)
+    assert [x["reason"] for x in written(m, "request_closed")] == [reason]
+
+
+def test_the_key_of_a_permission_fits_into_an_address(m):
+    m.turn_started("go")
+    key = m.permission_opened({"toolCall": {"toolCallId": "call/1 ?#%é", "title": "ls"}, "options": []}, auto=False)
+    turn, call = key.removeprefix("perm:").split(":", 1)
+    assert call == "call_1_____" and not set(key) & set("/ ?#%")
+
+
+def test_a_permission_asked_again_is_another_request(m):
+    def ask(command):
+        return m.permission_opened({"toolCall": {"toolCallId": "c1", "rawInput": {"command": command}},
+                                    "options": [{"optionId": "a", "kind": "allow_always"}]}, auto=False)
+
+    m.turn_started("go")
+    first = ask("ls")
+    assert ask("ls") == first and len(written(m, "request_opened")) == 1, "the same line twice, and it is open"
+    assert ask("rm") == first + ":2"
+    m.request_closed(first + ":2", "expired")
+    assert ask("rm") == first + ":3" and ask("ls") == first + ":4", "never an id that was used"
+    assert written(m, "request_opened")[0]["data"]["choices"][0]["covers"] == {"tool": None, "until": "session"}
+
+
+def test_a_call_named_like_the_second_asking_of_another_gets_an_id_of_its_own(m):
+    def ask(call, command="ls"):
+        return m.permission_opened({"toolCall": {"toolCallId": call, "rawInput": {"command": command}}, "options": []}, auto=False)
+
+    m.turn_started("go")
+    ids = [ask("a"), ask("a", "rm"), ask("a:2"), ask("a", "cp"), ask("a:2", "mv"), ask("a?2"), ask("a_2")]
+    assert len(set(ids)) == len(ids), ids
+    assert ask("a:2", "mv") == ids[4], "the same line twice, and it is open"
+
+
 def test_a_request_ends_with_its_turn_and_an_answer_after_that_is_none(m):
     m.turn_started("go")
     chunk(m, "I ask")

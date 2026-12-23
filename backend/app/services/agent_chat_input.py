@@ -1512,6 +1512,15 @@ class ElicitationNotPendingError(Exception):
 ELICITATION_ACTIONS = ("accept", "decline", "cancel")
 
 
+#: What an open request of a chat can be called: a question, or a permission
+#: (its turn and call, or a number of its own).
+REQUEST_ID = r"el-[0-9a-f]{12}|perm[:-][A-Za-z0-9_.:-]{1,195}"
+
+
+def is_permission(request_id: str) -> bool:
+    return request_id.startswith("perm")
+
+
 async def answer_elicitation(
     agent, elicitation_id: str, action: str, content: dict | None = None,
     *, chat_id: str | None = None, seen: str | None = None,
@@ -1539,6 +1548,9 @@ async def answer_elicitation(
 
     from app.services import chat_messages
 
+    if is_permission(elicitation_id) and action == "accept" and seen is None:
+        # Whichever way it comes: nobody allows what he may not have seen.
+        raise chat_messages.Refused("question_changed")
     kept = await chat_messages.keep_answer(agent, chat_id, f"req:{elicitation_id}", action, content, seen=seen)
     try:
         answer = await _control_transport(agent, chat_id).answer(

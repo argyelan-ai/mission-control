@@ -61,6 +61,16 @@ def _name(limit: int) -> Check:
 
 
 name, title = _name(_NAME), _name(_TITLE)
+
+
+def _title_decided_by(value: Any) -> str | None:
+    """Of a permission: nobody allows what was cut without a sign."""
+    text = said(value)
+    if text is None or len(text := shown(text)) <= _TITLE:
+        return text
+    return text[:_TITLE - 1] + "…"
+
+
 #: File contents and commands are not cut: a cut command is another command.
 source = _name(10**9)
 
@@ -236,13 +246,21 @@ def schema(value: Any) -> dict[str, Any] | None:
     return {"type": "object", "properties": fields, **({"required": needed_} if needed_ else {})}
 
 
+def _covers(value: dict[str, Any]) -> dict[str, Any]:
+    return {"tool": name(value.get("tool")), "until": "session" if value.get("until") == "session" else None}
+
+
 def _buttons(value: Any) -> list[dict[str, Any]]:
     """What a permission can be answered with. The ``id`` goes back to the
     agent, so one without a real id is no button: better none than one that
     does something else."""
     return [
         {"id": one["id"], "name": name(one.get("name")) or shown(one["id"])[:_NAME],
-         **({"kind": name(one["kind"])} if one.get("kind") is not None else {})}
+         **({"kind": name(one["kind"])} if one.get("kind") is not None else {}),
+         # It allows, or refuses, more than this one time, whatever its name says.
+         **({"lasts": True} if str(one.get("kind")).endswith("_always") else {}),
+         # What an "always" goes for. Only the program that keeps it knows.
+         **({"covers": _covers(one["covers"])} if isinstance(one.get("covers"), dict) else {})}
         for one in (value if isinstance(value, list) else [])[:50]
         if isinstance(one, dict) and isinstance(one.get("id"), str) and one["id"]
     ]
@@ -280,6 +298,29 @@ ENTRY: dict[str, dict[str, Check]] = {
     "error": _CARD,
     "notice": _CARD,
 }
+def whole(raw: Any, made: Any) -> bool:
+    """Has :func:`given` kept all of it? What lies too deep, is no real number
+    or has the name of its neighbour goes, and a ``None`` does not say so."""
+    if isinstance(raw, dict) and isinstance(made, dict):
+        return len(raw) == len(made) and all(map(whole, raw.values(), made.values()))
+    if isinstance(raw, list) and isinstance(made, list):
+        return len(raw) == len(made) and all(map(whole, raw, made))
+    return made is not None or raw is None
+
+
+def tells_all(raw: Any, made: Any) -> bool:
+    """Can somebody decide by ``made``? Not when something is missing, and
+    not when nothing stands in it: ``{"command": ""}`` says no more than no
+    input, and looks like all of it."""
+    return _has_content(raw) and whole(raw if isinstance(raw, dict) else {"value": raw}, made)
+
+
+def _has_content(value: Any) -> bool:
+    if isinstance(value, (dict, list)):
+        return any(map(_has_content, value.values() if isinstance(value, dict) else value))
+    return value is not None and not (isinstance(value, str) and not value.strip())
+
+
 #: Fields a client reads without asking.
 _ALWAYS = {
     "message": ("role", "text"), "thinking": ("text",), "tool": ("status",), "plan": ("items",),
@@ -290,7 +331,7 @@ ASKED: dict[str, dict[str, Check]] = {
     "question": {"message": needed(said), "schema": schema, "plan_approval": flag, "call": name,
                  "counted": lambda v: True if v is True else None},
     "permission": {
-        "title": title, "tool_kind": one_of(*TOOL_KINDS, other="other"), "call": name, "input": given,
+        "title": _title_decided_by, "tool_kind": one_of(*TOOL_KINDS, other="other"), "call": name, "input": given,
         "choices": _buttons,
     },
 }

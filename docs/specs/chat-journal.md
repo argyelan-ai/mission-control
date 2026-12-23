@@ -344,7 +344,7 @@ section with the code) and is shown until then by its English `text`.
 | `turn_ended.code` | `empty_turn` (only tools, no text; reason `completed`) · `job_failed` · `mode_not_set` · `model_unreachable` · `no_end_seen` · `not_ended` · `process_exit` · `provider_error` · `restarted` · `rpc_error` · `session_replaced` · `stop_incomplete` |
 | `turn_ended.by` | `harness` · `adapter` · `next_start` |
 | `turn_ended.background` | `jobs` · `process` |
-| `request_closed.reason` | `null` · `agent_gone` · `expired_by_switch` · `process_exit` · `restarted` · `session_replaced` · `turn_ended` |
+| `request_closed.reason` | `null` · `agent_gone` · `expired_by_switch` · `process_exit` · `restarted` · `session_replaced` · `stopped` · `timeout` · `turn_ended` |
 | `opened.via` | `new_session` · `pointer` · `state` · `mc` · `restart` · `switch` · `model_change` · `load_failed` · `open_failed` |
 | `closed.reason` | `new_session` · `switch` · `load_failed` · `open_failed` · `shutdown` |
 | `gap.reason` | `not_written` · `error` (the writer failed at an event) · `changed_outside` (somebody else changed the file) |

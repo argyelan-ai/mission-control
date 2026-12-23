@@ -741,6 +741,10 @@ def _agent_env_overrides(harness: str | None) -> dict[str, str]:
     # human. The bridge still transcribes every permission decision as a
     # chat event (ADR-081 "Freigabe als Event"). First ACP live probe
     # 09.09.2026: the code default `ask` parked the run for 600 s.
+    #
+    # No agent is set to `ask` yet. In a chat it asks the operator with a
+    # card, and what it covers is less than it looks like:
+    # docs/specs/chat-over-acp.md, "What `ask` covers".
     return {
         "OMP_DRIVER": "acp",
         "OMP_ACP_PERMISSIONS": "yolo",

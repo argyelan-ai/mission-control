@@ -16,7 +16,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -43,6 +43,7 @@ from app.services.agent_chat_input import (
     MessageDelivery,
     QuestionOpenError,
     SessionCommandBlockedError,
+    REQUEST_ID,
     answer_elicitation,
     can_receive_input,
     clear_queue,
@@ -64,7 +65,7 @@ from app.services.reference_ingest import (
     store_reference,
 )
 from app.models.activity import ActivityEvent
-from app.services import acp_chat_chats, chat_actions, chat_record, chat_media, chat_run_context, chat_task_steps, commit_llm, sealed_chat_mirror
+from app.services import acp_chat_chats, chat_actions, chat_record, chat_media, chat_place, chat_run_context, chat_task_steps, commit_llm, sealed_chat_mirror
 from app.services.activity import emit_event
 from app.services.chat_changes import aggregate_changes
 from app.services.chat_diff import capture_texts
@@ -187,6 +188,9 @@ class ChatElicitationAnswerBody(BaseModel):
     content: dict[str, Any] | None = None
     #: The chat the card belongs to, as ``ChatInputBody.chatId``.
     chatId: uuid.UUID | None = None
+    #: The ``fingerprint`` of the card, as the operator saw it. Needed to
+    #: allow a permission.
+    question: str | None = Field(default=None, max_length=64)
 
 
 class ChatModeBody(BaseModel):
@@ -197,7 +201,7 @@ class ChatModeBody(BaseModel):
 
 #: A card id as the chat daemon mints it (``el-`` + 12 hex). Checked before
 #: it travels into a ``docker exec`` argument.
-_ELICITATION_ID_RE = re.compile(r"^el-[0-9a-f]{12}$")
+_ELICITATION_ID_RE = re.compile(rf"^(?:{REQUEST_ID})$")
 #: An answer is one short form; anything larger is not a click.
 _MAX_ELICITATION_CONTENT_BYTES = 32_000
 
@@ -1698,7 +1702,10 @@ async def post_chat_elicitation_answer(
     ``{"reason":"elicitation_not_pending"}`` when the card is no longer open
     (answered elsewhere, its turn ended, the chat daemon restarted); 409
     ``input_not_supported`` for agents without an ACP chat (or an image
-    without the op); 502 ``acp_unreachable`` when the daemon does not
+    without the op); 409 ``question_changed`` when the card shows something
+    else than ``question`` names, or a permission is to be allowed without
+    it, and 503 ``not_stored`` when nobody could compare; 502
+    ``acp_unreachable`` when the daemon does not
     answer. ``chatId``: the further chat the card belongs to — its own
     session holds the question; same routing and refusals as
     ``/chat/input``."""
@@ -1715,8 +1722,10 @@ async def post_chat_elicitation_answer(
         return refused
     try:
         outcome = await answer_elicitation(
-            agent, elicitation_id, body.action, body.content, **_chat_kw(chat_id)
+            agent, elicitation_id, body.action, body.content, seen=body.question, **_chat_kw(chat_id)
         )
+    except chat_place.Refused as e:
+        return JSONResponse(status_code=e.status, content={"reason": e.reason})
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except ElicitationNotPendingError:

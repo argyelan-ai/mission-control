@@ -110,6 +110,7 @@ from app.services.transcript_chat import (
 )
 from app.services.token_harvester import _host_home
 from app.services.transcript_adapters import TaskFile
+from app.services.chat_core import values, words
 from app.services.chat_diff import build_diff, diffs_from_acp
 from app.services.chat_todos import (
     ACP_PLAN_CUSTOM_TYPE,
@@ -2045,6 +2046,10 @@ def _elicitation_event(
     ):
         return None
     message = data.get("message") if isinstance(data.get("message"), str) else content
+    permission: dict[str, Any] = {}
+    if data.get("permission") is True:
+        message = values.shown(message)  # signs nobody sees are written out
+        permission = {"permission": True, **_permission_asked(data)}
     return {
         "kind": "elicitation",
         "uuid": entry_id,
@@ -2056,6 +2061,20 @@ def _elicitation_event(
         # offers "Cancel (stops agent)" instead of "Skip".
         "planApproval": data.get("planApproval") is True,
         **({"counted": True} if data.get("counted") is True else {}),
+        **permission,
+    }
+
+
+def _permission_asked(raw: dict[str, Any]) -> dict[str, Any]:
+    """What is asked for, whole, or the sign that it is not (``message`` is
+    shortened), and the ``fingerprint`` an "allow" sends back: made of the
+    same as in the chat core, so it is the same."""
+    if "choices" not in raw:
+        return {"inputCut": True}  # too long to be shown whole
+    asked = values.shaped(values.ASKED["permission"], raw, ("choices",))
+    return {
+        "fingerprint": words.fingerprint({"type": "permission", **asked}),
+        **({"input": asked["input"]} if values.tells_all(raw.get("input"), asked.get("input")) else {"inputCut": True}),
     }
 
 

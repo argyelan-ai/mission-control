@@ -241,20 +241,20 @@ async def test_router_answers_a_card(auth_client, make_agent, monkeypatch):
     import app.routers.agent_chat as mod
 
     agent = await make_agent(name="Acp One", agent_runtime="cli-bridge")
-    seen = []
+    sent = []
 
-    async def _answer(a, eid, action, content):
-        seen.append((eid, action, content))
+    async def _answer(a, eid, action, content, *, seen):
+        sent.append((eid, action, content, seen))
         return {"status": "answered", "stopped": False}
 
     monkeypatch.setattr(mod, "answer_elicitation", _answer)
     resp = await auth_client.post(
         f"/api/v1/agents/{agent.id}/chat/elicitation/el-0123456789ab",
-        json={"action": "accept", "content": {"value": "Refine plan"}},
+        json={"action": "accept", "content": {"value": "Refine plan"}, "question": "9f2c"},
     )
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"status": "answered", "stopped": False}
-    assert seen == [("el-0123456789ab", "accept", {"value": "Refine plan"})]
+    assert sent == [("el-0123456789ab", "accept", {"value": "Refine plan"}, "9f2c")]
 
 
 async def test_router_card_refusals(auth_client, make_agent, monkeypatch):
@@ -265,20 +265,20 @@ async def test_router_card_refusals(auth_client, make_agent, monkeypatch):
     agent = await make_agent(name="Acp One", agent_runtime="cli-bridge")
     url = f"/api/v1/agents/{agent.id}/chat/elicitation/el-0123456789ab"
 
-    async def _gone(*a):
+    async def _gone(*a, **_kw):
         raise ElicitationNotPendingError()
 
     monkeypatch.setattr(mod, "answer_elicitation", _gone)
     resp = await auth_client.post(url, json={"action": "cancel"})
     assert resp.status_code == 409 and resp.json() == {"reason": "elicitation_not_pending"}
 
-    async def _bad(*a):
+    async def _bad(*a, **_kw):
         raise ValueError("'value' is required")
 
     monkeypatch.setattr(mod, "answer_elicitation", _bad)
     assert (await auth_client.post(url, json={"action": "accept", "content": {}})).status_code == 422
 
-    async def _dead(*a):
+    async def _dead(*a, **_kw):
         raise AcpChatUnreachableError("socket weg")
 
     monkeypatch.setattr(mod, "answer_elicitation", _dead)
@@ -345,6 +345,25 @@ def test_plan_approval_flag_reaches_the_card_event():
     assert "counted" not in _parse(line)[0]
     line["data"]["counted"] = True
     assert _parse(line)[0]["counted"] is True
+    line["data"]["input"] = {"command": "rm -r build"}
+    assert "input" not in _parse(line)[0], "only a permission has one"
+    line["data"] |= {"permission": True, "inputCut": True}
+    assert (_parse(line)[0]["inputCut"], "input" in _parse(line)[0]) == (True, False), "too long: nothing of it is there"
+    line["data"] = {k: v for k, v in line["data"].items() if k != "inputCut"} | {"choices": []}
+    assert _parse(line)[0]["input"] == {"command": "rm -r build"} and "inputCut" not in _parse(line)[0]
+    line["data"]["input"] = {"command": "ls \u202egnp.exe"}
+    line["data"]["message"] = "$ ls \u202egnp.exe"
+    assert _parse(line)[0]["message"] == "$ ls ⟨U+202E⟩gnp.exe"
+    assert _parse(line)[0]["input"] == {"command": "ls ⟨U+202E⟩gnp.exe"}
+    line["data"]["input"] = "rm -r /"
+    assert _parse(line)[0]["input"] == {"value": "rm -r /"}, "no object, and still shown"
+    deep = "rm -r /"
+    for _ in range(20):
+        deep = {"in": deep}
+    for hidden in ({"command": "ls", "more": deep}, {"command": "ls", "a\u202e": 1, "a⟨U+202E⟩": 2}, {}, None, [], "  ",
+                   {"command": "", "cwd": None, "args": []}):
+        line["data"]["input"] = hidden
+        assert "input" not in _parse(line)[0] and _parse(line)[0]["inputCut"] is True
 
 
 async def test_cancel_on_plan_card_reports_the_stop(acp_agent, monkeypatch):

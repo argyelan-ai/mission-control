@@ -481,3 +481,16 @@ def test_the_spec_names_every_field_and_no_other():
     for start, checks in rows.items():
         row = next(line for line in table.splitlines() if line.startswith(f"| {start} |"))
         assert checks.keys() <= set(re.findall(r"`([A-Za-z_0-9]+)`", row)), start
+
+
+@pytest.mark.parametrize("more, cut", [
+    ({}, None), ({"none": None, "list": [1, None, {"a": "b"}]}, None), ({"at": float("inf")}, True), ({"a\u202e": 1, "a⟨U+202E⟩": 2}, True),
+    ({"deep": json.loads('{"in":' * 20 + '"rm -r /"' + "}" * 20)}, True),
+])
+def test_a_permission_says_when_not_all_of_it_is_shown(more, cut):
+    line = {"n": 1, "at": AT, "ts": AT, "type": "request_opened", "turn": "t", "key": "req:1", "request": "permission",
+            "data": {**ASKED["permission"], "input": {"command": "ls", **more}}}
+    closed = {"n": 2, "at": AT, "ts": AT, "type": "request_closed", "turn": "t", "key": "req:1", "status": "answered"}
+    want = ["data.input"] if cut else None
+    assert told(line).get("cut") == want and told(line, closed).get("cut") == want
+    assert told(line | {"cut": ["data.title"]})["cut"] == ["data.title", *(want or [])]

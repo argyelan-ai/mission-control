@@ -166,6 +166,10 @@ def _is_ask_form(schema: dict) -> bool:
     return all(_ASK_FIELD.fullmatch(key) for key in schema.get("properties") or {"": None})
 
 
+#: Why a turn broke off, where that is also why its requests end.
+_GONE = ("restarted", "process_exit", "session_replaced")
+
+
 def only_counts(message: str, schema: dict) -> bool:
     """omp heads a form with several questions with nothing but their number
     ("Answer 2 questions", 18.14.2). A page can say that in the language of
@@ -250,6 +254,8 @@ class JournalMapper:
         self._requests: dict[str, dict] = {}
         self._early: dict[str, dict] = {}  # questions that wait for their call
         self._nameless: dict[str, dict] = {}  # those that went without one
+        self._asked: dict[str, tuple[str, dict]] = {}  # the last permission asked for a call: its id, and what
+        self._given: set[str] = set()  # ids of permissions, never given twice
         self._named: set[str] = set()  # calls that have their question
         self._state: dict[str, Any] = {}
         self._usage_window: Optional[dict] = None
@@ -398,7 +404,7 @@ class JournalMapper:
                 self._write_tool(turn, step)
         for request_id, request in list(self._requests.items()):
             if request.get("turn") == turn["id"]:
-                self.request_closed(request_id, "expired", reason="turn_ended")
+                self.request_closed(request_id, "expired", reason=facts.get("code") if reason == INTERRUPTED and facts.get("code") in _GONE else "turn_ended")
         self.journal.write({
             "type": "turn_ended", "turn": turn["id"], "reason": reason,
             "ts": chat_journal.iso(self.journal.tick()),
@@ -659,21 +665,30 @@ class JournalMapper:
 
     # -- requests --------------------------------------------------------------
 
-    def permission_opened(self, params: dict, *, auto: bool) -> Optional[str]:
+    def permission_opened(self, params: dict, *, auto: bool, tool_name: Optional[str] = None) -> Optional[str]:
         """``auto``: a rule answers and nobody is asked, so there is no
         request (the approvals stage writes what a rule decided)."""
         if auto:
             return None
         tool = params.get("toolCall") or {}
-        options = [{"id": o.get("optionId"), "name": o.get("name"), "kind": o.get("kind")}
-                   for o in params.get("options") or [] if isinstance(o, dict)]
-        # One question per call: asked again, it is the same request.
         turn, call = self.prompt or self.own, tool.get("toolCallId")
-        request_id = f"perm:{turn['id']}:{call}"[:200] if turn and call else f"perm-{self._new_id()}"
-        return self._request_opened(request_id, "permission", {
-            "title": wire.ACPEventMapper._tool_title_of(tool), "tool_kind": tool.get("kind"),
-            "call": tool.get("toolCallId"), "input": tool.get("rawInput"),
-            "choices": options})
+        # The id goes into an address, so it has only signs that may stand there.
+        request_id = f"perm:{turn['id']}:{re.sub(r'[^A-Za-z0-9_.:-]', '_', str(call))}"[:180] \
+            if turn and call else f"perm-{self._new_id()}"
+        # Asked again for the same call it is another request: an answer that
+        # is still on its way was for the first one. Only the same line twice,
+        # while the first is open, is one.
+        asked = wire.permission_asked(params, tool_name)
+        last, before = self._asked.get(request_id, (None, None))
+        if last in self._requests and before == asked:
+            return last
+        base, nth = request_id, 1
+        while request_id in self._given:  # a call can be named like the second asking of another
+            nth += 1
+            request_id = f"{base}:{nth}"
+        self._given.add(request_id)
+        self._asked[base] = request_id, asked
+        return self._request_opened(request_id, "permission", asked)
 
     def question_opened(self, request_id: str, message: str, schema: dict,
                         plan_approval: bool = False) -> str:

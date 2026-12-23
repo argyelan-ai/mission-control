@@ -1056,7 +1056,7 @@ async def keep_answer(
     row = ChatSentAnswer(request_key=key, action=action, content=content if action == "accept" else None, at=utcnow())
     try:
         await _in_time(_keep_with_question(agent, chat_id, row, seen))
-    except Refused:
+    except (Refused, chat_input.ElicitationNotPendingError):
         raise
     except Exception as exc:  # noqa: BLE001
         pending = exc.task if isinstance(exc, _TooSlow) else None
@@ -1081,7 +1081,9 @@ async def _keep_with_question(agent: Any, chat_id: str | None, row: ChatSentAnsw
             raise Refused("question_changed")
         return
     async with await home.session_of(chat) as db:
-        row.asked = await ingest.question_in(db, chat, row.request_key)
+        row.asked, over = await ingest.question_in(db, chat, row.request_key)
+        if over and row.request_key.startswith("req:perm"):
+            raise chat_input.ElicitationNotPendingError()  # the agent's program is not even asked
         if seen is not None and (row.asked is None or words.fingerprint(row.asked) != seen):
             raise Refused("question_changed")
         row.checked = seen is not None

@@ -239,7 +239,8 @@ async def test_what_cannot_be_answered(ask, wire, place):
         return await ask(place.own, f"/requests/{key}/answer", body)
 
     decline = {"action": "decline"}
-    assert await said("req:perm:t-1:call_1", decline) == _no(409, "unsupported")
+    assert await said("req:perm:t-1:call_1", {"action": "accept", "content": {"choice": "allow_once"}}) == \
+        _no(409, "question_changed"), "nobody has said what he saw"
     for odd in ("req:el-XYZ", "el-0123456789ab", "msg:m-1", QUESTION + "0"):
         assert await said(odd, decline) == _no(409, "conflict")
     assert await said(QUESTION, {"action": "accept"}) == _no(422, "bad_answer")
@@ -254,10 +255,8 @@ async def test_what_cannot_be_answered(ask, wire, place):
 
 @pytest.mark.parametrize("key", ["req:perm:t-1:call/1", "req:perm:a b?c#d%2F", "req:perm:schl\u00fcssel \U0001f511", "req:perm:../../x"])
 async def test_a_key_can_hold_anything(ask, wire, place, key):
-    status, said = await ask(place.own, f"/requests/{quote(key, safe='')}/answer", {"action": "decline"})
-    assert (status, said) == _no(409, "unsupported"), "the whole key arrived: it is known for a permission's"
-    odd = await ask(place.own, f"/requests/{quote(key[4:], safe='')}/answer", {"action": "decline"})
-    assert odd == _no(409, "conflict") and wire.calls == []
+    said = await ask(place.own, f"/requests/{quote(key, safe='')}/answer", {"action": "decline"})
+    assert said == _no(409, "conflict") and wire.calls == [], "the whole key arrived, and none that is open is called so"
 
 
 # ── Mode ─────────────────────────────────────────────────────────────────
