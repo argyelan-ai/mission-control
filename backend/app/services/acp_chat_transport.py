@@ -164,7 +164,7 @@ class ChatTransport(Protocol):
 
     async def prompt(self, text: str, mode: str | None = None,
                      origin: str | None = None, context: str | None = None,
-                     message_id: str | None = None) -> dict: ...
+                     message_id: str | None = None, again: bool = False) -> dict: ...
 
     async def new_session(self, mode: str | None = None,
                           request_id: str | None = None) -> dict: ...
@@ -175,7 +175,7 @@ class ChatTransport(Protocol):
 
     async def delivery(self, message_id: str) -> dict: ...
 
-    async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None) -> dict: ...
+    async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None, others: list[str] | None = None) -> dict: ...
 
     async def config(self, id: str, value: str) -> dict: ...
 
@@ -188,14 +188,17 @@ class ChatTransport(Protocol):
     async def switch(self, payload: dict[str, Any]) -> dict: ...
 
 
-def _cancel_op(take_back: bool | list[str], turn: str | None) -> tuple[str, dict[str, Any] | None]:
+def _cancel_op(take_back: bool | list[str], turn: str | None, others: list[str] | None = None) -> tuple[str, dict[str, Any] | None]:
     """``take_back``: stop, and in the same step take every waiting message
     back (``withdrawn`` with the whole texts); a list of ids: only these, and
-    ``lost`` names the others. An answer WITHOUT ``withdrawn`` comes from an
+    ``lost`` names the others. ``others``: then only these are lost, and what is
+    in neither list came after the press and stays; an older image does not
+    know that. An answer WITHOUT ``withdrawn`` comes from an
     image older than that: it has stopped and taken nothing back. ``turn``:
     only while that one runs, else ``turn_over``. That is an op of its own, so
     an image that does not know it stops nothing."""
-    payload = {**({"takeBack": take_back} if take_back is not False else {}), **({"turn": turn} if turn is not None else {})}
+    payload = {**({"takeBack": take_back} if take_back is not False else {}), **({"others": others} if others is not None else {}),
+               **({"turn": turn} if turn is not None else {})}
     return "cancel" if turn is None else "cancel_turn", payload or None
 
 
@@ -359,9 +362,10 @@ class DockerCtlTransport:
 
     async def prompt(self, text: str, mode: str | None = None,
                      origin: str | None = None, context: str | None = None,
-                     message_id: str | None = None) -> dict:
+                     message_id: str | None = None, again: bool = False) -> dict:
+        """``again``: a new attempt of a message that was lost."""
         return await self._call(
-            "prompt", _prompt_payload(text, mode, origin, context, message_id))
+            "prompt", {**_prompt_payload(text, mode, origin, context, message_id), **({"again": True} if again else {})})
 
     async def new_session(self, mode: str | None = None,
                           request_id: str | None = None) -> dict:
@@ -380,9 +384,9 @@ class DockerCtlTransport:
         """What became of a message, without sending it again."""
         return await self._call("delivery", {"messageId": message_id})
 
-    async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None) -> dict:
+    async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None, others: list[str] | None = None) -> dict:
         """See :func:`_cancel_op`."""
-        return await self._call(*_cancel_op(take_back, turn))
+        return await self._call(*_cancel_op(take_back, turn, others))
 
     async def config(self, id: str, value: str) -> dict:
         return await self._call("config", {"id": id, "value": value})
@@ -443,9 +447,10 @@ class HttpCtlTransport:
 
     async def prompt(self, text: str, mode: str | None = None,
                      origin: str | None = None, context: str | None = None,
-                     message_id: str | None = None) -> dict:
+                     message_id: str | None = None, again: bool = False) -> dict:
+        """``again``: a new attempt of a message that was lost."""
         return await self._call(
-            "prompt", _prompt_payload(text, mode, origin, context, message_id))
+            "prompt", {**_prompt_payload(text, mode, origin, context, message_id), **({"again": True} if again else {})})
 
     async def new_session(self, mode: str | None = None,
                           request_id: str | None = None) -> dict:
@@ -464,9 +469,9 @@ class HttpCtlTransport:
         """What became of a message, without sending it again."""
         return await self._call("delivery", {"messageId": message_id})
 
-    async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None) -> dict:
+    async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None, others: list[str] | None = None) -> dict:
         """See :func:`_cancel_op`."""
-        return await self._call(*_cancel_op(take_back, turn))
+        return await self._call(*_cancel_op(take_back, turn, others))
 
     async def config(self, id: str, value: str) -> dict:
         return await self._call("config", {"id": id, "value": value})

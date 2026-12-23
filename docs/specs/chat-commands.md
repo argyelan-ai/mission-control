@@ -183,7 +183,7 @@ What crosses without anything dying:
 
 ### `POST /cancel`
 
-`{}`, or `takeBack`, `stopId` and `turn`, as in `{"takeBack": true, "stopId": "<uuid>"}`. **Stop comes first and is one call.** It ends everything of the chat that works: the
+`{}`, or `takeBack`, `others`, `stopId` and `turn`, as in `{"takeBack": true, "stopId": "<uuid>"}`. **Stop comes first and is one call.** It ends everything of the chat that works: the
 running turn, and helpers that work on after the reply (`state.canStop`). With `takeBack` it then takes the waiting
 messages back, so that none of them begins the next turn.
 
@@ -192,13 +192,26 @@ messages back, so that none of them begins the next turn.
   one gets the texts, the other an empty list.
 - **`takeBack` as a list of ids**, `{"takeBack": ["<id>", …]}`: only these messages come back in `withdrawn`, the ones this device
   wrote. Every other message that waits is **`lost` with `reason: "cancelled"`**: it stays in `state.queue` on every device as not
-  sent, and can be sent again under its id or taken back. The answer names them in `lost`. An id that does not wait any more is no error. A message that
-  reaches the agent only after the stop goes its way. `true` keeps its meaning: all of them come back.
+  sent, and can be sent again under its id or taken back. The answer names them in `lost`. An id that does not wait any more is no error. `true` keeps its meaning: all of them come back.
+- **A Stop concerns what was there when it was pressed.** Beside its own ids a client sends **`others`**, the ids of the others' messages it
+  showed as waiting at that moment: only these are lost. An id is what stands behind `msg:` in the message's key, so a message that came
+  without an id of its own is named too (`local-…`). **A Stop always stops:** an entry of either list that cannot be read, and what comes after the
+  first 200, is left out, and `ignored` says how many. Only a request that is broken as a whole is 422. A message in **neither** list was written later. It is left alone and
+  runs when the stop is over, also when the stop itself goes out late. A listed one that is still on its way to the agent is treated as
+  listed when it arrives. Without `others`, every message that is not in `takeBack` is lost; `others` without such a list is 422. An agent's
+  image from before this ignores `others`. The agent's program remembers the ids that are still on their way for a minute and in memory only:
+  when it is started anew in that minute, such a message runs. When its disk is full, an own message can come back in `kept`: it still
+  waits, and runs before what was written later.
+- A Stop never starts anything: what one Stop holds is set going by a person's message after it, not by another Stop that does not know it.
+- What a person writes while the stop is still at work runs after it, and needs no second message. What was held before runs first.
 - **`turn`**: the id of a turn (`state.turn.turns[].id`). The stop counts only while that turn runs, and the agent's program decides that in
   the same step as the stop. **409** `turn_over`: it was over already, and nothing was touched, no waiting message either. For a stop that was
   pressed without a connection and is sent later. **409** `turn_not_alone`: the agent began that turn by itself and works on a message beside
   it. The agent's program has one stop for both, so nothing was touched; a stop without `turn` ends both. **409** `unsupported`: this chat cannot tell its turns apart (another harness, or an older image),
-  and nothing was stopped.
+  and nothing was stopped. **With a list in `takeBack` the lists count all the same**, because what they name was there at the press. When there is
+  nothing to stop the answer is then **200** `{"stopped": false, "reason": "turn_over"|"turn_not_alone", "withdrawn", "kept", "lost"}`, and
+  what runs now is left alone. A client sends `turn` from its first try on: a stop without it that arrives late breaks off the next answer.
+  An agent on an older image answers 409 then and has touched nothing.
 - **409** `nothing_running`: no error for the client. The server says it only when the state **and** the agent say so,
   and nothing waits that was to be taken back.
 - **No answer:** the texts may be taken back without any device having them. The client sends `DELETE` for each message
