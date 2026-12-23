@@ -9,7 +9,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { api } from "@/lib/api";
 import { notify } from "@/lib/notify";
 import type { ElicitationEvent, ElicitationResultEvent, ElicitationSchema } from "@/lib/chatTypes";
-import { ElicitationCard, summarize } from "./ElicitationCard";
+import { ElicitationCard, fieldsOf, summarize } from "./ElicitationCard";
 
 vi.mock("@/lib/api", () => ({
   api: { chat: { answerElicitation: vi.fn() } },
@@ -63,6 +63,21 @@ const ASK: ElicitationSchema = {
   },
 };
 
+/** The ask tool's question without choices: only the free-text twin comes. */
+const WORDS: ElicitationSchema = { type: "object", properties: { q0__other: { type: "string", title: "Other (type your own)" } } };
+
+describe("fieldsOf", () => {
+  it("a question without choices is its free-text twin; alone it needs no title", () => {
+    expect(fieldsOf(card(WORDS))).toEqual([{ key: "q0__other", otherKey: null, choices: [], prop: { type: "string", title: undefined } }]);
+  });
+
+  it("beside another question it is a field of its own and keeps its title", () => {
+    const { q0, q0__other } = ASK.properties;
+    const fields = fieldsOf(card({ type: "object", properties: { q0, q0__other, q1__other: q0__other } }));
+    expect(fields.map((f) => [f.key, f.otherKey, f.prop.title])).toEqual([["q0", "q0__other", "Which framework?"], ["q1__other", null, "Other (type your own)"]]);
+  });
+});
+
 function result(status: ElicitationResultEvent["status"], content?: Record<string, unknown>): ElicitationResultEvent {
   return {
     kind: "elicitation_result", uuid: "acp00011", ts: "2026-10-13T10:01:00Z",
@@ -107,6 +122,19 @@ describe("ElicitationCard", () => {
     await waitFor(() =>
       expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "accept", { value: "feat/x" }),
     );
+  });
+
+  it("ask tool: a question that wants only words has a field, and the answer goes out under its key", async () => {
+    render(<ElicitationCard ev={card(WORDS, "What shall the file be called?")} result={null} agentId="a1" />);
+    const send = screen.getByTestId("elicitation-send");
+    expect(send).toBeDisabled();
+    expect(screen.queryByText("Other (type your own)")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByTestId("elicitation-text"), { target: { value: " report.md " } });
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "accept", { q0__other: "report.md" }),
+    );
+    expect(await screen.findByTestId("elicitation-outcome")).toHaveTextContent("Answered: report.md");
   });
 
   it("ask tool: recommendation marked, multi-select and other text in one answer", async () => {
