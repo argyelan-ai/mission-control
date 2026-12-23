@@ -3196,7 +3196,7 @@ class ChatSession:
         except OSError:
             return None, 0
 
-    def _omp_turn_line(self, mark: tuple[Optional[Path], int], *, wait: bool = True
+    def _omp_turn_line(self, since: tuple[Optional[Path], int], *, wait: bool = True
                        ) -> "Optional[model_errors.OmpTurnEnd]":
         """omp's line that ended this turn (and its retried attempts), from
         omp's OWN session file — None when there is none (no file,
@@ -3206,7 +3206,7 @@ class ChatSession:
         for attempt in range(tries):
             path = self._omp_session_file()
             if path is not None:
-                start = mark[1] if mark[0] == path else 0
+                start = since[1] if since[0] == path else 0
                 lines = _read_lines_from(path, start)
                 if lines is not None:
                     end = model_errors.omp_turn_end(lines)
@@ -3217,14 +3217,14 @@ class ChatSession:
         return None
 
     def _judge_turn(self, stop_reason: str, final_text: str, error_text: str,
-                    usage: Any, mark: tuple[Optional[Path], int]
+                    usage: Any, since: tuple[Optional[Path], int]
                     ) -> "model_errors.ChatTurnVerdict":
         """`model_errors.classify_chat_turn` with omp's line of this turn.
         Waited for only when the turn may have failed; else what is there."""
         end = None
         if not error_text and stop_reason != "cancelled":
             end = self._omp_turn_line(
-                mark, wait=model_errors.needs_omp_line(stop_reason, final_text, error_text))
+                since, wait=model_errors.needs_omp_line(stop_reason, final_text, error_text))
         return model_errors.classify_chat_turn(
             stop_reason=stop_reason, final_text=final_text, error_text=error_text,
             usage=usage, omp_line=end.message if end is not None else None,
