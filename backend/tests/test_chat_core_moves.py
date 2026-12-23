@@ -793,6 +793,23 @@ async def test_a_task_list_that_only_the_database_has_is_counted_named_and_comes
         assert (await picture(chat.id))["rows"] == before["rows"]
 
 
+async def test_what_only_the_database_had_comes_back_on_the_way_back_without_a_hash_too(place):
+    """``_planned``: rows a move set aside that today's copy does not have
+    come back by their key, also when they have no hash."""
+    chat = await moved_case(place)
+    async with _db() as s:
+        sid = (await s.exec(select(ChatSession.id).where(ChatSession.chat_id == chat.id))).one()
+        await chat_record.upsert_events(s, chat.id, sid, [("earlier:todo:0", {
+            "kind": "todo", "uuid": "earlier", "items": [{"content": "wash"}], "ts": "2026-12-22T20:04:14Z"}),
+            ("reply:elicitation_result:0", {"kind": "elicitation_result", "uuid": "reply", "elicitationId": "q",
+                                            "status": "accepted", "content": {"a": "blue"}, "ts": "2026-12-22T20:04:15Z"})])
+        await s.commit()
+    await handover.hand_over(chat.id)
+    assert await _without_hashes(chat.id)
+    assert (await handover.take_back(chat.id))["again"] == 2
+    assert {"earlier:todo:0", "reply:elicitation_result:0"} <= {r["key"] for r in await entries(chat.id)}
+
+
 def _without_answers(sides):
     """The core has missed the first answers."""
     lost = [x["key"] for x in sides["journal"] if x["type"] == "entry" and x["kind"] == "message" and x["data"].get("role") == "assistant"][:2]
