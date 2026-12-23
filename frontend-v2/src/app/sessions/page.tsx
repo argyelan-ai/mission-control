@@ -177,6 +177,10 @@ function agentHasTranscript(agent: AgentWithState | null | undefined): boolean {
 // becomes the real chat's. No empty rows: nothing is made before a send.
 // `?pick=1` (the old picker's address) opens the draft too.
 
+/** How long a chat named in the address waits for the record's chat list
+ *  (which says whether it lives in the chat core) before it opens as today. */
+const DOOR_WAIT_MS = 2_000;
+
 /** How long the first send waits for the record to make the chat before it
  *  gives the text back — a hanging request must never lock the draft. */
 const NEW_CHAT_TIMEOUT_MS = 15_000;
@@ -232,11 +236,21 @@ function SessionsPageContent() {
   // The record's list says which chats live in the chat core (`core`): the
   // door in the URL effect below sends those to the new view. The same
   // query as the chat list's and the draft's — one request serves all.
-  const { data: doorList, isPending: doorListPending } = useQuery({
+  const { data: doorList, isPending: doorListAsked } = useQuery({
     queryKey: RECORD_CHATS_QUERY_KEY,
     queryFn: () => api.chatRecord.listChats(),
     retry: false,
   });
+  // A list that does not answer holds a chat only a moment: after
+  // DOOR_WAIT_MS it opens as today (and still goes on to the new view if
+  // the list answers later and names it as a chat in the core).
+  const [doorWaited, setDoorWaited] = useState(false);
+  useEffect(() => {
+    if (!doorListAsked) return;
+    const timer = setTimeout(() => setDoorWaited(true), DOOR_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [doorListAsked]);
+  const doorListPending = doorListAsked && !doorWaited;
   const isAdmin = useIsAdmin();
   const [selected, setSelected] = useState<AgentWithState | null>(null);
   // The group selection deliberately sits NEXT TO the agent selection instead of in a

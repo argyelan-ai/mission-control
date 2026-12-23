@@ -90,6 +90,14 @@ describe("activeMainId under the default equals the old activeTabFor", () => {
   });
 });
 
+describe("activeMainId — the new chat view's page", () => {
+  it("/chat lights Chat, like the sessions page", () => {
+    const main = resolveLayout(undefined).main;
+    expect(activeMainId("/chat", main)).toBe("chat");
+    expect(activeMainId("/sessions", main)).toBe("chat");
+  });
+});
+
 describe("morePages under the default equals the old sheetPages", () => {
   it.each([
     ["en", en],

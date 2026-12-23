@@ -7099,7 +7099,7 @@
     "sectionTitle": "Chat-Ansicht",
     "sectionDescription": "Wo neue Chats beginnen.",
     "previewLabel": "Neue Chat-Ansicht (Vorschau)",
-    "previewHint": "Eine Vorschau: Neue Chats beginnen in der neuen Ansicht. Ein dort begonnener Chat lässt sich in die heutige Ansicht zurückholen.",
+    "previewHint": "Neue Chats beginnen in der neuen Ansicht. Ein dort begonnener Chat lässt sich in die heutige Ansicht zurückholen.",
     "saveFailed": "Die Einstellung zur Chat-Ansicht ließ sich nicht speichern.",
     "draftChoice": "Ansicht des neuen Chats",
     "draftNew": "Neue Ansicht",
@@ -7111,6 +7111,6 @@
     "notFound": "Diesen Chat gibt es hier nicht. Vielleicht wurde er gelöscht.",
     "noPlace": "Dieser Chat lässt sich hier nicht öffnen.",
     "toList": "Alle Chats",
-    "paused": "Der Chat-Kern ist ausgeschaltet: Du kannst diesen Chat lesen, aber senden geht erst, wenn er wieder läuft. Was du tippst, bleibt erhalten."
+    "paused": "Die neue Chat-Ansicht ist gerade ausgeschaltet. Du kannst hier lesen; senden geht wieder, sobald sie läuft. Dein Text bleibt."
   }
 }

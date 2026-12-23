@@ -97,7 +97,7 @@ describe("/chat — one chat in the new view", () => {
     renderPage();
     expect(await screen.findByTestId("conversation-view")).toBeInTheDocument();
     expect(screen.getByTestId("core-chat-paused")).toHaveTextContent(
-      "The chat core is switched off: you can read this chat, but nothing can be sent until it's on again. What you type is kept.",
+      "The new chat view is switched off right now. You can read here; sending works again as soon as it's back on. Your text stays.",
     );
   });
 

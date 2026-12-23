@@ -36,6 +36,13 @@ describe("AgentChip", () => {
     expect(chip).toHaveAttribute("data-mode", "new");
   });
 
+  it("the chip's box takes no negative margin: one made its shrink-to-fit box 8 px narrower than the name, which was cut (\"With N…\", measured live 23.12.)", () => {
+    renderChip();
+    const chip = screen.getByTestId("agent-chip-button");
+    expect(chip.className).not.toMatch(/(^|\s)-m[xl]-/);
+    expect(chip.parentElement!.className).not.toMatch(/(^|\s)px-/);
+  });
+
   it("new chats off: says so before anything is typed", () => {
     renderChip({ newChatsOn: false, choices: { canStart: [], onlyOne: [alpha, lead] } });
     const chip = screen.getByTestId("agent-chip-button");

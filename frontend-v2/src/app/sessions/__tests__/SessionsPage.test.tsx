@@ -1802,6 +1802,16 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(screen.queryByText("Chat: Nova")).toBeNull();
   });
 
+  it("a list that never answers holds the chat at most a moment (2 s), then it opens as today", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise(() => {}) as never);
+    nav.searchParamsString = "agent=agent-2&chat=c-9";
+    renderPage();
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(screen.queryByText("Chat: Nova")).toBeNull();
+    expect(await screen.findByText("Chat: Nova", undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect(nav.replaced.some((u) => u.startsWith("/chat"))).toBe(false);
+  });
+
   it("the last chat restored on a bare /sessions goes through the door too", async () => {
     vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({
       chats: [rec({ id: "d-2", agentDefault: true, core: true })],

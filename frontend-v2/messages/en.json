@@ -7099,7 +7099,7 @@
     "sectionTitle": "Chat view",
     "sectionDescription": "Where new chats begin.",
     "previewLabel": "New chat view (preview)",
-    "previewHint": "A preview: new chats begin in the new view. A chat begun there can be brought back to today's view.",
+    "previewHint": "New chats begin in the new view. A chat begun there can be brought back to today's view.",
     "saveFailed": "Couldn't save the chat view setting.",
     "draftChoice": "View of the new chat",
     "draftNew": "New view",
@@ -7111,6 +7111,6 @@
     "notFound": "This chat isn't here. It may have been deleted.",
     "noPlace": "This chat can't be opened here.",
     "toList": "All chats",
-    "paused": "The chat core is switched off: you can read this chat, but nothing can be sent until it's on again. What you type is kept."
+    "paused": "The new chat view is switched off right now. You can read here; sending works again as soon as it's back on. Your text stays."
   }
 }

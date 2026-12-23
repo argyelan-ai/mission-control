@@ -125,14 +125,12 @@ function CoreChat() {
 
 export default function CoreChatPage() {
   return (
-    <AppShell fullHeight mobileHideAppBar skipToComposer>
-      {/* Full-bleed on the phone, like the sessions page's chat: the shell's
-          padding is taken back below md. */}
-      <div className="flex flex-col flex-1 min-h-0 overflow-hidden -mx-4 -mb-4 md:mx-0 md:mb-0">
-        <Suspense>
-          <CoreChat />
-        </Suspense>
-      </div>
+    // Edge to edge beside the sidebar: the view brings its own header and
+    // composer (AppShell `bleed`).
+    <AppShell fullHeight mobileHideAppBar skipToComposer bleed>
+      <Suspense>
+        <CoreChat />
+      </Suspense>
     </AppShell>
   );
 }
