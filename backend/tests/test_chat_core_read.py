@@ -91,9 +91,12 @@ class Open:
                 return {**frame, "data": json.loads(frame["data"])}
 
     async def until_caught_up(self) -> list[dict]:
+        """The entries. The state is told at the start of every stream; it
+        has its own tests."""
         out = []
-        while (frame := await self.next())["event"] == "entry":
-            out.append(frame)
+        while (frame := await self.next())["event"] in ("entry", "state"):
+            if frame["event"] == "entry":
+                out.append(frame)
         assert frame["event"] == "caught_up", frame
         return out
 

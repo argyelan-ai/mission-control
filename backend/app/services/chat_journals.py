@@ -62,7 +62,7 @@ def _source(agent: Any, path: Path) -> Source:
             line["data"] = {**data, "images": _keep_pictures(media, data["images"])}
         return line
 
-    return Source(path=path, native_session_id=path.stem, bind=bind, prepare=prepare)
+    return Source(path=path, native_session_id=path.stem, bind=bind, prepare=prepare, name=f"{agent.id}:{path.stem}")
 
 
 def _keep_pictures(media: chat_media.MediaContext | None, images: Any) -> list[dict[str, Any]]:

@@ -150,7 +150,7 @@ async def _look(user: Any, chat_id: uuid.UUID, rev: int | None) -> _Seen | None:
             return None
         held = chat.state or {}
         return _Seen(
-            await read.changes_after(db, chat, rev, limit=BATCH), await read.state_of(db, chat),
+            await read.changes_after(db, chat, rev, limit=BATCH), await read.state_of(db, chat, user),
             held.get("session"), held.get("n") or 0,
         )
 

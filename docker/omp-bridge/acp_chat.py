@@ -1330,7 +1330,9 @@ class ChatSession:
         if self._ids_since is not _NOT_LOOKED:
             return self._ids_since
         if not os.path.lexists(self.state_file):
-            return None
+            # Nobody ran here before, unless there is a book of ids.
+            book = self._state_dir / acp_chat_delivery.FILENAME
+            return _now_iso() if os.path.lexists(book) else None
         said = _read_json_object(self.state_file)
         if said.get("messageIds") is not True:
             return _now_iso()

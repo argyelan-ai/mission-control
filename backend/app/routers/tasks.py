@@ -2490,7 +2490,7 @@ async def delete_task(
     await handle_round_task_deleted(session, task_id)
 
     # 6h. Reference files (ADR-053): delete rows + files too.
-    from app.services.reference_cleanup import delete_references_for
+    from app.services.reference_cleanup import delete_references_for, remove_files
     await delete_references_for(session, task_id=task_id)
     # Clean up the task's E2E media (Playwright MCP videos/screenshots) too —
     # best-effort, never blocks the delete (found 05.07.).
@@ -2539,6 +2539,7 @@ async def delete_task(
     # 9. Delete the task itself
     await session.delete(task)
     await session.commit()
+    await remove_files(session)
 
 
 # ── Usage / Cost Attribution (Token Harvester task_id join) ────────────────

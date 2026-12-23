@@ -26,11 +26,12 @@ from app.config import settings
 from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services import chat_compare, chat_journals, chat_record, sealed_chat_mirror
 from app.services.chat_core import compare as cc
+from app.services.chat_core import ingest
 from app.services.chat_core.journal import Fold
 from app.services.chat_record_import import _read_events
 from app.services.omp_own_record import own_record
 from app.services.transcript_adapters import adapter_for_harness
-from tests.chat_journal_kit import source, to_end
+from tests.chat_journal_kit import from_before, source, to_end  # noqa: F401 — fixture used by name
 from tests.test_chat_core_read import BASE, _act, _user
 from tests.test_chat_core_write import _db
 from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures used by name
@@ -252,8 +253,73 @@ async def test_the_agents_file_is_read_to_the_last_whole_line_and_nothing_is_ski
             {"type": "message", "id": "b", "timestamp": "t", "message": {"role": "toolResult", "toolCallId": "none"}},
             {"type": "custom", "customType": "x"}, {"type": "message", "message": {"role": "developer"}}]
     (folder / "1_s-1.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows) + "{broken\n" + '{"type": "half"}')
-    assert [r["what"] for r in own_record(tmp_path, "s-1")] == ["fileMention", "result without a step", "damaged line"]
+    assert [r["what"] for r in own_record(tmp_path, "s-1")] == [
+        "fileMention", "result without a step", "custom", "developer message", "damaged line"]
     assert own_record(tmp_path, "s-2") is None and own_record(tmp_path, "../x") is None
+
+
+async def test_the_lines_that_were_decided_on(tmp_path):
+    """Left out and counted, or shown as a notice; never passed over."""
+    sides = load("queue")
+    at = sides["own"][-1]["timestamp"]
+
+    def own(**line):
+        sides["own"].append({"id": f"x{len(sides['own'])}", "timestamp": at, **line})
+
+    own(type="branch_summary", summary="")
+    own(type="model_usage", usage={})
+    own(type="ttsr_injection")
+    own(type="custom", customType="y")
+    own(type="custom_message", display=False, content="psst")
+    own(type="message", message={"role": "developer", "content": "psst"})
+    result = judge(tmp_path / "a", sides)
+    assert open_ones(result) == []
+    left = [d for d in result.differences if d.kind == "left out"]
+    assert {d.reason for d in left} == {cc.FOR_THE_MODEL} and "psst" not in str(left)
+    assert {d.example for d in left} >= {"branch_summary", "model_usage", "ttsr_injection", "custom", "hidden message", "developer message"}
+
+    own(type="branch_summary", summary="what happened there")
+    own(type="message", message={"role": "fileMention", "files": [
+        {"path": "/somewhere/else/notes.txt", "content": "the secret inside", "lineCount": 12}]})
+    found = judge(tmp_path / "b", sides).unexplained
+    assert [(d.kind, d.example) for d in found] == [("report", "what happened there"), ("report", "notes.txt (12)")]
+
+
+async def test_whose_words_they_are_is_compared_too():
+    at = datetime(2026, 12, 22, tzinfo=timezone.utc)
+
+    def said(text, **payload):
+        entries = {"msg:1": SimpleNamespace(ts=at, native_ref=None, turn=None, payload={
+            "kind": "message", "role": "user", "text": text, **payload})}
+        return cc.core_items(entries, {})
+
+    def judged(core, heard):
+        other = [cc.Item("operator", heard, at, at)]
+        return [(d.what, d.reason) for d in cc.compare(core, other, other).differences]
+
+    files = [{"id": "1"}, {"id": "2"}]
+    heard = "look\n[Anhang: /x/a b.png]\n[Anhang: /x/c.png]"
+    assert judged(said("look", record="mc", attachments=files), heard) == []
+    assert judged(said("", record="mc", attachments=files[:1]), "[Anhang: /x/a.png]") == []
+    assert judged(said("look", record="mc", attachments=files[:1]), heard), "a file more than MC sent"
+    assert judged(said("look", record="mc"), heard), "MC knows of no file"
+    assert judged(said("one", record="mc", differs=True), "one") == [("has MC's words, and the agent heard others", None)]
+    assert judged(said("one", record="mc", withdrawn=True), "one") == [("was taken back, and the agent ran it", None)]
+    assert judged(said("one", record="before"), "one") == [("has no record in MC", cc.BEFORE)]
+    assert judged(said("one", kind="notice", code="no_record", record="none"), "one") == [("has no record in MC, and came after MC kept them", None)]
+    assert judged(said("one", record="place", origin="nudge"), "one") == []
+
+
+@pytest.mark.parametrize("fleet", [False], indirect=True)
+async def test_a_message_without_a_record_turns_the_report_red(fleet):
+    from app.services.chat_core import words
+
+    async with _db() as s:
+        await words.since(s)
+        await s.commit()
+    await fleet.add("queue")
+    report = await _report()
+    assert report.ready is False and "a message to the agent has no record in MC, and came after" in chat_compare.as_text(report)
 
 
 async def test_a_question_its_answer_and_its_end():
@@ -328,8 +394,8 @@ async def test_the_state_against_todays_sources():
 # ── From end to end ──────────────────────────────────────────────────────
 
 
-@pytest.fixture
-async def fleet(host_home, flag_on, make_agent, monkeypatch):  # noqa: F811
+@pytest.fixture(params=[True])
+async def fleet(host_home, flag_on, make_agent, monkeypatch, request):  # noqa: F811
     """One omp agent whose chat went through both records."""
     monkeypatch.setattr(settings, "chat_core_mode", "on")
     monkeypatch.setattr(database, "async_session_maker", _db)
@@ -349,6 +415,13 @@ async def fleet(host_home, flag_on, make_agent, monkeypatch):  # noqa: F811
         if read:
             await to_end(source(paths["journal"], out.id))
         return out
+
+    if request.param:
+        # The recordings are older than MC's own record of the words.
+        async def all_of_it(*_a):
+            return 2**62
+
+        monkeypatch.setattr(ingest, "_old_part", all_of_it)
 
     return SimpleNamespace(agent=agent, root=root, add=add)
 
@@ -501,7 +574,7 @@ async def test_one_at_a_time(fleet, client):
     assert got.status_code == 409
 
 
-async def test_a_sealed_places_words_are_compared_as_they_are_shown(host_home, flag_on, make_board, make_agent, monkeypatch):  # noqa: F811
+async def test_a_sealed_places_words_are_compared_as_they_are_shown(from_before, host_home, flag_on, make_board, make_agent, monkeypatch):  # noqa: F811
     async def no_copy(_agent, **_kw):
         return None
 
@@ -554,7 +627,7 @@ async def test_the_report_says_every_kind_in_words():
 
 
 @pytest.mark.postgres
-async def test_the_shadow_is_compared_while_the_real_record_stays_as_it_is(host_home, flag_on, make_agent, monkeypatch):  # noqa: F811
+async def test_the_shadow_is_compared_while_the_real_record_stays_as_it_is(from_before, host_home, flag_on, make_agent, monkeypatch):  # noqa: F811
     async with _db() as s:
         await s.execute(text("TRUNCATE chat_shadow.chats CASCADE"))
         await s.commit()

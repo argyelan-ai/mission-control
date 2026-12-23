@@ -16,6 +16,7 @@ from app.config import settings
 from app.models.chat_record import Chat, ChatSession
 from app.services import chat_journals, chat_record
 from app.services.chat_core import ingest, live, state, stream
+from app.utils import utcnow
 from tests.chat_journal_kit import BRIDGE, Journal, bench, core_chat, entries, source, to_end
 from tests.test_chat_core_read import BASE, Open, _act, _row, _user, wired  # noqa: F401 — fixture used by name
 from tests.test_chat_core_write import _db
@@ -335,10 +336,26 @@ async def test_a_gap_says_that_the_record_is_not_complete(client, tmp_path):
     assert await record() == {"complete": False}
 
 
-async def test_a_chat_without_a_journal_has_no_state(client):
-    chat = await core_chat("x", writer=None)
+async def test_a_chat_without_a_journal_claims_nothing_but_says_what_it_can(client):
+    """So a chat that was opened just now can be written to."""
+    chat = await core_chat("x", writer=None, harness="omp")
     _u, auth = await _user()
-    assert (await client.get(f"{BASE}/{chat.id}/entries", headers=auth)).json()["state"] is None
+    state = (await client.get(f"{BASE}/{chat.id}/entries", headers=auth)).json()["state"]
+    assert (state["working"], state["canStop"], state["turn"], state["background"], state["queue"]) == (
+        "unknown", "unknown", {"status": "unknown", "turns": []}, None, [])
+    assert state["capabilities"]["attachments"] == ["file", "image"]
+
+
+@pytest.mark.parametrize("role, change, may", [
+    ("admin", None, True), ("operator", None, False), ("viewer", None, False),
+    ("admin", "archived", False), ("admin", "no agent", False)])
+async def test_the_state_says_whether_this_reader_can_send(client, make_agent, role, change, may):
+    agent = await make_agent(name="Omp", slug="omp-a", harness="omp", sealed=False)
+    chat = await core_chat("x", harness="omp", agent_default=True, legacy_agent_id=None if change == "no agent" else agent.id,
+                           archived_at=utcnow() if change == "archived" else None)
+    _u, auth = await _user(role=role)
+    body = (await client.get(f"{BASE}/{chat.id}/entries", headers=auth)).json()
+    assert body["state"]["canSend"] is may
 
 
 async def test_a_journal_read_before_there_was_a_state_is_read_once_more(tmp_path):

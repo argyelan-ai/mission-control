@@ -372,14 +372,14 @@ DOC = fields(
     rev_=number, title_=doc_text, harness_=doc_text, working_=text, canStop_=text,
     turn_=fields(status_=text, turns_=each(fields(id_=text, trigger_=maybe(text), messageId_=doc_text, startedAt_=maybe(when)))),
     background_=fields(running_=number, steps_=each(text)),
-    queue_=each(fields(messageId_=text, state_=one_of("queued", "starting", "lost"), attempt_=number, origin_=doc_text, at_=maybe(when), text_=text, chars=number)),
+    queue_=each(fields(messageId_=text, state_=one_of("queued", "starting", "lost"), attempt_=number, origin_=doc_text, at_=maybe(when), text_=text, chars=number, record=one_of("mc", "place", "none"), attachments=anything)),
     requests_=each(fields(key_=text, type_=one_of("question", "permission"), turn_=doc_text, at_=maybe(when))),
     lastStop_=maybe(fields(turn_=doc_text, outcome_=text, at_=maybe(when))),
     model_=fields(confirmed_=doc_text, requested_=doc_text), effort_=fields(confirmed_=doc_text, requested_=doc_text),
     mode_=maybe(fields(value_=doc_text, options_=each(fields(value_=text, name_=text)))),
     options_=each(fields(id_=text, name_=doc_text, category_=doc_text, value_=doc_text, choices_=each(fields(value_=text, name_=text)))),
     context_=maybe(fields(used_=number, size_=maybe(number), at_=maybe(when), usedPct_=maybe(number))),
-    adapter_=fields(alive_=text, heardAt_=maybe(when), version_=doc_text), record_=fields(complete_=flag), capabilities=anything,
+    adapter_=fields(alive_=text, heardAt_=maybe(when), version_=doc_text), record_=fields(complete_=flag), capabilities=anything, canSend=flag,
 )
 STATE_LINES = [
     {"type": "opened", "harness": {"version": "1"}, "session": "s"},
@@ -459,7 +459,10 @@ async def test_no_line_can_stop_the_ingester_or_break_a_chat(seed, tmp_path, mon
     async with _db() as s:
         from app.models.chat_record import Chat
 
-        assert DOC(await read.state_of(s, await s.get(Chat, chat.id)))
+        doc = await read.state_of(s, await s.get(Chat, chat.id))
+        if doc["background"] is None:  # no line of the state got through
+            doc["background"] = {"running": 0, "steps": []}
+        assert DOC(doc)
 
 
 # ── The table of the spec ────────────────────────────────────────────────

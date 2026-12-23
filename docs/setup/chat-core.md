@@ -20,6 +20,10 @@ by default**. Three lines in `.env` switch it. `.env` is the only place.
 | `0` | `on` | Nothing to read. Every chat stays with today's record |
 | `1` | `on` | **Not yet.** The core writes the real record only for sessions that were handed over to it, and the hand-over is not built. Until then this does the same as reading nothing |
 
+**Condition for `on`:** entries from the time of `shadow` stand in the shadow schema only. The hand-over has to take them
+over into the real record **before** anybody reads it with `on`. Without that MC finds no entry for messages that
+were answered long ago, and shows them as waiting. The hand-over needs a test for exactly this.
+
 ## Switch it on
 
 The order matters: first the writers, then the reader.

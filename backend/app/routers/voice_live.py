@@ -625,7 +625,7 @@ async def _send_to_agent(agent: Agent, call, body: VoiceToolBody) -> VoiceToolRe
             output={"delivered": False, "reason": "approval_pending", "say": _NOT_DELIVERED_SAY["approval_pending"]}
         )
     try:
-        await chat_input.send_text(agent, message)
+        await chat_input.send_text(agent, message, written_by="voice")
     except chat_input.InstallCommandBlockedError:
         reason = "install_blocked"
     except chat_input.InputNotSupportedError:

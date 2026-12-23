@@ -109,8 +109,20 @@ One file as `multipart/form-data`, field `file`, before the message is sent.
 - **413** `too_large` · **415** `unsupported_file` · **422** `empty_file`.
 
 `capabilities.attachmentLimits` has the size of one file and the number per message. A file that no message has named
-within 24 hours goes; its id is `attachment_unknown` then. `state.queue` carries
-`attachments: [{id, name, size, mime}]`; the message's entry will too.
+within 24 hours goes; its id is `attachment_unknown` then. `state.queue` and the message's entry carry
+`attachments: [{id, name, size, mime}]`.
+
+### `GET /attachments/{id}`
+
+A file that a message of **this chat** names, for whoever may read the chat (no admin needed, archived chats too).
+
+- **200**: the file. PNG, JPEG, GIF and WebP can be shown in the page. **Everything else is a download only**
+  (`application/octet-stream`), svg and html above all. A client takes it for a picture only when `mime` is one of the four.
+- **404** `attachment_unknown`: no message of this chat names it, or it is gone. Before a message has named it, a client
+  shows the file it has itself.
+
+It is gone with the message: at once when the chat is deleted or cleared, from the disk 30 days later, unless another
+chat's message names it too.
 
 ### When something dies in between
 
@@ -130,6 +142,12 @@ it on its disk → **4** the answer → **5** the server notes it. **Nothing is 
 | anything, and the program confirms no ids (an older image, also one that ran only for a moment in between) | 503 or no answer | `accepted`, for good | nobody can say, so it is never handed over again, also not by a newer program: that says since when ids are kept |
 
 After `lost` and `interrupted`, "try again" is a new attempt. In every other case it is a `duplicate`.
+
+Two rare cases in which "try again" can still run a message twice, known and accepted:
+
+- today's view sends, the chat's program cannot write its book of ids, the server's database is gone at the same moment,
+  and then the answer is lost too: nobody could write down that the message went without an id.
+- an older image ran in between, and the clock was set back meanwhile: "since when ids are kept" is then too early.
 
 What crosses without anything dying:
 
@@ -160,7 +178,13 @@ messages back, so that none of them begins the next turn.
   it saw waiting; that brings the text again, however often.
 - `kept`: these could **not** be taken back and still wait, held by the stop: its program is too old for that, or it
   could not write it down. One whose turn has begun is never in it. They stay in `state.queue`; the client says so and never drops them.
-- A `messageId` can be `null`: that message was sent from today's view without one.
+- A `messageId` can be `null` in `withdrawn`: the message was sent without one (today's view with the chat core off, or
+  something the agent's own side put in). Its text is in this answer and **nowhere else**: the client puts it back into
+  the field like the others, and cannot ask for it again.
+- **The same stop can arrive twice**, because a browser repeats a request by itself when the connection drops. The
+  second answer is `nothing_running` (409), or 202 with an empty `withdrawn`: the first one has the texts, and perhaps
+  nobody got it. So after a 409 or an empty list, too, the client sends `DELETE` for each message it saw waiting. The
+  answer is the whole text (it was taken back), or `already_running` (it was not).
 
 ### `POST /requests/{key}/answer`
 
@@ -216,7 +240,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 422 | `empty` | send: no text and no file | write something |
 | 422 | `bad_text` | send: control characters | edit |
 | 422 | `too_long` | send: over 20 000 characters | edit |
-| 422 | `attachment_unknown` | send, again: no such file, or it has expired | add the file again |
+| 422 | `attachment_unknown` | send, again: no such file, or it has expired. `GET …/attachments/{id}` says it with **404** | add the file again; for the 404 the name without a picture |
 | 422 | `install_blocked` | send: such a command does not go through the chat | edit |
 | 422 | `session_command_blocked` | send: the same | edit |
 | 503 | `agent_unreachable` | everywhere | like no answer: nobody knows whether it was done |

@@ -303,6 +303,7 @@ _NAMES = {
     "card": "an error or notice", "compaction": "a summary of the older part", "reading": "the usage figures",
     "turn": "the beginning and end of a turn", "gap": "a gap", "picture": "a picture",
     "file change": "a file change", "mode": "a change of mode", "report": "a report to the agent",
+    "left out": "a note for the model",
     "other": "something", "state": "the state", "journal": "the journal", "notification": "the end of a helper",
 }
 

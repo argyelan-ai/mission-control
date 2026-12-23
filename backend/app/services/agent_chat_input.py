@@ -938,10 +938,13 @@ class MessageDelivery:
 async def send_text(agent, text: str, *, origin: str | None = None,
                     context: str | None = None, chat_id: str | None = None,
                     message_id: str | None = None,
-                    stored: bool = False) -> ChatReset | MessageDelivery | None:
+                    stored: bool = False,
+                    written_by: str | None = None) -> ChatReset | MessageDelivery | None:
     """Types ``text`` into the agent's live session.
 
     ``stored``: the caller has the message in ``chat_sent_messages`` already.
+    ``written_by``: who wrote it, for that record only, where ``origin`` (what
+    the agent hears) does not say it.
 
     ``message_id`` (headless/ACP agents only): the sender's id of this
     message. The chat daemon delivers one id once; the call then returns a
@@ -1073,9 +1076,9 @@ async def send_text(agent, text: str, *, origin: str | None = None,
             from app.services import chat_messages
 
             kept = await chat_messages.keep_for_agent(
-                agent, chat_id, text, origin=origin, message_id=message_id)
+                agent, chat_id, text, origin=written_by or origin, message_id=message_id)
         if message_id or kept:
-            extra["message_id"] = message_id or kept[1]
+            extra["message_id"] = message_id or kept.message_id
         answer = await transport.prompt(text, mode="queue", origin=origin, **extra)
         if kept and answer.get("error") == "not_recorded" and not message_id:
             # Its book of ids cannot be written, so nothing was done, for
@@ -1520,10 +1523,20 @@ async def answer_elicitation(
     if action == "accept" and not isinstance(content, dict):
         raise ValueError("accept needs content")
 
-    answer = await _control_transport(agent, chat_id).answer(
-        elicitation_id, action, content if action == "accept" else None
-    )
-    if answer.get("ok"):
+    from app.services import chat_messages
+
+    kept = await chat_messages.keep_answer(agent, chat_id, f"req:{elicitation_id}", action, content)
+    try:
+        answer = await _control_transport(agent, chat_id).answer(
+            elicitation_id, action, content if action == "accept" else None
+        )
+    except Exception:  # noqa: BLE001 — it may have arrived
+        chat_messages.answer_went_out(kept)
+        raise
+    if not answer.get("ok"):
+        await chat_messages.forget_answer(kept)
+    else:
+        chat_messages.answer_went_out(kept)
         return {
             "status": str(answer.get("status") or "answered"),
             "stopped": bool(answer.get("stopped")),

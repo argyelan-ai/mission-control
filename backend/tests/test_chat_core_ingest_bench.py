@@ -19,6 +19,7 @@ from tests.chat_journal_kit import (
     core_chat,
     cuts,
     entries,
+    from_before,  # noqa: F401 — fixture used by name
     session_row,
     source,
     to_end,
@@ -26,7 +27,7 @@ from tests.chat_journal_kit import (
 from tests.test_chat_core_shadow import clean_shadow, shadow_chat  # noqa: F401 — fixture used by name
 from tests.test_chat_core_write import _db
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("from_before")]
 
 B = bench()
 RECORDINGS = [p.stem for p in B.recording.discover(BRIDGE / "rpc")]

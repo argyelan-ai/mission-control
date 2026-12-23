@@ -41,7 +41,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
-from app.models.chat_record import Chat, ChatEvent, ChatSentMessage, ChatSession
+from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage, ChatSession
 from app.services.chat_core import read as core_read
 from app.services.chat_core import write as core_write
 from app.services.chat_core.read import after_point
@@ -721,6 +721,9 @@ async def _move_session(session: AsyncSession, row: ChatSession, target: Chat) -
         # What is open there goes with it.
         for chat_id in (row.chat_id, target.id):
             await core_write.refresh_state(session, chat_id)
+        from app.services.chat_core import ingest
+
+        await ingest.ask_again(session, target.id, row.id)
     row.chat_id = target.id
     row.imported_bytes = 0
     return moved
@@ -991,14 +994,20 @@ async def purge_chat(session: AsyncSession, chat: Chat) -> None:
     never had a native session is dropped entirely; any other stays as a
     tombstone (no title, no events, its session rows without paths) so its
     native sessions stay routed to it and are never re-imported into the
-    agent's default chat. Does not commit."""
+    agent's default chat. Does not commit; ``reference_cleanup.remove_files``
+    after it takes the chat's files from the disk."""
     if chat.deleted_at is None:
         raise ChatRecordConflict("not_deleted")
     if chat.purged_at is not None:
         return
+    from app.services import chat_attachments
+
     await core_write.lock_chat(session, chat.id)
     await core_write.remove_entries(session, ChatEvent.__table__.c.chat_id == chat.id)
+    files = await chat_attachments.named_by(session, ChatSentMessage.chat_id == chat.id)
     await session.execute(delete(ChatSentMessage).where(ChatSentMessage.chat_id == chat.id))
+    await chat_attachments.let_go(session, files)
+    await session.execute(delete(ChatSentAnswer).where(ChatSentAnswer.chat_id == chat.id))
     sessions = ChatSession.__table__
     has_sessions = (
         await session.execute(sa_select(func.count()).select_from(sessions).where(sessions.c.chat_id == chat.id))
@@ -1022,6 +1031,8 @@ async def purge_chat(session: AsyncSession, chat: Chat) -> None:
 async def purge_expired(session: AsyncSession, *, now: datetime | None = None, days: int = PURGE_AFTER_DAYS) -> int:
     """Purges every chat deleted more than ``days`` ago. Commits; returns
     the chats purged."""
+    from app.services import reference_cleanup
+
     cutoff = (now or utcnow()) - timedelta(days=days)
     rows = (
         await session.exec(
@@ -1034,6 +1045,7 @@ async def purge_expired(session: AsyncSession, *, now: datetime | None = None, d
         # One commit per chat: never hold the locks of several chats.
         await purge_chat(session, chat)
         await session.commit()
+        await reference_cleanup.remove_files(session)
     return len(rows)
 
 
@@ -1104,6 +1116,7 @@ async def purge_cleared(session: AsyncSession, *, now: datetime | None = None, d
     """Deletes the events before every clear point older than ``days``.
     Idempotent (a later run finds nothing: an event from before the clear
     point is never written again). Commits; returns the events deleted."""
+    from app.services import chat_attachments, reference_cleanup
     from app.services.chat_messages import has_entry
 
     cutoff = (now or utcnow()) - timedelta(days=days)
@@ -1125,10 +1138,13 @@ async def purge_cleared(session: AsyncSession, *, now: datetime | None = None, d
         # The words MC sent go with their entries. One that was sent before
         # the clear and whose turn began after it keeps both.
         sent = ChatSentMessage.__table__
-        await session.execute(delete(sent).where(
-            sent.c.chat_id == chat_id, sent.c.accepted_at <= point, ~has_entry(session, after=point)))
+        gone = (sent.c.chat_id == chat_id, sent.c.accepted_at <= point, ~has_entry(session, after=point))
+        files = await chat_attachments.named_by(session, *gone)
+        await session.execute(delete(sent).where(*gone))
+        await chat_attachments.let_go(session, files)
         # One commit per chat: never hold the locks of several chats.
         await session.commit()
+        await reference_cleanup.remove_files(session)
     return deleted
 
 
