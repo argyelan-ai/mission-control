@@ -148,6 +148,8 @@ def today_items(events: Iterable[dict[str, Any]]) -> list[Item]:
         elif kind == "elicitation":
             item.kind, item.text, item.data["id"] = "question", ev.get("message") or "", ev.get("elicitationId")
             item.data["status"] = "open"
+            if str(item.data["id"]).startswith("perm"):
+                item.kind = "permission"  # asked with the same card
             questions[ev.get("elicitationId")] = item
         elif kind == "elicitation_result":
             if (asked := questions.get(ev.get("elicitationId"))) is not None:
@@ -541,6 +543,8 @@ def _same_as_today(mine: Item, item: Item) -> bool:
     if item.kind == "step":
         return mine.data.get("call") == item.data["call"]
     if item.kind == "question":
+        return mine.data.get("id") == item.data["id"]
+    if item.kind == "permission" and item.data.get("id"):
         return mine.data.get("id") == item.data["id"]
     if item.kind == "permission":
         return bool(mine.text) and _words(mine.text) in _words(item.text)

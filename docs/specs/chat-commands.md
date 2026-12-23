@@ -248,7 +248,25 @@ approval it stops the agent).
   by itself.
 - **503** `not_stored`: nobody could compare, so nothing was sent.
 - **422** `bad_answer`: `content` is missing with `accept`, or does not fit the question. It is still open.
-- **409** `unsupported`: a permission (`req:perm:…`), until the stage that shows its card (ADR-117 §3).
+
+**A permission** (an entry with `type: "permission"`) is answered the same way, with one of its `choices`:
+
+```json
+{"action": "accept", "content": {"choice": "allow_once"}, "question": "9f2c…"}
+```
+
+- `choice` is the `id` of a choice, exactly as the entry has it. `decline` means no; so does `cancel`.
+- **`question` is needed here.** Without it: 409 `question_changed`. The fingerprint covers the title, the kind, the command or
+  the path, and every choice.
+- **No answer is never a yes.** The request ends as `expired` when its turn ends, at a Stop, when nobody answers for ten minutes, when
+  the agent or its chat service is gone; `reason` of the entry says which. A choice that was not offered is refused (422
+  `bad_answer`) and the request stays open.
+- A choice with **`lasts: true`** counts for more than this one time, whatever its name says. The client says so on its button.
+- **What is allowed must have been readable, whole.** `title` is shortened without a sign; `input` is what the agent wants to do. A
+  client that finds no `input`, or a `cut` or `replaced` beside it, offers only the "no".
+  `cut` also names `data.input` when MC itself left something of it out, because it lay too deep or was no real number.
+- Only this route and today's route for questions answer it, both for an admin. That binds the agent as far as the agent's program
+  can be trusted: in a sealed place the program belongs to the place, and what it may do outside is decided by the walls of that place.
 
 ### `POST /mode`
 

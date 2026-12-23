@@ -345,6 +345,21 @@ def test_plan_approval_flag_reaches_the_card_event():
     assert "counted" not in _parse(line)[0]
     line["data"]["counted"] = True
     assert _parse(line)[0]["counted"] is True
+    line["data"]["input"] = {"command": "rm -r build"}
+    assert "input" not in _parse(line)[0], "only a permission has one"
+    line["data"] |= {"permission": True, "inputCut": True}
+    assert (_parse(line)[0]["input"], _parse(line)[0]["inputCut"]) == ({"command": "rm -r build"}, True)
+    line["data"]["input"] = {"command": "ls \u202egnp.exe"}
+    line["data"]["message"] = "$ ls \u202egnp.exe"
+    assert _parse(line)[0]["message"] == "$ ls ⟨U+202E⟩gnp.exe"
+    assert _parse(line)[0]["input"] == {"command": "ls ⟨U+202E⟩gnp.exe"}
+    line["data"] = {k: v for k, v in line["data"].items() if k != "inputCut"}
+    deep = "rm -r /"
+    for _ in range(20):
+        deep = {"in": deep}
+    for hidden in ({"command": "ls", "more": deep}, {"command": "ls", "a\u202e": 1, "a⟨U+202E⟩": 2}):
+        line["data"]["input"] = hidden
+        assert "input" not in _parse(line)[0] and _parse(line)[0]["inputCut"] is True
 
 
 async def test_cancel_on_plan_card_reports_the_stop(acp_agent, monkeypatch):

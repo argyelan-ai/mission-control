@@ -506,7 +506,10 @@ class Fold:
             return
         always = ("message", "schema") if sort == "question" else ("choices",)
         asked = values.shaped(values.ASKED[sort], data, always)
-        self._put(item["key"], item, {**asked, "kind": "request", "type": sort, "status": "open"})
+        entry = self._put(item["key"], item, {**asked, "kind": "request", "type": sort, "status": "open"})
+        if sort == "permission" and isinstance(data, dict) and not values.whole(data.get("input"), asked.get("input")):
+            # Whoever allows it must have seen all of it.
+            entry.payload["cut"] = [*entry.payload.get("cut", []), "data.input"]
 
     def _request_closed(self, item: dict[str, Any]) -> None:
         stored = self.entries.get(item["key"])

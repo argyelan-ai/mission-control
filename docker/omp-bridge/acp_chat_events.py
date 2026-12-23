@@ -730,6 +730,20 @@ def _cut_rest(text: str, cut_forms: tuple) -> str:
 TURN_END_REASONS = ("aborted", "error")
 
 
+#: What a permission may show of its call. More than that nobody reads.
+_INPUT_MAX_CHARS = 64 * 1024
+
+
+def _whole_input(given: Any) -> dict[str, Any]:
+    """What the call would do, whole or not at all: whoever allows half of a
+    command allows the other half too, without having seen it."""
+    if not isinstance(given, dict) or not given:
+        return {}
+    if len(json.dumps(given, ensure_ascii=False, default=str)) > _INPUT_MAX_CHARS:
+        return {"inputCut": True}
+    return {"input": given}
+
+
 @dataclass
 class ACPEventMapper:
     """Accumulates one ACP run's events into omp-format transcript line dicts.
@@ -980,7 +994,8 @@ class ACPEventMapper:
 
     def map_elicitation(
         self, elicitation_id: str, message: str, schema: dict[str, Any],
-        *, plan_approval: bool = False, counted: bool = False,
+        *, plan_approval: bool = False, counted: bool = False, permission: bool = False,
+        given: Any = None,
     ) -> list[dict[str, Any]]:
         """An open question (``elicitation/create``) -> one visible
         ``custom_message``/``acp-elicitation`` line. ``schema`` is the
@@ -1005,6 +1020,8 @@ class ACPEventMapper:
                     "planApproval": bool(plan_approval),
                     # The message only says how many questions there are.
                     **({"counted": True} if counted else {}),
+                    # The message is what the agent wants to do, shortened.
+                    **({"permission": True, **_whole_input(given)} if permission else {}),
                 },
             }
         ]

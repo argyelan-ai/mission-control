@@ -807,6 +807,10 @@ Backend: `POST /agents/{id}/chat/elicitation/{elicitation_id}` (admin, 409
 `capabilities.modeOptions`, which lists modes only when the agent reports at
 least two).
 
+A permission omp asks for (`session/request_permission`) becomes the same line with `permission: true`, one field `choice`, and what
+the agent wants to do as `input`: whole, or, over 64 Ki characters or nested too deep, not at all and `inputCut: true`. `message` is only its title, at
+most 200 characters. Each choice has its `kind`, and `lasts: true` when it counts for more than this one time.
+
 `state` / `acp-chat-state.json` schema:
 
 ```json

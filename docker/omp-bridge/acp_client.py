@@ -509,6 +509,7 @@ class ACPClient:
 
         self._event_cbs: list[Callable[[dict], None]] = []
         self._permission_cb: Optional[Callable[[dict], str]] = None
+        self._permission_later: Optional[Callable[[Any, dict], Optional[str]]] = None
         # Form elicitation (`elicitation/create`, chat package P3). None =
         # the capability is NOT advertised and omp never asks: select/input
         # resolve undefined, confirm false, a plan proposal is auto-approved.
@@ -675,6 +676,15 @@ class ACPClient:
     def _handle_permission_request(self, msg: dict) -> None:
         rid = msg["id"]
         params = msg.get("params") or {}
+        if self._permission_later is not None:
+            try:
+                choice = self._permission_later(rid, params)
+            except Exception:  # noqa: BLE001 — a broken callback is no yes
+                logger.exception("on_permission_request callback failed; rejecting")
+                choice = REJECT_ONCE
+            if choice is not None:
+                self._send_raw(self._permission_reply(rid, self._resolve_option_id(params, choice)))
+            return
         if self._permission_cb is None:
             # Safe default: reject once
             option_id = self._resolve_option_id(params, REJECT_ONCE)
@@ -1061,6 +1071,22 @@ class ACPClient:
         Without a callback, every request is rejected once.
         """
         self._permission_cb = cb
+
+    def on_permission_request(self, cb: Callable[[Any, dict], Optional[str]]) -> None:
+        """As :meth:`on_permission`, for a client that asks a person:
+        ``cb(request_id, params)`` returns a choice, or ``None`` and answers
+        later (:meth:`permit`, :meth:`refuse`). It must return at once: the
+        reader thread serves everything else meanwhile."""
+        self._permission_later = cb
+
+    def permit(self, request_id: Any, option_id: str) -> None:
+        """The answer to a permission request that was left open: one of the
+        options omp offered. Raises ACPError when the child is gone."""
+        self._send_raw(self._permission_reply(request_id, option_id))
+
+    def refuse(self, request_id: Any) -> None:
+        """Nobody has chosen, and that is never a yes."""
+        self.respond(request_id, {"outcome": {"outcome": "cancelled"}})
 
     def on_elicitation(
         self,

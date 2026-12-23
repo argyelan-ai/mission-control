@@ -4,6 +4,7 @@ from __future__ import annotations
 
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.exc import OperationalError
@@ -49,6 +50,11 @@ async def ask(make_agent, client, daemon, tmp_path):  # noqa: F811
                 j.write(line)
             await to_end(source(j, self.id))
             return (await self.shown())["fingerprint"]
+
+        async def feed_only(self, *lines) -> None:
+            for line in lines:
+                j.write(line)
+            await to_end(source(j, self.id))
 
         async def shown(self) -> dict:
             return next(e["event"] for e in await entries(self.id) if e["key"] == KEY)
@@ -209,3 +215,78 @@ async def test_with_the_core_off_the_check_is_done_and_nothing_is_stored(ask, mo
     assert await ask.answer("0" * 32) == CHANGED and await ask.answer(seen) == (200, {})
     assert await _answers() == []
 
+
+
+# ── A permission ─────────────────────────────────────────────────────────
+
+PERM = "req:perm:t1:call_1"
+ALLOW = {"title": "$ rm -r build", "tool_kind": "execute", "call": "call_1", "input": {"command": "rm -r build"}, "choices": [
+    {"id": "allow_once", "name": "Allow once", "kind": "allow_once"}, {"id": "forever", "name": "Just once", "kind": "allow_always"},
+    {"id": "reject_once", "name": "Reject", "kind": "reject_once"}]}
+
+
+@pytest.fixture
+def permit(ask, client):
+    async def opened(data=ALLOW, **more) -> str:
+        ask.journal.write(ask.journal.line("request_opened", key=PERM, turn="t1", request="permission", data=data, **more))
+        await to_end(source(ask.journal, ask.id))
+        return (await shown())["fingerprint"]
+
+    async def shown() -> dict:
+        return next(e["event"] for e in await entries(ask.id) if e["key"] == PERM)
+
+    async def answer(seen, action="accept", choice="allow_once"):
+        _u, auth = await _user(role="admin")
+        got = await client.post(f"{BASE}/{ask.id}/requests/{PERM}/answer", headers=auth, json={
+            "action": action, "content": {"choice": choice}, **({"question": seen} if seen else {})})
+        return got.status_code, got.json()
+
+    return SimpleNamespace(opened=opened, shown=shown, answer=answer, asked=ask)
+
+
+async def test_a_permission_is_answered_with_one_of_its_choices(permit):
+    seen = await permit.opened()
+    assert await permit.answer(seen) == (200, {})
+    assert permit.asked.answers == [("perm:t1:call_1", "accept", {"choice": "allow_once"})]
+    ask = permit.asked
+    await ask.feed_only(ask.journal.line("request_closed", key=PERM, turn="t1", status="answered", answer={"choice": "allow_once"}))
+    said = await permit.shown()
+    assert (said["status"], said["answer"], said["record"]) == ("answered", {"choice": "allow_once"}, "mc") and "differs" not in said
+
+
+async def test_without_what_was_seen_nothing_is_allowed(permit):
+    await permit.opened()
+    assert await permit.answer(None) == CHANGED and permit.asked.answers == [] and await _answers() == []
+
+
+@pytest.mark.parametrize("other", [
+    {"title": "$ rm -r /"}, {"input": {"command": "rm -r /"}}, {"tool_kind": "edit"}, {"call": "call_2"},
+    {"choices": [{"id": "allow_once", "name": "Allow once", "kind": "allow_always"}]}, {"choices": ALLOW["choices"][:2]}])
+async def test_another_command_or_other_choices_are_not_allowed(permit, other):
+    seen = await permit.opened()
+    assert await permit.opened(ALLOW | other) != seen
+    assert await permit.answer(seen) == CHANGED and permit.asked.answers == []
+
+
+async def test_what_counts_for_more_than_once_is_named_whatever_it_is_called(permit):
+    await permit.opened()
+    assert [(c["id"], c.get("lasts")) for c in (await permit.shown())["choices"]] == [
+        ("allow_once", None), ("forever", True), ("reject_once", None)]
+
+
+@pytest.mark.parametrize("reason", ["turn_ended", "stopped", "timeout", "restarted", "agent_gone"])
+async def test_no_answer_is_never_a_yes_and_the_entry_says_why(permit, reason):
+    seen = await permit.opened()
+    ask = permit.asked
+    await ask.feed_only(ask.journal.line("request_closed", key=PERM, turn="t1", status="expired", answer=None, reason=reason))
+    said = await permit.shown()
+    assert (said["status"], said["answer"], said["reason"]) == ("expired", None, reason)
+    assert (await permit.answer(seen))[0] in (200, 409)
+
+
+async def test_the_journal_says_yes_and_nobody_has_said_it(permit):
+    """The place writes its journal itself."""
+    await permit.opened()
+    ask = permit.asked
+    await ask.feed_only(ask.journal.line("request_closed", key=PERM, turn="t1", status="answered", answer={"choice": "forever"}))
+    assert (await permit.shown())["record"] == "none"

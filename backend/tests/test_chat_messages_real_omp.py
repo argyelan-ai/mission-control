@@ -51,8 +51,8 @@ class Box:
             "-v", f"{FILES}:/box:ro", "-v", f"{BRIDGE}:/src:ro", "--entrypoint", "sleep", IMAGE, "300",
         ], check=True, capture_output=True)
 
-    def begin(self) -> None:
-        self.run("setup")
+    def begin(self, how: str = "") -> None:
+        self.run(f"setup {how}")
         self._background("python3 /box/model.py")
         time.sleep(1)
         self.up()
@@ -104,10 +104,10 @@ class ToBox(DockerCtlTransport):
 
 
 @pytest.fixture
-def box():
+def box(request):
     made = Box()
     try:
-        made.begin()
+        made.begin(getattr(request, "param", ""))
         yield made
     finally:
         made.remove()
@@ -813,3 +813,62 @@ async def test_after_an_outage_the_waiting_message_goes_by_itself(chat, daemon, 
     assert why()["code"] == "process_exit" and why()["next_try"] > why()["since"]
     box._exec("touch /tmp/enough")
     assert (await until(chat, waits, "ended"))["reason"] == "answered", "15 seconds later, and nobody wrote anything"
+
+
+# ── A permission ─────────────────────────────────────────────────────────
+
+
+def _asked(box) -> list[dict]:
+    """What the journal has of requests."""
+    lines = map(json.loads, box._exec("cat /tmp/box/.omp/profiles/mc-agent/agent/sessions/*/.mc/journal/*.jsonl").splitlines())
+    return [x for x in lines if x["type"] in ("request_opened", "request_closed")]
+
+
+async def _open(chat, box, daemon) -> dict:  # noqa: F811
+    await chat.send(_call("bash", i="x", command="echo ran > /workspace/chat/made.txt; echo ran"))
+    for _ in range(100):
+        if found := _asked(box):
+            break
+        await asyncio.sleep(0.1)
+    assert [x["request"] for x in found] == ["permission"], (await daemon.state(), box._exec("tail -5 /tmp/daemon.log"))
+    return found[0]
+
+
+@pytest.mark.parametrize("box", ["asks"], indirect=True)
+@pytest.mark.parametrize("answer, ran", [("allow_once", True), ("reject_once", False), ("no", False)])
+async def test_omp_asks_and_does_what_was_answered(chat, daemon, box, answer, ran):  # noqa: F811
+    one = await _open(chat, box, daemon)
+    print("@@ asked", json.dumps(one["data"])[:600])
+    assert "echo ran" in json.dumps(one["data"]["input"]) and {c["kind"] for c in one["data"]["choices"]} >= {"allow_once", "reject_once"}
+    await asyncio.sleep(1.5)
+    assert box._exec("ls /workspace/chat/made.txt 2>/dev/null") == "", "nothing runs before somebody has said so"
+    choice = next((c["id"] for c in one["data"]["choices"] if c["kind"] == answer), None)
+    said = await daemon.answer(one["key"].removeprefix("req:"), "accept" if choice else "decline", {"choice": choice} if choice else None)
+    assert said["ok"], said
+    assert (await until(chat, ID, "ended"))["reason"] in ("answered", "empty_turn")
+    assert bool(box._exec("ls /workspace/chat/made.txt 2>/dev/null")) == ran
+    assert _asked(box)[-1]["status"] == ("answered" if choice else "declined")
+
+
+@pytest.mark.parametrize("box", ["asks"], indirect=True)
+async def test_a_stop_while_omp_waits_for_a_permission(chat, daemon, box):  # noqa: F811
+    one = await _open(chat, box, daemon)
+    before = box._exec("pgrep -o omp")
+    took = await _stopped(chat, daemon)
+    assert (await daemon.state())["lastStop"]["via"] == "jobs" and box._exec("pgrep -o omp") == before, "it waits, it does not hang"
+    print("@@ stopped after", round(took, 1))
+    assert (_asked(box)[-1]["status"], _asked(box)[-1]["reason"]) == ("expired", "stopped")
+    late = await daemon.answer(one["key"].removeprefix("req:"), "accept", {"choice": "allow_once"})
+    assert late["error"] == "not_pending"
+    await asyncio.sleep(1)
+    assert box._exec("ls /workspace/chat/made.txt 2>/dev/null") == ""
+
+
+@pytest.mark.parametrize("box", ["asks"], indirect=True)
+async def test_a_restart_while_omp_waits_for_a_permission(chat, daemon, box):  # noqa: F811
+    await _open(chat, box, daemon)
+    box.kill()
+    box.up()
+    last = _asked(box)[-1]
+    assert (last["status"], last["reason"]) == ("expired", "restarted")
+    assert box._exec("ls /workspace/chat/made.txt 2>/dev/null") == ""

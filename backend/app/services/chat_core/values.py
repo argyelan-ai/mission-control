@@ -242,7 +242,9 @@ def _buttons(value: Any) -> list[dict[str, Any]]:
     does something else."""
     return [
         {"id": one["id"], "name": name(one.get("name")) or shown(one["id"])[:_NAME],
-         **({"kind": name(one["kind"])} if one.get("kind") is not None else {})}
+         **({"kind": name(one["kind"])} if one.get("kind") is not None else {}),
+         # It allows, or refuses, more than this one time, whatever its name says.
+         **({"lasts": True} if str(one.get("kind")).endswith("_always") else {})}
         for one in (value if isinstance(value, list) else [])[:50]
         if isinstance(one, dict) and isinstance(one.get("id"), str) and one["id"]
     ]
@@ -280,6 +282,16 @@ ENTRY: dict[str, dict[str, Check]] = {
     "error": _CARD,
     "notice": _CARD,
 }
+def whole(raw: Any, made: Any) -> bool:
+    """Has :func:`given` kept all of it? What lies too deep, is no real number
+    or has the name of its neighbour goes, and a ``None`` does not say so."""
+    if isinstance(raw, dict) and isinstance(made, dict):
+        return len(raw) == len(made) and all(map(whole, raw.values(), made.values()))
+    if isinstance(raw, list) and isinstance(made, list):
+        return len(raw) == len(made) and all(map(whole, raw, made))
+    return made is not None or raw is None
+
+
 #: Fields a client reads without asking.
 _ALWAYS = {
     "message": ("role", "text"), "thinking": ("text",), "tool": ("status",), "plan": ("items",),

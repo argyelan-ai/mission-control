@@ -110,6 +110,7 @@ from app.services.transcript_chat import (
 )
 from app.services.token_harvester import _host_home
 from app.services.transcript_adapters import TaskFile
+from app.services.chat_core import values
 from app.services.chat_diff import build_diff, diffs_from_acp
 from app.services.chat_todos import (
     ACP_PLAN_CUSTOM_TYPE,
@@ -2045,6 +2046,11 @@ def _elicitation_event(
     ):
         return None
     message = data.get("message") if isinstance(data.get("message"), str) else content
+    asked = data.get("input") if data.get("permission") is True and isinstance(data.get("input"), dict) else None
+    given = values.given(asked) if asked else None
+    whole = values.whole(asked, given)
+    if data.get("permission") is True:
+        message = values.shown(message)  # signs nobody sees are written out
     return {
         "kind": "elicitation",
         "uuid": entry_id,
@@ -2055,7 +2061,9 @@ def _elicitation_event(
         # omp's plan approval (bridge: acp_chat.is_plan_approval) — the card
         # offers "Cancel (stops agent)" instead of "Skip".
         "planApproval": data.get("planApproval") is True,
-        **({"counted": True} if data.get("counted") is True else {}),
+        **{k: True for k in ("counted", "permission", "inputCut") if data.get(k) is True},
+        # What a permission is asked for, whole; ``message`` is shortened.
+        **({} if not given else {"input": given} if whole else {"inputCut": True}),
     }
 
 

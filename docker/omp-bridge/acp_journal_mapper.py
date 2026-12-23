@@ -166,6 +166,10 @@ def _is_ask_form(schema: dict) -> bool:
     return all(_ASK_FIELD.fullmatch(key) for key in schema.get("properties") or {"": None})
 
 
+#: Why a turn broke off, where that is also why its requests end.
+_GONE = ("restarted", "process_exit", "session_replaced")
+
+
 def only_counts(message: str, schema: dict) -> bool:
     """omp heads a form with several questions with nothing but their number
     ("Answer 2 questions", 18.14.2). A page can say that in the language of
@@ -398,7 +402,7 @@ class JournalMapper:
                 self._write_tool(turn, step)
         for request_id, request in list(self._requests.items()):
             if request.get("turn") == turn["id"]:
-                self.request_closed(request_id, "expired", reason="turn_ended")
+                self.request_closed(request_id, "expired", reason=facts.get("code") if reason == INTERRUPTED and facts.get("code") in _GONE else "turn_ended")
         self.journal.write({
             "type": "turn_ended", "turn": turn["id"], "reason": reason,
             "ts": chat_journal.iso(self.journal.tick()),
@@ -669,7 +673,9 @@ class JournalMapper:
                    for o in params.get("options") or [] if isinstance(o, dict)]
         # One question per call: asked again, it is the same request.
         turn, call = self.prompt or self.own, tool.get("toolCallId")
-        request_id = f"perm:{turn['id']}:{call}"[:200] if turn and call else f"perm-{self._new_id()}"
+        # The id goes into an address, so it has only signs that may stand there.
+        request_id = f"perm:{turn['id']}:{re.sub(r'[^A-Za-z0-9_.:-]', '_', str(call))}"[:200] \
+            if turn and call else f"perm-{self._new_id()}"
         return self._request_opened(request_id, "permission", {
             "title": wire.ACPEventMapper._tool_title_of(tool), "tool_kind": tool.get("kind"),
             "call": tool.get("toolCallId"), "input": tool.get("rawInput"),

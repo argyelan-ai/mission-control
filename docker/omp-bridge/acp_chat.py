@@ -1276,6 +1276,9 @@ class ChatSession:
                 self._moving["client"] = client
         client.on_event(self._on_event)
         client.on_permission(self._on_permission)
+        if self._elicitation_enabled and hasattr(client, "on_permission_request"):
+            # The chat has cards: it asks there, and nobody waits in silence.
+            client.on_permission_request(self._on_permission_request)
         if self._journal is not None and hasattr(client, "on_report"):
             client.on_report(self._on_report)
         if self._journal is not None and hasattr(client, "tap"):
@@ -2698,6 +2701,12 @@ class ChatSession:
                 client.cancel(sid)
             except Exception as exc:  # noqa: BLE001 — cancel is best-effort
                 logger.warning("cancel failed: %s", exc)
+            # ACP wants every open permission closed with it: an agent that
+            # waits for one would never end its turn.
+            with self._lock:
+                asked = [k for k, e in self._elicitations.items() if "options" in e]
+            for request_id in asked:
+                self._expire_elicitations("stopped", only=request_id)
             told.set()
 
         # What another agent than omp needs to answer, nobody has measured.
@@ -3024,6 +3033,9 @@ class ChatSession:
                     return {"ok": False, "error": "bad_content", "detail": problem}
             del self._elicitations[elicitation_id]
             client = self._client
+        options = pending.get("options")
+        if options is not None:
+            pending["timer"].cancel()
         if action == "accept":
             reply = {"action": "accept", "content": content}
             status = "answered"
@@ -3031,7 +3043,13 @@ class ChatSession:
             reply = {"action": action}
             status = "declined" if action == "decline" else "cancelled"
         try:
-            client.respond(pending["rpcId"], reply)
+            if options is None:
+                client.respond(pending["rpcId"], reply)
+            elif action == "accept":
+                client.permit(pending["rpcId"], content["choice"])
+            else:  # "no" in omp's own words, else no choice at all
+                no = next((o["const"] for o in options if o["kind"] == acp_client.REJECT_ONCE), None)
+                client.permit(pending["rpcId"], no) if no else client.refuse(pending["rpcId"])
         except Exception as exc:  # noqa: BLE001 — omp gone: the card is dead
             logger.warning("elicitation reply failed: %s", exc)
             self._journal_do("request_closed", elicitation_id, "expired", reason="agent_gone")
@@ -3055,21 +3073,19 @@ class ChatSession:
             return {"ok": True, "status": status, "stopped": True}
         return {"ok": True, "status": status}
 
-    def _expire_elicitations(self, reason: Optional[str] = None) -> None:
+    def _expire_elicitations(self, reason: Optional[str] = None, only: Optional[str] = None) -> None:
         """Close every open card: the turn that asked is over (omp timed the
         question out, or Stop/restart ended it — form mode has no
         `elicitation/complete`). omp gets a `cancel` (it drops a late reply
         silently), the chat gets an ``expired`` line — with `reason` when
-        the caller knows one (`EXPIRED_BY_SWITCH`)."""
+        the caller knows one (`EXPIRED_BY_SWITCH`). `only`: this one."""
         with self._lock:
-            pending, self._elicitations = list(self._elicitations.values()), {}
-            client = self._client
+            pending = [e for k, e in self._elicitations.items() if only in (None, k)]
+            self._elicitations = {} if only is None else {k: e for k, e in self._elicitations.items() if k != only}
         for item in pending:
-            if client is not None:
-                try:
-                    client.respond(item["rpcId"], {"action": "cancel"})
-                except Exception:  # noqa: BLE001 — best effort, omp may be gone
-                    pass
+            if "timer" in item:
+                item["timer"].cancel()
+            self._refuse_quietly(item)
             entries = self._mapper.map_elicitation_result(item["id"], "expired")
             if reason:
                 for entry in entries:
@@ -3575,7 +3591,7 @@ class ChatSession:
         ran = bool((self._current or {}).get("ran"))
         # A question still open when its turn ends will never be answered
         # (omp's own timeout fired, or Stop) — close its card first.
-        self._expire_elicitations()
+        self._expire_elicitations("stopped" if stop is not None and not time_is_up else None)
 
         final_text = "".join(self._full_text)
         stop_reason = getattr(result, "stopReason", "") if result is not None else ""
@@ -4036,6 +4052,64 @@ class ChatSession:
         except Exception:  # noqa: BLE001
             pass
         return choice
+
+    #: So long a permission waits for somebody. Then it is refused.
+    PERMISSION_WAITS_S = 600.0
+
+    def _on_permission_request(self, rpc_id: Any, params: dict) -> Optional[str]:
+        """omp asks whether it may (reader thread). What the policy answers by
+        itself goes the old way. Everything else becomes a card, answered like
+        a question (:meth:`answer`); it is refused when the turn ends, at a
+        Stop, when nobody answers in time, and when the daemon starts anew."""
+        import bridge  # lazy: the daemon must boot without the driver
+
+        tool = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
+        if self._permission_policy == "yolo" and str(tool.get("kind") or "") in bridge.ACP_YOLO_KINDS:
+            return self._on_permission(params)
+        options = [{"const": o["optionId"], "title": str(o.get("name") or o["optionId"])[:200], "kind": str(o.get("kind") or "")}
+                   for o in params.get("options") or [] if isinstance(o, dict) and isinstance(o.get("optionId"), str) and o["optionId"]]
+        if not options:
+            logger.warning("a permission without a choice is refused")
+            return acp_client.REJECT_ONCE
+        title = acp_chat_events.ACPEventMapper._tool_title_of(tool)
+        request_id = self._journal_do("permission_opened", params, auto=False) or f"perm-{uuid.uuid4().hex[:12]}"
+        schema = {"type": "object", "required": ["choice"], "properties": {"choice": {
+            "type": "string", "oneOf": [
+                {**o, **({"lasts": True} if o["kind"].endswith("_always") else {})} for o in options]}}}
+        waits = threading.Timer(self.PERMISSION_WAITS_S, self._expire_elicitations, kwargs={"reason": "timeout", "only": request_id})
+        waits.daemon = True
+        call = str(tool.get("toolCallId") or "") or None
+        with self._lock:
+            # Asked once more about the same call: the first card is that one,
+            # or, without a journal to name it, it is closed.
+            before = [k for k, e in self._elicitations.items() if call and e.get("call") == call and k != request_id]
+        for other in before:
+            self._expire_elicitations(only=other)
+        with self._lock:
+            old = self._elicitations.pop(request_id, None)
+            self._elicitations[request_id] = {
+                "id": request_id, "rpcId": rpc_id, "message": title[:_MAX_MESSAGE_CHARS], "schema": schema,
+                "at": _now_iso(), "planApproval": False, "options": options, "call": call, "timer": waits}
+        if old is not None:
+            old["timer"].cancel()
+            self._refuse_quietly(old)
+        waits.start()
+        self._emit_transcript(self._mapper.map_elicitation(request_id, title[:_MAX_MESSAGE_CHARS], schema, permission=True, given=tool.get("rawInput")))
+        self._write_state()
+        return None
+
+    def _refuse_quietly(self, item: dict) -> None:
+        """Close an open request towards omp without a choice of anybody."""
+        client = self._client
+        if client is None:
+            return
+        try:
+            if "options" in item:
+                client.refuse(item["rpcId"])
+            else:
+                client.respond(item["rpcId"], {"action": "cancel"})
+        except Exception:  # noqa: BLE001 — best effort, omp may be gone
+            pass
 
     #: omp persists the assistant message (with the call) at message end,
     #: just before the tool starts — a short wait covers a slow flush.

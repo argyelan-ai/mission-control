@@ -43,6 +43,7 @@ from app.services.agent_chat_input import (
     MessageDelivery,
     QuestionOpenError,
     SessionCommandBlockedError,
+    REQUEST_ID,
     answer_elicitation,
     can_receive_input,
     clear_queue,
@@ -197,7 +198,7 @@ class ChatModeBody(BaseModel):
 
 #: A card id as the chat daemon mints it (``el-`` + 12 hex). Checked before
 #: it travels into a ``docker exec`` argument.
-_ELICITATION_ID_RE = re.compile(r"^el-[0-9a-f]{12}$")
+_ELICITATION_ID_RE = re.compile(rf"^(?:{REQUEST_ID})$")
 #: An answer is one short form; anything larger is not a click.
 _MAX_ELICITATION_CONTENT_BYTES = 32_000
 
