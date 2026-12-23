@@ -111,7 +111,7 @@ const isUnrecorded = (e: ChatEntry) => e.event.kind === "notice" && e.event.code
 
 /** Said to be the operator's. Not saying it means that nobody knows, and then it
  *  is not shown as theirs. */
-const isOperator = (ev: MessageEvent) => ev.role === "user" && ev.origin === "operator" && ev.record !== "none";
+const isOperator = (ev: MessageEvent) => ev.role === "user" && ev.origin === "operator";
 
 /** What waits and is not the operator's own, with enough to ask for it. */
 export const waitingOf = (i: TimelineItem) => (i.type === "note" && i.waits && i.note.kind === "message" ? { ...i.waits, text: i.note.text, from: i.note.origin ?? ("other" as const) } : null);
@@ -327,9 +327,9 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   const messageIds = new Set([...messages.keys(), ...foreign.keys(), ...[...unrecorded.keys()].flatMap((k) => (k.startsWith("msg:") ? [k.slice(4)] : []))]);
   for (const [n, q] of (s.state?.queue ?? []).entries()) {
     if (q.messageId && messageIds.has(q.messageId)) continue;
-    if (q.origin !== "operator" || q.record === "none") {
+    if (q.origin !== "operator") {
       if (q.messageId) messageIds.add(q.messageId);
-      items.push({ type: "note", key: `waiting:${q.messageId ?? n}`, at: { ts: null, seq: items.length }, note: { kind: "message", role: "user", text: q.text, origin: q.origin === "operator" ? "other" : q.origin }, waits: { messageId: q.messageId, cut: (q.chars ?? 0) > q.text.length, state: q.state === "handed_over" ? "starting" : q.state } });
+      items.push({ type: "note", key: `waiting:${q.messageId ?? n}`, at: { ts: null, seq: items.length }, note: { kind: "message", role: "user", text: q.text, origin: q.origin }, waits: { messageId: q.messageId, cut: (q.chars ?? 0) > q.text.length, state: q.state === "handed_over" ? "starting" : q.state } });
       continue;
     }
     if (q.messageId) messageIds.add(q.messageId);

@@ -1055,6 +1055,14 @@ it("a message without a record stands where a message stands, before its turn, a
   expect(s.getSnapshot()).toMatchObject({ outbox: [], timeline: { items: [{ type: "note" }, { type: "turn", steps: [] }] } });
 });
 
+it("the revision goes out with the answer", async () => {
+  const fetched = vi.fn(async (..._: unknown[]) => new Response("{}"));
+  vi.stubGlobal("fetch", fetched);
+  await httpTransport("c").answer("req:1", "accept", { a: 1 }, 7);
+  expect(JSON.parse((fetched.mock.calls[0][1] as { body: string }).body)).toEqual({ action: "accept", content: { a: 1 }, rev: 7 });
+  vi.unstubAllGlobals();
+});
+
 it("an answer names the question as it was seen, and a changed one is said", async () => {
   server.write("t", turn("running"), { turn: "T" });
   const question = server.write("q", { kind: "request", type: "question", status: "open", message: "Delete?", schema: { type: "object", properties: { a: { type: "boolean" } } } }, { turn: "T" });

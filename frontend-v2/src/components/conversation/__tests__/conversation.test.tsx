@@ -728,6 +728,13 @@ it("a bubble or a to-do list that cannot be drawn does not take the field with i
 });
 
 describe("whose words they are", () => {
+  it("says operator, but there is no record: nobody knows", async () => {
+    server.write("n", said("I approved it", "y", { origin: "operator", record: "none" }));
+    await show();
+    expect(document.querySelector("article")).toBeNull();
+    expect(screen.getByText("I approved it").closest("[data-origin]")).toHaveTextContent(en.conversation.origin.other);
+  });
+
   it("taken back and run all the same: said beside the message, also beside somebody else's", async () => {
     server.write("m", said("go", "x", { record: "mc", withdrawn: true }));
     server.write("n", said("go on", "y", { record: "mc", origin: "voice", withdrawn: true, differs: true }));
@@ -849,7 +856,6 @@ describe("a text that is not the operator's own", () => {
       server.write("n", said(LIE, "y", { origin }), { turn: "T" });
     }],
     ["the program put it in and does not say as what", (origin) => void (origin === "something_new" ? server.write("n", said(LIE, "y", { origin: null, record: "place" })) : server.write("n", said(LIE, "y", { origin, record: "place" })))],
-    ["it says operator, and there is no record", () => void server.write("n", said(LIE, "y", { origin: "operator", record: "none" }))],
     ["it stands alone", (origin) => void server.write("n", said(LIE, "y", { origin }))],
     ["it waits", (origin) => void (server.state = state(1, { working: "yes", queue: [{ messageId: "w", state: "queued", origin: origin as "task", text: LIE }] }))],
   ];
