@@ -1230,12 +1230,13 @@ class ChatPool:
         """Why, a card, and what became of the messages. Caller holds `_lock`."""
         given_up = opening.waited and not pending  # all of it was taken back
         refused = isinstance(error, acp_chat.SessionLoadRefused)  # said in the chat's own journal
+        if error is not None and not closed:
+            # On record first: who reads the note asks after them at once.
+            chat.early_failed()
         say(None if given_up or refused else CHAT_OPEN_FAILED)
         if error is not None and not given_up and not refused:
             logger.error("chat %s did not open: %s: %s", chat.chat_id, type(error).__name__, error)
             self._report_open_failed(chat, error, pending)
-        if error is not None and not closed:
-            chat.early_failed()  # a card has said it
 
     @staticmethod
     def _hand_over(chat: PinnedChatSession, waiting: list[dict]) -> None:
