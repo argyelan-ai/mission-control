@@ -1789,6 +1789,30 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9", "/chat?id=d-2"]));
   });
 
+  it("a core chat's address never shows today's view first (it would drop `&chat=` as missing)", async () => {
+    let answer: (v: unknown) => void = () => {};
+    vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise((r) => { answer = r; }) as never);
+    nav.searchParamsString = "agent=agent-2&chat=c-9";
+    renderPage();
+    await screen.findByTestId("chat-view-stub");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText("Chat: Nova")).toBeNull();
+    answer({ chats: [rec({ core: true })], enabled: true, coreOn: true });
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9"]));
+    expect(screen.queryByText("Chat: Nova")).toBeNull();
+  });
+
+  it("the last chat restored on a bare /sessions goes through the door too", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({
+      chats: [rec({ id: "d-2", agentDefault: true, core: true })],
+      enabled: true,
+      coreOn: true,
+    });
+    renderPage();
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=d-2"]));
+    expect(screen.queryByText("Chat: Nova")).toBeNull();
+  });
+
   it("a chat outside the core opens where it did, also when the list cannot be read", async () => {
     vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({})], enabled: true, coreOn: true });
     nav.searchParamsString = "agent=agent-2&chat=c-9";

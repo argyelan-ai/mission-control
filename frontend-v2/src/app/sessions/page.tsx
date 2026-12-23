@@ -527,7 +527,16 @@ function SessionsPageContent() {
   // previous fallback (first running agent, else the first in the list).
   useEffect(() => {
     if (agents.length === 0 || selected) return;
+    // The door first (lib/chatDoor.ts): a chat in the chat core is never
+    // shown in this view, not even for a moment — today's view would take
+    // its `&chat=` for a missing chat and drop it.
+    if (doorListPending) return;
+    const doorChats = doorList?.chats ?? [];
     const paramId = searchParams.get("agent");
+    if (paramId && coreDoorFor(doorChats, paramId, searchParams.get("chat"))) return; // the URL effect sends it on
+    // The last chat restored below: an agent whose own chat lives in the
+    // core opens there (not over the draft or the full list).
+    const ownChatInCore = (agentId: string) => (drafting || allChats ? null : coreDoorFor(doorChats, agentId, null));
     const paramAgent = paramId ? agents.find((a) => a.id === paramId) : undefined;
     // MC opens in the last chat (ADR-102, operator decision 2026-11-18): a
     // deep link and a remembered selection alike go straight to the chat
@@ -543,15 +552,19 @@ function SessionsPageContent() {
     const last = loadRecentChats()[0];
     const storedId = last ? (last.kind === "agent" ? last.id : loadLastAgentId()) : loadLastAgentId();
     const storedAgent = storedId ? agents.find((a) => a.id === storedId) : undefined;
+    const storedDoor = storedAgent ? ownChatInCore(storedAgent.id) : null;
+    if (storedDoor) { router.replace(storedDoor, { scroll: false }); return; }
     if (storedAgent) { setSelected(storedAgent); if (open) setMobileView("chat"); return; }
 
     const running = agents.find((a) => agentIsRunning(a));
     const fallback = running ?? agents[0];
+    const fallbackDoor = ownChatInCore(fallback.id);
+    if (fallbackDoor) { router.replace(fallbackDoor, { scroll: false }); return; }
     setSelected(fallback);
     if (open) setMobileView("chat");
     // The chat on screen is the last chat from now on — the drawer marks it.
     if (!last || last.kind === "agent") rememberChat({ kind: "agent", id: fallback.id });
-  }, [agents, selected, searchParams]);
+  }, [agents, selected, searchParams, doorList, doorListPending, drafting, allChats, router]);
 
   // The draft is a chat screen: opening it shows the chat column on the phone.
   useEffect(() => {

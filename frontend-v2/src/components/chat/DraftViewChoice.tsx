@@ -23,7 +23,8 @@ export function DraftViewChoice({ value, onChange }: { value: DraftView; onChang
       role="radiogroup"
       aria-label={t("draftChoice")}
       data-testid="draft-view-choice"
-      className="inline-flex items-center gap-1 px-1 pb-1"
+      // Its own line on the phone, so the agent chip keeps its full name.
+      className="flex w-full items-center gap-1 px-1 pb-1 md:inline-flex md:w-auto"
     >
       {OPTIONS.map((o) => {
         const on = o.value === value;
