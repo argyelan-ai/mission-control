@@ -25,9 +25,6 @@ const LINE = 14;
 /** In sight for less than this nobody has seen it: a card that has just come stands
  *  somewhere for a moment, until the view goes to its end. */
 const SEEN_MS = 300;
-/** Nobody looked in between: a tab in the background draws no frames. A card that
- *  came meanwhile comes for the person only now. */
-const ASLEEP_MS = 1000;
 /** At its end, as far as a scroller tells it. */
 const NEAR = 24;
 
@@ -101,9 +98,9 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
   /** When this was asked for here. */
   const came = useRef(0);
   /** Since when each of them is in sight without a break. */
-  const since = useRef<{ start: number | null; end: number | null; looked: number }>({ start: null, end: null, looked: 0 });
-  /** The button a press began on, while it was open. */
-  const down = useRef<Element | null>(null);
+  const since = useRef<{ start: number | null; end: number | null }>({ start: null, end: null });
+  /** The press that has begun: where, and whether that button was open then. */
+  const down = useRef<{ on: Element | null; open: boolean; read: boolean } | null>(null);
   const scroller = useRef<Element | null>(null);
   const anchor = useScrollAnchor();
   const move = useRef(anchor);
@@ -111,7 +108,8 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
 
   const close = useCallback(() => {
     until.current = performance.now() + SHUT_MS;
-    down.current = null;
+    // One that has begun already began too early for what stands there now.
+    if (down.current) down.current.open = false;
     setShut(true);
   }, []);
 
@@ -119,11 +117,6 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
   const look = useCallback(() => {
     if (!buttons.current) return;
     const at = performance.now();
-    if (at - since.current.looked > ASLEEP_MS) {
-      since.current = { start: null, end: null, looked: at };
-      close();
-    }
-    since.current.looked = at;
     const now = placeOf(buttons.current);
     const before = place.current;
     place.current = now;
@@ -153,6 +146,7 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
   useLayoutEffect(() => {
     if (!open) return;
     seen.current = { start: false, end: false };
+    since.current = { start: null, end: null };
     came.current = performance.now();
     place.current = null;
     setRead(false);
@@ -177,6 +171,7 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
       if (box && room && box.clientHeight < room && !(seen.current.start && seen.current.end)) {
         shown = false;
         seen.current.start = false;
+        since.current = { start: null, end: null };
         anew = Math.abs(box.scrollTop - placed) <= MOVED;
       }
       room = box?.clientHeight ?? 0;
@@ -203,7 +198,18 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
       if (performance.now() >= until.current) setShut(false);
     };
     next = requestAnimationFrame(each);
+    // Somebody comes back to the tab, or to the window: what stands there now is new
+    // for them, however short they were away.
+    const back = () => {
+      if (document.visibilityState === "hidden") return;
+      since.current = { start: null, end: null };
+      close();
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
     return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
       cards.delete(close);
       cancelAnimationFrame(next);
     };
@@ -214,23 +220,30 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
       look();
       return performance.now() >= until.current;
     };
+    const isRead = () => seen.current.start && seen.current.end;
+    const begin = (on: Element) => {
+      const open = isOpen();
+      down.current = { on: on.closest("button"), open, read: isRead() };
+    };
     return {
       card, wanted, buttons, shut, read, long,
       watch: {
-        onPointerDownCapture: (e) => {
-          down.current = isOpen() ? (e.target as Element).closest("button") : null;
-        },
+        onPointerDownCapture: (e) => begin(e.target as Element),
         // A key held down presses again and again.
         onKeyDownCapture: (e) => {
-          if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+          if (e.key !== "Enter" && e.key !== " ") return;
+          if (e.repeat) e.preventDefault();
+          else begin(e.target as Element);
         },
       },
       press: (yes, then) => (e) => {
         const began = down.current;
         down.current = null;
-        // `detail` is 0 for a key or a screen reader: no finger, no place.
-        if (!isOpen() || (e.detail > 0 && began !== e.currentTarget)) return;
-        if (yes && !(seen.current.start && seen.current.end)) return;
+        if (!isOpen() || (yes && !isRead())) return;
+        // Nothing went down before it: a screen reader, or a voice. A finger always does.
+        if (!began) {
+          if (e.detail > 0) return;
+        } else if (began.on !== e.currentTarget || !began.open || (yes && !began.read)) return;
         answeredHere();
         then();
       },

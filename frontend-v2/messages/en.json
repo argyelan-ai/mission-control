@@ -5082,6 +5082,7 @@
       "readFirst": "Scroll through all of it first, then you can allow it.",
       "unseen": "Not all of what it wants to do is known here, so it can only be rejected.",
       "done": {
+        "elsewhere": "No longer open: answered elsewhere, or the agent has gone on",
         "allow": "Allowed once",
         "allowLasting": "Allowed from now on",
         "reject": "Rejected",

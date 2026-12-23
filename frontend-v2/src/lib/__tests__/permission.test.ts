@@ -46,6 +46,11 @@ describe("what a permission says", () => {
     expect(offeredOf([of("Yes", "allow_once"), of("No", "reject_once")], false).map((c) => c.kind)).toEqual(["reject_once"]);
   });
 
+  it("a choice that came without a name has none: its id is not one", () => {
+    const e = cleanEvent({ kind: "request", type: "permission", status: "open", choices: [{ id: "a", kind: "allow_once" }] }) as RequestEvent;
+    expect(offeredOf(e.choices!, true)).toEqual([]);
+  });
+
   it("until when it counts comes through from the server", () => {
     const e = cleanEvent({ kind: "request", type: "permission", status: "open", choices: [{ id: "a", name: "A", kind: "allow_always", lasts: true, covers: { tool: "bash", until: "session" } }] }) as RequestEvent;
     expect(reachOf(e.choices![0]).words).toBe("allCommands");

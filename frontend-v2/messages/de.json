@@ -5082,6 +5082,7 @@
       "readFirst": "Scroll zuerst durch alles, dann kannst du es erlauben.",
       "unseen": "Hier ist nicht alles bekannt, was er tun will. Darum lässt es sich nur ablehnen.",
       "done": {
+        "elsewhere": "Nicht mehr offen: anderswo beantwortet, oder der Agent ist weiter",
         "allow": "Einmal erlaubt",
         "allowLasting": "Ab jetzt erlaubt",
         "reject": "Abgelehnt",

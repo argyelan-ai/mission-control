@@ -89,11 +89,13 @@ function Answered({ request }: { request: RequestEvent }) {
   const p = useTranslations("chat.permission");
   if (request.type === "permission") {
     if (request.status === "expired" || request.status === "open") return <>{p(`not.${whyNot(request.reason)}`)}</>;
-    if (request.status !== "answered") return <>{p("done.reject")}</>;
+    if (request.status === "declined") return <>{p("done.reject")}</>;
+    // Nobody said no: it was stopped, or something else ended it.
+    if (request.status !== "answered") return <>{p(`not.${request.reason ? whyNot(request.reason) : "stopped"}`)}</>;
     const id = (request.answer as { choice?: unknown } | null)?.choice;
     const choice = request.choices?.find((c) => c.id === id);
     const verb = choice && verbOf(choice);
-    return <>{verb ? p(`done.${verb}`) : choice ? <q>{exact(choice.name)}</q> : t("answered")}</>;
+    return <>{verb ? p(`done.${verb}`) : choice?.name.trim() ? <q>{exact(choice.name)}</q> : t("answered")}</>;
   }
   if (request.status !== "answered") return <>{t(request.status === "open" ? "expired" : request.status)}</>;
   return <>{answerWords(request, t("yes"), t("no")) || t("answered")}</>;

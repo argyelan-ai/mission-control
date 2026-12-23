@@ -191,6 +191,58 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     expect(yes).not.toHaveBeenCalled();
   });
 
+  /** A key: it goes down on the button, and the click comes when it is let go. */
+  const keyDown = (el: Element, key = " ") => fireEvent.keyDown(el, { key });
+  const letGo = (el: Element) => fireEvent.click(el, { detail: 0 });
+
+  it.each(["Enter", " "])("a key that went down while they were shut never counts, however late it is let go: %j", async (key) => {
+    render(page(card({ id: "1" })));
+    await tick(900);
+    keyDown(all(P.allow)[0], key);
+    await tick(400);
+    letGo(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+    keyDown(all(P.allow)[0], key);
+    letGo(all(P.allow)[0]);
+    expect(yes).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["a key", keyDown, letGo], ["a finger", down, up]])("begun while the yes still waited to be read, and let go when it was: never counts: %s", async (_, begin, end) => {
+    at = { 1: { text: [1000, 2500], buttons: 2510 } };
+    scrollTop = 1995;
+    render(page(card({ id: "1" })));
+    await tick(1300);
+    scrollTop = 990;
+    await tick(500);
+    scrollTop = 1995;
+    await tick(200);
+    await tick(0);
+    begin(all(P.allow)[0]);
+    await tick(2000); // read by now, and open
+    expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
+    end(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it("went down on one and is let go on another: never counts, for keys either", async () => {
+    render(page(card({ id: "1" })));
+    await tick(1100);
+    keyDown(all(P.reject)[0]);
+    letGo(all(P.allow)[0]);
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it("something else asked for: the time the old one was in sight does not count for it", async () => {
+    const shown = render(page(card({ id: "1" })));
+    await tick(1300);
+    expect(all(P.allow)[0]).not.toHaveAttribute("aria-disabled");
+    shown.rerender(page(card({ id: "1", print: "g" })));
+    await tick(100);
+    scrollTop = 700; // gone after a tenth of a second
+    await tick(1500);
+    expect(all(P.allow)[0]).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("a key held down presses nothing", async () => {
     render(page(card({ id: "1" })));
     await tick(1100);
@@ -287,26 +339,30 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     expect(scrollTop).toBe(980); // so it is shown from there
   });
 
-  it("came while the tab was in the background: shut for a second from the moment somebody looks", async () => {
-    let frame: () => void = () => {};
-    vi.stubGlobal("requestAnimationFrame", (next: () => void) => ((frame = next), 1));
-    vi.stubGlobal("cancelAnimationFrame", () => {});
+  it.each([
+    ["the tab is in front again", () => document.dispatchEvent(new Event("visibilitychange"))],
+    ["the window is used again", () => window.dispatchEvent(new Event("focus"))],
+  ])("somebody comes back, also after a moment: shut for a second from then on: %s", async (_, back) => {
     render(page(card({ id: "1" })));
-    await tick(60_000); // no frame is drawn
-    const draw = async (ms: number) => {
-      for (let i = 0; i < ms; i += 20) {
-        act(() => frame());
-        await tick(20);
-      }
-    };
-    await draw(400);
+    await tick(1100);
+    act(() => void back());
+    await tick(900);
     tap(all(P.allow)[0]);
     fireEvent.click(all(P.reject)[0]);
     expect(yes).not.toHaveBeenCalled();
-    await draw(800);
+    await tick(200);
     tap(all(P.allow)[0]);
     expect(yes).toHaveBeenCalledTimes(1);
-    vi.unstubAllGlobals();
+  });
+
+  it("the tab going to the back is no return", async () => {
+    render(page(card({ id: "1" })));
+    await tick(1100);
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    hidden.mockRestore();
+    tap(all(P.allow)[0]);
+    expect(yes).toHaveBeenCalledTimes(1);
   });
 
   it("an end that only flew by is not seen either", async () => {
@@ -418,6 +474,11 @@ describe.each(VIEWS)("the buttons of a permission, %s", (view, card) => {
     expect(yes).not.toHaveBeenCalled();
     tap(all(P.reject)[0]);
     expect(yes.mock.calls).toEqual([["1", "accept", "r"]]);
+  });
+
+  it("a choice without a name is not offered, and its id does not stand in for it", async () => {
+    render(page(card({ id: "1", choices: [{ id: "allow-7", kind: "allow_once" } as never, { id: "r", name: "Reject", kind: "reject_once" }] })));
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([P.reject]);
   });
 
   it("a choice of a kind nobody knows is not offered", async () => {

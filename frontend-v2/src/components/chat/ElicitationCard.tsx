@@ -106,7 +106,9 @@ function useAnswer({ ev, result, agentId, chatId }: ElicitationCardProps) {
       setSending(false);
     }
   }
-  return { status, open, interactive, sending, submit, content: result?.content ?? sent?.content };
+  /** It was not open any more, and the record has not said yet what became of it. */
+  const late = gone && !result;
+  return { status, open, interactive, sending, submit, late, content: result?.content ?? sent?.content };
 }
 
 /**
@@ -116,11 +118,11 @@ function useAnswer({ ev, result, agentId, chatId }: ElicitationCardProps) {
 function PermissionElicitation(props: ElicitationCardProps) {
   const { ev } = props;
   const t = useTranslations("chat.permission");
-  const { status, interactive, sending, submit, content } = useAnswer(props);
+  const { status, interactive, sending, submit, late, content } = useAnswer(props);
   const { title, command, rest } = askedFor(ev.message, ev.input);
   // Without its fingerprint the server takes no yes.
   const whole = isWhole(ev) && !!ev.fingerprint;
-  const all: PermissionChoice[] = fieldsOf(ev).flatMap((f) => (f.key === "choice" ? f.choices : [])).map((c) => ({ id: c.const, name: c.title, kind: c.kind, lasts: c.lasts, covers: c.covers }));
+  const all: PermissionChoice[] = fieldsOf(ev).flatMap((f) => (f.key === "choice" ? f.choices : [])).map((c) => ({ id: c.const, name: c.title ?? "", kind: c.kind, lasts: c.lasts, covers: c.covers }));
   const offered = offeredOf(all, whole);
   const tap = useSteadyTap(ev.fingerprint ?? ev.elicitationId, interactive);
   const why = useId();
@@ -131,7 +133,7 @@ function PermissionElicitation(props: ElicitationCardProps) {
     setChanged(true);
   }
   const verb = verbOf(all.find((c) => c.id === content?.choice) ?? {});
-  const outcome = status === "answered" ? (verb ? t(`done.${verb}`) : t("done.other")) : status === "expired" ? t("not.other") : status ? t("done.reject") : null;
+  const outcome = status === "answered" ? (verb ? t(`done.${verb}`) : t("done.other")) : late ? t("done.elsewhere") : status === "expired" ? t("not.other") : status === "cancelled" ? t("not.stopped") : status ? t("done.reject") : null;
   const button = (key: string, label: string, lasts: string | null, name: string | null, yes: boolean, then: () => void) => (
     <button
       key={key}

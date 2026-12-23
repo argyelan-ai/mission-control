@@ -35,7 +35,7 @@ const isKnownReach = (c: PermissionChoice): boolean => !!c.covers?.tool && c.cov
 export const offeredOf = (all: PermissionChoice[], mayAllow: boolean): PermissionChoice[] =>
   all.filter((c) => {
     const verb = verbOf(c);
-    return !!verb && !!c.name.trim() && (mayAllow || verb.startsWith("reject"));
+    return !!verb && !!c.name?.trim() && (mayAllow || verb.startsWith("reject"));
   });
 
 /** The agent's own name of a choice is needed beside the app's words: they do

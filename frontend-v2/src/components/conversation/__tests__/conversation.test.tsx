@@ -1536,6 +1536,8 @@ describe("a permission", () => {
     [{ status: "answered", answer: { choice: "a2" } }, P.done.allowLasting],
     [{ status: "answered", answer: { choice: "r1" } }, P.done.reject],
     [{ status: "declined" }, P.done.reject],
+    [{ status: "cancelled" }, P.not.stopped],
+    [{ status: "cancelled", reason: "agent_gone" }, P.not.gone],
     [{ status: "expired", reason: "timeout" }, P.not.timeout],
     [{ status: "expired", reason: "stopped" }, P.not.stopped],
     [{ status: "expired", reason: "agent_gone" }, P.not.gone],

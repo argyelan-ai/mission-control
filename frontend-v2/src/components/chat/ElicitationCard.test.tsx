@@ -201,6 +201,25 @@ describe("ElicitationCard", () => {
       expect(labels()).toEqual(["Reject this time"]);
     });
 
+    const over = (status: string) => ({ kind: "elicitation_result", uuid: "u", ts: "2026-10-13T10:00:00Z", elicitationId: "el-0123456789ab", status }) as never;
+    it("stopped is not rejected: nobody said no", () => {
+      const { rerender } = render(<ElicitationCard ev={wants()} result={over("cancelled")} agentId="a1" />);
+      expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent("Not allowed: stopped");
+      rerender(<ElicitationCard ev={wants()} result={over("declined")} agentId="a1" />);
+      expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent("Rejected");
+    });
+
+    it("a late tap: it does not say that no answer came, until the record says what became of it", async () => {
+      mockAnswer.mockRejectedValue(new Error('API 409: {"detail":{"code":"elicitation_not_pending"}}'));
+      const { rerender } = render(<ElicitationCard ev={wants()} result={null} agentId="a1" />);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Allow once" })).not.toHaveAttribute("aria-disabled"), { timeout: 3000 });
+      fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
+      expect(await screen.findByTestId("elicitation-outcome")).toHaveTextContent("No longer open");
+      expect(screen.getByTestId("elicitation-outcome")).not.toHaveTextContent("Not allowed");
+      rerender(<ElicitationCard ev={wants()} result={{ ...(over("answered") as object), content: { choice: "a1" } } as never} agentId="a1" />);
+      expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent("Allowed once");
+    });
+
     it("run out: never reads as if it was allowed", () => {
       render(<ElicitationCard ev={wants()} result={{ kind: "elicitation_result", uuid: "u", ts: "2026-10-13T10:00:00Z", elicitationId: "el-0123456789ab", status: "expired" }} agentId="a1" />);
       expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent("Not allowed: no answer came");
