@@ -12,6 +12,7 @@ omp, in ``test_chat_messages.py``.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import subprocess
 import time
@@ -44,10 +45,13 @@ class Box:
     def __init__(self) -> None:
         self.name = f"mc-test-real-omp-{uuid.uuid4().hex[:10]}"
         subprocess.run([
-            "docker", "run", "-d", "--name", self.name, "--network", "none", "--memory", "2g", "--pids-limit", "300",
+            # ``--rm``: gone after the 300 s in any case, also when the test was killed.
+            "docker", "run", "-d", "--rm", "--name", self.name, "--network", "none", "--memory", "2g", "--pids-limit", "300",
             "--read-only", "--tmpfs", "/tmp:size=128m,exec", "--tmpfs", "/workspace:size=32m,mode=1777",
             "-v", f"{FILES}:/box:ro", "-v", f"{BRIDGE}:/src:ro", "--entrypoint", "sleep", IMAGE, "300",
         ], check=True, capture_output=True)
+
+    def begin(self) -> None:
         self.run("setup")
         self._background("python3 /box/model.py")
         time.sleep(1)
@@ -103,6 +107,7 @@ class ToBox(DockerCtlTransport):
 def box():
     made = Box()
     try:
+        made.begin()
         yield made
     finally:
         made.remove()
@@ -294,3 +299,25 @@ async def test_a_message_on_its_way_never_begins_after_the_stop(chat, daemon, bo
     assert await sending == _no(409, "message_withdrawn")
     await asyncio.sleep(2)
     assert box.heard() == 0 and (await chat.back())[0] == 200
+
+
+@pytest.mark.parametrize("status", [400, 401])
+async def test_a_refusal_of_the_model_is_an_error_with_a_reason(chat, daemon, box, status):  # noqa: F811
+    await chat.send(f"Please refuse with {status}.")
+    assert (await until(chat, ID, "ended"))["reason"] == "provider_error"
+    lines = [json.loads(x) for x in box._exec(
+        "cat /tmp/box/.omp/profiles/mc-agent/agent/sessions/*/.mc/journal/*.jsonl").splitlines()]
+    (end,) = [x for x in lines if x["type"] == "turn_ended"]
+    assert (end["reason"], end["code"]) == ("error", "provider_error") and "The stand says no." in end["detail"]
+    assert [x["kind"] for x in lines if x["type"] == "entry"] == ["message", "error"], "no answer beside it"
+    assert "raw-http" not in str(lines) and "/tmp/box" not in str(lines)
+    assert (await chat.again())[1]["duplicate"] is False, "and it can be tried again"
+
+
+async def test_an_answer_about_errors_is_an_answer(chat, daemon, box):  # noqa: F811
+    await chat.send("Tell me something about errors.")
+    assert (await until(chat, ID, "ended"))["reason"] == "answered"
+    lines = [json.loads(x) for x in box._exec(
+        "cat /tmp/box/.omp/profiles/mc-agent/agent/sessions/*/.mc/journal/*.jsonl").splitlines()]
+    said = [x["data"]["text"] for x in lines if x["type"] == "entry" and x["data"].get("role") == "assistant"]
+    assert len(said) == 1 and said[0].startswith("429 Too many requests means: wait.")

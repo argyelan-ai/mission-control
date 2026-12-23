@@ -13,6 +13,7 @@ The contract, with what a crash leaves step by step:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import uuid
@@ -392,6 +393,22 @@ async def _run_context(agent: Any) -> str | None:
         return None
 
 
+async def who_is_busy(place: Place, answer: dict[str, Any]) -> dict[str, Any]:
+    """Beside ``chats_busy``: how many chats of this place can work at once,
+    and which ones do. The program names ids; only chats of its own agent
+    count, and the titles are MC's."""
+    ids = []
+    for one in answer.get("chats") if isinstance(answer.get("chats"), list) else []:
+        with contextlib.suppress(ValueError):
+            ids.append(uuid.UUID(str(one)))
+    async with database.async_session_maker() as db:
+        rows = (await db.exec(select(Chat).where(
+            Chat.id.in_(ids), Chat.legacy_agent_id == place.agent.id, Chat.deleted_at.is_(None)))).all()
+    limit = answer.get("limit")
+    return {"limit": limit if isinstance(limit, int) and not isinstance(limit, bool) else None,
+            "chats": [{"chatId": str(c.id), "title": c.title} for c in sorted(rows, key=lambda c: ids.index(c.id))]}
+
+
 async def _hand_over(place: Place, message_id: str, text: str, *, before: dict[str, Any] | None) -> Sent:
     """``before``: what the row said before this attempt, ``None`` = it is
     the first one."""
@@ -498,11 +515,13 @@ async def look_up(place: Place, message_id: str) -> dict[str, Any]:
         row = await find(db, place.chat.id, message_id)
     if row is None:
         raise Refused("message_unknown")
-    final = row.state in (WITHDRAWN, TAKEN, DISMISSED, UNPROVEN) or row.state == "ended" and row.reason in _DONE
+    final = row.state in (WITHDRAWN, TAKEN, DISMISSED) or row.state == "ended" and row.reason in _DONE
     if final or headless_chat_kind(place.agent) is None:
         return delivery_of(row)
     said = await transport_for(place.agent, **place.chat_kw).delivery(message_id)
     if said.get("ok"):
+        if row.state == UNPROVEN and _is_withdrawn(said):
+            return delivery_of(row)  # MC has told it so, and that proves nothing
         known = said.get("delivery")
     elif said.get("error") == "message_unknown" and _never_came(said, row) and not _may_still_arrive(row):
         # MC stopped, or the daemon did, before it was handed over. Unless the
@@ -567,40 +586,50 @@ async def take_back(place: Place, message_id: str) -> dict[str, Any]:
 NOBODY_KNOWS = "nobody_knows"
 
 
-async def _unprovable(place: Place, message_id: str, row: ChatSentMessage | None) -> bool:
-    """The program does not know the id, and that proves nothing: the message
-    can have run under one before it, which kept no ids."""
+async def _programs_word(place: Place, message_id: str, row: ChatSentMessage | None) -> dict[str, Any]:
+    """What the program says about the message, with ``counts``: whether that
+    settles it. Not when it does not know the id and that proves nothing (it
+    can have run under one before, which kept no ids), and not when it calls
+    it withdrawn only because MC has told it so (:data:`UNPROVEN`)."""
     if row is not None and row.state == "lost":
-        return False
+        return {"counts": True}
+    doubted = row is not None and row.state in (UNPROVEN, DISMISSED)
     said = await transport_for(place.agent, **place.chat_kw).delivery(message_id)
     if said.get("error") == "unreachable":
         raise AcpChatUnreachableError("no answer")
     if said.get("error") != "message_unknown":
-        return False
+        return {**said, "counts": not (doubted and _is_withdrawn(said))}
     if row is not None:
-        return not _never_came(said, row)
+        return {**said, "counts": not doubted and _never_came(said, row)}
     async with database.async_session_maker() as db:
-        return await _in_journal(db, place.chat.id, message_id) is not None
+        return {**said, "counts": await _in_journal(db, place.chat.id, message_id) is None}
+
+
+def _is_withdrawn(said: dict[str, Any]) -> bool:
+    return said.get("ok") is True and _said(said.get("delivery"))["state"] == WITHDRAWN
 
 
 async def _withdraw(place: Place, message_id: str, row: ChatSentMessage | None) -> dict[str, Any]:
     """The program's answer, or :data:`NOBODY_KNOWS`. A message that can
     still be on its way is forbidden there in any case, so it cannot begin
     after this. MC notes first that it proves nothing (:data:`UNPROVEN`)."""
-    transport = transport_for(place.agent, **place.chat_kw)
-    noted = row is not None and row.state == UNPROVEN
-    if noted or await _unprovable(place, message_id, row):
+    word = await _programs_word(place, message_id, row)
+    if not word["counts"]:
         if row is None or row.state == DISMISSED or not _may_still_arrive(row):
             return {"error": NOBODY_KNOWS}  # nothing is on its way
-        if not noted and not await _write(place.chat.id, message_id, {"state": UNPROVEN, "reason": None}, as_seen=row):
+        if row.state != UNPROVEN and not await _write(
+                place.chat.id, message_id, {"state": UNPROVEN, "reason": None}, as_seen=row):
             return {"error": "unreachable"}  # it went on while MC asked
-        noted = True
-    answer = await transport.withdraw(message_id)
-    if (noted or row is not None and row.state == DISMISSED) and answer.get("ok") and not answer.get("text"):
-        # "Withdrawn", because MC has told it so. With the text it had the
-        # message after all, and that is certain.
-        return {"error": NOBODY_KNOWS}
-    return answer
+    answer = await transport_for(place.agent, **place.chat_kw).withdraw(message_id)
+    if not answer.get("ok") or answer.get("text"):
+        return answer  # with the text it had the message, and that is certain
+    if word["counts"] and not _is_withdrawn(word):
+        return answer
+    # "Withdrawn", and perhaps only because MC has told it so: also just now,
+    # for another device.
+    async with database.async_session_maker() as db:
+        now = await find(db, place.chat.id, message_id)
+    return {"error": NOBODY_KNOWS} if now is not None and now.state in (UNPROVEN, DISMISSED) else answer
 
 
 async def _take_back_without_program(place: Place, message_id: str, row: ChatSentMessage | None) -> dict[str, Any]:
@@ -644,7 +673,7 @@ async def dismiss(place: Place, message_id: str) -> None:
     runs = place.agent is not None and headless_chat_kind(place.agent) is not None
     if runs:
         try:
-            told = (row is None or row.state != UNPROVEN) and not await _unprovable(place, message_id, row)
+            told = (await _programs_word(place, message_id, row))["counts"]
         except AcpChatUnreachableError as exc:
             raise Refused("agent_unreachable") from exc
         if told:

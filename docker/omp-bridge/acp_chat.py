@@ -2852,7 +2852,8 @@ class ChatSession:
                     data=retry_data(text) if operator else None,
                 )
             elif code and not restart_failed:
-                self._emit_error(code, detail)
+                refused = code == model_errors.PROVIDER_ERROR and origin == ORIGIN_OPERATOR
+                self._emit_error(code, detail, data=retry_data(text) if refused else None)
         if stop is not None and not self._finish_stop(stop, end_turn):
             restart_failed = True
         if restart_failed and outcome["code"] is None:
@@ -3183,13 +3184,14 @@ class ChatSession:
         except OSError:
             return None, 0
 
-    def _omp_turn_line(self, mark: tuple[Optional[Path], int]
+    def _omp_turn_line(self, mark: tuple[Optional[Path], int], *, wait: bool = True
                        ) -> "Optional[model_errors.OmpTurnEnd]":
         """omp's line that ended this turn (and its retried attempts), from
         omp's OWN session file — None when there is none (no file,
         unreadable, a file that shrank, or no final line within the short
         wait)."""
-        for attempt in range(self._OMP_LINE_TRIES):
+        tries = self._OMP_LINE_TRIES if wait else 1
+        for attempt in range(tries):
             path = self._omp_session_file()
             if path is not None:
                 start = mark[1] if mark[0] == path else 0
@@ -3198,18 +3200,19 @@ class ChatSession:
                     end = model_errors.omp_turn_end(lines)
                     if end is not None:
                         return end
-            if attempt + 1 < self._OMP_LINE_TRIES:
+            if attempt + 1 < tries:
                 time.sleep(self._OMP_LINE_WAIT_S)
         return None
 
     def _judge_turn(self, stop_reason: str, final_text: str, error_text: str,
                     usage: Any, mark: tuple[Optional[Path], int]
                     ) -> "model_errors.ChatTurnVerdict":
-        """`model_errors.classify_chat_turn` with omp's line of this turn —
-        read only for a turn that ends like a lost model or has no text."""
+        """`model_errors.classify_chat_turn` with omp's line of this turn.
+        Waited for only when the turn may have failed; else what is there."""
         end = None
-        if model_errors.needs_omp_line(stop_reason, final_text, error_text):
-            end = self._omp_turn_line(mark)
+        if not error_text and stop_reason != "cancelled":
+            end = self._omp_turn_line(
+                mark, wait=model_errors.needs_omp_line(stop_reason, final_text, error_text))
         return model_errors.classify_chat_turn(
             stop_reason=stop_reason, final_text=final_text, error_text=error_text,
             usage=usage, omp_line=end.message if end is not None else None,
@@ -3755,11 +3758,13 @@ def _classify_turn(stop_reason: str, final_text: str, error_text: str,
     """
     if verdict is not None and verdict.kind == MODEL_UNREACHABLE:
         return MODEL_UNREACHABLE, verdict.detail
+    if verdict is not None and verdict.kind == model_errors.PROVIDER_ERROR:
+        return model_errors.PROVIDER_ERROR, verdict.detail
     if verdict is not None and verdict.kind == model_errors.ABORTED:
         return None, ""
     if error_text:
         code = "provider_error" if _PROVIDER_ERROR_RE.search(error_text) else "rpc_error"
-        return code, error_text
+        return code, model_errors.for_people(error_text) or code
     if stop_reason == "cancelled":
         return None, ""
     if stop_reason == "error":

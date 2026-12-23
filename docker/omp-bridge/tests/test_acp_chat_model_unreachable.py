@@ -39,7 +39,8 @@ Contract (docs/specs/chat-over-acp.md, "The model is not answering"):
 5. The engine stopped mid-request (omp's OWN error line: "stream timed
    out", "stream stalled", "socket connection was closed") -> the same
    card; never from the text alone and never in the task path.
-   Any other error (401, 429, ...) -> as before S1-R6 (its own card later).
+   Any other ``error`` line (400, 401, 429, ...) -> the card
+   ``provider_error``, by omp's field alone.
 6. Only when omp's file gives no answer (missing, unreadable, no final
    line in time): the END of the text (300 characters) must match AND the
    ACP stop reason is ``refusal`` OR the reply has no ``usage`` at all
@@ -417,14 +418,49 @@ def test_6b_the_error_wording_inside_the_models_words_is_never_cut(tmp_path):
 # ── 7–8. other errors and aborts ────────────────────────────────────────────
 
 
-def test_7_an_auth_error_line_is_unchanged(tmp_path):
-    """401/429 get their own card later (plan §14) — here: as before."""
+RAW = "\nraw-http-request=/tmp/box/.omp/profiles/mc-agent/logs/http-400-requests/17-x.json"
+
+
+@pytest.mark.parametrize("line, detail", [
+    ("400 The model says no. (type=invalid_request_error)" + RAW, "400 The model says no."),
+    (AUTH_TEXT, AUTH_TEXT),
+    ("429 Too many requests, slow down." + RAW, "429 Too many requests, slow down."),
+    ("The template refused it, see /srv/engine/logs/today.txt for more", "The template refused it, see … for more"),
+    ("raw-http-request=/tmp/x/y.json", "the provider gave no reason"),
+])
+def test_7_what_omp_calls_an_error_is_a_card_and_no_answer(tmp_path, line, detail):
+    """By omp's own field, whatever the words are. No path, no raw request."""
+    lines, sess = run_turn(tmp_path, {
+        "chunks": [line], "stopReason": "end_turn", "omp": [omp_assistant("error", error=line)]})
+    assert replies(lines) == [] and codes(lines) == ["provider_error"]
+    assert cards(lines)[0]["data"]["detail"] == detail
+    assert "raw-http-request" not in json.dumps(lines) and "/srv/" not in json.dumps(lines)
+    assert cards(lines)[0]["data"]["retryText"] == PROMPT, "his own message can be sent again"
+
+
+def test_7b_the_models_own_words_before_the_error_stay(tmp_path):
     lines, _ = run_turn(tmp_path, {
-        "chunks": [AUTH_TEXT], "stopReason": "end_turn",
-        "omp": [omp_assistant("error", error=AUTH_TEXT)],
-    })
-    assert replies(lines) == [AUTH_TEXT]
-    assert codes(lines) == []
+        "chunks": ["Half an answer.", AUTH_TEXT], "stopReason": "end_turn",
+        "omp": [omp_assistant("error", error=AUTH_TEXT)]})
+    assert replies(lines) == ["Half an answer."] and codes(lines) == ["provider_error"]
+
+
+@pytest.mark.parametrize("text", [
+    AUTH_TEXT, "The log says 429 Too many requests.", "It ends with raw-http-request=/tmp/a/b.json",
+    "ECONNREFUSED means that nobody listens there."])
+def test_7c_an_answer_about_errors_stays_an_answer(tmp_path, text):
+    lines, _ = run_turn(tmp_path, {
+        "chunks": [text], "stopReason": "end_turn", "usage": USAGE,
+        "omp": [omp_assistant("stop", content=[{"type": "text", "text": text}])]})
+    assert replies(lines) == [text] and codes(lines) == []
+
+
+def test_7d_an_ordinary_answer_waits_for_no_file(tmp_path, monkeypatch):
+    waited = []
+    monkeypatch.setattr(acp_chat.time, "sleep", waited.append)
+    lines, _ = run_turn(tmp_path, {
+        "chunks": ["All done."], "stopReason": "end_turn", "usage": USAGE}, omp_file=False)
+    assert replies(lines) == ["All done."] and acp_chat.ChatSession._OMP_LINE_WAIT_S not in waited
 
 
 @pytest.mark.parametrize("wording", ["Operation aborted", "Interrupted by user"])

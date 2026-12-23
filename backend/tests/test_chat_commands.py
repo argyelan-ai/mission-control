@@ -383,3 +383,19 @@ async def test_no_route_here_takes_an_agent():
     assert names and not {n for n in names if "agent" in n}
     assert "legacy_agent_id" not in Path(chat_commands.__file__).read_text()
     assert (app / "services" / "chat_place.py").read_text().count("legacy_agent_id") == 2
+
+
+async def test_too_many_chats_at_work_says_which(ask, wire, place):  # noqa: F811
+    """A place names ids; another agent's chats are not told by it."""
+    async with _db() as s:
+        strange = Chat(title="somebody else's", harness="omp")
+        s.add(strange)
+        await s.commit()
+        strange_id = strange.id
+    full = {"ok": False, "error": "chats_busy", "limit": 3, "chats": [str(place.more), str(strange_id), "x", None]}
+    wire.says |= {"config": full}
+    said = (409, {"detail": {"reason": "chats_busy", "limit": 3, "chats": [{"chatId": str(place.more), "title": "more"}]}})
+    assert await ask(place.own, "/mode", {"mode": "plan"}) == said
+    wire.says |= {"config": {"ok": False, "error": "chats_busy"}}
+    assert (await ask(place.own, "/mode", {"mode": "plan"}))[1]["detail"] == {"reason": "chats_busy", "limit": None, "chats": []}, \
+        "an older image"

@@ -571,6 +571,25 @@ def test_a_message_of_its_own_turn_stands_where_it_began(m):
     assert written(m, "turn_ended")[0]["ts"] == chat_journal.iso(now + 60_000)
 
 
+def test_an_error_line_of_omp_shows_no_path_and_no_raw_request(m):
+    said = "400 It says no. (type=x)\nraw-http-request=/tmp/box/logs/17.json"
+    m.turn_started("go")
+    report(m, "user", "u1", text="go")
+    chunk(m, said)
+    m.write_open()
+    assert m.journal.read_open()["prompt"]["text"]["text"] == "400 It says no.", "not even while it is being written"
+    report(m, "assistant", "a1", stop="error", error=said)
+    m.reply_done((said,))
+    m.turn_ended("error")
+    report(m, "custom", "n1", run="r2", custom="async-result", text="done")
+    report(m, "assistant", "a2", run="r2", stop="error", error=said)
+    m.now[0] += acp_journal_mapper.OWN_RETRY_MS + 1
+    m.settle_own()
+    assert [x["data"]["text"] for x in written(m, "entry") if x["kind"] == "error"] == ["400 It says no."]
+    assert [x["error"] for x in written(m, "ref") if "error" in x] == ["400 It says no."] * 2
+    assert "raw-http" not in json.dumps(written(m)) and "/tmp/box" not in json.dumps(written(m))
+
+
 def test_a_compaction_is_a_line_of_its_own(m):
     m.turn_started("go")
     m.report({"type": "compaction", "session": "s1", "id": "k1", "parent": "a1", "at": m.now[0] + 5,

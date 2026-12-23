@@ -1305,6 +1305,65 @@ async def test_the_program_has_the_whole_of_what_the_journal_cut(chat, daemon):
         assert await chat.back() == (200, back("the beginning and all the rest", origin=None))
 
 
+async def test_too_many_chats_at_work_keeps_nothing_and_says_which(chat, daemon):
+    async def full(*_a, **_k):
+        return {"ok": False, "error": "chats_busy", "limit": 3, "chats": [str(chat.id)]}
+
+    daemon.prompt = full
+    assert await chat.send("precious") == (409, {"detail": {
+        "reason": "chats_busy", "limit": 3, "chats": [{"chatId": str(chat.id), "title": "own"}]}})
+    assert await rows() == [], "the text is still in the field"
+
+
+async def _noted_and_never_told(chat, daemon):
+    """MC notes that nobody can tell, and the program does not hear the no."""
+    sending, arrives = await _on_its_way(chat, daemon)
+    withdraw = daemon.withdraw
+
+    async def no_answer(_id):
+        raise AcpChatUnreachableError("timeout")
+
+    daemon.withdraw = no_answer
+    assert await chat.back() == _no(503, "agent_unreachable")
+    daemon.withdraw = withdraw
+    assert [r.state for r in await rows()] == ["unproven"]
+    return sending, arrives
+
+
+async def test_what_arrived_although_it_was_forbidden_is_still_asked_for(chat, daemon, monkeypatch):
+    daemon.busy = True
+    sending, arrives = await _noted_and_never_told(chat, daemon)
+
+    async def nobody_notes(*_a):
+        pass
+
+    note = chat_messages._note
+    monkeypatch.setattr(chat_messages, "_note", nobody_notes)
+    arrives.set()
+    await sending
+    monkeypatch.setattr(chat_messages, "_note", note)
+    await a_while_later()
+    assert await chat.call("POST", f"/messages/{ID}/dismiss") == _no(409, "unsupported"), "it waits there and would run"
+    assert (await chat.ask())[1]["delivery"]["state"] == "queued"
+    assert await chat.back() == (200, back("precious")) and daemon.ledger[ID]["reason"] == "withdrawn"
+
+
+async def test_two_devices_take_back_what_nobody_can_tell(chat, daemon):
+    """The second one had read the row before the first one was told."""
+    sending, arrives = await _on_its_way(chat, daemon)
+    delivery = daemon.delivery
+
+    async def after_the_other(message_id):
+        daemon.delivery = delivery
+        assert await chat.back() == UNSURE
+        return await delivery(message_id)
+
+    daemon.delivery = after_the_other
+    assert await chat.back() == UNSURE
+    arrives.set()
+    await sending
+
+
 async def test_what_was_lost_is_certain_also_for_a_program_that_forgot_it(chat, daemon):
     daemon.busy = True
     await chat.send("precious")

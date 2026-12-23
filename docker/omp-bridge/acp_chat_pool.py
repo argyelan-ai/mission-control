@@ -872,7 +872,7 @@ class ChatPool:
                             and not self._evict_locked():
                         if stale is not None:
                             stale.close()
-                        return {"ok": False, "error": "chats_busy"}
+                        return self._full_locked()
                     opening = _Opening(self._factory(chat_id), inner)
                     self._opening[chat_id] = opening
                     owner = True
@@ -980,7 +980,7 @@ class ChatPool:
             fresh = chat is None
             if fresh:
                 if len(self._chats) >= self._max_open and not self._evict_locked():
-                    answer: Optional[dict] = {"ok": False, "error": "chats_busy"}
+                    answer: Optional[dict] = self._full_locked()
                 else:
                     answer = None
                     chat = self._factory(chat_id)
@@ -1135,6 +1135,12 @@ class ChatPool:
                 chat._open_journal("open_failed", chat._sink, chat._pinned)
             target = chat
         target._emit_error(CHAT_OPEN_FAILED, detail, text=_CHAT_OPEN_FAILED_TEXT, data=data)
+
+    def _full_locked(self) -> dict:
+        """Every place is taken by a chat that works; which ones, so that the
+        operator can end one."""
+        return {"ok": False, "error": "chats_busy", "limit": self._max_open,
+                "chats": [*self._chats, *self._opening]}
 
     def _evict_locked(self) -> bool:
         idle = [c for c in self._chats.values()

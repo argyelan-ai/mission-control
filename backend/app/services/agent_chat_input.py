@@ -475,9 +475,11 @@ class AcpChatRefusedError(Exception):
     become visible here — swallowed as a 204 the message would be lost
     without a trace (review #777)."""
 
-    def __init__(self, code: str):
+    def __init__(self, code: str, answer: dict | None = None):
         super().__init__(code)
         self.code = code
+        #: What the daemon said beside it (``chats_busy``: ``limit``, ``chats``).
+        self.answer = answer or {}
 
 
 #: Refusals the daemon writes into the transcript ITSELF as a ``chat_error`` card
@@ -485,7 +487,7 @@ class AcpChatRefusedError(Exception):
 _ACP_REFUSALS_WITH_CARD = frozenset({"queue_full"})
 
 
-def _raise_for_acp_refusal(error: str | None, slug: str) -> None:
+def _raise_for_acp_refusal(error: str | None, slug: str, answer: dict | None = None) -> None:
     """Translates a daemon refusal into the exception the router knows.
     Only returns if the chat already shows the refusal as a card."""
     if error == "busy":
@@ -505,7 +507,7 @@ def _raise_for_acp_refusal(error: str | None, slug: str) -> None:
     if error in _ACP_REFUSALS_WITH_CARD:
         logger.info("acp chat: refusal %s (slug=%s), shown as a card in the chat", error, slug)
         return
-    raise AcpChatRefusedError(str(error or "unknown"))
+    raise AcpChatRefusedError(str(error or "unknown"), answer)
 
 
 class AgentStartingError(Exception):
@@ -1051,7 +1053,7 @@ async def send_text(agent, text: str, *, origin: str | None = None,
             if not answer.get("ok"):
                 # Refused (``queue_full`` already shows as a card): nothing
                 # was reset, nothing to record.
-                _raise_for_acp_refusal(answer.get("error"), slug)
+                _raise_for_acp_refusal(answer.get("error"), slug, answer)
                 return None
             previous = bounded_id(answer.get("previousSessionId")) \
                 or bounded_id((state or {}).get("sessionId"))
@@ -1094,7 +1096,7 @@ async def send_text(agent, text: str, *, origin: str | None = None,
         if not answer.get("ok"):
             # The only thing that comes back here is a refusal the daemon already shows
             # as a card (``queue_full``); every other one becomes an exception.
-            _raise_for_acp_refusal(answer.get("error"), slug)
+            _raise_for_acp_refusal(answer.get("error"), slug, answer)
             return None
         duplicate = answer.get("duplicate") is True
         if not duplicate:
@@ -1576,7 +1578,7 @@ async def set_mode(agent, mode: str, *, chat_id: str | None = None) -> None:
             raise AgentBusyError()
         # Otherwise the daemon shows the refusal itself as a ``chat_error`` card;
         # the composer still has to know that the chip did not flip.
-        raise AcpChatRefusedError(str(error or "rejected"))
+        raise AcpChatRefusedError(str(error or "rejected"), answer)
 
 
 async def mode_capabilities(agent) -> dict[str, object]:

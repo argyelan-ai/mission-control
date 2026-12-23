@@ -68,9 +68,27 @@ DETAIL_CHARS = 240
 _RETRY_BUDGET_RE = re.compile(r"^\s*retry budget exhausted after \d+ retr(?:y|ies)\s*:\s*",
                               re.IGNORECASE)
 
+#: What of omp's error line is for a log and not for a person: where it put
+#: the raw request, the provider's type of the error, and any path.
+_NOT_FOR_PEOPLE = (
+    (re.compile(r"raw-http-request\s*=\s*\S*", re.IGNORECASE), " "),
+    (re.compile(r"\(\s*type\s*=\s*[\w.-]*\s*\)"), " "),
+    (re.compile(r"(?<![\w:/.<])~?/(?:[\w.@+-]+/)+[\w.@+-]*"), "…"),
+)
+#: Stop, in omp's words, on a line it still calls an error.
+_STOPPED_RE = re.compile(r"\babort", re.IGNORECASE)
+
 #: ``ChatTurnVerdict.kind``: the chat card's code, and "the turn was aborted".
 MODEL_UNREACHABLE = "model_unreachable"
+#: The model's side answered, and the answer was no: omp calls the turn's last
+#: message an ``error`` (400, 401, 429, 500 …).
+PROVIDER_ERROR = "provider_error"
 ABORTED = "aborted"
+
+#: A reason to wait for omp's line, never one to call it an error: the end
+#: of the text could be a refusal of the provider ("400 …").
+_LOOKS_REFUSED_RE = re.compile(r"(?<!\d)[45]\d\d(?!\d)|raw-http-request")
+REFUSED_TAIL_CHARS = 1000
 
 #: ``retryRecovery.status`` of an attempt omp retried: not the turn's end.
 _RETRIED = ("superseded", "recovered")
@@ -89,6 +107,15 @@ def unreachable_line(text: Any, *, keep_end: bool = False) -> Optional[str]:
 
 def _one_line(text: str) -> str:
     return " ".join(text.split())
+
+
+def for_people(text: Any) -> str:
+    """An error line as a chat may show it: one line, without paths and raw
+    requests."""
+    out = str(text or "")
+    for what, instead in _NOT_FOR_PEOPLE:
+        out = what.sub(instead, out)
+    return _one_line(out)[:DETAIL_CHARS]
 
 
 def _cut_end(text: str, line: str) -> Optional[str]:
@@ -223,16 +250,17 @@ NOTHING = ChatTurnVerdict()
 
 
 def needs_omp_line(stop_reason: str, final_text: str, error_text: str) -> bool:
-    """Whether omp's session file has to be asked about this turn: only a
-    turn whose text names a lost model somewhere (omp sends its error line
-    as the turn's text) or that has no text at all — an ordinary answer
-    never waits for the file. A prompt error decides on its own; a stopped
+    """Whether the chat WAITS for omp's line of this turn in its session
+    file: only for a turn whose text looks like omp's error line (it sends
+    that as the turn's text) or that has no text at all. An ordinary answer
+    never waits; the chat only looks whether the line is there already. A prompt error decides on its own; a stopped
     turn is the operator's decision."""
     if error_text or stop_reason == "cancelled":
         return False
     text = final_text or ""
     return (not text.strip() or bool(MODEL_UNREACHABLE_RE.search(text))
-            or bool(MODEL_STOPPED_RE.search(text)))
+            or bool(MODEL_STOPPED_RE.search(text))
+            or bool(_LOOKS_REFUSED_RE.search(text[-REFUSED_TAIL_CHARS:])))
 
 
 def _omp_error_line(message: str) -> Optional[str]:
@@ -241,7 +269,7 @@ def _omp_error_line(message: str) -> Optional[str]:
     mid-request (only here, on omp's own line) — else None."""
     if not MODEL_UNREACHABLE_RE.search(message) and not MODEL_STOPPED_RE.search(message):
         return None
-    return _one_line(message)[:DETAIL_CHARS]
+    return for_people(message)
 
 
 def classify_chat_turn(*, stop_reason: str, final_text: str, error_text: str = "",
@@ -255,10 +283,11 @@ def classify_chat_turn(*, stop_reason: str, final_text: str, error_text: str = "
     3. omp's final line of the turn (``omp_line``, its ``message``) decides
        when it is there: ``aborted`` -> ABORTED; ``error`` whose
        ``errorMessage`` matches MODEL_UNREACHABLE_RE or MODEL_STOPPED_RE ->
-       MODEL_UNREACHABLE, with omp's line cut off the END of the reply (in
-       any of its forms, ``omp_line_forms`` with ``omp_retried``: the
-       attempts' lines of this turn); anything else (a real answer, 401,
-       429, an ``error`` line that merely says "aborted") -> nothing.
+       MODEL_UNREACHABLE, any other ``error`` line -> PROVIDER_ERROR, both
+       with omp's line cut off the END of the reply (in any of its forms,
+       ``omp_line_forms`` with ``omp_retried``: the attempts' lines of this
+       turn); anything else (a real answer, an ``error`` line that merely
+       says "aborted") -> nothing.
     4. Fallback, only without omp's line (file missing, unreadable, not
        written in time): the END of the text matches MODEL_UNREACHABLE_RE
        AND (the stop reason is ``refusal`` — omp's error path — OR the reply
@@ -278,12 +307,14 @@ def classify_chat_turn(*, stop_reason: str, final_text: str, error_text: str = "
             return ChatTurnVerdict(ABORTED)
         message = omp_line.get("errorMessage")
         message = message if isinstance(message, str) else ""
-        line = _omp_error_line(message) if stop == "error" else None
-        if line is None:
+        if stop != "error" or not message.strip() or _STOPPED_RE.search(message):
             return NOTHING
+        line, kind = _omp_error_line(message), MODEL_UNREACHABLE
+        if line is None:
+            line, kind = for_people(message) or "the provider gave no reason", PROVIDER_ERROR
         forms = omp_line_forms(message, omp_retried)
         reply = reply_without_omp_line(text, forms)
-        return ChatTurnVerdict(MODEL_UNREACHABLE, line,
+        return ChatTurnVerdict(kind, line,
                                reply=None if reply == text else reply,
                                cut_forms=forms)
     line = unreachable_line(text[-UNREACHABLE_TAIL_CHARS:], keep_end=True)

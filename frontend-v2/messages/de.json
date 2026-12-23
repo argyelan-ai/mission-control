@@ -6787,6 +6787,7 @@
       "chat_archived": "der Chat ist im Archiv",
       "chat_record_disabled": "Chats werden hier nicht aufbewahrt",
       "agent_refused": "der Agent hat abgelehnt",
+      "chats_busy": "zu viele Chats dieses Agenten arbeiten gerade",
       "bad_answer": "die Antwort passt nicht zur Frage",
       "empty_file": "die Datei ist leer",
       "refused_code": "der Server hat es abgelehnt ({code})",

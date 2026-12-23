@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ANSWERS = {
     "first message": ("First answer, written slowly on purpose.", 0.4),
     "second message": ("Second answer.", 0.01),
+    "about errors": ("429 Too many requests means: wait. 401 Unauthorized means: look at the key.", 0.01),
     "long text": (" ".join(f"word{i}" for i in range(1200)), 0.004),
 }
 
@@ -34,6 +35,15 @@ class Model(BaseHTTPRequestHandler):
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
         newest = next((text_of(m) for m in reversed(asked["messages"]) if m["role"] == "user"), "")
+        for status in (400, 401, 429):
+            if f"refuse with {status}" in newest:
+                body = json.dumps({"error": {"message": "The stand says no.", "type": "invalid_request_error"}}).encode()
+                self.send_response(status)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
         words, pace = next((a for phrase, a in ANSWERS.items() if phrase in newest), ("ok", 0.01))
         self._head("text/event-stream")
 
