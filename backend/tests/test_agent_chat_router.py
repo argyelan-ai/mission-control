@@ -22,6 +22,7 @@ import asyncio
 import dataclasses
 import json
 import os
+import time
 import uuid
 
 import pytest
@@ -878,11 +879,13 @@ async def test_tailer_boss_state_from_mtime_never_permission_prompt(manager, fak
     """Boss/host agents have no capturable pane (capture_pane returns None
     for any non-cli-bridge runtime, unmocked here — real implementation) —
     state must fall back to the transcript-mtime heuristic and must never
-    report permission_prompt."""
+    report permission_prompt.
+
+    The file's age is set by hand, never waited for: with a window shrunk to
+    50 ms the first probe of a loaded machine came after it, and the state
+    was rightly idle from the start (see the next test)."""
     session_file = tmp_path / "sess1.jsonl"
     session_file.write_text("")
-
-    manager.STATE_ACTIVE_WINDOW_SECONDS = 0.05  # shrink so idle is reachable in-test
 
     agent = _StubAgent(agent_runtime="host", slug="boss")
     await manager.acquire("agent-1", session_file, agent)
@@ -895,7 +898,9 @@ async def test_tailer_boss_state_from_mtime_never_permission_prompt(manager, fak
             )
         )
 
-        # Let the (shrunk) active window lapse without touching the file.
+        # The file is last touched far outside the window.
+        long_ago = time.time() - 10 * manager.STATE_ACTIVE_WINDOW_SECONDS
+        os.utime(session_file, (long_ago, long_ago))
         assert await _wait_until(
             lambda: any(
                 d.get("kind") == "state" and d.get("status") == "idle"
@@ -907,6 +912,33 @@ async def test_tailer_boss_state_from_mtime_never_permission_prompt(manager, fak
         await manager.release("agent-1")
 
     assert not any(d.get("status") == "permission_prompt" for _, _, d in fake_broadcast)
+
+
+async def test_tailer_boss_state_of_a_file_older_than_the_window_is_idle_at_the_first_probe(
+    manager, fake_broadcast, tmp_path
+):
+    """What a loaded machine did to the old form of the test above: the first
+    probe came after the (shrunk) window, so the file was already old and the
+    state was idle without ever having been working. That is the product
+    telling the truth about the file's age, not a fault."""
+    session_file = tmp_path / "sess1.jsonl"
+    session_file.write_text("")
+    manager.STATE_ACTIVE_WINDOW_SECONDS = 0.05  # as the old test had it
+    long_ago = time.time() - 10
+    os.utime(session_file, (long_ago, long_ago))
+
+    agent = _StubAgent(agent_runtime="host", slug="boss")
+    await manager.acquire("agent-1", session_file, agent)
+    try:
+        assert await _wait_until(
+            lambda: any(d.get("kind") == "state" and d.get("status") == "idle" for _, _, d in fake_broadcast),
+            timeout=2.0,
+        )
+    finally:
+        await manager.release("agent-1")
+
+    states = [d.get("status") for _, _, d in fake_broadcast if d.get("kind") == "state"]
+    assert "working" not in states and "permission_prompt" not in states
 
 
 # ══════════════════════════════════════════════════════════════════════════
