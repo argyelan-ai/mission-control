@@ -21,6 +21,8 @@ const HAND_MS = 500;
 /** Further than the browser moves it by itself, when something around it changes. A
  *  search in the page tells of itself by nothing else. */
 const FAR = 120;
+/** For so long after its size changed the browser still moves things by itself. */
+const RESIZE_MS = 250;
 
 export function useFollow() {
   const box = useRef<HTMLDivElement | null>(null);
@@ -79,6 +81,7 @@ export function useFollow() {
     const inner = content.current;
     if (!el || !inner) return;
     toEnd();
+    let resized = -Infinity;
     const onScroll = () => {
       // Its own correction: what grew meanwhile still has to be evened out, so
       // the places held stay the old ones.
@@ -91,7 +94,11 @@ export function useFollow() {
       // less to scroll for a moment, and moved it by itself.
       if (up > 1 && el.scrollHeight >= height && gap > NEAR / 4) {
         const still = el.scrollHeight === height && el.clientHeight === room;
-        if (still || performance.now() - hand.current < HAND_MS || up > FAR) following.current = false;
+        const now = performance.now();
+        // The keyboard came or went, or the phone was turned: all of that room is free
+        // for a moment, before the field takes its share.
+        const byRoom = now - resized < RESIZE_MS || up <= el.clientHeight - room + 1;
+        if (now - hand.current < HAND_MS || (!byRoom && (still || up > FAR))) following.current = false;
         else if (following.current) return toEnd();
       } else if (gap <= NEAR) following.current = true;
       last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
@@ -100,6 +107,10 @@ export function useFollow() {
       if (!own) note();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
+    const view = window.visualViewport;
+    const onResize = () => void (resized = performance.now());
+    window.addEventListener("resize", onResize, { capture: true });
+    view?.addEventListener("resize", onResize, { capture: true });
     let tapped = -Infinity;
     const onHand = (e: Event) => {
       if (e.type === "pointerdown") tapped = performance.now();
@@ -123,6 +134,8 @@ export function useFollow() {
     grown.observe(inner);
     return () => {
       el.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize, { capture: true });
+      view?.removeEventListener("resize", onResize, { capture: true });
       for (const by of HANDS) el.removeEventListener(by, onHand);
       grown.disconnect();
     };
