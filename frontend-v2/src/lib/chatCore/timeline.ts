@@ -10,6 +10,9 @@ import { comparePosition, visibleEntries, type ChatStore, type Position } from "
 import { requestStep, toolStep, type FileChange, type Note, type Step } from "./steps";
 import type { ChatEntry, ChatStateDoc, Known, MessageEvent, PlanEvent, RequestEvent, SentAttachment, ToolEvent, TurnEvent, QueuedMessage } from "./types";
 
+/** Why a turn broke off when the agent's program is not there any more, or did not come up. */
+const PROGRAM_GONE = new Set(["process_exit", "rpc_error", "restarted", "chat_load_failed", "chat_open_failed"]);
+
 export type SentStatus =
   | { kind: "sent" }
   /** Held back while another turn runs. `down`: nothing runs, the agent's
@@ -234,8 +237,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   const begins = s.state?.turn?.status === "unknown" && !running.length;
   const waitsAs = (of: QueuedMessage["state"]) => (of === "handed_over" || (of === "queued" && begins) ? "starting" : of);
 
-  // The last answer broke off, and nothing took its place.
-  const down = s.state?.working === "no" && !running.length && ["error", "interrupted"].includes([...turns.values()].at(-1)?.reason ?? "");
+  const down = s.state?.working === "no" && PROGRAM_GONE.has([...turns.values()].at(-1)?.code ?? "");
 
   const items: TimelineItem[] = [];
   const turnItems = new Map<string, TurnItem>();
