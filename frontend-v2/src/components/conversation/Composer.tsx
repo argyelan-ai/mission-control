@@ -353,6 +353,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   const answer = async () => {
     if (!ready || !ask || !free) return;
     setAnswering(true);
+    session.sentHere();
     // The words stay in the field until the question has them.
     if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() }, ask.request.fingerprint)) draft.clear();
     setAnswering(false);

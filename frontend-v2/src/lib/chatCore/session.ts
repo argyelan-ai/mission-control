@@ -102,6 +102,9 @@ export interface ChatSnapshot {
   link: Link;
   away: Away | null;
   outbox: OutboxItem[];
+  /** Raised by everything the operator sends here: they want to see it. Not by
+   *  loading, not by the agent, and not by another device of theirs. */
+  went: number;
   /** Discarded just now, can still be brought back. */
   discarded: OutboxItem | null;
   /** Server messages this device is sending again right now. */
@@ -237,6 +240,7 @@ export class ChatSession {
       outbox: this.outboxStore.load().map((i) => (i.phase === "sending" ? { ...i, phase: "unconfirmed" } : i.reason === "signed_out" ? { ...i, reason: undefined } : i)),
       discarded: null,
       retrying: new Set(),
+      went: 0,
       kept: new Set(),
       stopping: null,
       stopOpen: null,
@@ -738,7 +742,7 @@ export class ChatSession {
     const item: OutboxItem = { messageId: this.newId(), text, attachments, after, createdAt: this.now(), triedAt: this.now(), phase: "sending" };
     this.outboxStore.save(item);
     this.outboxStore.wrote(item.messageId);
-    this.set({ outbox: [...this.snap.outbox, item] });
+    this.set({ outbox: [...this.snap.outbox, item], went: this.snap.went + 1 });
     void this.post(item);
     // Whoever writes on has seen what came in meanwhile.
     this.dismissLink();
@@ -844,9 +848,14 @@ export class ChatSession {
     const item = this.snap.outbox.find((i) => i.messageId === messageId);
     if (!item || (item.phase !== "failed" && item.phase !== "unconfirmed")) return;
     this.asking.delete(messageId);
-    this.setItem(messageId, { phase: "sending", reason: undefined, triedAt: this.now(), unsent: false });
+    // Sent again it stands at the end, where it will also be in the record.
+    this.keep({ ...item, phase: "sending", reason: undefined, triedAt: this.now(), unsent: false, after: this.end(), createdAt: this.now() });
+    this.sentHere();
     void this.post(item);
   };
+
+  /** Something of the operator's went out here: the view goes to the end. */
+  readonly sentHere = (): void => this.set({ went: this.snap.went + 1 });
 
   readonly discard = (messageId: string): void => {
     const item = this.itemOf(messageId);
@@ -920,7 +929,7 @@ export class ChatSession {
   readonly retrySent = async (item: MessageItem): Promise<void> => {
     const id = item.messageId;
     if (!id || this.snap.retrying.has(id)) return;
-    this.set({ retrying: new Set(this.snap.retrying).add(id) });
+    this.set({ retrying: new Set(this.snap.retrying).add(id), went: this.snap.went + 1 });
     try {
       const { duplicate } = await this.transport.again(id);
       this.ask();

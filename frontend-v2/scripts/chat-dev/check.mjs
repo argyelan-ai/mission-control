@@ -1045,6 +1045,53 @@ const CHECKS = {
     await p.btn(label).click();
     await until(async () => (await gap()) <= 1, "back at the end");
   },
+  "one's own message is in sight GES-15 SEN-01": async () => {
+    const p = await open("playground");
+    for (const n of [1, 2, 3, 4, 5, 6]) {
+      await p.say(`hello ${n}`);
+      await p.ended(n);
+    }
+    const box = p.page.locator("[data-scroller]");
+    const gap = () => box.evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
+    /** All of it between the edges of the conversation. */
+    const inSight = (l) => l.evaluate((e) => {
+      const [a, b] = [e.getBoundingClientRect(), e.closest("[data-scroller]").getBoundingClientRect()];
+      return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+    });
+    const mine = (text) => p.page.locator("article", { hasText: text }).last();
+    const up = async () => {
+      await box.evaluate((e) => e.scrollBy(0, -250));
+      await p.btn(T.toEnd).waitFor();
+    };
+    await up();
+    await p.say("short, from further up");
+    await until(() => inSight(mine("short, from further up")), "sent from further up, it is in sight", 2_000);
+    await p.ended(7);
+    await until(async () => (await gap()) <= 1, "and its answer is followed");
+
+    const head = p.turns.last().getByRole("button").first();
+    const y = (await head.boundingBox()).y;
+    await head.click();
+    await sleep(300);
+    same(Math.round((await head.boundingBox()).y), Math.round(y), "opened at the end, the row stays under the finger");
+    await p.say("short, after opening");
+    await until(() => inSight(mine("short, after opening")), "sent after opening the lowest steps, it is in sight", 2_000);
+    await p.ended(8);
+
+    await up();
+    await dev("down", { on: true });
+    await p.say("short, without a net");
+    const retry = p.page.locator("article", { hasText: "short, without a net" }).locator("xpath=..").getByRole("button", { name: T.message.retry, exact: true });
+    await retry.waitFor({ timeout: 60_000 });
+    await until(() => inSight(retry), "that it did not go out is in sight, with its button", 2_000);
+    await p.shot("05y-not-sent-in-sight");
+    await dev("down", { on: false });
+    await until(async () => !(await p.page.locator('[data-link="lost"]').count()), "connected again", 30_000);
+    await up();
+    await retry.evaluate((e) => e.click()); // where it is, without scrolling there
+    await until(() => inSight(mine("short, without a net")), "tried again, it is in sight", 2_000);
+    await p.ended(9);
+  },
   "going back in a very long chat GES-15 GES-03": async () => {
     const p = await open("very-long");
     const box = p.page.locator("[data-scroller]");
