@@ -104,9 +104,11 @@ class FakeSession:
     def message_op(self, op, message_id):
         return {"ok": False, "error": "not_waiting", "messageId": message_id, "op": op}
 
-    def cancel(self, take_back=False):
+    def cancel(self, take_back=False, turn=None):
+        if turn is not None and turn != "t-1":
+            return {"ok": False, "error": "turn_over"}
         self.cancelled += 1
-        return {"ok": True, **({"withdrawn": []} if take_back else {})}
+        return {"ok": True, **({"withdrawn": [], "asked": take_back} if take_back is not False else {})}
 
     def config(self, option_id, value):
         self.configs.append((option_id, value))
@@ -270,8 +272,12 @@ def test_chat_queue_and_new_session_ops_reach_the_session(bridge, monkeypatch):
         status, payload = _post(bridge, f"/chat/{op}", {"messageId": "m-1"})
         assert status == 200 and payload["error"] == "not_waiting", "an answer, not a failure"
         assert (payload["op"], payload["messageId"]) == (op, "m-1")
-    assert _post(bridge, "/chat/cancel", {"takeBack": True})[1] == {"ok": True, "withdrawn": []}
+    for wish in (True, ["m-1"], []):
+        assert _post(bridge, "/chat/cancel", {"takeBack": wish})[1] == {"ok": True, "withdrawn": [], "asked": wish}
     assert _post(bridge, "/chat/cancel")[1] == {"ok": True}
+    assert _post(bridge, "/chat/cancel_turn", {"turn": "t-1", "takeBack": []})[1] == {"ok": True, "withdrawn": [], "asked": []}
+    for over in ({"turn": "t-0"}, {}):
+        assert _post(bridge, "/chat/cancel_turn", over) == (200, {"ok": False, "error": "turn_over"})
 
 
 def test_new_session_hands_the_request_id_to_the_session(bridge, monkeypatch):

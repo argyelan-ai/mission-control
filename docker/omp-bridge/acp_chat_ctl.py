@@ -20,6 +20,7 @@ Examples:
     acp_chat_ctl.py new_session --json '{"mode": "queue", "requestId": "…"}'
     acp_chat_ctl.py config --json '{"id": "thinking", "value": "high"}'
     acp_chat_ctl.py cancel
+    acp_chat_ctl.py cancel_turn --json '{"turn": "t-…"}'   # only while that turn runs
     acp_chat_ctl.py prompt --json '{"text": "hi", "chatId": "<record chat uuid>"}'
     acp_chat_ctl.py chats
     acp_chat_ctl.py answer --json '{"id": "el-…", "action": "accept", "content": {"value": "Yes"}}'
@@ -48,7 +49,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acp_chat  # noqa: E402
 
 OPS = ("prompt", "cancel", "config", "state", "new_session", "queue_clear", "answer", "chats",
-       "switch", "stop_for_switch", "withdraw", "delivery")
+       "switch", "stop_for_switch", "withdraw", "delivery", "cancel_turn")
 
 EXIT_OK = 0
 EXIT_NOT_OK = 2

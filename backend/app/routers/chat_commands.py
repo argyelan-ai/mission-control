@@ -17,7 +17,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -209,8 +209,9 @@ async def dismiss_message(message_id: uuid.UUID, place: Place = Depends(holding_
 
 
 class CancelBody(BaseModel):
-    takeBack: bool = False
+    takeBack: bool | Annotated[list[uuid.UUID], Field(max_length=200)] = False
     stopId: uuid.UUID | None = None
+    turn: str | None = Field(default=None, min_length=1, max_length=80)
 
 
 @router.post("/cancel", status_code=202)
@@ -222,36 +223,42 @@ async def cancel(
     included. 202: the stop is under way; that it is over says the state's
     ``lastStop``. 409 ``nothing_running``. ``takeBack``: in the same step the
     waiting messages are taken back, and ``withdrawn`` has their texts; ``kept`` names
-    those that could not be taken back and still wait. ``stopId``: carried
+    those that could not be taken back and still wait. As a list of ids: only
+    these come back, and ``lost`` names the others, which can be sent again.
+    ``turn``: only while that turn runs, else 409 ``turn_over`` and nothing is
+    touched. ``stopId``: carried
     out once; the same id again gets the first answer, or 503
     ``stop_unknown`` when nobody has it."""
     body = body or CancelBody()
     # A repeat waits for the first one: no connection is held meanwhile.
     await release_session(session, route=request.url.path)
     if body.stopId is None:
-        return await _stop(place, body.takeBack)
+        return await _stop(place, body)
     async with _said_as_a_code(place):
-        return await chat_stops.once(place.chat.id, body.stopId, lambda: _stop(place, body.takeBack))
+        return await chat_stops.once(place.chat.id, body.stopId, lambda: _stop(place, body))
 
 
-async def _stop(place: Place, take_back: bool) -> dict[str, Any]:
+async def _stop(place: Place, body: CancelBody) -> dict[str, Any]:
+    take_back = [str(i) for i in body.takeBack] if isinstance(body.takeBack, list) else body.takeBack
     async with _said_as_a_code(place):
         if headless_chat_kind(place.agent) is None:
+            if body.turn is not None:
+                raise Refused("unsupported")  # nobody can say which turn runs
             await chat_input.send_keys(place.agent, ["Escape"], **place.chat_kw)
             return {"withdrawn": [], "kept": []}
         transport = transport_for(place.agent, **place.chat_kw)
         async with database.async_session_maker() as session:
             state = await read.state_of(session, place.chat)
-            back = take_back and await chat_messages.anything_waits(session, place.chat.id)
-        if state["canStop"] == "no":
+            back = take_back is not False and await chat_messages.anything_waits(session, place.chat.id)
+        if state["canStop"] == "no" and body.turn is None:
             # The document is a moment behind: a message sent just now may
             # have begun a turn it does not know yet. The daemon knows.
             now = await transport.state()
             if not (now.get("busy") or now.get("queue") or now.get("opening") or back):
                 raise Refused("nothing_running")
-        if take_back:
-            withdrawn, kept = await chat_messages.stop_and_take_back(place)
-            return {"withdrawn": withdrawn, "kept": kept}
+        if take_back is not False or body.turn is not None:
+            withdrawn, kept, lost = await chat_messages.stop_and_take_back(place, take_back, body.turn)
+            return {"withdrawn": withdrawn, "kept": kept, **({"lost": lost} if isinstance(take_back, list) else {})}
         await transport.cancel()
     return {"withdrawn": [], "kept": []}
 

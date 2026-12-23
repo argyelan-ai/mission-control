@@ -188,7 +188,15 @@ class ChatDaemon:
 
     #: `prompt` returns immediately (the turn runs async), `state` only reads
     #: memory — the op set is the spec's, nothing else is routed.
-    OPS = ("prompt", "cancel", "config", "state", "new_session", "queue_clear", "withdraw", "delivery")
+    OPS = ("prompt", "cancel", "cancel_turn", "config", "state", "new_session", "queue_clear", "withdraw", "delivery")
+    #: Ops of the chat daemon this bridge does not have, and why. A new op
+    #: stands in one of the two (test_acp_chat_ops.py).
+    WITHOUT = {
+        "answer": "the harness asks no questions over this way",
+        "switch": "a host agent has one chat",
+        "stop_for_switch": "a host agent has one chat",
+        "chats": "a host agent has one chat",
+    }
 
     def __init__(self, factory: Callable[[], Any]):
         self._factory = factory
@@ -306,9 +314,12 @@ class ChatDaemon:
                 answer = session.queue_clear()
             elif op in ("withdraw", "delivery"):
                 answer = session.message_op(op, payload.get("messageId"))
-            elif op == "cancel":
-                answer = session.cancel(take_back=True) if payload.get("takeBack") is True \
-                    else session.cancel()
+            elif op in ("cancel", "cancel_turn"):
+                take_back = payload.get("takeBack")
+                extra = {"take_back": take_back} if take_back is True or isinstance(take_back, list) else {}
+                if op == "cancel_turn":
+                    extra["turn"] = str(payload.get("turn") or "")
+                answer = session.cancel(**extra)
             elif op == "config":
                 answer = session.config(payload.get("id"), payload.get("value"))
             elif op == "state":

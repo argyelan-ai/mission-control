@@ -106,6 +106,8 @@ def _message(f: dict[str, Any], line: dict[str, Any]) -> None:
     held = next((m for m in f["queue"] if m["messageId"] == mid), None)
     if status == "lost" and held is not None:
         held["state"] = "lost"
+        if (reason := values.code(line.get("reason"))) is not None:
+            held["reason"] = reason
         return
     f["queue"] = [m for m in f["queue"] if m["messageId"] != mid]
     if status != "accepted" or len(f["queue"]) >= _MAX:

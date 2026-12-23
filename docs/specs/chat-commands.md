@@ -183,13 +183,22 @@ What crosses without anything dying:
 
 ### `POST /cancel`
 
-`{}`, or `takeBack` and `stopId`, as in `{"takeBack": true, "stopId": "<uuid>"}`. **Stop comes first and is one call.** It ends everything of the chat that works: the
+`{}`, or `takeBack`, `stopId` and `turn`, as in `{"takeBack": true, "stopId": "<uuid>"}`. **Stop comes first and is one call.** It ends everything of the chat that works: the
 running turn, and helpers that work on after the reply (`state.canStop`). With `takeBack` it then takes the waiting
 messages back, so that none of them begins the next turn.
 
 - **202** `{"withdrawn": [{"messageId", "text", "attachments", "origin"}], "kept": ["<id>"]}`: the stop is under way. That it is over the client learns
   from the turn entry and `state.lastStop`; until then it says "stopping". Of two devices that press Stop only
   one gets the texts, the other an empty list.
+- **`takeBack` as a list of ids**, `{"takeBack": ["<id>", …]}`: only these messages come back in `withdrawn`, the ones this device
+  wrote. Every other message that waits is **`lost` with `reason: "cancelled"`**: it stays in `state.queue` on every device as not
+  sent, and can be sent again under its id or taken back. The answer names them in `lost`. An id that does not wait any more is no error. A message that
+  reaches the agent only after the stop goes its way. `true` keeps its meaning: all of them come back.
+- **`turn`**: the id of a turn (`state.turn.turns[].id`). The stop counts only while that turn runs, and the agent's program decides that in
+  the same step as the stop. **409** `turn_over`: it was over already, and nothing was touched, no waiting message either. For a stop that was
+  pressed without a connection and is sent later. **409** `turn_not_alone`: the agent began that turn by itself and works on a message beside
+  it. The agent's program has one stop for both, so nothing was touched; a stop without `turn` ends both. **409** `unsupported`: this chat cannot tell its turns apart (another harness, or an older image),
+  and nothing was stopped.
 - **409** `nothing_running`: no error for the client. The server says it only when the state **and** the agent say so,
   and nothing waits that was to be taken back.
 - **No answer:** the texts may be taken back without any device having them. The client sends `DELETE` for each message
@@ -267,6 +276,8 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `agent_busy` | mode, send | try again in a moment |
 | 409 | `chats_busy` | send, again, mode; `limit` and `chats` are beside it | say how many chats of this agent can work at once and which ones do (`chats`: `[{"chatId", "title"}]`, can be empty), and try again when one is done. A chat at rest makes room by itself |
 | 409 | `nothing_running` | cancel | nothing |
+| 409 | `turn_over` | cancel, with `turn` | nothing: what was to be stopped is over |
+| 409 | `turn_not_alone` | cancel, with `turn` | say that the agent works on the next message now, and offer Stop again (without `turn`) |
 | 409 | `conflict` | answer | "already answered" |
 | 409 | `already_running` | take back | nothing: the agent has it |
 | 409 | `too_early` | dismiss | nothing yet: the message can still arrive; offer it again after a minute |

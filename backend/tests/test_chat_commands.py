@@ -219,6 +219,8 @@ async def test_stop_in_a_terminal_chat_is_the_key_it_always_was(ask, wire, make_
 
     monkeypatch.setattr(agent_chat_input, "send_keys", send_keys)
     assert await ask(chat_id, "/cancel", {}) == (202, {"withdrawn": [], "kept": []}) and keys == [(["Escape"], {})]
+    assert await ask(chat_id, "/cancel", {"turn": "t-1"}) == _no(409, "unsupported"), "nobody can say which turn runs"
+    assert len(keys) == 1, "and so no key is pressed"
 
 
 # ── Answers ──────────────────────────────────────────────────────────────
