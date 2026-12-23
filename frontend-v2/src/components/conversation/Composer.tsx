@@ -50,9 +50,10 @@ function WorkingFor({ since, waited }: { since: string; waited: number }) {
 const atDesk = () => window.matchMedia?.("(min-width: 768px) and (pointer: fine)").matches === true;
 
 /** A button in the line above the field: a full finger target that does not
- *  make the line higher. A long label breaks, it never leaves the screen. */
+ *  make the line higher. A long label breaks, it never leaves the screen. With
+ *  very large letters 44 px are still enough for a finger: the room is for words. */
 const LineButton = ({ onClick, disabled, variant = "ghost", children }: { onClick: () => void; disabled?: boolean; variant?: "ghost" | "outline"; children: ReactNode }) => (
-  <Button variant={variant} size="sm" className="h-auto min-h-7 max-w-full min-w-0 shrink text-left whitespace-normal text-ui-foreground" disabled={disabled} onClick={onClick}>{children}</Button>
+  <Button variant={variant} size="sm" className="h-auto min-h-7 max-w-full min-w-0 shrink text-left whitespace-normal text-ui-foreground @max-[16rem]:touch:min-h-[44px]" disabled={disabled} onClick={onClick}>{children}</Button>
 );
 
 /**
