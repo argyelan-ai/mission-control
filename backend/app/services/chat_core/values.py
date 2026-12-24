@@ -36,8 +36,22 @@ _DEPTH = 12
 # ── Signs that make a name read differently than it is ───────────────────
 
 #: Direction changers, and signs nobody sees. The joiners (U+200C/D) stay:
-#: scripts and emoji need them. So do tab and line feed.
-_HIDDEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\u00ad]")
+#: scripts and emoji need them. So do tab and line feed. Beside the control and
+#: direction signs: the tag signs (a whole sentence can be written in them), the
+#: variation selectors, the fillers that stand for a letter and are none, the
+#: grapheme joiner, Mongolian and Khmer signs without a shape, the braille blank,
+#: annotation anchors and musical formatting. The view has the same list
+#: (``frontend-v2/src/lib/chatCore/steps.ts``): ``docs/specs/hidden-signs.json``
+#: holds both, and both tests read it.
+_HIDDEN = re.compile(
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f"
+    "\u2028-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0d\ufeff\uffa0\ufff9-\ufffc"
+    "\U0001d173-\U0001d17a\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
+    # The two that make an emoji (or a text sign) stay after what takes them.
+    "|(?<![#*0-9\u00a9\u00ae\u203c\u2049\u2122\u2139\u2194-\u2199\u21a9\u21aa\u231a\u231b\u2328\u23cf"
+    "\u23e9-\u23f3\u23f8-\u23fa\u24c2\u25aa\u25ab\u25b6\u25c0\u25fb-\u25fe\u2600-\u27bf\u2934\u2935"
+    "\u2b05-\u2b07\u2b1b\u2b1c\u2b50\u2b55\u3030\u303d\u3297\u3299\U0001f000-\U0001faff])[\ufe0e\ufe0f]"
+)
 
 
 def shown(text: str) -> str:
@@ -387,3 +401,10 @@ def entry(kind: str, data: Any) -> dict[str, Any]:
     return shaped(ENTRY[kind], data, _ALWAYS[kind])
 
 
+def question(data: Any) -> dict[str, Any]:
+    """What a question asks, as the chat core keeps it."""
+    asked = shaped(ASKED["question"], data, ("message", "schema"))
+    if asked.get("plan_approval") and (asked.get("plan_cut") or not isinstance(data, dict) or data.get("plan_whole") is not True):
+        # Only what is said to be whole can be approved.
+        asked = {**asked, "plan_cut": True, "schema": without_approval(asked["schema"], said=asked.get("plan_cut") is True)}
+    return asked
