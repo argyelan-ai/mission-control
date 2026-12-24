@@ -821,15 +821,31 @@ _OF_A_PLAN = re.compile(r"\bplan\b", re.I)
 _TO_START = re.compile(r"\b(?:approve|accept|confirm|start|begin|implement|execute|carry out|proceed|go ahead|ready)\b", re.I)
 
 
-def asks_for_a_plan(message: Any, schema: Optional[dict[str, Any]]) -> bool:
+def asks_for_a_plan(message: Any, schema: Optional[dict[str, Any]], can_be: Callable[[str], bool]) -> bool:
     """THE one place that recognises omp's question whether a plan may be
-    carried out. Generous: its first line speaks of a plan and of starting it,
-    or it has one of the choices, in whatever shape. Taken for an ordinary
-    question it would offer to approve twelve lines of a plan. The caller has
-    seen to it that this is no form of the agent's own questions."""
-    line = next(iter(str(message or "").strip().split("\n")), "")
-    return bool(_OF_A_PLAN.search(line) and _TO_START.search(line)) \
-        or any(v.strip().casefold() in _PLAN_CHOICES for v in _choice_words(schema))
+    carried out: by its sentence or one of its choices, in whatever shape; or,
+    in other words, when its first line speaks of a plan and of starting it
+    and ``can_be`` says that there is one now. Taken for an ordinary question
+    it would offer to approve twelve lines of a plan; an ordinary question
+    taken for it cannot be answered. The caller has seen to it that this is no
+    form of the agent's own questions."""
+    text = str(message or "").strip()
+    if _PLAN_ASKED.match(text) or any(v.strip().casefold() in _PLAN_CHOICES for v in _choice_words(schema)):
+        return True
+    line = text.split("\n")[0]
+    return bool(_OF_A_PLAN.search(line) and _TO_START.search(line)) and can_be(text)
+
+
+def shows_a_plan(session_file: Optional[Path], message: str) -> bool:
+    """Can what stands behind the first line be a plan of this session? One
+    that nobody can read, or too many to look at, can always be."""
+    shown = {line.strip() for line in message.split("\n")[1:]} - {""}
+    if not shown or (files := _plan_files(session_file)) is None:
+        return False
+    if len(files) > _PLANS:
+        return True
+    texts = map(_read_beginning, files)
+    return any(text is None or next(filter(None, map(str.strip, text.split("\n"))), None) in shown for text in texts)
 
 
 def _choice_words(schema: Optional[dict[str, Any]]) -> list[str]:
@@ -895,19 +911,24 @@ class Plan:
     files: tuple[Path, ...]
 
 
-def find_plan(session_file: Optional[Path], title: Optional[str], shown: Optional[str]) -> Optional[Plan]:
-    """The plan file of this session that omp asks about, and all of it. None
-    when it is not certain which one that is."""
-    if session_file is None or shown is None:
+def _plan_files(session_file: Optional[Path]) -> Optional[list[Path]]:
+    """The plans of this session, a link as well (it is never followed). None:
+    there is no folder that could be looked at."""
+    if session_file is None:
         return None
     folder = session_file.with_suffix("") / "local"
     try:
         if folder.is_symlink() or folder.parent.is_symlink():
             return None
-        files = [p for p in folder.iterdir() if re.search(r"plan\.md$", p.name, re.I) and (p.is_symlink() or p.is_file())]
+        return [p for p in folder.iterdir() if re.search(r"plan\.md$", p.name, re.I) and (p.is_symlink() or p.is_file())]
     except OSError:
         return None
-    if len(files) > _PLANS:
+
+
+def find_plan(session_file: Optional[Path], title: Optional[str], shown: Optional[str]) -> Optional[Plan]:
+    """The plan file of this session that omp asks about, and all of it. None
+    when it is not certain which one that is."""
+    if shown is None or (files := _plan_files(session_file)) is None or len(files) > _PLANS:
         return None
     # One that cannot be read counts: it can be the one that is meant.
     return _which_plan([p for p in files if (text := _read_beginning(p)) is None or _as_omp_shows(text) == shown], title)

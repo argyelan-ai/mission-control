@@ -602,3 +602,29 @@ if __name__ == "__main__":
             else:
                 fn()
             print("PASS", name)
+
+
+@pytest.mark.parametrize("prop, good, bad", [
+    ({"type": "string", "enum": []}, [], ["", "x"]),
+    ({"type": "string", "oneOf": []}, [], ["", "x"]),
+    ({"type": "string", "enum": ["a", "b"], "oneOf": [{"const": "b"}, {"const": "c"}]}, ["b"], ["a", "c"]),
+    ({"type": "string", "enum": ["a"], "oneOf": [{"const": "c"}]}, [], ["a", "c"]),
+    ({"type": "string"}, ["anything", ""], [1]),
+    ({"type": "array", "items": {"anyOf": []}}, [[]], [["x"], "x"]),
+    ({"type": "array", "items": {"anyOf": [{"const": "a"}]}}, [["a"], []], [["b"], ["a", "b"], [1]]),
+    ({"type": "array", "items": {}}, [["x"], []], [[1]]),
+    ({"type": "array"}, [["x"], []], ["x"]),
+], ids=["no enum", "no oneOf", "both", "both and nothing in common", "free text", "no anyOf", "anyOf", "free list", "no items"])
+def test_only_what_is_offered_is_an_answer(prop, good, bad):
+    """A list of choices with nothing in it offers nothing. No list at all is free text."""
+    schema = {"type": "object", "properties": {"q": prop}, "required": ["q"]}
+    assert [acp_chat.validate_content(schema, {"q": v}) for v in good] == [None] * len(good)
+    assert all(acp_chat.validate_content(schema, {"q": v}) for v in bad)
+
+
+def test_the_form_keeps_whether_there_was_a_list_at_all():
+    clean = acp_chat.clean_schema({"type": "object", "properties": {
+        "a": {"type": "array", "items": {"type": "string"}}, "b": {"type": "array", "items": {"anyOf": []}}, "c": {"type": "array"}}})["properties"]
+    assert acp_chat.validate_content({"properties": {"a": clean["a"]}}, {"a": ["free"]}) is None
+    assert acp_chat.validate_content({"properties": {"c": clean["c"]}}, {"c": ["free"]}) is None
+    assert acp_chat.validate_content({"properties": {"b": clean["b"]}}, {"b": ["free"]}) is not None

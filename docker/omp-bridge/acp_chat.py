@@ -4362,12 +4362,19 @@ class ChatSession:
             self._ask_permission(rpc_id, acp_chat_events.tool_question_asked(about, params["message"], call, given), call, by_question=True)
             return
         message = str(params.get("message") or "")
-        if is_plan_approval(message, schema):
+        if is_plan_approval(message, schema, self._can_be_about_a_plan):
             sentence, title, shown = acp_chat_events.plan_asked(message)
             self._ask_plan(rpc_id, sentence, title, shown, acp_chat_events.find_plan(self._omp_session_file(), title, shown),
                            acp_chat_events.plan_choices(schema))
             return
         self._ask_question(rpc_id, message.strip()[:_MAX_MESSAGE_CHARS], schema)
+
+    def _can_be_about_a_plan(self, message: str) -> bool:
+        """omp asks for it in plan mode. Else only a plan of this session that
+        the question can be showing makes it one."""
+        with self._lock:
+            mode = PLAN_MODE in (self._config_value("mode"), self._choices.get("mode"))
+        return mode or acp_chat_events.shows_a_plan(self._omp_session_file(), message)
 
     def _ask_plan(self, rpc_id: Any, sentence: str, title: Optional[str], shown: Optional[str], found: "Optional[acp_chat_events.Plan]",
                   values: list[str]) -> None:
@@ -5082,7 +5089,8 @@ def clean_schema(raw: Any) -> Optional[dict]:
             clean["default"] = prop["default"]
         if ptype == "array":
             items = prop.get("items") if isinstance(prop.get("items"), dict) else {}
-            clean["items"] = {"anyOf": _choices(items.get("anyOf") or items.get("oneOf"))}
+            offered = items.get("anyOf") if items.get("anyOf") is not None else items.get("oneOf")
+            clean["items"] = {"anyOf": _choices(offered)} if offered is not None else {}
         properties[key[:64]] = clean
         if len(properties) >= _MAX_PROPERTIES:
             break
@@ -5095,18 +5103,20 @@ def clean_schema(raw: Any) -> Optional[dict]:
     return schema
 
 
-def is_plan_approval(message: str, schema: dict) -> bool:
+def is_plan_approval(message: str, schema: dict, can_be: Callable[[str], bool] = lambda _message: False) -> bool:
     """omp asks whether a plan may be carried out. The agent's own questions
-    have fields of their own, and are none, whatever they say."""
-    return not acp_journal_mapper._is_ask_form(schema or {}) and acp_chat_events.asks_for_a_plan(message, schema)
+    have fields of their own, and are none, whatever they say. ``can_be``: is
+    there a plan now that a question in other words can be about?"""
+    return not acp_journal_mapper._is_ask_form(schema or {}) and acp_chat_events.asks_for_a_plan(message, schema, can_be)
 
 
 def _allowed_values(prop: dict) -> Optional[set]:
-    if prop.get("enum"):
-        return set(prop["enum"])
-    if "oneOf" in prop:  # none at all: nothing is allowed
-        return {c["const"] for c in prop["oneOf"]}
-    return None
+    """What is offered; both lists together where there are both. A list with
+    nothing in it offers nothing. None: there is no list, any text is one."""
+    lists = [set(prop["enum"])] if "enum" in prop else []
+    if "oneOf" in prop:
+        lists.append({c["const"] for c in prop["oneOf"]})
+    return set.intersection(*lists) if lists else None
 
 
 def validate_content(schema: dict, content: Any) -> Optional[str]:
@@ -5134,9 +5144,10 @@ def validate_content(schema: dict, content: Any) -> Optional[str]:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 return f"{key!r} must be a number"
         elif ptype == "array":
-            choices = {c["const"] for c in (prop.get("items") or {}).get("anyOf") or []}
+            items = prop.get("items") or {}
+            choices = {c["const"] for c in items["anyOf"]} if "anyOf" in items else None
             if not isinstance(value, list) or not all(
-                isinstance(v, str) and (not choices or v in choices) for v in value
+                isinstance(v, str) and (choices is None or v in choices) for v in value
             ):
                 return f"{key!r} must be a list of the offered choices"
     for key in schema.get("required") or []:

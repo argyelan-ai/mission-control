@@ -150,6 +150,7 @@ def test_a_plan_asked_about_in_another_shape_is_whole_as_well(chat, asked):
 ], ids=["another first word", "all words", "only the choices tell", "other choices", "blank lines before it", "another order", "yes or no", "another field"])
 def test_a_plan_asked_about_in_unknown_words_offers_only_what_is_known_not_to_start_it(chat, asked, offers):
     """No file fits, or nobody can say which: then nothing may be approved."""
+    in_plan_mode(chat)
     chat.client.ask(7, asked)
     card = cards(chat)[0]
     assert card["planApproval"] is card["planCut"] is True and [v for v, _ in offered(card)] == offers
@@ -158,6 +159,55 @@ def test_a_plan_asked_about_in_unknown_words_offers_only_what_is_known_not_to_st
         assert chat.answer(card["elicitationId"], "accept", {"value": value})["error"] == "bad_content", value
     assert chat.client.replies == []
     assert chat.answer(card["elicitationId"], "decline")["ok"]
+
+
+def in_plan_mode(sess, mode="plan"):
+    with sess._lock:
+        sess._config_options = [{"id": "mode", "currentValue": mode, "options": [{"value": "default"}, {"value": "plan"}]}]
+
+
+ORDINARY = ["Which plan should I start with?", "Ready to begin with the plan of the garden?", f"Accept this plan?\n\n{SHOWN}"]
+
+
+@pytest.mark.parametrize("message", ORDINARY)
+@pytest.mark.parametrize("beside", ["no plan", "another plan", "a folder of links"])
+def test_words_alone_make_no_approval_of_a_plan(chat, tmp_path, message, beside):
+    """Not in plan mode, and no plan it can be about: it can be answered."""
+    if beside == "another plan":
+        (chat.plans / "old-plan.md").write_text("# Something else\n\nLong ago.")
+    elif beside == "a folder of links":
+        chat.plans.rmdir()
+        chat.plans.symlink_to(tmp_path)
+    chat.client.ask(7, reworded(message, ("First", "Second")))
+    card = cards(chat)[0]
+    assert card["planApproval"] is False and not {"planCut", "planWhole"} & set(card)
+    assert chat.answer(card["elicitationId"], "accept", {"value": "Second"})["ok"] and len(chat.client.replies) == 1
+
+
+@pytest.mark.parametrize("why", ["plan mode", "chosen, not heard yet", "its plan is there", "a plan nobody can read", "too many plans"])
+def test_words_and_a_plan_it_can_be_about_make_one(chat, tmp_path, monkeypatch, why):
+    message = ORDINARY[2]
+    if why == "plan mode":
+        in_plan_mode(chat)
+    elif why == "chosen, not heard yet":
+        chat._choices["mode"] = "plan"
+    elif why == "its plan is there":
+        (chat.plans / "notes-plan.md").write_text(LONG + " And more.")
+    elif why == "a plan nobody can read":
+        (chat.plans / "notes-plan.md").symlink_to(tmp_path / "gone.md")
+    else:
+        monkeypatch.setattr(wire, "_PLANS", 1)
+        for n in range(2):
+            (chat.plans / f"{n}-plan.md").write_text("# Something else")
+    chat.client.ask(7, reworded(message, ("First", "Second")))
+    assert cards(chat)[0]["planApproval"] is cards(chat)[0]["planCut"] is True and offered(cards(chat)[0]) == []
+
+
+def test_a_question_that_shows_nothing_is_about_no_file(chat, tmp_path):
+    (chat.plans / "notes-plan.md").symlink_to(tmp_path / "gone.md")
+    (chat.plans / "other-plan.md").write_text("")
+    chat.client.ask(7, reworded(ORDINARY[0], ("First", "Second")))
+    assert cards(chat)[0]["planApproval"] is False
 
 
 @pytest.mark.parametrize("message, field", [
