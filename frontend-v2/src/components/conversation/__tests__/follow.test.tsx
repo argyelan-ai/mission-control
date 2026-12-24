@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
-import { FakeServer, answer, said, thought, turn } from "@/lib/chatCore/__tests__/fakeServer";
+import { FakeServer, answer, said, state, thought, turn } from "@/lib/chatCore/__tests__/fakeServer";
 import { Refused, type Transport } from "@/lib/chatCore/transport";
 import type { EntryEvent } from "@/lib/chatCore/types";
 import { ConversationView } from "../ConversationView";
@@ -627,6 +627,23 @@ describe("a card that waits, while something writes without a pause", () => {
     await tick();
     await grow(10);
     expect(top).toBe(end());
+    await grow(100);
+    expect(top).toBe(end());
+  });
+
+  it("while it stands there the way to the end stays offered, also when the browser tells of its own scrolling", async () => {
+    await open({ type: "permission", ...yes });
+    headAt += 90;
+    await grow(300);
+    fireEvent.scroll(box());
+    expect(screen.getByRole("button", { name: new RegExp(`^${en.conversation.toEnd}`) })).toBeInTheDocument();
+  });
+
+  it("one that this person may not answer holds nothing", async () => {
+    await open({ type: "permission", ...yes });
+    await act(async () => server.push({ type: "state", state: state(9, { working: "yes", canSend: false } as object) }));
+    await tick();
+    expect(document.querySelector("[data-waits]")).toBeNull();
     await grow(100);
     expect(top).toBe(end());
   });
