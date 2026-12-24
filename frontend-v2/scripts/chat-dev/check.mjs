@@ -635,6 +635,27 @@ const CHECKS = {
       await writer;
     }
     await until(() => p.page.evaluate(() => { const b = document.querySelector("[data-scroller]"); return b.scrollHeight - b.clientHeight - b.scrollTop <= 1; }), "answered, the end is followed again");
+    // A long plan of which only the text is in sight: also when steps come above it.
+    await dev("reset");
+    const q = await open("playground");
+    await q.say("propose it");
+    const text = q.page.locator("[data-plan]");
+    await text.waitFor();
+    const { turn } = (await q.look()).entries.find((e) => e.event.kind === "request");
+    const step = (n) => dev("put", { chat: "playground", key: `step${n}`, turn, event: { kind: "tool", tool_kind: "execute", name: "bash", title: `$ step ${n}`, status: "done", result: "x" } });
+    await step(0);
+    await q.page.locator('section[data-turn] button[aria-expanded="false"]').last().click();
+    await q.page.locator("[data-step]").first().waitFor();
+    await sleep(600);
+    const stood = (await text.boundingBox()).y;
+    for (let n = 1; n <= 15; n++) {
+      await step(n);
+      await put("beside", n);
+      await sleep(90);
+      const { y } = await text.boundingBox();
+      assert(Math.abs(y - stood) < 2, `the text of a long plan stays where it is read (${y - stood} px)`);
+    }
+    assert((await q.page.locator("[data-step]").count()) > 10, "and there was something above it");
   },
   "permission GES-16": async () => {
     if (server.real) await dev("permissions");

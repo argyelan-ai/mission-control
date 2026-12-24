@@ -21,6 +21,8 @@ const HAND_MS = 500;
 /** Further than the browser moves it by itself, when something around it changes. A
  *  search in the page tells of itself by nothing else. */
 const FAR = 120;
+/** Under the buttons of a card that comes up to be answered: not flush with the edge. */
+const AIR = 12;
 /** So long after it was sent a message can still be drawn anew. */
 const SENT_MS = 10_000;
 /** A second tap comes within this. */
@@ -93,7 +95,7 @@ export function useFollow() {
     const part = card.querySelector("[data-buttons]") ?? card;
     const [at, frame] = [part.getBoundingClientRect(), el.getBoundingClientRect()];
     const stood = waits.current.find((w) => w.part === part)?.top ?? at.top;
-    return { card, part, top: Math.max(frame.top, Math.min(stood, frame.top + el.clientHeight - at.height)) };
+    return { card, part, top: Math.max(frame.top, Math.min(stood, frame.top + el.clientHeight - at.height - AIR)) };
   };
 
   const toEnd = useCallback(() => {
@@ -137,7 +139,7 @@ export function useFollow() {
     const { part, top } = held;
     const at = part.getBoundingClientRect();
     // The keyboard came, or the button below: as far up as the buttons need.
-    const over = Math.min(at.height, el.clientHeight) + top - el.getBoundingClientRect().top - el.clientHeight;
+    const over = Math.min(at.height + AIR, el.clientHeight) + top - el.getBoundingClientRect().top - el.clientHeight;
     const to = part === held.card || over <= 0 ? top : top - over;
     if (Math.abs(at.top - to) > 0.5) el.scrollTop += at.top - to;
     last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
