@@ -233,6 +233,8 @@ describe("what the browser moves is not the reader", () => {
     top -= 60;
     height += 20;
     event();
+    fireEvent.pointerUp(window);
+    await tick();
     expect(top).toBe(end());
   });
 
@@ -299,6 +301,8 @@ describe("what the browser moves is not the reader", () => {
     top -= 60;
     height += 20;
     event();
+    fireEvent.pointerUp(row);
+    await tick();
     expect(top).toBe(end());
   });
 
@@ -332,4 +336,57 @@ it("measuring the field does not change the room of the conversation", async () 
   expect(held[0]).toBe("auto/96px");
   expect(field.parentElement!.style.minHeight).toBe("");
   expect(field.style.height).toBe("48px");
+});
+
+describe("a finger on the conversation", () => {
+  const box = () => document.querySelector("[data-scroller]")!;
+  const permission = async () => {
+    server.write("t", turn("running", { message: "x" }), { turn: "T" });
+    server.write("p", { kind: "request", type: "permission", status: "open", message: "rm -rf build", fingerprint: "f", choices: [{ id: "yes", kind: "allow_once", name: "Allow" }, { id: "no", kind: "reject_once", name: "Reject" }] } as unknown as EntryEvent, { turn: "T" });
+    await show();
+    await tick(2_000);
+    act(() => screen.getByRole("button", { name: en.conversation.toEnd, hidden: true }).click());
+    await tick(2_000);
+  };
+
+  it("scrolls up as slowly as it likes, also while a card is open that looks where it stands", async () => {
+    await permission().catch(() => {});
+    await scrollTo(end());
+    for (let i = 0; i < 60; i++) {
+      fireEvent.touchMove(box());
+      top -= 1;
+      fireEvent.scroll(box());
+      await tick(17);
+    }
+    expect(end() - top).toBe(60);
+    await tick(2_000);
+    await grow(200);
+    expect(end() - top).toBe(260);
+  });
+
+  it("while it is down on something nothing moves under it; after that the end is followed again", async () => {
+    await show();
+    await scrollTo(end());
+    const before = top;
+    const on = document.querySelector("section[data-turn] button")!;
+    fireEvent.pointerDown(on);
+    await grow(80);
+    await grow(80);
+    expect(top).toBe(before);
+    fireEvent.pointerUp(on);
+    await tick();
+    expect(top).toBe(end());
+  });
+
+  it.each(["pointercancel", "blur"])("a press that ends without a release (%s) does not hold it for ever", async (how) => {
+    await show();
+    await scrollTo(end());
+    fireEvent.pointerDown(document.querySelector("section[data-turn] button")!);
+    await grow(80);
+    fireEvent(window, new Event(how));
+    await tick();
+    expect(top).toBe(end());
+    await grow(80);
+    expect(top).toBe(end());
+  });
 });
