@@ -588,7 +588,9 @@ const CHECKS = {
     else await p.page.mouse.move(x, y), await p.page.mouse.down();
     await put("more", 4);
     await sleep(120);
-    same(Math.round((await allow.boundingBox()).y), Math.round(box.y), "what is written meanwhile moves nothing under the finger");
+    // A pressed button shrinks a little by itself.
+    const moved = Math.abs((await allow.boundingBox()).y - box.y);
+    assert(moved < 2, `what is written meanwhile moves nothing under the finger (${moved} px)`);
     if (PHONE) await touch("touchEnd");
     else await p.page.mouse.up();
     await p.ended(1);
@@ -1659,6 +1661,7 @@ const CHECKS = {
     await go("Red");
     const ring = await p.page.evaluate(() => { const c = getComputedStyle(document.activeElement); return c.outlineStyle !== "none" || c.boxShadow !== "none"; });
     assert(ring, "what has the focus is seen");
+    await until(async () => p.page.evaluate(() => !document.activeElement.getAttribute("aria-disabled")), "and opens a moment after it came", 5_000);
     await keys.press("Enter");
     await p.ended(1);
     if (PHONE) await p.field.focus();
