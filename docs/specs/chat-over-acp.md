@@ -807,7 +807,7 @@ previous daemon still listed are marked `expired` at start. URL-mode requests
 and unusable schemas are declined at once. Plan mode needs no op of its own:
 `config` with `{"id":"mode","value":"plan"|"default"}`; `current_mode_update`
 updates the `mode` row of `configOptions` and writes a quiet `custom`/`acp-mode`
-line (`data = {modeId}`); `session_info_update` is mirrored as `sessionInfo`.
+line (`data = {modeId}`); `session_info_update` is mirrored as `sessionInfo`. omp never sends a title: the daemon asks omp once for a short one (`acp_chat_title.py`, [omp-bridge README](../../docker/omp-bridge/README.md)), stores it as `sessionInfo.title` only while that is empty, and keeps the time of its try as `titleTried` (one try per chat and hour).
 Backend: `POST /agents/{id}/chat/elicitation/{elicitation_id}` (admin, 409
 `elicitation_not_pending`), `POST /agents/{id}/chat/mode` (admin; only values in
 `capabilities.modeOptions`, which lists modes only when the agent reports at

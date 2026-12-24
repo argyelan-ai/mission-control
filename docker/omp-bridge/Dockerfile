@@ -167,6 +167,8 @@ COPY acp_chat_events.py   /opt/omp-bridge/acp_chat_events.py
 COPY acp_chat.py          /opt/omp-bridge/acp_chat.py
 COPY acp_chat_pool.py     /opt/omp-bridge/acp_chat_pool.py
 COPY acp_chat_delivery.py /opt/omp-bridge/acp_chat_delivery.py
+# The chat's title, asked of omp once (acp_chat_title.py); acp_chat.py imports it at start.
+COPY acp_chat_title.py    /opt/omp-bridge/acp_chat_title.py
 # The chat journal (ADR-117 §6): off unless OMP_ACP_CHAT_JOURNAL is on, but
 # acp_chat.py imports the modules at start either way. mc-chat-ext.mjs is the
 # omp extension that reports omp's own entry ids; loaded with the journal only.

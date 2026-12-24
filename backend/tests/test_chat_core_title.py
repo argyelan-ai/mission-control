@@ -425,6 +425,23 @@ async def test_a_secret_never_reaches_the_title_in_search_or_from_the_program(ch
         assert shown == "Fix the importer", shown
 
 
+_BRIDGE_SECRET_TITLES = [
+    "Deploy " + _GH, "Key " + _SK, _ENV, _PW, "The " + "pass" + "word" + " is hunter2hunter2", "Use " + _JWT,
+    "Deploy " + _GH[:12] + "\u200b" + _GH[12:],
+]
+
+
+@pytest.mark.parametrize("given", _BRIDGE_SECRET_TITLES)
+def test_a_title_the_omp_bridge_hands_over_is_refused_by_the_server_when_it_carries_a_secret(given):
+    """The bridge refuses such a title itself (acp_chat_title.clean); the server
+    does not rely on it: the program's title goes through the same check."""
+    assert title._program(given) is None
+
+
+def test_a_plain_title_from_the_omp_bridge_is_taken():
+    assert title._program("Fixing the importer") == "Fixing the importer"
+
+
 async def test_a_message_with_a_secret_names_nothing_in_the_list_and_in_search(chat):
     from app.services import chat_record_search
 

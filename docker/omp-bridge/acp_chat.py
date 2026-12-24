@@ -67,6 +67,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acp_chat_delivery  # noqa: E402
 import acp_chat_events  # noqa: E402
 import acp_chat_journal  # noqa: E402
+import acp_chat_title  # noqa: E402
 import acp_client  # noqa: E402
 import acp_journal_mapper  # noqa: E402
 import acp_model  # noqa: E402
@@ -461,8 +462,21 @@ class ChatSession:
         jobs_command: Optional[str] = None,
         journal: bool = False,
         chat_id: Optional[str] = None,
+        title_omp: Optional[acp_chat_title.OmpTitle] = None,
     ):
         self._client_factory = client_factory
+        # How to ask omp for a short title of this chat (acp_chat_title).
+        # None (tests, Hermes): the chat is never named by omp.
+        self._title_omp = title_omp
+        # (session id, first message, beginning of its answer): what the title is made from.
+        self._title_pair: Optional[tuple[str, str, str]] = None
+        # The tries of the conversation `sid`: when each started and when one
+        # last ended by itself (wall-clock seconds); kept in the mirror.
+        self._title_tried: Optional[dict] = None
+        # The session whose title this daemon made (or restored): it gives way in another session.
+        self._title_made_for: Optional[str] = None
+        self._title_now: Callable[[], float] = time.time
+        acp_chat_title.MAKER.register(self)
         # omp's profile folder (models.yml + model-aliases). Set: a load that
         # fails on a gone MC model is healed (`_heal_gone_model`) and aliases
         # are never offered. None (tests, Hermes): neither — today's way.
@@ -728,6 +742,7 @@ class ChatSession:
         interrupted = self._previous_current()
         resets = self._previous_resets()
         self._read_choices()
+        self._restore_title(_read_json_object(self.state_file), persisted.get("sessionId"))
         begins_with = _read_json_object(self.state_file).get("newChat")
         if isinstance(begins_with, list):
             self._new_chat = [o for o in begins_with if isinstance(o, dict)]
@@ -2297,6 +2312,7 @@ class ChatSession:
         return model_alias.hide_aliases(options, aliases, keep=self._resolve_selector())
 
     def close(self) -> None:
+        acp_chat_title.MAKER.cancel(only=self)  # a try for this chat ends with it
         with self._lock:
             self._closed = True
             self._not_again_locked()
@@ -2347,6 +2363,7 @@ class ChatSession:
         agent or broke off: then it is the next attempt. Every accepted
         message with an id is answered with its `delivery`. Without an id
         nothing is recorded and every call is a message of its own."""
+        acp_chat_title.MAKER.cancel()  # somebody waits at the model now
         with self._lock:
             if self._early is not None and not self._closed:
                 text = str(text or "")
@@ -3263,6 +3280,7 @@ class ChatSession:
                 "resets": [dict(r) for r in self._resets],
                 "lastStop": dict(self._last_stop) if self._last_stop else None,
                 "updatedAt": _now_iso(),
+                **({"titleTried": dict(self._title_tried)} if self._title_tried else {}),
                 "lastError": json.loads(json.dumps(self._last_error))
                 if self._last_error else None,
                 **({"journal": self._journal_status()} if self._journal is not None else {}),
@@ -3350,6 +3368,7 @@ class ChatSession:
         here, when it STARTS — not when it was queued. `job` becomes the
         mirror's `current` (S1-R5). Caller holds `_lock`."""
         self._busy = True
+        acp_chat_title.MAKER.cancel()
         self._stop_settled = False
         self._hung = self._watched = None
         # Each job has a Stop of its own: a word for the last one is no word
@@ -3462,7 +3481,101 @@ class ChatSession:
             # otherwise see the stale busy=true snapshot of the turn it just
             # waited out.
             self._write_state()
+        self._offer_title()
         self._idle.set()
+
+    # ------------------------------------------------------------------
+    # the chat's title, asked of omp once (acp_chat_title)
+    # ------------------------------------------------------------------
+
+    def _note_first_answer(self, text: str, answer: str) -> None:
+        """The first finished answer of this conversation: what its title is made from."""
+        with self._lock:
+            if self._session_id and (self._title_pair is None or self._title_pair[0] != self._session_id) \
+                    and str(text or "").strip() and str(answer or "").strip():
+                self._title_pair = (self._session_id, str(text), str(answer))
+
+    def _restore_title(self, mirror: dict, session_id: Any) -> None:
+        """A restart keeps the title it made and the time of its last try: no
+        second title, no lost one. Only for the session the mirror names."""
+        if not session_id or mirror.get("sessionId") != session_id:
+            return
+        info = mirror.get("sessionInfo")
+        title = info.get("title") if isinstance(info, dict) else None
+        if isinstance(title, str) and title.strip():
+            self._session_info = {k: v for k, v in info.items() if k in ("title", "updatedAt") and isinstance(v, str)}
+            self._title_made_for = session_id
+        tried = mirror.get("titleTried")
+        if isinstance(tried, dict) and tried.get("sessionId") == session_id:
+            number = (int, float)
+            starts = [float(x) for x in tried.get("starts") or [] if isinstance(x, number)][-acp_chat_title.MAX_STARTS:]
+            ended = tried.get("ended")
+            self._title_tried = {"sessionId": session_id, "starts": starts,
+                                 "ended": float(ended) if isinstance(ended, number) else None}
+
+    def works_for_a_person(self) -> bool:
+        """An answer runs or a message waits: nobody may be kept from the model."""
+        with self._lock:
+            return not self._closed and (self._busy or bool(self._queue) or bool(self._early))
+
+    def title_claim(self) -> Optional[tuple[str, str, str]]:
+        """The session's own rules for a try, and the note that one was made.
+        None unless it has no title, an answer to name it by, and no try in
+        the last hour."""
+        with self._lock:
+            sid = self._session_id
+            if self._closed or self._held or self._busy or self._queue or not sid or self._title_omp is None:
+                return None
+            if self._title_made_for not in (None, sid):
+                # What this daemon named is the conversation before this one.
+                self._session_info = {k: v for k, v in self._session_info.items() if k != "title"}
+                self._title_made_for = None
+            if str(self._session_info.get("title") or "").strip():
+                return None
+            pair = self._title_pair
+            if pair is None or pair[0] != sid:
+                return None
+            now = self._title_now()
+            tried = self._title_tried if self._title_tried and self._title_tried["sessionId"] == sid \
+                else {"sessionId": sid, "starts": [], "ended": None}
+            hour = acp_chat_title.RETRY_AFTER_S
+            starts = [t for t in tried["starts"] if 0 <= now - t < hour]
+            if tried["ended"] is not None and 0 <= now - tried["ended"] < hour:
+                return None  # one that ended by itself closes the hour
+            if len(starts) >= acp_chat_title.MAX_STARTS:
+                return None
+            self._title_tried = {**tried, "starts": [*starts, now]}
+            self._write_state()
+            return pair
+
+    def title_ended(self, session_id: str, by_itself: bool) -> None:
+        """A try is over. One that ended by itself (a title, a failure, the time
+        limit) closes the hour; one a message cancelled does not."""
+        if not by_itself:
+            return
+        with self._lock:
+            if self._closed or self._title_tried is None or self._title_tried["sessionId"] != session_id:
+                return
+            self._title_tried = {**self._title_tried, "ended": self._title_now()}
+            self._write_state()
+
+    def title_found(self, session_id: str, title: str) -> None:
+        """Hand the title over as the program's: only while there is none, and
+        only to the conversation it was made for."""
+        with self._lock:
+            if self._closed or session_id != self._session_id or str(self._session_info.get("title") or "").strip():
+                return
+            self._session_info = {**self._session_info, "title": title, "updatedAt": _now_iso()}
+            self._title_made_for = session_id
+            self._write_state()
+
+    def _offer_title(self) -> None:
+        if self._title_omp is None:
+            return
+        try:
+            acp_chat_title.MAKER.offer(self, self._title_omp, os.environ)
+        except Exception:  # noqa: BLE001 — a title is never worth a broken worker
+            logger.exception("chat title: offer failed")
 
     def _not_again_locked(self) -> None:
         # One that has just rung finds that it is over.
@@ -3843,6 +3956,8 @@ class ChatSession:
             outcome["notOpened"] = True
         end_turn()  # nothing when it has ended above
         self._remember_end()
+        if result is not None and outcome["code"] is None and origin == ORIGIN_OPERATOR:
+            self._note_first_answer(text, final_text if verdict.reply is None else verdict.reply)
         return outcome
 
     def _journal_turn(self, text: str, origin: Optional[str], message_id: Optional[str],
@@ -5500,6 +5615,10 @@ def build_session() -> ChatSession:
         models_dir=sessions_dir.parent.parent,
         jobs_command="jobs",
         journal=journal,
+        # A short title, asked of omp once in a process of its own (omp gives
+        # none over ACP): the chat's environment and the model it runs on.
+        title_omp=acp_chat_title.OmpTitle(
+            env=lambda: chat_child_env(os.environ), cwd=cwd, model=lambda: acp_model.current_selector(os.environ)),
     )
 
 
@@ -5519,6 +5638,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         parser.error("--serve is required")
 
     session = build_session()
+    if threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGTERM) == signal.SIG_DFL:
+        def _term(signum: int, _frame: Any) -> None:
+            # `docker stop`: a title process has a group of its own and would outlive the daemon.
+            acp_chat_title.MAKER.cancel()
+            signal.signal(signum, signal.SIG_DFL)
+            os.kill(os.getpid(), signum)
+
+        signal.signal(signal.SIGTERM, _term)
     waiting = session._journal is not None
     if waiting:
         session.open_later()
@@ -5559,6 +5686,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         pass
     finally:
         stop.set()
+        acp_chat_title.MAKER.cancel()
         server.shutdown()
         pool.close()
         session.close()
