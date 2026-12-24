@@ -37,9 +37,12 @@ chat does. The secret is looked for in the text as it was written, with its
 line breaks taken out, and as it is once the markdown is gone, before the
 title is cut from it (a key can hide behind bold marks or a line break, and a
 cut can split one); the shapes are those ``heads.redact`` knows, plus a secret word followed
-by its value ("password is …", "token: …"), when the value looks like one (six
-characters or more with letters and digits, or with a sign inside) or stands
-alone in its line; "The token is expired" says no secret. The same holds for the name of an
+by its value. After ":" or "=" that is always a secret ("token: …" names
+nothing, even as a question; the next message names the chat); after "is" it is
+one only when the value looks like one (six characters or more with letters and
+digits, or with a sign inside) or stands alone in its line, so "The token is
+expired" keeps its title. Not recognised: "the password is sunflower and …".
+The same holds for the name of an
 attachment and for a title the program gave. Code (a fenced block, or text that
 is mostly signs) names nothing; a link of any kind (``https://``, ``redis://``
 …) is called by its host only.
@@ -94,13 +97,14 @@ def _site(url: re.Match[str]) -> str:
         return ""
 
 
-#: A word that says what a secret is, a word that links it to its value
-#: (``is``, ``:``, ``=`` in the two UI languages), and the rest of the line.
-_SAYS_HEAD = (
+#: A word that says what a secret is.
+_SECRET_WORD = (
     r"\b(?:pass(?:wor[dt])?|passwd|pwd|kennwort|secret|token|api[ _-]?key|schl[uü]ssel|private[ _-]?key)\b"  # lang-de-ok
-    r"\s*(?:ist|is|lautet|are|sind|[:=])[ \t]*")  # lang-de-ok
-_SAYS = re.compile(_SAYS_HEAD + r"([^\n]*)", re.IGNORECASE)
-_SAID = re.compile(_SAYS_HEAD, re.IGNORECASE)
+)
+#: The word, then ":" or "=" or "lautet" (always followed by a value).
+_GIVEN = re.compile(_SECRET_WORD + r"\s*(?:lautet\b|[:=])", re.IGNORECASE)  # lang-de-ok
+#: The word, then a form of "to be" in the two UI languages, and the rest of the line.
+_STATED = re.compile(_SECRET_WORD + r"\s+(?:ist|is|are|sind)\b[ \t]*([^\n]*)", re.IGNORECASE)  # lang-de-ok
 
 
 def _looks_like_a_value(token: str) -> bool:
@@ -112,10 +116,21 @@ def _looks_like_a_value(token: str) -> bool:
 
 
 def _says_a_secret(text: str) -> bool:
-    """A secret word, "is" / ":" / "=", and then a value: the next word looks
-    like one, or it is the only thing left of the line ("Password: sunflower").
-    A sentence about a token ("The token is expired") says no secret."""
-    for found in _SAYS.finditer(text):
+    """A secret word followed by its value.
+
+    After ":" or "=" (or "lautet") it is ALWAYS a secret, whatever follows:
+    "password=sunflower" cannot be told from a sentence otherwise. The price is
+    accepted: "Token: how many does the bench use?" gets no title of its own,
+    and the next message names the chat.
+
+    After a form of "to be" ("is", "are" and the German ones) only a value counts: the next word looks
+    like one (:func:`_looks_like_a_value`), or it is the only thing left of the
+    line. "The token is expired" says no secret. Known rest: "the password is
+    sunflower and …" is not recognised, since a plain word cannot be told from
+    an ordinary sentence."""
+    if _GIVEN.search(text):
+        return True
+    for found in _STATED.finditer(text):
         rest = found.group(1).split()
         if rest and (_looks_like_a_value(rest[0]) or len(rest) == 1):
             return True
@@ -123,17 +138,14 @@ def _says_a_secret(text: str) -> bool:
 
 
 def _holds_secret(text: str) -> bool:
-    """A secret in ``text``: as it stands, with its line breaks and its
-    invisible characters taken out (a key can be split by either), or a secret
-    word with its value behind it."""
+    """A secret in ``text``: the shapes ``heads.redact`` knows, as it stands,
+    with its line breaks and its invisible characters taken out (a key can be
+    split by either), or a secret word with its value behind it."""
     from app.services.heads.redact import mask_text
 
     plain = values._HIDDEN.sub("", text)
-    # The redactor takes "token: <word>" for a header whatever the word is;
-    # whether a word behind a secret word is a value is decided by
-    # :func:`_says_a_secret`, so the redactor looks at the rest.
-    seen = (_SAID.sub("x ", t) for t in (text, re.sub(r"\s*\n\s*", "", text), plain, re.sub(r"\s*\n\s*", "", plain)))
-    return any(mask_text(t) != t for t in seen) or _says_a_secret(text) or _says_a_secret(plain)
+    tries = (text, re.sub(r"\s*\n\s*", "", text), plain, re.sub(r"\s*\n\s*", "", plain))
+    return any(mask_text(t) != t for t in tries) or _says_a_secret(text) or _says_a_secret(plain)
 
 
 def beginning(text: str) -> str:

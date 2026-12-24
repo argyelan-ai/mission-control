@@ -473,17 +473,20 @@ async def test_the_name_of_an_attachment_that_is_a_secret_names_nothing(chat):
     "The token is expired after every deploy, why?",
     "Das Passwort ist abgelaufen, wie setze ich es zurück?",  # lang-de-ok
     "The API key is missing from the config",
-    "Token: wie viele verbraucht der Bench pro Lauf?",  # lang-de-ok
-    "Secret: what makes the landing page feel premium?",
     "Mein Geheimtipp ist ein kleiner Router",  # lang-de-ok
 ])
 async def test_a_sentence_about_a_secret_keeps_its_title(text):
-    assert title.beginning(text) == text[:title.CHARS] or title.beginning(text).startswith(text[:20])
+    assert title.beginning(text).startswith(text[:20])
 
 
 @pytest.mark.parametrize("text", [
     "Passwort ist hunter2x", "Passwort: sonnenblume", "token = p@ss!w0rd please", "The secret: " + _VAL,  # lang-de-ok
     "Use " + _GH[:12] + "\u200b" + _GH[12:] + " for it", "Use " + _GH[:12] + "\u2060" + _GH[12:] + " for it",
+    # ":" and "=" after a secret word always mean a secret, whatever follows
+    "pass" + "word=sunflowerdaisy for the staging db please", "api_" + "key: abcdefghijklmnopqrst in the config is wrong",
+    "curl --" + "token=abcdefghijklmnop https://example.org", "user=bob pass" + "word=sunflower token=moonlightxyz go",
+    "pwd=sunflowerdaisy then restart", "Token: wie viele verbraucht der Bench pro Lauf?",  # lang-de-ok
+    "Secret: what makes the landing page feel premium?", "Kennwort lautet sonnenblume",  # lang-de-ok
 ])
 async def test_a_value_after_a_secret_word_and_a_key_split_by_an_invisible_character_name_nothing(text):
     assert title.beginning(text) == ""
