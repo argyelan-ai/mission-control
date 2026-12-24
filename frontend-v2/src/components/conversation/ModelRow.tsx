@@ -19,11 +19,11 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { IconCheck } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
+import { EffortSlider } from "@/components/foundation/EffortSlider";
 import { Popover } from "@/components/foundation/Overlay";
 import { Ring, Spinner } from "@/components/foundation/Indicators";
-import { shortModelName } from "@/components/chat/chatBox";
+import { shortModelName } from "@/lib/modelName";
 import { HarnessIcon } from "@/components/shared/HarnessIcon";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import type { ChatStateDoc } from "@/lib/chatCore/types";
@@ -75,6 +75,8 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  /** Where the grip stands while it is dragged: nothing is sent before it is let go. */
+  const [draft, setDraft] = useState<string | null>(null);
   const seen = useRef(confirmed);
   seen.current = confirmed;
 
@@ -103,14 +105,14 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
     if (result) setOpen(true);
   }, [result]);
 
-  // Nothing offered: nothing to tap, so it is no button.
-  if (!confirmed && !levels.length) return null;
+  // The program said nothing about effort at all: nothing to show.
+  if (!state?.effort) return null;
   const label = confirmed ? (OFF.has(confirmed) ? t("composer.effortOff") : word(confirmed)) : t("effort.title");
-  if (!levels.length) return <span className="shrink-0 px-2 text-sm text-ui-muted-foreground @max-xs:hidden">{label}</span>;
 
   const locked = state?.canSend === false || state?.paused === true ? "locked" : state?.settingsFrom === "agent" ? "notYet" : null;
   const working = chat.timeline.working !== "no";
   const choose = async (level: string) => {
+    setDraft(null);
     if (asked || level === confirmed) return;
     setResult(null);
     setAsked({ level, before: confirmed, phase: "sending" });
@@ -139,7 +141,10 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) setResult(null);
+        if (!next) {
+          setResult(null);
+          setDraft(null);
+        }
       }}
       trigger={
         <Button variant="ghost" size="sm" aria-label={confirmed ? t("effort.change", { level: label }) : t("effort.changeUnknown")} aria-busy={asked ? true : undefined} className="text-ui-muted-foreground @max-xs:hidden">
@@ -150,17 +155,11 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
     >
       <div className="flex flex-col gap-2 pb-2">
         <p className="text-sm text-ui-muted-foreground">{t("effort.hint")}</p>
-        <div role="radiogroup" aria-label={t("effort.title")} className="flex flex-col gap-0.5">
-          {levels.map((l) => {
-            const on = l.value === confirmed;
-            return (
-              <Button key={l.value} role="radio" aria-checked={on} variant="ghost" disabled={!!locked || !!asked} onClick={() => void choose(l.value)} className={cn("w-full justify-between", on && "bg-ui-muted text-ui-foreground")}>
-                <span>{word(l.value)}</span>
-                {on ? <IconCheck aria-hidden stroke={1.75} /> : asked?.level === l.value ? <Spinner className="size-3" /> : null}
-              </Button>
-            );
-          })}
-        </div>
+        {levels.length ? (
+          <EffortSlider levels={levels.map((l) => l.value)} value={draft ?? asked?.level ?? confirmed ?? undefined} onValueChange={setDraft} onCommit={(l) => void choose(l)} disabled={!!locked || !!asked} />
+        ) : (
+          <p className="text-sm text-ui-muted-foreground">{t("effort.unknownLevels")}</p>
+        )}
         {locked ? <p role="status" className="text-sm text-ui-muted-foreground">{t(`effort.${locked}`)}</p> : null}
         {working && !locked ? <p className="text-sm text-ui-muted-foreground">{t("effort.running")}</p> : null}
         {note ? <p role="status" className={cn("text-sm", asked ? "text-ui-muted-foreground" : "text-ui-warn")}>{note}</p> : null}

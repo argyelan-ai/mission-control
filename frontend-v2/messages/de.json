@@ -7093,10 +7093,10 @@
       "later": "Versuch es nochmals, wenn einer fertig ist."
     },
     "effort": {
-      "title": "Denktiefe",
+      "title": "Aufwand",
       "hint": "Wie viel das Modell nachdenkt, bevor es antwortet. Gilt nur für diesen Chat.",
-      "change": "Denktiefe {level}, ändern",
-      "changeUnknown": "Denktiefe, ändern",
+      "change": "Aufwand {level}, ändern",
+      "changeUnknown": "Aufwand, ändern",
       "running": "Eine Antwort läuft gerade. Die gewählte Stufe gilt ab der nächsten Antwort.",
       "sending": "{level} wird angefragt …",
       "waiting": "Warte, bis das Programm {level} bestätigt …",
@@ -7106,7 +7106,8 @@
       "failedUnknown": "Nicht geändert: {reason}.",
       "other": "Das Programm hat {got} statt {asked} genommen. Das gilt jetzt.",
       "slow": "Das Programm hat es noch nicht bestätigt. Es meldet weiter {level}.",
-      "slowUnknown": "Das Programm hat es noch nicht bestätigt."
+      "slowUnknown": "Das Programm hat es noch nicht bestätigt.",
+      "unknownLevels": "Stufen noch nicht bekannt. Das Modell läuft mit seinem Standard."
     },
     "context": {
       "title": "Kontext",

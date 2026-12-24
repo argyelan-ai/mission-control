@@ -48,7 +48,11 @@ const show = async () => {
 const E = en.conversation.effort;
 const effortButton = (level = "Medium") => screen.getByRole("button", { name: E.change.replace("{level}", level) });
 const note = () => within(screen.getByRole("dialog")).getByRole("status");
-const level = (name: string) => screen.getByRole("radio", { name });
+const dialog = () => within(screen.getByRole("dialog"));
+const slider = () => dialog().getByRole("slider");
+/** The word under a stop: tapping it is a whole choice. */
+const level = (name: string) => dialog().getByText(name, { selector: "button" });
+const stands = (name: string) => expect(slider()).toHaveAttribute("aria-valuetext", name);
 const choose = async (name: string) => {
   fireEvent.click(effortButton());
   await tick();
@@ -72,9 +76,8 @@ describe("effort", () => {
     await show();
     fireEvent.click(effortButton());
     await tick();
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Medium", "High"]);
-    expect(level("Medium")).toHaveAttribute("aria-checked", "true");
-    expect(level("High")).toHaveAttribute("aria-checked", "false");
+    expect(dialog().getAllByText(/^(Off|Low|Medium|High)$/, { selector: "button" }).map((r) => r.textContent)).toEqual(["Off", "Low", "Medium", "High"]);
+    stands("Medium");
     fireEvent.click(level("High"));
     await tick();
     expect(setEffort.mock.calls).toEqual([["high"]]);
@@ -84,12 +87,11 @@ describe("effort", () => {
     await show();
     await choose("High");
     expect(note()).toHaveTextContent(E.waiting.replace("{level}", "High"));
-    expect(level("Medium")).toHaveAttribute("aria-checked", "true");
     expect(effortButton()).toHaveAttribute("aria-busy", "true");
-    expect(screen.getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+    expect(slider()).toBeDisabled();
     act(() => server.say(at("high")));
     await tick();
-    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(effortButton("High")).not.toHaveAttribute("aria-busy");
   });
 
@@ -98,8 +100,8 @@ describe("effort", () => {
     await show();
     await choose("High");
     expect(note()).toHaveTextContent(E.failed.replace("{reason}", en.conversation.reason.agent_refused).replace("{level}", "Medium"));
-    expect(level("Medium")).toHaveAttribute("aria-checked", "true");
-    expect(level("High")).toBeEnabled();
+    stands("Medium"); // it went back
+    expect(slider()).toBeEnabled();
   });
 
   it("nobody answered: nothing is claimed", async () => {
@@ -140,11 +142,50 @@ describe("effort", () => {
     expect(setEffort).toHaveBeenCalledWith("low");
   });
 
-  it("a chat that offers no level has no button for it", async () => {
+  it("a chat that offers no level has no slider, and says so in one sentence", async () => {
     server.state = doc(1, { options: [] });
     await show();
-    expect(screen.queryByRole("button", { name: /Effort/ })).toBeNull();
-    expect(screen.getByText("Medium")).toBeInTheDocument();
+    fireEvent.click(effortButton());
+    await tick();
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.getByRole("dialog")).toHaveTextContent(E.unknownLevels);
+  });
+
+  it("dragging sends nothing until the grip is let go, and only the end counts", async () => {
+    const setEffort = vi.fn(async (_: string) => {});
+    transport = server.transport({ setEffort });
+    await show();
+    fireEvent.click(effortButton());
+    await tick();
+    fireEvent.change(slider(), { target: { value: "3" } });
+    fireEvent.change(slider(), { target: { value: "1" } });
+    fireEvent.change(slider(), { target: { value: "0" } });
+    stands("Off");
+    expect(setEffort).not.toHaveBeenCalled();
+    fireEvent.pointerUp(slider());
+    await tick();
+    expect(setEffort.mock.calls).toEqual([["off"]]);
+  });
+
+  it("an arrow key counts when it is released", async () => {
+    const setEffort = vi.fn(async (_: string) => {});
+    transport = server.transport({ setEffort });
+    await show();
+    fireEvent.click(effortButton());
+    await tick();
+    fireEvent.change(slider(), { target: { value: "3" } });
+    expect(setEffort).not.toHaveBeenCalled();
+    fireEvent.keyUp(slider(), { key: "ArrowRight" });
+    await tick();
+    expect(setEffort.mock.calls).toEqual([["high"]]);
+  });
+
+  it.each([[["low", "high"]], [["low", "medium", "high", "max", "xhigh"]]])("only the levels the program reports are stops: %j", async (ladder) => {
+    server.state = doc(1, { options: options(ladder), effort: { confirmed: ladder[0] } });
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: /^Effort .*change$/ }));
+    await tick();
+    expect(slider()).toHaveAttribute("max", String(ladder.length - 1));
   });
 
   it.each([["agent", "notYet"], ["paused", "locked"]] as const)("it is not chosen here when the chat is not ready (%s)", async (from, why) => {
@@ -153,7 +194,7 @@ describe("effort", () => {
     fireEvent.click(effortButton());
     await tick();
     expect(document.body).toHaveTextContent(E[why]);
-    expect(screen.getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+    expect(slider()).toBeDisabled();
   });
 });
 

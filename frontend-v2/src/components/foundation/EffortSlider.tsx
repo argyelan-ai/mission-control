@@ -14,7 +14,7 @@
  * screen readers work; everything visible is drawn below it.
  */
 
-import type { CSSProperties } from "react";
+import { useRef, type CSSProperties } from "react";
 import { useTranslations } from "next-intl";
 import { useEffortWord } from "@/lib/effortWord";
 import { cn } from "@/lib/utils";
@@ -30,13 +30,23 @@ export interface EffortSliderProps {
   /** All colours flow (the mode above the highest level). */
   flowing?: boolean;
   disabled?: boolean;
+  /** The end of a choice: the finger is lifted, the key is released, or a word
+   *  is tapped. While dragging only `onValueChange` is called, so a caller that
+   *  sends something sends it once. Without it every change is final. */
+  onCommit?: (level: string) => void;
 }
 
-export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowing, disabled }: EffortSliderProps) {
+export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowing, disabled, onCommit }: EffortSliderProps) {
   const t = useTranslations("sessions");
   const word = useEffortWord();
   if (!levels.length) return null;
 
+  const moved = useRef<string | null>(null);
+  const end = () => {
+    const level = moved.current;
+    moved.current = null;
+    if (level) onCommit?.(level);
+  };
   const index = value === undefined ? -1 : levels.indexOf(value);
   const known = index >= 0;
   const at = (i: number) => (levels.length === 1 ? 0.5 : i / (levels.length - 1));
@@ -68,7 +78,7 @@ export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowi
         {levels.map((l, i) => (
           <span key={l} style={left(i)} className={cn("absolute top-1/2 size-1 -translate-x-1/2 -translate-y-1/2 rounded-full", i < index ? "bg-ui-background/60" : "bg-ui-foreground/40")} />
         ))}
-        {known ? <span style={left(index)} className="ui-effort-thumb absolute top-1/2 size-5 rounded-full border-2 border-ui-popover bg-ui-foreground touch:size-6" /> : null}
+        {known ? <span style={left(index)} className="ui-effort-thumb absolute top-1/2 size-5 rounded-full border-2 border-ui-popover bg-ui-foreground touch:size-6.5" /> : null}
         <input
           type="range"
           min={known ? 0 : -1}
@@ -76,19 +86,30 @@ export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowi
           step={1}
           value={index}
           disabled={disabled}
-          onChange={(e) => onValueChange(levels[Number(e.target.value)])}
+          onChange={(e) => {
+            const level = levels[Number(e.target.value)];
+            if (onCommit) moved.current = level;
+            onValueChange(level);
+          }}
+          onPointerUp={end}
+          onPointerCancel={end}
+          onKeyUp={end}
+          onBlur={end}
           aria-label={t("effortLevel")}
           aria-valuetext={known ? word(value) : t("effortNotReported")}
           style={inputStyle}
           className="absolute inset-y-0 m-0 h-full cursor-pointer opacity-0 disabled:cursor-default"
         />
       </div>
-      <div aria-hidden className="relative mx-5 h-8 text-xs">
+      <div aria-hidden className="relative mx-5 h-8 text-xs touch:h-11">
         {levels.map((l, i) => (
-          <span key={l} style={left(i)} className={cn("absolute top-0 -translate-x-1/2 text-center whitespace-nowrap", i === index ? "ui-effort-word font-medium" : "text-ui-muted-foreground")}>
+          <button key={l} type="button" tabIndex={-1} disabled={disabled} onClick={() => {
+            onValueChange(l);
+            onCommit?.(l);
+          }} style={left(i)} className={cn("absolute top-0 -translate-x-1/2 text-center whitespace-nowrap touch:min-h-11 touch:min-w-11", i === index ? "ui-effort-word font-medium" : "text-ui-muted-foreground")}>
             {word(l)}
             {l === defaultLevel ? <span className="block text-ui-dim">{word("default")}</span> : null}
-          </span>
+          </button>
         ))}
       </div>
     </div>

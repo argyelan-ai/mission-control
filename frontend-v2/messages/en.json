@@ -7106,7 +7106,8 @@
       "failedUnknown": "Not changed: {reason}.",
       "other": "The program took {got} instead of {asked}. That is what counts now.",
       "slow": "The program has not confirmed it yet. It still says {level}.",
-      "slowUnknown": "The program has not confirmed it yet."
+      "slowUnknown": "The program has not confirmed it yet.",
+      "unknownLevels": "The levels are not known yet. The model runs with its default."
     },
     "context": {
       "title": "Context",
