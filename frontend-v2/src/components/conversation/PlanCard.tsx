@@ -26,10 +26,10 @@ export function PlanCard({ id, plan, fingerprint, onAnswer }: { id: string; plan
     if (!(await onAnswer(id, action, content, fingerprint))) setBusy(false);
   };
   /** Whatever is not known to change nothing has to be read first. */
-  const button = (key: string, words: React.ReactNode, reads: boolean, then: () => void) => {
+  const button = (key: string, words: React.ReactNode, reads: boolean, then: () => void, light = false) => {
     const waits = reads && !tap.read;
     return (
-      <Button key={key} variant="outline" disabled={busy} aria-disabled={tap.shut || waits || undefined} aria-describedby={waits && tap.long ? why : undefined} onClick={tap.press(reads, then)} className="h-auto min-h-9 max-w-full min-w-0 justify-start px-3 py-2 text-left whitespace-normal wrap-anywhere transition-opacity duration-150 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100">
+      <Button key={key} variant="outline" disabled={busy} aria-disabled={(light ? tap.shutLight : tap.shut) || waits || undefined} aria-describedby={waits && tap.long ? why : undefined} onClick={tap.press(reads, then, light)} className="h-auto min-h-9 max-w-full min-w-0 justify-start px-3 py-2 text-left whitespace-normal wrap-anywhere transition-opacity duration-150 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100">
         {words}
       </Button>
     );
@@ -47,7 +47,7 @@ export function PlanCard({ id, plan, fingerprint, onAnswer }: { id: string; plan
           <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-start">
             {plan.choices.map((c) => {
               const word = planWord(c);
-              return button(c.const, word ? t(word) : <q>{exact(c.title)}</q>, word !== "refine", () => void answer("accept", { [plan.field!.key]: c.const }));
+              return button(c.const, word ? t(word) : <q>{exact(c.title)}</q>, word !== "refine", () => void answer("accept", { [plan.field!.key]: c.const }), word === "refine");
             })}
             {button("cancel", q("cancelStops"), false, () => void answer("cancel"))}
           </div>

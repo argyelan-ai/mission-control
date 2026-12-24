@@ -138,16 +138,16 @@ function PermissionElicitation(props: ElicitationCardProps) {
   }
   const verb = verbOf(all.find((c) => c.id === content?.choice) ?? {});
   const outcome = status === "answered" ? (verb ? t(`done.${verb}`) : t("done.other")) : late ? t("done.elsewhere") : status === "expired" ? t("not.other") : status === "cancelled" ? t("not.stopped") : status ? t("done.reject") : null;
-  const button = (key: string, label: string, lasts: string | null, name: string | null, yes: boolean, then: () => void) => (
+  const button = (key: string, label: string, lasts: string | null, name: string | null, yes: boolean, then: () => void, light = false) => (
     <button
       key={key}
       type="button"
       data-testid="permission-choice"
       disabled={sending}
       // Shut without `disabled`: a key's place in the card is not lost by it.
-      aria-disabled={tap.shut || (yes && !tap.read) || undefined}
+      aria-disabled={(light ? tap.shutLight : tap.shut) || (yes && !tap.read) || undefined}
       aria-describedby={yes && !tap.read && tap.long ? why : undefined}
-      onClick={tap.press(yes, then)}
+      onClick={tap.press(yes, then, light)}
       className="min-h-11 md:min-h-9 rounded-md border px-3 py-2 text-left text-sm transition-[color,opacity] duration-150 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
       style={{ borderColor: C.borderActive, color: C.textPrimary }}
     >
@@ -160,7 +160,7 @@ function PermissionElicitation(props: ElicitationCardProps) {
     const does = verbOf(c)!;
     const yes = !does.startsWith("reject");
     const reach = reachOf(c);
-    return button(c.id, t(does), isLasting(c) ? t(reach.words, { tool: reach.tool }) : null, needsName(c, offered) ? c.name : null, yes, () => void submit("accept", { choice: c.id }));
+    return button(c.id, t(does), isLasting(c) ? t(reach.words, { tool: reach.tool }) : null, needsName(c, offered) ? c.name : null, yes, () => void submit("accept", { choice: c.id }), does === "reject");
   };
   const once = offered.filter((c) => !isLasting(c));
   const lasting = offered.filter(isLasting);
@@ -188,7 +188,7 @@ function PermissionElicitation(props: ElicitationCardProps) {
           <div data-buttons ref={tap.buttons} {...tap.watch} className="flex flex-col gap-3">
           <div className="flex flex-wrap items-start gap-2">
             {once.map(choice)}
-            {!once.some((c) => verbOf(c) === "reject") && button("no", t("reject"), null, null, false, () => void submit("decline"))}
+            {!once.some((c) => verbOf(c) === "reject") && button("no", t("reject"), null, null, false, () => void submit("decline"), true)}
           </div>
           {lasting.length > 0 && <div className="flex flex-wrap items-start gap-2 border-t pt-3" style={{ borderColor: C.border }}>{lasting.map(choice)}</div>}
           </div>
@@ -214,16 +214,16 @@ function PlanElicitation({ plan, ...props }: ElicitationCardProps & { plan: Plan
   const word = planWord(chosen);
   const outcome = props.result?.reason === "plan_changed" ? t("changed") : status === "answered" ? (word ? t(`done.${word}`) : chosen ? <q>{exact(chosen.title)}</q> : q("answered")) : status === "cancelled" ? q("cancelledStopped") : status ? q(status) : props.agentId == null ? q("waiting") : null;
   /** Whatever is not known to change nothing has to be read first. */
-  const button = (key: string, words: React.ReactNode, reads: boolean, then: () => void) => (
+  const button = (key: string, words: React.ReactNode, reads: boolean, then: () => void, light = false) => (
     <button
       key={key}
       type="button"
       data-testid={key === "cancel" ? "elicitation-skip" : "plan-choice"}
       data-stops={key === "cancel" || undefined}
       disabled={sending}
-      aria-disabled={tap.shut || (reads && !tap.read) || undefined}
+      aria-disabled={(light ? tap.shutLight : tap.shut) || (reads && !tap.read) || undefined}
       aria-describedby={reads && !tap.read && tap.long ? why : undefined}
-      onClick={tap.press(reads, then)}
+      onClick={tap.press(reads, then, light)}
       className="min-h-11 md:min-h-9 max-w-full min-w-0 [overflow-wrap:anywhere] rounded-md border px-3 py-2 text-left text-sm transition-[color,opacity] duration-150 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
       style={{ borderColor: C.borderActive, color: C.textPrimary }}
     >
@@ -254,7 +254,7 @@ function PlanElicitation({ plan, ...props }: ElicitationCardProps & { plan: Plan
             <div className="flex flex-wrap items-start gap-2">
               {plan.choices.map((c) => {
                 const known = planWord(c);
-                return button(c.const, known ? t(known) : <q>{exact(c.title)}</q>, known !== "refine", () => void submit("accept", { [plan.field!.key]: c.const }));
+                return button(c.const, known ? t(known) : <q>{exact(c.title)}</q>, known !== "refine", () => void submit("accept", { [plan.field!.key]: c.const }), known === "refine");
               })}
               {button("cancel", q("cancelStops"), false, () => void submit("cancel"))}
             </div>
@@ -279,7 +279,7 @@ function QuestionElicitation(props: ElicitationCardProps) {
   // waits a moment.
   const tap = useSteadyTap(ev.fingerprint ?? ev.elicitationId, interactive && oneTap);
   const sending = under || (just && !oneTap);
-  const guard = (then: () => void) => (oneTap ? tap.press(false, then) : then);
+  const guard = (then: () => void, light = false) => (oneTap ? tap.press(false, then, light) : then);
   const shut = oneTap && tap.shut;
   const count = countedOf(ev);
   const heading = count ? t("count", { count }) : ev.message;
@@ -402,8 +402,8 @@ function QuestionElicitation(props: ElicitationCardProps) {
               data-testid="elicitation-skip"
               data-stops={ev.planApproval || undefined}
               disabled={sending}
-              aria-disabled={shut || undefined}
-              onClick={guard(() => void submit("cancel"))}
+              aria-disabled={(oneTap && (ev.planApproval ? tap.shut : tap.shutLight)) || undefined}
+              onClick={guard(() => void submit("cancel"), !ev.planApproval)}
               className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 min-h-11 md:min-h-9 rounded-md px-3 text-sm transition-colors hover:bg-[var(--color-bg-hover)] disabled:opacity-40"
               style={{ color: C.textSecondary }}
             >

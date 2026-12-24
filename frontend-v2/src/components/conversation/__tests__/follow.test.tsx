@@ -810,6 +810,23 @@ describe("a card that waits, while something writes without a pause", () => {
     expect(top).toBe(end());
   });
 
+  it("back at the end nothing moves the card: the way there keeps its room, out of sight and out of reach, as long as somebody waits", async () => {
+    await open({ type: "permission", ...yes });
+    const row = () => document.querySelector("[data-to-end]");
+    expect(row()).toBeNull();
+    fireEvent.wheel(box());
+    await scrollTo(end() - 300);
+    expect(row()).toBeVisible();
+    await scrollTo(end());
+    await tick(600);
+    expect(row()).not.toBeNull();
+    expect(row()).not.toBeVisible();
+    expect(screen.queryByRole("button", { name: new RegExp(`^${en.conversation.toEnd}`) })).toBeNull();
+    await act(async () => ask({ type: "permission", ...yes, status: "answered", answer: { choice: "yes" } }));
+    await tick();
+    expect(row()).toBeNull();
+  });
+
   it("the keyboard takes its room: the card goes up only as far as its buttons need", async () => {
     await open({ type: "permission", ...yes });
     const before = place();
