@@ -31,6 +31,9 @@ New compose service **`docker-socket-proxy`**
   stay blocked — image builds run on the host by design
   (`scripts/build-agent-images.sh`).
 - No `ports:` entry — the proxy is reachable only in the internal compose network.
+  **Corrected 2026-12-24:** that network is also the agents' network, so every
+  agent container could reach the proxy, which asks for no sign-in. It now stands
+  on its own network `docker-control` with `backend` and `mc-worker` only.
 - Backend: socket mount + `group_add: "0"` removed,
   `DOCKER_HOST=tcp://docker-socket-proxy:2375` set. The docker CLI and
   compose CLI respect `DOCKER_HOST`; all subprocesses inherit
