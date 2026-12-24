@@ -6721,6 +6721,14 @@
     "gone": "Diesen Chat gibt es nicht mehr.",
     "notAvailable": "Dieser Chat ist für dich nicht verfügbar.",
     "empty": "Was steht an?",
+    "picture": {
+      "open": "Bild {name} öffnen",
+      "close": "Schliessen",
+      "save": "Speichern",
+      "next": "Nächstes Bild",
+      "previous": "Vorheriges Bild",
+      "position": "{n} von {count}"
+    },
     "loadOlder": "Frühere Einträge zeigen",
     "earlier": "Früherer Teil ohne Runden: Schritt für Schritt gezeigt",
     "toEnd": "Nach unten",
