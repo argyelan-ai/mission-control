@@ -549,6 +549,52 @@ const CHECKS = {
       await p.page.close();
     }
   },
+  // With raw events: Playwright's own click scrolls first, and lasts no time.
+  "a finger on a card GES-15 GES-16": async () => {
+    if (server.real) throw new NotThere("what the agent writes meanwhile is put there");
+    const p = await open("playground");
+    const put = (key, n) => dev("put", { chat: "playground", key, event: { kind: "message", role: "assistant", text: Array.from({ length: n }, (_, i) => `Line ${i}`).join("\n\n") } });
+    await put("before", 40);
+    await p.say("permit this");
+    const allow = p.page.getByRole("region", { name: M.chat.permission.heading }).getByRole("button", { name: M.chat.permission.allow, exact: true });
+    const opens = () => until(async () => !(await allow.getAttribute("aria-disabled")), "the button opens", 5_000);
+    await allow.waitFor();
+    await opens();
+    const cdp = await ctx.newCDPSession(p.page);
+    const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    const gap = () => p.page.evaluate(() => { const b = document.querySelector("[data-scroller]"); return b.scrollHeight - b.clientHeight - b.scrollTop; });
+    const drag = async (by) => {
+      if (!PHONE) {
+        await p.page.mouse.move(700, 300);
+        for (let i = 0; i < 60; i++) await p.page.mouse.wheel(0, by), await sleep(16);
+        return;
+      }
+      await touch("touchStart", 195, 300);
+      for (let i = 0; i < 80; i++) await touch("touchMove", 195, 300 - i * by), await sleep(16);
+      await touch("touchEnd");
+    };
+    assert((await gap()) <= 1, "it stands at its end");
+    await drag(-1);
+    assert((await gap()) > 30, `a slow way up is one, also while a card is open (${await gap()} px)`);
+    await p.btn(T.toEnd).click();
+    await until(async () => (await gap()) <= 1, "at its end again");
+    await opens();
+    await put("more", 1);
+    await sleep(300);
+    await opens();
+    const box = await allow.boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    if (PHONE) await touch("touchStart", x, y);
+    else await p.page.mouse.move(x, y), await p.page.mouse.down();
+    await put("more", 4);
+    await sleep(120);
+    same(Math.round((await allow.boundingBox()).y), Math.round(box.y), "what is written meanwhile moves nothing under the finger");
+    if (PHONE) await touch("touchEnd");
+    else await p.page.mouse.up();
+    await p.ended(1);
+    assert(/allow/.test((await p.look()).entries.find((e) => e.event.kind === "request").event.answer?.choice), "and the press counts");
+    await until(async () => (await gap()) <= 1, "after it the end is followed again");
+  },
   "permission GES-16": async () => {
     if (server.real) await dev("permissions");
     const p = await open("playground");

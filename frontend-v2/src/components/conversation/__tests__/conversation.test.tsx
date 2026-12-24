@@ -2482,3 +2482,19 @@ it.each([[{ type: "object", properties: { value: { type: "string" } } }], [null]
   expect(screen.queryByRole("textbox", { name: en.conversation.composer.answer })).toBeNull();
   expect(document.querySelector("[data-plan]")).toHaveTextContent("# Steps");
 });
+
+it("what came of a question stands on a line of its own, whole, and the question beside its name is there in full", async () => {
+  const words = "Which of the two weather services shall the app ask first, and which one only when the first is down?";
+  server.write("t", turn("ended"), { turn: "T" });
+  server.write("q", { kind: "request", type: "question", status: "expired", message: words, schema: { type: "object", properties: { a: { type: "string" } } } } as unknown as EntryEvent, { turn: "T" });
+  await show();
+  for (const head of document.querySelectorAll<HTMLElement>("section[data-turn] button[aria-expanded=false]")) fireEvent.click(head);
+  await tick();
+  const meta = document.querySelector<HTMLElement>('[data-step="ask"] [data-meta]')!;
+  expect(meta).not.toBeEmptyDOMElement();
+  expect(meta).toHaveClass("basis-full");
+  expect(meta).not.toHaveClass("truncate");
+  expect(meta.parentElement).toHaveClass("flex-wrap");
+  expect(meta.parentElement).toHaveTextContent(words);
+  expect(meta).not.toHaveTextContent(words);
+});
