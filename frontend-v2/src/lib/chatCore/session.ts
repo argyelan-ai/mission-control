@@ -306,6 +306,7 @@ export class ChatSession {
       cancel: check((stop: Stop) => t.cancel(stop)),
       setMode: check((mode: string) => t.setMode(mode)),
       openNow: check(() => t.openNow()),
+      files: check((query: string, signal: AbortSignal) => t.files(query, signal)),
       upload: check((file: File, signal: AbortSignal) => t.upload(file, signal)),
     };
   }
@@ -1464,6 +1465,8 @@ export class ChatSession {
 
   /** Always taken, also when the agent offers no modes any more. */
   readonly planOff = (): Promise<boolean> => this.setMode("default");
+
+  readonly files = (query: string, signal: AbortSignal) => this.transport.files(query, signal);
 
   readonly upload = (file: File, signal: AbortSignal) => this.transport.upload(file, signal);
 

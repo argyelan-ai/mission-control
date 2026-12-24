@@ -8,7 +8,7 @@
  * after the question is its answer by itself (`TextFor`). Model, effort and
  * context show what the harness confirmed.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { IconAlertCircle, IconArrowUp, IconClockUp, IconFile, IconListCheck, IconPlayerStopFilled, IconPlus, IconRefresh, IconX } from "@tabler/icons-react";
 import { answeredHere } from "@/hooks/useSteadyTap";
@@ -21,6 +21,8 @@ import { waitedFor } from "@/lib/chatCore/steps";
 import { serverNow } from "@/lib/chatCore/transport";
 import { useEffortWord } from "@/lib/effortWord";
 import { cn } from "@/lib/utils";
+import { findMentionToken, insertMention, type MentionToken } from "@/components/chat/composer/fileMention";
+import { FileMention, useMentionFiles } from "./FileMention";
 import { LineButton } from "./LineButton";
 import type { Draft } from "./useDraft";
 import { LocalPicture, isPicture } from "./Picture";
@@ -272,6 +274,12 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const t = useTranslations("conversation");
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const mentionListId = useId();
+  const [mention, setMention] = useState<MentionToken | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionPicked, setMentionPicked] = useState(false);
+  const mentionDismissedRef = useRef<number | null>(null);
+  const caretAtRef = useRef<number | null>(null);
   const [answering, setAnswering] = useState(false);
   /** How much of the page is in sight: the keyboard takes its part. */
   const [inSight, setInSight] = useState(0);
@@ -311,6 +319,33 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     else if (!draft.text.trim()) setAim(ask && free ? { key: ask.key, fingerprint: ask.request.fingerprint ?? null, sure: true } : null);
     draft.setText(next);
   };
+  const {
+    files: mentionFiles,
+    status: mentionStatus,
+    truncated: mentionTruncated,
+    answeredQuery: mentionAnswered,
+  } = useMentionFiles(session, mention ? mention.query : null);
+  const mentionVisible = mention !== null;
+  const mentionHighlight = Math.min(mentionIndex, Math.max(mentionFiles.length - 1, 0));
+
+  const syncMention = (el: HTMLTextAreaElement) => {
+    const caret = el.selectionStart ?? el.value.length;
+    const token = el.selectionEnd === caret ? findMentionToken(el.value, caret) : null;
+    if (!token || token.start !== mentionDismissedRef.current) mentionDismissedRef.current = null;
+    const next = token && mentionDismissedRef.current === null ? token : null;
+    if (next?.query !== mention?.query || next?.start !== mention?.start) {
+      setMentionIndex(0);
+      setMentionPicked(false);
+    }
+    setMention(next);
+  };
+  const selectMention = (file: { path: string }) => {
+    if (!mention) return;
+    const out = insertMention(draft.text, mention, file.path);
+    setMention(null);
+    caretAtRef.current = out.caret;
+    type(out.text);
+  };
   // The answer arrived, only its confirmation did not: the entry shows it.
   const arrived = aim ? chat.answered.get(aim.key) : undefined;
   const text = draft.text.trim();
@@ -343,6 +378,20 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
   }, [draft.returned]);
+  useEffect(() => {
+    const at = caretAtRef.current;
+    if (at == null) return;
+    caretAtRef.current = null;
+    const el = field.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(at, at);
+  }, [draft.text]);
+  useEffect(() => {
+    if (!mention) return;
+    const word = draft.text.slice(mention.start, mention.end);
+    if (draft.text[mention.start] !== "@" || mention.end > draft.text.length || /\s/.test(word) || !word.slice(1).startsWith(mention.query)) setMention(null);
+  }, [draft.text, mention]);
 
   useLayoutEffect(() => {
     const el = field.current;
@@ -366,13 +415,17 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     session.sentHere();
     answeredHere();
     // The words stay in the field until the question has them.
-    if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() }, ask.request.fingerprint)) draft.clear();
+    if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() }, ask.request.fingerprint)) {
+      draft.clear();
+      setMention(null);
+    }
     setAnswering(false);
   };
   const send = () => {
     if (!canSend) return;
     if (textFor === "answer") return void answer();
     session.send(draft.text.trim(), draft.ready);
+    setMention(null);
     draft.clear();
   };
   /** Nobody has to answer: the question is dropped, the text is a message. */
@@ -380,11 +433,13 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     if (!ready) return;
     if (!ask) {
       session.send(text, draft.ready);
+      setMention(null);
       return draft.clear();
     }
     setAnswering(true);
     if (await session.answer(ask.key, "cancel", undefined, ask.request.fingerprint)) {
       session.send(draft.text.trim(), draft.ready);
+      setMention(null);
       draft.clear();
     }
     setAnswering(false);
@@ -425,6 +480,42 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const onKeyDown = (e: KeyboardEvent) => {
+    if (mentionVisible) {
+      const n = mentionFiles.length;
+      if (e.key === "ArrowDown" && n > 0) {
+        e.preventDefault();
+        setMentionPicked(true);
+        setMentionIndex((i) => Math.min(i + 1, n - 1));
+        return;
+      }
+      if (e.key === "ArrowUp" && n > 0) {
+        e.preventDefault();
+        setMentionPicked(true);
+        setMentionIndex((i) => Math.max(i - 1, 0));
+        return;
+      }
+      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && !e.nativeEvent.isComposing) {
+        if (mentionAnswered !== mention.query) {
+          // The list on screen answers an older search: taking a file from it
+          // would insert the wrong one, and sending would cut the mention off.
+          e.preventDefault();
+          return;
+        }
+        if (n > 0 && (mention.query !== "" || mentionPicked)) {
+          e.preventDefault();
+          if (!e.repeat) selectMention(mentionFiles[mentionHighlight]);
+          return;
+        }
+      }
+      if (e.key === "Escape") {
+        // Closes the list only; the typed "@…" stays.
+        e.preventDefault();
+        e.stopPropagation();
+        mentionDismissedRef.current = mention.start;
+        setMention(null);
+        return;
+      }
+    }
     // An IME ends a word with Enter: not a message.
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
     e.preventDefault();
@@ -455,14 +546,25 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
       <div className={cn(ROW, "shrink-0 pb-safe md:mb-3")}>
       <div data-composer className="@container relative z-20 ui-focus-within rounded-xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />
+        {mentionVisible ? (
+          <FileMention id={mentionListId} files={mentionFiles} status={mentionStatus} truncated={mentionTruncated} active={mentionHighlight} onHover={setMentionIndex} onSelect={selectMention} />
+        ) : null}
         <textarea
           ref={field}
           rows={1}
           value={draft.text}
-          onChange={(e) => type(e.target.value)}
+          onChange={(e) => {
+            type(e.target.value);
+            syncMention(e.target);
+          }}
           onKeyDown={onKeyDown}
+          onSelect={(e) => syncMention(e.currentTarget)}
+          onBlur={() => setMention(null)}
           onPaste={onPaste}
           onScroll={(e) => setAbove(e.currentTarget.scrollTop > 2)}
+          aria-expanded={mentionVisible || undefined}
+          aria-controls={mentionVisible ? mentionListId : undefined}
+          aria-activedescendant={mentionVisible && mentionFiles.length > 0 ? `${mentionListId}-option-${mentionHighlight}` : undefined}
           aria-label={t(free && textFor !== "choose" && textFor !== "gone" ? "composer.answer" : "composer.placeholder")}
           placeholder={t(free && textFor !== "choose" && textFor !== "gone" ? "composer.answer" : begins ? "composer.placeholderEmpty" : "composer.placeholder")}
           className={cn("block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-normal text-ui-foreground placeholder:text-ui-muted-foreground", above && "[mask-image:linear-gradient(to_bottom,transparent,black_2rem)]")}

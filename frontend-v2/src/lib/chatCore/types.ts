@@ -286,6 +286,20 @@ export interface SentAttachment {
   mime?: string | null;
 }
 
+/** One file of a chat's working folder, relative to it. */
+export interface ChatFile {
+  path: string;
+  name: string;
+}
+
+/** `GET …/files`: the folder as the agent names it and its best matches. */
+export interface ChatFileList {
+  root: string;
+  files: ChatFile[];
+  /** The folder was larger than one listing walks. */
+  truncated: boolean;
+}
+
 /** What became of a sent message; `null` = it is accepted, more is not known. */
 export interface Delivery {
   state: "accepted" | "queued" | "starting" | "handed_over" | "ended" | "lost" | "withdrawn" | "dismissed";

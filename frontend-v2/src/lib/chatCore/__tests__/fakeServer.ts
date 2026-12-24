@@ -124,6 +124,7 @@ export class FakeServer {
       answer: () => reach(() => undefined),
       setMode: () => reach(() => undefined),
       openNow: () => reach(() => undefined),
+      files: () => reach(() => ({ root: "/workspace", files: [], truncated: false })),
       upload: () => reach(() => ({ id: "a", name: "a" })),
       ...over,
     };

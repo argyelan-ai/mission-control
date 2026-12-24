@@ -11,6 +11,7 @@ because this contract has its own.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -19,7 +20,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, model_validator
@@ -29,6 +30,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app import database
 from app.auth import Role, require_role
 from app.database import get_session, release_session
+from app.routers.chat_files import MAX_LIMIT, chat_folders, list_files
 from app.services import agent_chat_input as chat_input
 from app.services import chat_messages, chat_record, chat_stops
 from app.services.acp_chat_transport import AcpChatUnreachableError, headless_chat_kind, transport_for
@@ -365,6 +367,23 @@ async def set_mode(body: ModeBody, place: Place = Depends(acting_on)) -> dict[st
         except ValueError as exc:
             raise Refused("unsupported") from exc
     return {}
+
+
+@router.get("/files")
+async def get_files(
+    q: str = Query("", max_length=200),
+    limit: int = Query(50, ge=1, le=MAX_LIMIT),
+    place: Place = Depends(acting_on),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    """Files of THIS chat's working folder matching ``q``: ``{"root",
+    "files": [{"path", "name"}], "truncated"}``. 404 ``no_workspace`` when
+    the chat has no readable folder. Read-only."""
+    folders = await chat_folders(place.chat, place.agent, session)
+    result = await asyncio.to_thread(list_files, folders, q, limit)
+    if result is None:
+        raise _no("no_workspace")
+    return result
 
 
 @router.post("/attachments", status_code=201)

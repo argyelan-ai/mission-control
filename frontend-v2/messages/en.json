@@ -6821,7 +6821,13 @@
       "changed": "{count, plural, one {# file changed} other {# files changed}}",
       "view": "View",
       "title": "Changes in this answer",
-      "edits": "{count, plural, one {# edit} other {# edits}}"
+      "edits": "{count, plural, one {# edit} other {# edits}}",
+      "label": "Files",
+      "searching": "Searching …",
+      "none": "No file matches.",
+      "noFolder": "This chat has no folder.",
+      "error": "The files cannot be read right now.",
+      "more": "Only part of a large folder was searched."
     },
     "message": {
       "resent": "Sent once more, as a new message",
@@ -6886,6 +6892,7 @@
       "failed": "the server refused it",
       "too_large_max": "too large, {max} MB at most",
       "chat_gone": "the chat is no longer here",
+      "no_workspace": "this chat has no folder",
       "unknown_command": "the server does not know this command yet",
       "already_running": "the agent already has it",
       "too_early": "it can still arrive, wait a minute",

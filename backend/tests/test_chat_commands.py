@@ -3,6 +3,7 @@ they go, and that a "no" is only said when nothing was done."""
 from __future__ import annotations
 
 import ast
+import os
 import re
 import uuid
 from pathlib import Path
@@ -14,7 +15,8 @@ from sqlmodel import select
 
 from app import database
 from app.config import settings
-from app.models.chat_record import Chat
+from app.models.agent import Agent
+from app.models.chat_record import Chat, ChatSession
 from app.models.reference_file import ReferenceFile
 from app.routers import chat_commands
 from app.services import agent_chat_input, chat_messages, chat_record
@@ -97,6 +99,31 @@ async def ask(client):
 
 def _no(status: int, reason: str) -> tuple:
     return status, {"detail": {"reason": reason}}
+
+
+@pytest.fixture
+def omp_home(tmp_path, monkeypatch):
+    from app.services import omp_chat, transcript_chat
+    from app.services import workspace_diff as wd
+
+    home = tmp_path / "home"
+    monkeypatch.setattr(omp_chat, "_host_home", lambda: home)
+    monkeypatch.setattr(wd, "_host_home", lambda: home)
+    monkeypatch.setattr(transcript_chat, "_host_home", lambda: home)
+    return home
+
+
+async def _give_folder(chat_id, root: Path, cwd: str, native: str) -> None:
+    async with _db() as s:
+        chat = await s.get(Chat, chat_id)
+        chat.workspace_path = str(root)
+        s.add(ChatSession(chat_id=chat_id, native_session_id=native, cwd=cwd))
+        await s.commit()
+
+
+async def _seen(client, chat_id, auth, **params):
+    got = await client.get(f"{BASE}/{chat_id}/files", headers=auth, params=params)
+    return got.status_code, got.json()
 
 
 ALL = [("/open", None), ("/cancel", {}), (f"/requests/{QUESTION}/answer", {"action": "decline"}), ("/mode", {"mode": "plan"})]
@@ -313,6 +340,107 @@ async def test_files_that_are_refused(ask, wire, place, tmp_path, monkeypatch):
         assert await ask(place.own, "/attachments", files={"file": ("a", b"x")}) == _no(*wanted)
     monkeypatch.setattr(agent_chat_input, "can_receive_input", lambda _a: False)
     assert await ask(place.own, "/attachments", files={"file": ("a", b"x")}) == _no(409, "unsupported")
+
+
+async def test_files_are_those_of_this_chat_only(ask, client, place, omp_home):
+    own_root = omp_home / ".mc" / "workspaces" / "own"
+    other_root = omp_home / ".mc" / "workspaces" / "other"
+    for root, *names in ((own_root, "proj/README.md", "proj/src/Composer.tsx"),
+                         (other_root, "elsewhere/secret.txt")):
+        for name in names:
+            p = root / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("x")
+    await _give_folder(place.own, own_root, "/workspace/proj", "own-1")
+    await _give_folder(place.more, other_root, "/workspace/elsewhere", "more-1")
+    _u, auth = await _user(role="admin")
+
+    status, said = await _seen(client, place.own, auth, q="comp")
+
+    assert status == 200, said
+    assert said == {"root": "/workspace/proj",
+                    "files": [{"path": "src/Composer.tsx", "name": "Composer.tsx"}],
+                    "truncated": False}
+    status, said = await _seen(client, place.more, auth)
+    assert status == 200
+    assert said["root"] == "/workspace/elsewhere"
+    assert [f["name"] for f in said["files"]] == ["secret.txt"]
+
+
+async def test_files_are_never_picked_from_another_sessions_folder(client, place, omp_home):
+    own_root = omp_home / ".mc" / "workspaces" / "own"
+    other_root = omp_home / ".mc" / "workspaces" / "other"
+    for root, name in ((own_root, "proj/own.txt"), (other_root, "elsewhere/other.txt")):
+        p = root / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x")
+    await _give_folder(place.own, own_root, "/workspace/proj", "own-1")
+    await _give_folder(place.more, other_root, "/workspace/elsewhere", "more-1")
+    _u, auth = await _user(role="admin")
+
+    status, said = await _seen(client, place.own, auth)
+
+    assert status == 200, said
+    assert said["root"] == "/workspace/proj"
+    assert [f["path"] for f in said["files"]] == ["own.txt"]
+
+
+async def test_files_leave_out_symlinks_going_outside(client, place, omp_home, tmp_path):
+    root = omp_home / ".mc" / "workspaces" / "own"
+    project = root / "proj"
+    project.mkdir(parents=True)
+    (project / "keep.txt").write_text("x")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("x")
+    os.symlink(outside, project / "escape")
+    os.symlink(outside / "secret.txt", project / "link.txt")
+    await _give_folder(place.own, root, "/workspace/proj", "own-1")
+    _u, auth = await _user(role="admin")
+
+    status, said = await _seen(client, place.own, auth)
+
+    assert status == 200, said
+    assert [f["path"] for f in said["files"]] == ["keep.txt"]
+
+
+async def test_a_chat_that_has_not_started_shows_the_folder_it_will_begin_in(client, place, omp_home):
+    root = omp_home / ".mc" / "workspaces" / "own"
+    root.mkdir(parents=True)
+    (root / "begin.txt").write_text("x")
+    async with _db() as s:
+        agent = await s.get(Agent, (await s.get(Chat, place.own)).legacy_agent_id)
+        agent.workspace_path = str(root)
+        await s.commit()
+    _u, auth = await _user(role="admin")
+
+    status, said = await _seen(client, place.own, auth)
+
+    assert status == 200, said
+    assert [f["path"] for f in said["files"]] == ["begin.txt"]
+
+
+async def test_files_without_a_folder_are_no_workspace(client, place, omp_home):
+    _u, auth = await _user(role="admin")
+    assert await _seen(client, place.own, auth) == _no(404, "no_workspace")
+
+
+async def test_files_are_not_there_for_a_stranger_or_a_chat_put_away(client, place, omp_home):
+    for role in ("viewer", "operator"):
+        _u, auth = await _user(role=role)
+        assert (await _seen(client, place.own, auth))[0] == 403
+    _u, auth = await _user(role="admin")
+    assert (await client.get(f"{BASE}/{place.own}/files")).status_code == 401
+    assert await _seen(client, uuid.uuid4(), auth) == _no(404, "chat_gone")
+    async with _db() as s:
+        (await s.get(Chat, place.more)).archived_at = utcnow()
+        await s.commit()
+    assert await _seen(client, place.more, auth) == _no(409, "chat_archived")
+    async with _db() as s:
+        (await s.get(Chat, place.more)).archived_at = None
+        await s.commit()
+    await _act(place.more, chat_record.delete_chat)
+    assert await _seen(client, place.more, auth) == _no(404, "chat_gone")
 
 
 # ── What a chat can do ───────────────────────────────────────────────────
