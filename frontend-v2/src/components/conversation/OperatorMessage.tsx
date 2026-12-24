@@ -24,7 +24,7 @@ import { Foreign, RecordHints } from "./Foreign";
 import { plain } from "@/lib/chatCore/steps";
 import { reasonText, wordOf } from "./format";
 import { MayWrite, Paused } from "./PermissionCard";
-import { SentFile } from "./Picture";
+import { PictureGroup, SentFile } from "./Picture";
 
 const STROKE = 1.75;
 /** A message begins something new: more room above it than between its parts. */
@@ -37,11 +37,13 @@ function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean;
   return (
     <div className={cn("flex max-w-[85%] min-w-0 flex-col gap-2 rounded-xl bg-ui-muted px-3.5 py-2 text-base leading-relaxed", tone === "failed" && "hairline border-ui-destructive/50", tone === "pale" && "text-ui-muted-foreground")}>
       {attachments.length ? (
-        <ul className="flex flex-wrap gap-1.5">
-          {attachments.map((a) => (
-            <li key={a.id} className="flex max-w-full"><SentFile file={a} /></li>
-          ))}
-        </ul>
+        <PictureGroup attachments={attachments}>
+          <ul className="flex flex-wrap gap-1.5">
+            {attachments.map((a) => (
+              <li key={a.id} className="flex max-w-full"><SentFile file={a} /></li>
+            ))}
+          </ul>
+        </PictureGroup>
       ) : null}
       {text ? (
         <Clamp more={t("more")} less={t("less")}>

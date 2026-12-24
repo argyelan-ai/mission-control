@@ -6721,6 +6721,14 @@
     "gone": "This chat is no longer here.",
     "notAvailable": "This chat is not available to you.",
     "empty": "What's next?",
+    "picture": {
+      "open": "Open picture {name}",
+      "close": "Close",
+      "save": "Save",
+      "next": "Next picture",
+      "previous": "Previous picture",
+      "position": "{n} of {count}"
+    },
     "loadOlder": "Show earlier entries",
     "earlier": "Earlier part, without turns: shown step by step",
     "toEnd": "To the end",
