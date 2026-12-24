@@ -3,7 +3,7 @@
  * views show of it. The words of the known choices are the app's, by their
  * `code`; one without a code keeps the agent's own words, marked as such.
  */
-import { exact } from "@/lib/chatCore/steps";
+import { exact, isVisible } from "@/lib/chatCore/steps";
 import { fieldsOf, type Field } from "@/lib/questionFields";
 import type { ElicitationChoice, ElicitationSchema } from "@/lib/chatTypes";
 
@@ -50,15 +50,22 @@ export function planOf({ message, schema, title, cut = false }: Asks): Plan {
   const missing = cut || at < 0 || !body.trim();
   // Its name and the known choices come from the program's own question about a plan.
   // Without them it can be one, or any question of a tool: neither may be claimed.
-  const sure = !!name || !!field?.choices.some((c) => c.code);
+  const sure = !!name || !!field?.choices.some((c) => planWord(c));
   // One that is not complete can only be sent back.
-  const choices = (field?.choices ?? []).filter((c) => !missing || c.code === "plan_refine");
+  // One without a name (and not known by its code and value) would be an empty button.
+  const choices = (field?.choices ?? []).filter((c) => (!missing || planWord(c) === "refine") && (planWord(c) || isVisible(c.title?.replace(/[\u200c\u200d]/g, ""))));
   return { title: name, body: exact(body), sure, closed: field && !missing ? null : !sure ? "unsure" : missing ? "cut" : "odd", field, choices };
 }
 
-const WORDS = { plan_approve: "approve", plan_refine: "refine" } as const;
-/** The app's word for a choice. Null: its own title is all there is. */
-export const planWord = (c: Pick<ElicitationChoice, "code"> | undefined): "approve" | "refine" | null => (c?.code && Object.hasOwn(WORDS, c.code) ? WORDS[c.code as keyof typeof WORDS] : null);
+/** What a code is believed for: its word, and the value that goes with it. A code alone
+ *  is not enough: with the codes swapped, a tap on "Keep planning" would send the yes. */
+const KNOWN = { plan_approve: ["approve", "Approve and execute"], plan_refine: ["refine", "Refine plan"] } as const;
+/** The app's word for a choice, when its code and its value both say so. Null: its
+ *  own title is all there is, and it counts as one that has to be read. */
+export const planWord = (c: Pick<ElicitationChoice, "code" | "const"> | undefined): "approve" | "refine" | null => {
+  const known = c?.code && Object.hasOwn(KNOWN, c.code) ? KNOWN[c.code as keyof typeof KNOWN] : null;
+  return known && c?.const === known[1] ? known[0] : null;
+};
 
 /** What stands above it. */
 export const planHeading = (plan: Plan): "heading" | "asks" => (plan.sure ? "heading" : "asks");

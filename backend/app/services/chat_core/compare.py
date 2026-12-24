@@ -262,6 +262,7 @@ class _Pairs:
                 self._by.setdefault((item.kind, name, value), []).append(item)
         self._lines: dict[tuple, _Line] = {}
         self.taken: set[int] = set()
+        self.kinds = self._of.keys()
 
     def line(self, kind: str, *name: Any) -> _Line:
         if (found := self._lines.get((kind, *name))) is None:
@@ -292,11 +293,73 @@ def _names(item: Item) -> Iterable[tuple[str, Any]]:
 def _pick(pairs: _Pairs, want: Item, same) -> Item | None:
     """The nearest one that fits: of those with the very same words, else of
     all."""
-    for line in ([pairs.line(want.kind, "words", want.words)] if want.words else []) + [pairs.line(want.kind)]:
+    for line in _where(pairs, want):
         for item in line.from_the_nearest(want.at):
             if id(item) not in pairs.taken and same(item):
                 return pairs.take(item)
     return None
+
+
+def _where(pairs: _Pairs, want: Item) -> list[_Line]:
+    return ([pairs.line(want.kind, "words", want.words)] if want.words else []) + [pairs.line(want.kind)]
+
+
+#: Written down in the moment it ended.
+AT_ONCE = timedelta(milliseconds=250)
+
+
+def _match(pairs: _Pairs, wants: Iterable[Item], same) -> dict[int, Item]:
+    """``id`` of each wanted one -> its item, for all at once: an agent says
+    "Done." again and again, and then the words do not tell which one it was.
+    ``same(want, item)``. First goes what has the same id, then what fits by
+    its time, and only then, of what is left, the nearest: that one has
+    another time. So one that is missing leaves no other without its own."""
+    of: dict[str, list[Item]] = {}
+    for want in wants:
+        if want.kind in pairs.kinds:
+            of.setdefault(want.kind, []).append(want)
+    found: dict[int, Item] = {}
+    for group in of.values():
+        for want in group:
+            if want.ref is not None and (mine := _nearest(
+                    pairs, want, [i for i in pairs.named(want.kind, "ref", want.ref) if same(want, i)])) is not None:
+                found[id(want)] = mine
+        in_time = sorted((w for w in group if w.at and id(w) not in found), key=lambda w: w.at)
+        # Whose end it was, in their order. Where the pauses are short and the
+        # writing took a moment, that leads to the neighbour, and one is left
+        # over; then all of them by the wider measure from the first one on.
+        fits = _fitting(pairs, in_time, same, AT_ONCE, SLACK)
+        if len(fits) < len(in_time) and len(others := _fitting(pairs, in_time, same, SLACK)) > len(fits):
+            fits = others
+        found |= {want: pairs.take(mine) for want, mine in fits.items()}
+        for want in group:
+            if id(want) not in found and (mine := _pick(pairs, want, lambda i, w=want: same(w, i))) is not None:
+                found[id(want)] = mine
+    return found
+
+
+def _fitting(pairs: _Pairs, in_time: list[Item], same, *slacks: timedelta) -> dict[int, Item]:
+    """In the order of time, each to the one that began first."""
+    found: dict[int, Item] = {}
+    taken = set(pairs.taken)
+    for slack in slacks:
+        for want in in_time:
+            if id(want) in found:
+                continue
+            for line in _where(pairs, want):
+                here = (i for i in line.around(want.at, slack) if id(i) not in taken and same(want, i))
+                if (mine := min(here, key=lambda i: _span(i)[0], default=None)) is not None:
+                    break
+            if mine is not None:
+                found[id(want)] = mine
+                taken.add(id(mine))
+    return found
+
+
+def _span(item: Item) -> tuple[datetime, datetime] | None:
+    """From when to when the core says a thing was going on."""
+    began = parse_ts(item.data.get("began")) or item.at
+    return None if began is None else (began, max(item.until or began, began))
 
 
 class _Line:
@@ -308,6 +371,18 @@ class _Line:
         self._times = [i.at for i in self._timed]
         self._all = items
         self._others = [i for i in items if not i.at]
+        self._spans = sorted(((*span, n) for n, i in enumerate(items) if (span := _span(i))), key=lambda s: (s[1], s[0]))
+        self._ends = [end for _, end, _ in self._spans]
+        #: The earliest beginning from here on.
+        self._begins = list(itertools.accumulate((s[0] for s in reversed(self._spans)), min))[::-1]
+
+    def around(self, at: datetime, slack: timedelta) -> Iterable[Item]:
+        """Those that were going on then."""
+        for n in range(bisect_left(self._ends, at - slack), len(self._spans)):
+            if self._begins[n] - slack > at:
+                return
+            if self._spans[n][0] - slack <= at:
+                yield self._all[self._spans[n][2]]
 
     def from_the_nearest(self, at: datetime | None) -> Iterable[Item]:
         if at is None:
@@ -450,6 +525,10 @@ def _same_message(mine: Item, other: Item) -> bool:
 # -- 1. nothing the harness knows is missing ------------------------------
 
 
+#: Lines of the harness's file that are looked for in another way.
+_OTHERWISE = ("failed", "left out", "other", "report", "step")
+
+
 def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, silences: Sequence) -> dict[int, Item]:
     """Fills the losses; core item -> its counterpart in the harness's file."""
     add, pairs, found = out.differences.append, _Pairs(core), {}
@@ -462,6 +541,15 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
 
     order: list[Item] = []
     alone = _unasked(own)
+
+    def says_it(item: Item, i: Item) -> bool:
+        if item.kind == "compaction":
+            return i.ref == item.ref
+        # MC puts context in front of the operator's words; the chat shows the words.
+        return _same_message(i, item) or (
+            item.kind == "operator" and bool(i.words) and item.words.endswith(i.words))
+
+    pairs_of = _match(pairs, [i for i in own if i.kind not in _OTHERWISE and (i.text.strip() or i.kind == "compaction")], says_it)
     for at, item in enumerate(own):
         if item.kind == "failed":
             add(Difference("agent", "a try without a word", FAILED_TRY, item.data["what"]))
@@ -486,14 +574,7 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
             order.append(mine)
             _step_against_own(add, mine, item, turns, silences)
         elif item.text.strip() or item.kind == "compaction":
-            # MC puts context in front of the operator's words; the chat shows the words.
-            def says_it(i: Item) -> bool:
-                if item.kind == "compaction":
-                    return i.ref == item.ref
-                return _same_message(i, item) or (
-                    item.kind == "operator" and bool(i.words) and item.words.endswith(i.words))
-
-            mine = _nearest(pairs, item, [i for i in pairs.named(item.kind, "ref", item.ref) if says_it(i)]) or _pick(pairs, item, says_it)
+            mine = pairs_of.get(id(item))
             if mine is None:
                 wrong = _nearest(pairs, item, pairs.named(item.kind, "ref", item.ref))
                 if wrong is None:
@@ -611,10 +692,10 @@ def _is_cut_of(a: Item, b: Item) -> bool:
 def _time(add, mine: Item, other: Item, whose: str, reason: str | None = None) -> None:
     """The core says when a thing began, the others when it was written down:
     that lies between its beginning and the journal's last word about it."""
-    began = parse_ts(mine.data.get("began")) or mine.at
-    if other.at is None or began is None:
+    span = _span(mine)
+    if other.at is None or span is None:
         add(Difference(mine.kind, f"has no time, or {whose} has none", None, _short(mine.text)))
-    elif not began - SLACK <= other.at <= max(mine.until or began, began) + SLACK:
+    elif not (began := span[0]) - SLACK <= other.at <= span[1] + SLACK:
         add(Difference(mine.kind, f"has another time than in {whose}", reason,
                        f"{began.isoformat()} / {other.at.isoformat()} {_short(mine.text, 40)}"))
 
@@ -626,6 +707,7 @@ def _against_today(out: Result, core: list[Item], today: list[Item], turns: dict
     add, pairs = out.differences.append, _Pairs(core)
     lonely: list[Item] = []
     helpers = {h.get("id"): h.get("status") for i in core for h in i.data.get("helpers") or [] if isinstance(h, dict)}
+    pairs_of = _match(pairs, [i for i in today if i.kind != "step"], lambda item, i: _same_as_today(i, item))
     for item in today:
         if item.kind == "notification" and helpers.get(item.data.get("taskId")) not in (None, "running"):
             continue  # the end of a helper stands in the step that started it
@@ -633,7 +715,7 @@ def _against_today(out: Result, core: list[Item], today: list[Item], turns: dict
             add(Difference("mode", "is a line today, not in the new record", MODE, _short(item.data.get("modeId"))))
             continue
         mine = _nearest(pairs, item, pairs.named("step", "call", item.data["call"])) if item.kind == "step" \
-            else _pick(pairs, item, lambda i: _same_as_today(i, item))
+            else pairs_of.get(id(item))
         if mine is None:
             lonely.append(item)
         elif item.kind == "step":

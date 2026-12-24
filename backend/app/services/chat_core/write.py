@@ -358,14 +358,19 @@ async def move_entries(
     return len(movers)
 
 
-async def set_aside(session: AsyncSession, chat: LockedChat, move_id: uuid.UUID, *where: Any) -> int:
+async def set_aside(
+    session: AsyncSession, chat: LockedChat, move_id: uuid.UUID, *where: Any, out_of: uuid.UUID | None = None,
+) -> int:
     """Takes the entries of the chat matching ``where`` out of sight, and
-    keeps them as they are (``ChatSetAside``). Returns how many."""
-    names = [c.name for c in _entries.c]
+    keeps them as they are (``ChatSetAside``). Returns how many. ``out_of``:
+    they stand in this other chat, locked too, and are kept for ``chat``."""
+    names, there = [c.name for c in _entries.c], out_of or chat.id
     kept = (await session.execute(insert(_aside).from_select(
         ["move_id", *names],
-        select(literal(move_id, Uuid()), *_entries.c).where(_entries.c.chat_id == chat.id, *where)))).rowcount
-    gone = await remove_entries(session, _entries.c.chat_id == chat.id, *where)
+        select(literal(move_id, Uuid()), *[
+            literal(chat.id, Uuid()) if c.name == "chat_id" else c for c in _entries.c
+        ]).where(_entries.c.chat_id == there, *where)))).rowcount
+    gone = await remove_entries(session, _entries.c.chat_id == there, *where)
     if kept != gone:
         raise RuntimeError(f"{kept} entries were set aside and {gone} taken away")
     return gone
