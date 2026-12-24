@@ -564,7 +564,10 @@ def test_asked_all_the_time_it_is_tried_no_more_often(chat, monkeypatch):  # noq
     threads = [threading.Thread(target=presses) for _ in range(4)]
     [t.start() for t in threads]
     [t.join(5) for t in threads]
-    assert len(tried) <= 1 + 6 + 1 and [q["text"] for q in chat.sess.state()["queue"]] == ["two"]
+    assert len(tried) <= 1 + 6 + 1
+    # On a slow machine a try is under way at this moment, and has it.
+    assert _wait_until(lambda: [q["text"] for q in chat.sess.state()["queue"]] == ["two"])
+    assert len(tried) <= 1 + 6 + 1
 
 
 def test_what_is_written_meanwhile_stays_behind(chat, monkeypatch):  # noqa: F811
