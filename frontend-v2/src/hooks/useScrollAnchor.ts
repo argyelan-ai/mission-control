@@ -16,6 +16,9 @@ import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSta
 export interface ScrollAnchor {
   capture(el: Element | null): void;
   restore(): void;
+  /** Puts the view where it belongs after something has grown, before the browser
+   *  tells of it: at its end if it follows, else at the line that is read. */
+  settle?(): void;
 }
 
 const NOOP: ScrollAnchor = { capture() {}, restore() {} };

@@ -1296,6 +1296,12 @@ export function ChatView({
   const anchorRef = useRef<{ el: Element; top: number } | null>(null);
   const scrollAnchor = useMemo<ScrollAnchor>(
     () => ({
+      settle() {
+        const box = scrollRef.current;
+        if (!box || !stickRef.current || box.scrollHeight - box.clientHeight - box.scrollTop <= 1) return;
+        box.scrollTop = box.scrollHeight;
+        lastMetricsRef.current = { top: box.scrollTop, height: box.scrollHeight };
+      },
       capture(el) {
         const box = scrollRef.current;
         if (!box || !el) return;

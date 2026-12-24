@@ -67,6 +67,10 @@ const ASK: ElicitationSchema = {
 /** The ask tool's question without choices: only the free-text twin comes. */
 const WORDS: ElicitationSchema = { type: "object", properties: { q0__other: { type: "string", title: "Other (type your own)" } } };
 
+/** One tap answers, so it is shut for a second first: a tap meant for the card
+ *  before it must not hit this one. */
+const opened = (el: HTMLElement) => waitFor(() => expect(el).not.toHaveAttribute("aria-disabled"), { timeout: 3000 });
+
 describe("fieldsOf", () => {
   it("a question without choices is its free-text twin; alone it needs no title", () => {
     expect(fieldsOf(card(WORDS))).toEqual([{ key: "q0__other", otherKey: null, choices: [], prop: { type: "string", title: undefined } }]);
@@ -97,6 +101,7 @@ describe("ElicitationCard", () => {
   it("a single choice answers with one tap", async () => {
     render(<ElicitationCard ev={card(SELECT)} result={null} agentId="a1" />);
     expect(screen.getByTestId("elicitation-card")).toHaveAttribute("data-status", "open");
+    await opened(screen.getByRole("button", { name: "SQLite" }));
     fireEvent.click(screen.getByRole("button", { name: "SQLite" }));
     await waitFor(() =>
       expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "accept", { value: "SQLite" }),
@@ -107,6 +112,7 @@ describe("ElicitationCard", () => {
 
   it("yes/no sends a boolean", async () => {
     render(<ElicitationCard ev={card(CONFIRM, "Delete the branch?")} result={null} agentId="a1" />);
+    await opened(screen.getByRole("button", { name: "No" }));
     fireEvent.click(screen.getByRole("button", { name: "No" }));
     await waitFor(() =>
       expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "accept", { value: false }),
@@ -201,6 +207,25 @@ describe("ElicitationCard", () => {
       expect(labels()).toEqual(["Reject this time"]);
     });
 
+    const over = (status: string) => ({ kind: "elicitation_result", uuid: "u", ts: "2026-10-13T10:00:00Z", elicitationId: "el-0123456789ab", status }) as never;
+    it("stopped is not rejected: nobody said no", () => {
+      const { rerender } = render(<ElicitationCard ev={wants()} result={over("cancelled")} agentId="a1" />);
+      expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent("Not allowed: stopped");
+      rerender(<ElicitationCard ev={wants()} result={over("declined")} agentId="a1" />);
+      expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent("Rejected");
+    });
+
+    it("a late tap: it does not say that no answer came, until the record says what became of it", async () => {
+      mockAnswer.mockRejectedValue(new Error('API 409: {"detail":{"code":"elicitation_not_pending"}}'));
+      const { rerender } = render(<ElicitationCard ev={wants()} result={null} agentId="a1" />);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Allow once" })).not.toHaveAttribute("aria-disabled"), { timeout: 3000 });
+      fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
+      expect(await screen.findByTestId("elicitation-outcome")).toHaveTextContent("No longer open");
+      expect(screen.getByTestId("elicitation-outcome")).not.toHaveTextContent("Not allowed");
+      rerender(<ElicitationCard ev={wants()} result={{ ...(over("answered") as object), content: { choice: "a1" } } as never} agentId="a1" />);
+      expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent("Allowed once");
+    });
+
     it("run out: never reads as if it was allowed", () => {
       render(<ElicitationCard ev={wants()} result={{ kind: "elicitation_result", uuid: "u", ts: "2026-10-13T10:00:00Z", elicitationId: "el-0123456789ab", status: "expired" }} agentId="a1" />);
       expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent("Not allowed: no answer came");
@@ -211,6 +236,7 @@ describe("ElicitationCard", () => {
   it("skip sends cancel without content", async () => {
     mockAnswer.mockResolvedValue({ status: "cancelled" });
     render(<ElicitationCard ev={card(SELECT)} result={null} agentId="a1" />);
+    await opened(screen.getByTestId("elicitation-skip"));
     fireEvent.click(screen.getByTestId("elicitation-skip"));
     await waitFor(() =>
       expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "cancel", undefined),
@@ -221,6 +247,7 @@ describe("ElicitationCard", () => {
   it("a card of a further chat is answered in that chat", async () => {
     mockAnswer.mockResolvedValue({ status: "answered" });
     render(<ElicitationCard ev={card(SELECT)} result={null} agentId="a1" chatId="chat-2" />);
+    await opened(screen.getByRole("button", { name: "SQLite" }));
     fireEvent.click(screen.getByRole("button", { name: "SQLite" }));
     await waitFor(() =>
       expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "accept", { value: "SQLite" }, "chat-2"),
@@ -230,6 +257,7 @@ describe("ElicitationCard", () => {
   it("a card that is no longer open says so instead of failing", async () => {
     mockAnswer.mockRejectedValue(new Error('API 409: {"reason":"elicitation_not_pending"}'));
     render(<ElicitationCard ev={card(SELECT)} result={null} agentId="a1" />);
+    await opened(screen.getByRole("button", { name: "Postgres" }));
     fireEvent.click(screen.getByRole("button", { name: "Postgres" }));
     expect(await screen.findByTestId("elicitation-outcome")).toHaveTextContent("No longer open");
     expect(screen.getByTestId("elicitation-card")).toHaveAttribute("data-status", "expired");
@@ -276,11 +304,22 @@ describe("ElicitationCard", () => {
     const cancel = screen.getByTestId("elicitation-skip");
     expect(cancel).toHaveTextContent("Cancel (stops agent)");
     expect(screen.queryByText("Skip")).not.toBeInTheDocument();
+    await waitFor(() => expect(cancel).not.toHaveAttribute("aria-disabled"), { timeout: 3000 });
     fireEvent.click(cancel);
     await waitFor(() =>
       expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "cancel", undefined),
     );
     expect(await screen.findByTestId("elicitation-outcome")).toHaveTextContent("Cancelled — the agent stopped");
+  });
+
+  it("the yes to a plan names the plan that was read, if the server gave it a name", async () => {
+    mockAnswer.mockResolvedValue({ status: "answered" });
+    const plan = { ...card(SELECT, "Approve it?\nStep 1"), planApproval: true, planTitle: "Move", fingerprint: "f9", schema: { type: "object", properties: { value: { type: "string", oneOf: [{ const: "go", title: "Go", code: "plan_approve" }] } } } } as never;
+    render(<ElicitationCard ev={plan} result={null} agentId="a1" />);
+    const yes = screen.getByRole("button", { name: "Approve and carry out" });
+    await waitFor(() => expect(yes).not.toHaveAttribute("aria-disabled"), { timeout: 3000 });
+    fireEvent.click(yes);
+    await waitFor(() => expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "accept", { value: "go" }, undefined, "f9"));
   });
 
   it("an ordinary question keeps Skip", () => {

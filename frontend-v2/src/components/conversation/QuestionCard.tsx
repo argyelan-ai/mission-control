@@ -11,13 +11,15 @@ import { IconCheck } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { Input } from "@/components/foundation/Input";
 import { Spinner } from "@/components/foundation/Indicators";
-import { answeredHere, useJustAnswered } from "@/hooks/useSteadyTap";
+import { answeredHere, useJustAnswered, useSteadyTap } from "@/hooks/useSteadyTap";
 import { plain } from "@/lib/chatCore/steps";
 import type { RequestEvent } from "@/lib/chatCore/types";
+import { planOf } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 import { LineButton } from "./LineButton";
 import { Prose } from "./Prose";
 import { MayWrite } from "./PermissionCard";
+import { PlanCard } from "./PlanCard";
 import { countedOf } from "@/lib/questionFields";
 import { choiceLabel, isRequired, questionFields } from "./question";
 
@@ -27,7 +29,13 @@ type Value = string | boolean | string[];
 const filled = (v: Value | undefined) => typeof v === "boolean" || (Array.isArray(v) ? v.length > 0 : !!v?.trim());
 
 /** `id`: the key of the request's entry; it is answered by it. */
-export function QuestionCard({ id, request, inField = false, onAnswer }: { id: string; /** It is the one the message field answers. */ inField?: boolean; request: RequestEvent; onAnswer: AnswerFn }) {
+export function QuestionCard(props: { id: string; inField?: boolean; request: RequestEvent; onAnswer: AnswerFn }) {
+  const { request } = props;
+  const plan = useMemo(() => (request.plan_approval ? planOf({ message: request.message, schema: request.schema, title: request.plan_title, cut: request.plan_cut }) : null), [request]);
+  return plan ? <PlanCard id={props.id} plan={plan} fingerprint={request.fingerprint ?? null} onAnswer={props.onAnswer} /> : <FormCard {...props} />;
+}
+
+function FormCard({ id, request, inField = false, onAnswer }: { id: string; /** It is the one the message field answers. */ inField?: boolean; request: RequestEvent; onAnswer: AnswerFn }) {
   const t = useTranslations("chat.question");
   const more = useTranslations("conversation.question");
   const fields = useMemo(() => questionFields(request), [request]);
@@ -50,13 +58,18 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
   }
   const [sending, setBusy] = useState(false);
   const just = useJustAnswered();
-  const busy = sending || just;
   const may = useContext(MayWrite);
   const below = inField && may;
   const base = useId();
   const [only] = fields;
   const count = countedOf(request);
   const oneTap = fields.length === 1 && (!only.otherKey || below) && (only.prop.type === "boolean" || (only.prop.type === "string" && only.choices.length > 0));
+  // One tap answers it: then it has the guard of a permission. Else what is chosen
+  // stands there to be looked at, and only sending waits a moment.
+  const tap = useSteadyTap(print, may && oneTap);
+  const busy = sending || (just && !oneTap);
+  const guarded = (then: () => void) => (oneTap ? tap.press(false, then) : then);
+  const shut = { "aria-disabled": (oneTap && tap.shut) || undefined };
   const missing = fields.filter((f) => isRequired(request, f, fields.length) && !filled(values[f.key]) && !(f.otherKey !== null && filled(values[f.otherKey]))).length;
   // Nothing has to be answered, but an empty form is no answer.
   const nothing = !Object.values(values).some(filled);
@@ -81,9 +94,10 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
   };
 
   return (
-    <section aria-label={t("aria")} className="flex min-w-0 flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4 wrap-anywhere">
+    <section ref={tap.card} aria-label={t("aria")} className="flex min-w-0 flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4 wrap-anywhere">
       <Prose text={count ? t("count", { count }) : request.message ?? ""} />
       {again ? <p role="status" className="text-sm text-ui-warn">{more("again")}</p> : null}
+      <div ref={tap.buttons} {...tap.watch} className="flex min-w-0 flex-col gap-3">
       {fields.map((f) => {
         const many = f.prop.type === "array";
         const options = f.prop.type === "boolean" ? [{ const: true, title: t("yes"), description: undefined }, { const: false, title: t("no"), description: undefined }] : f.choices.map((c) => ({ ...c, title: choiceLabel(f, c.const), description: c.description && plain(c.description) }));
@@ -96,7 +110,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
                 {options.map((o) => {
                   const on = many ? ((value as string[] | undefined) ?? []).includes(o.const as string) : value === o.const;
                   return (
-                    <Button key={String(o.const)} variant="outline" aria-pressed={oneTap ? undefined : on} onClick={() => pick(f.key, o.const, many)} className={cn("h-auto min-h-9 max-w-full min-w-0 shrink justify-start px-3 py-2 text-left whitespace-normal wrap-anywhere", on && "bg-ui-muted")}>
+                    <Button key={String(o.const)} variant="outline" aria-pressed={oneTap ? undefined : on} {...shut} onClick={guarded(() => pick(f.key, o.const, many))} className={cn("transition-opacity duration-150 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 h-auto min-h-9 max-w-full min-w-0 shrink justify-start px-3 py-2 text-left whitespace-normal wrap-anywhere", on && "bg-ui-muted")}>
                       <span className="min-w-0 flex-1">
                         <span className="block">{o.title}{f.prop.default === o.const ? <span className="font-normal text-ui-muted-foreground"> · {t("recommended")}</span> : null}</span>
                         {o.description ? <span className="block text-xs font-normal text-ui-muted-foreground">{o.description}</span> : null}
@@ -117,13 +131,14 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
       })}
       {may ? <div className="flex flex-wrap items-center justify-end gap-2">
         {sending ? <Spinner className="mr-auto" /> : !oneTap && !below && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
-        <LineButton size="md" className="text-ui-muted-foreground" disabled={busy} onClick={() => void submit("cancel")}>{request.plan_approval ? t("cancelStops") : t("skip")}</LineButton>
+        <LineButton size="md" className="text-ui-muted-foreground transition-opacity duration-150 aria-disabled:cursor-not-allowed aria-disabled:opacity-40" disabled={busy} {...shut} onClick={guarded(() => void submit("cancel"))}>{request.plan_approval ? t("cancelStops") : t("skip")}</LineButton>
         {oneTap || below ? null : (
           <Button variant="primary" className="h-auto min-h-9 max-w-full min-w-0 shrink py-1.5 whitespace-normal" disabled={busy || missing > 0 || nothing} onClick={() => void submit("accept", said())}>
             {t("send")}
           </Button>
         )}
       </div> : null}
+      </div>
     </section>
   );
 }

@@ -396,6 +396,8 @@ describe("ChatView — the controls of a further chat name it", () => {
       }],
     }));
     renderView();
+    // Shut for a second first: one tap answers it.
+    await waitFor(() => expect(screen.getByRole("button", { name: "SQLite" })).not.toHaveAttribute("aria-disabled"), { timeout: 3000 });
     await userEvent.setup().click(screen.getByRole("button", { name: "SQLite" }));
     await waitFor(() =>
       expect(api.chat.answerElicitation).toHaveBeenCalledWith(

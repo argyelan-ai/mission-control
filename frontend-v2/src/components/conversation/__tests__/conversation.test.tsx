@@ -394,6 +394,18 @@ it("a choice of an unknown kind, answered elsewhere: its name is written out in 
   expect(document.body).toHaveTextContent("Fine⟨U+001B⟩[2K");
 });
 
+it.each([
+  [{ status: "answered", answer: { value: "Approve and execute" } }, en.chat.plan.done.approve],
+  [{ status: "answered", answer: { value: "Refine plan" } }, en.chat.plan.done.refine],
+  [{ status: "expired", reason: "plan_changed" }, en.chat.plan.changed],
+])("what became of a plan stands in the row, in the app's words: %j", async (more, words) => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("p", { kind: "request", type: "question", message: "Approve?\n# Steps", plan_approval: true, plan_title: "Move house", schema: { type: "object", properties: { value: { type: "string", oneOf: [{ const: "Approve and execute", title: "Approve and execute", code: "plan_approve" }, { const: "Refine plan", title: "Refine plan", code: "plan_refine" }] } } }, ...more } as unknown as EntryEvent, { turn: "T" });
+  await show();
+  expect(document.body).toHaveTextContent(words);
+  expect(document.body).toHaveTextContent("Move house");
+});
+
 it("an answer written into the field shuts the permissions beside it for a moment", async () => {
   server.write("t", turn("running"), { turn: "T" });
   server.write("q", asks({ name: { type: "string" } }), { turn: "T" });
@@ -413,6 +425,7 @@ it("a question that has changed says so instead of taking the answer", async () 
   server.write("t", turn("running"), { turn: "T" });
   server.write("q", asks({ a: { type: "string", oneOf: COLOURS } }), { turn: "T" });
   await show();
+  await tick(1100);
   fireEvent.click(button("Red")!);
   await tick();
   expect(screen.getByText(en.conversation.notice.question_changed)).toBeInTheDocument();
@@ -1536,6 +1549,8 @@ describe("a permission", () => {
     [{ status: "answered", answer: { choice: "a2" } }, P.done.allowLasting],
     [{ status: "answered", answer: { choice: "r1" } }, P.done.reject],
     [{ status: "declined" }, P.done.reject],
+    [{ status: "cancelled" }, P.not.stopped],
+    [{ status: "cancelled", reason: "agent_gone" }, P.not.gone],
     [{ status: "expired", reason: "timeout" }, P.not.timeout],
     [{ status: "expired", reason: "stopped" }, P.not.stopped],
     [{ status: "expired", reason: "agent_gone" }, P.not.gone],
@@ -1639,6 +1654,7 @@ it("a choice with room for own words: one tap answers, own words go into the mes
   server.write("q", asks({ c: { type: "string", oneOf: COLOURS }, c__other: { type: "string", title: "Other (type your own)" } }), { turn: "T" });
   transport = server.transport({ answer: reply });
   await show();
+  await tick(1100);
   expect(screen.getAllByRole("textbox")).toHaveLength(1);
   expect(screen.getByText(en.conversation.question.orBelow)).toBeInTheDocument();
   fireEvent.click(button("Red")!);
@@ -2144,4 +2160,12 @@ it.each(["agent_ended_by_stop", "memory_cut"] as const)("%s: seen without openin
   expect(document.querySelector('[data-step="command"]')).toBeInTheDocument();
   expect(said()).toHaveLength(1);
   expect(document.body).not.toHaveTextContent(en.conversation.code[code]);
+});
+
+it.each([[{ type: "object", properties: { value: { type: "string" } } }], [null]])("a plan is never answered by what stands in the field, and always stands in its card: %j", async (schema) => {
+  server.write("t", turn("running"), { turn: "T" });
+  server.write("p", { kind: "request", type: "question", status: "open", message: "Approve?\n# Steps", plan_approval: true, plan_title: "Move", schema } as unknown as EntryEvent, { turn: "T" });
+  await show();
+  expect(screen.queryByRole("textbox", { name: en.conversation.composer.answer })).toBeNull();
+  expect(document.querySelector("[data-plan]")).toHaveTextContent("# Steps");
 });

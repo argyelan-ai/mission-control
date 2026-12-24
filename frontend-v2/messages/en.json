@@ -5057,6 +5057,19 @@
       "withdraw": "Take back queued message",
       "edit": "Edit queued message"
     },
+    "plan": {
+      "heading": "The agent has a plan and asks whether it may carry it out",
+      "approve": "Approve and carry out",
+      "refine": "Keep planning",
+      "odd": "This plan came in a form the app does not know, so it can't be approved here. Let the agent write it into the chat.",
+      "cut": "This is only the beginning of the plan, so it can't be approved here. Let the agent write the whole plan into the chat.",
+      "readFirst": "Scroll through the whole plan first, then you can approve it.",
+      "changed": "The plan has changed: the new one stands below",
+      "done": {
+        "approve": "Approved",
+        "refine": "Sent back: keeps planning"
+      }
+    },
     "permission": {
       "heading": "The agent asks for permission",
       "allow": "Allow once",
@@ -5082,6 +5095,7 @@
       "readFirst": "Scroll through all of it first, then you can allow it.",
       "unseen": "Not all of what it wants to do is known here, so it can only be rejected.",
       "done": {
+        "elsewhere": "No longer open: answered elsewhere, or the agent has gone on",
         "allow": "Allowed once",
         "allowLasting": "Allowed from now on",
         "reject": "Rejected",
