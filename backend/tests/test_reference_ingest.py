@@ -138,6 +138,25 @@ async def test_nul_byte_in_name_does_not_reach_the_filesystem(
     assert os.path.isfile(os.path.join(ri.references_root(), ref.rel_path))
 
 
+@pytest.mark.parametrize("name, begins, ends", [
+    ("a" * 400 + ".png", "aaa", ".png"),
+    ("\u00fc" * 200 + ".tar.gz", "\u00fc\u00fc", ".gz"),
+    ("\U0001f600" * 100 + ".pdf", "\U0001f600", ".pdf"),
+    ("notes." + "x" * 400, "notes.x", "x"),
+])
+async def test_a_name_no_file_system_takes_is_shortened(session, refs_root, agent_id, name, begins, ends):
+    """It was a server error: "File name too long"."""
+    ref = await _store(session, filename=name, agent_id=agent_id)
+    assert ref.original_name.startswith(begins) and ref.original_name.endswith(ends)
+    assert len(ref.original_name.encode()) <= ri.MAX_NAME_BYTES and "\ufffd" not in ref.original_name
+    assert (refs_root / ref.rel_path).read_bytes() == b"inhalt"
+
+
+async def test_a_name_that_fits_stays_as_it_is(session, refs_root, agent_id):
+    name = "b" * (ri.MAX_NAME_BYTES - 4) + ".png"
+    assert (await _store(session, filename=name, agent_id=agent_id)).original_name == name
+
+
 async def test_same_name_different_content_does_not_overwrite(
     session, refs_root, agent_id
 ):

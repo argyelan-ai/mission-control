@@ -801,6 +801,26 @@ async def test_what_could_not_be_read_at_the_switching_off_is_said(name, told):
     assert f"! {told}: could not be read when the new record was switched off" in chat_compare.as_text(report)
 
 
+async def test_one_that_never_ended_does_not_keep_all_the_others_in_sight(monkeypatch):
+    core, today, looked = [], [], []
+    for n in range(3000):
+        at = NOON + timedelta(seconds=5 * n)
+        core.append(cc.Item("agent", "ok", at, at + timedelta(seconds=1)))
+        today.append(cc.Item("agent", "ok", at + timedelta(seconds=1), at + timedelta(seconds=1)))
+    core[0].until = NOON + timedelta(days=9)
+    real = cc._Line.around
+
+    def counted(*a):
+        for item in real(*a):
+            looked.append(1)
+            yield item
+
+    monkeypatch.setattr(cc._Line, "around", counted)
+    began = time.monotonic()
+    assert cc.compare(core, today, []).counts["agent"]["core"] == 3000 and len(looked) <= 3 * 3000
+    assert time.monotonic() - began < 1
+
+
 @pytest.mark.parametrize("kind", ["words", "the same words", "figures"])
 async def test_a_long_chat_is_looked_up_and_not_searched(monkeypatch, kind):
     """Twice the messages took four times as long: minutes for a long main
