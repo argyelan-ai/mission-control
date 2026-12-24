@@ -440,3 +440,57 @@ describe("a finger on the conversation", () => {
     expect(top).toBe(before);
   });
 });
+
+describe("the field gives its room away for a moment, and the browser moves the view by it", () => {
+  const field = () => document.querySelector<HTMLElement>("[data-composer] textarea")!;
+  /** All sizes are as before when the view hears of it. */
+  const blink = async (by: number) => {
+    field().style.height = "auto";
+    top -= by;
+    field().style.height = "96px";
+    await Promise.resolve();
+    fireEvent.scroll(document.querySelector("[data-scroller]")!);
+  };
+
+  it.each([30, 72, 200])("that is nobody's way up, however far: %s px", async (by) => {
+    await show();
+    await scrollTo(end());
+    await tick(1_000);
+    await blink(by);
+    expect(top).toBe(end());
+    await grow(76);
+    expect(top).toBe(end());
+  });
+
+  it("nor when the answer has grown by then", async () => {
+    await show();
+    await scrollTo(end());
+    await tick(1_000);
+    height += 76;
+    await blink(200);
+    expect(top).toBe(end());
+  });
+
+  it("a hand on it still counts more", async () => {
+    await show();
+    await scrollTo(end());
+    await tick(1_000);
+    fireEvent.wheel(document.querySelector("[data-scroller]")!);
+    await blink(72);
+    expect(top).toBe(end() - 72);
+  });
+
+  it("what changes in the conversation itself, or a clock that ticks, says nothing about the room", async () => {
+    await show();
+    await scrollTo(end());
+    await tick(1_000);
+    document.querySelector("section[data-turn]")!.setAttribute("class", "x");
+    const word = [...document.querySelectorAll("header h1")].map((e) => e.firstChild!).find((n) => n.nodeType === Node.TEXT_NODE);
+    if (word) word.nodeValue = "tick";
+    await Promise.resolve();
+    top -= 60;
+    fireEvent.scroll(document.querySelector("[data-scroller]")!);
+    await grow(76);
+    expect(end() - top).toBe(136);
+  });
+});

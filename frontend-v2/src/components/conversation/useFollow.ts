@@ -92,6 +92,9 @@ export function useFollow() {
     if (!el || !inner) return;
     toEnd();
     let resized = -Infinity;
+    /** Something around it has just been changed. */
+    let stirred = false;
+    let settles = 0;
     const onScroll = () => {
       // Its own correction: what grew meanwhile still has to be evened out, so
       // the places held stay the old ones.
@@ -107,7 +110,7 @@ export function useFollow() {
         const now = performance.now();
         // The keyboard came or went, or the phone was turned: all of that room is free
         // for a moment, before the field takes its share.
-        const byRoom = now - resized < RESIZE_MS || up <= el.clientHeight - room + 1;
+        const byRoom = stirred || now - resized < RESIZE_MS || up <= el.clientHeight - room + 1;
         if (byHand() || (!byRoom && (still || up > FAR))) following.current = false;
         else if (following.current) return pressed.current ? keep() : toEnd();
       // A slow finger goes a pixel at a time: that is up as well.
@@ -123,6 +126,19 @@ export function useFollow() {
     const onResize = () => void (resized = performance.now());
     window.addEventListener("resize", onResize, { capture: true });
     view?.addEventListener("resize", onResize, { capture: true });
+    // The same for whatever stands around it: when that gives its room away for a
+    // moment, the browser moves this by it, and all sizes are as before when the
+    // scroll event comes. Nothing but the change itself tells it from a search or a
+    // screen reader, which move the view without a hand as well. The event comes
+    // with the next frame: after two of them nothing is left of it.
+    const around = new MutationObserver((changes) => {
+      if (!changes.some((c) => !el.contains(c.target))) return;
+      cancelAnimationFrame(settles);
+      stirred = true;
+      settles = requestAnimationFrame(() => (settles = requestAnimationFrame(() => (stirred = false))));
+    });
+    const whole = el.closest("[data-conversation]");
+    if (whole) around.observe(whole, { subtree: true, childList: true, attributeFilter: ["style", "class", "hidden", "rows"] });
     let tapped = -Infinity;
     const onHand = (e: Event) => {
       if (e.type === "pointerdown") tapped = performance.now();
@@ -186,6 +202,8 @@ export function useFollow() {
       window.removeEventListener("pointerup", onUp, true);
       for (const by of LOST) window.removeEventListener(by, onLost, true);
       grown.disconnect();
+      around.disconnect();
+      cancelAnimationFrame(settles);
     };
   }, [toEnd, keep, note]);
 
