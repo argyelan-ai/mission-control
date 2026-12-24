@@ -824,6 +824,129 @@ async def test_a_long_chat_is_looked_up_and_not_searched(monkeypatch, kind):
     assert cc.compare(side(), side(), side()).differences == [] and len(asked) <= 6 * count
 
 
+# ── The same words again and again ───────────────────────────────────────
+
+NOON = datetime(2026, 12, 22, 12, tzinfo=timezone.utc)
+SAME = ("agent", "thought", "operator", "question", "step")
+
+
+def _ten_times(kind: str, pause: float, *, refs: bool = True, spans=None) -> tuple[list, list, list]:
+    """Ten turns with the same words. The core says when a thing began and
+    ended, the others when it was written down, a millisecond later."""
+    core, today, own, at = [], [], [], NOON
+    for n in range(10):
+        lasts, waits = spans[n] if spans else (3.8, pause)
+        end = at if kind in ("operator", "question") else at + timedelta(seconds=lasts)
+        wrote, ref = end + timedelta(milliseconds=1), f"id-{n}"
+        data = {"agent": {}, "thought": {}, "operator": {}, "question": {"id": f"el-{n}", "status": "open"},
+                "step": {"call": f"c-{n}", "name": "bash", "status": "done", "title": "$ ls", "result": "a.txt"}}[kind]
+        words = "" if kind == "step" else "Done."
+        core.append(cc.Item(kind, words, at, end, ref if refs else None, f"t{n}", dict(data)))
+        today.append(cc.Item(kind, words, wrote, wrote, data=dict(data)))
+        if kind != "question":  # the harness writes none down
+            own.append(cc.Item(kind, words, wrote, wrote, ref, data=dict(data) | {"failed": False, "images": 0}))
+        at = end + timedelta(seconds=waits)
+    return core, today, own
+
+
+def _told(core, today, own) -> list[tuple[str, str]]:
+    return sorted((d.kind, d.what) for d in cc.compare(core, today, own).unexplained)
+
+
+@pytest.mark.parametrize("refs", [True, False], ids=["with ids", "without"])
+@pytest.mark.parametrize("pause", [0.0, 0.3, 2.334, 60])
+@pytest.mark.parametrize("kind", SAME)
+async def test_ten_times_the_same_words_are_ten_pairs(kind, pause, refs):
+    """2.3 seconds: the beginning of an answer was nearer to the end of the
+    one before than to its own, and each was held against its neighbour."""
+    core, today, own = _ten_times(kind, pause, refs=refs)
+    assert cc.compare(core, today, own).differences == []
+
+
+@pytest.mark.parametrize("n", [0, 4, 9])
+@pytest.mark.parametrize("pause", [0.3, 2.334, 60])
+@pytest.mark.parametrize("kind", SAME)
+@pytest.mark.parametrize("refs", [True, False], ids=["with ids", "without"])
+async def test_one_wrong_among_ten_the_same_is_the_only_one_named(kind, pause, n, refs):
+    def sides():
+        return _ten_times(kind, pause, refs=refs)
+
+    theirs = kind != "question"
+    core, today, own = sides()
+    del core[n]
+    lost = "is in the agent's file, not in the new record"
+    assert _told(core, today, own) == sorted([(kind, cc.ONLY_TODAY)] + [(kind, lost)] * theirs), "missing in the core"
+    core, today, own = sides()
+    del core[n], today[n]
+    assert _told(core, today, own) == [(kind, lost)] * theirs, "missing on both sides"
+    core, today, own = sides()
+    del today[n]
+    told = [(d.kind, d.what, d.reason) for d in cc.compare(core, today, own).differences]
+    assert told == [(kind, cc.ONLY_NEW, cc.OWN_CONFIRMS if theirs else None)], "missing in today's chat"
+    core, today, own = sides()
+    core.insert(n, copy.deepcopy(core[n]))
+    assert len(_told(core, today, own)) >= 1 and {w for _, w in _told(core, today, own)} <= {
+        cc.ONLY_NEW, "is in the new record, not in the agent's file"}, "twice in the core"
+    core, today, own = sides()
+    today.insert(n, copy.deepcopy(today[n]))
+    assert _told(core, today, own) == [(kind, cc.ONLY_TODAY)], "twice today"
+    if kind == "question":
+        return  # its time is the journal's own, and is not compared
+    core, today, own = sides()
+    late = core[n]
+    late.at, late.until = late.at + timedelta(hours=1), late.until + timedelta(hours=1)
+    told = _told(core, today, own)
+    assert (kind, "has another time than in today's chat") in told and (kind, "has another time than in the agent's file") in told
+    assert sum("another time" in what for _, what in told) == 2, "the others have their own"
+    if refs:  # a little too late, into the time of the next one: the words hide it, the id does not
+        core, today, own = sides()
+        core[n].at, core[n].until = core[n].at + timedelta(seconds=7), core[n].until + timedelta(seconds=7)
+        assert (kind, "has another time than in the agent's file") in _told(core, today, own)
+
+
+async def test_two_that_changed_places_are_known_by_their_ids():
+    core, today, own = _ten_times("agent", 60)
+    a, b = core[2], core[3]
+    a.at, a.until, b.at, b.until = b.at, b.until, a.at, a.until
+    assert ("agent", "has another time than in the agent's file") in _told(core, today, own)
+
+
+@pytest.mark.parametrize("n", [0, 4, 9])
+async def test_the_one_that_is_left_is_the_one_todays_chat_does_not_have(n):
+    """What the agent says by itself after its reply is no loss. Is that the
+    one that is missing, the report has to name it and not its neighbour."""
+    core, today, own = _ten_times("agent", 0.3, spans=[(0.5, 0.3)] * 10)
+    turns = [cc.Item("turn", "", i.at, i.until, None, i.turn, {"trigger": "harness" if k == n else "message"}) for k, i in enumerate(core)]
+    del today[n]
+    (left,) = [d for d in cc.compare([*turns, *core], today, own).differences if d.kind == "agent"]
+    assert (left.what, left.reason) == (cc.ONLY_NEW, cc.GONE_ON)
+
+
+@pytest.mark.parametrize("pause", [0, 0.3, 1.2, 2.334, 5])
+@pytest.mark.parametrize("took", [0.3, 0.9, 1.9])
+async def test_the_writing_down_may_take_a_moment(pause, took):
+    core, today, own = _ten_times("agent", pause, refs=False)
+    for item in (*today, *own):
+        item.at += timedelta(seconds=took)
+        item.until = item.at
+    assert cc.compare(core, today, own).differences == []
+
+
+async def test_many_ways_to_say_the_same_ten_times():
+    rnd = random.Random(11)
+    for _ in range(300):
+        spans = [(rnd.choice([0, 0.01, 0.4, 1.9, 2.1, 30]), rnd.choice([0, 0.001, 0.2, 1.5, 2.3, 9])) for _ in range(10)]
+        kind = rnd.choice(SAME)
+        core, today, own = _ten_times(kind, 0, refs=rnd.random() < 0.5, spans=spans)
+        for item in core:  # the journal says something about an older one later on
+            if item.kind == "agent" and rnd.random() < 0.3:
+                item.until += timedelta(seconds=rnd.choice([1, 5, 40]))
+        assert cc.compare(core, today, own).differences == [], spans
+        gone = rnd.randrange(10)
+        del core[gone]
+        assert (kind, cc.ONLY_TODAY) in _told(core, today, own), (spans, gone)
+
+
 async def test_many_answers_in_one_bubble():
     """Twice as many took four times as long, and 4,000 21 seconds."""
     at = datetime(2026, 12, 22, tzinfo=timezone.utc)
