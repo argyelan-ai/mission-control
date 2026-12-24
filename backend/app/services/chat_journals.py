@@ -4,8 +4,8 @@ The chat core knows sessions and chats, never an agent; this module is the
 one place between the two. Which agents have journals says their harness's
 entry in the adapter registry (``TranscriptAdapter.journal_files``), which
 chat a session belongs to says MC's own binding: the chat that pinned it, else
-the agent's default chat. What a journal claims about its chat is a hint and
-is not used.
+the agent's default chat. What a journal claims about its chat never binds it;
+it only says that a binding is still to come (:func:`whose`).
 """
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ import logging
 import os
 import re
 import tempfile
+import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +51,102 @@ async def _bound_chat(db: AsyncSession, agent_id: uuid.UUID, native: str) -> uui
     return (
         await db.exec(select(Chat.id).where(Chat.legacy_agent_id == agent_id, Chat.agent_default.is_(True)))
     ).first()
+
+
+#: How long MC waits for the agent to say that a session is a chat's, from the
+#: moment it first saw it. It says so right after it began the session.
+BINDING_COMES_S = 600.0
+_awaited: dict[tuple[uuid.UUID, str], "_Awaited"] = {}
+
+
+@dataclass
+class _Awaited:
+    chat: uuid.UUID
+    since: float
+    over: bool = False
+
+
+@dataclass(frozen=True)
+class Whose:
+    """``chat``: the one MC has bound the session to; with ``waits`` the
+    agent's own, where nothing of it may be read yet. ``why``: what is odd
+    about it, in words."""
+
+    chat: uuid.UUID | None
+    waits: bool = False
+    why: str | None = None
+
+
+async def whose(db: AsyncSession, agent_id: uuid.UUID, path: Path) -> Whose:
+    """The chat of a journal. One that names a further chat which MC has not
+    bound yet is nobody's for now: in the agent's own chat its beginning would
+    stay for good. A name MC cannot expect a binding for counts for nothing."""
+    from app.models.chat_record import Chat, ChatEvent
+
+    native, key = path.stem, (agent_id, path.stem)
+    pinned = await chat_record.pinned_chat_id(db, agent_id, native)
+    if pinned is not None:
+        _awaited.pop(key, None)
+        return Whose(pinned)
+    own = await _bound_chat(db, agent_id, native)
+    begun, named = await asyncio.to_thread(_name_in, path)
+    held = _awaited.get(key)
+    if named is None and held is not None:
+        named = held.chat  # the file went away meanwhile
+    elif not begun:
+        return Whose(own, waits=True, why="Its journal has no whole first line yet.")
+    if named is None or named == own:
+        return Whose(own)
+    chat = (await db.execute(select(Chat.native_session_id).where(
+        Chat.id == named, Chat.legacy_agent_id == agent_id))).first()
+    if chat is None:
+        return Whose(own, why=f"Its journal names the chat {named}, and this agent has none of that name.")
+    if held is None:
+        held = _awaited[key] = _Awaited(named, time.monotonic(), over=await _is_read(db, agent_id, native))
+    switches = (await db.execute(select(ChatEvent.payload).where(
+        ChatEvent.chat_id == named, ChatEvent.kind == "switch"))).scalars().all()
+    if chat_record._has_pending_switch(switches):
+        return Whose(own, waits=not held.over, why=f"The chat {named} is changing to it.")
+    if chat.native_session_id is not None:
+        why = f"Its journal names the chat {named}, and that one has another session."
+    elif not held.over and time.monotonic() - held.since < BINDING_COMES_S:
+        return Whose(own, waits=True, why=f"Its journal names the chat {named}, and the agent has not told MC yet.")
+    else:
+        why = f"Its journal names the chat {named}, and the agent has never told MC."
+    if not held.over:
+        held.over = True
+        logger.warning("session %s is read as the agent's own chat: %s", native, why)
+    return Whose(own, why=why)
+
+
+def _name_in(path: Path) -> tuple[bool, uuid.UUID | None]:
+    """Is the first line there, and which chat does it name?"""
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.readline(1024 * 1024)
+    except OSError:
+        return True, None  # whoever reads it says so
+    if not raw or not raw.endswith(b"\n") and len(raw) < 1024 * 1024:
+        return False, None
+    first = _parse(raw) or {}
+    try:
+        return True, uuid.UUID(first["chat"]) if first.get("type") == "opened" and isinstance(first.get("chat"), str) else None
+    except ValueError:
+        return True, None
+
+
+async def _is_read(db: AsyncSession, agent_id: uuid.UUID, native: str) -> bool:
+    """The core has lines of it already: the waiting was over before MC was
+    started anew."""
+    from app.models.chat_record import Chat, ChatSession
+    from app.services.chat_core import home
+
+    read = select(ChatSession.id).join(Chat, Chat.id == ChatSession.chat_id).where(
+        Chat.legacy_agent_id == agent_id, ChatSession.native_session_id == native, ChatSession.journal_offset > 0)
+    if (await db.execute(read)).first() is not None:
+        return True
+    async with home.session(False) as shadow:
+        return (await shadow.execute(read)).first() is not None
 
 
 class NoJournal(Exception):
@@ -112,7 +210,8 @@ def _source(agent: Any, path: Path) -> Source:
     media = chat_media.context_for(agent, path.parent)
 
     async def bind(db: AsyncSession) -> uuid.UUID | None:
-        return await _bound_chat(db, agent.id, path.stem)
+        found = await whose(db, agent.id, path)
+        return None if found.waits else found.chat
 
     def prepare(line: dict[str, Any]) -> dict[str, Any]:
         line = {k: v if k in _NAMES else seal_event(agent.sealed, v) for k, v in line.items()}

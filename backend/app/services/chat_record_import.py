@@ -379,6 +379,10 @@ async def import_agent(
 ) -> None:
     from app.services.transcript_adapters import adapter_for
 
+    # Read once: after a rollback the row is expired, and a lazy load would
+    # need a DB round trip outside the async context. One bad file would take
+    # every other one along.
+    agent = agent_snapshot(agent)
     adapter = adapter if adapter is not None else adapter_for(agent)
     tdir = adapter.resolve_transcript_dir(agent)
     files = await asyncio.to_thread(session_files, adapter, tdir) if tdir is not None else []
@@ -388,10 +392,7 @@ async def import_agent(
     if not files:
         return
     stats.agents += 1
-    # Read once: after a rollback the row is expired and a lazy load would
-    # need a DB round trip outside the async context.
-    snap = agent_snapshot(agent)
-    slug = snap.slug or "?"
+    slug = agent.slug or "?"
     for path in files:
         stats.files_seen += 1
         if dry_run:
@@ -404,7 +405,7 @@ async def import_agent(
             await db.rollback()
             stats.errors.append(f"{slug}/{path.name}: {type(exc).__name__}")
             logger.warning("chat record import failed for %s", path.name, exc_info=True)
-            await mark_failed(db, snap, adapter, path, exc)
+            await mark_failed(db, agent, adapter, path, exc)
             continue
         if written == SKIPPED_FAILED_UNCHANGED:
             stats.files_failed_unchanged += 1
@@ -433,7 +434,7 @@ async def import_all(db: AsyncSession, *, dry_run: bool = False) -> ImportStats:
         raise RuntimeError("CHAT_RECORD_ENABLED is off — nothing imported")
     stats = ImportStats()
     t0 = time.monotonic()
-    agents = (await db.exec(select(Agent))).all()
+    agents = [agent_snapshot(a) for a in (await db.exec(select(Agent))).all()]
     for agent in agents:
         await import_agent(db, agent, stats, dry_run=dry_run)
     stats.chats = len((await db.exec(select(Chat.id))).all())

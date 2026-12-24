@@ -454,11 +454,10 @@ class LiveRecorder:
         initial_path: Path | None,
         session_factory: Callable[[], AsyncSession] | None = None,
     ) -> None:
-        self._agent = agent
-        self._adapter = adapter
         from app.services.chat_record_import import agent_snapshot
 
-        self._snapshot = agent_snapshot(agent)
+        self._agent = agent_snapshot(agent)
+        self._adapter = adapter
         self._factory = session_factory
         self._queue: asyncio.Queue = asyncio.Queue()
         self._counters: dict[str, KeyCounter] = {}
@@ -579,7 +578,7 @@ class LiveRecorder:
                 await db.rollback()
                 self.errors += 1
                 logger.warning("chat record: backfill of %s failed", path.name, exc_info=True)
-                await imp.mark_failed(db, self._snapshot, self._adapter, path, exc)
+                await imp.mark_failed(db, self._agent, self._adapter, path, exc)
         ok = result not in (imp.SKIPPED_GATE, imp.SKIPPED_SHADOW, imp.SKIPPED_DELETED)
         self._settled[str(path)] = ok
         return ok
@@ -798,8 +797,12 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
             )
         ).first()
     if strays:
-        # The receiving chat first, then the ones that give (chat_core.write).
+        # The receiving chat first, then the ones that give (chat_core.write),
+        # and all of them before a session row is touched: a writer that has
+        # its chat's lock waits for the row, and would wait for ever.
         await core_write.lock_chat(session, chat.id)
+        for chat_id in sorted({row.chat_id for row in strays}):
+            await core_write.lock_chat(session, chat_id)
     for row in strays:
         touched += 1
         if own is None:
@@ -830,6 +833,16 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
         session.add(own)
     if own is not None:
         # A writer that cached the row before a pin moved it.
+        if own.writer == core_write.CORE:
+            # The core has it under its own keys. What stays is MC's own and
+            # the core's.
+            from app.services.chat_core import handover
+
+            theirs = (table.c.session_id == own.id, table.c.chat_id != chat.id,
+                      ~handover._cores(table), ~handover._mcs_own())
+            if (await session.execute(select(table.c.id).where(*theirs).limit(1))).first() is not None:
+                await core_write.lock_chat(session, chat.id)
+                touched += await core_write.remove_entries(session, *theirs)
         own_strays = await core_write.move_entries(session, own.id, chat.id, own.id)
         moved += own_strays
         touched += own_strays

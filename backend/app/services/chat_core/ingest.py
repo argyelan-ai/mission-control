@@ -77,6 +77,9 @@ PARALLEL = 4
 RETRY_S, RETRY_MAX_S = 1.0, 60.0
 #: A chat that takes nothing now (deleted, not handed over) is asked again.
 ASK_AGAIN_S = 10.0
+#: The same while nobody has said yet whose the journal is: the agent says it
+#: a moment after it began the session, and somebody is waiting for an answer.
+WHOSE_AGAIN_S = 1.0
 #: ``chat_sessions.last_error`` of a session with something missing.
 INCOMPLETE = "journal_incomplete"
 
@@ -114,6 +117,7 @@ class NotNow(Exception):
     """The chat takes nothing at the moment; the journal waits where it is."""
 
 
+NO_CHAT = "no chat"
 NOBODY_KEEPS = "the backend does not keep the operator's words"
 
 
@@ -163,7 +167,7 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
         chat_id = await source.bind(db)
         record = chat_id is not None and await home.in_record(db, chat_id)
     if chat_id is None:
-        raise NotNow("no chat")
+        raise NotNow(NO_CHAT)
     async with home.session(record) as db:
         row_id = await _open(db, source, chat_id, record)
         if row_id is None:
@@ -466,7 +470,7 @@ class JournalIngester:
             if exc.args == (NOBODY_KEEPS,) and not self._said_waiting:
                 self._said_waiting = True
                 logger.warning("chat journals are not read: %s (is it on there?)", NOBODY_KEEPS)
-            follow.wait_until = time.monotonic() + ASK_AGAIN_S
+            follow.wait_until = time.monotonic() + (WHOSE_AGAIN_S if exc.args == (NO_CHAT,) else ASK_AGAIN_S)
         except FileNotFoundError:
             pass  # the next discovery sees it
         except UnknownFormat as exc:

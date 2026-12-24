@@ -241,7 +241,9 @@ async def _one(
     there is nothing to compare it with. Else its report."""
     native = files.native
     async with database.async_session_maker() as db:
-        chat_id = await chat_journals._bound_chat(db, agent.id, native)
+        found = await chat_journals.whose(db, agent.id, files.journal) if files.journal is not None else (
+            chat_journals.Whose(await chat_journals._bound_chat(db, agent.id, native)))
+        chat_id = found.chat
         chat = await db.get(Chat, chat_id) if chat_id else None
     if only is not None and chat_id != only:
         return _NOT_ASKED
@@ -252,6 +254,10 @@ async def _one(
     if home.began_there(chat):
         return _CORE_ALONE
     out = ChatReport(chat.title or agent.name or agent.slug, NOT_CHECKED, str(chat.id), native)
+    if found.waits:
+        out.verdict, out.why = LATER, found.why
+        return out
+    out.why = found.why
     if files.journal is None:
         out.verdict, out.why = NOT_EXPLAINED, "This session went on without a journal: the new record has nothing of it."
         return out
@@ -297,14 +303,14 @@ async def _one(
         ]
         return cc.compare(here, *kept, silences=cc.silences_of(lines)), len(today) - len(kept[0]), delays
 
-    found = await asyncio.to_thread(look)
-    if found is None:
+    seen = await asyncio.to_thread(look)
+    if seen is None:
         out.why = "The agent's own file of this session is not there, so nobody can tell whether both records lost something."
         return out
     if await asyncio.to_thread(_whole, files.journal) != size:
         out.verdict, out.why = LATER, "It went on while it was being compared."
         return out
-    result, out.before, out.delays = found
+    result, out.before, out.delays = seen
     out.differences += result.differences
     out.counts = result.counts
     out.differences += await _state(agent, adapter, root, chat, native)

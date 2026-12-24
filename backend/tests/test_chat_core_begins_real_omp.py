@@ -225,3 +225,28 @@ async def test_an_agent_whose_journal_is_off_is_refused(there):
             break
         await asyncio.sleep(0.3)
     assert (status, said) == (409, {"detail": {"reason": "no_journal"}}) and await count(Chat) == 0
+
+
+async def test_two_devices_send_the_first_message_at_once(there, strangers):  # noqa: F811
+    """One conversation, both messages in it, each once and each answered.
+    The ingester looks at the journal before MC knows whose it is, too."""
+    _status, chat = await there.call("POST", "", json={"agentId": str(there.agent.id), "core": True})
+    there.id = chat["id"]
+    said = ["This is the first message.", "This is the second message."]
+    ids = await asyncio.gather(*(there.send(x) for x in said))
+    for message_id in ids:
+        assert (await there.until(message_id, "ended"))["reason"] == "answered"
+
+    there.box.copy_sessions(there.root)
+    ours = [s for s in await chat_journals.sources() if s.native_session_id == there.box.pins()[there.id]]
+    first = json.loads(ours[0].path.read_text().splitlines()[0])
+    assert (len(ours), first["type"], first["chat"]) == (1, "opened", there.id), "the daemon names the chat"
+    async with _db() as s:
+        found = await chat_journals.whose(s, there.agent.id, ours[0].path)
+        assert found.waits and await ours[0].bind(s) is None
+
+    shown = await there.shown()
+    assert sorted(texts(shown, "user")) == sorted(said) and len(texts(shown, "assistant")) == 2
+    assert {e["key"] for e in shown if e["key"].startswith("msg:")} == {f"msg:{i}" for i in ids}
+    assert len(there.box.pins()) == 1 and there.state["queue"] == [] and there.state["turn"]["status"] != "running"
+    assert [k for c, k in strangers if str(c) == there.id] == []

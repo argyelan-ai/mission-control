@@ -2,6 +2,7 @@
 never written by today's writers (``chats.core_since`` from the start)."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
@@ -10,14 +11,16 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import text
 from sqlmodel import func, select
 
 from app.config import settings
+from app.models.agent import Agent
 from app.models.chat_record import Chat, ChatEvent, ChatSession, ChatSetAside
 from app.services import chat_compare, chat_compare_nights, chat_journals, chat_record
 from app.services.acp_chat_transport import AcpChatUnreachableError
-from app.services.chat_core import handover, shadow, write
-from app.services.chat_record_import import import_all
+from app.services.chat_core import handover, ingest, shadow, write
+from app.services.chat_record_import import agent_snapshot, import_all
 from app.utils import utcnow
 from tests.chat_journal_kit import entries, from_before, to_end  # noqa: F401 — fixture used by name
 from tests.test_chat_core_compare import lay
@@ -240,8 +243,6 @@ async def test_the_live_writer_asks_by_itself(place, begin, strangers, monkeypat
 @pytest.mark.parametrize("who", ["the import", "the live writer", "the pin"])
 async def test_a_fault_while_asking_stops_none_of_todays_writers(place, begin, strangers, monkeypatch, caplog, who, why):  # noqa: F811
     """They go on as for a session without a journal, and the log says it."""
-    from sqlalchemy import text
-
     from app.services import chat_record_import
     from app.services.chat_core.journal import CutUnknown
     from app.services.transcript_adapters import adapter_for
@@ -483,6 +484,298 @@ async def test_a_session_that_begins_while_it_waits_is_left_for_the_core(place, 
     monkeypatch.setattr(settings, "chat_core_mode", "on")
     await place.read_all()
     assert await entries(chat_id) and strangers == []
+
+
+# ── Whose a session is, before MC has bound it ───────────────────────────
+
+
+def named(sides: dict[str, list[dict]], chat_id) -> dict[str, list[dict]]:
+    """The recordings are all of the agent's own chat; a further chat's
+    journal has its id in every ``opened``."""
+    return {**sides, "journal": [{**x, "chat": str(chat_id)} if x["type"] == "opened" else x for x in sides["journal"]]}
+
+
+def first_part(sides: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """Up to the middle of the first turn."""
+    journal = sides["journal"]
+    end = next(i for i, x in enumerate(journal) if x["type"] == "turn_started") + 1
+    return {"journal": journal[:end], **{
+        side: [x for x in sides[side] if x.get("timestamp", "") <= journal[end - 1]["at"]] for side in ("today", "own")}}
+
+
+async def in_shadow(native) -> int:
+    async with shadow.shadow_session() as s:
+        return (await s.exec(select(func.count()).select_from(ChatSession).where(ChatSession.native_session_id == native))).one()
+
+
+async def core_reads() -> None:
+    for source in await chat_journals.sources():
+        try:
+            await to_end(source)
+        except ingest.NotNow:
+            pass
+
+
+async def night(native):
+    report = await chat_compare.compare_all(since=utcnow() - timedelta(days=3650))
+    return next((c for c in report.chats if c.session == native), None)
+
+
+async def own_chat(place) -> uuid.UUID:  # noqa: F811
+    async with _db() as s:
+        chat = await chat_record.ensure_agent_chat(s, await s.get(Agent, place.agent.id))
+        await s.commit()
+        return chat.id
+
+
+@pytest.fixture
+async def used(place):  # noqa: F811
+    """The agent's own chat, in use, with the file that says its state."""
+    chat_id = await own_chat(place)
+    native, _ = lay(place.root, load("queue"))
+    (place.root / "--workspace--" / "acp-chat-state.json").write_text(
+        json.dumps({"sessionId": native, "busy": False, "queue": [], "configOptions": []}))
+    await place.read_all()
+    assert (await night(native)).verdict in (chat_compare.SAME, chat_compare.EXPLAINED)
+    return SimpleNamespace(id=chat_id, native=native)
+
+
+@pytest.mark.parametrize("own_is_moved", [False, True])
+async def test_the_core_waits_until_mc_knows_whose_it_is(place, begin, used, own_is_moved):  # noqa: F811
+    if own_is_moved:
+        await handover.hand_over(used.id)
+    before = await entries(used.id)
+    chat_id = await begin()
+    whole = named(load("story"), chat_id)
+    native, _ = lay(place.root, first_part(whole))
+    await core_reads()
+    async with _db() as s:
+        await import_all(s)
+    await core_reads()
+    assert await in_shadow(native) == 0
+    waiting = await night(native)
+    if not own_is_moved:
+        assert waiting.verdict == chat_compare.LATER and "has not told MC yet" in waiting.why
+    await pin(chat_id, native)
+    lay(place.root, whole)
+    await place.read_all()
+    assert {e["key"] for e in await entries(chat_id)} >= {x["key"] for x in whole["journal"] if x["type"] == "entry"}
+    assert await entries(used.id) == before and await in_shadow(native) == 0 and await night(native) is None
+    if not own_is_moved:
+        assert (await night(used.native)).verdict in (chat_compare.SAME, chat_compare.EXPLAINED)
+        await handover.hand_over(used.id)
+
+
+async def test_the_waiting_ends_and_says_why(place, begin, used, monkeypatch, caplog):  # noqa: F811
+    """The agent never says it. Today's writers have it in the agent's own chat; so has the core then."""
+    chat_id = await begin()
+    native, _ = lay(place.root, named(load("story"), chat_id))
+    await place_today()
+    await core_reads()
+    assert await in_shadow(native) == 0
+    monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 0.0)
+    await core_reads()
+    await core_reads()
+    found = await night(native)
+    assert (found.verdict in (chat_compare.SAME, chat_compare.EXPLAINED), found.chat_id) == (True, str(used.id))
+    assert "has never told MC" in found.why and caplog.text.count("is read as the agent's own chat") == 1
+    # MC is started anew: what is read is not waited for again.
+    monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 600.0)
+    chat_journals._awaited.clear()
+    assert "has never told MC" in (await night(native)).why
+
+
+async def place_today() -> None:
+    async with _db() as s:
+        assert not (await import_all(s)).errors
+
+
+@pytest.mark.parametrize("name", ["nobody's", "another agent's", "no id"])
+async def test_a_name_nobody_can_bind_is_not_waited_for(place, begin, used, make_agent, name):  # noqa: F811
+    other = await make_agent(name="Zed", slug="omp-z", harness="omp", sealed=False)
+    async with _db() as s:
+        theirs = await chat_record.ensure_agent_chat(s, await s.get(Agent, other.id))
+        await s.commit()
+        says = {"nobody's": uuid.uuid4(), "another agent's": theirs.id, "no id": "../x"}[name]
+    native, _ = lay(place.root, named(load("story"), says))
+    await place.read_all()
+    found = await night(native)
+    assert (found.chat_id, found.verdict in (chat_compare.SAME, chat_compare.EXPLAINED)) == (str(used.id), True)
+
+
+async def test_a_change_that_fails_ends_the_waiting(place, begin, used):  # noqa: F811
+    """The chat has a session; the one of a change of model is there before MC
+    hears how it ended."""
+    chat_id = await begin()
+    old, _ = lay(place.root, load("tools"))
+    await pin(chat_id, old)
+    await place.read_all()
+    async with _db() as s:
+        row = (await s.exec(select(ChatSession.id).where(ChatSession.chat_id == chat_id))).one()
+        await chat_record.upsert_events(s, chat_id, row, [("switch:1", {"kind": "switch", "status": "pending"})])
+        await s.commit()
+    native, _ = lay(place.root, named(load("story"), chat_id))
+    await core_reads()
+    assert await in_shadow(native) == 0 and "is changing to it" in (await night(native)).why
+    async with _db() as s:
+        event = (await s.exec(select(ChatEvent).where(ChatEvent.kind == "switch"))).one()
+        event.payload = {**event.payload, "status": "failed"}
+        s.add(event)
+        await s.commit()
+    await place.read_all()
+    assert "has another session" in (await night(native)).why
+
+
+async def test_a_journal_without_a_whole_first_line_is_nobodys_yet(place, begin):  # noqa: F811
+    chat_id = await begin()
+    native, paths = lay(place.root, named(load("tools"), chat_id))
+    raw = paths["journal"].read_bytes()
+    for some in (b"", raw[:40]):
+        paths["journal"].write_bytes(some)
+        await core_reads()
+        assert await in_shadow(native) == 0
+    # Seen, then gone before MC knew whose it was: still not the agent's own.
+    paths["journal"].write_bytes(raw)
+    (source,) = await chat_journals.sources()
+    await core_reads()
+    paths["journal"].unlink()
+    await ingest.report_gone(source)
+    assert await in_shadow(native) == 0
+
+
+async def test_a_writer_that_looked_before_the_binding_doubles_nothing(place, begin):  # noqa: F811
+    """It knows the session as the agent's own chat's, then MC binds it, then it writes."""
+    from app.services.chat_record_import import imported_items
+    from app.services.transcript_adapters import adapter_for
+
+    own, chat_id = await own_chat(place), await begin()
+    sides = named(load("tools"), chat_id)
+    native, paths = lay(place.root, sides)
+    await place_today()
+    async with _db() as s:
+        row = (await s.exec(select(ChatSession.id).where(ChatSession.native_session_id == native))).one()
+        agent = agent_snapshot(await s.get(Agent, place.agent.id))
+    journal = paths["journal"].read_bytes()
+    paths["journal"].unlink()  # a moment late, so today's row itself comes along
+    await pin(chat_id, native)
+    items = imported_items(agent, adapter_for(agent), paths["today"])[0]
+    mcs = ("seal:x", {"kind": "message", "role": "assistant", "text": "MC's own"})
+    async with _db() as s:
+        await chat_record.upsert_events(s, own, row, [*items, mcs])
+        await s.commit()
+    paths["journal"].write_bytes(journal)
+    await core_reads()
+    for _ in range(2):
+        await place.read_all()
+    keys = [e["key"] for e in await entries(chat_id)]
+    assert not {k for k, _ in items} & set(keys) and "seal:x" in keys
+    assert {x["key"] for x in sides["journal"] if x["type"] == "entry"} <= set(keys)
+    assert await count(ChatEvent, ChatEvent.chat_id == own) == 0
+
+
+@pytest.mark.parametrize("core", [True, False])
+async def test_writers_in_the_middle_do_not_stop_the_binding(place, program, api, monkeypatch, core):  # noqa: F811
+    """They write into the agent's own chat, under the session that MC binds
+    at this moment. Each waiting for the other, one was thrown out; for a
+    chat of the core that can be its first answer."""
+    own = await own_chat(place)
+    chat_id = uuid.UUID((await api("POST", CHATS, json={"agentId": str(place.agent.id), "core": core}))[1]["id"])
+    native, paths = lay(place.root, named(load("tools"), chat_id))
+    paths["journal"].unlink()  # today's row itself comes along
+    async with _db() as s:
+        row = (await chat_record.ensure_session(s, await s.get(Chat, own), native_session_id=native, harness="omp",
+                                                runtime_id=None, model=None, place=None, transcript_path=None)).id
+        await s.commit()
+
+    async def writers():
+        for n, wait in ((1, 0), (2, 0.6)):
+            async with _db() as s:
+                await write.lock_chat(s, own)
+                await asyncio.sleep(wait)
+                await chat_record.upsert_events(s, own, row, [(f"more-{n}", {"kind": "message", "role": "assistant", "text": "x"})])
+                await s.commit()
+
+    real, tasks = write.move_entries, []
+
+    async def slowly(*a, **k):
+        got = await real(*a, **k)
+        if not tasks:
+            tasks.append(asyncio.create_task(writers()))
+            await asyncio.sleep(0.3)
+        return got
+
+    monkeypatch.setattr(chat_record.core_write, "move_entries", slowly)
+    await pin(chat_id, native)
+    await tasks[0]
+    await place_today()
+    assert await count(ChatEvent, ChatEvent.chat_id == own) == 0
+    assert await count(ChatEvent, ChatEvent.source_key.in_(["more-1", "more-2"])) == 2, "nobody was thrown out"
+
+
+@pytest.mark.parametrize("where", ["in the file", "in the database", "on the way to the core"])
+async def test_one_broken_file_takes_no_other_along(place, begin, make_agent, monkeypatch, where):  # noqa: F811
+    from app.services import chat_record_import as imp
+
+    other = await make_agent(name="Zed", slug="omp-z", harness="omp", sealed=False)
+    chat_id = await begin()
+    broken, _ = lay(place.root, load("story"))
+    await pin(chat_id, broken)
+    lay(place.root, load("queue"))
+    lay(place.root.parents[1] / "omp-z" / "omp-sessions", load("tools"))
+    real, raises = imp.imported_items, imp.chat_record._leave_to_core
+
+    def file(agent, adapter, path):
+        if broken in path.name:
+            raise ValueError("a broken file")
+        return real(agent, adapter, path)
+
+    async def database(db, chat, native):
+        if native == broken:
+            await db.execute(text("SELECT no_such_column FROM chats"))
+        await raises(db, chat, native)
+
+    async def way(db, chat, native):
+        if native == broken:
+            raise PermissionError("no")
+        await raises(db, chat, native)
+
+    if where == "in the file":
+        monkeypatch.setattr(chat_journals, "leave_to_core", _nothing)
+        monkeypatch.setattr(imp, "imported_items", file)
+    else:
+        monkeypatch.setattr(chat_record, "_leave_to_core", database if where == "in the database" else way)
+    async with _db() as s:
+        stats = await import_all(s)
+    assert len(stats.errors) == 1 and broken in stats.errors[0]
+    async with _db() as s:
+        for agent_id in (place.agent.id, other.id):
+            (own,) = (await s.exec(select(Chat.id).where(Chat.legacy_agent_id == agent_id, Chat.agent_default.is_(True)))).all()
+            assert await count(ChatEvent, ChatEvent.chat_id == own) > 0
+    if where == "in the file":
+        async with _db() as s:
+            assert (await s.exec(select(ChatSession.last_error).where(ChatSession.native_session_id == broken))).one() == "ValueError"
+
+
+async def _nothing(*_a) -> None:
+    pass
+
+
+async def test_two_devices_begin_at_the_same_moment(place, program, api):  # noqa: F811
+    """Two chats, one own chat of the agent; and the same chat told twice at once whose session it has."""
+    made = await asyncio.gather(*(api("POST", CHATS, json={"agentId": str(place.agent.id), "core": True}) for _ in range(2)))
+    assert [m[0] for m in made] == [201, 201] and len({m[1]["id"] for m in made}) == 2
+    assert await count(Chat, Chat.agent_default.is_(True)) == 1 and await count(Chat) == 3
+    lay_picture(place.root)
+    chat_id = uuid.UUID(made[0][1]["id"])
+    sides = named(load("tools"), chat_id)
+    native, _ = lay(place.root, sides)
+    await place_today()
+    said_ = await asyncio.gather(*(
+        api("PUT", f"{CHATS}/{chat_id}/native-session", json={"nativeSessionId": native}) for _ in range(2)))
+    assert [s for s, _ in said_] == [200, 200]
+    await place.read_all()
+    keys = [e["key"] for e in await entries(chat_id)]
+    assert {x["key"] for x in sides["journal"] if x["type"] == "entry"} <= set(keys) and not [k for k in keys if ":message:" in k]
 
 
 # ── A person's own setting ───────────────────────────────────────────────
