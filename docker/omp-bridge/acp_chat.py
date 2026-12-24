@@ -5090,6 +5090,8 @@ def clean_schema(raw: Any) -> Optional[dict]:
         if ptype == "array":
             items = prop.get("items") if isinstance(prop.get("items"), dict) else {}
             offered = items.get("anyOf") if items.get("anyOf") is not None else items.get("oneOf")
+            if offered is None and isinstance(items.get("enum"), list):
+                offered = [{"const": v} for v in items["enum"]]
             clean["items"] = {"anyOf": _choices(offered)} if offered is not None else {}
         properties[key[:64]] = clean
         if len(properties) >= _MAX_PROPERTIES:
@@ -5145,10 +5147,10 @@ def validate_content(schema: dict, content: Any) -> Optional[str]:
                 return f"{key!r} must be a number"
         elif ptype == "array":
             items = prop.get("items") or {}
-            choices = {c["const"] for c in items["anyOf"]} if "anyOf" in items else None
-            if not isinstance(value, list) or not all(
-                isinstance(v, str) and (choices is None or v in choices) for v in value
-            ):
+            # Several of a list: without one there is nothing to choose, and no
+            # view has a place to write a list of words into.
+            choices = {c["const"] for c in items.get("anyOf") or []}
+            if not isinstance(value, list) or not all(isinstance(v, str) and v in choices for v in value):
                 return f"{key!r} must be a list of the offered choices"
     for key in schema.get("required") or []:
         if key not in content:

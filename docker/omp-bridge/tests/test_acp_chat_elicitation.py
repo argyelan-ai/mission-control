@@ -612,19 +612,22 @@ if __name__ == "__main__":
     ({"type": "string"}, ["anything", ""], [1]),
     ({"type": "array", "items": {"anyOf": []}}, [[]], [["x"], "x"]),
     ({"type": "array", "items": {"anyOf": [{"const": "a"}]}}, [["a"], []], [["b"], ["a", "b"], [1]]),
-    ({"type": "array", "items": {}}, [["x"], []], [[1]]),
-    ({"type": "array"}, [["x"], []], ["x"]),
-], ids=["no enum", "no oneOf", "both", "both and nothing in common", "free text", "no anyOf", "anyOf", "free list", "no items"])
+    ({"type": "array", "items": {}}, [[]], [["x"], [1]]),
+    ({"type": "array"}, [[]], [["x"], "x"]),
+], ids=["no enum", "no oneOf", "both", "both and nothing in common", "free text", "no anyOf", "anyOf", "no list", "no items"])
 def test_only_what_is_offered_is_an_answer(prop, good, bad):
-    """A list of choices with nothing in it offers nothing. No list at all is free text."""
+    """A list of choices with nothing in it offers nothing. No list at all
+    is free text; where several are to be chosen it is nothing, too."""
     schema = {"type": "object", "properties": {"q": prop}, "required": ["q"]}
     assert [acp_chat.validate_content(schema, {"q": v}) for v in good] == [None] * len(good)
     assert all(acp_chat.validate_content(schema, {"q": v}) for v in bad)
 
 
-def test_the_form_keeps_whether_there_was_a_list_at_all():
+def test_the_form_keeps_what_was_offered():
     clean = acp_chat.clean_schema({"type": "object", "properties": {
-        "a": {"type": "array", "items": {"type": "string"}}, "b": {"type": "array", "items": {"anyOf": []}}, "c": {"type": "array"}}})["properties"]
-    assert acp_chat.validate_content({"properties": {"a": clean["a"]}}, {"a": ["free"]}) is None
-    assert acp_chat.validate_content({"properties": {"c": clean["c"]}}, {"c": ["free"]}) is None
-    assert acp_chat.validate_content({"properties": {"b": clean["b"]}}, {"b": ["free"]}) is not None
+        "words": {"type": "array", "items": {"type": "string", "enum": ["a", "b", 3]}}, "empty": {"type": "array", "items": {"enum": []}},
+        "none": {"type": "array", "items": {"anyOf": []}}, "free": {"type": "array", "items": {"type": "string"}}, "nothing": {"type": "array"}}})
+    assert [c["const"] for c in clean["properties"]["words"]["items"]["anyOf"]] == ["a", "b"]
+    assert acp_chat.validate_content(clean, {"words": ["b", "a"]}) is None and acp_chat.validate_content(clean, {"words": ["c"]})
+    for name in ("empty", "none", "free", "nothing"):
+        assert acp_chat.validate_content(clean, {name: []}) is None and acp_chat.validate_content(clean, {name: ["x"]})

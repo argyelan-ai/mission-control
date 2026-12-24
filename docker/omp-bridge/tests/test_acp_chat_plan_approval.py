@@ -184,6 +184,40 @@ def test_words_alone_make_no_approval_of_a_plan(chat, tmp_path, message, beside)
     assert chat.answer(card["elicitationId"], "accept", {"value": "Second"})["ok"] and len(chat.client.replies) == 1
 
 
+@pytest.mark.parametrize("message, field, prop, answer", [
+    ("Start the Pro plan for this workspace?", "confirm", {"type": "boolean"}, True),
+    ("Which plan shall I start with?", "plan", {"type": "string", "enum": ["Basic", "Pro"]}, "Pro"),
+    ("The plan is ready. What shall the branch be called?", "name", {"type": "string"}, "feat/x"),
+    ("Do you approve the test plan?", "value", {"type": "string", "enum": ["Yes", "No"]}, "Yes"),
+    ("Shall I begin with the floor plan or the wiring?", "value", {"type": "string", "enum": ["Floor plan", "Wiring"]}, "Wiring"),
+])
+def test_everyday_questions_that_speak_of_a_plan(chat, message, field, prop, answer):
+    (chat.plans / "old-plan.md").write_text(LONG)
+    chat.client.ask(7, {**asks(LONG), "message": message, "requestedSchema": {"type": "object", "required": [field], "properties": {field: prop}}})
+    (card,) = cards(chat)
+    assert card["planApproval"] is False
+    assert chat.answer(card["elicitationId"], "accept", {field: answer})["ok"] and len(chat.client.replies) == 1
+
+
+def test_a_question_with_one_of_the_known_choices_stays_closed(chat):
+    """On purpose: "Refine plan" is omp's own word for a plan, so this may be
+    one in other words, and which choice is the yes nobody can say. It can be
+    refused."""
+    chat.client.ask(7, reworded("How shall I go on?", ("Refine plan", "Stop")))
+    (card,) = cards(chat)
+    assert card["planApproval"] is True and offered(card) == [("Refine plan", "plan_refine")]
+    assert chat.answer(card["elicitationId"], "accept", {"value": "Stop"})["error"] == "bad_content"
+    assert chat.answer(card["elicitationId"], "decline", None)["ok"]
+
+
+@pytest.mark.parametrize("word", ["refine plan", "REFINE PLAN", "Refine the plan", "Refine and execute"])
+def test_a_refine_in_another_spelling_may_start_it(chat, word):
+    """Only the very word is known to start nothing."""
+    chat.client.ask(7, reworded(values=("Approve and execute", word)))
+    assert cards(chat)[0]["planCut"] is True and offered(cards(chat)[0]) == []
+    assert wire.starts_a_plan(word) and not wire.starts_a_plan("Refine plan")
+
+
 @pytest.mark.parametrize("why", ["plan mode", "chosen, not heard yet", "its plan is there", "a plan nobody can read", "too many plans"])
 def test_words_and_a_plan_it_can_be_about_make_one(chat, tmp_path, monkeypatch, why):
     message = ORDINARY[2]

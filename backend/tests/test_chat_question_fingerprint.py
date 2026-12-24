@@ -10,9 +10,11 @@ import pytest
 from sqlalchemy.exc import OperationalError
 from sqlmodel import select
 
+from app.models.agent import Agent
 from app.models.chat_record import Chat, ChatSentAnswer, ChatSession
 from app.services import chat_messages, chat_record
 from app.services.chat_core import write
+from app.utils import utcnow
 from tests.chat_journal_kit import core_chat, entries, source, to_end
 from tests.test_chat_core_answers import KEEP, WIPE
 from tests.test_chat_core_read import _user
@@ -388,6 +390,30 @@ async def test_that_is_for_todays_card_of_a_plan_alone(ask, todays, permit):
     _plan, yes = todays
     assert await yes(PERM, question="0" * 32) == (409, {"reason": "question_changed"})
     assert await ask.answer("0" * 32) == CHANGED and ask.answers == []
+
+
+async def test_todays_card_has_no_fingerprint_for_a_plan_nobody_recorded(ask, todays):
+    """The server could not compare it, and would refuse every yes."""
+    from app.services.omp_chat import _elicitation_event
+
+    line, _data = todays[0]("Keep the notes.")
+    for recorded in (None, False, "yes", 1):
+        assert "fingerprint" not in _elicitation_event({"data": line | {"recorded": recorded}}, "x", None, "")
+    line.pop("recorded")
+    assert "fingerprint" not in _elicitation_event({"data": line}, "x", None, "")
+
+
+async def test_the_comparison_is_strict_unless_somebody_says_otherwise(ask):
+    """Nobody knows the question, and the caller has said nothing about that."""
+    async with _db() as s:
+        agent = await s.get(Agent, (await s.get(Chat, ask.id)).legacy_agent_id)
+
+    def row():
+        return ChatSentAnswer(request_key="req:el-unknown", action="accept", content={}, at=utcnow())
+
+    with pytest.raises(chat_messages.Refused):
+        await chat_messages._keep_with_question(agent, str(ask.id), row(), "0" * 32)
+    await chat_messages._keep_with_question(agent, str(ask.id), row(), "0" * 32, must=False)
 
 
 @pytest.mark.parametrize("cut, long", [(True, False), (None, False), (None, True)], ids=["said to be cut", "nothing said", "cut here"])
