@@ -301,6 +301,23 @@ approval it stops the agent).
 - **409** `agent_busy`: not while a turn runs or a question is open. **409** `unsupported`: this chat does not offer it.
   `default` is always taken: it is the way out of a plan mode that cannot be set again.
 
+### `POST /effort`
+
+`{"level": "high"}`, one of the levels of the thinking-level row in `state.options` (`category: "thought_level"`): the levels this chat's own
+program offers, which differ by chat and by model.
+
+- **200** `{}`; the switch follows `state.effort.confirmed`, never this answer. The program can take another level than the one asked for
+  (omp clamps a level its model lacks, and sets `off` as `low`): a client shows what it confirms and says so when that differs from the choice.
+- Taken **while an answer runs** too: it counts from the next answer on, the turn at work is not touched. A client says so beside the choice.
+- **409** `unsupported`: this chat offers no such level, or none at all. **409** `agent_refused`: the program said no. **409** `chat_paused`.
+  Nothing is written into the program's own settings: the level belongs to this chat.
+
+### The context of a chat
+
+There is no route. `state.context` holds `used` and `size` (tokens, each only when the program said it), `usedPct` (only with a `size`) and `at`
+(when it was said). A client shows these and leaves out what is missing. A breakdown by part (`/context` of the program) is **not** read: asked
+during a turn it ends that turn (measured on omp 18), and it writes into the chat.
+
 ### `POST /open`
 
 No body. The chat's program does not start and is tried again after a pause (`state.notOpen.nextTry`): the next try comes now.
@@ -327,8 +344,8 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 404 | `message_unknown` | ask, again | see there |
 | 404 | `no_workspace` | files | nothing to mention: this chat has no readable folder |
 | 409 | `chat_archived` | everywhere | take it out of the archive; the text stays in the field |
-| 409 | `chat_paused` | send, again | nothing to repeat: the text stays in the field. MC is set so that nobody would write down what is said here; an admin has to change that. `state.paused` and the list's `paused` say it before anybody sends |
-| 409 | `unsupported` | everywhere | nothing: this chat's agent cannot do that; better not offer it (`capabilities`, `mode`) |
+| 409 | `chat_paused` | send, again, effort | nothing to repeat: the text stays in the field. MC is set so that nobody would write down what is said here; an admin has to change that. `state.paused` and the list's `paused` say it before anybody sends |
+| 409 | `unsupported` | everywhere | nothing: this chat's agent cannot do that; better not offer it (`capabilities`, `mode`, the levels in `options`) |
 | 409 | `agent_refused` | everywhere | try again: the agent answered and said no, for a reason no other code has |
 | 409 | `agent_busy` | mode, send | try again in a moment |
 | 409 | `chats_busy` | send, again, mode; `limit` and `chats` are beside it | say how many chats of this agent can work at once and which ones do (`chats`: `[{"chatId", "title"}]`, can be empty), and try again when one is done. A chat at rest makes room by itself. A place is for a program: a chat in which a Stop holds messages and no program runs takes none, and can get this answer itself when somebody writes in it |

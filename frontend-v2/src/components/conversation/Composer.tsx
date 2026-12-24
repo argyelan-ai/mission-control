@@ -13,17 +13,16 @@ import { useTranslations } from "next-intl";
 import { IconAlertCircle, IconArrowUp, IconClockUp, IconFile, IconListCheck, IconPlayerStopFilled, IconPlus, IconRefresh, IconX } from "@tabler/icons-react";
 import { answeredHere } from "@/hooks/useSteadyTap";
 import { Button } from "@/components/foundation/Button";
-import { LiveDot, Ring, Spinner } from "@/components/foundation/Indicators";
-import { HarnessIcon } from "@/components/shared/HarnessIcon";
+import { LiveDot, Spinner } from "@/components/foundation/Indicators";
 import { useNow } from "@/hooks/useNow";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { waitedFor } from "@/lib/chatCore/steps";
 import { serverNow } from "@/lib/chatCore/transport";
-import { useEffortWord } from "@/lib/effortWord";
 import { cn } from "@/lib/utils";
 import { findMentionToken, insertMention, mentionText, type MentionToken } from "@/components/chat/composer/fileMention";
 import { FileMention, useMentionFiles } from "./FileMention";
 import { LineButton } from "./LineButton";
+import { Model } from "./ModelRow";
 import type { Draft } from "./useDraft";
 import { LocalPicture, isPicture } from "./Picture";
 import { clock, fileReason } from "./format";
@@ -188,37 +187,6 @@ function Files({ draft, chat }: { draft: Draft; chat: ChatSnapshot }) {
       </ul>
       {draft.broken ? <p role="status" className="text-xs text-ui-muted-foreground">{t("composer.fixFiles")}</p> : null}
     </div>
-  );
-}
-
-/** Read-only here: what the harness reported, nothing when it reported nothing.
- *  With too little room (a very large font) the effort and the ring go first,
- *  then the word "Plan", and the model's name last; its logo stays. */
-/** "Off" by itself says nothing beside the name of a model. */
-const OFF = new Set(["none", "off"]);
-function Model({ chat }: { chat: ChatSnapshot }) {
-  const t = useTranslations("conversation.composer");
-  const effortWord = useEffortWord();
-  const state = chat.store.state;
-  // Before the first message there is no state to confirm: it says what it will run.
-  const model = state?.model?.confirmed ?? (state?.settingsFrom === "agent" ? state.model?.requested : null);
-  const pct = state?.context?.usedPct;
-  return (
-    <>
-      {model ? (
-        <span className="flex min-w-0 items-center gap-1.5 px-2 text-sm">
-          {state?.harness ? <HarnessIcon harness={state.harness} size={15} className="mr-0.5 shrink-0 @max-[10rem]:hidden" /> : null}
-          <span className="truncate @max-[14rem]:sr-only"><span className="sr-only">{t("model", { name: "" })}</span>{model}</span>
-          {state?.effort?.confirmed ? <span className="shrink-0 text-ui-muted-foreground @max-xs:hidden">{OFF.has(state.effort.confirmed) ? t("effortOff") : effortWord(state.effort.confirmed)}</span> : null}
-        </span>
-      ) : null}
-      {pct != null ? (
-        <span title={t("context", { pct: Math.round(pct) })} className="flex shrink-0 items-center gap-1.5 px-2 text-xs text-ui-muted-foreground tabular-nums @max-xs:hidden">
-          <Ring pct={pct} />
-          <span className="max-md:sr-only"><span className="sr-only">{t("context", { pct: Math.round(pct) })}</span><span aria-hidden>{Math.round(pct)} %</span></span>
-        </span>
-      ) : null}
-    </>
   );
 }
 
@@ -586,7 +554,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
             <Button variant="ghost" size="icon" aria-label={t("composer.attach")} title={t("composer.attach")} onClick={() => picker.current?.click()}><IconPlus aria-hidden stroke={STROKE} /></Button>
           )}
           <PlanSwitch session={session} chat={chat} />
-          <Model chat={chat} />
+          <Model session={session} chat={chat} />
           <span className="flex-1" />
           {showStop ? (
             <Button variant="ghost" size="icon" aria-label={t(stopping ? "composer.stopping" : "composer.stop")} title={t("composer.stop")} disabled={stopping} onClick={() => void stop()} className="rounded-full border border-ui-foreground/30 text-ui-foreground">

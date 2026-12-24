@@ -1658,6 +1658,26 @@ it("the fingerprint of the question goes back unchanged, and nothing when there 
   vi.unstubAllGlobals();
 });
 
+describe("the effort of a chat", () => {
+  it("goes to the route of the chat, as a level", async () => {
+    const calls: [string, string][] = [];
+    vi.stubGlobal("fetch", async (url: string, init: { body: string }) => (calls.push([url, init.body]), new Response("{}")));
+    await httpTransport("c-1").setEffort("high");
+    expect(calls.map(([url, body]) => [url.split("/chats/")[1], JSON.parse(body)])).toEqual([["c-1/effort", { level: "high" }]]);
+    vi.unstubAllGlobals();
+  });
+
+  it("says nothing but the code of a no, and no notice above the field", async () => {
+    const s = await open({ setEffort: async () => { throw new Refused(409, "agent_refused"); } });
+    expect(await s.setEffort("high")).toBe("agent_refused");
+    expect(s.getSnapshot().notice).toBeNull();
+    const taken = await open({ setEffort: async () => {} });
+    expect(await taken.setEffort("high")).toBeNull();
+    const lost = await open({ setEffort: async () => { throw new Unreachable(); } });
+    expect(await lost.setEffort("high")).toBe("no_connection");
+  });
+});
+
 describe("whose a text is that came back", () => {
   const stopped = async (item: object) => {
     server.state = state(1, { working: "yes", queue: [{ messageId: "m", origin: "operator", state: "queued", text: "words" }] });

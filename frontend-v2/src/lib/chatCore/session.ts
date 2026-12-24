@@ -308,6 +308,7 @@ export class ChatSession {
       dismiss: check((id: string) => t.dismiss(id)),
       cancel: check((stop: Stop) => t.cancel(stop)),
       setMode: check((mode: string) => t.setMode(mode)),
+      setEffort: check((level: string) => t.setEffort(level)),
       openNow: check(() => t.openNow()),
       files: check((query: string, signal: AbortSignal) => t.files(query, signal)),
       upload: check((file: File, signal: AbortSignal) => t.upload(file, signal)),
@@ -1452,6 +1453,21 @@ export class ChatSession {
     } catch (e) {
       this.failed(e);
       return false;
+    }
+  };
+
+  /** Asks for one of `state.effort.levels`. `null`: the server took it, and what
+   *  came of it is `state.effort.confirmed`, not this answer. Otherwise the code
+   *  of the "no", for the one who asked: nothing was changed, and a word on the
+   *  sheet says so, not a notice above the field. */
+  readonly setEffort = async (level: string): Promise<string | null> => {
+    try {
+      await this.transport.setEffort(level);
+      this.ask();
+      return null;
+    } catch (e) {
+      if (isSignedOut(e)) this.signedOut();
+      return reasonOf(e);
     }
   };
 

@@ -40,6 +40,12 @@ def _modes(*values: str) -> dict:
                                "options": [{"value": v, "name": v} for v in values]}]}
 
 
+def _thinking(current: str, *levels: str) -> dict:
+    """The thinking-level row of a program's own settings, beside the modes."""
+    return {"configOptions": [{"id": "thinking", "category": "thought_level", "currentValue": current,
+                               "options": [{"value": v, "name": v} for v in levels]}]}
+
+
 class Wire:
     """Every call that reaches a chat daemon, with the chat it names."""
 
@@ -139,7 +145,7 @@ async def test_it_goes_to_the_chat_it_names(ask, wire, place, path, body):
     assert [c[1] for c in wire.calls if c[0] != "state"] == [None, str(place.more)]
 
 
-@pytest.mark.parametrize("path, body", [*ALL, ("/attachments", None)])
+@pytest.mark.parametrize("path, body", [*ALL, ("/effort", {"level": "high"}), ("/attachments", None)])
 async def test_nobody_else_and_nothing_that_is_put_away(ask, client, wire, place, path, body):
     kw = {"files": {"file": ("a.txt", b"x")}} if body is None else {}
 
@@ -313,6 +319,61 @@ async def test_not_while_something_runs_and_not_where_there_is_no_choice(ask, wi
     assert await ask(place.own, "/mode", {"mode": "default"}) == (200, {}), "out of plan mode there is always a way"
 
 
+# ── Effort ───────────────────────────────────────────────────────────────
+
+
+async def test_the_effort_is_checked_against_the_offer_of_this_chat(ask, wire, place):
+    wire.states[str(place.more)] = _thinking("low", "low", "high")
+    wire.states[None] = _thinking("medium", "off", "medium", "high")
+    assert await ask(place.more, "/effort", {"level": "high"}) == (200, {})
+    assert await ask(place.more, "/effort", {"level": "medium"}) == _no(409, "unsupported"), "another chat, another ladder"
+    assert await ask(place.own, "/effort", {"level": "medium"}) == (200, {})
+    assert [c[1:] for c in wire.calls] == [(str(place.more), "thinking", "high"), (None, "thinking", "medium")]
+
+
+async def test_a_chat_that_offers_no_levels_takes_none(ask, wire, place):
+    wire.states[None] = _modes("default", "plan")
+    assert await ask(place.own, "/effort", {"level": "high"}) == _no(409, "unsupported")
+    wire.states[None] = None
+    assert await ask(place.own, "/effort", {"level": "high"}) == _no(409, "unsupported")
+    assert wire.calls == [], "nothing was asked of the program"
+
+
+async def test_a_level_is_taken_while_an_answer_runs_and_a_refusal_is_said(ask, wire, place):
+    wire.states[None] = _thinking("medium", "low", "medium", "high")
+    wire.says["state"] = {"ok": True, "busy": True}
+    assert await ask(place.own, "/effort", {"level": "low"}) == (200, {}), "it counts for the next answer"
+    wire.says["config"] = {"ok": False, "error": "rpc_error", "detail": "x"}
+    assert await ask(place.own, "/effort", {"level": "high"}) == _no(409, "agent_refused")
+    wire.says["config"] = AcpChatUnreachableError("gone")
+    assert await ask(place.own, "/effort", {"level": "high"}) == _no(503, "agent_unreachable")
+
+
+async def test_a_level_is_never_typed_into_a_terminal(ask, wire, place, monkeypatch):
+    from app.services import agent_chat_input
+
+    typed = []
+
+    async def type_it(*a, **k):
+        typed.append(a)
+
+    wire.states[None] = _thinking("medium", "low", "medium", "high")
+    monkeypatch.setattr(agent_chat_input, "headless_chat_kind", lambda agent: None)
+    monkeypatch.setattr(agent_chat_input, "set_effort", type_it)
+    assert await ask(place.own, "/effort", {"level": "high"}) == _no(409, "unsupported")
+    assert typed == [] and wire.calls == []
+
+
+async def test_a_paused_chat_takes_no_level(ask, wire, place, monkeypatch):
+    wire.states[None] = _thinking("medium", "low", "medium")
+    monkeypatch.setattr(settings, "chat_core_mode", "shadow")
+    async with _db() as s:
+        (await s.get(Chat, place.own)).core_since = utcnow()
+        await s.commit()
+    assert await ask(place.own, "/effort", {"level": "low"}) == _no(409, "chat_paused")
+    assert wire.calls == []
+
+
 # ── Files ────────────────────────────────────────────────────────────────
 
 
@@ -469,7 +530,7 @@ async def test_the_state_says_what_the_chat_can_do(client, place, monkeypatch):
 @pytest.mark.parametrize("path, body", [
     ("/cancel", {"takeBack": "perhaps"}), ("/cancel", {"others": []}), ("/cancel", {"takeBack": True, "others": []}),
     ("/cancel", {"takeBack": [], "others": "x"}), ("/cancel", [1]), ("/mode", {}), ("/mode", {"mode": 1}),
-    ("/mode", {"mode": "x" * 65}), (f"/requests/{QUESTION}/answer", {}), ("/attachments", {"file": 1})])
+    ("/mode", {"mode": "x" * 65}), ("/effort", {}), ("/effort", {"level": 1}), ("/effort", {"level": "x" * 65}), (f"/requests/{QUESTION}/answer", {}), ("/attachments", {"file": 1})])
 async def test_a_request_of_the_wrong_shape_has_a_code_too(ask, wire, place, path, body):
     assert await ask(place.own, path, body) == _no(422, "bad_request") and wire.calls == []
 

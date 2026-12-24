@@ -7114,6 +7114,36 @@
       "free": "There is a place again: your message can go out now.",
       "still": "Still working:",
       "later": "Try again when one is done."
+    },
+    "effort": {
+      "title": "Effort",
+      "hint": "How much the model thinks before it answers. It counts for this chat only.",
+      "change": "Effort {level}, change",
+      "changeUnknown": "Effort, change",
+      "running": "An answer is running now. The level you choose counts from the next answer.",
+      "sending": "Asking for {level} …",
+      "waiting": "Waiting for the program to confirm {level} …",
+      "notYet": "You can choose the effort once the chat has begun.",
+      "locked": "You cannot change this chat from here.",
+      "failed": "Not changed: {reason}. It stays at {level}.",
+      "failedUnknown": "Not changed: {reason}.",
+      "other": "The program took {got} instead of {asked}. That is what counts now.",
+      "slow": "The program has not confirmed it yet. It still says {level}.",
+      "slowUnknown": "The program has not confirmed it yet.",
+      "unknownLevels": "The levels are not known yet. The model runs with its default."
+    },
+    "context": {
+      "title": "Context",
+      "full": "{pct} full",
+      "usedOnly": "{count} tokens used",
+      "used": "Used",
+      "window": "Window",
+      "free": "Free",
+      "reported": "Reported",
+      "tokens": "{count} tokens",
+      "unknown": "not known yet",
+      "aria": "Context, details",
+      "note": "These are the numbers the program reported for this chat. What is not known is left out."
     }
   },
   "errorPage": {
