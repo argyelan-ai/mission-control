@@ -1383,6 +1383,7 @@
     "removeAttachment": "Remove attachment {name}",
     "attachmentUploadingOne": "uploading…",
     "attachmentUploadingMany": "uploading {count}…",
+    "attachmentUploadCancel": "Stop uploading",
     "pastedAsFile": "Long text pasted — attached as a file",
     "fileMentionList": "Files in this chat's folder",
     "fileMentionSearching": "Looking for files…",

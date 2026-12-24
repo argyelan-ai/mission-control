@@ -383,6 +383,9 @@ export const EFFORT_SETTLE_MS = 320;
  */
 const HIT_44 =
   "relative before:absolute before:left-1/2 before:top-1/2 before:-translate-x-1/2 before:-translate-y-1/2 before:w-full before:h-full before:min-w-11 before:min-h-11 before:content-['']";
+/** An upload without an answer this long is given up (a phone in a lift). */
+export const UPLOAD_LIMIT_MS = 120_000;
+
 /** The same hit area for a button handed in from outside (plan-mode chip,
  *  mic) — applied from a wrapper onto its button child. */
 const SLOT_HIT_44 =
@@ -725,29 +728,67 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
   // least use it.
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [uploading, setUploading] = useState(0);
+  const uploadingWords = uploading === 1 ? t("attachmentUploadingOne") : t("attachmentUploadingMany", { count: uploading });
+  const uploadingId = useId();
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // The uploads on their way, each batch with its own way out: the "x" at
+  // the uploading line gives them up, and one without an answer for
+  // UPLOAD_LIMIT_MS is given up by itself — a hanging upload never locks the
+  // send for good. What was typed and the tiles already in stay.
+  const uploadBatches = useRef(new Set<AbortController>());
   const addFiles = useCallback(
     async (files: File[]) => {
       if (files.length === 0) return;
+      const batch = new AbortController();
+      uploadBatches.current.add(batch);
       setUploading((n) => n + files.length);
       for (const file of files) {
+        if (batch.signal.aborted) {
+          setUploading((n) => Math.max(0, n - 1));
+          continue;
+        }
+        const one = new AbortController();
+        let timedOut = false;
+        const timer = setTimeout(() => {
+          timedOut = true;
+          one.abort();
+        }, UPLOAD_LIMIT_MS);
+        const giveUp = () => one.abort();
+        batch.signal.addEventListener("abort", giveUp);
+        // Ends at the abort even if the request itself never notices it.
+        const gone = new Promise<never>((_, reject) =>
+          one.signal.addEventListener("abort", () => reject(new Error("upload given up")), { once: true }),
+        );
         try {
-          const stored = await api.chat.uploadAttachment(agentId, file);
+          const stored = await Promise.race([api.chat.uploadAttachment(agentId, file, one.signal), gone]);
           pickedFiles.current.set(stored.path, file);
           setAttachments((prev) => [...prev, stored]);
         } catch (err) {
-          // Visible, not silent: "too large" is the one rejection that
-          // nobody could see when selecting.
-          notify.error(err instanceof Error ? err.message : t("attachmentFailed"));
+          // Given up by the person: nothing to say. Given up by the limit:
+          // the words for a failed upload. Else visible, not silent: "too
+          // large" is the one rejection that nobody could see when selecting.
+          if (timedOut) notify.error(t("attachmentFailed"));
+          else if (!batch.signal.aborted) notify.error(err instanceof Error ? err.message : t("attachmentFailed"));
         } finally {
+          clearTimeout(timer);
+          batch.signal.removeEventListener("abort", giveUp);
           setUploading((n) => Math.max(0, n - 1));
         }
       }
+      uploadBatches.current.delete(batch);
     },
     [agentId, t],
   );
+  const stopUploads = () => {
+    for (const batch of uploadBatches.current) batch.abort();
+  };
+  // Leaving the chat gives up what is still on its way.
+  useEffect(() => {
+    const batches = uploadBatches.current;
+    return () => batches.forEach((b) => b.abort());
+  }, []);
 
   function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
     // The operator's real flow: Cmd+Shift+4, then Cmd+V into the field. Only when files
@@ -1236,12 +1277,21 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
             {uploading > 0 && (
               <div
                 data-testid="attachment-uploading"
-                className="flex items-center px-2 py-1 rounded-lg text-[11px]"
+                className="flex items-center gap-1 pl-2 pr-0.5 py-0.5 rounded-lg text-[11px]"
                 style={{ backgroundColor: C.bgHover, color: C.textMuted }}
               >
-                {uploading === 1
-                  ? t("attachmentUploadingOne")
-                  : t("attachmentUploadingMany", { count: uploading })}
+                <span id={uploadingId}>{uploadingWords}</span>
+                <button
+                  type="button"
+                  onClick={stopUploads}
+                  aria-label={t("attachmentUploadCancel")}
+                  title={t("attachmentUploadCancel")}
+                  data-testid="attachment-upload-cancel"
+                  className="shrink-0 w-5 h-5 flex items-center justify-center rounded-sm cursor-pointer"
+                  style={{ color: C.textMuted }}
+                >
+                  <X size={12} />
+                </button>
               </div>
             )}
           </div>
@@ -1788,6 +1838,9 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
                   onClick={send}
                   aria-label={t("send")}
                   disabled={!hasText || sendBlocked || uploading > 0}
+                  // Why it is shut while a file is on its way: the uploading words.
+                  title={uploading > 0 ? uploadingWords : undefined}
+                  aria-describedby={uploading > 0 ? uploadingId : undefined}
                   data-empty={!hasText}
                   data-testid="send-button"
                   className={`${HIT_44} inline-flex items-center justify-center w-9 h-9 md:w-8 md:h-8 rounded-full cursor-pointer disabled:cursor-not-allowed transition-colors`}

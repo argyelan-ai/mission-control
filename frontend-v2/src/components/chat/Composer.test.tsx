@@ -2179,7 +2179,7 @@ describe("Composer — attachments", () => {
     const input = screen.getByTestId("attachment-input") as HTMLInputElement;
     fireEvent.change(input, { target: { files: [mkFile()] } });
 
-    await waitFor(() => expect(mockUpload).toHaveBeenCalledWith("a1", expect.any(File)));
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledWith("a1", expect.any(File), expect.any(AbortSignal)));
     await waitFor(() => expect(screen.getByTestId("attachment-tile")).toBeTruthy());
     expect(screen.getByText("foto.png")).toBeTruthy();
   });
@@ -2204,6 +2204,54 @@ describe("Composer — attachments", () => {
     expect(screen.getByTestId("send-button")).not.toBeDisabled();
     fireEvent.keyDown(box, { key: "Enter" });
     expect(onSend.mock.calls[0][0]).toBe("look\n[Anhang: /refs/a1/one.png]\n[Anhang: /refs/a1/two.png]"); // lang-de-ok
+  });
+
+  it("an upload that hangs: the button says why it is shut; the x gives it up, the text and the tile already in stay, and the send goes", async () => {
+    mockUpload
+      .mockResolvedValueOnce(mkAttachment({ path: "/refs/a1/one.png", name: "one.png" }))
+      .mockImplementationOnce(() => new Promise(() => {}) as never);
+    const onSend = vi.fn();
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={onSend} onStop={vi.fn()} />);
+    fireEvent.change(screen.getByTestId("attachment-input"), { target: { files: [mkFile("one.png"), mkFile("two.png")] } });
+    await waitFor(() => expect(screen.getAllByTestId("attachment-tile")).toHaveLength(1));
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "look" } });
+    const button = screen.getByTestId("send-button");
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "uploading…");
+    expect(button).toHaveAccessibleDescription("uploading…");
+    fireEvent.click(screen.getByRole("button", { name: "Stop uploading" }));
+    await waitFor(() => expect(screen.queryByTestId("attachment-uploading")).toBeNull());
+    expect(mockNotifyError).not.toHaveBeenCalled();
+    expect(box).toHaveValue("look");
+    expect(screen.getAllByTestId("attachment-tile")).toHaveLength(1);
+    expect(button).not.toBeDisabled();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onSend.mock.calls[0][0]).toBe("look\n[Anhang: /refs/a1/one.png]"); // lang-de-ok
+  });
+
+  it("an upload without an answer for two minutes is given up by itself, with the words for a failed upload; the send goes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockUpload.mockImplementationOnce(() => new Promise(() => {}) as never);
+      const onSend = vi.fn();
+      render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={onSend} onStop={vi.fn()} />);
+      fireEvent.change(screen.getByTestId("attachment-input"), { target: { files: [mkFile("slow.png")] } });
+      await waitFor(() => expect(screen.getByTestId("attachment-uploading")).toBeTruthy());
+      const box = screen.getByRole("textbox");
+      fireEvent.change(box, { target: { value: "still here" } });
+      expect(screen.getByTestId("send-button")).toBeDisabled();
+      await vi.advanceTimersByTimeAsync(119_000);
+      expect(screen.getByTestId("attachment-uploading")).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(2_000);
+      await waitFor(() => expect(screen.queryByTestId("attachment-uploading")).toBeNull());
+      expect(mockNotifyError).toHaveBeenCalledWith("Attachment failed");
+      expect(box).toHaveValue("still here");
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(onSend).toHaveBeenCalledWith("still here");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("accepts an image from the clipboard (the operator's screenshot route)", async () => {
@@ -2370,7 +2418,7 @@ describe("Composer — paste and drop files anywhere in the chat", () => {
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
     const notPrevented = fireEvent.paste(screen.getByRole("textbox"), { clipboardData: clip({ items: [mkFile("shot.png")] }) });
     expect(notPrevented).toBe(false);
-    await waitFor(() => expect(mockUpload).toHaveBeenCalledWith("a1", expect.any(File)));
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledWith("a1", expect.any(File), expect.any(AbortSignal)));
     expect((mockUpload.mock.calls[0][1] as File).name).toBe("shot.png");
     await waitFor(() => expect(screen.getByTestId("attachment-tile")).toBeTruthy());
   });
