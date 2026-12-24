@@ -5063,6 +5063,8 @@
       "refine": "Weiter planen",
       "odd": "Dieser Plan kam in einer Form, die die App nicht kennt, darum lässt er sich hier nicht genehmigen. Lass den Agenten ihn in den Chat schreiben.",
       "cut": "Das ist nur der Anfang des Plans, darum lässt er sich hier nicht genehmigen. Lass den Agenten den ganzen Plan in den Chat schreiben.",
+      "asks": "Der Agent fragt etwas",
+      "unsure": "Es könnte darum gehen, einen Plan auszuführen, darum lässt sich das hier nicht beantworten. Brich es ab. Ist der Planmodus an, schalte ihn aus und lass den Agenten noch einmal fragen.",
       "readFirst": "Scroll zuerst durch den ganzen Plan, dann kannst du ihn genehmigen.",
       "changed": "Der Plan hat sich geändert: Der neue steht weiter unten",
       "done": {

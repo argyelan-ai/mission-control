@@ -13,8 +13,9 @@ export interface Plan {
   /** All of it, with signs that cannot be seen written out. */
   body: string;
   /** Why nobody can approve it: something of it is missing, or it is asked for in a
-   *  form this app does not know. */
-  closed: "cut" | "odd" | null;
+   *  form this app does not know. `unsure`: nothing says that it is a plan at all. In
+   *  plan mode the program's side takes every question for one, to be safe. */
+  closed: "cut" | "odd" | "unsure" | null;
   field: Field | null;
   choices: ElicitationChoice[];
 }
@@ -44,14 +45,20 @@ export function planOf({ message, schema, title, cut = false }: Asks): Plan {
   const body = name && at >= 0 ? text.slice(at + 1) : name ? "" : text;
   // Without the plan itself there is nothing anybody could have read.
   const missing = cut || at < 0 || !body.trim();
+  // Its name and the known choices come from the program's own question about a plan.
+  // Without them it can be one, or any question of a tool: neither may be claimed.
+  const sure = !!name || !!field?.choices.some((c) => c.code);
   // One that is not complete can only be sent back.
   const choices = (field?.choices ?? []).filter((c) => !missing || c.code === "plan_refine");
-  return { title: name, body: exact(body), closed: missing ? "cut" : field ? null : "odd", field, choices };
+  return { title: name, body: exact(body), closed: missing ? (sure ? "cut" : "unsure") : field ? null : "odd", field, choices };
 }
 
 const WORDS = { plan_approve: "approve", plan_refine: "refine" } as const;
 /** The app's word for a choice. Null: its own title is all there is. */
 export const planWord = (c: Pick<ElicitationChoice, "code"> | undefined): "approve" | "refine" | null => (c?.code && Object.hasOwn(WORDS, c.code) ? WORDS[c.code as keyof typeof WORDS] : null);
+
+/** What stands above it. */
+export const planHeading = (plan: Plan): "heading" | "asks" => (plan.closed === "unsure" ? "asks" : "heading");
 
 /** The choice that was answered with. */
 export const planChoice = (plan: Plan, answer: unknown): ElicitationChoice | undefined => {

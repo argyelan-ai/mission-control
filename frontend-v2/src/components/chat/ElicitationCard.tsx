@@ -31,7 +31,7 @@ import { C } from "@/lib/colors";
 import { notify } from "@/lib/notify";
 import { exact } from "@/lib/chatCore/steps";
 import { askedFor, fieldWord, isLasting, isWhole, needsName, offeredOf, reachOf, verbOf, type PermissionChoice } from "@/lib/permission";
-import { planChoice, planOf, planWord, type Plan } from "@/lib/plan";
+import { planChoice, planHeading, planOf, planWord, type Plan } from "@/lib/plan";
 import { countedOf, fieldsOf, summarize, type Field } from "@/lib/questionFields";
 import {
   isElicitationNotPendingError,
@@ -238,11 +238,11 @@ function PlanElicitation({ plan, ...props }: ElicitationCardProps & { plan: Plan
         data-testid="elicitation-card"
         data-status={status ?? "open"}
         role="group"
-        aria-label={t("heading")}
+        aria-label={t(planHeading(plan))}
         className="flex flex-col gap-3 rounded-lg px-3 py-3"
         style={{ border: `1px solid ${interactive ? C.warning : C.border}`, background: interactive ? C.bgElevated : "transparent" }}
       >
-        <p className="text-sm" style={{ color: C.textPrimary }}>{t("heading")}</p>
+        <p className="text-sm" style={{ color: C.textPrimary }}>{t(planHeading(plan))}</p>
         {/* Open it stands there in full; afterwards it folds like any long text. */}
         <div ref={tap.wanted} data-testid="plan-wanted" className="flex min-w-0 flex-col gap-2 break-words text-sm">
           {plan.title && <p className="whitespace-pre-wrap font-semibold">{exact(plan.title)}</p>}

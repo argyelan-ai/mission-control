@@ -8,7 +8,7 @@ import { Button } from "@/components/foundation/Button";
 import { Spinner } from "@/components/foundation/Indicators";
 import { useSteadyTap } from "@/hooks/useSteadyTap";
 import { exact } from "@/lib/chatCore/steps";
-import { planWord, type Plan } from "@/lib/plan";
+import { planHeading, planWord, type Plan } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 import { MayWrite } from "./PermissionCard";
 import type { AnswerFn } from "./QuestionCard";
@@ -35,8 +35,8 @@ export function PlanCard({ id, plan, fingerprint, onAnswer }: { id: string; plan
     );
   };
   return (
-    <section ref={tap.card} data-permission-open={may || undefined} aria-label={t("heading")} className="flex min-w-0 flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4 text-sm wrap-anywhere">
-      <p>{t("heading")}</p>
+    <section ref={tap.card} data-permission-open={may || undefined} aria-label={t(planHeading(plan))} className="flex min-w-0 flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4 text-sm wrap-anywhere">
+      <p>{t(planHeading(plan))}</p>
       <div ref={tap.wanted} className="flex min-w-0 flex-col gap-3">
         {plan.title ? <p className="text-base font-semibold whitespace-pre-wrap">{exact(plan.title)}</p> : null}
         {plan.body ? <p data-plan className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">{plan.body}</p> : null}
