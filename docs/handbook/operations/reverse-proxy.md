@@ -37,7 +37,8 @@ Every published port binds to `127.0.0.1` by default:
 | caddy | 80, 443 | `${MC_BIND_ADDRESS:-127.0.0.1}` |
 | backend | 8000 | `127.0.0.1` |
 | frontend | 3000 | `127.0.0.1` |
-| db / redis / qdrant | 5432 / 6379 / 6333 | `127.0.0.1` |
+| db / redis | 5432 / 6379 | `127.0.0.1` |
+| qdrant | none: its own internal network, backend and mc-worker only (`docs/setup/qdrant-key.md`) | - |
 | livekit (voice profile) | 7880 | `127.0.0.1` |
 | livekit RTC media | 7881/tcp, 7882/udp | **all interfaces** — needed for WebRTC media |
 

@@ -110,6 +110,7 @@ services:
       - default
       - cdpnet
       - docker-control
+      - qdrant-net
     depends_on:
       db:
         condition: service_healthy
@@ -170,6 +171,8 @@ services:
       BOARD_MEMORY_WRITE_ENABLED: ${BOARD_MEMORY_WRITE_ENABLED:-false}
       DATABASE_URL: postgresql+asyncpg://mc:${DB_PASSWORD}@db:5432/mission_control
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      # The search database's key (same value the qdrant service starts with).
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
       AUTH_MODE: local
       LOCAL_AUTH_TOKEN: ${LOCAL_AUTH_TOKEN}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-in-production}
@@ -509,6 +512,7 @@ services:
     networks:
       - default
       - docker-control
+      - qdrant-net
     depends_on:
       backend:
         condition: service_healthy
@@ -549,6 +553,8 @@ services:
       # overrides) — any deviation makes the API and worker views drift apart.
       DATABASE_URL: postgresql+asyncpg://mc:${DB_PASSWORD}@db:5432/mission_control
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      # The search database's key (same value the qdrant service starts with).
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
       AUTH_MODE: local
       LOCAL_AUTH_TOKEN: ${LOCAL_AUTH_TOKEN}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-in-production}
@@ -749,8 +755,17 @@ services:
     # nobody has isolated-tested qdrant's own shutdown path yet.
     stop_grace_period: 60s
     logging: *default-logging
-    ports:
-      - "127.0.0.1:6333:6333"
+    environment:
+      # The key every user of the index must send. `:?` stops `docker compose up`
+      # with this message when it is missing or empty: never an open database,
+      # never one nobody can reach. setup.sh makes it (and adds it to an .env that
+      # predates it); docs/setup/qdrant-key.md has the order of the switch.
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?QDRANT_API_KEY is missing in .env - run ./setup.sh, it adds it (docs/setup/qdrant-key.md)}
+    # A network of its own, shared with backend and mc-worker and nobody else, so
+    # no agent container can even open a connection. No `ports:` entry: a network
+    # with no way out cannot publish one, and the host never needed it.
+    networks:
+      - qdrant-net
     volumes:
       - mc_qdrant_data:/qdrant/storage
     healthcheck:
@@ -1126,6 +1141,10 @@ networks:
   # The Docker control service and its two users (backend, mc-worker). No way out,
   # and no agent on it: never add one.
   docker-control:
+    internal: true
+  # The search database (qdrant) and its two users (backend, mc-worker). No way
+  # out, and no agent on it: never add one.
+  qdrant-net:
     internal: true
   # Browser-only network with a static IP for cdp-browser. Nothing depends on
   # the fixed address any more (cdp-gateway takes the service name).

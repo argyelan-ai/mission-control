@@ -19,10 +19,15 @@ for direct internet exposure. In particular:
   blocks the rest (build, swarm, system). A compromised backend can manage
   MC's containers but cannot use the Docker API to take over the host —
   note that container lifecycle control is still a powerful capability.
+- The search database (`qdrant`) asks for a key (`QDRANT_API_KEY`, made by
+  `setup.sh`) and stands on a network of its own that only the backend and its
+  worker share, with no published port. Agent containers can neither open a
+  connection nor read, change or delete the knowledge index
+  (`docs/setup/qdrant-key.md`).
 - Agents execute code and shell commands by design. Their capabilities are
   limited by scopes and per-agent tokens, but an agent with `deploy:execute`
   or a broad workspace mount can affect the host.
-- All service ports except the Caddy proxy bind to `127.0.0.1`.
+- All published service ports except the Caddy proxy bind to `127.0.0.1`.
 
 ## Hardening checklist for operators
 

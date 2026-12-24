@@ -25,6 +25,8 @@ from typing import Any, Optional
 
 import frontmatter
 
+from app.services.qdrant_errors import describe_qdrant_error
+
 logger = logging.getLogger("mc.vault_embeddings")
 
 EMBED_DIM = 768
@@ -66,7 +68,7 @@ class VaultEmbeddings:
             self._collection_ready = True
             return None
         except Exception as e:
-            return str(e)
+            return describe_qdrant_error(e)
 
     async def upsert(self, file_path: Path, post: frontmatter.Post, vault_path: Path) -> dict[str, Any]:
         rel = str(file_path.relative_to(vault_path))
@@ -123,8 +125,8 @@ class VaultEmbeddings:
         except Exception as e:
             # Reset cache so transient outages retry collection-existence next call.
             self._collection_ready = False
-            logger.error("Qdrant upsert failed for %s: %s", rel, e)
-            return {"ok": False, "error": f"Qdrant: {e}", "kind": "qdrant_failure"}
+            logger.error("Qdrant upsert failed for %s: %s", rel, describe_qdrant_error(e))
+            return {"ok": False, "error": f"Qdrant: {describe_qdrant_error(e)}", "kind": "qdrant_failure"}
 
         return {"ok": True, "point_id": point_id}
 
@@ -147,7 +149,7 @@ class VaultEmbeddings:
             # even if Qdrant is offline. Stale vector cleanup is recoverable
             # later via a re-embed pass.
             self._collection_ready = False
-            logger.warning("Qdrant delete failed for %s (non-fatal): %s", rel_path, e)
-            return {"ok": False, "error": f"Qdrant: {e}", "kind": "qdrant_failure"}
+            logger.warning("Qdrant delete failed for %s (non-fatal): %s", rel_path, describe_qdrant_error(e))
+            return {"ok": False, "error": f"Qdrant: {describe_qdrant_error(e)}", "kind": "qdrant_failure"}
 
         return {"ok": True, "point_id": point_id}
