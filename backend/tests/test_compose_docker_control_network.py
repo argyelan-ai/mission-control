@@ -52,6 +52,16 @@ def test_its_users_keep_the_default_network(name):
 def test_the_network_leads_nowhere_and_has_no_fixed_name():
     net = COMPOSE["networks"][CONTROL]
     assert net.get("internal") is True
-    # A fixed or external name would let another compose file join it by name.
+    # No fixed name, so two installations on one machine do not share it. This does
+    # not keep anybody out: whoever writes the agents' compose file could name it,
+    # which is what the next test is for.
     assert "name" not in net and "external" not in net
     assert not COMPOSE["services"][PROXY].get("ports")
+
+
+def test_nothing_that_writes_the_agents_file_names_that_network():
+    # The agents' file is merged into the same project, so the key alone would do.
+    writers = [REPO_ROOT / "backend/app/services/compose_renderer.py", REPO_ROOT / "backend/app/services/sealed_workloads.py"]
+    writers += sorted((REPO_ROOT / "docker").glob("*agents*.yml*"))
+    assert len(writers) > 2, "the example of the agents' file is gone: look where it is now"
+    assert [p.name for p in writers if CONTROL in p.read_text(encoding="utf-8")] == []
