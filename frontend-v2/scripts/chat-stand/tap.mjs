@@ -243,6 +243,9 @@ const server = createServer(async (req, res) => {
   const where = `${req.method} ${template(req.url)}`;
   if (!own && body.length && /json/.test(headers["content-type"] ?? "")) note(`> ${where}`, JSON.parse(body));
   const on = request(new URL(req.url, TO), { method: req.method, headers }, (back) => {
+    // The page has gone before the answer came: there is no "close" to wait for any
+    // more, and a stream would be counted and kept for ever.
+    if (res.destroyed || res.closed) return back.destroy();
     // What was under way when the line was cut does not arrive either.
     if (!own && trouble.down) return back.destroy(), req.socket.destroy();
     if (fault?.dropAnswer) return back.resume().on("end", () => req.socket.destroy());
