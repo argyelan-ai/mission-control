@@ -765,6 +765,44 @@ describe.each(PLANS)("a plan to approve, %s", (view, card) => {
     expect(screen.getByText("Approve and compact").tagName).toBe("Q");
   });
 
+  it("the code of a choice is believed only with its value: swapped, the yes needs the reading", async () => {
+    at = { p: { text: [1000, 4000], buttons: 4005 } };
+    scrollTop = 3600;
+    render(page(card({ choices: [{ const: "Approve and execute", title: "Keep planning", code: "plan_refine" }, { const: "Refine plan", title: "Approve for real", code: "plan_approve" }] })));
+    await tick(1300);
+    expect(labels()).toEqual(["Keep planning", "Approve for real", en.chat.question.cancelStops]); // their own words, not the app's
+    tap(all("Keep planning")[0]);
+    expect(yes).not.toHaveBeenCalled(); // what it sends is a yes, whatever it is called
+    expect(screen.getByText(Q.readFirst)).toBeInTheDocument();
+  });
+
+  it("a known code with another value is a choice nobody knows", async () => {
+    render(page(card({ choices: [{ const: "go", title: "Go", code: "plan_approve" }, { const: "back", title: "Back", code: "plan_refine" }] })));
+    expect(screen.getByText("Go").tagName).toBe("Q");
+    expect(screen.getByText("Back").tagName).toBe("Q");
+  });
+
+  it("a choice without a name is not offered, whatever it sends", async () => {
+    render(page(card({ choices: [...KNOWN, { const: "x", title: "" }, { const: "y", title: " \n " }, { const: "z" }] })));
+    expect(labels()).toEqual([Q.approve, Q.refine, en.chat.question.cancelStops]);
+  });
+
+  it("a name of nothing but joiners or hidden signs is no name: the choice is not offered", async () => {
+    const hidden = ["\u200d", "\u200c\u200d", " \u200d \u200c", "\u200b", "\u{e0041}\u{e0042}", "\u3164"];
+    render(page(card({ choices: [...KNOWN, ...hidden.map((title, i) => ({ const: `h${i}`, title }))] })));
+    expect(labels()).toEqual([Q.approve, Q.refine, en.chat.question.cancelStops]);
+  });
+
+  it("a name with a joiner inside it is still a name", async () => {
+    render(page(card({ choices: [...KNOWN, { const: "k", title: "a\u200db" }] })));
+    expect(labels()).toContain("a\u200db");
+  });
+
+  it("a choice that is known by code and value needs no title", async () => {
+    render(page(card({ choices: [{ const: "Approve and execute", title: "", code: "plan_approve" }, { const: "Refine plan", title: "", code: "plan_refine" }] })));
+    expect(labels()).toEqual([Q.approve, Q.refine, en.chat.question.cancelStops]);
+  });
+
   it("cancelling is free as well", async () => {
     render(page(card()));
     await tick(1300);
