@@ -236,6 +236,43 @@ describe("what the browser moves is not the reader", () => {
     expect(top).toBe(end());
   });
 
+  it.each([
+    ["of the window", () => window.dispatchEvent(new Event("resize"))],
+    ["of what is in sight above the keyboard", () => window.visualViewport!.dispatchEvent(new Event("resize"))],
+  ])("the keyboard goes, a full field takes its room, and the answer grows: it goes on following: the size changes %s", async (_, resize) => {
+    vi.stubGlobal("visualViewport", new EventTarget());
+    room = 250;
+    await show();
+    act(() => void resize());
+    top -= 380; // all of its room was free for a moment
+    room = 280;
+    height += 20;
+    event();
+    expect(top).toBe(end());
+    await grow(100);
+    expect(top).toBe(end());
+  });
+
+  it("the room has become larger, and the way up is no longer than that: nobody's hand", async () => {
+    await show();
+    room += 200;
+    top -= 200;
+    height += 20;
+    event();
+    expect(top).toBe(end());
+  });
+
+  it("a finger that goes up while the keyboard goes is the reader", async () => {
+    await show();
+    act(() => void window.dispatchEvent(new Event("resize")));
+    fireEvent.touchMove(document.querySelector("[data-scroller]")!);
+    top -= 300;
+    height += 20;
+    event();
+    await grow(100);
+    expect(top).toBe(3000 - SCREEN - 300);
+  });
+
   it("nothing has changed its size: then it was the reader, however it was done", async () => {
     await show();
     top -= 60; // a search in the page, a screen reader
