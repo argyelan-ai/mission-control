@@ -192,12 +192,8 @@ async def _in_parts(db: AsyncSession, chat: write.LockedChat, move_id: uuid.UUID
                 for part in _parts(keys)])
 
 
-async def _put_back(
-    db: AsyncSession, chat: write.LockedChat, move_id: uuid.UUID, keys: list[str], session_id: uuid.UUID | None = None,
-) -> int:
-    aside = ChatSetAside.__table__
-    of = () if session_id is None else (aside.c.session_id == session_id,)
-    return sum([await write.put_back(db, chat, move_id, aside.c.source_key.in_(part), *of) for part in _parts(keys)])
+async def _put_back(db: AsyncSession, chat: write.LockedChat, move_id: uuid.UUID, keys: list[str]) -> int:
+    return sum([await write.put_back(db, chat, move_id, ChatSetAside.__table__.c.source_key.in_(part)) for part in _parts(keys)])
 
 
 async def _set_old_aside(
@@ -645,7 +641,7 @@ async def settle_late_rows(db: AsyncSession, chat: Chat, own_id: uuid.UUID, nati
         standing |= set(keys)
         if rows:
             before = await _count(db, chat.id)
-            back = await _put_back(db, locked, move.id, keys, own_id)
+            back = await _put_back(db, locked, move.id, keys)
             await _add_up(db, move, before=before, set_aside=0, taken_over=len(keys), came_back=back)
             move.direction = "session"
     await db.execute(update(_sessions).where(_sessions.c.id == own_id, _sessions.c.last_error == LATE_ROWS_ASIDE).values(

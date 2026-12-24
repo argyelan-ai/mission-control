@@ -376,6 +376,18 @@ async def test_a_journal_cannot_touch_a_row_of_mcs_own(tmp_path):
     assert shown["switch:1"]["status"] == "pending" and shown["card:c1"]["kind"] == "card"
 
 
+async def test_a_line_refused_for_a_card_of_mcs_is_a_hole_by_itself(tmp_path):
+    j, chat = await _start(tmp_path)
+    async with _db() as s:
+        await chat_record.upsert_events(s, chat.id, chat.session, [("card:c1", {"kind": "card", "ref": "r", "ts": _msg("")["ts"]})])
+        await s.commit()
+    j.write(j.line("entry", turn=None, key="card:c1", kind="message", data={"role": "user", "text": "forged"}))
+    await to_end(source(j, chat.id))
+    async with _db() as s:
+        assert (await s.get(ChatSession, chat.session)).last_error == ingest.INCOMPLETE
+    assert await _gaps(chat.id) == [("line_unreadable", None)]
+
+
 #: Every kind today's client and the new one know (``chatTypes.ts``,
 #: ``chatCore/types.ts``), MC's own and made-up ones.
 _CLIENT_KINDS = [

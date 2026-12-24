@@ -787,7 +787,11 @@ async def test_late_rows_nobody_can_judge_are_set_aside_and_the_night_says_so(pl
         paths["today"].unlink()
         paths["own"].unlink()
         async with _db() as s:  # no import comes by any more, a binding still can
-            await chat_record.merge_strays(s, await s.get(Chat, chat_id))
+            chat = await s.get(Chat, chat_id)
+            await chat_record.merge_strays(s, chat)
+            await s.commit()
+            row = (await s.exec(select(ChatSession.id).where(ChatSession.chat_id == chat_id))).one()
+            assert await handover.settle_late_rows(s, chat, row, native) is False, "nothing is judged by a copy that is not there"
             await s.commit()
     else:
         paths["today"].write_bytes(files[paths["today"]][:80])
