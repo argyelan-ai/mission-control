@@ -803,49 +803,62 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
         await core_write.lock_chat(session, chat.id)
         for chat_id in sorted({row.chat_id for row in strays}):
             await core_write.lock_chat(session, chat_id)
+    if own is not None:
+        # The core can have taken it a moment ago, past this object.
+        await session.refresh(own, ["writer"])
     for row in strays:
-        touched += 1
         if own is None:
+            touched += 1
             moved += await _move_session(session, row, chat)
             own = row
             continue
-        cores = own.writer == core_write.CORE and row.writer != core_write.CORE
-        if cores or row.transcript_path and own.transcript_path and row.transcript_path != own.transcript_path:
+        if own.writer == core_write.CORE and row.writer != core_write.CORE:
+            # The core has it under its own keys, except what is older than
+            # its journal.
+            from app.services.chat_core import handover
+
+            came = await handover.take_late_rows(session, chat, row.id, own.id, native)
+            if came is None:
+                continue
+            moved += came
+        elif row.transcript_path and own.transcript_path and row.transcript_path != own.transcript_path:
             # Another file of the same session (omp's own file vs the
             # bridge's copy): its entry ids differ, merging would double
             # every turn. Drop the copy's transcript rows, re-read the
             # chat's own file; the rows MC wrote itself are in no file and
-            # move over below. The same when the chat core writes the chat's
-            # session: it has all of it already, under its own keys.
+            # move over below.
             await core_write.remove_entries(
                 session, table.c.session_id == row.id, transcript_rows(table.c.source_key), core_write.not_core()
             )
+        touched += 1
         moved += await core_write.move_entries(session, row.id, chat.id, own.id)
         # Anything left under the stray row is a key the chat already has.
         await core_write.remove_entries(session, table.c.session_id == row.id)
         if row.writer is not None and own.writer is None:
             # The place in the journal goes with the rows.
             for column in ("writer", "journal_offset", "journal_n", "journal_tail", "journal_state",
-                           "words_from", "words_since"):
+                           "words_from", "words_since", "last_error", "last_error_at"):
                 setattr(own, column, getattr(row, column))
+        elif row.writer is not None and row.last_error:
+            own.last_error, own.last_error_at = row.last_error, row.last_error_at
         await session.execute(delete(ChatSession.__table__).where(ChatSession.__table__.c.id == row.id))
         own.imported_bytes = 0
         session.add(own)
     if own is not None:
         # A writer that cached the row before a pin moved it.
         if own.writer == core_write.CORE:
-            # The core has it under its own keys. What stays is MC's own and
-            # the core's.
             from app.services.chat_core import handover
 
-            theirs = (table.c.session_id == own.id, table.c.chat_id != chat.id,
-                      ~handover._cores(table), ~handover._mcs_own())
-            if (await session.execute(select(table.c.id).where(*theirs).limit(1))).first() is not None:
-                await core_write.lock_chat(session, chat.id)
-                touched += await core_write.remove_entries(session, *theirs)
-        own_strays = await core_write.move_entries(session, own.id, chat.id, own.id)
-        moved += own_strays
-        touched += own_strays
+            here = select(func.count()).select_from(table).where(table.c.session_id == own.id, table.c.chat_id != chat.id)
+            late = (await session.execute(here)).scalar_one()
+            came = await handover.take_late_rows(session, chat, own.id, own.id, native) if late else 0
+            if came is not None:
+                moved += came
+                touched += late
+        else:
+            own_strays = await core_write.move_entries(session, own.id, chat.id, own.id)
+            moved += own_strays
+            touched += own_strays
     if touched:
         await session.flush()
         if own is not None and own.writer == core_write.CORE:

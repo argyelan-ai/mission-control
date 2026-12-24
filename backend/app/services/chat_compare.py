@@ -229,15 +229,20 @@ async def _without_files(agent: Any, found: set[str]) -> list[ChatReport]:
 TURN_OPEN = "An answer is still being written, or was never closed."
 #: :func:`_one` of a session of another chat than the one asked for.
 _NOT_ASKED = object()
-#: ... and of one that has no other record.
-_CORE_ALONE = object()
+
+
+@dataclass(frozen=True)
+class _CoreAlone:
+    """The same of a chat that has no other record."""
+
+    chat: uuid.UUID
 
 
 async def _one(
     agent: Any, adapter: Any, root: Path, files: _Files, *, only: uuid.UUID | None = None,
 ) -> Any:
     """``None``: the chat was deleted, or its record is meant to be gone.
-    ``_NOT_ASKED``: it is not the ``only`` one asked for. ``_CORE_ALONE``:
+    ``_NOT_ASKED``: it is not the ``only`` one asked for. ``_CoreAlone``:
     there is nothing to compare it with. Else its report."""
     native = files.native
     async with database.async_session_maker() as db:
@@ -252,7 +257,7 @@ async def _one(
     if chat.deleted_at is not None or chat.purged_at is not None:
         return None
     if home.began_there(chat):
-        return _CORE_ALONE
+        return _CoreAlone(chat.id)
     out = ChatReport(chat.title or agent.name or agent.slug, NOT_CHECKED, str(chat.id), native)
     if found.waits:
         out.verdict, out.why = LATER, found.why
@@ -386,10 +391,10 @@ async def _all(since: datetime, chat_id: uuid.UUID | None, also: Collection[str]
     from app.models.agent import Agent
 
     report = Report(datetime.now(timezone.utc), since, settings.chat_core_mode)
+    alone: set[uuid.UUID] = set()
     async with database.async_session_maker() as db:
         agents = [agent_snapshot(a) for a in (await db.exec(select(Agent).order_by(Agent.slug))).all()]
         report.paused = await home.paused_chats(db)
-        report.core_alone = await home.began_there_count(db)
         periods = await words.periods(db)
         report.words = _measured(periods, {str(a.id): a.slug for a in agents})
         kept = _utc(periods[-1].since) if report.words else None
@@ -423,7 +428,10 @@ async def _all(since: datetime, chat_id: uuid.UUID | None, also: Collection[str]
                 one = ChatReport(agent.name or agent.slug, NOT_CHECKED, session=files.native,
                                  why=f"The comparison itself failed ({type(exc).__name__}).")
                 one.chat_id = await _chat_of(agent, files.native) or (str(chat_id) if chat_id else None)
-            if one is _NOT_ASKED or one is _CORE_ALONE:
+            if isinstance(one, _CoreAlone):
+                alone.add(one.chat)
+                report.core_alone = len(alone)
+            if one is _NOT_ASKED or isinstance(one, _CoreAlone):
                 continue
             if one is None:
                 report.deleted += 1

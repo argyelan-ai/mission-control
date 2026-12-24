@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import io
 import json
+import os
 import uuid
 from datetime import timedelta
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ from app.models.chat_record import Chat, ChatEvent, ChatSession, ChatSetAside
 from app.services import chat_compare, chat_compare_nights, chat_journals, chat_record
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.services.chat_core import handover, ingest, shadow, write
+from app.services.chat_core.journal import CutUnknown
 from app.services.chat_record_import import agent_snapshot, import_all
 from app.utils import utcnow
 from tests.chat_journal_kit import entries, from_before, to_end  # noqa: F401 — fixture used by name
@@ -103,8 +105,11 @@ def strangers(monkeypatch):
 
 
 @pytest.fixture
-def begin(place, program, api):  # noqa: F811
+def begin(place, program, api, monkeypatch):  # noqa: F811
     lay_picture(place.root)
+    monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 1e9)  # the recordings are old
+    chat_journals._awaited.clear()
+    chat_journals._told.clear()
 
     async def make(**more) -> uuid.UUID:
         status, chat = await api("POST", CHATS, json={"agentId": str(place.agent.id), "core": True, **more})
@@ -244,7 +249,6 @@ async def test_the_live_writer_asks_by_itself(place, begin, strangers, monkeypat
 async def test_a_fault_while_asking_stops_none_of_todays_writers(place, begin, strangers, monkeypatch, caplog, who, why):  # noqa: F811
     """They go on as for a session without a journal, and the log says it."""
     from app.services import chat_record_import
-    from app.services.chat_core.journal import CutUnknown
     from app.services.transcript_adapters import adapter_for
 
     chat_id = await begin()
@@ -437,6 +441,23 @@ async def test_a_moved_chat_is_still_compared(place, begin):  # noqa: F811
     assert len(report.chats) == 1 and report.core_alone == 0
 
 
+async def test_only_those_the_report_is_about_are_counted(place, begin):  # noqa: F811
+    chat_id, other = await begin(), await begin()
+    for one, case in ((chat_id, "tools"), (other, "story")):
+        native, paths = lay(place.root, load(case))
+        await pin(one, native)
+    await place.read_all()
+    third = await place.add(load("queue"))
+    await place.read_all()
+    long_ago = utcnow() - timedelta(days=3650)
+    assert (await chat_compare.compare_all(since=long_ago)).core_alone == 2
+    assert (await chat_compare.compare_all(since=long_ago, chat_id=chat_id)).core_alone == 1
+    assert (await chat_compare.compare_all(since=long_ago, chat_id=third.id)).core_alone == 0
+    for path in paths.values():
+        os.utime(path, times=((utcnow() - timedelta(days=3)).timestamp(),) * 2)
+    assert (await chat_compare.compare_all(since=utcnow() - timedelta(days=2))).core_alone == 1
+
+
 # ── The mode goes back ───────────────────────────────────────────────────
 
 
@@ -573,16 +594,33 @@ async def test_the_waiting_ends_and_says_why(place, begin, used, monkeypatch, ca
     await place_today()
     await core_reads()
     assert await in_shadow(native) == 0
-    monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 0.0)
+    monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 600.0)
     await core_reads()
     await core_reads()
     found = await night(native)
     assert (found.verdict in (chat_compare.SAME, chat_compare.EXPLAINED), found.chat_id) == (True, str(used.id))
     assert "has never told MC" in found.why and caplog.text.count("is read as the agent's own chat") == 1
-    # MC is started anew: what is read is not waited for again.
+    # What is read is not waited for again, whatever the clock says.
+    monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 1e9)
+    assert (await night(native)).verdict != chat_compare.LATER
+
+
+@pytest.mark.parametrize("age, changed, waits", [(300, 0, True), (900, 0, False), (-9000, 300, True), (-9000, 900, False), (None, 900, False)],
+                         ids=["young", "old", "clock ahead", "clock ahead, old", "no time"])
+async def test_how_long_it_waits_is_told_by_the_journal(place, begin, monkeypatch, age, changed, waits):  # noqa: F811
+    """Not by the process: another one, or the same started anew, says the same."""
     monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 600.0)
-    chat_journals._awaited.clear()
-    assert "has never told MC" in (await night(native)).why
+    await own_chat(place)
+    sides = named(load("tools"), await begin())
+    monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 600.0)
+    now = utcnow()
+    sides["journal"][0]["at"] = None if age is None else (now - timedelta(seconds=age)).isoformat()
+    _native, paths = lay(place.root, sides)
+    os.utime(paths["journal"], times=((now - timedelta(seconds=changed)).timestamp(),) * 2)
+    for _ in range(2):
+        chat_journals._awaited.clear()
+        async with _db() as s:
+            assert (await chat_journals.whose(s, place.agent.id, paths["journal"])).waits is waits
 
 
 async def place_today() -> None:
@@ -603,7 +641,8 @@ async def test_a_name_nobody_can_bind_is_not_waited_for(place, begin, used, make
     assert (found.chat_id, found.verdict in (chat_compare.SAME, chat_compare.EXPLAINED)) == (str(used.id), True)
 
 
-async def test_a_change_that_fails_ends_the_waiting(place, begin, used):  # noqa: F811
+@pytest.mark.parametrize("how", ["over", "model", "failed"])
+async def test_a_change_that_fails_ends_the_waiting(place, begin, used, how):  # noqa: F811
     """The chat has a session; the one of a change of model is there before MC
     hears how it ended."""
     chat_id = await begin()
@@ -612,14 +651,17 @@ async def test_a_change_that_fails_ends_the_waiting(place, begin, used):  # noqa
     await place.read_all()
     async with _db() as s:
         row = (await s.exec(select(ChatSession.id).where(ChatSession.chat_id == chat_id))).one()
-        await chat_record.upsert_events(s, chat_id, row, [("switch:1", {"kind": "switch", "status": "pending"})])
+        await chat_record.upsert_events(s, chat_id, row, [("switch:1", {
+            "kind": "switch", "status": "pending", "path": "restart", "ts": utcnow().isoformat()})])
         await s.commit()
     native, _ = lay(place.root, named(load("story"), chat_id))
     await core_reads()
     assert await in_shadow(native) == 0 and "is changing to it" in (await night(native)).why
+    # One that MC would give up by now, one of the model alone, one that failed: none of them is waited for.
+    long_ago = (utcnow() - timedelta(minutes=11)).isoformat()
     async with _db() as s:
         event = (await s.exec(select(ChatEvent).where(ChatEvent.kind == "switch"))).one()
-        event.payload = {**event.payload, "status": "failed"}
+        event.payload = {**event.payload, **{"over": {"ts": long_ago}, "model": {"path": "model_only"}, "failed": {"status": "failed"}}[how]}
         s.add(event)
         await s.commit()
     await place.read_all()
@@ -671,6 +713,167 @@ async def test_a_writer_that_looked_before_the_binding_doubles_nothing(place, be
     assert not {k for k, _ in items} & set(keys) and "seal:x" in keys
     assert {x["key"] for x in sides["journal"] if x["type"] == "entry"} <= set(keys)
     assert await count(ChatEvent, ChatEvent.chat_id == own) == 0
+    async with _db() as s:
+        aside = set((await s.exec(select(ChatSetAside.source_key).where(ChatSetAside.chat_id == chat_id))).all())
+    assert {k for k, _ in items} <= aside, "set aside, not deleted"
+
+
+@pytest.mark.parametrize("where", ["another row", "the same row"])
+async def test_what_is_older_than_the_journal_comes_along(place, begin, where):  # noqa: F811
+    """The session had a life before its journal: only today's copy has that."""
+    own, chat_id = await own_chat(place), await begin()
+    sides = named(load("tools"), chat_id)
+    earlier = [{"type": "message", "id": "before-1", "timestamp": "2026-12-22T19:00:00.000Z",
+                "message": {"role": "user", "content": [{"type": "text", "text": "From before the journal."}]}}]
+    sides["today"] = [sides["today"][0], *earlier, *sides["today"][1:]]
+    head = "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in sides["today"][:2])
+    sides["journal"][0]["copy"] = {"file": "x", "bytes": len(head.encode())}
+    native, paths = lay(place.root, sides)
+    items = await _todays_items(place, paths)
+    old = next(k for k, ev in items if "From before" in str(ev.get("text")))
+    if where == "another row":
+        await place_today()  # into the agent's own chat
+        await pin(chat_id, native)
+    else:
+        await _late(own, chat_id, native, paths, items)
+    await place.read_all()
+    keys = [e["key"] for e in await entries(chat_id)]
+    assert old in keys and {k for k, _ in items} & set(keys) == {old}
+    assert await count(ChatEvent, ChatEvent.chat_id == own) == 0
+
+
+async def test_late_rows_stay_while_nobody_can_say_what_they_are(place, begin, monkeypatch):  # noqa: F811
+    own, chat_id = await own_chat(place), await begin()
+    native, paths = lay(place.root, named(load("tools"), chat_id))
+    items = await _todays_items(place, paths)
+    await _late(own, chat_id, native, paths, items)
+
+    async def unknown(*_a):
+        raise CutUnknown("its journal cannot be read")
+
+    real = chat_journals.cut_of
+    monkeypatch.setattr(chat_journals, "cut_of", unknown)
+    await place_today()
+    assert await count(ChatEvent, ChatEvent.chat_id == own) == len(items) and await count(ChatSetAside) == 0
+    monkeypatch.setattr(chat_journals, "cut_of", real)
+    await place_today()
+    assert await count(ChatEvent, ChatEvent.chat_id == own) == 0 and await count(ChatSetAside) == len(items)
+
+
+async def _late(own, chat_id, native, paths, items) -> None:
+    """MC binds the session, a writer that had looked before writes into the
+    agent's own chat, and then the core takes the session."""
+    async with _db() as s:
+        row = (await chat_record.ensure_session(s, await s.get(Chat, own), native_session_id=native, harness="omp",
+                                                runtime_id=None, model=None, place=None, transcript_path=None)).id
+        await s.commit()
+    journal = paths["journal"].read_bytes()
+    paths["journal"].unlink()
+    await pin(chat_id, native)
+    async with _db() as s:
+        await chat_record.upsert_events(s, own, row, items)
+        await s.commit()
+    paths["journal"].write_bytes(journal)
+    await core_reads()
+    assert await count(ChatEvent, ChatEvent.chat_id == own) == len(items)
+
+
+async def _todays_items(place, paths) -> list:  # noqa: F811
+    from app.services.chat_record_import import imported_items
+    from app.services.transcript_adapters import adapter_for
+
+    async with _db() as s:
+        agent = agent_snapshot(await s.get(Agent, place.agent.id))
+    return imported_items(agent, adapter_for(agent), paths["today"])[0]
+
+
+# ── What the core notes of a session is the core's ──────────────────────
+
+
+async def noted(native) -> tuple:
+    async with _db() as s:
+        row = (await s.exec(select(ChatSession).where(ChatSession.native_session_id == native))).one()
+        return row.last_error, row.failed_bytes, row.started_at
+
+
+@pytest.mark.parametrize("who", ["the import", "the live writer", "the follower"])
+async def test_todays_readers_do_not_wipe_out_a_hole_in_the_journal(place, strangers, who):  # noqa: F811
+    chat = await place.add(load("tools"))
+    await place.read_all()
+    await handover.hand_over(chat.id)
+    with open(chat.paths["journal"], "ab") as fh:
+        fh.write(b"{ no line\n")
+    await core_reads()
+    assert (await noted(chat.native))[0] == ingest.INCOMPLETE
+    with open(chat.paths["today"], "a") as fh:  # it has grown, so it is read
+        fh.write(json.dumps({"type": "message", "id": "more", "timestamp": "2026-12-22T21:30:00.000Z",
+                             "message": {"role": "user", "content": [{"type": "text", "text": "x"}]}}) + "\n")
+    strangers.clear()
+    if who == "the import":
+        await place_today()
+    elif who == "the live writer":
+        await _recorded(place, chat.native)
+    else:
+        from app.services.chat_record_import import import_session_file
+        from app.services.transcript_adapters import adapter_for
+
+        async with _db() as s:
+            await import_session_file(s, place.agent, adapter_for(place.agent), chat.paths["today"], force=True)
+            await s.commit()
+    assert (await noted(chat.native))[0] == ingest.INCOMPLETE and strangers == []
+    found = await night(chat.native)
+    assert found.verdict == chat_compare.NOT_EXPLAINED and any(d.kind == "journal" for d in found.differences)
+
+
+@pytest.mark.parametrize("when", ["the core's already", "taken over while it is read"])
+async def test_a_copy_nobody_can_read_makes_no_healthy_session_broken(place, begin, monkeypatch, when):  # noqa: F811
+    from app.services import chat_record_import as imp
+
+    chat_id = await begin()
+    native, paths = lay(place.root, named(load("tools"), chat_id))
+    journal = paths["journal"].read_bytes()
+    if when != "the core's already":
+        paths["journal"].unlink()
+    await pin(chat_id, native)
+    if when == "the core's already":
+        await place.read_all()
+    else:
+        async with _db() as s:
+            await chat_record.ensure_session(s, await s.get(Chat, chat_id), native_session_id=native, harness="omp",
+                                             runtime_id=None, model=None, place=None, transcript_path=None)
+            await s.commit()
+    async with _db() as s:
+        agent = agent_snapshot(await s.get(Agent, place.agent.id))
+    from app.services.transcript_adapters import adapter_for
+
+    real = imp._session_row_for
+
+    async def and_then(*a, **k):
+        got = await real(*a, **k)
+        await a[0].commit()
+        paths["journal"].write_bytes(journal)
+        await core_reads()
+        return got
+
+    if when != "the core's already":
+        monkeypatch.setattr(imp, "_session_row_for", and_then)
+    async with _db() as s:
+        await imp.mark_failed(s, agent, adapter_for(agent), paths["today"], ValueError("x"))
+    assert (await noted(native))[:2] == (None, 0) and (await noted(native))[2] is not None
+
+
+async def test_what_todays_reader_could_not_read_is_forgotten_when_the_core_takes_it(place, begin):  # noqa: F811
+    chat_id = await begin()
+    native, _paths = lay(place.root, named(load("tools"), chat_id))
+    async with _db() as s:
+        chat = await s.get(Chat, chat_id)
+        row = await chat_record.ensure_session(s, chat, native_session_id=native, harness="omp", runtime_id=None, model=None,
+                                               place=None, transcript_path=None)
+        row.last_error, row.failed_bytes = "ValueError", 9
+        chat.native_session_id = native
+        await s.commit()
+    await core_reads()
+    assert (await noted(native))[:2] == (None, 0) and await entries(chat_id)
 
 
 @pytest.mark.parametrize("core", [True, False])

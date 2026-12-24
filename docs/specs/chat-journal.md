@@ -87,8 +87,8 @@ place is the `ts` of its **first** line (`chat_events.ts` never changes).
 - `chat`: MC's chat id of a further chat, `null` for the agent's own chat. It
   binds nothing: which chat a session belongs to is decided by MC's own binding. A name MC has
   not bound yet only says that the binding is still to come: nothing is read until it is there,
-  or until it is clear that it does not come (the chat has another session, or the agent has said
-  nothing for ten minutes). Then the session is the agent's own chat's, and the comparison says why.
+  or until it is clear that it does not come (the chat has another session, or the journal is
+  ten minutes old). Then the session is the agent's own chat's, and the comparison says why.
 - `previous`: the session this one replaced.
 - `closed`: the chat went on in `next`, or the daemon ended. A
   daemon that was killed writes none. The session can be opened again.
