@@ -82,7 +82,11 @@ services:
       SYSTEM: 0
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    # Deliberately NO ports: entry — reachable internally only.
+    # Its own network, shared with backend and mc-worker and nobody else. The
+    # proxy asks for no sign-in: on the default network every agent container
+    # could use it. Deliberately NO ports: entry either.
+    networks:
+      - docker-control
 
   backend:
     # Official image (GHCR) — `docker compose pull` fetches it; if it is missing
@@ -105,6 +109,7 @@ services:
     networks:
       - default
       - cdpnet
+      - docker-control
     depends_on:
       db:
         condition: service_healthy
@@ -499,6 +504,9 @@ services:
     # instead of just "scheduler lock stuck again".
     stop_grace_period: 30s
     logging: *default-logging
+    networks:
+      - default
+      - docker-control
     depends_on:
       backend:
         condition: service_healthy
@@ -1111,6 +1119,10 @@ volumes:
 networks:
   default:
     name: mission-control_default
+  # The Docker control service and its two users (backend, mc-worker). No way out,
+  # and no agent on it: never add one.
+  docker-control:
+    internal: true
   # Browser-only network with a static IP for cdp-browser. Nothing depends on
   # the fixed address any more (cdp-gateway takes the service name).
   cdpnet:

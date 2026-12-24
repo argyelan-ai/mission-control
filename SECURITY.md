@@ -13,8 +13,8 @@ trust** (localhost or a private VPN such as Tailscale). It is not hardened
 for direct internet exposure. In particular:
 
 - The backend never talks to `/var/run/docker.sock` directly. It goes
-  through a filtering proxy (`docker-socket-proxy`, only reachable on the
-  internal compose network) that whitelists the API paths the runtime-switch
+  through a filtering proxy (`docker-socket-proxy`, on a network of its own
+  that only the backend and its worker share; agent containers cannot reach it) that whitelists the API paths the runtime-switch
   feature needs (container lifecycle, exec, images/networks/volumes) and
   blocks the rest (build, swarm, system). A compromised backend can manage
   MC's containers but cannot use the Docker API to take over the host —
