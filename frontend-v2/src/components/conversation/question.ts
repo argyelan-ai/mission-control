@@ -13,6 +13,8 @@ export const questionFields = (request: RequestEvent): Field[] =>
  * With several questions nobody could tell which one a text answers.
  */
 export function freeField(request: RequestEvent): string | null {
+  // Whatever its form: a plan is approved in its card, after it was read.
+  if (request.plan_approval) return null;
   const fields = questionFields(request);
   if (fields.length !== 1) return null;
   const [only] = fields;

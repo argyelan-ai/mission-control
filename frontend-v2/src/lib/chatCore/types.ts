@@ -127,7 +127,11 @@ export interface RequestEvent extends Base, Recorded {
   status: "open" | "answered" | "declined" | "cancelled" | "expired";
   message?: string;
   schema?: ElicitationSchema | null;
+  /** Then `message` is the program's sentence, and the whole plan below it. */
   plan_approval?: boolean;
+  plan_title?: string | null;
+  /** Not all of the plan is here. */
+  plan_cut?: boolean;
   /** `message` only counts the questions: the view says it in its own words. */
   counted?: boolean;
   /** Of a permission: what is to be allowed. */

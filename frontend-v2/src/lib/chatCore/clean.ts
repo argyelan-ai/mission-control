@@ -61,11 +61,11 @@ function tool(ev: Raw): Omit<ToolEvent, "kind"> {
 }
 
 const choices = (v: unknown): ElicitationChoice[] =>
-  objects(v).flatMap((c) => (str(c.const) !== null ? [{ const: c.const as string, title: str(c.title) ?? (c.const as string), ...(str(c.description) ? { description: c.description as string } : {}) }] : []));
+  objects(v).flatMap((c) => (str(c.const) !== null ? [{ const: c.const as string, title: str(c.title) ?? (c.const as string), ...(str(c.description) ? { description: c.description as string } : {}), ...(str(c.code) ? { code: c.code as string } : {}) }] : []));
 
 /** Of a permission. One without an id is no button: nobody knows what it would do. */
 const buttons = (v: unknown): PermissionChoice[] =>
-  objects(v).flatMap((c) => (str(c.id) ? [{ id: c.id as string, name: str(c.name) || (c.id as string), kind: str(c.kind), lasts: c.lasts === true, covers: isObject(c.covers) ? { tool: str(c.covers.tool), until: str(c.covers.until) } : null }] : []));
+  objects(v).flatMap((c) => (str(c.id) ? [{ id: c.id as string, name: str(c.name) ?? "", kind: str(c.kind), lasts: c.lasts === true, covers: isObject(c.covers) ? { tool: str(c.covers.tool), until: str(c.covers.until) } : null }] : []));
 
 /** `null` = nothing in it that could be answered. */
 function schema(v: unknown): ElicitationSchema | null {
@@ -118,7 +118,7 @@ function cleaned(raw: unknown): EntryEvent {
         ...(raw.beginning === "unknown" ? { beginning: "unknown" as const } : {}),
       } satisfies TurnEvent;
     case "request":
-      return { ...base, ...recorded(raw), kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, counted: raw.counted === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, choices: buttons(raw.choices), cut: raw.cut !== undefined && raw.cut !== null && raw.cut !== false, answer: raw.answer, ended_at: str(raw.ended_at), fingerprint: str(raw.fingerprint), call: str(raw.call), undelivered: raw.undelivered === true, unproven: raw.question_unproven === true, reason: str(raw.reason) };
+      return { ...base, ...recorded(raw), kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, plan_title: str(raw.plan_title), plan_cut: raw.plan_cut === true, counted: raw.counted === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, choices: buttons(raw.choices), cut: raw.cut !== undefined && raw.cut !== null && raw.cut !== false, answer: raw.answer, ended_at: str(raw.ended_at), fingerprint: str(raw.fingerprint), call: str(raw.call), undelivered: raw.undelivered === true, unproven: raw.question_unproven === true, reason: str(raw.reason) };
     case "compaction":
       return { ...base, kind, text };
     case "gap":

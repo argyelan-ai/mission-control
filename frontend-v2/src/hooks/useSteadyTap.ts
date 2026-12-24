@@ -8,8 +8,8 @@
  * So every button of such a card is shut for a moment after the card appeared,
  * after any answer given in this chat, after what it asks for changed, and after
  * the buttons moved, whatever moved them. A press that began before they opened
- * never counts. And a yes needs the beginning and the end of what is to be
- * allowed to have been in sight.
+ * never counts. And a yes needs every part of what is to be allowed to have been
+ * in sight once: no blind yes.
  *
  * The place is looked at in every frame while a card is open, and once more in
  * the moment of the press itself: between two frames it can have moved too.
@@ -20,14 +20,11 @@ import { useScrollAnchor } from "./useScrollAnchor";
 export const SHUT_MS = 1000;
 /** Smaller movements are rounding. */
 const MOVED = 1;
-/** So much of the first and the last line has to be in sight. */
+/** So much of its first line has to be in sight. */
 const LINE = 14;
 /** In sight for less than this nobody has seen it: a card that has just come stands
  *  somewhere for a moment, until the view goes to its end. */
 const SEEN_MS = 300;
-/** Nobody looked in between: a tab in the background draws no frames. A card that
- *  came meanwhile comes for the person only now. */
-const ASLEEP_MS = 1000;
 /** At its end, as far as a scroller tells it. */
 const NEAR = 24;
 
@@ -62,6 +59,18 @@ function scrollerOf(el: Element): Element | null {
   return null;
 }
 
+type Part = [from: number, to: number];
+/** Overlapping parts as one, in their order. */
+function joined(parts: Part[]): Part[] {
+  const out: Part[] = [];
+  for (const [from, to] of [...parts].sort((a, b) => a[0] - b[0])) {
+    const last = out.at(-1);
+    if (last && from <= last[1] + MOVED) last[1] = Math.max(last[1], to);
+    else if (to > from) out.push([from, to]);
+  }
+  return out;
+}
+
 type Place = readonly [number, number, number, number];
 const placeOf = (el: Element): Place => {
   const { left, top, width, height } = el.getBoundingClientRect();
@@ -77,9 +86,9 @@ export interface SteadyTap {
   buttons: React.RefObject<HTMLDivElement | null>;
   /** Every button is shut for a moment. */
   shut: boolean;
-  /** Its beginning and its end were in sight. */
+  /** Every part of it was in sight. */
   read: boolean;
-  /** They were not both in sight at once: worth a word. */
+  /** Not all of it is in sight at once: worth a word. */
   long: boolean;
   /** For the part that holds the buttons. */
   watch: { onPointerDownCapture: (e: React.PointerEvent) => void; onKeyDownCapture: (e: React.KeyboardEvent) => void };
@@ -97,62 +106,74 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
   const [long, setLong] = useState(false);
   const until = useRef(Infinity);
   const place = useRef<Place | null>(null);
-  const seen = useRef({ start: false, end: false });
+  const seen = useRef({ start: false, all: false });
+  /** What of the text was in sight, in its own measure. */
+  const parts = useRef<{ height: number; seen: Part[] }>({ height: 0, seen: [] });
   /** When this was asked for here. */
   const came = useRef(0);
-  /** Since when each of them is in sight without a break. */
-  const since = useRef<{ start: number | null; end: number | null; looked: number }>({ start: null, end: null, looked: 0 });
-  /** The button a press began on, while it was open. */
-  const down = useRef<Element | null>(null);
+  /** Since when its beginning is in sight without a break. */
+  const since = useRef<number | null>(null);
+  /** The press that has begun: where, and whether that button was open then. */
+  const down = useRef<{ on: Element | null; open: boolean; read: boolean } | null>(null);
   const scroller = useRef<Element | null>(null);
   const anchor = useScrollAnchor();
   const move = useRef(anchor);
   useLayoutEffect(() => void (move.current = anchor));
 
-  const close = useCallback(() => {
+  /** The place has moved: shut. A press that has begun on its button goes on: with
+   *  it the field loses its focus, and that alone can move the view. */
+  const moved = useCallback(() => {
     until.current = performance.now() + SHUT_MS;
-    down.current = null;
     setShut(true);
   }, []);
+  /** Something else stands there now, or somebody has just answered or come back:
+   *  one that has begun already began too early for it. */
+  const close = useCallback(() => {
+    if (down.current) down.current.open = false;
+    moved();
+  }, [moved]);
 
   /** Where the buttons are now, and what of the text is in sight. */
   const look = useCallback(() => {
     if (!buttons.current) return;
+    // Something has grown: first the view follows it, then it is looked at.
+    move.current.settle?.();
     const at = performance.now();
-    if (at - since.current.looked > ASLEEP_MS) {
-      since.current = { start: null, end: null, looked: at };
-      close();
-    }
-    since.current.looked = at;
     const now = placeOf(buttons.current);
     const before = place.current;
     place.current = now;
-    if (before && now.some((n, i) => Math.abs(n - before[i]) > MOVED)) close();
-    if (!wanted.current || (seen.current.start && seen.current.end)) return;
+    if (before && now.some((n, i) => Math.abs(n - before[i]) > MOVED)) moved();
+    if (!wanted.current || seen.current.all) return;
     const text = wanted.current.getBoundingClientRect();
     const frame = scroller.current?.getBoundingClientRect();
     const [top, bottom] = [Math.max(frame?.top ?? 0, 0), Math.min(frame?.bottom ?? Infinity, window.innerHeight)];
     const line = Math.min(LINE, text.height);
-    const stays = (which: "start" | "end", there: boolean): boolean => {
-      since.current[which] = there ? (since.current[which] ?? at) : null;
-      return there && at - since.current[which]! >= SEEN_MS;
-    };
     const begins = text.top >= top - MOVED && text.top + line <= bottom + MOVED;
-    const over = text.bottom <= bottom + MOVED && text.bottom - line >= top - MOVED;
-    if (stays("start", begins)) seen.current.start = true;
-    // Read from its beginning on: an end that is in sight before it is there by
-    // chance, because the view stands at its own end.
-    const ends = stays("end", over);
-    if (seen.current.start && ends) seen.current.end = true;
-    if (seen.current.start && seen.current.end) setRead(true);
+    since.current = begins ? (since.current ?? at) : null;
+    if (begins && at - since.current! >= SEEN_MS) seen.current.start = true;
+    // From its beginning on every part that was in the room counts, for however
+    // short: it is to be no trial of patience, only no blind yes. What is in sight
+    // before is there by chance, because the view stands at its own end.
+    if (seen.current.start) {
+      const was = parts.current;
+      // Other letters, another width: the same part stands elsewhere in it.
+      if (was.height && Math.abs(was.height - text.height) > MOVED) was.seen = was.seen.map(([a, b]) => [(a * text.height) / was.height, (b * text.height) / was.height]);
+      was.height = text.height;
+      was.seen = joined([...was.seen, [Math.max(top - text.top, 0), Math.min(bottom - text.top, text.height)]]);
+      const [first] = was.seen;
+      seen.current.all = text.height <= MOVED || (first[0] <= MOVED && first[1] >= text.height - MOVED);
+    }
+    if (seen.current.all) setRead(true);
     // Not while it only finds its place: a card that fits needs no word about it.
-    else if (!(begins && over) && at - came.current > 2 * SEEN_MS) setLong(true);
-  }, [close]);
+    else if (!(begins && text.bottom <= bottom + MOVED) && at - came.current > 2 * SEEN_MS) setLong(true);
+  }, [moved]);
 
   // Somebody else's words, or a card that has just come.
   useLayoutEffect(() => {
     if (!open) return;
-    seen.current = { start: false, end: false };
+    seen.current = { start: false, all: false };
+    parts.current = { height: 0, seen: [] };
+    since.current = null;
     came.current = performance.now();
     place.current = null;
     setRead(false);
@@ -172,11 +193,16 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
     let next = 0;
     const each = () => {
       next = requestAnimationFrame(each);
+      // First the view goes where it belongs: only then is it known what is in sight,
+      // and the first of two cards is the one that is shown.
+      move.current.settle?.();
       const box = scroller.current;
       // The keyboard opened, or the phone was turned: less of it is in sight now.
-      if (box && room && box.clientHeight < room && !(seen.current.start && seen.current.end)) {
+      // A beginning that was seen stays seen, also when the room shrinks because the
+      // reader leaves the end of the view.
+      if (box && room && box.clientHeight < room && !seen.current.start) {
         shown = false;
-        seen.current.start = false;
+        since.current = null;
         anew = Math.abs(box.scrollTop - placed) <= MOVED;
       }
       room = box?.clientHeight ?? 0;
@@ -203,7 +229,18 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
       if (performance.now() >= until.current) setShut(false);
     };
     next = requestAnimationFrame(each);
+    // Somebody comes back to the tab, or to the window: what stands there now is new
+    // for them, however short they were away.
+    const back = () => {
+      if (document.visibilityState === "hidden") return;
+      since.current = null;
+      close();
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
     return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
       cards.delete(close);
       cancelAnimationFrame(next);
     };
@@ -214,23 +251,29 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
       look();
       return performance.now() >= until.current;
     };
+    const isRead = () => seen.current.all;
+    const begin = (on: Element) => {
+      const open = isOpen();
+      down.current = { on: on.closest("button"), open, read: isRead() };
+    };
     return {
       card, wanted, buttons, shut, read, long,
       watch: {
-        onPointerDownCapture: (e) => {
-          down.current = isOpen() ? (e.target as Element).closest("button") : null;
-        },
+        onPointerDownCapture: (e) => begin(e.target as Element),
         // A key held down presses again and again.
         onKeyDownCapture: (e) => {
-          if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+          if (e.key !== "Enter" && e.key !== " ") return;
+          if (e.repeat) e.preventDefault();
+          else begin(e.target as Element);
         },
       },
       press: (yes, then) => (e) => {
         const began = down.current;
         down.current = null;
-        // `detail` is 0 for a key or a screen reader: no finger, no place.
-        if (!isOpen() || (e.detail > 0 && began !== e.currentTarget)) return;
-        if (yes && !(seen.current.start && seen.current.end)) return;
+        // Nothing went down before it: a screen reader, or a voice. A finger always does.
+        if (!began) {
+          if (e.detail > 0 || !isOpen() || (yes && !isRead())) return;
+        } else if (began.on !== e.currentTarget || !began.open || (yes && !began.read)) return;
         answeredHere();
         then();
       },

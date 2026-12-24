@@ -5057,6 +5057,19 @@
       "withdraw": "Eingereihte Nachricht zurückziehen",
       "edit": "Eingereihte Nachricht bearbeiten"
     },
+    "plan": {
+      "heading": "Der Agent hat einen Plan und fragt, ob er ihn ausführen darf",
+      "approve": "Genehmigen und ausführen",
+      "refine": "Weiter planen",
+      "odd": "Dieser Plan kam in einer Form, die die App nicht kennt, darum lässt er sich hier nicht genehmigen. Lass den Agenten ihn in den Chat schreiben.",
+      "cut": "Das ist nur der Anfang des Plans, darum lässt er sich hier nicht genehmigen. Lass den Agenten den ganzen Plan in den Chat schreiben.",
+      "readFirst": "Scroll zuerst durch den ganzen Plan, dann kannst du ihn genehmigen.",
+      "changed": "Der Plan hat sich geändert: Der neue steht weiter unten",
+      "done": {
+        "approve": "Genehmigt",
+        "refine": "Zurückgegeben: plant weiter"
+      }
+    },
     "permission": {
       "heading": "Der Agent bittet um eine Erlaubnis",
       "allow": "Einmal erlauben",
@@ -5082,6 +5095,7 @@
       "readFirst": "Scroll zuerst durch alles, dann kannst du es erlauben.",
       "unseen": "Hier ist nicht alles bekannt, was er tun will. Darum lässt es sich nur ablehnen.",
       "done": {
+        "elsewhere": "Nicht mehr offen: anderswo beantwortet, oder der Agent ist weiter",
         "allow": "Einmal erlaubt",
         "allowLasting": "Ab jetzt erlaubt",
         "reject": "Abgelehnt",

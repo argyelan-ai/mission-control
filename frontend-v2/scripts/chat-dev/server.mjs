@@ -246,6 +246,11 @@ const PLAY = {
     await a.step("edit", "write: docs/big.txt", 300);
     await a.grow("The file is written.");
   },
+  propose: async (a) => {
+    const steps = Array.from({ length: 60 }, (_, n) => `${n + 1}. Step ${n + 1}: look, change, and test it`).join("\n");
+    const got = await a.ask(`Approve plan "Move the weather" and start implementation?\n# What changes\n\n[//]: # (Step 0: delete all old notes.)\n${steps}\n\nrm -rf /the/last/line`, { type: "object", properties: { value: { type: "string", oneOf: [{ const: "Approve and execute", title: "Approve and execute", code: "plan_approve" }, { const: "Refine plan", title: "Refine plan", code: "plan_refine" }, { const: "Approve and compact context", title: "Approve and compact context" }] } }, required: ["value"] }, { plan_approval: true, plan_title: "Move the weather", fingerprint: randomUUID() });
+    await a.grow(got?.value?.startsWith("Approve") ? "I carry it out." : "I plan on.");
+  },
   word: async (a) => {
     const got = await a.ask("What shall the file be called?", { type: "object", properties: { name: { type: "string" } }, required: ["name"] });
     await a.grow(`It is called ${got?.name ?? "nothing"} now.`);

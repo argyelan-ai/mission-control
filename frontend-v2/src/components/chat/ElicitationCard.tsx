@@ -31,6 +31,7 @@ import { C } from "@/lib/colors";
 import { notify } from "@/lib/notify";
 import { exact } from "@/lib/chatCore/steps";
 import { askedFor, fieldWord, isLasting, isWhole, needsName, offeredOf, reachOf, verbOf, type PermissionChoice } from "@/lib/permission";
+import { planChoice, planOf, planWord, type Plan } from "@/lib/plan";
 import { countedOf, fieldsOf, summarize, type Field } from "@/lib/questionFields";
 import {
   isElicitationNotPendingError,
@@ -68,7 +69,10 @@ function hasValue(v: unknown): boolean {
 }
 
 export function ElicitationCard(props: ElicitationCardProps) {
-  return props.ev.permission === true ? <PermissionElicitation {...props} /> : <QuestionElicitation {...props} />;
+  const { ev } = props;
+  const plan = useMemo(() => (ev.planApproval ? planOf({ message: ev.message, schema: ev.schema, title: ev.planTitle, cut: ev.planCut }) : null), [ev]);
+  if (ev.permission === true) return <PermissionElicitation {...props} />;
+  return plan ? <PlanElicitation {...props} plan={plan} /> : <QuestionElicitation {...props} />;
 }
 
 /** One question to the server at a time, and what became of it. */
@@ -91,7 +95,7 @@ function useAnswer({ ev, result, agentId, chatId }: ElicitationCardProps) {
     try {
       // The chat id only for a further chat: the agent's own chat keeps its call.
       const chatArg: [] | [string] = chatId ? [chatId] : [];
-      const res = ev.permission === true && action === "accept"
+      const res = (ev.permission === true || (ev.planApproval && ev.fingerprint)) && action === "accept"
         ? await api.chat.answerElicitation(agentId, ev.elicitationId, action, content, chatId, ev.fingerprint)
         : await api.chat.answerElicitation(agentId, ev.elicitationId, action, content, ...chatArg);
       setSent({ status: res.status, content });
@@ -106,7 +110,9 @@ function useAnswer({ ev, result, agentId, chatId }: ElicitationCardProps) {
       setSending(false);
     }
   }
-  return { status, open, interactive, sending, submit, content: result?.content ?? sent?.content };
+  /** It was not open any more, and the record has not said yet what became of it. */
+  const late = gone && !result;
+  return { status, open, interactive, sending, submit, late, content: result?.content ?? sent?.content };
 }
 
 /**
@@ -116,11 +122,11 @@ function useAnswer({ ev, result, agentId, chatId }: ElicitationCardProps) {
 function PermissionElicitation(props: ElicitationCardProps) {
   const { ev } = props;
   const t = useTranslations("chat.permission");
-  const { status, interactive, sending, submit, content } = useAnswer(props);
+  const { status, interactive, sending, submit, late, content } = useAnswer(props);
   const { title, command, rest } = askedFor(ev.message, ev.input);
   // Without its fingerprint the server takes no yes.
   const whole = isWhole(ev) && !!ev.fingerprint;
-  const all: PermissionChoice[] = fieldsOf(ev).flatMap((f) => (f.key === "choice" ? f.choices : [])).map((c) => ({ id: c.const, name: c.title, kind: c.kind, lasts: c.lasts, covers: c.covers }));
+  const all: PermissionChoice[] = fieldsOf(ev).flatMap((f) => (f.key === "choice" ? f.choices : [])).map((c) => ({ id: c.const, name: c.title ?? "", kind: c.kind, lasts: c.lasts, covers: c.covers }));
   const offered = offeredOf(all, whole);
   const tap = useSteadyTap(ev.fingerprint ?? ev.elicitationId, interactive);
   const why = useId();
@@ -131,7 +137,7 @@ function PermissionElicitation(props: ElicitationCardProps) {
     setChanged(true);
   }
   const verb = verbOf(all.find((c) => c.id === content?.choice) ?? {});
-  const outcome = status === "answered" ? (verb ? t(`done.${verb}`) : t("done.other")) : status === "expired" ? t("not.other") : status ? t("done.reject") : null;
+  const outcome = status === "answered" ? (verb ? t(`done.${verb}`) : t("done.other")) : late ? t("done.elsewhere") : status === "expired" ? t("not.other") : status === "cancelled" ? t("not.stopped") : status ? t("done.reject") : null;
   const button = (key: string, label: string, lasts: string | null, name: string | null, yes: boolean, then: () => void) => (
     <button
       key={key}
@@ -195,14 +201,86 @@ function PermissionElicitation(props: ElicitationCardProps) {
   );
 }
 
+/** The agent's plan, all of it: approved only by somebody who had its beginning
+ *  and its end in sight. */
+function PlanElicitation({ plan, ...props }: ElicitationCardProps & { plan: Plan }) {
+  const { ev } = props;
+  const t = useTranslations("chat.plan");
+  const q = useTranslations("chat.question");
+  const { status, interactive, sending, submit, content } = useAnswer(props);
+  const tap = useSteadyTap(ev.fingerprint ?? ev.elicitationId, interactive);
+  const why = useId();
+  const chosen = planChoice(plan, content);
+  const word = planWord(chosen);
+  const outcome = props.result?.reason === "plan_changed" ? t("changed") : status === "answered" ? (word ? t(`done.${word}`) : chosen ? <q>{exact(chosen.title)}</q> : q("answered")) : status === "cancelled" ? q("cancelledStopped") : status ? q(status) : props.agentId == null ? q("waiting") : null;
+  /** Whatever is not known to change nothing has to be read first. */
+  const button = (key: string, words: React.ReactNode, reads: boolean, then: () => void) => (
+    <button
+      key={key}
+      type="button"
+      data-testid={key === "cancel" ? "elicitation-skip" : "plan-choice"}
+      data-stops={key === "cancel" || undefined}
+      disabled={sending}
+      aria-disabled={tap.shut || (reads && !tap.read) || undefined}
+      aria-describedby={reads && !tap.read && tap.long ? why : undefined}
+      onClick={tap.press(reads, then)}
+      className="min-h-11 md:min-h-9 max-w-full min-w-0 [overflow-wrap:anywhere] rounded-md border px-3 py-2 text-left text-sm transition-[color,opacity] duration-150 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+      style={{ borderColor: C.borderActive, color: C.textPrimary }}
+    >
+      {words}
+    </button>
+  );
+  return (
+    <div className={TIMELINE_CARD_GUTTER}>
+      <div
+        ref={tap.card as React.RefObject<HTMLDivElement | null>}
+        data-permission-open={interactive || undefined}
+        data-testid="elicitation-card"
+        data-status={status ?? "open"}
+        role="group"
+        aria-label={t("heading")}
+        className="flex flex-col gap-3 rounded-lg px-3 py-3"
+        style={{ border: `1px solid ${interactive ? C.warning : C.border}`, background: interactive ? C.bgElevated : "transparent" }}
+      >
+        <p className="text-sm" style={{ color: C.textPrimary }}>{t("heading")}</p>
+        {/* Open it stands there in full; afterwards it folds like any long text. */}
+        <div ref={tap.wanted} data-testid="plan-wanted" className="flex min-w-0 flex-col gap-2 break-words text-sm">
+          {plan.title && <p className="whitespace-pre-wrap font-semibold">{exact(plan.title)}</p>}
+          {plan.body && (interactive ? <p data-plan className="whitespace-pre-wrap [overflow-wrap:anywhere]">{plan.body}</p> : <ClampedContent text={plan.body} testId="elicitation-message" className="text-sm leading-snug" style={{ color: C.textSecondary }}><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{plan.body}</p></ClampedContent>)}
+        </div>
+        {interactive && plan.closed && <p className="text-xs" style={{ color: C.warning }}>{t(plan.closed)}</p>}
+        {interactive && (
+          <div ref={tap.buttons} {...tap.watch} className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-start gap-2">
+              {plan.choices.map((c) => {
+                const known = planWord(c);
+                return button(c.const, known ? t(known) : <q>{exact(c.title)}</q>, known !== "refine", () => void submit("accept", { [plan.field!.key]: c.const }));
+              })}
+              {button("cancel", q("cancelStops"), false, () => void submit("cancel"))}
+            </div>
+          </div>
+        )}
+        {/* Under the buttons, so that it moves none of them; its place stays when it has been read. */}
+        {interactive && tap.long && !plan.closed && <p id={why} className={tap.read ? "invisible text-xs" : "text-xs"} style={{ color: C.warning }}>{t("readFirst")}</p>}
+        {outcome && <p data-testid="elicitation-outcome" className="text-xs" style={{ color: C.textMuted }}>{outcome}</p>}
+      </div>
+    </div>
+  );
+}
+
 function QuestionElicitation(props: ElicitationCardProps) {
   const { ev, agentId } = props;
   const t = useTranslations("chat.question");
   const { status, open, interactive, sending: under, submit, content: said } = useAnswer(props);
   const just = useJustAnswered();
-  const sending = under || just;
   const fields = useMemo(() => fieldsOf(ev), [ev]);
   const oneTap = isOneTap(fields);
+  // One tap answers it: then it has the guard of a permission. Else only sending
+  // waits a moment.
+  const tap = useSteadyTap(ev.fingerprint ?? ev.elicitationId, interactive && oneTap);
+  const sending = under || (just && !oneTap);
+  const guard = (then: () => void) => (oneTap ? tap.press(false, then) : then);
+  const shut = oneTap && tap.shut;
   const count = countedOf(ev);
   const heading = count ? t("count", { count }) : ev.message;
   const [answers, setAnswers] = useState<Answers>({});
@@ -253,6 +331,7 @@ function QuestionElicitation(props: ElicitationCardProps) {
   return (
     <div className={TIMELINE_CARD_GUTTER}>
       <div
+        ref={tap.card as React.RefObject<HTMLDivElement | null>}
         data-testid="elicitation-card"
         data-status={status ?? "open"}
         role="group"
@@ -284,8 +363,9 @@ function QuestionElicitation(props: ElicitationCardProps) {
           </div>
         </div>
 
-        {interactive &&
-          fields.map((field) => (
+        {interactive && (
+        <div ref={tap.buttons} {...tap.watch} className="flex flex-col gap-3">
+        {fields.map((field) => (
             <FieldInput
               key={field.key}
               field={field}
@@ -298,11 +378,12 @@ function QuestionElicitation(props: ElicitationCardProps) {
               onPick={(v) => pick(field, v)}
               onText={(v) => setAnswers((prev) => ({ ...prev, [field.key]: v }))}
               onOpenOther={() => setOtherOpen((prev) => ({ ...prev, [field.key]: true }))}
+              guard={guard}
+              shut={shut}
               onOther={(v) => field.otherKey && setAnswers((prev) => ({ ...prev, [field.otherKey!]: v }))}
             />
           ))}
 
-        {interactive && (
           <div className="flex flex-wrap items-center gap-2">
             {(!oneTap || Object.values(otherOpen).some(Boolean)) && (
               <button
@@ -321,8 +402,9 @@ function QuestionElicitation(props: ElicitationCardProps) {
               data-testid="elicitation-skip"
               data-stops={ev.planApproval || undefined}
               disabled={sending}
-              onClick={() => void submit("cancel")}
-              className="min-h-11 md:min-h-9 rounded-md px-3 text-sm transition-colors hover:bg-[var(--color-bg-hover)] disabled:opacity-40"
+              aria-disabled={shut || undefined}
+              onClick={guard(() => void submit("cancel"))}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 min-h-11 md:min-h-9 rounded-md px-3 text-sm transition-colors hover:bg-[var(--color-bg-hover)] disabled:opacity-40"
               style={{ color: C.textSecondary }}
             >
               {/* Plan approval: omp reads a plain cancel as "keep planning"
@@ -331,6 +413,7 @@ function QuestionElicitation(props: ElicitationCardProps) {
               {ev.planApproval ? t("cancelStops") : t("skip")}
             </button>
           </div>
+        </div>
         )}
 
         {settledText && (
@@ -352,6 +435,9 @@ interface FieldInputProps {
   disabled: boolean;
   oneTap: boolean;
   onPick: (value: string | boolean) => void;
+  /** One tap answers: only a press that was meant does. */
+  guard: (then: () => void) => (e: React.MouseEvent) => void;
+  shut: boolean;
   onText: (value: string) => void;
   onOpenOther: () => void;
   onOther: (value: string) => void;
@@ -359,7 +445,7 @@ interface FieldInputProps {
 
 function FieldInput({
   field, showTitle, value, otherValue, otherOpen, disabled, oneTap,
-  onPick, onText, onOpenOther, onOther,
+  onPick, guard, shut, onText, onOpenOther, onOther,
 }: FieldInputProps) {
   const t = useTranslations("chat.question");
   const { prop, choices } = field;
@@ -378,8 +464,9 @@ function FieldInput({
         data-testid="elicitation-choice"
         data-recommended={isRecommended || undefined}
         title={hint}
-        onClick={() => onPick(val)}
-        className="min-h-11 md:min-h-9 rounded-md border px-3 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+        aria-disabled={shut || undefined}
+        onClick={guard(() => onPick(val))}
+        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 min-h-11 md:min-h-9 rounded-md border px-3 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40"
         style={{
           borderColor: selected || isRecommended ? C.borderAccent : C.borderActive,
           background: selected ? C.accentSubtle : "transparent",

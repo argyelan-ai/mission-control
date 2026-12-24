@@ -150,6 +150,11 @@ export function useFollow() {
   // reader looks at now.
   const held = useRef<{ el: Element; top: number } | null>(null);
   const anchor = useMemo<ScrollAnchor>(() => ({
+    settle() {
+      const el = box.current;
+      if (following.current && el && el.scrollHeight - el.clientHeight - el.scrollTop > 1) toEnd();
+      else if (!following.current) keep();
+    },
     capture(el) {
       // Opening one thing after the other is still no way up.
       opened.current = el && (following.current || opened.current) ? { el, height: Infinity } : null;
@@ -168,7 +173,7 @@ export function useFollow() {
       setAtEnd(following.current);
       note();
     },
-  }), [note]);
+  }), [note, toEnd, keep]);
 
   const isReading = useCallback(() => !following.current, []);
   return { box, content, atEnd, toEnd, isReading, anchor, keep };

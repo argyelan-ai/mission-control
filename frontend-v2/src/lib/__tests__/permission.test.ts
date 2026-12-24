@@ -46,9 +46,28 @@ describe("what a permission says", () => {
     expect(offeredOf([of("Yes", "allow_once"), of("No", "reject_once")], false).map((c) => c.kind)).toEqual(["reject_once"]);
   });
 
+  it("a choice that came without a name has none: its id is not one", () => {
+    const e = cleanEvent({ kind: "request", type: "permission", status: "open", choices: [{ id: "a", kind: "allow_once" }] }) as RequestEvent;
+    expect(offeredOf(e.choices!, true)).toEqual([]);
+  });
+
   it("until when it counts comes through from the server", () => {
     const e = cleanEvent({ kind: "request", type: "permission", status: "open", choices: [{ id: "a", name: "A", kind: "allow_always", lasts: true, covers: { tool: "bash", until: "session" } }] }) as RequestEvent;
     expect(reachOf(e.choices![0]).words).toBe("allCommands");
+  });
+
+  it.each(["allow_everywhere", "allow_", "allow", "ALLOW_ONCE", "reject_forever", "allow_once_always"])("only the four kinds that are known are offered: %s", (kind) => {
+    expect(offeredOf([{ id: "a", name: "Yes", kind }], true)).toEqual([]);
+  });
+
+  it.each(["\u200b", " \u2060\ufeff ", "\u202e"])("a name nobody can see is none: %j", (name) => {
+    expect(offeredOf([{ id: "a", name, kind: "allow_once" }], true)).toEqual([]);
+  });
+
+  it("the row of a plan has its name, not all of it", () => {
+    const text = (more: object) => requestStep("k", { kind: "request", type: "question", status: "answered", plan_approval: true, message: "Approve it?\n# All of it", ...more } as RequestEvent, false).text;
+    expect([text({ plan_title: "Move house" }), text({})]).toEqual(["Move house", "Approve it?"]);
+    expect(text({ plan_title: "Delete\u0007 all" })).toBe("Delete⟨U+0007⟩ all");
   });
 
   it("the row afterwards writes out what cannot be seen, as the card did", () => {
