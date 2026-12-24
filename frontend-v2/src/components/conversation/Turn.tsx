@@ -21,7 +21,7 @@ import { Guard } from "./Guard";
 import { Prose } from "./Prose";
 import { PermissionCard, isAnswerable } from "./PermissionCard";
 import { QuestionCard, type AnswerFn } from "./QuestionCard";
-import { STEP_ICON, StepRow } from "./StepRow";
+import { STEP_ICON, StepRow, stepVerb } from "./StepRow";
 import { between, duration } from "./format";
 import { useHold } from "./useHold";
 
@@ -164,6 +164,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
   const done = steps.filter((s) => s.status !== "waiting");
   const kinds = [...new Set(done.map((s) => s.kind))].slice(0, 3);
   const rest = done.length - kinds.length;
+  const words = [...new Set(done.flatMap((s) => stepVerb(s) ?? []))].map((v) => t(`verb.${v}`)).join(", ");
   const newStep = away ? steps.findIndex((s) => s.key === away.firstKey) : -1;
   const newAnswer = away ? item.answers.findIndex((a) => a.key === away.firstKey) : -1;
   // Inside a folded chain the line cannot be seen: it moves above the turn.
@@ -190,7 +191,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
               {done.length ? (
                 <>
                   {open ? <IconChevronDown aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} /> : <IconChevronRight aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} />}
-                  <span className="sr-only">{t("turn.steps", { count: done.length })}</span>
+                  <span className="sr-only"> · {t("turn.steps", { count: done.length })}{words ? `: ${words}` : ""}</span>
                   {/* The longer sentence needs the room: beside it there would be a hole.
                       And with very large letters the words come first. */}
                   <span aria-hidden className={cn("ml-1 flex items-center gap-1.5 text-ui-muted-foreground", lost && running && "hidden", "[@container_view_(max-width:14rem)]:hidden")}>

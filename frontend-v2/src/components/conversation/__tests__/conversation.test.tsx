@@ -2498,3 +2498,30 @@ it("what came of a question stands on a line of its own, whole, and the question
   expect(meta.parentElement).toHaveTextContent(words);
   expect(meta).not.toHaveTextContent(words);
 });
+
+describe("what only a picture says is there for the ears as well", () => {
+  const steps = async () => {
+    server.write("t", turn("ended"), { turn: "T" });
+    server.write("s1", thought("I look first"), { turn: "T" });
+    server.write("s2", { kind: "tool", tool_kind: "read", name: "read", title: "read: a.txt", status: "done", result: "x" } as unknown as EntryEvent, { turn: "T" });
+    server.write("s3", { kind: "tool", tool_kind: "execute", name: "bash", title: "$ ls", status: "done", result: "x" } as unknown as EntryEvent, { turn: "T" });
+    server.write("s4", thought("And again"), { turn: "T" });
+    await show();
+  };
+  const head = () => document.querySelector<HTMLElement>("section[data-turn] button[aria-expanded]")!;
+
+  it("a folded chain names the kinds behind its small signs, each once", async () => {
+    await steps();
+    const { think, read, execute } = en.conversation.verb;
+    expect(head()).toHaveAccessibleName(new RegExp(`4 steps: ${think}, ${read}, ${execute}$`));
+  });
+
+  it("a thought says that it is one, and not to the eyes a second time", async () => {
+    await steps();
+    fireEvent.click(head());
+    await tick();
+    const row = document.querySelector('[data-step="think"]')!;
+    expect(row).toHaveTextContent(`${en.conversation.verb.think}: I look first`);
+    expect([...row.querySelectorAll("*")].find((e) => e.textContent === `${en.conversation.verb.think}: `)).toHaveClass("sr-only");
+  });
+});
