@@ -6805,6 +6805,7 @@
       "edits": "{count, plural, one {# Änderung} other {# Änderungen}}"
     },
     "message": {
+      "resent": "Nochmals gesendet, als neue Nachricht",
       "sending": "Wird gesendet …",
       "notSent": "Nicht gesendet",
       "unconfirmed": "Nicht bestätigt",

@@ -127,6 +127,8 @@ export interface ChatSnapshot {
    *  the first connection, for exactly this turn (`Timeline.work`). */
   stopHeld: string | null;
   /** What was said once and read on this device. */
+  /** Keys of messages whose words went out once more as a new message. */
+  resent: ReadonlySet<string>;
   told: Record<Told, boolean>;
   /** Requests whose entry shows the answer this device gave, by their key:
    *  it arrived, whatever became of its confirmation. */
@@ -258,6 +260,7 @@ export class ChatSession {
       outbox: this.outboxStore.load().map((i) => (i.phase === "sending" ? { ...i, phase: "unconfirmed" } : i.reason === "signed_out" ? { ...i, reason: undefined } : i)),
       discarded: null,
       retrying: new Set(),
+      resent: new Set(this.outboxStore.resent()),
       went: 0,
       kept: new Set(),
       stopping: null,
@@ -562,7 +565,7 @@ export class ChatSession {
 
   private async connect() {
     this.flush();
-    if (this.resting) return;
+    if (!this.running || this.resting) return;
     const generation = ++this.generation;
     clearTimeout(this.retryTimer);
     this.closeStream?.();
@@ -732,6 +735,7 @@ export class ChatSession {
     this.set({ loadingOlder: true });
     try {
       const page = await this.transport.older(first.id);
+      if (!this.running) return;
       // Drawn a piece at a time, the newest first: all at once would block the
       // finger that scrolls there.
       let at = store.from;
@@ -743,6 +747,8 @@ export class ChatSession {
         if (!start || !this.snap.store.from) break;
         at = this.snap.store.from;
         await new Promise((resolve) => setTimeout(resolve, FRAME_MS));
+        // Nobody looks at this chat any more.
+        if (!this.running) return;
       }
       if (this.snap.store.mustReload) void this.connect();
     } catch (e) {
@@ -982,7 +988,15 @@ export class ChatSession {
 
   /** "Try again" at a message of the chat. After an empty answer its turn is
    *  done: that is a new message with the same words. */
-  readonly tryAgain = (item: MessageItem): void => (item.status.kind === "empty" || !isNamed(item.messageId) ? this.send(item.text, item.attachments) : void this.retrySent(item));
+  readonly tryAgain = (item: MessageItem): void => {
+    if (item.status.kind !== "empty" && isNamed(item.messageId)) return void this.retrySent(item);
+    // Its words go out as a new message, with an id of its own: the server cannot
+    // tell a second one from it, so once is enough, over a reload too.
+    if (this.snap.resent.has(item.key)) return;
+    this.outboxStore.sentAgain(item.key);
+    this.set({ resent: new Set(this.snap.resent).add(item.key) });
+    this.send(item.text, item.attachments);
+  };
 
   /** "Try again" for a message the server has: lost on the way to the agent, or
    *  its turn broke. By its id alone: the server has the whole text, this device

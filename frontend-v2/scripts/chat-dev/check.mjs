@@ -2050,6 +2050,9 @@ const CHECKS = {
     await until(async () => (await row.count()) && (await row.innerText()) !== first, "and how much there is grows");
     await p.shot("22a-writes-a-long-file");
     await p.ended(1);
+    // Folded nobody would see it.
+    await p.page.locator("section[data-turn] button[aria-expanded=false]").first().click();
+    await p.page.locator("[data-step]").first().waitFor();
     same(await p.page.getByText(T.step.writes, { exact: true }).count(), 0, "written, it is a step like any other");
     await dev("put", { chat: "playground", key: "lines", event: { kind: "message", role: "assistant", text: "Step 9: look\nStep 10: build\nStep 11: test" } });
     const lines = p.page.getByText("Step 9: look");

@@ -20,7 +20,8 @@ const quietFor = (heardAt: string | null | undefined): number | null => {
 /** How long nothing was heard of a turn that should be at work, in tens of
  *  seconds; null = lately enough, or there is nothing to say. Counted by the
  *  server's clock: a phone's can be minutes off. The one rule for the header, its
- *  steps and the line above the field: they never contradict each other. */
+ *  steps and the line above the field: asked once
+ *  for the whole view, so that they never contradict each other. */
 export function useQuiet({ store, timeline }: ChatSnapshot): number | null {
   const heardAt = store.state?.heardAt;
   const [, tell] = useState<number | null>(null);

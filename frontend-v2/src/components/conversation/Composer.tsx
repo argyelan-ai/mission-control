@@ -27,7 +27,6 @@ import { LocalPicture, isPicture } from "./Picture";
 import { clock, fileReason } from "./format";
 import { isForThisView } from "@/lib/chatCore/timeline";
 import { isAnswerable, isDecidable } from "./PermissionCard";
-import { useQuiet } from "./useQuiet";
 import { freeField } from "./question";
 
 const STROKE = 1.75;
@@ -66,6 +65,8 @@ type Gone = "answered" | "changed" | "closed";
 
 interface StatusProps {
   onOpen: () => Promise<void>;
+  /** How long nothing was heard: one value for the whole view. */
+  quiet: number | null;
   chat: ChatSnapshot;
   text: TextFor | null;
   /** What became of the question the text was an answer to. */
@@ -112,11 +113,10 @@ function NotOpen({ nextTry, onTry }: { nextTry: string | null; /** The server ca
 /** Above the field while anything of the chat works, also when the answer is
  *  finished and only a helper works on. Silent while the connection is gone:
  *  the strip under the header says what is known then. */
-function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, escAgain, onStop, onOpen }: StatusProps) {
+function Status({ chat, quiet, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip, skipStops, stopHere, mayStop = true, escAgain, onStop, onOpen }: StatusProps) {
   const t = useTranslations("conversation");
   const { since, waiting, helpers, work, working } = chat.timeline;
   const notOpen = chat.store.state?.notOpen ?? null;
-  const quiet = useQuiet(chat);
   const stopUnconfirmed = chat.timeline.stopUnconfirmed || chat.stopOpen !== null;
   if (text !== "gone" && !chat.stopHeld) {
     if (chat.link.kind !== "ok" && chat.link.kind !== "back") return null;
@@ -268,7 +268,7 @@ function OtherDraft({ draft }: { draft: Draft }) {
   );
 }
 
-export function Composer({ session, chat, draft }: { session: ChatSession; chat: ChatSnapshot; draft: Draft }) {
+export function Composer({ session, chat, quiet, draft }: { session: ChatSession; chat: ChatSnapshot; quiet: number | null; draft: Draft }) {
   const t = useTranslations("conversation");
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -440,7 +440,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   if (chat.store.state?.canSend === false) 
     return (
       <>
-        <Status onOpen={session.openNow} chat={chat} text={null} gone="closed" canAnswer={false} asks={false} elsewhere={null} onAnswer={() => {}} onSkip={null} skipStops={false} stopHere={false} mayStop={false} onStop={() => {}} />
+        <Status quiet={quiet} onOpen={session.openNow} chat={chat} text={null} gone="closed" canAnswer={false} asks={false} elsewhere={null} onAnswer={() => {}} onSkip={null} skipStops={false} stopHere={false} mayStop={false} onStop={() => {}} />
         <p className="shrink-0 px-2 py-4 pb-safe text-center text-sm text-ui-muted-foreground">{t("composer.readOnly")}</p>
       </>
     );
@@ -451,7 +451,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
         <OtherDraft draft={draft} />
         <PlanHint session={session} chat={chat} />
       </div>
-      <Status onOpen={session.openNow} chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={ask || !open.length ? null : open.every((w) => isDecidable(w.request)) ? (something ? "waitsAllow" : null) : "waitsPermission"} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} escAgain={escAsked && canStop} onStop={() => void stop()} />
+      <Status quiet={quiet} onOpen={session.openNow} chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={ask || !open.length ? null : open.every((w) => isDecidable(w.request)) ? (something ? "waitsAllow" : null) : "waitsPermission"} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} escAgain={escAsked && canStop} onStop={() => void stop()} />
       <div className={cn(ROW, "shrink-0 pb-safe md:mb-3")}>
       <div data-composer className="@container relative z-20 ui-focus-within rounded-xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />

@@ -1928,10 +1928,10 @@ it("counts by the server's clock, however wrong the one of this device is", asyn
 });
 
 describe("a page of older entries", () => {
-  const long = async () => {
+  const long = async (over: Partial<Transport> = {}) => {
     server.pageSize = 200;
     for (let n = 1; n <= 500; n++) server.write(`e${n}`, thought(`${n}`));
-    const s = await open();
+    const s = await open(over);
     const sizes: number[] = [];
     s.subscribe(() => {
       const n = s.getSnapshot().store.entries.size;
@@ -1954,6 +1954,39 @@ describe("a page of older entries", () => {
     expect(s.getSnapshot().store.from).toBeNull();
   });
 
+  it("left in between it ends: no further piece, and no connection", async () => {
+    const { s, sizes } = await long();
+    void s.loadOlder();
+    await tick(2);
+    s.stop();
+    const seen = sizes.length;
+    await tick(500);
+    expect(sizes).toHaveLength(seen);
+    expect(s.getSnapshot().loadingOlder).toBe(false);
+  });
+
+  it("a page that comes after the chat was left is not put in", async () => {
+    let come = () => {};
+    const { s, sizes } = await long({ older: (first: string) => new Promise((yes) => { come = () => void server.transport().older(first).then(yes); }) });
+    void s.loadOlder();
+    await tick(2);
+    s.stop();
+    const seen = sizes.length;
+    come();
+    await tick(500);
+    expect(sizes).toHaveLength(seen);
+  });
+
+  it("a session that was left opens nothing any more, whatever still asks for it", async () => {
+    const stream = vi.fn(() => () => {});
+    const s = await open({ stream });
+    s.stop();
+    stream.mockClear();
+    void (s as unknown as { connect(): Promise<void> }).connect();
+    await tick(500);
+    expect(stream).not.toHaveBeenCalled();
+  });
+
   it("a reload in between ends it: nothing of the old page is put into the new one", async () => {
     const { s } = await long();
     void s.loadOlder();
@@ -1974,4 +2007,15 @@ it("trying to open now: nothing to open is no fault, anything else is said", asy
   reason = "not_allowed";
   await s.openNow();
   expect(s.getSnapshot().notice).toMatchObject({ code: "not_allowed" });
+});
+
+it("a message with a made up id goes out once more as a new one, once, also before anything is drawn", async () => {
+  const send = vi.fn(async () => ({ delivery: null, duplicate: false }));
+  server.state = state(1, { working: "no", queue: [{ messageId: "local-a", origin: "operator", state: "lost", text: "later" }] } as object);
+  const s = await open({ send });
+  const [item] = s.getSnapshot().timeline.items.filter((i) => i.type === "message");
+  s.tryAgain(item);
+  s.tryAgain(item);
+  await tick(50);
+  expect(send).toHaveBeenCalledTimes(1);
 });

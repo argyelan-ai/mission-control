@@ -118,6 +118,9 @@ export interface Outbox {
   dropDraft(tab: string): void;
   /** Does this change of the storage say that this tab's draft was taken? */
   isDraftTaken(e: Pick<StorageEvent, "key" | "newValue">): boolean;
+  /** Keys of messages whose words were sent once more as a new message. */
+  resent(): string[];
+  sentAgain(key: string): void;
   /** Something said once was read on this device: that a part of this chat is
    *  missing, or what plan mode is (once for all chats). */
   told(what: Told): boolean;
@@ -129,6 +132,7 @@ const DRAFT = "chat.draft.";
 const TOLD = "chat.told.";
 const WRITTEN = "chat.written.";
 const STOP = "chat.stop.";
+const RESENT = "chat.resent.";
 /** Of one chat: more never wait at the same time (the agent takes 20). */
 const WRITTEN_KEPT = 200;
 
@@ -139,7 +143,7 @@ const FORGOTTEN = "chat.forgotten";
 /** Signing out: no unsent word of anybody stays on this device. */
 export function forgetUnsent(storage: Storage): void {
   storage.setItem(FORGOTTEN, `${Date.now()}.${Math.random()}`);
-  for (const key of Object.keys(storage)) if ([OUTBOX, DRAFT, TOLD, WRITTEN, STOP].some((p) => key.startsWith(p))) storage.removeItem(key);
+  for (const key of Object.keys(storage)) if ([OUTBOX, DRAFT, TOLD, WRITTEN, STOP, RESENT].some((p) => key.startsWith(p))) storage.removeItem(key);
 }
 
 /** A damaged one is left out, it must not hide the others. */
@@ -185,6 +189,7 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
   const draftBase = `${DRAFT}${userId}.${chatId}`;
   const draftKey = (of = tab()) => (of ? `${draftBase}.${of}` : draftBase);
   const toldKey = (what: Told) => `${TOLD}${userId}.${what}${what === "plan" ? "" : `.${chatId}`}`;
+  const resentKey = `${RESENT}${userId}.${chatId}`;
   const attempt = <T>(fn: (s: Storage) => T, fallback: T): T => {
     try {
       return storage ? fn(storage) : fallback;
@@ -221,6 +226,8 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
       here.add(id);
       write((s) => s.setItem(writtenKey, JSON.stringify([...kept().filter((x) => x !== id), id].slice(-WRITTEN_KEPT))));
     },
+    resent: () => attempt((s) => strings(JSON.parse(s.getItem(resentKey) ?? "[]")), []),
+    sentAgain: (key) => write((s) => s.setItem(resentKey, JSON.stringify([...strings(JSON.parse(s.getItem(resentKey) ?? "[]")), key].slice(-WRITTEN_KEPT)))),
     heldStop: () => attempt((s) => stopOf(s.getItem(stopKey)), null),
     holdStop: (stop) => write((s) => (stop ? s.setItem(stopKey, JSON.stringify(stop)) : s.removeItem(stopKey))),
     told: (what) => attempt((s) => s.getItem(toldKey(what)) !== null, false),

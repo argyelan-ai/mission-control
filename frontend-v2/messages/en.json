@@ -6805,6 +6805,7 @@
       "edits": "{count, plural, one {# edit} other {# edits}}"
     },
     "message": {
+      "resent": "Sent once more, as a new message",
       "sending": "Sending …",
       "notSent": "Not sent",
       "unconfirmed": "Not confirmed",

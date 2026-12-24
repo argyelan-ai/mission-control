@@ -31,6 +31,8 @@ let server: FakeServer;
 let transport: Transport;
 vi.mock("@/lib/chatCore/transport", async (real) => ({ ...(await real<object>()), httpTransport: () => transport }));
 const { ConversationView } = await import("../ConversationView");
+const { LocalMessage } = await import("../OperatorMessage");
+const { Paused } = await import("../PermissionCard");
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse(stamp(60)) });
@@ -2259,8 +2261,15 @@ describe("a message that waits", () => {
   };
   const stopped = { lastStop: { turn: "T", outcome: "stopped", at: stamp(3) } };
 
+  it("held for long it says so at once, also when the page has just been loaded", async () => {
+    waits({ at: new Date(Date.now() - 60_000).toISOString() }, stopped);
+    await show();
+    expect(document.body).toHaveTextContent(M.held);
+    expect(document.body).not.toHaveTextContent(M.queued);
+  });
+
   it("held by a stop it says when it goes out, and not at once: most run by themselves", async () => {
-    waits({}, stopped);
+    waits({ at: new Date().toISOString() }, stopped);
     await show();
     expect(document.body).toHaveTextContent(M.queued);
     await tick(2_500);
@@ -2297,10 +2306,32 @@ describe("a message that waits", () => {
     expect([again.mock.calls, retract.mock.calls]).toEqual([[], []]);
   });
 
-  it("with a made up id and only its beginning here nothing is offered that cannot work", async () => {
+  it("with a made up id its words go out once: not by a double tap, not later, not after a reload", async () => {
+    const send = vi.fn(async () => ({ delivery: null, duplicate: false }));
+    transport = server.transport({ send });
+    waits({ messageId: "local-abc", state: "lost" });
+    await show();
+    const tap = button(M.retry)!;
+    fireEvent.click(tap);
+    fireEvent.click(tap);
+    await tick();
+    expect(send).toHaveBeenCalledTimes(1);
+    const old = () => document.querySelector('[data-message="local-abc"]');
+    expect(old()).toHaveTextContent(M.resent);
+    expect(old()!.querySelector("button")).toBeNull();
+    cleanup();
+    await show();
+    expect(old()).toHaveTextContent(M.resent);
+    expect(old()!.querySelector("button")).toBeNull();
+  });
+
+  it("with a made up id and only its beginning here nothing is offered that cannot work, but the note can go", async () => {
     waits({ messageId: "local-abc", state: "lost", chars: 900 });
     await show();
     expect([button(M.retry), button(M.discard)]).toEqual([null, null]);
+    fireEvent.click(button(M.dismiss)!);
+    expect(document.body).not.toHaveTextContent(M.lost);
+    expect(document.body).toHaveTextContent("later");
   });
 
   it("waiting with a made up id it cannot be taken back", async () => {
@@ -2377,6 +2408,31 @@ it.each([["none", "Thinking off"], ["off", "Thinking off"], ["high", "High"]])("
   server.state = state(1, { working: "no", model: { confirmed: "m-1" }, effort: { confirmed: level } } as object);
   await show();
   expect(document.querySelector("[data-composer]")).toHaveTextContent(`m-1${words}`);
+});
+
+it("a paused chat closes what sends, not what takes a message back", () => {
+  const M = en.conversation.message;
+  const item = (phase: string, more: object = {}) => ({ messageId: phase, text: "x", attachments: [], createdAt: 0, after: null, phase, ...more }) as never;
+  const noop = () => {};
+  const line = (it: never) => {
+    cleanup();
+    render(<NextIntlClientProvider locale="en" messages={en}><Paused.Provider value><LocalMessage item={it} onRetry={noop} onDiscard={noop} onEdit={noop} onDismiss={noop} /></Paused.Provider></NextIntlClientProvider>);
+    return button(M.retry);
+  };
+  expect(line(item("unreturned"))).toBeEnabled();
+  expect(line(item("unreturned", { from: "task" }))).toBeEnabled();
+  expect(line(item("doubtful", { unshown: true }))).toBeEnabled();
+  expect(line(item("unconfirmed"))).toBeDisabled();
+  expect(line(item("failed", { reason: "no_connection" }))).toBeDisabled();
+});
+
+it.each([
+  ["is not there for this person", new Refused(404, "chat_gone"), en.conversation.notAvailable],
+  ["could not be loaded", new Refused(500, "server_error"), en.conversation.untitled],
+])("the heading does not go on loading when the chat %s", async (_, error, words) => {
+  transport = server.transport({ newest: async () => { throw error; } });
+  await show();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(words);
 });
 
 it("the heading is never empty, also while the chat is loaded", async () => {

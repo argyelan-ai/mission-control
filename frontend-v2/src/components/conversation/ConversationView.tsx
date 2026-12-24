@@ -25,6 +25,7 @@ import { Thread } from "./Thread";
 import { ChatId } from "./Picture";
 import { TodoStrip } from "./TodoStrip";
 import { useDraft } from "./useDraft";
+import { useQuiet } from "./useQuiet";
 import { reasonText } from "./format";
 
 const STROKE = 1.75;
@@ -151,6 +152,7 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions }: Conversat
   const t = useTranslations("conversation");
   const { session, chat } = useChat(chatId);
   const draft = useDraft(session, chat);
+  const quiet = useQuiet(chat);
   const [over, setOver] = useState(false);
   const { newChat } = chat;
   useEffect(() => {
@@ -184,13 +186,13 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions }: Conversat
     >
       <header className="flex h-13 shrink-0 items-center gap-1 hairline-b px-1 md:h-12 md:pr-3 md:pl-6 [@container_view_(max-height:20rem)]:h-8 [@container_view_(max-height:12rem)]:hidden">
         {onBack ? <Button variant="ghost" size="icon" aria-label={t("back")} onClick={onBack} className="md:hidden"><IconChevronLeft aria-hidden className="size-5" stroke={STROKE} /></Button> : null}
-        <h1 title={title} className="min-w-0 flex-1 truncate px-1 text-sm font-medium md:px-0">{title || <span className="sr-only">{t("loading")}</span>}</h1>
+        <h1 title={title} className="min-w-0 flex-1 truncate px-1 text-sm font-medium md:px-0">{title || <span className="sr-only">{t(chat.store.gone ? "notAvailable" : chat.loadFailed ? "untitled" : "loading")}</span>}</h1>
         {actions}
       </header>
       <LinkStrip chat={chat} typed={draft.text.trim()} onClose={session.dismissLink} />
       <Incomplete session={session} chat={chat} />
       {notice || chat.store.state?.paused ? <div role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{notice || t("paused")}</div> : null}
-      <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Paused.Provider value={!!chat.store.state?.paused}><Thread session={session} chat={chat} /></Paused.Provider></MayWrite.Provider></ChatId.Provider>
+      <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Paused.Provider value={!!chat.store.state?.paused}><Thread session={session} chat={chat} quiet={quiet} /></Paused.Provider></MayWrite.Provider></ChatId.Provider>
       <Announcer chat={chat} />
       <div className="max-h-[30%] min-h-0 shrink overflow-y-auto [&:has(p,button)]:min-h-8">
         <Messages session={session} chat={chat} />
@@ -198,7 +200,7 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions }: Conversat
       {chat.timeline.plan ? <Guard of={chat.timeline.plan} instead={<p className="px-4 text-center text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><TodoStrip todo={chat.timeline.plan} /></Guard> : null}
       </div>
       {/* Never seen by this person: nothing can be written there. */}
-      {chat.store.gone && !chat.store.loaded ? null : <Composer session={session} chat={chat} draft={draft} />}
+      {chat.store.gone && !chat.store.loaded ? null : <Composer session={session} chat={chat} quiet={quiet} draft={draft} />}
       {over ? <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ui-foreground/30 bg-ui-background/90 text-sm">{t("composer.drop")}</div> : null}
     </section>
   );
