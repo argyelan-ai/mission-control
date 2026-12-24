@@ -815,37 +815,48 @@ PLAN_SENTENCE_CHARS = 4000
 PLAN_APPROVE = "Approve and execute"
 PLAN_CODES = {PLAN_APPROVE: "plan_approve", "Refine plan": "plan_refine"}
 #: The omp these words were read from. A test holds it against the one that is
-#: pinned: with another omp somebody has to look again.
+#: pinned: with another omp somebody has to look again. One that runs all the
+#: same is not trusted to be asking anything else (``ChatSession._can_be_about_a_plan``).
 PLAN_WORDS_OF = "18.14.2"
 _OF_A_PLAN = re.compile(r"\bplan\b", re.I)
 _TO_START = re.compile(r"\b(?:approve|accept|confirm|start|begin|implement|execute|carry out|proceed|go ahead|ready)\b", re.I)
 
 
-def asks_for_a_plan(message: Any, schema: Optional[dict[str, Any]], can_be: Callable[[str], bool]) -> bool:
+def asks_for_a_plan(message: Any, schema: Optional[dict[str, Any]], can_be: Callable[[str], Optional[bool]]) -> bool:
     """THE one place that recognises omp's question whether a plan may be
-    carried out: by its sentence or one of its choices, in whatever shape; or,
-    in other words, when its first line speaks of a plan and of starting it
-    and ``can_be`` says that there is one now. Taken for an ordinary question
-    it would offer to approve twelve lines of a plan; an ordinary question
-    taken for it cannot be answered. The caller has seen to it that this is no
-    form of the agent's own questions."""
+    carried out: by its sentence or one of its choices, in whatever shape; or
+    by what is there (``can_be``), and then no word counts, because nobody
+    knows how the next omp puts it. Only where that is not certain (``None``)
+    do they: the first line speaks of a plan and of starting it. Taken for an
+    ordinary question it would offer to approve twelve lines of a plan; an
+    ordinary question taken for it cannot be answered. The caller has seen to
+    it that this is no form of the agent's own questions."""
     text = str(message or "").strip()
     if _PLAN_ASKED.match(text) or any(v.strip().casefold() in _PLAN_CHOICES for v in _choice_words(schema)):
         return True
     line = text.split("\n")[0]
-    return bool(_OF_A_PLAN.search(line) and _TO_START.search(line)) and can_be(text)
+    there = can_be(text)
+    return bool(_OF_A_PLAN.search(line) and _TO_START.search(line)) if there is None else there
 
 
-def shows_a_plan(session_file: Optional[Path], message: str) -> bool:
-    """Can what stands behind the first line be a plan of this session? One
-    that nobody can read, or too many to look at, can always be."""
-    shown = {line.strip() for line in message.split("\n")[1:]} - {""}
+def shows_a_plan(session_file: Optional[Path], message: str) -> Optional[bool]:
+    """Does what stands behind the first line begin like a plan of this
+    session? ``None``: there is one that nobody can read, or too many to
+    look at."""
+    shown = {_bare(line) for line in message.split("\n")[1:]} - {""}
     if not shown or (files := _plan_files(session_file)) is None:
         return False
     if len(files) > _PLANS:
+        return None
+    texts = [_read_beginning(file) for file in files]
+    if any(next(filter(None, map(_bare, text.split("\n"))), None) in shown for text in texts if text is not None):
         return True
-    texts = map(_read_beginning, files)
-    return any(text is None or next(filter(None, map(str.strip, text.split("\n"))), None) in shown for text in texts)
+    return None if None in texts else False
+
+
+def _bare(line: str) -> str:
+    """A line without what only shapes it; nothing when that is all of it."""
+    return re.sub(r"^[\W_]+|\s+$", "", line)
 
 
 def _choice_words(schema: Optional[dict[str, Any]]) -> list[str]:
