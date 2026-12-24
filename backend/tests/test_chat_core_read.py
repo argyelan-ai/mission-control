@@ -546,6 +546,23 @@ async def test_a_phone_cut_off_at_random_moments_misses_nothing_and_gets_nothing
     assert phone.cuts >= 10 and phone.reloads >= 1 and phone.frames >= 50, vars(phone)
 
 
+async def _pool_settles_at_zero(engine, *, quiet: float = 1.0, limit: float = 30.0) -> None:
+    """Waits until no connection of ``engine`` has been out for ``quiet``
+    seconds on end. A stream that has just begun to wait reads once more for
+    the confirmation of its subscription, and on a slow machine ten of these
+    reads on a pool of two take a second or more; a fixed pause turned the
+    test red there. A connection that is kept never comes back, so this
+    still fails for it, after ``limit``."""
+    loop = asyncio.get_running_loop()
+    since, end = loop.time(), loop.time() + limit
+    while loop.time() - since < quiet:
+        if loop.time() > end:
+            raise AssertionError(f"{engine.pool.checkedout()} connection(s) still out after {limit} s")
+        await asyncio.sleep(0.01)
+        if engine.pool.checkedout() != 0:
+            since = loop.time()
+
+
 @pytest.mark.postgres
 async def test_an_open_stream_holds_no_database_connection(client, wired, monkeypatch):
     engine = create_async_engine(_PG_TEST_URL, poolclass=AsyncAdaptedQueuePool, pool_size=2, max_overflow=0)
@@ -563,8 +580,7 @@ async def test_an_open_stream_holds_no_database_connection(client, wired, monkey
         for s in streams:
             assert len(await s.until_caught_up()) == 4
         waiting = [asyncio.create_task(s.next()) for s in streams]
-        await asyncio.sleep(0.3)
-        assert engine.pool.checkedout() == 0
+        await _pool_settles_at_zero(engine)
         await _put(chat, ("m9", _msg("b")))
         assert {f["id"] for f in await asyncio.gather(*waiting)} == {"6"}
         assert engine.pool.checkedout() == 0
@@ -596,8 +612,7 @@ async def test_a_client_cut_off_in_the_middle_of_a_look_leaves_no_connection_beh
         for i in range(60):
             with anyio.move_on_after(i / 2000):
                 await listen()
-        await asyncio.sleep(0.5)
-        assert engine.pool.checkedout() == 0
+        await _pool_settles_at_zero(engine)
     finally:
         gc.enable()
         await engine.dispose()
