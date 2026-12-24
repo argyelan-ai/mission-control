@@ -57,7 +57,9 @@ def lay(root: Path, sides: dict[str, list[dict]]) -> tuple[str, dict[str, Path]]
     folder = root / "--workspace--"
     paths = {
         "journal": folder / ".mc" / "journal" / f"{native}.jsonl",
-        "today": folder / ".mc" / f"2026-12-22T20-04-13_{native}.jsonl",
+        # The journal names the copy it began beside.
+        "today": folder / ".mc" / (((next(iter(sides["journal"]), {}).get("copy") or {}).get("file"))
+                                   or f"2026-12-22T20-04-13_{native}.jsonl"),
         "own": folder / f"2026-12-22T20-04-12-395Z_{native}.jsonl",
     }
     for side, path in paths.items():
@@ -799,6 +801,26 @@ async def test_what_could_not_be_read_at_the_switching_off_is_said(name, told):
     assert chat_compare._measured([now], {})["unknownEnd"] == []
     report = chat_compare.Report(utcnow(), utcnow(), "on", words=said)
     assert f"! {told}: could not be read when the new record was switched off" in chat_compare.as_text(report)
+
+
+async def test_one_that_never_ended_does_not_keep_all_the_others_in_sight(monkeypatch):
+    core, today, looked = [], [], []
+    for n in range(3000):
+        at = NOON + timedelta(seconds=5 * n)
+        core.append(cc.Item("agent", "ok", at, at + timedelta(seconds=1)))
+        today.append(cc.Item("agent", "ok", at + timedelta(seconds=1), at + timedelta(seconds=1)))
+    core[0].until = NOON + timedelta(days=9)
+    real = cc._Line.around
+
+    def counted(*a):
+        for item in real(*a):
+            looked.append(1)
+            yield item
+
+    monkeypatch.setattr(cc._Line, "around", counted)
+    began = time.monotonic()
+    assert cc.compare(core, today, []).counts["agent"]["core"] == 3000 and len(looked) <= 3 * 3000
+    assert time.monotonic() - began < 1
 
 
 @pytest.mark.parametrize("kind", ["words", "the same words", "figures"])

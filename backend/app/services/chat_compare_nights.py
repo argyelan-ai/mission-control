@@ -37,6 +37,10 @@ logger = logging.getLogger(__name__)
 NIGHT, LEFT_OUT = "chat.core.compared", "chat.core.compare_left_out"
 #: A night begins at this hour (UTC); the first sweep after it compares.
 HOUR = 3
+#: A night with nothing open but conversations somebody is writing in is
+#: looked at again with the next rounds, so often and so long after it began.
+AGAIN, AGAIN_UNTIL = 8, timedelta(hours=2)
+_waited: Counter[str] = Counter()
 #: So long a run may take. Longer is "not finished", never clean.
 LIMIT_S = 300.0
 _ALL = datetime.min.replace(tzinfo=timezone.utc)
@@ -138,7 +142,7 @@ async def run_if_due(now: datetime | None = None) -> dict[str, Any] | None:
     await _void_what_was_said_in_advance(night)
     if night in await _nights():
         return None
-    began = time.monotonic()
+    began, _waited[night] = time.monotonic(), _waited[night] + 1
     said: dict[str, Any] = {"night": night, "finished": False, "mode": settings.chat_core_mode, "code": await asyncio.to_thread(_code)}
     try:
         report = await asyncio.wait_for(compare.compare_all(since=_ALL), LIMIT_S)
@@ -150,11 +154,23 @@ async def run_if_due(now: datetime | None = None) -> dict[str, Any] | None:
         said["why"] = f"longer than {LIMIT_S:g} s" if isinstance(exc, TimeoutError) else type(exc).__name__
     said["seconds"] = round(time.monotonic() - began, 1)
     result = verdict_of(said)
+    if _only_unfinished(said):
+        over = datetime.combine(night_of(now), datetime.min.time(), timezone.utc) + timedelta(hours=HOUR) + AGAIN_UNTIL
+        if _waited[night] < AGAIN and now < over:
+            return None
+        said["why"] = f"looked at {_waited[night]} times, and conversations were still going on or were never closed"
     async with database.async_session_maker() as db:
         db.add(ActivityEvent(event_type=NIGHT, title=f"Nightly chat comparison: {result}", detail=said,
                              severity="info" if result in (CLEAN, EMPTY) else "warning"))
         await db.commit()
     return said
+
+
+def _only_unfinished(night: dict[str, Any]) -> bool:
+    """Is there nothing against this night but what was not finished yet? One
+    open difference is written down at once: no later round washes it off."""
+    open_ = {v for v, n in (night.get("verdicts") or {}).items() if n and v not in (compare.SAME, compare.EXPLAINED)}
+    return bool(night.get("finished")) and open_ == {compare.LATER} and not night.get("unheard")
 
 
 def verdict_of(night: dict[str, Any] | None) -> str:

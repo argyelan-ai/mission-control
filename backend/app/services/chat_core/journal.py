@@ -306,6 +306,12 @@ class Cut:
     at: datetime | None = None
     #: How long today's copy was when ``all`` was read; ``None`` = no copy.
     bytes: int | None = None
+    #: It is the copy the journal began beside. Another file is what today's
+    #: chat shows now; of what it showed before it can say nothing.
+    same: bool = True
+
+    def knows_what_was_shown(self) -> bool:
+        return self.bytes is not None and self.same
 
     def fingerprint(self) -> dict[str, Any] | None:
         """What a later look can hold against today's copy: whether its
@@ -417,7 +423,7 @@ def keys_of(items: Iterable[dict[str, Any] | Gap]) -> set[str]:
         elif item["type"] in ("turn_started", "turn_ended"):
             keys.append(_turn_key(item))
         elif _kind_of(item):
-            keys.append(item.get("key"))
+            keys += [item.get("key"), _refused_key(item)]
         elif item["type"] == "ref":
             keys += _ref_keys(item)
         elif item["type"] == "helper":
@@ -435,8 +441,12 @@ def begun_in(lines: Iterable[dict[str, Any]]) -> dict[str, datetime | None]:
         key = _turn_key(line) if line["type"] == "turn_started" else line.get("key") if (
             kind := _kind_of(line)) is not None and _key_ok(kind, line.get("key")) else None
         if key is not None:
-            out.setdefault(key, parse_ts(line.get("ts")))
+            out.setdefault(key, parse_ts(line.get("ts")) or parse_ts(line.get("at")))
     return out
+
+
+def _refused_key(item: dict[str, Any]) -> str:
+    return f"gap:{item.get('key')}:{item['n']}"
 
 
 def _ref_keys(item: dict[str, Any]) -> list[str]:
@@ -471,8 +481,9 @@ class Fold:
         self.entries = dict(stored)
         self._last = last_ts
         self._now = now
-        #: A turn ended that never began here.
-        self.unbegun = False
+        #: A turn ended that never began here, or a line had to be left out
+        #: for what the chat holds.
+        self.missing = False
 
     def changed(self) -> dict[str, Entry]:
         return {k: e for k, e in self.entries.items() if e.changed}
@@ -489,6 +500,8 @@ class Fold:
             stored = self.entries.get(item["key"])
             if stored is not None and stored.payload.get("kind") == "card":
                 logger.warning("chat journal: line %s refused, %s is a card of MC", item["n"], item["key"])
+                self.missing = True
+                self._gap(Gap(_refused_key(item), LINE_UNREADABLE, at=item.get("at")))
                 return
         handler = getattr(self, f"_{item['type']}", None)
         if handler is not None:  # a line type this code does not know is ignored
@@ -558,7 +571,7 @@ class Fold:
         if not key:
             return
         stored = self.entries.get(key)
-        self.unbegun = self.unbegun or stored is None
+        self.missing = self.missing or stored is None
         begun = dict(stored.payload) if stored else {"kind": "turn", "beginning": "unknown"}
         self._put(key, item, {
             **begun, "status": "ended", "ended_at": _ended_at(item),

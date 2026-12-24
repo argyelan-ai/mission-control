@@ -1,5 +1,12 @@
 """Helpers for the journal tests: a journal on disk, the ingester on it, and
-the replay bench's own reader fed from the database."""
+the replay bench's own reader fed from the database.
+
+**A test for a lock is forced first.** Hold the second one between its look
+and its lock (patch ``write.lock_chat``), let the first one finish there, and
+see what is left. Many at once with random pauses found nothing in 240 rounds
+where a stand lost the beginning of every fifteenth new chat; they come
+second, to find what nobody thought of
+(``test_chat_core_begins.py``, "Two take the same session over")."""
 from __future__ import annotations
 
 import json

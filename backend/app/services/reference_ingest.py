@@ -116,6 +116,26 @@ async def count_references(
     return len((await session.exec(select(ReferenceFile).where(cond))).all())
 
 
+#: What a file system takes as one name is 255 bytes. In front of it stands
+#: the checksum, behind it ``.part`` while it is written.
+MAX_NAME_BYTES = 200
+
+
+def _that_fits(name: str) -> str:
+    """A longer name is cut before its ending: the beginning is what a person
+    knows it by, the ending says what it is. In between a few signs made of
+    the whole name: two that differ only behind the cut stay two."""
+    whole = name.encode("utf-8", "replace")
+    if len(whole) <= MAX_NAME_BYTES:
+        return name
+    stem, ext = os.path.splitext(name)
+    if len(ext.encode("utf-8", "replace")) > 20:
+        stem, ext = name, ""
+    ext = f"~{hashlib.sha256(whole).hexdigest()[:8]}{ext}"
+    room = MAX_NAME_BYTES - len(ext.encode("utf-8", "replace"))
+    return (stem.encode("utf-8", "replace")[:room].decode("utf-8", "ignore").strip() or "file") + ext
+
+
 async def store_reference(
     session: AsyncSession,
     *,
@@ -178,6 +198,8 @@ async def store_reference(
     # NUL bytes kill any open() further down with a ValueError (-> 500
     # instead of a message) - catch them here, not there.
     safe_orig = os.path.basename(raw_name).replace("\x00", "") or "file"
+
+    safe_orig = _that_fits(safe_orig)
 
     if task_id is not None:
         kind, entity_id = "task", task_id

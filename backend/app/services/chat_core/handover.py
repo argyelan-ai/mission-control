@@ -578,6 +578,8 @@ async def take_late_rows(db: AsyncSession, chat: Chat, from_id: uuid.UUID, own_i
         except CutUnknown as exc:
             logger.warning("late rows of session %s are set aside, all of them: %s", native, exc)
             known = None
+        if known is not None and not known.knows_what_was_shown():
+            known = None  # they came from a copy, and it is gone: nobody can say what it held
     locked = await write.lock_chat(db, chat.id)
     for chat_id in sorted((await db.execute(select(_entries.c.chat_id).where(*outside).distinct())).scalars()):
         await write.lock_chat(db, chat_id)
@@ -594,7 +596,8 @@ async def take_late_rows(db: AsyncSession, chat: Chat, from_id: uuid.UUID, own_i
         return await write.move_entries(db, from_id, chat.id, own_id)
     move = await _begin_move(db, chat.id, "session" if known is not None else LATE)
     for chat_id in {r.chat_id for r in other}:
-        await write.set_aside(db, locked, move.id, _entries.c.id.in_([r.id for r in other if r.chat_id == chat_id]), out_of=chat_id)
+        await write.set_aside(db, locked, move.id, _entries.c.id.in_([r.id for r in other if r.chat_id == chat_id]),
+                              out_of=chat_id, of_session=own_id)
     moved = await write.move_entries(db, from_id, chat.id, own_id)
     before = await _count(db, chat.id)
     if known is None:
@@ -624,10 +627,14 @@ async def settle_late_rows(db: AsyncSession, chat: Chat, own_id: uuid.UUID, nati
         known = await chat_journals.cut_of(chat.legacy_agent_id, native)
     except CutUnknown:
         return False
+    if not known.knows_what_was_shown():
+        return False
     aside = ChatSetAside.__table__
     locked = await write.lock_chat(db, chat.id)
     if await write.writer_of(db, locked, own_id) != write.CORE:
         return False  # it has gone back meanwhile, and that has shown what was to be shown
+    if (await db.execute(select(_sessions.c.chat_id).where(_sessions.c.id == own_id))).scalar_one() != chat.id:
+        return False  # it is another chat's now
     standing = set((await db.execute(select(_entries.c.source_key).where(_entries.c.chat_id == chat.id))).scalars())
     for move in (await db.execute(select(ChatMove).where(ChatMove.chat_id == chat.id, ChatMove.direction == LATE))).scalars().all():
         rows = (await db.execute(select(aside.c.source_key, aside.c.ts).where(

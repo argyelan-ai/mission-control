@@ -560,12 +560,12 @@ async def test_failing_file_is_marked_and_retried_only_after_it_changes(
     await make_agent(name="Alpha", slug="alpha")
     path = _claude_dir(host_home, "alpha") / "bad.jsonl"
     _write(path, _session_one())
-    real = chat_record.upsert_events
+    real = chat_record.put_prepared
 
     async def _boom(*a, **k):
         raise RuntimeError("write refused")
 
-    monkeypatch.setattr(chat_record, "upsert_events", _boom)
+    monkeypatch.setattr(chat_record, "put_prepared", _boom)
     first = await _import_all()
     assert first.errors == ["alpha/bad.jsonl: RuntimeError"]
     async with AsyncSession(test_engine) as s:
@@ -583,7 +583,7 @@ async def test_failing_file_is_marked_and_retried_only_after_it_changes(
     assert hist["sessions"][0]["error"] == "RuntimeError"
 
     # The file grows -> tried again; success clears the mark.
-    monkeypatch.setattr(chat_record, "upsert_events", real)
+    monkeypatch.setattr(chat_record, "put_prepared", real)
     _append(path, _session_two())
     healed = await _import_all()
     assert healed.files_imported == 1 and healed.errors == []

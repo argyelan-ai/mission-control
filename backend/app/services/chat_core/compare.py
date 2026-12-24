@@ -23,7 +23,7 @@ from __future__ import annotations
 import itertools
 import json
 import re
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -366,23 +366,27 @@ class _Line:
     """Items by their time. The one that belongs is nearly always the first
     one looked at, also among thousands that say the same."""
 
+    #: What goes on for longer is looked at each time: it is rare, and one
+    #: that never ended would keep all behind it in sight.
+    LONG = timedelta(minutes=10)
+
     def __init__(self, items: list[Item]) -> None:
         self._timed = sorted((i for i in items if i.at), key=lambda i: i.at)
         self._times = [i.at for i in self._timed]
         self._all = items
         self._others = [i for i in items if not i.at]
-        self._spans = sorted(((*span, n) for n, i in enumerate(items) if (span := _span(i))), key=lambda s: (s[1], s[0]))
+        spans = [(*span, n) for n, i in enumerate(items) if (span := _span(i))]
+        self._spans = sorted((s for s in spans if s[1] - s[0] <= self.LONG), key=lambda s: (s[1], s[0]))
         self._ends = [end for _, end, _ in self._spans]
-        #: The earliest beginning from here on.
-        self._begins = list(itertools.accumulate((s[0] for s in reversed(self._spans)), min))[::-1]
+        self._long = [s for s in spans if s[1] - s[0] > self.LONG]
 
     def around(self, at: datetime, slack: timedelta) -> Iterable[Item]:
         """Those that were going on then."""
-        for n in range(bisect_left(self._ends, at - slack), len(self._spans)):
-            if self._begins[n] - slack > at:
-                return
-            if self._spans[n][0] - slack <= at:
-                yield self._all[self._spans[n][2]]
+        for begin, end, n in itertools.chain(
+                itertools.islice(self._spans, bisect_left(self._ends, at - slack), bisect_right(self._ends, at + slack + self.LONG)),
+                self._long):
+            if begin - slack <= at <= end + slack:
+                yield self._all[n]
 
     def from_the_nearest(self, at: datetime | None) -> Iterable[Item]:
         if at is None:

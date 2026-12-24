@@ -173,7 +173,6 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
         if row_id is None:
             raise NotNow("not the core's session")
         start = await _place(db, row_id)
-        first = record and not start.offset
         if start.offset and not await _has_facts(db, row_id):
             # Read before there was a state: once more from the start. What is
             # stored is recognised by its key.
@@ -183,6 +182,7 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
                 await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(
                     journal_offset=0, journal_n=0, journal_tail=None, journal_state=state.empty()))
             start = await _place(db, row_id)
+        first = record and not start.offset
         began = await words.since(db)
         if began is None:
             raise NotNow(NOBODY_KEEPS)
@@ -190,6 +190,14 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
         await db.commit()
     if first:
         await shadow.goes_along(chat_id, source.native_session_id, str(source.path))
+    elif not start.offset:
+        # Begun in the shadow. Was it bound to another chat since the first
+        # look, that one may have begun it already, and found nothing to take.
+        async with database.async_session_maker() as db:
+            now = await source.bind(db)
+        if now not in (None, chat_id):
+            await shadow.goes_along(now, source.native_session_id, str(source.path))
+            raise NotNow("bound to another chat meanwhile")
 
     piece = await asyncio.to_thread(_read, source, start, lines, old)
     if piece is None:
@@ -248,11 +256,11 @@ async def _store(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, piece:
         # Another file under the old name: nothing in it is old.
         place["words_from"] = 0
     held = (await db.execute(select(_sessions.c.journal_state).where(_sessions.c.id == row_id))).scalar_one()
-    unbegun = False
+    missing = False
     if chat.purged_at is None:
         waited = {m["messageId"]: None if "chars" in m else m["text"] for m in (held or {}).get("queue", []) if m.get("before")}
-        unbegun = await _store_entries(db, chat, row_id, piece, words.Old(piece.old, waited))
-    if unbegun or any(isinstance(i, Gap) for i in piece.items):
+        missing = await _store_entries(db, chat, row_id, piece, words.Old(piece.old, waited))
+    if missing or any(isinstance(i, Gap) for i in piece.items):
         place |= {"last_error": INCOMPLETE, "last_error_at": utcnow()}
     if chat.purged_at is None:
         place["journal_state"] = facts = state.fold(held, piece.items)
@@ -269,8 +277,9 @@ async def _store(db: AsyncSession, chat_id: uuid.UUID, row_id: uuid.UUID, piece:
 async def _store_entries(
     db: AsyncSession, chat: write.LockedChat, row_id: uuid.UUID, piece: Piece, old: words.Old,
 ) -> bool:
-    """Returns whether a turn ended here whose beginning is not in the chat:
-    a journal begins with its first line, so something is missing before."""
+    """Returns whether something is missing that the lines alone do not say:
+    a turn ended here whose beginning is not in the chat, or a line was
+    refused by what the chat holds."""
     keys = keys_of(piece.items)
     if not keys:
         return False
@@ -285,7 +294,7 @@ async def _store_entries(
     if rows:
         await write.put_entries(db, chat, row_id, rows, last_state_counts=True)
         await chat_record.touch_activity(db, chat.id, rows)
-    return fold.unbegun
+    return fold.missing
 
 
 async def reword(chat_id: uuid.UUID, key: str) -> None:
