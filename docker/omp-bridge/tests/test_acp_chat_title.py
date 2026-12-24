@@ -76,14 +76,15 @@ class Bench:
         return acp_chat_title.OmpTitle(env=lambda: {**os.environ, "MC_SESSION_ROLE": "chat"}, cwd=str(self.tmp),
                                        model=lambda: SELECTOR, command=[sys.executable, str(FAKE)])
 
-    def chat(self, name="chat", turns=None, omp=True, **kw):
+    def chat(self, name="chat", turns=None, omp=True, start=True, **kw):
         root = self.tmp / name
         (root / "work").mkdir(parents=True, exist_ok=True)
         client = FakeClient(session_result=SESSION_RESULT, turns=turns if turns is not None else [{"chunks": [REPLY]}] * 4)
         sess = acp_chat.ChatSession(
             client_factory=lambda: client, cwd=str(root / "work"), state_dir=root / "state",
             sessions_dir=root / "sessions", title_omp=self.omp() if omp else None, **kw)
-        sess.start()
+        if start:
+            sess.start()
         self.sessions.append(sess)
         return sess, client
 
@@ -218,8 +219,8 @@ def test_omp_is_started_with_the_chats_environment_and_model_and_no_session(benc
     bench.ask(sess)
     (call,) = bench.calls()
     argv = call["argv"]
-    assert argv[:7] == ["--no-session", "--no-tools", "--thinking", "off", "--model", SELECTOR, "-p"]
-    assert FIRST in argv[7] and REPLY in argv[7]
+    assert argv[-5:] == ["--thinking", "off", "--model", SELECTOR, "-p"]
+    assert FIRST in call["stdin"] and REPLY in call["stdin"]
     assert call["role"] == "chat" and call["marker"] == "from-the-chat" and call["cwd"] == str(bench.tmp)
 
 
@@ -303,6 +304,7 @@ def test_a_message_at_the_same_chat_gives_the_try_up_too(bench):
     assert sess.prompt(FIRST, origin=OPERATOR)["ok"] and sess.wait_idle(5)
     assert poll(lambda: bench.pids.exists() and bench.pids.read_text().endswith("]"))
     omp_pid, child_pid = json.loads(bench.pids.read_text())
+    bench.mode("fail")  # the answer to this message asks for a title again: it fails at once
     assert sess.prompt("And one more thing", origin=OPERATOR)["ok"]
     assert poll(lambda: not alive(omp_pid) and not alive(child_pid), 3)
     assert sess.wait_idle(5) and bench.maker.wait_done(5)
@@ -400,3 +402,190 @@ def test_a_new_conversation_is_named_again(bench):
     now[0] += acp_chat_title.RETRY_AFTER_S + 1
     bench.ask(sess, "A new topic")
     assert bench.title(sess) == "Second conversation"
+
+
+# -- as bare as possible; the chat's words are not in the process list --------------------
+
+
+def test_omp_is_started_bare_and_the_chats_words_are_not_in_the_arguments(bench):
+    sess, _ = bench.chat()
+    bench.ask(sess)
+    (call,) = bench.calls()
+    argv = call["argv"]
+    for flag in ("--no-session", "--no-tools", "--no-context-files", "--no-skills", "--no-rules", "--no-extensions",
+                 "--no-lsp", "--no-title", "--append-system-prompt="):
+        assert flag in argv, flag
+    assert f"--system-prompt={acp_chat_title.SYSTEM_PROMPT}" in argv
+    assert not any(FIRST in a or REPLY in a for a in argv)
+    assert call["stdin"].count(FIRST) == 1
+
+
+# -- a try that a message cancelled does not use up the hour ---------------------------------
+
+
+def _started(bench, count):
+    return poll(lambda: len(bench.calls()) >= count)
+
+
+def test_a_cancelled_try_may_be_tried_again_after_the_next_answer(bench):
+    bench.mode("sleep")
+    sess, _ = bench.chat()
+    assert sess.prompt(FIRST, origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    assert _started(bench, 1)
+    bench.mode("ok")
+    assert sess.prompt("A second question", origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    assert bench.maker.wait_done(5)
+    assert len(bench.calls()) == 2 and bench.title(sess) == "Fixing the importer"
+
+
+def _cancelled_once(bench, sess, text):
+    assert sess.prompt(text, origin=OPERATOR)["ok"] and sess.wait_idle(5)
+
+
+def test_at_most_three_starts_per_chat_and_hour_even_when_each_was_cancelled(bench):
+    bench.mode("sleep")
+    sess, _ = bench.chat()
+    now = [1_000_000.0]
+    sess._title_now = lambda: now[0]
+    for n in range(1, 4):
+        _cancelled_once(bench, sess, f"Question {n}")
+        assert _started(bench, n)
+    _cancelled_once(bench, sess, "Question 4")  # cancels the third; a fourth does not start
+    assert bench.maker.wait_done(5) and len(bench.calls()) == 3
+    now[0] += acp_chat_title.RETRY_AFTER_S + 1
+    bench.mode("ok")
+    bench.ask(sess, "Question 5")
+    assert len(bench.calls()) == 4 and bench.title(sess) == "Fixing the importer"
+
+
+def test_a_restart_remembers_the_starts_of_the_hour(bench):
+    bench.mode("sleep")
+    sess, _ = bench.chat()
+    for n in range(1, 4):
+        _cancelled_once(bench, sess, f"Question {n}")
+        assert _started(bench, n)
+    sess.close()
+    assert bench.maker.wait_done(5)
+    bench.mode("ok")
+    again, _ = bench.chat()
+    bench.ask(again, "After the restart")
+    assert len(bench.calls()) == 3 and bench.title(again) is None
+
+
+@pytest.mark.parametrize("mode, why", [("fail", "exit_3"), ("ok", None)])
+def test_a_try_that_ended_by_itself_closes_the_hour(bench, mode, why):
+    bench.mode(mode, **({"FAKE_TITLE_OUT": "Ends here."} if mode == "ok" else {}))
+    sess, _ = bench.chat()
+    bench.ask(sess)
+    bench.mode("ok")
+    bench.ask(sess, "Again")
+    assert len(bench.calls()) == 1
+
+
+# -- the end of a chat and of the bridge --------------------------------------------------------
+
+
+def _running_try(bench, name="one"):
+    bench.mode("sleep")
+    sess, _ = bench.chat(name)
+    assert sess.prompt(FIRST, origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    assert poll(lambda: bench.pids.exists() and bench.pids.read_text().endswith("]"))
+    omp_pid, child_pid = json.loads(bench.pids.read_text())
+    return sess, omp_pid, child_pid
+
+
+def test_closing_the_chat_ends_its_try_and_the_children(bench):
+    sess, omp_pid, child_pid = _running_try(bench)
+    sess.close()
+    assert poll(lambda: not alive(omp_pid) and not alive(child_pid), 3)
+    assert bench.maker.wait_done(5) and bench.title(sess) is None
+
+
+def test_closing_another_chat_leaves_the_try_alone(bench):
+    sess, omp_pid, child_pid = _running_try(bench)
+    other, _ = bench.chat("other")
+    other.close()
+    time.sleep(0.2)
+    assert alive(omp_pid) and alive(child_pid)
+    sess.close()
+    assert poll(lambda: not alive(omp_pid), 3)
+
+
+def test_the_stop_of_the_bridge_ends_the_try(bench):
+    _, omp_pid, child_pid = _running_try(bench)
+    acp_chat_title.MAKER.cancel()  # what the daemon does when it stops
+    assert poll(lambda: not alive(omp_pid) and not alive(child_pid), 3)
+
+
+def test_a_title_finds_no_home_in_a_chat_that_was_reset_or_closed(bench):
+    sess, client = bench.chat()
+    bench.ask(sess)
+    assert bench.title(sess) == "Fixing the importer"
+    client._new_ids = ["sid-2"]
+    assert sess.new_session()["ok"] and sess.wait_idle(5)
+    sess.title_found("sid-1", "From the old conversation")  # the try began before the reset
+    assert bench.title(sess) != "From the old conversation"
+    sess.close()
+    sess._session_info = {}
+    sess.title_found(sess._session_id, "Too late")
+    assert sess._session_info == {}
+
+
+# -- each place where a message cancels, alone ------------------------------------------------------
+
+
+def test_a_new_conversation_job_cancels_alone(bench):
+    sess, omp_pid, child_pid = _running_try(bench)
+    bench.mode("fail")
+    assert sess.new_session()["ok"]  # a job, not a prompt: only the claim of the job cancels
+    assert poll(lambda: not alive(omp_pid) and not alive(child_pid), 3)
+    assert sess.wait_idle(5)
+
+
+def test_a_message_taken_while_a_chat_is_still_opening_cancels_alone(bench):
+    _, omp_pid, child_pid = _running_try(bench)
+    opening, _ = bench.chat("opening", start=False)
+    opening.open_later()  # not open yet: prompt() keeps the message and claims nothing
+    bench.mode("fail")
+    assert opening.prompt("Hello", origin=OPERATOR).get("opening")
+    assert poll(lambda: not alive(omp_pid) and not alive(child_pid), 3)
+
+
+# -- the checks after the process ended -------------------------------------------------------------
+
+
+_REAL_POPEN = acp_chat_title.subprocess.Popen
+
+
+class _MessageComesAsItEnds(_REAL_POPEN):
+    maker = None
+
+    def communicate(self, *args, **kwargs):
+        done = super().communicate(*args, **kwargs)
+        self.maker.cancel()  # a message arrives the moment omp is over
+        return done
+
+
+def test_a_title_that_was_made_as_a_message_arrived_is_thrown_away(bench, monkeypatch, caplog):
+    _MessageComesAsItEnds.maker = bench.maker
+    monkeypatch.setattr(acp_chat_title.subprocess, "Popen", _MessageComesAsItEnds)
+    sess, _ = bench.chat()
+    with caplog.at_level(logging.INFO, logger="acp-chat"):
+        bench.ask(sess)
+    assert "chat title: not made (cancelled)" in caplog.text and bench.title(sess) is None
+    monkeypatch.setattr(acp_chat_title.subprocess, "Popen", _REAL_POPEN)
+    bench.ask(sess, "Another one")  # and it did not use up the hour
+    assert bench.title(sess) == "Fixing the importer"
+
+
+def test_a_title_checked_after_a_message_arrived_is_thrown_away(bench, monkeypatch):
+    real = acp_chat_title.clean
+
+    def clean_as_a_message_arrives(raw):
+        bench.maker.cancel()
+        return real(raw)
+
+    monkeypatch.setattr(acp_chat_title, "clean", clean_as_a_message_arrives)
+    sess, _ = bench.chat()
+    bench.ask(sess)
+    assert bench.title(sess) is None

@@ -18,8 +18,10 @@ Rules (each has a test in tests/test_acp_chat_title.py):
   bridge runs an answer (:meth:`TitleMaker.somebody_waits`), and the process
   is given up at once, killed with its children, when a message arrives
   (:meth:`TitleMaker.cancel`).
-* At most one try per chat and hour. A failure is silent for the user and one
-  log line with a short code, never with any text of the chat.
+* At most one finished try per chat and hour; a try that a message cancelled
+  does not count as finished (at most MAX_STARTS starts per chat and hour).
+  A failure is silent for the user and one log line with a short code, never
+  with any text of the chat.
 * The first message and the beginning of the answer, cut short, go in as
   DATA between tags with a random name that the text cannot close.
 * The answer is one line of at most a few words, no quotes, no full stop, no
@@ -49,8 +51,10 @@ SWITCH = "OMP_CHAT_TITLES"
 #: Seconds the process may run (default below).
 TIMEOUT_ENV = "OMP_CHAT_TITLE_TIMEOUT_S"
 DEFAULT_TIMEOUT_S = 90.0
-#: One try per chat and hour.
+#: A try that ended by itself (title, failure, time limit) closes the hour.
 RETRY_AFTER_S = 3600.0
+#: Starts per chat and hour, cancelled ones included.
+MAX_STARTS = 3
 
 #: What is shown to omp of the first message and of the answer.
 FIRST_CHARS = 500
@@ -180,9 +184,21 @@ def clean(raw: Any) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
+#: omp's own coder prompt is replaced by this one.
+SYSTEM_PROMPT = "You name chats. You answer with the title only."
+
+#: Nothing omp would discover or offer: no tools, no context files, no skills,
+#: no rules, no extensions (hooks, MCP servers), no language servers, no
+#: titling of its own, no appended prompt. Proven on omp 18.14.2: the request
+#: holds the system prompt above and the question, nothing planted in the folder.
+BARE = ["--no-session", "--no-tools", "--no-context-files", "--no-skills", "--no-rules", "--no-extensions",
+        "--no-lsp", "--no-title", "--append-system-prompt=", f"--system-prompt={SYSTEM_PROMPT}"]
+
+
 class OmpTitle:
     """How to start omp for a title: the chat's environment, working folder
-    and model (read at use time, like the chat's pin)."""
+    and model (read at use time, like the chat's pin). The question goes in
+    on stdin, so that the chat's words are not in the process list."""
 
     def __init__(self, env: Callable[[], Mapping[str, str]], cwd: str,
                  model: Optional[Callable[[], Optional[str]]] = None,
@@ -193,10 +209,9 @@ class OmpTitle:
     def environment(self) -> dict[str, str]:
         return dict(self._env())
 
-    def argv(self, prompt: str) -> list[str]:
+    def argv(self) -> list[str]:
         selector = self._model() if self._model is not None else None
-        return [*self._command, "--no-session", "--no-tools", "--thinking", "off",
-                *(["--model", selector] if selector else []), "-p", prompt]
+        return [*self._command, *BARE, "--thinking", "off", *(["--model", selector] if selector else []), "-p"]
 
 
 class TitleMaker:
@@ -207,6 +222,7 @@ class TitleMaker:
         self._lock = threading.Lock()
         self._sessions: "weakref.WeakSet[Any]" = weakref.WeakSet()
         self._proc: Optional[subprocess.Popen] = None
+        self._owner: Any = None  # the chat the running try is for
         self._running = False
         # Raised by every message that arrives; a try that began before it is over.
         self._gen = 0
@@ -218,9 +234,12 @@ class TitleMaker:
         """Any chat of the bridge that works on an answer or has a message waiting."""
         return any(s.works_for_a_person() for s in list(self._sessions))
 
-    def cancel(self) -> None:
-        """A message arrived: whatever runs for a title is given up now."""
+    def cancel(self, only: Any = None) -> None:
+        """A message arrived: whatever runs for a title is given up now.
+        ``only``: just the try for that chat (a chat is closed)."""
         with self._lock:
+            if only is not None and self._owner is not only:
+                return
             self._gen += 1
             proc = self._proc
         if proc is not None:
@@ -241,8 +260,10 @@ class TitleMaker:
             return False
         with self._lock:
             if self._running or self._gen != gen:
+                session.title_ended(pair[0], False)  # asked, not run
                 return False
             self._running = True
+            self._owner = session
         threading.Thread(target=self._work, args=(session, omp, pair, gen, timeout_s(env)),
                          name="acp-chat-title", daemon=True).start()
         return True
@@ -256,6 +277,8 @@ class TitleMaker:
                 why = "not_a_title"
             if found is not None and self._gen != gen:
                 found, why = None, "cancelled"
+            # Only a try that ended by itself closes the hour.
+            session.title_ended(sid, why != "cancelled")
             if found is None:
                 logger.info("chat title: not made (%s)", why)
             else:
@@ -265,6 +288,7 @@ class TitleMaker:
         finally:
             with self._lock:
                 self._running = False
+                self._owner = None
 
     def wait_done(self, timeout: float = 5.0) -> bool:
         """True when no try runs (tests: wait for the end of one)."""
@@ -279,7 +303,7 @@ class TitleMaker:
                 return "", "cancelled"
             try:
                 proc = subprocess.Popen(
-                    omp.argv(prompt), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    omp.argv(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, text=True, cwd=omp.cwd, env=omp.environment(),
                     start_new_session=True,  # a group of its own: the end takes the children too
                 )
@@ -287,7 +311,7 @@ class TitleMaker:
                 return "", "spawn_failed"
             self._proc = proc
         try:
-            out, _ = proc.communicate(timeout=limit)
+            out, _ = proc.communicate(prompt, timeout=limit)
         except subprocess.TimeoutExpired:
             _kill_group(proc)
             proc.communicate()
