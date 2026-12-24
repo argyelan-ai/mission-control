@@ -1277,7 +1277,7 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
             {uploading > 0 && (
               <div
                 data-testid="attachment-uploading"
-                className="flex items-center gap-1 pl-2 pr-0.5 py-0.5 rounded-lg text-[11px]"
+                className="flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg text-[11px]"
                 style={{ backgroundColor: C.bgHover, color: C.textMuted }}
               >
                 <span id={uploadingId}>{uploadingWords}</span>
@@ -1287,7 +1287,7 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
                   aria-label={t("attachmentUploadCancel")}
                   title={t("attachmentUploadCancel")}
                   data-testid="attachment-upload-cancel"
-                  className="shrink-0 w-5 h-5 flex items-center justify-center rounded-sm cursor-pointer"
+                  className={`${HIT_44} shrink-0 w-5 h-5 flex items-center justify-center rounded-sm cursor-pointer`}
                   style={{ color: C.textMuted }}
                 >
                   <X size={12} />
