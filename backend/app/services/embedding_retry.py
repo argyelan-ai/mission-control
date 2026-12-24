@@ -36,6 +36,7 @@ from typing import Optional
 
 from app.config import settings
 from app.redis_client import RedisKeys, get_redis
+from app.services.qdrant_errors import describe_qdrant_error
 
 logger = logging.getLogger("mc.embedding_retry")
 
@@ -281,7 +282,7 @@ class EmbeddingRetryLoop:
                 payload=payload_dict,
             )
         except Exception as e:
-            logger.warning("EmbeddingRetry: qdrant upsert failed for %s: %s", memory_id, e)
+            logger.warning("EmbeddingRetry: qdrant upsert failed for %s: %s", memory_id, describe_qdrant_error(e))
             return False
 
         logger.info("EmbeddingRetry: drained memory %s (layer=%s)", memory_id, layer)

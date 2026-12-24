@@ -113,7 +113,7 @@ def test_describe_error_names_the_fix_and_hides_the_key():
 
     exc = UnexpectedResponse(401, "Unauthorized", b"Invalid API key or JWT", {})
     msg = qs.describe_qdrant_error(exc)
-    assert "QDRANT_API_KEY" in msg and "401" in msg
+    assert "QDRANT_API_KEY" in msg and "401" in msg and "Invalid" not in msg, "the answer of the database is dropped"
     other = qs.describe_qdrant_error(RuntimeError("boom"))
     assert other == "boom"
 

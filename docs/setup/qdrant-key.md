@@ -34,10 +34,12 @@ Run from the checkout the stack runs from, project `mission-control`.
 2. Get the new code and the key: `git pull` (or the normal update), then `./setup.sh`.
    It prints `backfilled QDRANT_API_KEY`. Check: `grep -c '^QDRANT_API_KEY=.' .env` prints `1` or more.
 3. Recreate in this order, with no agents mid-task. `-p mission-control` always:
-   `docker compose -p mission-control up -d --no-deps qdrant`, wait until
-   `docker compose -p mission-control ps qdrant` says `healthy`, then
-   `docker compose -p mission-control up -d --no-deps backend mc-worker`.
-   (Compose also joins both to `qdrant-net`; qdrant leaves the default network.)
+   `docker compose -p mission-control up -d --no-deps backend mc-worker`, wait until
+   `docker compose -p mission-control ps backend` says `healthy`, then
+   `docker compose -p mission-control up -d --no-deps qdrant`.
+   The users go first: they stand on both networks, and the old open database does
+   not mind a key. The other way round they could not find it for a while, and a
+   memory written in that time would be missing from the search.
 4. Prove it (below).
 
 ## Proof
@@ -79,4 +81,5 @@ Nothing is published, so go through the backend container, which has the key:
 3. Leave the `QDRANT_API_KEY=` line in `.env`; the old file ignores it.
 
 The volume is never removed, so no step loses data. Rotating the key: replace the
-value in `.env`, then repeat step 3 of the switch.
+value in `.env`, then repeat step 3 of the switch; searches find nothing until both
+sides have the new value, so do it while nobody writes memories.

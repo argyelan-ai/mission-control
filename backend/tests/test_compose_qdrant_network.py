@@ -120,12 +120,13 @@ def test_an_older_env_without_the_key_gets_one_appended_and_nothing_else_changes
     assert "QDRANT_API_KEY" in proc.stdout and _key_lines(env_file)[0].split("=", 1)[1] not in proc.stdout
 
 
-def test_an_empty_key_line_is_overridden_by_a_later_one(tmp_path):
+@pytest.mark.parametrize("empty", ["", '""', "''", "old_key\nQDRANT_API_KEY="])
+def test_an_empty_key_line_is_overridden_by_a_later_one(tmp_path, empty):
     env_file = tmp_path / ".env"
-    env_file.write_text("DB_PASSWORD=x\nQDRANT_API_KEY=\n")
+    env_file.write_text(f"DB_PASSWORD=x\nQDRANT_API_KEY={empty}\n")
     assert _run_setup_sh(tmp_path).returncode == 0
     lines = _key_lines(env_file)
-    assert lines[0] == "QDRANT_API_KEY=" and re.fullmatch(r"QDRANT_API_KEY=[0-9a-f]{64}", lines[-1])
+    assert len(lines) > 1 and re.fullmatch(r"QDRANT_API_KEY=[0-9a-f]{64}", lines[-1])
 
 
 def test_an_existing_key_is_never_replaced(tmp_path):

@@ -12,6 +12,7 @@ import logging
 from typing import Optional
 
 from app.models.memory import BoardMemory
+from app.services.qdrant_errors import describe_qdrant_error
 
 # NOTE: embedding_service and qdrant_service are lazily imported in
 # index_memory() and delete_memory_index(), because qdrant_client is only
@@ -218,7 +219,7 @@ async def index_memory(memory: BoardMemory) -> Optional[str]:
     except Exception as e:
         logger.warning(
             "Qdrant upsert failed for memory %s (layer=%s): %s",
-            memory.id, layer, e,
+            memory.id, layer, describe_qdrant_error(e),
         )
         return None
 
