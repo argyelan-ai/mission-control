@@ -57,11 +57,21 @@ const HIDDEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\
 /** In running text the light marks of right-to-left languages have their place;
  *  what turns whole stretches around has none. */
 const TURNING = /[\u202a-\u202e\u2066-\u2069]/g;
-const written = (c: string) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
+const written = (c: string) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`;
 export const plain = (s: string): string => s.replace(HIDDEN, written);
 /** The same signs as the server writes out (`_HIDDEN` in chat_core/values.py),
  *  control signs too: for what a person decides about. */
-const DECEPTIVE = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\u00ad]/g;
+const DECEPTIVE = new RegExp(
+  "[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f\\u061c\\u200b\\u200e\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\u00ad]" +
+    // More that show nothing: the tag signs (whole sentences can be written in them), the
+    // variation selectors and their supplement, the fillers that stand for a letter
+    // and are none, the grapheme joiner, Mongolian and Khmer signs without a shape,
+    // the braille blank, annotation anchors and musical formatting.
+    "|[\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}\\u{1d173}-\\u{1d17a}\\u3164\\uffa0\\u115f\\u1160\\u17b4\\u17b5\\u034f\\u180b-\\u180f\\u2800\\ufff9-\\ufffc\\ufe00-\\ufe0d]" +
+    // The two that make an emoji (or a text sign) stay, after what takes them.
+    "|(?<![\\p{Extended_Pictographic}#*0-9])[\\ufe0e\\ufe0f]",
+  "gu",
+);
 export const exact = (s: string): string => s.replace(DECEPTIVE, written);
 /** There is something in it a person can see. */
 export const isVisible = (s: string | null | undefined): boolean => !!s?.replace(DECEPTIVE, "").trim();
