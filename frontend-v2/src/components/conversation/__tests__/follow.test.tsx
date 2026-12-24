@@ -747,6 +747,21 @@ describe("a card that waits, while something writes without a pause", () => {
     expect(place()).toBe(now);
   });
 
+  it("a bubble that is drawn anew at the same size owes nothing: what is written later does not move the card", async () => {
+    await open({ type: "permission", ...yes });
+    fireEvent.change(screen.getByRole("textbox", { name: en.conversation.composer.placeholder }), { target: { value: "mine" } });
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: en.conversation.composer.sendLater }));
+    await tick();
+    const first = [...document.querySelectorAll("article")].find((e) => e.textContent!.includes("mine"))!;
+    await act(async () => server.push({ type: "state", state: state(9, { working: "yes", queue: [{ messageId: first.getAttribute("data-message"), origin: "operator", state: "queued", text: "mine" }] } as object) }));
+    await tick();
+    expect(first.isConnected).toBe(false);
+    const now = place();
+    await grow(90);
+    expect(place()).toBe(now);
+  });
+
   it("a bubble that is drawn anew long after is no reason to move the card", async () => {
     await open({ type: "permission", ...yes });
     fireEvent.change(screen.getByRole("textbox", { name: en.conversation.composer.placeholder }), { target: { value: "mine" } });

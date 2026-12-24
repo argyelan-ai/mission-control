@@ -606,7 +606,8 @@ const CHECKS = {
     const allow = p.page.getByRole("region", { name: M.chat.permission.heading }).getByRole("button", { name: M.chat.permission.allow, exact: true });
     await allow.waitFor();
     // Who sends sees it, and the card as well where both fit; also once the server has it.
-    await p.say("hello there");
+    await p.field.fill("hello there");
+    await p.btn(T.composer.sendLater).click();
     const mine = p.page.locator("article", { hasText: "hello there" }).last();
     const sees = (l) => l.evaluate((e) => {
       const [a, b] = [e.getBoundingClientRect(), e.closest("[data-scroller]").getBoundingClientRect()];
@@ -1484,7 +1485,7 @@ const CHECKS = {
     await until(async () => (await gap()) <= 1, "and its answer is followed");
 
     // The lowest that has steps: a short answer of the real agent has none.
-    const head = p.page.locator("section[data-turn] button[aria-expanded]").last();
+    const head = p.page.locator("section[data-turn]").filter({ has: p.page.locator("button[aria-expanded]") }).last().getByRole("button").first();
     const y = (await head.boundingBox()).y;
     await head.click();
     await sleep(300);

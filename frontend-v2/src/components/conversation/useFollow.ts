@@ -327,6 +327,10 @@ export function useFollow() {
   // it: older entries, a picture, the button that led there. Browsers that
   // anchor by themselves are switched off for this box (`overflow-anchor`).
   useLayoutEffect(keep);
+  // At once, not with the next growth, which can be long after.
+  useLayoutEffect(() => {
+    if (following.current && !pressed.current && isDrawnAnew()) toEnd();
+  });
 
   // Something is opened or closed: the tapped row, not the end, is what the
   // reader looks at now.
