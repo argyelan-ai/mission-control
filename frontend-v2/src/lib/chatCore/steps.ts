@@ -48,7 +48,8 @@ export interface Step {
   note?: Note;
 }
 
-const STEP_KIND: Record<ToolKind, StepKind> = { read: "read", edit: "edit", delete: "edit", move: "edit", search: "search", execute: "command", think: "tool", fetch: "web", other: "tool" };
+/** The sort of a tool, as a kind of the chain (one list; the chat list reads it too). */
+export const STEP_KIND: Record<ToolKind, StepKind> = { read: "read", edit: "edit", delete: "edit", move: "edit", search: "search", execute: "command", think: "tool", fetch: "web", other: "tool" };
 
 /** Characters that turn the direction of the text around them, or cannot be
  *  seen at all. In a name or a command they make it look like another one, so

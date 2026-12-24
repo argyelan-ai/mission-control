@@ -442,3 +442,36 @@ def _keys_of(agent: Any, copy: Path, size: int | None = None) -> frozenset[str]:
         with open(copy, "rb") as src, open(part, "wb") as dst:
             dst.write(src.read(size))
         return _keys_of(agent, part)
+
+
+async def open_files_for(db: AsyncSession, wanted: list[tuple[uuid.UUID, uuid.UUID, str]]) -> dict[uuid.UUID, OpenFile]:
+    """The open files of many chats at once: ``(chat id, agent id, native
+    session id)`` in, ``chat id`` -> file out. An agent's journals are listed
+    once, however many of its chats are asked for; a chat whose file cannot be
+    found is left out, and one agent that cannot be looked at never hides the
+    others."""
+    from app.models.agent import Agent
+
+    by_agent: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {}
+    for chat_id, agent_id, native in wanted:
+        by_agent.setdefault(agent_id, []).append((chat_id, native))
+    if not by_agent:
+        return {}
+    agents = {a.id: agent_snapshot(a) for a in (await db.exec(select(Agent).where(Agent.id.in_(list(by_agent))))).all()}
+
+    def look() -> dict[uuid.UUID, OpenFile]:
+        found: dict[uuid.UUID, OpenFile] = {}
+        for agent_id, chats in by_agent.items():
+            if agent_id not in agents:
+                continue
+            try:
+                sources = {s.native_session_id: s for s in _journals_of(agents[agent_id])}
+            except Exception:  # noqa: BLE001 — one agent never hides the others
+                logger.warning("open files of agent %s: not found", agent_id, exc_info=True)
+                continue
+            for chat_id, native in chats:
+                if (source := sources.get(native)) is not None:
+                    found[chat_id] = OpenFile(source.path.with_name(f"{native}.open.json"), source.prepare)
+        return found
+
+    return await asyncio.to_thread(look)

@@ -6,7 +6,7 @@ import { IconFile } from "@tabler/icons-react";
 import type { ChatSession } from "@/lib/chatCore/session";
 import { Refused } from "@/lib/chatCore/transport";
 import type { ChatFile } from "@/lib/chatCore/types";
-import { cn } from "@/lib/utils";
+import { MentionList, MentionNote, MentionRow } from "./MentionList";
 
 /** Waits this long after the last keystroke before asking the server. */
 export const FILE_SEARCH_DEBOUNCE_MS = 120;
@@ -89,11 +89,6 @@ export interface FileMentionProps {
 /** The list above the field: files of this chat's folder, best match first. */
 export function FileMention({ id, files, status, truncated, active, onHover, onSelect }: FileMentionProps) {
   const t = useTranslations("conversation.files");
-  const list = useRef<HTMLDivElement>(null);
-  // Arrow keys may lead below the edge: the chosen row stays in sight.
-  useEffect(() => {
-    list.current?.querySelector("[aria-selected=true]")?.scrollIntoView?.({ block: "nearest" });
-  }, [active, files]);
   const message =
     files.length > 0
       ? null
@@ -106,49 +101,28 @@ export function FileMention({ id, files, status, truncated, active, onHover, onS
             : t("searching");
 
   return (
-    <div
-      ref={list}
-      id={id}
-      role="listbox"
-      aria-label={t("label")}
-      className="flex max-h-[40dvh] w-full flex-col overflow-y-auto hairline-b bg-ui-card p-1"
-    >
-      {truncated && status === "ready" ? (
-        <p role="status" className="px-2 py-1.5 text-xs text-ui-muted-foreground">
-          {t("more")}
-        </p>
-      ) : null}
+    <MentionList id={id} label={t("label")} active={active} count={files.length}>
+      {truncated && status === "ready" ? <MentionNote>{t("more")}</MentionNote> : null}
       {message ? (
-        <p role="status" className="px-2 py-1.5 text-xs text-ui-muted-foreground">
-          {message}
-        </p>
+        <MentionNote>{message}</MentionNote>
       ) : (
         files.map((file, i) => {
           const dir = file.path.slice(0, Math.max(0, file.path.length - file.name.length - 1));
-          const selected = i === active;
           return (
-            <button
+            <MentionRow
               key={file.path}
               id={`${id}-option-${i}`}
-              type="button"
-              role="option"
-              aria-selected={selected}
-              // The field keeps the focus, with it the caret and the phone's keyboard.
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => onHover(i)}
-              onClick={() => onSelect(file)}
-              className={cn(
-                "flex min-h-9 w-full min-w-0 touch:min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs",
-                selected ? "bg-ui-muted" : "hover:bg-ui-secondary",
-              )}
+              selected={i === active}
+              onHover={() => onHover(i)}
+              onSelect={() => onSelect(file)}
             >
               <IconFile aria-hidden stroke={1.75} className="size-3.5 shrink-0 text-ui-muted-foreground" />
               <span className="min-w-0 truncate font-mono text-ui-foreground">{file.name}</span>
               {dir ? <span className="min-w-0 flex-1 truncate font-mono text-ui-muted-foreground">{dir}</span> : null}
-            </button>
+            </MentionRow>
           );
         })
       )}
-    </div>
+    </MentionList>
   );
 }

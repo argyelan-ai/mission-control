@@ -714,6 +714,22 @@ body {
   transition-delay: 40ms;
 }
 
+/* ── Chat list: the live line under a row's title (ChatLiveLine.tsx). One small,
+   calm movement per kind of step; only transform and opacity, nothing leaves the
+   sign's own box, nothing moves sideways. */
+@keyframes live-breathe { 50% { transform: scale(1.09); opacity: 0.65; } }
+@keyframes live-scan { 0%, 100% { transform: translateY(-1.5px); } 50% { transform: translateY(1.5px); } }
+@keyframes live-swing { 0%, 100% { transform: rotate(-12deg); } 50% { transform: rotate(12deg); } }
+@keyframes live-blink { 0%, 45% { opacity: 1; } 55%, 95% { opacity: 0.35; } }
+@keyframes live-write { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(5deg); } }
+.live-sign { display: inline-flex; flex: none; }
+.live-sign > svg { animation: live-breathe 2s ease-in-out infinite; transform-origin: center; }
+.live-sign[data-kind="read"] > svg { animation: live-scan 1.8s ease-in-out infinite; }
+.live-sign[data-kind="search"] > svg { animation: live-swing 1.8s ease-in-out infinite; }
+.live-sign[data-kind="command"] > svg { animation: live-blink 1.2s linear infinite; }
+.live-sign[data-kind="edit"] > svg { animation: live-write 1.4s ease-in-out infinite; }
+.live-step { animation: fade-in 150ms ease-out; }
+
 /* ── Chevron as a handle: ONE icon that rotates (micro feedback 140 ms) */
 .chevron-turn {
   transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
@@ -849,6 +865,7 @@ body {
   .status-letter { background: none; color: #8fc1ff; }
   :root[data-theme="light"] .status-letter { background: none; color: var(--color-status-info); }
   .unfold, .unfold-inner, .chevron-turn { transition: none; }
+  .live-sign > svg, .live-step { animation: none; }
   .effort-fill[data-pending="true"], .effort-fill[data-settled="true"] { animation: none; }
   .animate-float { animation: none; }
   /* Tailwind's own looping animations aren't reduced-motion aware. The ones we
@@ -1033,6 +1050,36 @@ body {
 .pl-safe   { padding-left: env(safe-area-inset-left); }
 .pr-safe   { padding-right: env(safe-area-inset-right); }
 .px-safe   { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+
+/* The safe-area contract (iPhone 15 and up, installed app with
+   `black-translucent`: the page lies under the status bar and the island).
+   Whatever sticks to a screen edge takes the inset from here, never from a
+   number of its own. All of them read env(), which is 0 without a notch, on
+   the desktop and in a browser tab, so nothing moves there.
+   - top bar of its own height (a chat header): an empty `<div aria-hidden
+     className="h-inset-top" />` right above it. A padding on the bar itself
+     would change the height you gave it (and the 1px border) on every screen
+   - sides in landscape: `px-safe` (the app shell has it, so a page inside
+     does not need it again; a fixed layer outside the shell does)
+   - a fixed layer with a gap to every edge (dialog): `p-edge`
+   - a sheet that grows from the bottom: `max-height` from `--sheet-top-gap`
+     so its top never reaches under the island */
+.h-inset-top { height: env(safe-area-inset-top, 0px); flex-shrink: 0; }
+.p-edge {
+  padding:
+    max(1rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))
+    max(1rem, env(safe-area-inset-right, 0px))
+    max(1rem, env(safe-area-inset-bottom, 0px))
+    max(1rem, env(safe-area-inset-left, 0px));
+}
+/* Bottom right corner layer (toasts): 1rem from the edge, clear of the home bar. */
+.toast-corner {
+  bottom: max(1rem, calc(env(safe-area-inset-bottom, 0px) + 0.5rem));
+  right: max(1rem, env(safe-area-inset-right, 0px));
+}
+:root {
+  --sheet-top-gap: calc(env(safe-area-inset-top, 0px) + 0.5rem);
+}
 
 /* Touch target minimum (WCAG 2.5.5) */
 .min-h-touch { min-height: 44px; }

@@ -174,7 +174,7 @@ function PictureViewer({
           finalFocus={returnFocus}
           aria-label={item.name}
           data-testid="picture-viewer"
-          className="ui-scope ui-focus-none fixed inset-0 z-200 flex flex-col bg-ui-background pt-safe pb-safe"
+          className="ui-scope ui-focus-none fixed inset-0 z-200 flex flex-col bg-ui-background px-safe pt-safe pb-safe"
           onClick={(e) => {
             if (e.target === e.currentTarget) onCloseRef.current();
           }}

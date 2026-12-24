@@ -150,7 +150,7 @@ export default function AppShell({
     <VoiceProvider>
     <MobileNavProvider>
     <div
-      className="flex overflow-hidden relative app-shell-height"
+      className="flex overflow-hidden relative app-shell-height px-safe"
       style={{ backgroundColor: "var(--color-p2-bg)" }}
     >
       {/* Skip link (a11y): the first tab stop on a chat page. Invisible until
@@ -185,7 +185,7 @@ export default function AppShell({
           More and the user (components/layout/ChatSidebar.tsx). The Shell v4
           page tree (Sidebar.tsx) left the shell; its pages sit in
           Settings › More. */}
-      <div className="hidden md:flex h-full relative z-10 p-2 pr-0">
+      <div className="hidden md:flex h-full relative z-10 p-2 pr-0 pt-safe pb-safe">
         <ChatSidebar />
       </div>
 

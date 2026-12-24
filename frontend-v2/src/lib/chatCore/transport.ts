@@ -10,7 +10,7 @@
 import { BASE_URL, getToken } from "@/lib/authToken";
 import { withStreamTicket } from "@/lib/streamTicket";
 import { attachments, cleanState, whoOf } from "./clean";
-import type { ChatEntry, ChatFileList, ChatStateDoc, Delivery, EntriesPage, Known, LivePart, Origin, SentAttachment } from "./types";
+import type { ChatCommandList, ChatEntry, ChatFileList, ChatStateDoc, Delivery, EntriesPage, Known, LivePart, Origin, SentAttachment } from "./types";
 
 /** The server answered "no". `reason` is a code the view translates. */
 export interface Stopped {
@@ -146,6 +146,8 @@ export interface Transport {
   setEffort(level: string): Promise<void>;
   /** Tries to start the agent's program now instead of at its next time. */
   openNow(): Promise<void>;
+  /** Slash commands of this chat's program (`name` without the slash). */
+  commands(signal: AbortSignal): Promise<ChatCommandList>;
   /** Files of this chat's folder matching `query` (empty: shallow first), best
    *  first. Refused with `no_workspace` when the chat has no readable folder. */
   files(query: string, signal: AbortSignal): Promise<ChatFileList>;
@@ -185,7 +187,7 @@ function readClock(date: string | null) {
   if (Number.isFinite(off)) clockOffset = Math.abs(off) < 2_000 ? 0 : off;
 }
 
-async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_MS): Promise<T> {
+export async function call<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_MS): Promise<T> {
   const limit = AbortSignal.timeout(timeout);
   let res: Response;
   let body: string;
@@ -272,6 +274,7 @@ export function httpTransport(chatId: string): Transport {
     setMode: (mode) => post("/mode", { mode }),
     setEffort: (level) => post("/effort", { level }),
     openNow: () => post("/open", {}),
+    commands: (signal) => call(`${base}/commands`, { signal }),
     files: (query, signal) => call(`${base}/files?q=${encodeURIComponent(query)}`, { signal }),
     upload: (file, signal) => {
       const form = new FormData();

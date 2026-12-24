@@ -6790,6 +6790,24 @@
       "other": "Tool",
       "permission": "Permission"
     },
+    "doing": {
+      "read": "Reads a file",
+      "readNamed": "Reads {name}",
+      "edit": "Changes a file",
+      "editNamed": "Changes {name}",
+      "delete": "Deletes a file",
+      "deleteNamed": "Deletes {name}",
+      "move": "Moves a file",
+      "moveNamed": "Moves {name}",
+      "search": "Searches",
+      "execute": "Runs a command",
+      "fetch": "Opens a web page",
+      "other": "Uses a tool",
+      "agent": "A helper works",
+      "think": "Thinks",
+      "say": "Writes the answer",
+      "works": "Works"
+    },
     "step": {
       "writes": "Writes",
       "prepares": "Prepares",
@@ -6842,6 +6860,13 @@
       "noFolder": "This chat has no folder.",
       "error": "The files cannot be read right now.",
       "more": "Only part of a large folder was searched."
+    },
+    "commands": {
+      "label": "Commands",
+      "searching": "Searching …",
+      "none": "No command matches.",
+      "empty": "This program reports no commands.",
+      "error": "The commands cannot be read right now."
     },
     "message": {
       "resent": "Sent once more, as a new message",
@@ -6986,6 +7011,36 @@
       "escAgain": "Esc again stops the agent",
       "placeholderEmpty": "What is it about?",
       "stopOpen": "Stop not confirmed: nobody can say whether it arrived"
+    },
+    "dictation": {
+      "mic": "Dictate",
+      "micOff": "Dictation is off right now",
+      "micBlocked": "Microphone blocked",
+      "discard": "Discard",
+      "done": "Done",
+      "retry": "Try again",
+      "writeIt": "Write it",
+      "recording": "Recording",
+      "recordingNow": "Recording. Say what you want to write.",
+      "writing": "Writing …",
+      "kept": "Recording {clock}",
+      "inserted": "Text added to the message. Nothing was sent.",
+      "smoothed": "Smoothed.",
+      "showOriginal": "Show original",
+      "original": "Original, as spoken.",
+      "useSmoothed": "Use smoothed",
+      "slow": "Smoothing took too long. The text is as you said it.",
+      "off": "Dictation is off right now. Try again later.",
+      "failed": "Could not turn the recording into text. It is kept on this device.",
+      "offline": "No connection. The recording stays here.",
+      "tooLong": "The recording is too long to turn into text.",
+      "interrupted": "Recording interrupted. Write what there is?",
+      "silence": "Nothing heard.",
+      "denied": "The microphone is blocked. Allow it in the browser settings, then tap the microphone again.",
+      "insecure": "The microphone only works with HTTPS. Open the address with https://",
+      "unsupported": "This browser cannot record.",
+      "noMic": "No microphone could be used.",
+      "limit": "Already 5 minutes. At {minutes} minutes the recording is written automatically."
     },
     "todo": {
       "progress": "{done} of {total} done",
