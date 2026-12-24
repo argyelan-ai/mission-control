@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -413,6 +413,10 @@ class Settings(BaseSettings):
     # Qdrant: service name on the Docker network
     qdrant_host: str = "qdrant"
     qdrant_port: int = 6333
+    # Key the search database asks for (QDRANT_API_KEY in .env, made by setup.sh).
+    # A SecretStr, so it never shows in a repr, a dump or a log line. Empty = send
+    # none (only right for a database started without a key).
+    qdrant_api_key: SecretStr = SecretStr("")
 
     # Phase 5 MSY-02: cosine similarity threshold for MERGE badge
     # Plan 05-05 consumes this in _find_merge_candidate; tunable post-soak.

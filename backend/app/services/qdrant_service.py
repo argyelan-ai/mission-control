@@ -28,16 +28,35 @@ Usage:
 """
 import asyncio
 import logging
+import warnings
 from typing import Optional
 
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.http import models as qmodels
 
 from app.config import Settings
+from app.services.qdrant_errors import describe_qdrant_error  # noqa: F401 — re-exported
 
 logger = logging.getLogger("mc.qdrant")
 
 EMBED_DIM = 768
+
+
+def make_qdrant_client(settings: Settings) -> AsyncQdrantClient:
+    """The one place a client for the search database is built, so every real
+    user sends the key. The connection is plain http on a network with no way
+    out; the library's "key over an insecure connection" warning would only add
+    noise to every start."""
+    key = settings.qdrant_api_key.get_secret_value() or None
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Api key is used with an insecure connection")
+        return AsyncQdrantClient(
+            host=settings.qdrant_host,
+            port=settings.qdrant_port,
+            api_key=key,
+            https=False,
+        )
+
 
 LAYER_COLLECTIONS = {
     "semantic": "memory_semantic",
@@ -55,10 +74,7 @@ class QdrantService:
 
     async def _get_client(self) -> AsyncQdrantClient:
         if self._client is None:
-            self._client = AsyncQdrantClient(
-                host=self._settings.qdrant_host,
-                port=self._settings.qdrant_port,
-            )
+            self._client = make_qdrant_client(self._settings)
         return self._client
 
     async def ensure_collections(self) -> None:
@@ -138,6 +154,11 @@ class QdrantService:
                 # Pre-existing index OR transient failure — both safe to log+continue.
                 # Qdrant returns 200 with "already exists" for idempotent re-creates,
                 # but the client lib may surface this as an exception in some versions.
+                if getattr(e, "status_code", None) in (401, 403):
+                    # Not "already there": the key is wrong. Say so at a level
+                    # that is seen, once, and stop trying the other indexes.
+                    logger.warning("Qdrant payload index setup: %s", describe_qdrant_error(e))
+                    return
                 logger.debug(
                     "Payload index %s.%s already present or error: %s",
                     coll, field, e,
@@ -178,7 +199,7 @@ class QdrantService:
                 points_selector=qmodels.PointIdsList(points=[memory_id]),
             )
         except Exception as e:
-            logger.warning("Qdrant delete failed for %s/%s: %s", layer, memory_id, e)
+            logger.warning("Qdrant delete failed for %s/%s: %s", layer, memory_id, describe_qdrant_error(e))
 
     async def query(
         self,
@@ -232,7 +253,7 @@ class QdrantService:
             )
             results = response.points
         except Exception as e:
-            logger.warning("Qdrant query_points failed for %s: %s", layer, e)
+            logger.warning("Qdrant query_points failed for %s: %s", layer, describe_qdrant_error(e))
             return []
 
         hits = [

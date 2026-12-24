@@ -35,6 +35,7 @@ else
   DB_PASSWORD=$(openssl rand -hex 16)
   JWT_SECRET_KEY=$(openssl rand -hex 32)
   REDIS_PASSWORD=$(openssl rand -hex 16)
+  QDRANT_API_KEY=$(openssl rand -hex 32)
   # Fernet key for the secrets vault (32 bytes, url-safe base64)
   SECRETS_ENCRYPTION_KEY=$(python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())' 2>/dev/null \
       || openssl rand -base64 32 | tr '+/' '-_' | cut -c1-44)
@@ -44,6 +45,7 @@ else
   sed_i "s|^DB_PASSWORD=.*|DB_PASSWORD=$DB_PASSWORD|" .env
   sed_i "s|^JWT_SECRET_KEY=.*|JWT_SECRET_KEY=$JWT_SECRET_KEY|" .env
   sed_i "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=$REDIS_PASSWORD|" .env
+  sed_i "s|^QDRANT_API_KEY=.*|QDRANT_API_KEY=$QDRANT_API_KEY|" .env
   sed_i "s|^SECRETS_ENCRYPTION_KEY=.*|SECRETS_ENCRYPTION_KEY=$SECRETS_ENCRYPTION_KEY|" .env
   sed_i "s|^INTERNAL_BOOTSTRAP_SECRET=.*|INTERNAL_BOOTSTRAP_SECRET=$INTERNAL_BOOTSTRAP_SECRET|" .env
 
@@ -65,6 +67,7 @@ else
   echo "   DB_PASSWORD:            ${DB_PASSWORD:0:8}..."
   echo "   JWT_SECRET_KEY:         ${JWT_SECRET_KEY:0:8}..."
   echo "   REDIS_PASSWORD:         ${REDIS_PASSWORD:0:8}..."
+  echo "   QDRANT_API_KEY:         ${QDRANT_API_KEY:0:8}..."
   echo "   SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:0:8}..."
   echo "   INTERNAL_BOOTSTRAP_SECRET: ${INTERNAL_BOOTSTRAP_SECRET:0:8}..."
   echo "   HOST_UID:               $(id -u)"
@@ -96,6 +99,17 @@ fi
 # so backfill it here. Afterwards run `bash scripts/start-all.sh`, which
 # rewrites docker/.env.shared, through which the containers get the value.
 grep -q '^INTERNAL_BOOTSTRAP_SECRET=' .env || { echo "INTERNAL_BOOTSTRAP_SECRET=$(openssl rand -hex 32)" >> .env; echo "✅ backfilled INTERNAL_BOOTSTRAP_SECRET (newly generated — now run scripts/start-all.sh)"; }
+
+# The search database (qdrant) asks for a key. An .env from before it has no
+# line, or an empty one (a hand-copied .env.example): both get a new key,
+# appended, because a later line wins and the file is never rewritten. Existing
+# index data stays: the key only guards the door. After this, follow
+# docs/setup/qdrant-key.md to recreate qdrant, backend and mc-worker.
+# The last line counts, and a pair of empty quotes is empty too.
+if [ -z "$(grep -E '^[[:space:]]*(export[[:space:]]+)?QDRANT_API_KEY=' .env | tail -n 1 | cut -d= -f2- | tr -d "\"'[:space:]")" ]; then
+  echo "QDRANT_API_KEY=$(openssl rand -hex 32)" >> .env
+  echo "✅ backfilled QDRANT_API_KEY (newly generated — now follow docs/setup/qdrant-key.md)"
+fi
 
 # Your own agent fleet. Same pattern as .env from .env.example above, and for
 # the same reason: docker/docker-compose.agents.yml has to exist BEFORE the

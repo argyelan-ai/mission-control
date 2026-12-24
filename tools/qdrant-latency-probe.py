@@ -8,15 +8,14 @@ after the agent_id + board_id payload index lands; capture both numbers in
 Roadmap Success Criterion 3: latency drops by an order of magnitude on a
 500+-entry collection.
 
-Run inside the backend venv (imports app.config.Settings):
-  cd $HOME/Workspace/Projects/mission-control
-  source backend/.venv/bin/activate
-  python3 tools/qdrant-latency-probe.py [board_id]
+Run it inside the backend container: qdrant stands on a network of its own
+and publishes no port, so the host cannot reach it. The container has the host
+name and the key (QDRANT_API_KEY) already:
+  docker compose exec -T -u mcuser backend python - [board_id] < tools/qdrant-latency-probe.py
 
-Env overrides (default targets the docker-compose host-published port):
-  QDRANT_HOST   default: 127.0.0.1   (Settings.qdrant_host says "qdrant"
-                                      which only resolves inside the
-                                      backend container — useless on host)
+Env overrides (QDRANT_HOST + QDRANT_PORT together, for a database you started
+yourself; QDRANT_API_KEY is read from the environment or the settings):
+  QDRANT_HOST   default: Settings.qdrant_host ("qdrant")
   QDRANT_PORT   default: 6333
 
 If [board_id] is omitted, the probe auto-discovers the board_id with the
@@ -31,9 +30,9 @@ import sys
 import time
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# Allow `import app.*` when run from repo root
-sys.path.insert(0, str(PROJECT_ROOT / "backend"))
+# Allow `import app.*` when run from a checkout (inside the container it is there).
+if "__file__" in globals():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
 from qdrant_client import AsyncQdrantClient  # noqa: E402
 from qdrant_client.http import models as qmodels  # noqa: E402
@@ -45,27 +44,19 @@ EMBED_DIM = 768
 
 
 def _resolve_host_port() -> tuple[str, int]:
-    """Prefer explicit env, fall back to localhost (host-side default).
-
-    Settings.qdrant_host=`qdrant` only works inside the docker network;
-    running this probe from the host needs 127.0.0.1.
-    """
+    """Explicit env first, then the settings (the host name is the service name)."""
     host = os.environ.get("QDRANT_HOST")
     port = os.environ.get("QDRANT_PORT")
     if host and port:
         return host, int(port)
-    # Try to read app.config.Settings, but rewrite "qdrant" to "127.0.0.1"
-    # for host-side use.
-    try:
-        from app.config import Settings  # noqa: WPS433 — lazy
-        s = Settings()
-        cfg_host = s.qdrant_host
-        cfg_port = s.qdrant_port
-        if cfg_host == "qdrant":  # docker-DNS only — not reachable from host
-            cfg_host = "127.0.0.1"
-        return host or cfg_host, int(port) if port else cfg_port
-    except Exception:
-        return host or "127.0.0.1", int(port) if port else 6333
+    from app.config import Settings  # noqa: WPS433 — lazy
+    s = Settings()
+    return host or s.qdrant_host, int(port) if port else s.qdrant_port
+
+
+def _api_key() -> str | None:
+    from app.config import Settings  # noqa: WPS433 — lazy
+    return Settings().qdrant_api_key.get_secret_value() or None
 
 
 async def discover_busiest_board(client: AsyncQdrantClient) -> str | None:
@@ -96,7 +87,7 @@ async def discover_busiest_board(client: AsyncQdrantClient) -> str | None:
 async def probe(board_id: str | None) -> int:
     host, port = _resolve_host_port()
     print(f"Connecting to Qdrant at {host}:{port}", flush=True)
-    client = AsyncQdrantClient(host=host, port=port, timeout=10)
+    client = AsyncQdrantClient(host=host, port=port, timeout=10, api_key=_api_key(), https=False)
     try:
         if board_id is None:
             board_id = await discover_busiest_board(client)

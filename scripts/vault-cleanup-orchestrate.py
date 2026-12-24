@@ -136,10 +136,9 @@ async def phase_w2_titles(state: VaultCleanupState) -> None:
 async def phase_w3b_wikilinks(state: VaultCleanupState) -> None:
     state.log("INFO", "phase_w3b_wikilinks start")
     spark = SparkClient()
-    from qdrant_client import AsyncQdrantClient  # noqa: E402
     from app.config import Settings  # noqa: E402
-    _settings = Settings()
-    qdrant = AsyncQdrantClient(host=_settings.qdrant_host, port=_settings.qdrant_port)
+    from app.services.qdrant_service import make_qdrant_client  # noqa: E402
+    qdrant = make_qdrant_client(Settings())  # sends QDRANT_API_KEY
     result = await backfill_wikilinks(spark, qdrant, VAULT_ROOT, state)
     state.log("INFO", f"phase_w3b_wikilinks done: processed={result.processed} skipped={result.skipped} failed={result.failed}")
 
