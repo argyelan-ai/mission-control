@@ -77,7 +77,14 @@ async def let_go(session: AsyncSession, files: Iterable[uuid.UUID]) -> None:
 
 
 async def back_to_draft(session: AsyncSession, files: Iterable[uuid.UUID]) -> None:
-    """Their message was refused: like a file that no message has named yet."""
+    """Their message was refused: like a file that no message has named yet,
+    so its copy leaves the agent's working folder too (ADR-119)."""
+    from app.models.agent import Agent
+    from app.services import chat_attachment_shelf
+
     for ref in await _sent_by_chat(session, files):
         ref.uploaded_by = CHAT_DRAFT
         session.add(ref)
+        agent = await session.get(Agent, ref.agent_id) if ref.agent_id else None
+        if agent is not None:
+            chat_attachment_shelf.take_away(agent, [ref.id])

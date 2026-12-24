@@ -215,7 +215,7 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 89. [`backend/app/services/transcript_chat.py:1829`](../backend/app/services/transcript_chat.py#L1829)
 90. [`docs/decisions/090-chat-as-remote-control.md:64-68`](../docs/decisions/090-chat-as-remote-control.md#L64-L68)
 91. [`docker/omp-bridge/acp_chat_events.py:1457-1470`](../docker/omp-bridge/acp_chat_events.py#L1457-L1470)
-92. [`backend/app/services/chat_attachment_shelf.py:50-66`](../backend/app/services/chat_attachment_shelf.py#L50-L66)
+92. [`backend/app/services/chat_attachment_shelf.py:52-68`](../backend/app/services/chat_attachment_shelf.py#L52-L68)
 93. [`docs/decisions/119-chat-attachments-in-the-working-folder.md`](../docs/decisions/119-chat-attachments-in-the-working-folder.md)
 94. [`backend/app/services/claude_chat_runner.py:219-241`](../backend/app/services/claude_chat_runner.py#L219-L241)
 95. [`docs/specs/chat-over-acp.md:228-231`](../docs/specs/chat-over-acp.md#L228-L231)

@@ -1848,6 +1848,9 @@ async def _stored(chat, tmp_path, name: str, body: bytes = b"x", mime: str = "te
     ("../../etc/passwd", "_.._etc_passwd"),
     ("..\\..\\evil.sh", "_.._evil.sh"),
     ("...", "file"),
+    (". .", "file"),
+    (".. ..", "file"),
+    (" . .. . ", "file"),
 ])
 async def test_any_name_stays_one_line_and_inside_the_folder(chat, daemon, file, tmp_path, name, on_disk):
     import json as _json
@@ -1902,12 +1905,88 @@ async def test_the_same_message_again_puts_the_file_back_once(chat, daemon, file
     assert len(await rows()) == 1
 
 
-async def test_a_copy_goes_only_to_this_agents_place(chat, daemon, file, tmp_path, make_agent):
-    await make_agent(name="Other", slug="other", harness="omp")
-    file_id = await file.up()
+async def test_a_copy_goes_only_to_its_own_agents_place(chat, daemon, file, tmp_path, make_agent, client):
+    other = await make_agent(name="Other", slug="other", harness="omp")
+    _u, auth = await _user(role="admin")
+    async with _db() as s:
+        theirs = Chat(title="theirs", harness="omp", legacy_agent_id=other.id, agent_default=True)
+        s.add(theirs)
+        await s.commit()
+        their_chat = theirs.id
+    mine = await file.up()
+    up = await client.post(f"{BASE}/{their_chat}/attachments", headers=auth, files={"file": ("theirs.txt", b"t", "text/plain")})
+    their_file = up.json()["id"]
+    got = await client.post(f"{BASE}/{their_chat}/messages", headers=auth,
+                            json={"messageId": LATER, "text": "see", "attachments": [their_file]})
+    assert got.status_code == 200
     workspaces = tmp_path / ".mc" / "workspaces"
-    assert sorted(p.name for p in workspaces.iterdir()) == [chat.agent.slug]
-    assert [p.name for p in (workspaces / chat.agent.slug / "attachments").iterdir()] == [file_id]
+    assert [p.name for p in (workspaces / chat.agent.slug / "attachments").iterdir()] == [mine]
+    assert [p.name for p in (workspaces / "other" / "attachments").iterdir()] == [their_file]
+    got = await client.post(f"{BASE}/{chat.id}/messages", headers=auth,
+                            json={"messageId": str(uuid.uuid4()), "text": "x", "attachments": [their_file]})
+    assert got.json() == {"detail": {"reason": "attachment_unknown"}}, "another agent's file is not this place's"
+
+
+@pytest.mark.parametrize("where", ["attachments", "file folder"])
+async def test_a_link_the_agent_put_in_its_folder_is_never_followed(chat, daemon, file, tmp_path, where):
+    elsewhere = tmp_path / ".mc" / "agents"
+    elsewhere.mkdir(parents=True)
+    file_id = await file.up(message_id=None)
+    if where == "attachments":
+        file.shelf.parent.mkdir(parents=True)
+        file.shelf.symlink_to(elsewhere)
+    else:
+        file.shelf.mkdir(parents=True)
+        (file.shelf / file_id).symlink_to(elsewhere)
+    assert await chat.send("see", attachments=[file_id]) == _no(422, "attachment_unknown")
+    assert list(elsewhere.iterdir()) == [] and await rows() == [] and daemon.seen == []
+    async with _db() as s:
+        from app.services import chat_attachment_shelf
+
+        chat_attachment_shelf.take_away(await s.get(Agent, chat.agent.id), [uuid.UUID(file_id)])
+    assert elsewhere.is_dir(), "taking away never deletes through a link"
+
+
+async def test_the_folders_are_readable_for_the_agent_whatever_mcs_umask(chat, daemon, file):
+    import os
+
+    old = os.umask(0o077)
+    try:
+        file_id = await file.up()
+    finally:
+        os.umask(old)
+    assert (file.shelf.stat().st_mode & 0o777, (file.shelf / file_id).stat().st_mode & 0o777) == (0o755, 0o755)
+    assert (file.shelf / file_id / "shot.png").stat().st_mode & 0o777 == 0o644
+
+
+async def test_a_message_the_agent_refuses_leaves_no_copy(chat, daemon, file):
+    file_id = await file.up(message_id=None)
+    daemon.refuses = "queue_full"
+    assert await chat.send("see", attachments=[file_id]) == _no(409, "queue_full")
+    assert not (file.shelf / file_id).exists(), "a refused message's file is not the agent's to read"
+    daemon.refuses = None
+    assert (await chat.send("see", attachments=[file_id]))[0] == 200 and (file.shelf / file_id / "shot.png").is_file()
+
+
+async def test_what_the_agent_changed_in_its_copy_stays(chat, daemon, file):
+    file_id = await file.up()
+    (file.shelf / file_id / "shot.png").write_bytes(b"edited by the agent, longer")
+    daemon.restart()
+    async with _db() as s:
+        (await s.exec(select(ChatSentMessage))).one().state = "lost"
+        await s.commit()
+    assert (await chat.again())[0] == 200
+    assert (file.shelf / file_id / "shot.png").read_bytes() == b"edited by the agent, longer"
+
+
+async def test_copies_go_also_when_the_place_no_longer_takes_files(chat, daemon, file, monkeypatch):
+    from app.services import chat_attachment_shelf
+
+    file_id = await file.up()
+    monkeypatch.setattr(chat_attachment_shelf, "headless_chat_kind", lambda _agent: None)  # another harness now
+    async with _db() as s:
+        chat_attachment_shelf.take_away(await s.get(Agent, chat.agent.id), [uuid.UUID(file_id)])
+    assert list(file.shelf.iterdir()) == []
 
 
 async def test_a_place_without_a_folder_of_the_mac_refuses_files(chat, daemon, file, monkeypatch):

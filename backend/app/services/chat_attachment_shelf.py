@@ -12,9 +12,11 @@ own, that function changes; nothing that calls it does.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import shutil
+import stat
 import unicodedata
 import uuid
 from dataclasses import dataclass
@@ -79,8 +81,9 @@ def disk_name(original: str) -> str:
     """The name of the copy: the original as far as it is harmless. Never a
     folder, never hidden, never empty, on one line."""
     name = "".join("_" if ch in _OUT or _breaks(ch) else ch for ch in unicodedata.normalize("NFC", original))
-    name = name.strip().lstrip(".").strip() or "file"
-    return name
+    while name != (kept := name.strip().lstrip(".")):  # ". ." and ".. .." too: never "." or ".."
+        name = kept
+    return name or "file"
 
 
 def quoted(original: str) -> str:
@@ -118,10 +121,17 @@ def is_line(text: str) -> bool:
 
 
 # -- the copies --------------------------------------------------------------
+#
+# The working folder is the agent's: it can put a link where MC writes. So no
+# folder below it is followed when it is a link, and every step goes from
+# the folder opened before it (``dir_fd``), never by a path.
 
 
 class Missing(Exception):
-    """The stored file is gone or cannot be read."""
+    """The stored file is gone or cannot be read, or the copy cannot be made."""
+
+
+_NOFOLLOW_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 def _source(ref: ReferenceFile) -> str:
@@ -132,39 +142,107 @@ def _source(ref: ReferenceFile) -> str:
     return path
 
 
+def _folder(parent: int, name: str, *, make: bool) -> int:
+    """The folder ``name`` in ``parent``, never through a link."""
+    if make:
+        try:
+            os.mkdir(name, 0o755, dir_fd=parent)
+        except FileExistsError:
+            pass
+    fd = os.open(name, _NOFOLLOW_DIR, dir_fd=parent)
+    if make:
+        os.chmod(fd, 0o755)  # readable for the agent, whatever MC's umask is
+    return fd
+
+
+def _open_shelf(shelf: Shelf, *, make: bool) -> int:
+    """The attachments folder itself. Its parent, the working folder, is
+    the place's mount and is MC's to make."""
+    if make:
+        shelf.host.parent.mkdir(parents=True, exist_ok=True)
+    top = os.open(shelf.host.parent, _NOFOLLOW_DIR)
+    try:
+        return _folder(top, shelf.host.name, make=make)
+    finally:
+        os.close(top)
+
+
 def _put(shelf: Shelf, ref: ReferenceFile) -> None:
     source = _source(ref)
-    folder = shelf.host / str(ref.id)
-    target = folder / disk_name(ref.original_name)
+    name = disk_name(ref.original_name)
     try:
-        if target.is_file() and not target.is_symlink() and target.stat().st_size == os.path.getsize(source):
-            return  # a repeat of the same message: it is there
-        folder.mkdir(parents=True, exist_ok=True)
-        part = folder / f".{uuid.uuid4().hex}.part"
+        attachments = _open_shelf(shelf, make=True)
         try:
-            shutil.copyfile(source, part)  # a copy, never a link: what the agent changes is its own
-            os.chmod(part, 0o644)
-            os.replace(part, target)
+            folder = _folder(attachments, str(ref.id), make=True)
         finally:
-            part.unlink(missing_ok=True)
+            os.close(attachments)
+        try:
+            try:
+                there = os.stat(name, dir_fd=folder, follow_symlinks=False)
+            except FileNotFoundError:
+                there = None
+            if there is not None and stat.S_ISREG(there.st_mode):
+                return  # there already: what the agent changed in it is its own
+            part = f".{uuid.uuid4().hex}.part"
+            out = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=folder)
+            os.fchmod(out, 0o644)
+            try:
+                with open(source, "rb") as src, os.fdopen(out, "wb") as dst:
+                    shutil.copyfileobj(src, dst, 1024 * 1024)
+                os.replace(part, name, src_dir_fd=folder, dst_dir_fd=folder)
+            finally:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(part, dir_fd=folder)
+        finally:
+            os.close(folder)
     except OSError as exc:
         raise Missing(str(ref.id)) from exc
 
 
 async def put(shelf: Shelf, refs: Iterable[ReferenceFile]) -> None:
     """Every file where the agent reads it, before the message leaves.
-    :class:`Missing` when one of them cannot be put there."""
+    :class:`Missing` when one of them cannot be put there; the copies this
+    call made are gone again then."""
     refs = list(refs)
-    await asyncio.to_thread(lambda: [_put(shelf, ref) for ref in refs])
+
+    def run() -> None:
+        made = []
+        try:
+            for ref in refs:
+                _put(shelf, ref)
+                made.append(ref.id)
+        except Missing:
+            _take(shelf, made)
+            raise
+
+    await asyncio.to_thread(run)
+
+
+def _take(shelf: Shelf, file_ids: Iterable[uuid.UUID]) -> None:
+    try:
+        attachments = _open_shelf(shelf, make=False)
+    except OSError:
+        return  # no folder, or a link in its place: nothing of MC's there
+    try:
+        for file_id in file_ids:
+            with contextlib.suppress(OSError):
+                shutil.rmtree(str(file_id), dir_fd=attachments)  # never follows a link
+    finally:
+        os.close(attachments)
+
+
+def _any_shelf(agent: Any) -> Shelf | None:
+    """Where this agent's copies may lie, also when its place cannot take
+    files any more (another harness now): only to take them away."""
+    slug = getattr(agent, "slug", None)
+    if not slug or os.sep in slug or slug in (".", ".."):
+        return None
+    return shelf_of(agent) or Shelf(mc_home() / "workspaces" / slug / FOLDER, _CONTAINER_CWD / FOLDER)
 
 
 def take_away(agent: Any, file_ids: Iterable[uuid.UUID]) -> None:
     """The copies of these files go. Never raises: a copy that stays harms
     nobody but the disk."""
-    shelf = shelf_of(agent)
-    if shelf is None:
-        return
-    for file_id in file_ids:
-        folder = shelf.host / str(file_id)
-        if folder.is_dir() and not folder.is_symlink():
-            shutil.rmtree(folder, ignore_errors=True)
+    shelf = _any_shelf(agent)
+    if shelf is not None:
+        _take(shelf, list(file_ids))

@@ -53,10 +53,15 @@ In a chat of the chat core this is not enough:
    message is sent, or again, is refused with `attachment_unknown` before
    anything is stored or sent.
 4. **A copy, never a link.** What the agent changes in its copy is its own;
-   the store keeps the original. The same message again finds its copy and
-   gives the same bytes; a copy the agent removed is put back.
+   the store keeps the original. The same message again gives the same
+   bytes and keeps a copy that is there; a copy the agent removed is put
+   back. The working folder is the agent's, so MC follows no link in it:
+   every folder is opened without following links, step by step from the
+   one before.
 5. **The copies go with their files.** When the last row of a file goes
-   (a chat purged, ADR-117), its copy goes after the commit.
+   (a chat purged, ADR-117), its copy goes after the commit. A message the
+   agent refuses takes its copies back too, unless another message names
+   the file.
 6. **What the person sees is unchanged.** The view shows MC's words and the
    files beside them, never the line. The core recognises the new line and
    the old one wherever it compares what the agent heard with what MC sent.
