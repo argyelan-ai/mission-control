@@ -764,7 +764,8 @@ async def test_what_is_older_than_the_journal_comes_along(place, begin, where): 
 
 
 @pytest.mark.parametrize("hole", [False, True])
-@pytest.mark.parametrize("why", ["the journal is gone", "its first line is damaged", "today's copy is shorter", "today's copy is gone"])
+@pytest.mark.parametrize("why", ["the journal is gone", "its first line is damaged", "today's copy is shorter", "today's copy is gone",
+                                 "only the agent's own file is left"])
 async def test_late_rows_nobody_can_judge_are_set_aside_and_the_night_says_so(place, begin, used, why, hole):  # noqa: F811
     """``hole``: the session says something else already, and has room for one word."""
     own, chat_id, before = used.id, await begin(), await entries(used.id)
@@ -783,6 +784,8 @@ async def test_late_rows_nobody_can_judge_are_set_aside_and_the_night_says_so(pl
         paths["journal"].unlink()
     elif why == "its first line is damaged":
         paths["journal"].write_bytes(b"{x" + files[paths["journal"]][2:])
+    elif why == "only the agent's own file is left":
+        paths["today"].unlink()  # it stands for the copy, with other ids
     elif why == "today's copy is gone":
         paths["today"].unlink()
         paths["own"].unlink()
@@ -820,7 +823,7 @@ def _older_than_its_journal(chat_id) -> tuple[dict, str]:
                "message": {"role": "user", "content": [{"type": "text", "text": "From before the journal."}]}}
     sides["today"] = [sides["today"][0], earlier, *sides["today"][1:]]
     head = "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in sides["today"][:2])
-    sides["journal"][0]["copy"] = {"file": "x", "bytes": len(head.encode())}
+    sides["journal"][0]["copy"] = {**sides["journal"][0]["copy"], "bytes": len(head.encode())}
     return sides, "before-1:message:0"
 
 

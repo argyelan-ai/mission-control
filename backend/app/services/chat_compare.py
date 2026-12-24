@@ -65,6 +65,10 @@ class ChatReport:
     delays: list[float] = field(default_factory=list)
     #: The version of the agent's program.
     version: str | None = None
+    #: The chat has no other record.
+    alone: bool = False
+    #: A sign the core has left says so, whoever writes meanwhile.
+    marked: bool = False
 
 
 @dataclass
@@ -249,6 +253,19 @@ async def _one(
     ``_NOT_ASKED``: it is not the ``only`` one asked for. ``_CoreAlone``:
     there is nothing to compare it with, and nothing is wrong with it.
     Else its report."""
+    one = await _looked_at(agent, adapter, root, files, only=only)
+    if isinstance(one, ChatReport) and one.verdict == NOT_EXPLAINED and not one.marked and await asyncio.to_thread(_went_on, files):
+        # The files were listed before, one was read after the other, and the
+        # core reads on: what differs is the time between two looks.
+        if one.alone:
+            return _CoreAlone(uuid.UUID(one.chat_id))
+        one.verdict, one.why = LATER, WENT_ON
+    return one
+
+
+async def _looked_at(
+    agent: Any, adapter: Any, root: Path, files: _Files, *, only: uuid.UUID | None = None,
+) -> Any:
     native = files.native
     async with database.async_session_maker() as db:
         found = await chat_journals.whose(db, agent.id, files.journal) if files.journal is not None else (
@@ -276,7 +293,7 @@ async def _one(
         return out
     size = await asyncio.to_thread(_whole, files.journal)
     core = await _core_side(chat.id, native)
-    fresh = await asyncio.to_thread(_changes_now, files)
+    fresh = datetime.now(timezone.utc) - files.changed < _PATIENCE
     if (behind := _not_read_so_far(core, size)) is not None:
         out.verdict = LATER if fresh else NOT_EXPLAINED
         out.why = behind
@@ -285,6 +302,7 @@ async def _one(
     out.version = (row.journal_state or {}).get("version")
     if row.last_error:
         out.differences.append(_noted(row.last_error))
+        out.marked = True
     if (row.journal_state or {}).get("turns"):
         out.verdict, out.why = LATER, TURN_OPEN
         return out
@@ -317,7 +335,7 @@ async def _one(
         out.why = "The agent's own file of this session is not there, so nobody can tell whether both records lost something."
         return out
     if await asyncio.to_thread(_whole, files.journal) != size:
-        out.verdict, out.why = LATER, "It went on while it was being compared."
+        out.verdict, out.why = LATER, WENT_ON
         return out
     result, out.before, out.delays = seen
     out.differences += result.differences
@@ -328,11 +346,13 @@ async def _one(
     return out
 
 
-def _changes_now(files: _Files) -> bool:
-    """Asked when it is needed: the list of the files can be minutes old, and
-    a chat that rested then may be written in at this moment."""
-    changed = max(filter(None, (files.changed, _changed_at(files.journal), _changed_at(files.today))))
-    return datetime.now(timezone.utc) - changed < _PATIENCE
+WENT_ON = "It went on while it was being compared."
+
+
+def _went_on(files: _Files) -> bool:
+    """Has somebody written since the files were listed? That can be minutes
+    ago, and a chat that had rested for long is no exception."""
+    return any(at is not None and at > files.changed for at in map(_changed_at, (files.journal, files.today)))
 
 
 def _not_read_so_far(core: Any, size: int) -> str | None:
@@ -355,19 +375,19 @@ def _noted(error: str) -> cc.Difference:
 async def _alone(chat: Chat, files: _Files, out: ChatReport) -> ChatReport | _CoreAlone:
     """A session with nothing to hold it against. Its journal says by itself
     whether it is whole, and the core whether it has read all of it."""
+    out.alone = True
     core = await _core_side(chat.id, files.native)
     if core is not None and core[0].last_error:
         out.differences.append(_noted(core[0].last_error))
+        out.marked = True
         out.verdict = NOT_EXPLAINED
         return out
     if files.journal is None and core is not None:
         out.why = JOURNAL_GONE
         return out
-    if files.journal is None or home.core_rests():
+    if files.journal is None or home.core_rests() or datetime.now(timezone.utc) - files.changed < _PATIENCE:
         return _CoreAlone(chat.id)
     out.why = _not_read_so_far(core, await asyncio.to_thread(_whole, files.journal))
-    if await asyncio.to_thread(_changes_now, files):
-        return _CoreAlone(chat.id)  # somebody writes: the two looks were at two moments
     if out.why is not None:
         out.verdict = NOT_EXPLAINED
         return out

@@ -57,7 +57,9 @@ def lay(root: Path, sides: dict[str, list[dict]]) -> tuple[str, dict[str, Path]]
     folder = root / "--workspace--"
     paths = {
         "journal": folder / ".mc" / "journal" / f"{native}.jsonl",
-        "today": folder / ".mc" / f"2026-12-22T20-04-13_{native}.jsonl",
+        # The journal names the copy it began beside.
+        "today": folder / ".mc" / (((next(iter(sides["journal"]), {}).get("copy") or {}).get("file"))
+                                   or f"2026-12-22T20-04-13_{native}.jsonl"),
         "own": folder / f"2026-12-22T20-04-12-395Z_{native}.jsonl",
     }
     for side, path in paths.items():

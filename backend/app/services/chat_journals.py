@@ -413,6 +413,11 @@ async def _cut(agent: Any, journal: Path) -> Cut:
         if copy is None:
             return Cut()
         size = first["copy"].get("bytes") if isinstance(first["copy"], dict) else None
+        named = first["copy"].get("file") if isinstance(first["copy"], dict) else None
+        if isinstance(named, str) and named != copy.name:
+            # The agent's own file stands for a copy that is gone, or a new
+            # copy was begun: its entries have other ids, or other places.
+            raise CutUnknown("today's copy is not the one the journal began beside")
         if first["copy"] is not None and (not isinstance(size, int) or isinstance(size, bool)):
             raise CutUnknown("its journal does not say how long today's copy was")
         try:

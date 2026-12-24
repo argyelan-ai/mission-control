@@ -26,6 +26,7 @@ from tests.test_chat_record import flag_on, host_home  # noqa: F401 — fixtures
 pytestmark = pytest.mark.asyncio
 
 NOW = datetime(2026, 12, 24, 4, 10, tzinfo=timezone.utc)
+EARLY = NOW - timedelta(hours=1)
 DAY = timedelta(days=1)
 
 
@@ -34,6 +35,7 @@ def night(client, monkeypatch):
     """One night with the given verdicts; ``night.asked``: since when."""
     monkeypatch.setattr(settings, "chat_core_mode", "shadow")
     monkeypatch.setattr(database, "async_session_maker", _db)
+    nights._waited.clear()
 
     async def run(*chats, now=NOW, fails=None):
         async def compare_all(*, since, chat_id=None):
@@ -61,9 +63,44 @@ async def _kept() -> list[ActivityEvent]:
     ([compare.LATER, compare.NOT_EXPLAINED], nights.DIFFERS),
 ])
 async def test_only_what_was_compared_without_a_difference_is_clean(night, chats, word):
-    assert nights.verdict_of(await night(*chats)) == word
+    assert nights.verdict_of(await night(*chats, now=NOW + timedelta(hours=2))) == word
     (event,) = await _kept()
     assert event.title.endswith(word) and event.severity == ("info" if word in (nights.CLEAN, nights.EMPTY) else "warning")
+
+
+async def test_a_night_waits_for_whoever_is_still_writing(night):
+    """One who writes at four in the morning costs no night."""
+    for n in range(3):
+        assert await night(compare.SAME, compare.LATER, now=EARLY + n * timedelta(minutes=10)) is None
+    assert await _kept() == []
+    assert nights.verdict_of(await night(compare.SAME, compare.SAME, now=EARLY + timedelta(minutes=30))) == nights.CLEAN
+
+
+@pytest.mark.parametrize("ends", ["after so many rounds", "at six"])
+async def test_but_not_for_ever(night, ends):
+    if ends == "at six":
+        assert await night(compare.LATER, now=EARLY) is None
+        said = await night(compare.LATER, now=EARLY.replace(hour=5, minute=0))
+    else:
+        for n in range(nights.AGAIN - 1):
+            assert await night(compare.LATER, now=EARLY + n * timedelta(minutes=1)) is None
+        said = await night(compare.LATER, now=EARLY + timedelta(minutes=9))
+    assert nights.verdict_of(said) == nights.NOT_CHECKED and "still going on" in said["why"]
+    assert await night(compare.SAME) is None and len(await _kept()) == 1, "it is written, and stays"
+    assert "still going on" in await nights.as_text(1, now=NOW)
+
+
+@pytest.mark.parametrize("bad", [compare.NOT_EXPLAINED, compare.NOT_CHECKED])
+@pytest.mark.parametrize("before", [0, 2])
+async def test_what_is_really_open_is_written_at_once_and_no_later_round_washes_it_off(night, bad, before):
+    for n in range(before):
+        assert await night(compare.LATER, now=EARLY + n * timedelta(minutes=10)) is None
+    said = await night(compare.SAME, compare.LATER, bad, now=EARLY + timedelta(minutes=30))
+    assert nights.verdict_of(said) == (nights.DIFFERS if bad == compare.NOT_EXPLAINED else nights.NOT_CHECKED)
+    for n in range(4, 8):
+        assert await night(compare.SAME, now=EARLY + n * timedelta(minutes=10)) is None
+    (kept,) = await _kept()
+    assert kept.detail["verdicts"][bad] == 1
 
 
 async def test_every_night_compares_all_there_is_once(night):
