@@ -22,6 +22,7 @@ import type { HeadRun } from "@/lib/heads";
 import { openHeadQuestions } from "@/lib/inbox";
 import { isAgentWorking } from "@/lib/agentStatus";
 import { chatEntryHref, type ChatKind } from "@/lib/chatHistory";
+import { openIn } from "@/lib/chatDoor";
 
 /** waiting = the operator has to act · working = a turn runs · off = the
  *  agent's session is not running (not started, switched off, heartbeat
@@ -106,7 +107,7 @@ export type ChatListInput = {
   /** Chats of MC's chat record; empty while the record is off. */
   recordChats?: Pick<
     RecordChat,
-    "id" | "title" | "harness" | "legacyAgentId" | "agentDefault" | "archived" | "lastActivityAt" | "createdAt"
+    "id" | "title" | "harness" | "legacyAgentId" | "agentDefault" | "archived" | "lastActivityAt" | "createdAt" | "core"
   >[];
 };
 
@@ -124,6 +125,13 @@ function later(a: string | null | undefined, b: string | null | undefined): stri
 export function buildChatList(input: ChatListInput, now: Date = new Date()): ChatListEntry[] {
   const pending = new Set(input.approvals.filter((a) => a.status === "pending").map((a) => a.agent_id));
   const entries: ChatListEntry[] = [];
+  // The agent row stands for its own chat: in the chat core it opens in the
+  // new view, like any chat there (lib/chatDoor.ts).
+  const ownChat = new Map(
+    (input.recordChats ?? [])
+      .filter((c) => c.agentDefault && c.legacyAgentId)
+      .map((c) => [c.legacyAgentId as string, c] as const),
+  );
 
   for (const agent of input.agents) {
     if (agent.status === "archived") continue;
@@ -144,7 +152,7 @@ export function buildChatList(input: ChatListInput, now: Date = new Date()): Cha
           : isAgentWorking(agent.status)
             ? "working"
             : "idle",
-      href: chatEntryHref("agent", agent.id),
+      href: openIn(ownChat.get(agent.id), chatEntryHref("agent", agent.id)),
     });
   }
 
@@ -153,7 +161,8 @@ export function buildChatList(input: ChatListInput, now: Date = new Date()): Cha
   // order (the record sorts by activity, so writing in one chat would
   // renumber the others). The agent's default chat IS the agent row; an
   // archived chat, one of an agent not listed, or one of a harness whose
-  // daemon holds no further chats (only omp does) shows nothing.
+  // daemon holds no further chats (only omp does; a chat of the core is
+  // listed whatever its harness) shows nothing.
   const listed = new Map(
     input.agents.filter((a) => a.status !== "archived").map((a) => [a.id, a] as const),
   );
@@ -161,7 +170,9 @@ export function buildChatList(input: ChatListInput, now: Date = new Date()): Cha
     (c) =>
       !c.agentDefault &&
       !c.archived &&
-      c.harness === FURTHER_CHAT_HARNESS &&
+      // A chat of the core is listed whatever its harness: the core said it
+      // keeps it (it refuses a harness without a journal).
+      (c.harness === FURTHER_CHAT_HARNESS || c.core === true) &&
       c.legacyAgentId &&
       listed.has(c.legacyAgentId),
   );
@@ -191,7 +202,7 @@ export function buildChatList(input: ChatListInput, now: Date = new Date()): Cha
       at: chat.lastActivityAt ?? chat.createdAt ?? null,
       // The agent's state is its own chat's; a further chat claims none.
       state: "idle",
-      href: `${chatEntryHref("agent", agent.id)}&chat=${encodeURIComponent(chat.id)}`,
+      href: openIn(chat, `${chatEntryHref("agent", agent.id)}&chat=${encodeURIComponent(chat.id)}`),
       chatId: chat.id,
       ordinal: ownTitle ? undefined : n,
     });

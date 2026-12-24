@@ -80,3 +80,44 @@ export function takeDirectLoad(): boolean {
     return false;
   }
 }
+
+/* ── Where the app was before (the new chat view, `/chat`) ──
+ * `/chat` is a page of its own: it cannot see the sessions page's history
+ * steps. The last two routes the app showed tell it whether the chats list is
+ * the entry right behind it (opened from the list) or not (a notification,
+ * /home's drawer, a typed address). Pages note themselves (AppShell by path,
+ * the sessions page and `/chat` with their query). */
+const routes: string[] = [];
+
+export function noteRoute(url: string): void {
+  if (routes[routes.length - 1] === url) return;
+  routes.push(url);
+  if (routes.length > 2) routes.shift();
+}
+
+/** The route before the current one was the chats list (the sessions page
+ *  naming no chat and no draft). */
+export function cameFromChatList(): boolean {
+  const before = routes.length >= 2 ? routes[routes.length - 2] : null;
+  if (!before) return false;
+  const url = new URL(before, "http://app.invalid");
+  return url.pathname === "/sessions" && !["agent", "group", "head", "new", "pick"].some((k) => url.searchParams.has(k));
+}
+
+/** Runs `then` once the address shows `path`. The app router drops a
+ *  navigation that a second one overtakes before it lands, and a push to the
+ *  address that is still current becomes a replace: the list put in beneath
+ *  a chat (replace, then push) would be lost, so the push waits for the
+ *  replace to land. It waits only while the address is still where it
+ *  started: once the person is anywhere else, nothing is pushed over what
+ *  they opened. Gives up after `limit` ms (the list then stays). */
+export function whenAt(path: string, then: () => void, limit = 5000): void {
+  const until = Date.now() + limit;
+  const from = window.location.pathname;
+  const look = () => {
+    const now = window.location.pathname;
+    if (now === path) then();
+    else if (now === from && Date.now() < until) setTimeout(look, 30);
+  };
+  look();
+}

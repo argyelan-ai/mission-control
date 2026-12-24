@@ -324,6 +324,10 @@ describe("chat drawer (phone)", () => {
     expect(activeChatKey("/sessions", { kind: "agent", id: "a1" }, "c-2")).toBe("chat:c-2");
     expect(activeChatKey("/sessions", { kind: "agent", id: "a1" }, null)).toBe("agent:a1");
     expect(activeChatKey("/sessions", undefined, null)).toBeNull();
+    // the new chat view's page marks its chat the same way
+    expect(activeChatKey("/chat", { kind: "agent", id: "a1" }, "c-2")).toBe("chat:c-2");
+    expect(activeChatKey("/chat", { kind: "agent", id: "a1" }, null)).toBe("agent:a1");
+    expect(activeChatKey("/chatter", { kind: "agent", id: "a1" }, null)).toBeNull();
   });
 
   it("with the record off the list is the agents' list", async () => {
