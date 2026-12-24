@@ -11,7 +11,7 @@ Roadmap Success Criterion 3: latency drops by an order of magnitude on a
 Run it inside the backend container: qdrant stands on a network of its own
 and publishes no port, so the host cannot reach it. The container has the host
 name and the key (QDRANT_API_KEY) already:
-  docker compose exec -T backend python - [board_id] < tools/qdrant-latency-probe.py
+  docker compose exec -T -u mcuser backend python - [board_id] < tools/qdrant-latency-probe.py
 
 Env overrides (QDRANT_HOST + QDRANT_PORT together, for a database you started
 yourself; QDRANT_API_KEY is read from the environment or the settings):

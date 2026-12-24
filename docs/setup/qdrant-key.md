@@ -46,7 +46,7 @@ Run from the checkout the stack runs from, project `mission-control`.
 
 - The backend finds things. This lists the collections with the key it was given:
   ```
-  docker compose -p mission-control exec -T backend python -c "
+  docker compose -p mission-control exec -T -u mcuser backend python -c "
   import asyncio
   from app.config import Settings
   from app.services.qdrant_service import make_qdrant_client
@@ -57,7 +57,7 @@ Run from the checkout the stack runs from, project `mission-control`.
   It prints `memory_semantic`, `memory_agent`, `memory_episodic` (and `memory_vault`).
   Then run a search on the Memory page: it returns hits.
 - Without the key it is refused: from the backend container,
-  `docker compose -p mission-control exec -T backend python -c "import urllib.request as u; print(u.urlopen('http://qdrant:6333/collections').status)"`
+  `docker compose -p mission-control exec -T -u mcuser backend python -c "import urllib.request as u; print(u.urlopen('http://qdrant:6333/collections').status)"`
   fails with `HTTP Error 401`.
 - An agent gets no connection at all: from any agent container,
   `docker exec <agent-container> getent hosts qdrant` prints nothing, and
@@ -71,7 +71,7 @@ Run from the checkout the stack runs from, project `mission-control`.
 ## Looking into the index by hand
 
 Nothing is published, so go through the backend container, which has the key:
-`docker compose -p mission-control exec -T backend python - < tools/qdrant-latency-probe.py`.
+`docker compose -p mission-control exec -T -u mcuser backend python - < tools/qdrant-latency-probe.py`.
 
 ## The way back
 
