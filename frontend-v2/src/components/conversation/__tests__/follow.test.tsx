@@ -687,6 +687,21 @@ describe("a card that waits, while something writes without a pause", () => {
     expect(top).not.toBe(end());
   });
 
+  it("the next one is cut by the edge, and the reader does not follow: it comes up as far as its buttons need", async () => {
+    await open({ type: "permission", ...yes });
+    await act(async () => second());
+    await tick();
+    await grow(900);
+    fireEvent.wheel(box());
+    await scrollTo(headAt + 120 - room); // of the second only its beginning is in sight
+    await tick(1_000);
+    await grow(50);
+    const places = () => [...document.querySelectorAll("[data-buttons]")].map((e) => e.getBoundingClientRect().top);
+    expect(places()).toEqual([SCREEN - 120, SCREEN - 20]);
+    await gone();
+    expect(places()).toEqual([SCREEN - 40]);
+  });
+
   it("the next one is out of sight: it is brought in, not left behind", async () => {
     await open({ type: "permission", ...yes });
     await act(async () => second());

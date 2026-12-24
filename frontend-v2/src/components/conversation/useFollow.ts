@@ -72,14 +72,21 @@ export function useFollow() {
       return [];
     });
   }, []);
-  /** The first that still waits. When the last one in sight has been answered, the
-   *  next one takes its place, wherever it is: it is not left behind. */
+  /** The first that still waits. When the one before it has been answered it takes
+   *  over, wherever it is, and comes as far into sight as its buttons need: it is
+   *  not left behind. */
   const waiting = () => {
-    const held = waits.current.find((w) => w.card.isConnected && w.card.hasAttribute("data-waits") && w.part.isConnected);
-    const card = !held && waits.current.length ? box.current?.querySelector("[data-waits]") : null;
-    if (!card) return held;
+    const el = box.current;
+    if (!el || !waits.current.length) return undefined;
+    const stays = (w: { card: Element; part: Element }) => w.card.isConnected && w.card.hasAttribute("data-waits") && w.part.isConnected;
+    const [first] = waits.current;
+    if (stays(first)) return first;
+    const card = waits.current.find(stays)?.card ?? el.querySelector("[data-waits]");
+    if (!card) return undefined;
     const part = card.querySelector("[data-buttons]") ?? card;
-    return { card, part, top: Math.max(part.getBoundingClientRect().top, box.current!.getBoundingClientRect().top) };
+    const [at, frame] = [part.getBoundingClientRect(), el.getBoundingClientRect()];
+    const stood = waits.current.find((w) => w.part === part)?.top ?? at.top;
+    return { card, part, top: Math.max(frame.top, Math.min(stood, frame.top + el.clientHeight - at.height)) };
   };
 
   const toEnd = useCallback(() => {
