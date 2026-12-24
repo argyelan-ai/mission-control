@@ -123,6 +123,7 @@ export class FakeServer {
       cancel: () => reach(() => undefined),
       answer: () => reach(() => undefined),
       setMode: () => reach(() => undefined),
+      setEffort: () => reach(() => undefined),
       openNow: () => reach(() => undefined),
       upload: () => reach(() => ({ id: "a", name: "a" })),
       ...over,

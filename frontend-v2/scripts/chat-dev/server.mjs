@@ -39,12 +39,15 @@ const stamp = (ms = Date.now()) => new Date(ms).toISOString().replace("Z", "000+
 /** The queue carries a preview only. */
 const preview = (text) => (text.length > MAX_PREVIEW ? { text: text.slice(0, MAX_PREVIEW), chars: text.length } : { text });
 
+/** What the program offers as thinking levels in this stand-in. */
+const LEVELS = ["off", "low", "medium", "high", "xhigh"];
+
 // ── a chat ────────────────────────────────────────────────────────────────
 
 class Chat {
   constructor(id, title) {
     Object.assign(this, { id, entries: new Map(), nextRev: 1, resetRev: 0, nextSeq: 1, streams: new Set(), live: new Map(), sent: new Map(), files: new Map(), bytes: new Map(), queue: [], turn: null, helpers: [], agentAlive: true, received: [] });
-    this.known = { title, harness: "claude", model: { confirmed: "Opus 5.5" }, effort: { confirmed: "high" }, context: { usedPct: 23 }, lastStop: null, capabilities: { cancel: "yes", queue: "adapter", attachments: ["image", "file"], messageIds: true, attachmentLimits: { bytes: MAX_FILE, count: 20 } } };
+    this.known = { title, harness: "claude", model: { confirmed: "Opus 5.5" }, effort: { confirmed: "high" }, options: [{ id: "thinking", category: "thought_level", value: "high", choices: LEVELS.map((value) => ({ value, name: value })) }], context: { used: 46_000, size: 200_000, usedPct: 23, at: stamp() }, lastStop: null, capabilities: { cancel: "yes", queue: "adapter", attachments: ["image", "file"], messageIds: true, attachmentLimits: { bytes: MAX_FILE, count: 20 } } };
     this.stateRev = 0;
   }
 
@@ -428,7 +431,7 @@ function reset() {
   chats.clear();
   weather("weather-running", { done: false });
   weather("weather-done", { done: true });
-  add("playground", "Playground").setState({ mode: { value: "default", options: [{ value: "default", name: "Standard" }, { value: "plan", name: "Plan" }] } });
+  add("playground", "Playground").setState({ model: { confirmed: "mc-openai/gpt-5.5-codex" }, mode: { value: "default", options: [{ value: "default", name: "Standard" }, { value: "plan", name: "Plan" }] } });
   // Not begun: what the agent's last new chat had, and another model by now.
   add("empty", null).setState({ settingsFrom: "agent", model: { confirmed: null, requested: "Opus 5.5" }, effort: { confirmed: null, requested: null }, context: null, mode: { value: null, options: [{ value: "default", name: "Standard" }, { value: "plan", name: "Plan" }] } });
   add("gaps", "Something is missing");
@@ -700,6 +703,13 @@ async function command(req, chat, rest, raw) {
   }
   if (what === "mode") {
     chat.setState({ mode: { ...chat.known.mode, value: body.mode } });
+    return [200, {}];
+  }
+  if (what === "effort") {
+    // The program decides: `xhigh` is refused, `off` is taken as `low`, as omp does; the rest is confirmed after a moment.
+    if (!LEVELS.includes(body.level)) return [409, { reason: "unsupported" }];
+    if (body.level === "xhigh") return [409, { reason: "agent_refused" }];
+    setTimeout(() => chat.setState({ effort: { confirmed: body.level === "off" ? "low" : body.level } }), 700);
     return [200, {}];
   }
   if (what === "attachments") {

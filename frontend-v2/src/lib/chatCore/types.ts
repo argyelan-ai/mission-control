@@ -243,12 +243,16 @@ export interface ChatStateDoc {
   notOpen?: { since: string | null; reason: string | null; nextTry: string | null } | null;
   lastStop?: { turn: string | null; outcome: "stopped" | "incomplete" | "unknown"; at?: string | null } | null;
   model?: Confirmed<string> | null;
-  effort?: Confirmed<string> | null;
+  /** `levels`: what this chat's program offers right now, in its order. Empty:
+   *  it offers none, and nothing is chosen here. */
+  effort?: (Confirmed<string> & { levels?: { value: string; name: string }[] }) | null;
   mode?: { value: string | null; options: { value: string; name: string }[] } | null;
   /** Who says model, effort and mode. `agent`: the chat has not begun, and
    *  this is what it begins with. */
   settingsFrom?: "chat" | "agent" | null;
-  context?: { usedPct?: number | null } | null;
+  /** Each only when the program said it. `usedPct` needs a `size`. `at`: when it
+   *  said so, by the server's clock. */
+  context?: { usedPct?: number | null; used?: number | null; size?: number | null; at?: string | null } | null;
   /** `false`: this person may only read. Missing: nobody has said so. */
   canSend?: boolean;
   /** The part of the server this chat belongs to is switched off: nothing can

@@ -141,6 +141,9 @@ export interface Transport {
    *  that nobody knows its outcome (503 `stop_unknown`). */
   cancel(stop: Stop): Promise<Stopped | undefined>;
   setMode(mode: string): Promise<void>;
+  /** One of `state.effort.levels`; it counts from the next answer on. What came
+   *  of it is `state.effort.confirmed`. */
+  setEffort(level: string): Promise<void>;
   /** Tries to start the agent's program now instead of at its next time. */
   openNow(): Promise<void>;
   upload(file: File, signal: AbortSignal): Promise<SentAttachment>;
@@ -264,6 +267,7 @@ export function httpTransport(chatId: string): Transport {
     },
     answer: (key, action, content, question) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content, ...(question ? { question } : {}) }),
     setMode: (mode) => post("/mode", { mode }),
+    setEffort: (level) => post("/effort", { level }),
     openNow: () => post("/open", {}),
     upload: (file, signal) => {
       const form = new FormData();

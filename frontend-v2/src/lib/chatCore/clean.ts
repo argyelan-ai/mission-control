@@ -149,6 +149,11 @@ export function cleanEntry(e: ChatEntry): ChatEntry {
 export const canHold = (e: unknown): e is ChatEntry => isObject(e) && typeof e.id === "string" && typeof e.key === "string" && typeof e.rev === "number" && typeof e.seq === "number" && isObject(e.event);
 
 const confirmed = (v: unknown) => (isObject(v) ? { confirmed: str(v.confirmed), requested: str(v.requested) } : null);
+/** The levels of the row the program calls its thinking level (ACP category `thought_level`). */
+const levelsOf = (options: unknown) => {
+  const row = objects(options).find((o) => o.category === "thought_level");
+  return objects(row?.choices).flatMap((c) => (str(c.value) ? [{ value: c.value as string, name: str(c.name) ?? (c.value as string) }] : []));
+};
 const QUEUE_STATE = ["accepted", "queued", "starting", "handed_over", "lost"] as const satisfies readonly QueuedMessage["state"][];
 
 /** `null` = nothing usable: nothing is known. */
@@ -168,10 +173,10 @@ export function cleanState(raw: unknown): ChatStateDoc | null {
     notOpen: isObject(raw.notOpen) ? { since: str(raw.notOpen.since), reason: str(raw.notOpen.reason), nextTry: str(raw.notOpen.nextTry) } : null,
     lastStop: isObject(lastStop) ? { turn: str(lastStop.turn), outcome: oneOf(lastStop.outcome, ["stopped", "incomplete", "unknown"] as const, "unknown"), at: str(lastStop.at) } : null,
     model: confirmed(raw.model),
-    effort: confirmed(raw.effort),
+    effort: isObject(raw.effort) ? { ...confirmed(raw.effort), levels: levelsOf(raw.options) } : null,
     mode: isObject(mode) ? { value: str(mode.value), options: objects(mode.options).flatMap((o) => (str(o.value) ? [{ value: o.value as string, name: str(o.name) ?? (o.value as string) }] : [])) } : null,
     settingsFrom: (["chat", "agent"] as const).find((w) => w === raw.settingsFrom) ?? null,
-    context: isObject(context) ? { usedPct: num(context.usedPct) } : null,
+    context: isObject(context) ? { usedPct: num(context.usedPct), used: num(context.used), size: num(context.size), at: str(context.at) } : null,
     ...(typeof raw.canSend === "boolean" ? { canSend: raw.canSend } : {}),
     ...(raw.paused === true ? { paused: true } : {}),
     record: isObject(record) ? { complete: record.complete !== false } : null,

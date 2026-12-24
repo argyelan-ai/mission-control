@@ -32,7 +32,7 @@ from app.database import get_session, release_session
 from app.services import agent_chat_input as chat_input
 from app.services import chat_messages, chat_record, chat_stops
 from app.services.acp_chat_transport import AcpChatUnreachableError, headless_chat_kind, transport_for
-from app.services.chat_core import read
+from app.services.chat_core import home, read
 from app.services.chat_place import Place, Refused, place_of
 from app.services.chat_reset_audit import CHAT_SESSION_RESET_EVENT, actor_label, actor_of
 from app.services.claude_chat_runner import MAX_WARM_CHATS, ClaudeChatRunnerError
@@ -364,6 +364,31 @@ async def set_mode(body: ModeBody, place: Place = Depends(acting_on)) -> dict[st
             await chat_input.set_mode(place.agent, body.mode, **place.chat_kw)
         except ValueError as exc:
             raise Refused("unsupported") from exc
+    return {}
+
+
+class EffortBody(BaseModel):
+    level: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/effort")
+async def set_effort(body: EffortBody, place: Place = Depends(acting_on)) -> dict[str, Any]:
+    """Sets the thinking level of this chat to one of the levels its program
+    offers (``state.options``, the row of category ``thought_level``). It
+    counts from the next answer on: a turn that runs is not touched, and the
+    program may take another level than the one asked for, so the switch
+    follows ``state.effort.confirmed``, never this answer. 409 ``unsupported``
+    for a level this chat does not offer, or when it offers none,
+    ``agent_refused`` when the program says no, ``chat_paused``."""
+    if home.paused(place.chat):
+        raise _no("chat_paused")
+    async with _said_as_a_code(place):
+        try:
+            await chat_input.set_effort(place.agent, body.level, **place.chat_kw)
+        except ValueError as exc:
+            raise Refused("unsupported") from exc
+        except chat_input.EffortSwitchRejectedError as exc:
+            raise Refused("agent_refused") from exc
     return {}
 
 

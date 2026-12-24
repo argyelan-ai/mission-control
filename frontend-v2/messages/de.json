@@ -7091,6 +7091,35 @@
       "free": "Es ist wieder ein Platz frei: Deine Nachricht kann jetzt hinaus.",
       "still": "Es arbeiten noch:",
       "later": "Versuch es nochmals, wenn einer fertig ist."
+    },
+    "effort": {
+      "title": "Denktiefe",
+      "hint": "Wie viel das Modell nachdenkt, bevor es antwortet. Gilt nur für diesen Chat.",
+      "change": "Denktiefe {level}, ändern",
+      "changeUnknown": "Denktiefe, ändern",
+      "running": "Eine Antwort läuft gerade. Die gewählte Stufe gilt ab der nächsten Antwort.",
+      "sending": "{level} wird angefragt …",
+      "waiting": "Warte, bis das Programm {level} bestätigt …",
+      "notYet": "Die Denktiefe lässt sich wählen, sobald der Chat begonnen hat.",
+      "locked": "Diesen Chat kannst du von hier aus nicht ändern.",
+      "failed": "Nicht geändert: {reason}. Es bleibt bei {level}.",
+      "failedUnknown": "Nicht geändert: {reason}.",
+      "other": "Das Programm hat {got} statt {asked} genommen. Das gilt jetzt.",
+      "slow": "Das Programm hat es noch nicht bestätigt. Es meldet weiter {level}.",
+      "slowUnknown": "Das Programm hat es noch nicht bestätigt."
+    },
+    "context": {
+      "title": "Kontext",
+      "full": "{pct} voll",
+      "usedOnly": "{count} Tokens belegt",
+      "used": "Belegt",
+      "window": "Fenster",
+      "free": "Frei",
+      "reported": "Gemeldet",
+      "tokens": "{count} Tokens",
+      "unknown": "noch nicht bekannt",
+      "aria": "Kontext, Details",
+      "note": "Das sind die Zahlen, die das Programm für diesen Chat gemeldet hat. Was nicht bekannt ist, fehlt."
     }
   },
   "errorPage": {
