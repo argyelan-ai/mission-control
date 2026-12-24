@@ -206,6 +206,8 @@ function Files({ draft, chat }: { draft: Draft; chat: ChatSnapshot }) {
 /** Read-only here: what the harness reported, nothing when it reported nothing.
  *  With too little room (a very large font) the effort and the ring go first,
  *  then the word "Plan", and the model's name last; its logo stays. */
+/** "Off" by itself says nothing beside the name of a model. */
+const OFF = new Set(["none", "off"]);
 function Model({ chat }: { chat: ChatSnapshot }) {
   const t = useTranslations("conversation.composer");
   const effortWord = useEffortWord();
@@ -219,7 +221,7 @@ function Model({ chat }: { chat: ChatSnapshot }) {
         <span className="flex min-w-0 items-center gap-1.5 px-2 text-sm">
           {state?.harness ? <HarnessIcon harness={state.harness} size={15} className="mr-0.5 shrink-0 @max-[10rem]:hidden" /> : null}
           <span className="truncate @max-[14rem]:sr-only"><span className="sr-only">{t("model", { name: "" })}</span>{model}</span>
-          {state?.effort?.confirmed ? <span className="shrink-0 text-ui-muted-foreground @max-xs:hidden">{effortWord(state.effort.confirmed)}</span> : null}
+          {state?.effort?.confirmed ? <span className="shrink-0 text-ui-muted-foreground @max-xs:hidden">{OFF.has(state.effort.confirmed) ? t("effortOff") : effortWord(state.effort.confirmed)}</span> : null}
         </span>
       ) : null}
       {pct != null ? (

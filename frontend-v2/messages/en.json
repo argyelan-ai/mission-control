@@ -6897,6 +6897,7 @@
       "question_gone": "The question is not there as you saw it. Please look at it once more."
     },
     "composer": {
+      "effortOff": "Thinking off",
       "placeholder": "Message the agent …",
       "send": "Send",
       "stop": "Stop",

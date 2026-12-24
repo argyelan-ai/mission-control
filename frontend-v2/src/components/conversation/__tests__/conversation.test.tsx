@@ -2335,3 +2335,15 @@ it("a word of the page stands under the header, in the place of the view's own",
   rerender(view());
   expect(strips()).toEqual([en.conversation.paused]);
 });
+
+it.each([["none", "Thinking off"], ["off", "Thinking off"], ["high", "High"]])("the effort beside the model says what it is of: %s", async (level, words) => {
+  server.state = state(1, { working: "no", model: { confirmed: "m-1" }, effort: { confirmed: level } } as object);
+  await show();
+  expect(document.querySelector("[data-composer]")).toHaveTextContent(`m-1${words}`);
+});
+
+it("the heading is never empty, also while the chat is loaded", async () => {
+  transport = server.transport({ newest: () => new Promise(() => {}) });
+  await show();
+  expect(screen.getByRole("heading", { level: 1 })).not.toBeEmptyDOMElement();
+});

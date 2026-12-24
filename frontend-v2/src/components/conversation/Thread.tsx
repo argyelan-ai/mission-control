@@ -162,8 +162,8 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
       {atEnd ? null : (
         // Its own row under the conversation, not on top of it: it can never
         // cover a button or a field.
-        <div className="flex shrink-0 justify-center py-1">
-          <Button variant="outline" onClick={toEnd} className="rounded-full bg-ui-popover">
+        <div className="flex shrink-0 justify-center py-1 [@container_view_(max-height:32rem)]:py-0">
+          <Button variant="outline" onClick={toEnd} className="rounded-full bg-ui-popover [@container_view_(max-height:32rem)]:h-8 [@container_view_(max-height:32rem)]:text-xs">
             <IconArrowDown aria-hidden stroke={1.75} />
             {fresh ? t("toEndNew", { count: fresh }) : t("toEnd")}
           </Button>
