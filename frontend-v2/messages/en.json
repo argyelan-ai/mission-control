@@ -6740,6 +6740,11 @@
       "copyFailed": "Could not be copied: select the text and copy it by hand",
       "textGoesSignIn": "Signing in removes the text in the field."
     },
+    "actions": {
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Copying is not possible here"
+    },
     "away": "While you were away · {count, plural, one {# new entry} other {# new entries}}",
     "turn": {
       "working": "Working",

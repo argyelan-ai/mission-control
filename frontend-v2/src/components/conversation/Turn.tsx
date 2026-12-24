@@ -16,6 +16,7 @@ import { waitedFor, wholeChange, type FileChange } from "@/lib/chatCore/steps";
 import type { TurnItem } from "@/lib/chatCore/timeline";
 import { cn } from "@/lib/utils";
 import { LineButton } from "./LineButton";
+import { MessageActions, ignoresTap } from "./MessageActions";
 import { Counts, Diff } from "./Diff";
 import { Guard } from "./Guard";
 import { Prose } from "./Prose";
@@ -138,15 +139,18 @@ interface TurnProps {
   onAnswer: AnswerFn;
   /** The question the message field answers. */
   fieldQuestion: string | null;
+  /** This is the newest finished answer: its action row is always shown. */
+  latest?: boolean;
 }
 
-export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen, silent, away, isReading, onAnswer, fieldQuestion }: TurnProps) {
+export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen, silent, away, isReading, onAnswer, fieldQuestion, latest = false }: TurnProps) {
   const t = useTranslations("conversation");
   const { turn } = item;
   const steps = item.steps.filter((s) => !inSight(s));
   const news = item.steps.filter(inSight);
   const running = turn?.status === "running";
   const [choice, setChoice] = useState<boolean | null>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [was, setWas] = useState(running);
   if (was !== running) {
     setWas(running);
@@ -169,6 +173,10 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
   const newAnswer = away ? item.answers.findIndex((a) => a.key === away.firstKey) : -1;
   // Inside a folded chain the line cannot be seen: it moves above the turn.
   const above = newStep === 0 || (newStep > 0 && !open);
+  const answerText = item.answers.map((a) => a.text).join("\n\n");
+  const toggleActions = (e: MouseEvent<HTMLDivElement>) => {
+    if (!running && !ignoresTap(e)) setActionsOpen((wasOpen) => !wasOpen);
+  };
 
   return (
     <section data-turn={item.turnId ?? ""} data-status={turn?.status} aria-label={label ? `${label} · ${at}` : undefined} className="flex flex-col gap-4 md:[article+&]:pt-8">
@@ -228,7 +236,18 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
       {item.waiting.map((w) => (isAnswerable(w.request) || w.request.plan_approval ? <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><QuestionCard id={w.key} inField={w.key === fieldQuestion} request={w.request} onAnswer={onAnswer} /></Guard> : <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><PermissionCard id={w.key} request={w.request} onAnswer={onAnswer} /></Guard>))}
       {away && newAnswer >= 0 ? <Divider>{away.label}</Divider> : null}
       {/* The growing text has the key of its entry, so the stored one takes over in place. */}
-      {item.answers.map((a) => <Guard key={a.key} of={a.text} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><Prose text={a.text} growing={a.growing} /></Guard>)}
+      {item.answers.map((a, i) => {
+        const last = i === item.answers.length - 1;
+        return (
+          <Guard key={a.key} of={a.text} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}>
+            {/* The same frame while it grows and after: another one would build the whole answer anew at its end. */}
+            <div className="group/said flex min-w-0 flex-col gap-1" onClick={toggleActions}>
+              <Prose text={a.text} growing={a.growing} />
+              {last && !running ? <MessageActions text={answerText} at={turn?.ended_at ?? item.at.ts ?? null} side="left" shown={latest || actionsOpen} /> : null}
+            </div>
+          </Guard>
+        );
+      })}
       {!running && item.files.length ? <FilesCard files={item.files} /> : null}
     </section>
   );
