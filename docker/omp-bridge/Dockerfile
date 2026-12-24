@@ -121,6 +121,10 @@ ENV NPM_CONFIG_UPDATE_NOTIFIER=false \
 # installs the same binary. sha256 = the GitHub release asset digest of
 # omp-linux-arm64. Override at build:
 #   --build-arg OMP_VERSION=<ver> --build-arg OMP_SHA256=<sha>
+# A new version can put its question about a plan differently, and an approval
+# must never pass for an ordinary question. Before the pin is raised: do what
+# test_these_are_the_words_of_the_omp_that_is_pinned says
+# (tests/test_acp_chat_plan_approval.py), it is red until then.
 ARG OMP_VERSION=18.14.2
 ARG OMP_SHA256=afbdf04be3ddbe34a07e91c913ddb6d335a3a0210f520ac5a197a245888ad63e
 RUN curl -fsSL \

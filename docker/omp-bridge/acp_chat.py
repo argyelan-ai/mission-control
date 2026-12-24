@@ -4410,12 +4410,17 @@ class ChatSession:
             return
         self._ask_question(rpc_id, message.strip()[:_MAX_MESSAGE_CHARS], schema)
 
-    def _can_be_about_a_plan(self, message: str) -> bool:
-        """omp asks for it in plan mode. Else only a plan of this session that
-        the question can be showing makes it one."""
+    def _can_be_about_a_plan(self, message: str) -> Optional[bool]:
+        """omp asks for it in plan mode. Else a plan of this session that the
+        question shows makes it one. ``None``: not certain, also when another
+        omp runs than the one whose words are known."""
         with self._lock:
             mode = PLAN_MODE in (self._config_value("mode"), self._choices.get("mode"))
-        return mode or acp_chat_events.shows_a_plan(self._omp_session_file(), message)
+            version = (getattr(self._client, "agent_info", None) or {}).get("version")
+        if mode:
+            return True
+        shows = acp_chat_events.shows_a_plan(self._omp_session_file(), message)
+        return None if shows is False and version != acp_chat_events.PLAN_WORDS_OF else shows
 
     def _ask_plan(self, rpc_id: Any, sentence: str, title: Optional[str], shown: Optional[str], found: "Optional[acp_chat_events.Plan]",
                   values: list[str]) -> None:
@@ -5146,7 +5151,7 @@ def clean_schema(raw: Any) -> Optional[dict]:
     return schema
 
 
-def is_plan_approval(message: str, schema: dict, can_be: Callable[[str], bool] = lambda _message: False) -> bool:
+def is_plan_approval(message: str, schema: dict, can_be: Callable[[str], Optional[bool]] = lambda _message: False) -> bool:
     """omp asks whether a plan may be carried out. The agent's own questions
     have fields of their own, and are none, whatever they say. ``can_be``: is
     there a plan now that a question in other words can be about?"""

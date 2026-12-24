@@ -40,6 +40,7 @@ def asks(plan: str, title="Notes", values=("Approve and execute", "Refine plan")
 @pytest.fixture(params=[False, True], ids=["journal off", "journal on"])
 def chat(tmp_path, request):
     client = ElicitingClient(session_result=SESSION_RESULT)
+    client.agent_info = {"name": "omp", "version": wire.PLAN_WORDS_OF}
     sess = make_session(tmp_path, client, elicitation=True, journal=request.param)
     sess.start()
     sess.client = client
@@ -252,6 +253,50 @@ def test_an_ordinary_question_stays_one(chat, message, field):
     """The agent's own questions have fields of their own (`q0`)."""
     chat.client.ask(7, reworded(message, ("One", "Two"), field=field))
     assert cards(chat)[0]["planApproval"] is False and cards(chat)[0]["schema"]["properties"][field]["enum"] == ["One", "Two"]
+
+
+#: Nothing in them is a word anybody could look for.
+NO_WORDS = [f"On y va ?\n\n{SHOWN}", f"Shall I go ahead with it?\n\n{SHOWN}", f"Is this plan fine?\n{SHOWN}",
+            f"One thing.\nReady to implement this plan?\n\n{SHOWN}", f"Go?\n\n> {SHOWN}"]
+
+
+@pytest.mark.parametrize("message", NO_WORDS)
+@pytest.mark.parametrize("why", ["plan mode", "its plan is there", "both"])
+def test_where_a_plan_is_the_words_do_not_count(chat, message, why):
+    if why != "its plan is there":
+        in_plan_mode(chat)
+    if why != "plan mode":
+        (chat.plans / "notes-plan.md").write_text("\n---\n\n" + LONG)
+    chat.client.ask(7, reworded(message, ("Go", "Not yet")))
+    (card,) = cards(chat)
+    assert card["planApproval"] is card["planCut"] is True and offered(card) == []
+    assert chat.answer(card["elicitationId"], "accept", {"value": "Go"})["error"] == "bad_content" and chat.client.replies == []
+    assert chat.answer(card["elicitationId"], "decline", None)["ok"]
+
+
+@pytest.mark.parametrize("schema, asked", [
+    ({"q0": {"type": "string", "enum": ["Go", "Not yet"]}}, "Which one?"), ({"q0__other": {"type": "string"}}, "Which one?")])
+def test_the_agents_own_questions_stay_ordinary_in_plan_mode(chat, schema, asked):
+    in_plan_mode(chat)
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    chat.client.ask(7, {**asks(LONG), "message": f"{asked}\n\n{SHOWN}", "requestedSchema": {"type": "object", "properties": schema}})
+    (card,) = cards(chat)
+    assert card["planApproval"] is False
+    assert chat.answer(card["elicitationId"], "accept", {next(iter(schema)): "Go"})["ok"]
+
+
+def test_a_line_without_words_shows_no_plan(chat):
+    (chat.plans / "notes-plan.md").write_text("---\n\n" + LONG)
+    chat.client.ask(7, reworded("Which one?\n---\nThe first or the second.", ("First", "Second")))
+    assert cards(chat)[0]["planApproval"] is False
+
+
+@pytest.mark.parametrize("info", [{"version": "99.0.0"}, {}, None])
+def test_with_an_omp_nobody_has_looked_at_the_words_are_enough(chat, info):
+    chat.client.agent_info = info
+    chat.client.ask(7, reworded(ORDINARY[2], ("First", "Second")))
+    chat.client.ask(8, reworded("Which one?", ("First", "Second")))
+    assert [c["planApproval"] for c in cards(chat)] == [True, False]
 
 
 def test_these_are_the_words_of_the_omp_that_is_pinned():
