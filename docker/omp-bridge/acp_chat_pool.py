@@ -1495,6 +1495,7 @@ def build_pool(default: acp_chat.ChatSession, *, mc: Optional[McChats] = None,
             models_dir=default._models_dir,
             jobs_command=default._jobs_command,
             journal=default._journal is not None,
+            title_omp=default._title_omp,
         )
         chat.default = default
         return chat
