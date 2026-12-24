@@ -129,8 +129,10 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
   const glides = useRef(-Infinity);
   /** How the view stood when it was looked at last, and how far the buttons went
    *  another way than it was scrolled. */
-  const stood = useRef<{ top: number; height: number; room: number; at: number } | null>(null);
+  const stood = useRef<{ top: number; height: number; room: number } | null>(null);
   const astray = useRef(0);
+  /** When something in the view has grown, or it got another room. */
+  const grew = useRef(-Infinity);
   const place = useRef<Place | null>(null);
   const seen = useRef({ start: false, all: false });
   /** What of the text was in sight, in its own measure. */
@@ -182,10 +184,10 @@ export function useSteadyTap(what: string | null, open: boolean): SteadyTap {
     const before = place.current;
     place.current = now;
     const last = stood.current;
-    const stands = (stood.current = box ? { top: box.scrollTop, height: box.scrollHeight, room: box.clientHeight, at: box.getBoundingClientRect().top } : null);
+    const stands = (stood.current = box ? { top: box.scrollTop, height: box.scrollHeight, room: box.clientHeight } : null);
+    if (last && stands && (stands.height !== last.height || stands.room !== last.room)) grew.current = at;
     if (before && now.some((n, i) => Math.abs(n - before[i]) > MOVED)) {
-      const same = !!last && !!stands && stands.height === last.height && stands.room === last.room && stands.at === last.at
-        && now.every((n, i) => i === 1 || Math.abs(n - before[i]) <= MOVED);
+      const same = !!last && !!stands && at - grew.current > HAND_MS && now.every((n, i) => i === 1 || Math.abs(n - before[i]) <= MOVED);
       if (same) astray.current += now[1] - before[1] + (stands.top - last.top);
       const own = same && Math.abs(astray.current) <= MOVED && (at - hand.current <= HAND_MS || at - glides.current <= PAUSE_MS);
       if (own) glides.current = at;

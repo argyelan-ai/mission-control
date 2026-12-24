@@ -983,6 +983,18 @@ describe.each(PLANS)("after scrolling, %s", (view, plan) => {
     expect(await counts()).toEqual(FULL);
   });
 
+  it.each([
+    ["text grows below them", () => void (tall += 5)],
+    ["the keyboard takes room", () => void (room -= 40)],
+  ])("%s in a frame in which the finger just stands still: not certain either", async (_, change) => {
+    await read();
+    await scroll(finger, 60);
+    change();
+    await tick(17);
+    await scroll(finger, 36);
+    expect(await counts()).toEqual(FULL);
+  });
+
   it("a little at a time is as much in the end", async () => {
     await read();
     for (let n = 1; n <= 10; n++) {
