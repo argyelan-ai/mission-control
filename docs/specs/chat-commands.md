@@ -325,6 +325,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 404 | `chat_gone` | everywhere | the chat is gone for good; no further attempt |
 | 404 | `chat_record_disabled` | everywhere | nothing: this installation keeps no record of its chats |
 | 404 | `message_unknown` | ask, again | see there |
+| 404 | `no_workspace` | files | nothing to mention: this chat has no readable folder |
 | 409 | `chat_archived` | everywhere | take it out of the archive; the text stays in the field |
 | 409 | `chat_paused` | send, again | nothing to repeat: the text stays in the field. MC is set so that nobody would write down what is said here; an admin has to change that. `state.paused` and the list's `paused` say it before anybody sends |
 | 409 | `unsupported` | everywhere | nothing: this chat's agent cannot do that; better not offer it (`capabilities`, `mode`) |
