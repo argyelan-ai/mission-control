@@ -1077,6 +1077,18 @@ describe.each(PLANS)("after scrolling, %s", (view, plan) => {
     expect(yes.mock.calls).toEqual([["1", "accept", "r"]]);
   });
 
+  it("by a voice or a screen reader, where nothing goes down before: the same", async () => {
+    at = { 1: { text: [10, 40], buttons: 300 } };
+    render(page(permission({ id: "1" })));
+    await tick(2_000);
+    await scroll(finger);
+    await tick(200);
+    fireEvent.click(all(P.allow)[0], { detail: 0 });
+    expect(yes).not.toHaveBeenCalled();
+    fireEvent.click(all(P.reject)[0], { detail: 0 });
+    expect(yes.mock.calls).toEqual([["1", "accept", "r"]]);
+  });
+
   it("a question: skipping is open after a moment, an answer is not", async () => {
     render(page(QUESTIONS[view]));
     await tick(2_000);
