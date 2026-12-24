@@ -800,7 +800,7 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
             await core_write.lock_chat(session, chat_id)
         # Looked at again, now that nobody else can: a binding and an import
         # come at the same moment, and the second one would take the row that
-        # the first has brought here for a stray, and delete it.
+        # the first has brought here for a stray.
         await session.refresh(chat, ["core_since"])
         own, strays = await _rows_of(session, chat, native)
     # What was open there goes along: that chat is no longer at work on it.

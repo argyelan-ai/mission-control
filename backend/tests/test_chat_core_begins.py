@@ -1199,19 +1199,26 @@ async def test_who_comes_second_takes_nothing_away(place, begin, monkeypatch, se
     await _whole(chat_id, sides)
 
 
-@pytest.mark.parametrize("own_is_moved", [True, False])
-async def test_a_binding_and_an_import_at_the_same_moment(place, begin, used, monkeypatch, own_is_moved):  # noqa: F811
+@pytest.mark.parametrize("case", ["the own chat is moved", "it is not", "the journal comes late"])
+async def test_a_binding_and_an_import_at_the_same_moment(place, begin, used, monkeypatch, case):  # noqa: F811
     """Both see the session in the agent's own chat. The second one took the
-    row that the first had brought here for a stray, and deleted it."""
-    if own_is_moved:
+    row that the first had brought here for a stray, tried to delete it with
+    all that stood under it, and was thrown out."""
+    if case == "the own chat is moved":
         await handover.hand_over(used.id)
     chat_id = await begin()
     sides = named(load("story"), chat_id)
     monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 0.0)  # so the core has read it there
-    native, _paths = lay(place.root, sides)
+    native, paths = lay(place.root, sides)
+    journal = paths["journal"].read_bytes()
+    if case == "the journal comes late":
+        paths["journal"].unlink()
     await place_today()
     await core_reads()
     async with _db() as s:
+        row = (await s.exec(select(ChatSession).where(ChatSession.native_session_id == native))).one()
+        await chat_record.upsert_events(s, row.chat_id, row.id, [
+            ("seal:x", {"kind": "message", "role": "assistant", "text": "MC's own", "ts": "2026-12-22T21:00:00Z"})])
         (await s.get(Chat, chat_id)).native_session_id = native
         await s.commit()
     real, others = chat_record._leave_to_core, []
@@ -1229,12 +1236,66 @@ async def test_a_binding_and_an_import_at_the_same_moment(place, begin, used, mo
 
     monkeypatch.setattr(chat_record, "_leave_to_core", meanwhile)
     await merge()
-    assert others
+    assert others and "seal:x" in {e["key"] for e in await entries(chat_id)}
+    paths["journal"].write_bytes(journal)
+    await core_reads()
+    await place.read_all()
     async with _db() as s:
         (row,) = (await s.exec(select(ChatSession).where(ChatSession.native_session_id == native))).all()
         assert (row.chat_id, row.writer) == (chat_id, "core")
-    await place.read_all()
     await _whole(chat_id, sides)
+    assert "seal:x" in {e["key"] for e in await entries(chat_id)}
+
+
+async def test_late_rows_are_not_settled_in_a_chat_that_has_gone_back(place, begin, monkeypatch):  # noqa: F811
+    own, chat_id = await own_chat(place), await begin()
+    sides, old = _older_than_its_journal(chat_id)
+    native, paths = lay(place.root, sides)
+    await _late(own, chat_id, native, paths, await _todays_items(place, paths))
+    real = chat_journals.cut_of
+
+    async def unknown(*_a):
+        raise CutUnknown("its journal cannot be read")
+
+    monkeypatch.setattr(chat_journals, "cut_of", unknown)
+    await place_today()
+
+    async def meanwhile(*a):
+        monkeypatch.setattr(chat_journals, "cut_of", real)
+        await handover.take_back(chat_id, all_the_same=True)
+        return await real(*a)
+
+    monkeypatch.setattr(chat_journals, "cut_of", meanwhile)
+    async with _db() as s:
+        row = (await s.exec(select(ChatSession.id).where(ChatSession.chat_id == chat_id))).one()
+        assert await handover.settle_late_rows(s, await s.get(Chat, chat_id), row, native) is False
+        await s.commit()
+    keys = [e["key"] for e in await entries(chat_id)]
+    assert old in keys and len(keys) == len(set(keys))
+
+
+async def test_two_readers_begin_an_old_session_anew_only_once(place, begin, monkeypatch):  # noqa: F811
+    """One from before there was a state. The second waited, and sent the first back to the beginning."""
+    chat_id = await begin()
+    native, paths = lay(place.root, named(load("tools"), chat_id))
+    await pin(chat_id, native)
+    await place.read_all()
+    async with _db() as s:
+        await s.execute(text("UPDATE chat_sessions SET journal_state = NULL"))
+        await s.commit()
+    (source,) = await chat_journals.sources()
+    real, done = write.lock_chat, []
+
+    async def held(db, of):
+        if not done:
+            done.append(1)
+            await to_end(source)
+        return await real(db, of)
+
+    monkeypatch.setattr(write, "lock_chat", held)
+    assert await ingest.ingest(source, lines=2) is False, "there is nothing more to read"
+    async with _db() as s:
+        assert (await s.exec(select(ChatSession.journal_offset))).one() == paths["journal"].stat().st_size
 
 
 async def test_what_was_read_for_another_chat_is_not_stored_there(place, begin, used, monkeypatch):  # noqa: F811
