@@ -899,7 +899,7 @@ async def test_the_night_names_what_is_wrong_with_a_chat_of_the_core_alone(place
 
 
 @pytest.mark.parametrize("both", [True, False])
-async def test_a_journal_that_is_gone_is_named(place, begin, both):  # noqa: F811
+async def test_a_journal_that_is_gone_is_named(place, begin, used, both):  # noqa: F811
     chat_id = await begin()
     native, paths = lay(place.root, named(load("tools"), chat_id))
     await pin(chat_id, native)
