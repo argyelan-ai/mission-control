@@ -58,7 +58,7 @@ function noteBody(where, body) {
   if (!body || typeof body !== "object") return note(where, body);
   const { entries, ...rest } = body;
   note(where, rest);
-  for (const e of entries ?? []) noteEntry("entry", e);
+  for (const e of Array.isArray(entries) ? entries : []) noteEntry("entry", e);
 }
 const save = () => RECORD && writeFileSync(RECORD, JSON.stringify(Object.fromEntries(Object.entries(seen).sort(([a], [b]) => (a < b ? -1 : 1))), null, 1));
 const template = (path) => path.replace(/chats\/[^/]+/, "chats/{chat}").replace(/(messages|attachments|requests)\/[^/?]+/, "$1/{id}").replace(/\?.*/, "");
@@ -260,27 +260,36 @@ const server = createServer(async (req, res) => {
     }
     back.on("data", (c) => {
       res.write(c);
-      if (own) return;
+      if (own || !/\/chat-record\//.test(where)) return;
       text += String(c).replaceAll("\r", ""); // the real server ends its lines with both
       for (let end; stream && (end = text.indexOf("\n\n")) >= 0; text = text.slice(end + 2)) {
         const frame = text.slice(0, end);
         const name = /^event: ?(.*)$/m.exec(frame)?.[1];
         const data = frame.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("\n");
         if (!name || !data) continue;
-        const d = JSON.parse(data);
-        if (name === "entry") noteEntry("entry", d);
-        else if (name === "live") (note("frame live", { parts: [] }), d.parts?.forEach((p) => noteEntry("live", p)));
-        else note(name === "state" ? "state" : `frame ${name}`, d);
+        try {
+          const d = JSON.parse(data);
+          if (name === "entry") noteEntry("entry", d);
+          else if (name === "live") (note("frame live", { parts: [] }), d.parts?.forEach((p) => noteEntry("live", p)));
+          else note(name === "state" ? "state" : `frame ${name}`, d);
+        } catch (err) {
+          console.error("tap: could not note a frame of", where, String(err).slice(0, 120));
+        }
       }
     });
     back.on("end", () => {
       res.end();
       if (own || stream) return;
       note(`< ${where}`, { status: String(back.statusCode) });
-      if (/json/.test(kept["content-type"] ?? "") && text) {
-        const d = JSON.parse(text);
-        if (d.state && d.entries) (note("state", d.state), delete d.state);
-        noteBody(`< ${where} ${back.statusCode}`, d);
+      if (/json/.test(kept["content-type"] ?? "") && text && /\/chat-record\//.test(where)) {
+        // Only a look, and only at the record: the whole app comes through here.
+        try {
+          const d = JSON.parse(text);
+          if (d && typeof d === "object" && d.state && d.entries) (note("state", d.state), delete d.state);
+          noteBody(`< ${where} ${back.statusCode}`, d);
+        } catch (err) {
+          console.error("tap: could not note", where, String(err).slice(0, 120));
+        }
       }
     });
     back.on("error", () => res.destroy());
