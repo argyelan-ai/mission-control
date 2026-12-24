@@ -27,9 +27,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import Role, require_agent, require_role
+from app.config import settings
 from app.database import get_session, release_session
 from app.scopes import Scope, require_any_scope
 from app.services import (
+    chat_journals,
     chat_record,
     chat_record_search,
     chat_switch,
@@ -37,6 +39,7 @@ from app.services import (
     reference_cleanup,
 )
 from app.services.chat_core import read as core_read
+from app.services.chat_record_import import agent_snapshot
 from app.utils import utcnow
 
 logger = logging.getLogger(__name__)
@@ -61,6 +64,8 @@ class CreateChatBody(BaseModel):
 
     agent_id: uuid.UUID = Field(alias="agentId")
     title: str | None = Field(default=None, max_length=200)
+    #: The chat belongs to the chat core from its first message (ADR-117).
+    core: bool = False
 
 
 class UpdateChatBody(BaseModel):
@@ -89,11 +94,13 @@ async def list_record_chats(
     from app.services.acp_chat_chats import further_chat_harnesses
 
     if not chat_record.enabled():
-        return {"chats": [], "enabled": False, "furtherChatHarnesses": []}
+        return {"chats": [], "enabled": False, "furtherChatHarnesses": [], "coreOn": False}
     chats = await chat_record.list_chats(session, current_user, limit=limit, agent_id=agent_id)
     # The harnesses whose further chats the list shows (ADR-106) — from the
     # registry, so the client keeps no harness constant of its own.
-    return {"chats": chats, "enabled": True, "furtherChatHarnesses": further_chat_harnesses()}
+    # ``coreOn``: a chat can begin in the chat core (``core`` in the POST).
+    return {"chats": chats, "enabled": True, "furtherChatHarnesses": further_chat_harnesses(),
+            "coreOn": settings.chat_core_mode == "on"}
 
 
 @router.post("/chats", status_code=201)
@@ -103,15 +110,33 @@ async def create_record_chat(
     session: AsyncSession = Depends(get_session),
 ):
     """A further chat on the harness of an existing agent (S2). It gets its
-    own native session; ``GET …/resume`` says how the harness starts it."""
+    own native session; ``GET …/resume`` says how the harness starts it.
+
+    ``core``: it belongs to the chat core from the start. Refused before
+    there is a chat: 409 ``core_is_not_on``, 409 ``no_journal`` (the agent's
+    program writes none, so the chat would stay empty), 503
+    ``agent_unreachable`` (nobody could ask it)."""
     _require_enabled()
     from app.models.agent import Agent
 
     agent = await session.get(Agent, body.agent_id)
     if agent is None:
         raise HTTPException(status_code=404, detail={"reason": "agent_not_found"})
+    if body.core:
+        if settings.chat_core_mode != "on":
+            raise HTTPException(status_code=409, detail={"reason": "core_is_not_on"})
+        asked = agent_snapshot(agent)
+        # The program can take seconds to answer: no connection is held.
+        await release_session(session, route="/chat-record/chats")
+        try:
+            await chat_journals.writes_one(asked)
+        except chat_journals.NoJournal as exc:
+            raise HTTPException(status_code=409 if exc.reason == "no_journal" else 503, detail={"reason": exc.reason}) from exc
+        agent = await session.get(Agent, body.agent_id)
+        if agent is None:
+            raise HTTPException(status_code=404, detail={"reason": "agent_not_found"})
     try:
-        chat = await chat_record.create_chat(session, current_user, agent, title=body.title)
+        chat = await chat_record.create_chat(session, current_user, agent, title=body.title, core=body.core)
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()

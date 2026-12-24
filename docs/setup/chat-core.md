@@ -36,7 +36,7 @@ Measured on 23 December 2026, three runs in a throwaway box of the agents' image
 | `0` | `shadow` | **Nothing to read.** No error, and no result either |
 | `1` | `shadow` | Both records are kept, the operator sees the old one. This is where they are compared |
 | `0` | `on` | Nothing to read. Every chat stays with today's record |
-| `1` | `on` | **Chat by chat.** A chat that was handed over is in the real record. Every other one goes on in the shadow, as with `shadow`. See "Move one chat" below |
+| `1` | `on` | **Chat by chat.** A chat that began in the core or was handed over is in the real record. Every other one goes on in the shadow, as with `shadow`. See "Move one chat" below |
 
 ## Switch it on
 
@@ -101,6 +101,24 @@ It does **not** reach what others keep:
 | `~/.mc/references/` | files that were sent in today's view: MC has no list which message they belonged to |
 | approvals, tasks, activity | what was made out of a chat has a life of its own |
 | backups | the database as it was on that day |
+## Try it on a live system: new chats in the core
+
+With `on` a new chat can **begin** in the core (`"core": true` when it is created). Every other chat stays as it is.
+
+1. Have a backup of the database, and `shadow` running with clean nights (`python -m app.services.chat_compare --days 7`).
+2. The omp agents' image has to be the one of this version, and `OMP_ACP_CHAT_JOURNAL=1` (see "Switch it on", 1 to 4).
+3. In `.env`: `CHAT_CORE_MODE=on`. Make `backend` and `mc-worker` anew, both. The worker's log says `mode=on`.
+4. Each person switches the new view on for himself: "New chat view (preview)", kept as `chat.view` in his settings.
+5. Begin a chat there. `409 no_journal` means that this agent's program writes none: go back to 2. No chat was made.
+6. Look at: the answer comes in while it is written; `SELECT title, core_since FROM chats WHERE core_since IS NOT NULL;` names the
+   core's chats; the nightly comparison goes on for all others and says how many live in the new record alone.
+7. **The way back, for one chat:** `handover back <chat id>` (below). It is then a chat of today's view, whole.
+8. **For all, in this order:** first `handover back all`, then `CHAT_CORE_MODE=shadow`, then `backend` and `mc-worker` anew.
+   The other way round loses nothing either, but these chats stand still (`paused`) until it is `on` again or they are moved back.
+9. **To an older version of MC: `handover back all` first, before anything else.** An older one knows nothing of paused chats: today's
+   view would show such a chat as far as it was written, take new messages, and with the core not `on` never show their answers.
+10. A later conversation of such a chat with a program that writes no journal is kept by today's writers, in the same chat.
+
 ## Move one chat
 
 `CHAT_CORE_MODE=on` moves nothing by itself. Each chat moves alone, and today only by hand:

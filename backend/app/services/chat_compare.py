@@ -90,6 +90,8 @@ class Report:
     words: dict[str, Any] | None = None
     #: Moved chats that stand still, because the core is not ``on``.
     paused: list[tuple[uuid.UUID, str]] = field(default_factory=list)
+    #: Chats that began in the core: there is no other record to compare with.
+    core_alone: int = 0
 
     @property
     def ready(self) -> bool:
@@ -229,14 +231,24 @@ TURN_OPEN = "An answer is still being written, or was never closed."
 _NOT_ASKED = object()
 
 
+@dataclass(frozen=True)
+class _CoreAlone:
+    """The same of a chat that has no other record."""
+
+    chat: uuid.UUID
+
+
 async def _one(
     agent: Any, adapter: Any, root: Path, files: _Files, *, only: uuid.UUID | None = None,
 ) -> Any:
     """``None``: the chat was deleted, or its record is meant to be gone.
-    ``_NOT_ASKED``: it is not the ``only`` one asked for. Else its report."""
+    ``_NOT_ASKED``: it is not the ``only`` one asked for. ``_CoreAlone``:
+    there is nothing to compare it with. Else its report."""
     native = files.native
     async with database.async_session_maker() as db:
-        chat_id = await chat_journals._bound_chat(db, agent.id, native)
+        found = await chat_journals.whose(db, agent.id, files.journal) if files.journal is not None else (
+            chat_journals.Whose(await chat_journals._bound_chat(db, agent.id, native)))
+        chat_id = found.chat
         chat = await db.get(Chat, chat_id) if chat_id else None
     if only is not None and chat_id != only:
         return _NOT_ASKED
@@ -244,7 +256,13 @@ async def _one(
         return ChatReport("(no chat)", NOT_CHECKED, session=native, why="MC has no chat for this session.")
     if chat.deleted_at is not None or chat.purged_at is not None:
         return None
+    if home.began_there(chat):
+        return _CoreAlone(chat.id)
     out = ChatReport(chat.title or agent.name or agent.slug, NOT_CHECKED, str(chat.id), native)
+    if found.waits:
+        out.verdict, out.why = LATER, found.why
+        return out
+    out.why = found.why
     if files.journal is None:
         out.verdict, out.why = NOT_EXPLAINED, "This session went on without a journal: the new record has nothing of it."
         return out
@@ -290,14 +308,14 @@ async def _one(
         ]
         return cc.compare(here, *kept, silences=cc.silences_of(lines)), len(today) - len(kept[0]), delays
 
-    found = await asyncio.to_thread(look)
-    if found is None:
+    seen = await asyncio.to_thread(look)
+    if seen is None:
         out.why = "The agent's own file of this session is not there, so nobody can tell whether both records lost something."
         return out
     if await asyncio.to_thread(_whole, files.journal) != size:
         out.verdict, out.why = LATER, "It went on while it was being compared."
         return out
-    result, out.before, out.delays = found
+    result, out.before, out.delays = seen
     out.differences += result.differences
     out.counts = result.counts
     out.differences += await _state(agent, adapter, root, chat, native)
@@ -373,6 +391,7 @@ async def _all(since: datetime, chat_id: uuid.UUID | None, also: Collection[str]
     from app.models.agent import Agent
 
     report = Report(datetime.now(timezone.utc), since, settings.chat_core_mode)
+    alone: set[uuid.UUID] = set()
     async with database.async_session_maker() as db:
         agents = [agent_snapshot(a) for a in (await db.exec(select(Agent).order_by(Agent.slug))).all()]
         report.paused = await home.paused_chats(db)
@@ -409,7 +428,10 @@ async def _all(since: datetime, chat_id: uuid.UUID | None, also: Collection[str]
                 one = ChatReport(agent.name or agent.slug, NOT_CHECKED, session=files.native,
                                  why=f"The comparison itself failed ({type(exc).__name__}).")
                 one.chat_id = await _chat_of(agent, files.native) or (str(chat_id) if chat_id else None)
-            if one is _NOT_ASKED:
+            if isinstance(one, _CoreAlone):
+                alone.add(one.chat)
+                report.core_alone = len(alone)
+            if one is _NOT_ASKED or isinstance(one, _CoreAlone):
                 continue
             if one is None:
                 report.deleted += 1
@@ -455,7 +477,7 @@ def as_dict(report: Report) -> dict[str, Any]:
     return {
         "ready": report.ready, "madeAt": report.made_at, "since": report.since, "mode": report.mode,
         "verdicts": dict(Counter(c.verdict for c in report.chats)), "notChanged": report.unchanged,
-        "deleted": report.deleted, "withoutJournal": report.without_journal, "delaySeconds": _delay(report),
+        "deleted": report.deleted, "coreAlone": report.core_alone, "withoutJournal": report.without_journal, "delaySeconds": _delay(report),
         "words": report.words, "paused": [{"chatId": str(i), "title": title} for i, title in report.paused],
         "chats": [{
             "title": c.title, "chatId": c.chat_id, "session": c.session, "verdict": c.verdict, "why": c.why,
@@ -502,6 +524,9 @@ def as_text(report: Report) -> str:
         out.append(f"How long until the new record has an entry: usually {d['median']} s, 95 of 100 within {d['p95']} s, "
                    f"the slowest {d['max']} s ({d['entries']} entries).")
     out.append(f"Not looked at: {report.unchanged} that did not change, {report.deleted} deleted.")
+    if report.core_alone:
+        n = report.core_alone
+        out.append(f"{n} {'lives' if n == 1 else 'live'} in the new record alone: begun there, so there is nothing to compare.")
     if (w := said["words"]) is None:
         out.append("MC does not keep the operator's words yet: start the backend with the new record switched on.")
     else:

@@ -542,8 +542,47 @@ async def take_over_session(
         await db.rollback()
         return None
     await _add_up(db, move, before=before, set_aside=aside, taken_over=0)
-    await db.execute(update(_sessions).where(_sessions.c.id == own).values(writer=write.CORE))
+    # What today's reader noted of its copy says nothing about the journal.
+    await db.execute(update(_sessions).where(_sessions.c.id == own).values(
+        writer=write.CORE, last_error=None, last_error_at=None, failed_bytes=0,
+        started_at=func.coalesce(_sessions.c.started_at, known.at)))
     return own
+
+
+async def take_late_rows(db: AsyncSession, chat: Chat, from_id: uuid.UUID, own_id: uuid.UUID, native: str) -> int | None:
+    """What of the core's session ``own_id`` stands in another chat of the
+    agent, under the session row ``from_id``: a writer was quicker than the
+    binding. All of it comes along. What today's writers have from behind the
+    cut the core says itself, so that is set aside, not deleted: whatever the
+    journal should lack is still there, and the way back shows it. Returns
+    how many came and stand; ``None``: not now, nobody can say where the
+    journal began, and everything stays where it is. Does not commit."""
+    from app.services import chat_journals
+
+    outside = (_entries.c.session_id == from_id, _entries.c.chat_id != chat.id)
+    if (await db.execute(select(_entries.c.id).where(*outside).limit(1))).first() is None:
+        return 0
+    theirs = (*outside, chat_record.transcript_rows(_entries.c.source_key), ~_cores(_entries))
+    known = Cut()
+    if (await db.execute(select(_entries.c.id).where(*theirs).limit(1))).first() is not None:
+        try:
+            known = await chat_journals.cut_of(chat.legacy_agent_id, native)
+        except CutUnknown as exc:
+            logger.warning("late rows of session %s stay where they are for now: %s", native, exc)
+            return None
+    locked = await write.lock_chat(db, chat.id)
+    for chat_id in sorted((await db.execute(select(_entries.c.chat_id).where(*outside).distinct())).scalars()):
+        await write.lock_chat(db, chat_id)
+    rows = (await db.execute(select(_entries.c.id, _entries.c.source_key, _entries.c.ts).where(*theirs))).all()
+    behind = [r.id for r in rows if r.source_key not in known.before or known.is_later(chat_record._aware(r.ts))]
+    moved = await write.move_entries(db, from_id, chat.id, own_id)
+    if not behind:
+        return moved
+    move, before = await _begin_move(db, chat.id, "session"), await _count(db, chat.id)
+    aside = sum([await write.set_aside(db, locked, move.id, _entries.c.id.in_(behind[i:i + 5000]))
+                 for i in range(0, len(behind), 5000)])
+    await _add_up(db, move, before=before, set_aside=aside, taken_over=0)
+    return moved - aside
 
 
 async def give_back_session(db: AsyncSession, row: ChatSession, target: Chat) -> None:

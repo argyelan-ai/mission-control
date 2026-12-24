@@ -38,6 +38,13 @@ async def handed_over(db: AsyncSession, chat_id: uuid.UUID) -> bool:
     return (await db.execute(select(_chats.c.core_since).where(_chats.c.id == chat_id))).scalar_one_or_none() is not None
 
 
+def began_there(chat: Any) -> bool:
+    """The core has written it from its first word: today's writers never had
+    it. ``create_chat`` writes both times from one look at the clock; a chat
+    that moved is older than its move."""
+    return chat.core_since is not None and chat.core_since == chat.created_at
+
+
 def session(record: bool) -> AsyncSession:
     return database.async_session_maker() if record else shadow.shadow_session()
 

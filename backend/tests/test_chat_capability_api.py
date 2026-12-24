@@ -117,7 +117,7 @@ async def test_further_chat_harnesses_follow_resume_style(flag_on, auth_client, 
 
 async def test_further_chat_harnesses_empty_while_flag_off(auth_client):
     body = (await auth_client.get("/api/v1/chat-record/chats")).json()
-    assert body == {"chats": [], "enabled": False, "furtherChatHarnesses": []}
+    assert body == {"chats": [], "enabled": False, "furtherChatHarnesses": [], "coreOn": False}
 
 
 # ── sessions of a chat ────────────────────────────────────────────────────

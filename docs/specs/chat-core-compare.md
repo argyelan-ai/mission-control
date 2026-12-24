@@ -57,5 +57,7 @@ The end of the report says how long an entry takes from the journal to the new r
 - What the harness itself never wrote down. Its notices and MC's cards are held against today's chat only.
 - Whether today's *database* has everything from today's copy: it reads the copy, because the database follows up to
   ten minutes later.
+- A chat that **began in the core** has no other record, so there is nothing to compare. It is no verdict, makes no night unclean, and is
+  counted apart (`coreAlone`, only those the report is about). A chat that was moved there is still compared
 - A session whose journal was switched on in the middle is compared from there on; the report says how many older
   entries that leaves out.

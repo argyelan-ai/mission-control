@@ -454,11 +454,10 @@ class LiveRecorder:
         initial_path: Path | None,
         session_factory: Callable[[], AsyncSession] | None = None,
     ) -> None:
-        self._agent = agent
-        self._adapter = adapter
         from app.services.chat_record_import import agent_snapshot
 
-        self._snapshot = agent_snapshot(agent)
+        self._agent = agent_snapshot(agent)
+        self._adapter = adapter
         self._factory = session_factory
         self._queue: asyncio.Queue = asyncio.Queue()
         self._counters: dict[str, KeyCounter] = {}
@@ -541,6 +540,7 @@ class LiveRecorder:
         self._deleted_seen[chat.id] = (_DELETE_GENERATION, time.monotonic(), chat.deleted_at is not None)
         if chat.deleted_at is not None:
             return None
+        await _leave_to_core(db, chat, native)
         row = await ensure_session(
             db,
             chat,
@@ -578,7 +578,7 @@ class LiveRecorder:
                 await db.rollback()
                 self.errors += 1
                 logger.warning("chat record: backfill of %s failed", path.name, exc_info=True)
-                await imp.mark_failed(db, self._snapshot, self._adapter, path, exc)
+                await imp.mark_failed(db, self._agent, self._adapter, path, exc)
         ok = result not in (imp.SKIPPED_GATE, imp.SKIPPED_SHADOW, imp.SKIPPED_DELETED)
         self._settled[str(path)] = ok
         return ok
@@ -677,10 +677,18 @@ def harness_name(agent: Any) -> str:
     return adapter_for(agent).name
 
 
-async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: str | None = None) -> Chat:
+async def _leave_to_core(session: AsyncSession, chat: Chat, native: str) -> None:
+    from app.services import chat_journals
+
+    await chat_journals.leave_to_core(session, chat, native)
+
+
+async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: str | None = None, core: bool = False) -> Chat:
     """A further chat on ``agent``'s harness, owned by ``user``. Claude Code
     gets its native session id now (MC starts the CLI with it); omp gets it
-    from ``session/new`` later (:func:`pin_native_session`). Does not commit."""
+    from ``session/new`` later (:func:`pin_native_session`). ``core``: it is
+    the chat core's from the start; the caller has made sure that the agent's
+    program writes a journal (``chat_journals.writes_one``). Does not commit."""
     harness = harness_name(agent)
     style = RESUME_STYLE.get(harness)
     if style is None:
@@ -695,6 +703,7 @@ async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: st
         # LOCAL_AUTH_TOKEN's synthetic admin has no users row (FK).
         if await session.get(User, owner) is None:
             owner = None
+    now = utcnow()
     chat = Chat(
         id=uuid.uuid4(),
         title=((title or "").strip() or getattr(agent, "name", None) or "Chat")[:200],
@@ -710,7 +719,8 @@ async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: st
         native_session_id=str(uuid.uuid4()) if style == "cli" else None,
         next_seq=1,
         pinned=False,
-        created_at=utcnow(),
+        created_at=now,
+        core_since=now if core else None,
     )
     session.add(chat)
     await session.flush()
@@ -778,42 +788,77 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
     ).all()
     moved = touched = 0
     table = ChatEvent.__table__
+    if strays and own is None and chat.core_since is not None:
+        # What today's writers read of it stays outside.
+        await _leave_to_core(session, chat, native)
+        own = (
+            await session.exec(
+                select(ChatSession).where(ChatSession.chat_id == chat.id, ChatSession.native_session_id == native)
+            )
+        ).first()
     if strays:
-        # The receiving chat first, then the ones that give (chat_core.write).
+        # The receiving chat first, then the ones that give (chat_core.write),
+        # and all of them before a session row is touched: a writer that has
+        # its chat's lock waits for the row, and would wait for ever.
         await core_write.lock_chat(session, chat.id)
+        for chat_id in sorted({row.chat_id for row in strays}):
+            await core_write.lock_chat(session, chat_id)
+    if own is not None:
+        # The core can have taken it a moment ago, past this object.
+        await session.refresh(own, ["writer"])
     for row in strays:
-        touched += 1
         if own is None:
+            touched += 1
             moved += await _move_session(session, row, chat)
             own = row
             continue
-        cores = own.writer == core_write.CORE and row.writer != core_write.CORE
-        if cores or row.transcript_path and own.transcript_path and row.transcript_path != own.transcript_path:
+        if own.writer == core_write.CORE and row.writer != core_write.CORE:
+            # The core has it under its own keys, except what is older than
+            # its journal.
+            from app.services.chat_core import handover
+
+            came = await handover.take_late_rows(session, chat, row.id, own.id, native)
+            if came is None:
+                continue
+            moved += came
+        elif row.transcript_path and own.transcript_path and row.transcript_path != own.transcript_path:
             # Another file of the same session (omp's own file vs the
             # bridge's copy): its entry ids differ, merging would double
             # every turn. Drop the copy's transcript rows, re-read the
             # chat's own file; the rows MC wrote itself are in no file and
-            # move over below. The same when the chat core writes the chat's
-            # session: it has all of it already, under its own keys.
+            # move over below.
             await core_write.remove_entries(
                 session, table.c.session_id == row.id, transcript_rows(table.c.source_key), core_write.not_core()
             )
+        touched += 1
         moved += await core_write.move_entries(session, row.id, chat.id, own.id)
         # Anything left under the stray row is a key the chat already has.
         await core_write.remove_entries(session, table.c.session_id == row.id)
         if row.writer is not None and own.writer is None:
             # The place in the journal goes with the rows.
             for column in ("writer", "journal_offset", "journal_n", "journal_tail", "journal_state",
-                           "words_from", "words_since"):
+                           "words_from", "words_since", "last_error", "last_error_at"):
                 setattr(own, column, getattr(row, column))
+        elif row.writer is not None and row.last_error:
+            own.last_error, own.last_error_at = row.last_error, row.last_error_at
         await session.execute(delete(ChatSession.__table__).where(ChatSession.__table__.c.id == row.id))
         own.imported_bytes = 0
         session.add(own)
     if own is not None:
         # A writer that cached the row before a pin moved it.
-        own_strays = await core_write.move_entries(session, own.id, chat.id, own.id)
-        moved += own_strays
-        touched += own_strays
+        if own.writer == core_write.CORE:
+            from app.services.chat_core import handover
+
+            here = select(func.count()).select_from(table).where(table.c.session_id == own.id, table.c.chat_id != chat.id)
+            late = (await session.execute(here)).scalar_one()
+            came = await handover.take_late_rows(session, chat, own.id, own.id, native) if late else 0
+            if came is not None:
+                moved += came
+                touched += late
+        else:
+            own_strays = await core_write.move_entries(session, own.id, chat.id, own.id)
+            moved += own_strays
+            touched += own_strays
     if touched:
         await session.flush()
         if own is not None and own.writer == core_write.CORE:
@@ -1377,6 +1422,7 @@ def chat_out(chat: Chat, *, model: str | None = None) -> dict[str, Any]:
         "pinned": chat.pinned,
         "archived": chat.archived_at is not None,
         "deleted": chat.deleted_at is not None,
+        "core": chat.core_since is not None,
         "paused": _paused(chat),
         "clearedAt": chat.cleared_at.isoformat() if chat.cleared_at else None,
         "lastActivityAt": chat.last_activity_at.isoformat() if chat.last_activity_at else None,
