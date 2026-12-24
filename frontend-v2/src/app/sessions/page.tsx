@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
 import { api, type RecordChat, type RecordChatList } from "@/lib/api";
-import { useAppStore } from "@/lib/store";
+import { useAppStore, useNotificationStore } from "@/lib/store";
 import { C, STATUS_TEXT, alpha } from "@/lib/colors";
 import { SessionSidebar } from "@/components/chat/SessionSidebar";
 import { ChatView, type CenterView, type DetailLevel, CENTER_VIEWS, DETAIL_LEVELS } from "@/components/chat/ChatView";
@@ -316,7 +316,7 @@ function SessionsPageContent() {
   // anything is awaited: a second send while the first is still on its way
   // (a quick second Enter on a slow phone network) goes into the same chat,
   // and a retry after a failed send reuses it too. A fresh draft forgets it.
-  const draftChat = useRef<{ agentId: string; core: boolean; chatId: Promise<string> } | null>(null);
+  const draftChat = useRef<{ agentId: string; core: boolean; view: DraftView; chatId: Promise<string> } | null>(null);
   // "New chat" with the preview of the new chat view on: which kind of chat
   // the draft begins (the new view by default; today's is one tap away).
   const [draftView, setDraftView] = useState<DraftView>("core");
@@ -334,9 +334,13 @@ function SessionsPageContent() {
     };
   }, []);
   const draftingNow = useRef(drafting);
+  // Which draft this is: a send that answers late finishes only in the draft
+  // it began in, never in a new one opened meanwhile.
+  const draftGen = useRef(0);
   useEffect(() => {
     draftingNow.current = drafting;
     if (!drafting) return;
+    draftGen.current += 1;
     draftChat.current = null;
     setDraftRefusal(null);
     // Each fresh draft begins with the new view; today's kind is a choice
@@ -728,6 +732,13 @@ function SessionsPageContent() {
           const value = searchParams.get(name);
           if (value) carried.set(name, value);
         }
+        // Typed or bookmarked: `/chat` can no longer tell (its address is not
+        // the one loaded), so the marker goes along and the phone still puts
+        // the list beneath the chat.
+        if (arrival.current === "pending") {
+          if (takeDirectLoad()) carried.set(CHAT_ENTRY_PARAM, "1");
+          arrival.current = "none";
+        }
         router.replace(carried.size ? `${door}&${carried}` : door, { scroll: false });
         return;
       }
@@ -987,8 +998,17 @@ function SessionsPageContent() {
     return row;
   }
 
+  /** A repeat went through: an earlier "Couldn't start a new chat" is no
+   *  longer true and must not stay over the new chat's field. */
+  function dropStaleFailure() {
+    const failed = tCockpit("newChatFailed");
+    const store = useNotificationStore.getState();
+    for (const n of store.notifications) if (!n.dismissed && n.message === failed) store.dismissNotification(n.id);
+  }
+
   async function sendDraftNow(agent: AgentWithState, text: string, files: SentFile[] = []): Promise<void> {
-    const stillDrafting = () => mounted.current && draftingNow.current;
+    const gen = draftGen.current;
+    const stillDrafting = () => mounted.current && draftingNow.current && draftGen.current === gen;
     // The record's answer decides where the line goes — wait for it if the
     // chip is still waiting too.
     let canMake = newChatsOn;
@@ -1026,6 +1046,13 @@ function SessionsPageContent() {
       }
       intoCore = previewNow === true && listNow?.coreOn === true;
     }
+    // A chat this draft has begun keeps its kind for the retries: a preview
+    // switched off meanwhile (another tab) never begins a second chat with
+    // the same words. Only the person's own pick of the other view does.
+    const begun = draftChat.current;
+    if (intoNewChat && begun?.agentId === agent.id && begun.core !== intoCore && begun.view === draftView) {
+      intoCore = begun.core;
+    }
     if (!intoNewChat) {
       try {
         await sendRetryingStart(() => api.chat.sendText(agent.id, text));
@@ -1041,7 +1068,7 @@ function SessionsPageContent() {
       if (draftChat.current?.agentId !== agent.id || draftChat.current.core !== intoCore) {
         const making = intoCore ? beginInCore(agent.id) : api.chatRecord.createChat(agent.id);
         const made = making.then((c) => c.id);
-        const entry = { agentId: agent.id, core: intoCore, chatId: made };
+        const entry = { agentId: agent.id, core: intoCore, view: draftView, chatId: made };
         draftChat.current = entry;
         // A chat that could not be made is not kept: the next try asks again.
         // One that only took longer than the limit stays: the next try waits
@@ -1070,6 +1097,7 @@ function SessionsPageContent() {
         forgetCoreSend(id, text);
         void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
         if (!stillDrafting()) return;
+        dropStaleFailure();
         rememberChat({ kind: "agent", id: agent.id });
         router.replace(coreViewHref(id), { scroll: false });
         return;
@@ -1080,6 +1108,7 @@ function SessionsPageContent() {
       // is marked) the moment the chat opens.
       void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
       if (!stillDrafting()) return;
+      dropStaleFailure();
       rememberChat({ kind: "agent", id: agent.id });
       router.replace(furtherChatHref(agent.id, id), { scroll: false });
     } catch (err) {

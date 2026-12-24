@@ -1329,12 +1329,14 @@ export const api = {
     uploadAttachment: async (
       agentId: string,
       file: File,
+      signal?: AbortSignal,
     ): Promise<import("./chatTypes").ChatAttachment> => {
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch(`${BASE_URL}/api/v1/agents/${agentId}/chat/attachment`, {
         method: "POST",
         body: fd,
+        signal,
         headers: { Authorization: `Bearer ${getToken()}` },
       });
       if (!res.ok) {
