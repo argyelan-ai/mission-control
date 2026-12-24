@@ -14,7 +14,7 @@
  * screen readers work; everything visible is drawn below it.
  */
 
-import { useRef, type CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { useTranslations } from "next-intl";
 import { useEffortWord } from "@/lib/effortWord";
 import { cn } from "@/lib/utils";
@@ -39,14 +39,32 @@ export interface EffortSliderProps {
 export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowing, disabled, onCommit }: EffortSliderProps) {
   const t = useTranslations("sessions");
   const word = useEffortWord();
-  if (!levels.length) return null;
-
   const moved = useRef<string | null>(null);
   const end = () => {
     const level = moved.current;
     moved.current = null;
     if (level) onCommit?.(level);
   };
+  // Some browsers report a tap on the track only after the finger is lifted.
+  // The browser's own "change" (React's is its "input") comes last everywhere,
+  // but once per step while an arrow key is held: there the key's end counts.
+  const range = useRef<HTMLInputElement>(null);
+  const keyDown = useRef(false);
+  const endRef = useRef(end);
+  useEffect(() => {
+    endRef.current = end;
+  });
+  const drawn = levels.length > 0;
+  useEffect(() => {
+    const el = range.current;
+    const settled = () => {
+      if (!keyDown.current) endRef.current();
+    };
+    el?.addEventListener("change", settled);
+    return () => el?.removeEventListener("change", settled);
+  }, [drawn]);
+  if (!drawn) return null;
+
   const index = value === undefined ? -1 : levels.indexOf(value);
   const known = index >= 0;
   const at = (i: number) => (levels.length === 1 ? 0.5 : i / (levels.length - 1));
@@ -80,6 +98,7 @@ export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowi
         ))}
         {known ? <span style={left(index)} className="ui-effort-thumb absolute top-1/2 size-5 rounded-full border-2 border-ui-popover bg-ui-foreground touch:size-6.5" /> : null}
         <input
+          ref={range}
           type="range"
           min={known ? 0 : -1}
           max={levels.length - 1}
@@ -92,9 +111,18 @@ export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowi
             onValueChange(level);
           }}
           onPointerUp={end}
+          onKeyDown={() => {
+            keyDown.current = true;
+          }}
           onPointerCancel={end}
-          onKeyUp={end}
-          onBlur={end}
+          onKeyUp={() => {
+            keyDown.current = false;
+            end();
+          }}
+          onBlur={() => {
+            keyDown.current = false;
+            end();
+          }}
           aria-label={t("effortLevel")}
           aria-valuetext={known ? word(value) : t("effortNotReported")}
           style={inputStyle}

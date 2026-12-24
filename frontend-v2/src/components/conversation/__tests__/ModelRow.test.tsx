@@ -157,12 +157,25 @@ describe("effort", () => {
     await show();
     fireEvent.click(effortButton());
     await tick();
-    fireEvent.change(slider(), { target: { value: "3" } });
-    fireEvent.change(slider(), { target: { value: "1" } });
-    fireEvent.change(slider(), { target: { value: "0" } });
+    fireEvent.input(slider(), { target: { value: "3" } });
+    fireEvent.input(slider(), { target: { value: "1" } });
+    fireEvent.input(slider(), { target: { value: "0" } });
     stands("Off");
     expect(setEffort).not.toHaveBeenCalled();
     fireEvent.pointerUp(slider());
+    await tick();
+    expect(setEffort.mock.calls).toEqual([["off"]]);
+  });
+
+  it("a browser that reports the tap after the finger is lifted sends it too, once", async () => {
+    const setEffort = vi.fn(async (_: string) => {});
+    transport = server.transport({ setEffort });
+    await show();
+    fireEvent.click(effortButton());
+    await tick();
+    fireEvent.pointerUp(slider());
+    fireEvent.input(slider(), { target: { value: "0" } });
+    slider().dispatchEvent(new Event("change", { bubbles: true }));
     await tick();
     expect(setEffort.mock.calls).toEqual([["off"]]);
   });
@@ -173,7 +186,9 @@ describe("effort", () => {
     await show();
     fireEvent.click(effortButton());
     await tick();
-    fireEvent.change(slider(), { target: { value: "3" } });
+    fireEvent.keyDown(slider(), { key: "ArrowRight" });
+    fireEvent.input(slider(), { target: { value: "3" } });
+    slider().dispatchEvent(new Event("change", { bubbles: true }));
     expect(setEffort).not.toHaveBeenCalled();
     fireEvent.keyUp(slider(), { key: "ArrowRight" });
     await tick();
