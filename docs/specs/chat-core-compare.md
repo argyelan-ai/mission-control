@@ -6,7 +6,9 @@ today's. By hand (admins only) or once a night by itself; no chat is changed by 
 - `GET /api/v1/chat-record/core/compare?format=text` — the report for reading; without `format`, as JSON
 - in the backend container: `python -m app.services.chat_compare --hours 48`
 - **once a night by itself** while `CHAT_CORE_MODE` is not `off`: the first record sweep after 03:00 UTC compares **every** conversation
-  that has a journal, not only what changed: a difference is said every night until it is gone. `--days 7` shows one line per night. A night is `clean` only when something was compared,
+  that has a journal, not only what changed: a difference is said every night until it is gone. `--days 7` shows one line per night. Is
+  nothing open but conversations somebody is writing in, it is compared again with the next sweeps, eight times or until 05:00 UTC at
+  the latest; an open difference is written down at once and stays. A night is `clean` only when something was compared,
   nothing is unexplained, everything could be checked (also: no conversation MC has is without its files) and no agent that is meant to write journals worked without a
   readable one. Agents whose harness writes none are named as `not covered` and do not count; else it says `differs`, `nothing compared`, `not all could be checked`,
   `not finished` (longer than five minutes, or it failed) or `no result`. Kept are figures, chat ids and kinds of difference, never words

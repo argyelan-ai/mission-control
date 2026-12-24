@@ -29,7 +29,7 @@ from app.services.acp_chat_transport import AcpChatUnreachableError, transport_f
 from app.services.chat_core.ingest import Source
 from app.services.chat_core.journal import Cut, CutUnknown, _parse, parse_ts
 from app.services.chat_core.live import OpenFile
-from app.services.chat_record_import import agent_snapshot, imported_items
+from app.services.chat_record_import import agent_snapshot, imported_items, is_own_file
 from app.services.neutralise import seal_event
 from app.services.transcript_adapters import adapter_for
 from app.utils import utcnow
@@ -400,7 +400,8 @@ async def _cut(agent: Any, journal: Path) -> Cut:
     """What today's copy held when the journal began. The journal's first line
     says how long it was; the events up to there have the keys today's
     writers gave them, because a key only depends on what stands before it."""
-    copy = (await old_copies(agent)).get(journal.stem)
+    copies = await old_copies(agent)
+    copy = copies.get(journal.stem)
 
     def look() -> Cut:
         try:
@@ -414,7 +415,7 @@ async def _cut(agent: Any, journal: Path) -> Cut:
             return Cut()
         size = first["copy"].get("bytes") if isinstance(first["copy"], dict) else None
         named = first["copy"].get("file") if isinstance(first["copy"], dict) else None
-        if isinstance(named, str) and named != copy.name:
+        if isinstance(named, str) and named != copy.name or is_own_file(copies.adapter, copy):
             # The agent's own file stands for a copy that is gone, or a new
             # copy was begun: its entries have other ids, or other places.
             raise CutUnknown("today's copy is not the one the journal began beside")

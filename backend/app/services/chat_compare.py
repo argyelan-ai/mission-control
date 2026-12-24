@@ -254,7 +254,9 @@ async def _one(
     there is nothing to compare it with, and nothing is wrong with it.
     Else its report."""
     one = await _looked_at(agent, adapter, root, files, only=only)
-    if isinstance(one, ChatReport) and one.verdict == NOT_EXPLAINED and not one.marked and await asyncio.to_thread(_went_on, files):
+    if isinstance(one, ChatReport) and one.marked:
+        one.verdict = NOT_EXPLAINED  # also while somebody writes: that does not go away
+    elif isinstance(one, ChatReport) and one.verdict == NOT_EXPLAINED and await asyncio.to_thread(_went_on, files):
         # The files were listed before, one was read after the other, and the
         # core reads on: what differs is the time between two looks.
         if one.alone:
@@ -294,15 +296,15 @@ async def _looked_at(
     size = await asyncio.to_thread(_whole, files.journal)
     core = await _core_side(chat.id, native)
     fresh = datetime.now(timezone.utc) - files.changed < _PATIENCE
+    if core is not None and core[0].last_error:
+        out.differences.append(_noted(core[0].last_error))
+        out.marked = True
     if (behind := _not_read_so_far(core, size)) is not None:
         out.verdict = LATER if fresh else NOT_EXPLAINED
         out.why = behind
         return out
     row, rows, others = core
     out.version = (row.journal_state or {}).get("version")
-    if row.last_error:
-        out.differences.append(_noted(row.last_error))
-        out.marked = True
     if (row.journal_state or {}).get("turns"):
         out.verdict, out.why = LATER, TURN_OPEN
         return out

@@ -1435,8 +1435,10 @@ async def test_late_rows_are_not_settled_in_a_chat_the_session_has_left(place, b
 
 @pytest.mark.parametrize("kind", ["begun in the core", "moved there"])
 @pytest.mark.parametrize("when", ["before the core is asked", "after it was asked"])
-async def test_a_chat_somebody_writes_in_while_the_night_looks_is_healthy(place, begin, monkeypatch, kind, when):  # noqa: F811
-    """It had rested for long when the files were listed."""
+@pytest.mark.parametrize("damaged", [False, True], ids=["healthy", "damaged"])
+async def test_a_chat_somebody_writes_in_while_the_night_looks(place, begin, monkeypatch, kind, when, damaged):  # noqa: F811
+    """It had rested for long when the files were listed. Healthy, it is no
+    finding; a sign of damage counts whoever writes."""
     if kind == "moved there":
         chat = await place.add(load("tools"))
         await place.read_all()
@@ -1449,6 +1451,10 @@ async def test_a_chat_somebody_writes_in_while_the_night_looks_is_healthy(place,
         await place.read_all()
     for path in paths.values():
         os.utime(path, times=((utcnow() - timedelta(hours=5)).timestamp(),) * 2)
+    if damaged:
+        async with _db() as s:
+            await s.execute(text("UPDATE chat_sessions SET last_error = :e"), {"e": ingest.INCOMPLETE})
+            await s.commit()
     real, last = chat_compare._core_side, json.loads(paths["journal"].read_text().splitlines()[-1])["n"]
 
     async def goes_on() -> None:
@@ -1467,7 +1473,10 @@ async def test_a_chat_somebody_writes_in_while_the_night_looks_is_healthy(place,
 
     monkeypatch.setattr(chat_compare, "_core_side", asked)
     found = await night(native)
-    assert found is None if kind == "begun in the core" else found.verdict != chat_compare.NOT_EXPLAINED, found
+    if damaged:
+        assert found.verdict == chat_compare.NOT_EXPLAINED and any(d.kind == "journal" for d in found.differences)
+    else:
+        assert found is None if kind == "begun in the core" else found.verdict != chat_compare.NOT_EXPLAINED, found
 
 
 async def test_a_line_that_has_only_its_own_time_is_cleared_too():
