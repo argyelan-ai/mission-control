@@ -1850,7 +1850,8 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(nav.replaced.some((u) => u.startsWith("/chat"))).toBe(false);
   });
 
-  it("the list fails (503) for an address with a further chat: the address stays, no chat opens, it says so and offers to try again", async () => {
+  it("preview on, the list fails (503) for an address with a further chat: the address stays, no chat opens, it says so and offers to try again", async () => {
+    preview = { preview: true };
     const list = vi.spyOn(api.chatRecord, "listChats").mockRejectedValue(new Error("API 503: down"));
     nav.searchParamsString = "agent=agent-2&chat=c-9";
     const user = userEvent.setup();
@@ -1862,6 +1863,19 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     list.mockResolvedValue({ chats: [rec({ core: true })], enabled: true, coreOn: true });
     await user.click(within(screen.getByTestId("door-failed")).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9"]));
+  });
+
+  it.each([
+    ["the list fails (503)", () => Promise.reject(new Error("API 503: down"))],
+    ["the list never answers", () => new Promise(() => {})],
+  ])("preview off, %s: the address opens the chat at once, as before", async (_name, answer) => {
+    vi.spyOn(api.chatRecord, "listChats").mockImplementation(answer as never);
+    nav.searchParamsString = "agent=agent-2&chat=c-9";
+    renderPage();
+    expect(await screen.findByText("Chat: Nova")).toBeInTheDocument();
+    expect(screen.queryByTestId("door-failed")).toBeNull();
+    expect(screen.queryByTestId("door-wait")).toBeNull();
+    expect(nav.replaced.some((u) => u.startsWith("/chat"))).toBe(false);
   });
 
   it("preview off: the draft has no view choice and makes today's chat exactly as before", async () => {
@@ -2026,7 +2040,7 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(create.mock.calls).toEqual([["agent-2"]]);
   });
 
-  it("the core switched off between the look and the send: the text comes back and the toast says why", async () => {
+  it("the core switched off between the look and the send: the text comes back and a line above the field says why", async () => {
     preview = { preview: true };
     nav.searchParamsString = "new=1";
     const user = userEvent.setup();
@@ -2035,7 +2049,8 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     await screen.findByTestId("draft-view-choice");
     await user.click(screen.getByRole("button", { name: "Draft Send" }));
     await waitFor(() => expect(record.draftRejected).toBe(1));
-    expect(latestToast()?.message).toBe("The new chat view is switched off on the server — your message is back in the input.");
+    expect(screen.getByTestId("draft-refusal")).toHaveTextContent("The new chat view is switched off on the server — your message is back in the input.");
+    expect(latestToast()).toBeNull();
     expect(nav.replaced).toEqual([]);
     expect(core.send).not.toHaveBeenCalled();
   });
@@ -2043,7 +2058,7 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
   it.each([
     ["no_journal", 409, "This agent keeps no journal, so its chat can't begin in the new view. Choose Today's view — your message is back in the input."],
     ["agent_unreachable", 503, "The agent didn't answer, so the chat couldn't begin. Try again in a moment — your message is back in the input."],
-  ])("the core refuses to begin it (%s): the text comes back and the toast says why in words", async (reason, status, words) => {
+  ])("the core refuses to begin it (%s): the text comes back and a line above the field says why in words", async (reason, status, words) => {
     preview = { preview: true };
     nav.searchParamsString = "new=1";
     const user = userEvent.setup();
@@ -2052,7 +2067,8 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     await screen.findByTestId("draft-view-choice");
     await user.click(screen.getByRole("button", { name: "Draft Send" }));
     await waitFor(() => expect(record.draftRejected).toBe(1));
-    expect(latestToast()?.message).toBe(words);
+    expect(screen.getByTestId("draft-refusal")).toHaveTextContent(words);
+    expect(latestToast()).toBeNull();
     expect(nav.replaced).toEqual([]);
   });
 
@@ -2066,8 +2082,9 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     await screen.findByTestId("draft-view-choice");
     await user.click(screen.getByRole("button", { name: "Draft Send" }));
     await waitFor(() => expect(record.draftRejected).toBe(1));
-    expect(latestToast()?.message).toBe("The agent didn't answer, so the chat couldn't begin. Try again in a moment — your message is back in the input.");
+    expect(screen.getByTestId("draft-refusal")).toHaveTextContent("The agent didn't answer, so the chat couldn't begin. Try again in a moment — your message is back in the input.");
     await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(screen.queryByTestId("draft-refusal")).toBeNull());
     await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
     expect(create).toHaveBeenCalledTimes(1);
   });

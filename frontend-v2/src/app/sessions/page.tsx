@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
 import { api, type RecordChat, type RecordChatList } from "@/lib/api";
 import { useAppStore } from "@/lib/store";
-import { C, alpha } from "@/lib/colors";
+import { C, STATUS_TEXT, alpha } from "@/lib/colors";
 import { SessionSidebar } from "@/components/chat/SessionSidebar";
 import { ChatView, type CenterView, type DetailLevel, CENTER_VIEWS, DETAIL_LEVELS } from "@/components/chat/ChatView";
 import { furtherChatHref, sendToChat } from "@/components/chat/useRecordChat";
@@ -271,7 +271,10 @@ function SessionsPageContent() {
   // (`&chat=`) may then live in the core, which today's view cannot read: it
   // would drop the chat and show another one. So it waits, says so, and
   // offers to try again.
-  const doorListFailed = !!doorListError && !doorListError.message.startsWith("API 404");
+  // Only a person with the preview on is held: with it off the link opens as it
+  // always did, whatever the list says (a chat already known as a core one still
+  // goes through the door, from the list this device holds).
+  const doorListFailed = chatViewPreview.on && !!doorListError && !doorListError.message.startsWith("API 404");
   const doorAgent = !drafting ? searchParams.get("agent") : null;
   const doorHold = !doorAgent ? null : doorListPending ? "wait" : doorListFailed && searchParams.get("chat") ? "failed" : null;
   const isAdmin = useIsAdmin();
@@ -289,6 +292,9 @@ function SessionsPageContent() {
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   // The draft's agent as chosen in the chip; null = the default.
   const [draftAgentId, setDraftAgentId] = useState<string | null>(null);
+  /** Why the core would not begin the draft's chat: a line above the field,
+   *  in sight with the text that came back (a toast would cover the field). */
+  const [draftRefusal, setDraftRefusal] = useState<string | null>(null);
   // The chat a draft's first send makes — kept as the PROMISE, set before
   // anything is awaited: a second send while the first is still on its way
   // (a quick second Enter on a slow phone network) goes into the same chat,
@@ -315,6 +321,7 @@ function SessionsPageContent() {
     draftingNow.current = drafting;
     if (!drafting) return;
     draftChat.current = null;
+    setDraftRefusal(null);
     // Each fresh draft begins with the new view; today's kind is a choice
     // for this one draft.
     setDraftView("core");
@@ -986,7 +993,10 @@ function SessionsPageContent() {
     // NOW: a line sent before either answered waits for them (bounded), and a
     // switch turned in another tab counts.
     let intoCore = false;
-    if (intoNewChat && draftView === "core") {
+    if (stillDrafting()) setDraftRefusal(null);
+    // A person whose preview is known to be off sends as before: nothing is
+    // asked first.
+    if (intoNewChat && draftView === "core" && !(chatViewPreview.known && !chatViewPreview.on)) {
       const [previewNow, listNow] = await Promise.all([
         chatViewPreview.resolve(),
         recordList ?? withTimeout(qc.fetchQuery(recordQuery), DOOR_WAIT_MS).catch(() => undefined),
@@ -1046,7 +1056,10 @@ function SessionsPageContent() {
       // look and the send (409 `core_is_not_on`), the agent keeps no journal
       // (409 `no_journal`), or nobody could ask it (503 `agent_unreachable`).
       const said = intoCore && err instanceof Error ? CORE_REFUSALS.find(([reason]) => err.message.includes(reason)) : undefined;
-      if (stillDrafting()) notify.error(said ? tChatView(said[1]) : tCockpit("newChatFailed"));
+      if (stillDrafting()) {
+        if (said) setDraftRefusal(tChatView(said[1]));
+        else notify.error(tCockpit("newChatFailed"));
+      }
       throw err;
     }
   }
@@ -1268,11 +1281,16 @@ function SessionsPageContent() {
                         choices={choices}
                         newChatsOn={newChatsOn}
                         known={recordKnown || !isAdmin}
-                        onPick={setDraftAgentId}
+                        onPick={(id) => { setDraftRefusal(null); setDraftAgentId(id); }}
                         onOpenOwnChat={(id) => router.replace(chatUrl("agent", id), { scroll: false })}
                         onNewGroup={() => setCreateGroupOpen(true)}
                       />
                       {coreOffered && <DraftViewChoice value={draftView} onChange={setDraftView} />}
+                      {draftRefusal && (
+                        <p role="alert" data-testid="draft-refusal" className="basis-full text-sm pt-1" style={{ color: STATUS_TEXT.error }}>
+                          {draftRefusal}
+                        </p>
+                      )}
                       </div>
                     ),
                   }}
