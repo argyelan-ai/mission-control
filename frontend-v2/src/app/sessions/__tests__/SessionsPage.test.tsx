@@ -1585,6 +1585,7 @@ describe("SessionsPage — New chat draft", () => {
     await user.click(screen.getByRole("button", { name: "Draft Send" }));
     await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=agent-2&chat=chat-7"]));
     expect(create).toHaveBeenCalledTimes(1);
+    expect(latestToast()?.dismissed).toBe(true); // no longer true over the chat that opened
   });
 
   it("record switched off: the chip says so before typing, and a send goes into the agent's own chat", async () => {
@@ -2044,6 +2045,7 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
       await vi.advanceTimersByTimeAsync(15_500);
       await waitFor(() => expect(record.draftRejected).toBe(1));
       expect(latestToast()?.message).toBe("Couldn't start a new chat — your message is back in the input.");
+      expect(latestToast()?.dismissed).toBe(false);
       // Aborted at the limit, and its message id kept (not forgotten): a late
       // success the server stored is known as the same message on the repeat.
       expect(core.signals[0]?.aborted).toBe(true);
@@ -2051,6 +2053,8 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
       await user.click(screen.getByRole("button", { name: "Draft Send" }));
       await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
       expect(core.forget).toHaveBeenCalledWith("chat-7", "Sag PONG");
+      // The repeat went through: the failure toast no longer stands over the new chat.
+      expect(latestToast()?.dismissed).toBe(true);
     } finally {
       vi.useRealTimers();
     }

@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
 import { api, type RecordChat, type RecordChatList } from "@/lib/api";
-import { useAppStore } from "@/lib/store";
+import { useAppStore, useNotificationStore } from "@/lib/store";
 import { C, STATUS_TEXT, alpha } from "@/lib/colors";
 import { SessionSidebar } from "@/components/chat/SessionSidebar";
 import { ChatView, type CenterView, type DetailLevel, CENTER_VIEWS, DETAIL_LEVELS } from "@/components/chat/ChatView";
@@ -998,6 +998,14 @@ function SessionsPageContent() {
     return row;
   }
 
+  /** A repeat went through: an earlier "Couldn't start a new chat" is no
+   *  longer true and must not stay over the new chat's field. */
+  function dropStaleFailure() {
+    const failed = tCockpit("newChatFailed");
+    const store = useNotificationStore.getState();
+    for (const n of store.notifications) if (!n.dismissed && n.message === failed) store.dismissNotification(n.id);
+  }
+
   async function sendDraftNow(agent: AgentWithState, text: string, files: SentFile[] = []): Promise<void> {
     const gen = draftGen.current;
     const stillDrafting = () => mounted.current && draftingNow.current && draftGen.current === gen;
@@ -1089,6 +1097,7 @@ function SessionsPageContent() {
         forgetCoreSend(id, text);
         void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
         if (!stillDrafting()) return;
+        dropStaleFailure();
         rememberChat({ kind: "agent", id: agent.id });
         router.replace(coreViewHref(id), { scroll: false });
         return;
@@ -1099,6 +1108,7 @@ function SessionsPageContent() {
       // is marked) the moment the chat opens.
       void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
       if (!stillDrafting()) return;
+      dropStaleFailure();
       rememberChat({ kind: "agent", id: agent.id });
       router.replace(furtherChatHref(agent.id, id), { scroll: false });
     } catch (err) {
