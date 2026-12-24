@@ -190,6 +190,14 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
         await db.commit()
     if first:
         await shadow.goes_along(chat_id, source.native_session_id, str(source.path))
+    elif not start.offset:
+        # Begun in the shadow. Was it bound to another chat since the first
+        # look, that one may have begun it already, and found nothing to take.
+        async with database.async_session_maker() as db:
+            now = await source.bind(db)
+        if now not in (None, chat_id):
+            await shadow.goes_along(now, source.native_session_id, str(source.path))
+            raise NotNow("bound to another chat meanwhile")
 
     piece = await asyncio.to_thread(_read, source, start, lines, old)
     if piece is None:

@@ -435,7 +435,7 @@ def begun_in(lines: Iterable[dict[str, Any]]) -> dict[str, datetime | None]:
         key = _turn_key(line) if line["type"] == "turn_started" else line.get("key") if (
             kind := _kind_of(line)) is not None and _key_ok(kind, line.get("key")) else None
         if key is not None:
-            out.setdefault(key, parse_ts(line.get("ts")))
+            out.setdefault(key, parse_ts(line.get("ts")) or parse_ts(line.get("at")))
     return out
 
 

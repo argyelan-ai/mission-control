@@ -9,7 +9,7 @@ import json
 import os
 import random
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -22,7 +22,7 @@ from app.models.chat_record import Chat, ChatEvent, ChatMove, ChatSession, ChatS
 from app.services import chat_compare, chat_compare_nights, chat_journals, chat_record
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.services.chat_core import handover, ingest, shadow, write
-from app.services.chat_core.journal import CutUnknown
+from app.services.chat_core.journal import CutUnknown, begun_in
 from app.services.chat_record_import import agent_snapshot, import_all
 from app.utils import utcnow
 from tests.chat_journal_kit import entries, from_before, to_end, words_kept  # noqa: F401 — fixture used by name
@@ -1332,6 +1332,39 @@ async def test_late_rows_are_not_settled_in_a_chat_that_has_gone_back(place, beg
         await s.commit()
     keys = [e["key"] for e in await entries(chat_id)]
     assert old in keys and len(keys) == len(set(keys))
+
+
+async def test_a_binding_while_the_shadow_of_the_own_chat_begins(place, begin, used, monkeypatch):  # noqa: F811
+    """Nobody waited for it any more. The core's chat has begun the session
+    before its row stood in the other shadow, and never looks again."""
+    monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 0.0)
+    chat_id = await begin()
+    sides = named(load("story"), chat_id)
+    native, _ = lay(place.root, sides)
+    source = next(x for x in await chat_journals.sources() if x.native_session_id == native)
+    real = shadow.open_session
+
+    async def meanwhile(*a):
+        monkeypatch.setattr(shadow, "open_session", real)
+        await pin(chat_id, native)
+        await ingest.ingest(source, lines=6)
+        return await real(*a)
+
+    await words_kept()
+    monkeypatch.setattr(shadow, "open_session", meanwhile)
+    with pytest.raises(ingest.NotNow):
+        await ingest.ingest(source, lines=6)
+    await place.read_all()
+    await _whole(chat_id, sides)
+    async with shadow.shadow_session() as s:
+        assert native not in (await s.exec(select(ChatSession.native_session_id).where(ChatSession.chat_id == used.id))).all()
+    assert (await night(used.native)).verdict in (chat_compare.SAME, chat_compare.EXPLAINED)
+
+
+async def test_a_line_that_has_only_its_own_time_is_cleared_too():
+    """The core takes that time for its place as well."""
+    begun = begun_in([{"n": 2, "at": "2026-12-22T20:00:00Z", "type": "entry", "key": "e:t:1", "kind": "message"}])
+    assert begun["e:t:1"] == datetime(2026, 12, 22, 20, tzinfo=timezone.utc)
 
 
 async def test_two_readers_begin_an_old_session_anew_only_once(place, begin, monkeypatch):  # noqa: F811
