@@ -862,8 +862,9 @@ async def test_a_hole_found_while_todays_reader_reads_the_copy_stays(place, begi
     paths["journal"].unlink()
     await pin(chat_id, native)
     async with _db() as s:
-        await chat_record.ensure_session(s, await s.get(Chat, chat_id), native_session_id=native, harness="omp",
-                                         runtime_id=None, model=None, place=None, transcript_path=None)
+        row = await chat_record.ensure_session(s, await s.get(Chat, chat_id), native_session_id=native, harness="omp",
+                                               runtime_id=None, model=None, place=None, transcript_path=None)
+        row.last_error, row.failed_bytes = "ValueError", 9  # an older failure of its own, which it would take back now
         await s.commit()
     real, loop = imp.imported_items, asyncio.get_running_loop()
 
