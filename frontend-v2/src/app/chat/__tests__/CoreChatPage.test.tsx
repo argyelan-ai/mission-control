@@ -29,6 +29,7 @@ vi.mock("next/dynamic", () => ({
     function ConversationStub({ chatId, onBack, onOpenChat }: { chatId: string; onBack: () => void; onOpenChat: (id: string) => void }) {
       return (
         <div data-testid="conversation-view" data-chat={chatId}>
+          <input aria-label="Stub draft" />
           <button type="button" onClick={onBack}>Stub Back</button>
           <button type="button" onClick={() => onOpenChat("c-next")}>Stub Open</button>
         </div>
@@ -46,11 +47,14 @@ const row = (over: Partial<RecordChat>): RecordChat =>
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={qc}>
-      <CoreChatPage />
-    </QueryClientProvider>,
-  );
+  return {
+    ...render(
+      <QueryClientProvider client={qc}>
+        <CoreChatPage />
+      </QueryClientProvider>,
+    ),
+    qc,
+  };
 }
 
 describe("/chat — one chat in the new view", () => {
@@ -65,6 +69,25 @@ describe("/chat — one chat in the new view", () => {
     });
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ["the re-read fails (503, a return to the window)", () => Promise.reject(new Error("API 503: down"))],
+    ["the re-read lacks the chat for a moment", () => Promise.resolve({ chats: [], enabled: true, coreOn: true })],
+    ["the re-read names it outside the core", () => Promise.resolve({ chats: [row({ core: false })], enabled: true, coreOn: true })],
+  ])("an open chat in the core stays open when %s: the same view, the half-typed line still there", async (_name, again) => {
+    const list = vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [row({})], enabled: true, coreOn: true });
+    const user = userEvent.setup();
+    const { qc } = renderPage();
+    const view = await screen.findByTestId("conversation-view");
+    await user.type(screen.getByLabelText("Stub draft"), "half a line");
+    list.mockImplementation(again as never);
+    await qc.refetchQueries({ queryKey: RECORD_CHATS_QUERY_KEY }).catch(() => {});
+    await waitFor(() => expect(qc.getQueryState(RECORD_CHATS_QUERY_KEY)?.fetchStatus).toBe("idle"));
+    expect(screen.queryByTestId("core-chat-list-failed")).toBeNull();
+    expect(screen.getByTestId("conversation-view")).toBe(view);
+    expect(screen.getByLabelText("Stub draft")).toHaveValue("half a line");
+    expect(nav.replaced).toEqual([]);
+  });
 
   it("a chat in the core opens in the new view; back leads to the chat list, `/new` to the next chat's door", async () => {
     vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [row({})], enabled: true, coreOn: true });

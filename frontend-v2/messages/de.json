@@ -7114,6 +7114,7 @@
     "paused": "Die neue Chat-Ansicht ist gerade ausgeschaltet. Du kannst hier lesen; senden geht wieder, sobald sie läuft. Dein Text bleibt.",
     "noJournal": "Dieser Agent führt kein Journal, darum kann sein Chat nicht in der neuen Ansicht beginnen. Wähle „Heutige Ansicht“ — deine Nachricht steht wieder im Eingabefeld.",
     "agentUnreachable": "Der Agent hat nicht geantwortet, darum konnte der Chat nicht beginnen. Versuch es gleich nochmal — deine Nachricht steht wieder im Eingabefeld.",
+    "viewUnchecked": "Ob die neue Ansicht an ist, liess sich nicht prüfen, darum wurde nichts gesendet. Versuch es gleich nochmal — deine Nachricht steht wieder im Eingabefeld.",
     "readFailed": "Deine Einstellung konnte nicht gelesen werden."
   }
 }

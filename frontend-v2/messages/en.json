@@ -7114,6 +7114,7 @@
     "paused": "The new chat view is switched off right now. You can read here; sending works again as soon as it's back on. Your text stays.",
     "noJournal": "This agent keeps no journal, so its chat can't begin in the new view. Choose Today's view — your message is back in the input.",
     "agentUnreachable": "The agent didn't answer, so the chat couldn't begin. Try again in a moment — your message is back in the input.",
+    "viewUnchecked": "It couldn't be checked that the new view is on, so nothing was sent. Try again in a moment — your message is back in the input.",
     "readFailed": "Your setting couldn't be read."
   }
 }

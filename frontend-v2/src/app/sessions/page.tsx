@@ -271,10 +271,12 @@ function SessionsPageContent() {
   // (`&chat=`) may then live in the core, which today's view cannot read: it
   // would drop the chat and show another one. So it waits, says so, and
   // offers to try again.
+  // Only without a list: a failed RE-read (a return to the window, a 503)
+  // keeps the list it had, so an open chat stays open.
   // Only a person with the preview on is held: with it off the link opens as it
   // always did, whatever the list says (a chat already known as a core one still
   // goes through the door, from the list this device holds).
-  const doorListFailed = chatViewPreview.on && !!doorListError && !doorListError.message.startsWith("API 404");
+  const doorListFailed = chatViewPreview.on && !doorList && !!doorListError && !doorListError.message.startsWith("API 404");
   const doorAgent = !drafting ? searchParams.get("agent") : null;
   const doorHold = !doorAgent ? null : doorListPending ? "wait" : doorListFailed && searchParams.get("chat") ? "failed" : null;
   const isAdmin = useIsAdmin();
@@ -953,18 +955,12 @@ function SessionsPageContent() {
     return run;
   }
 
-  /** A chat of the core for this agent. An empty one it has already (the
-   *  answer to an earlier creation was lost, or a first line failed) is taken
-   *  again, so a repeat never leaves two. A new one goes into the list at once:
-   *  `/chat` shows it from the creation's own answer, not after the list. */
+  /** A new chat of the core for this agent, put into the list at once:
+   *  `/chat` shows it from the creation's own answer, not after the list.
+   *  Never an empty one found in the list: it may be another tab's or
+   *  device's, still uploading its first message. This draft's own chat is
+   *  kept in `draftChat` and reused from there (a first line that failed). */
   async function beginInCore(agentId: string): Promise<RecordChat> {
-    const fresh = await qc
-      .fetchQuery({ queryKey: RECORD_CHATS_QUERY_KEY, queryFn: () => api.chatRecord.listChats(), staleTime: 0 })
-      .catch(() => undefined);
-    const empty = fresh?.chats?.find(
-      (c) => c.core === true && c.legacyAgentId === agentId && !c.agentDefault && !c.archived && !c.lastActivityAt,
-    );
-    if (empty) return empty;
     const made = await api.chatRecord.createChat(agentId, { core: true });
     const row: RecordChat = { ...made, legacyAgentId: made.legacyAgentId ?? agentId, core: true };
     qc.setQueryData<RecordChatList>(RECORD_CHATS_QUERY_KEY, (old) => ({
@@ -1001,7 +997,13 @@ function SessionsPageContent() {
         chatViewPreview.resolve(),
         recordList ?? withTimeout(qc.fetchQuery(recordQuery), DOOR_WAIT_MS).catch(() => undefined),
       ]);
-      intoCore = previewNow && listNow?.coreOn === true;
+      // What the person sees chosen is what happens: with the choice on the
+      // screen only an answer that says "off" changes it, never silence.
+      if (coreOffered && (previewNow === null || listNow === undefined)) {
+        if (stillDrafting()) setDraftRefusal(tChatView("viewUnchecked"));
+        throw new Error("draft_view_unchecked");
+      }
+      intoCore = previewNow === true && listNow?.coreOn === true;
     }
     if (!intoNewChat) {
       try {

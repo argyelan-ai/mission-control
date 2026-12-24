@@ -242,6 +242,7 @@ vi.mock("@/components/chat/ChatView", () => ({
 import SessionsPage from "../page";
 import { useChatDrawerStore } from "@/lib/chatDrawerStore";
 import { C } from "@/lib/colors";
+import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
 
 // Tokens are CSS variables (ADR-087): jsdom keeps the specified inline value,
 // so assertions compare against the token from lib/colors.ts directly.
@@ -1926,24 +1927,58 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(cached?.chats.find((c) => c.id === "chat-7")).toMatchObject({ core: true, legacyAgentId: "agent-2" });
   });
 
-  it("preview on: the answer to the creation is lost; the repeat takes the empty chat it made, never a second one", async () => {
+  it("preview on: an empty core chat of the agent in the list (another tab's, still uploading) is never taken; the draft makes its own", async () => {
     preview = { preview: true };
     nav.searchParamsString = "new=1";
     const user = userEvent.setup();
-    const list = vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [], enabled: true, coreOn: true });
-    const create = vi.spyOn(api.chatRecord, "createChat").mockImplementation(async () => {
-      // made on the server, but the answer never arrives
-      list.mockResolvedValue({ chats: [rec({ id: "lost-1", core: true })], enabled: true, coreOn: true });
-      throw new Error("Failed to fetch");
-    });
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ id: "other-1", core: true })], enabled: true, coreOn: true });
+    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
     renderPage();
     await screen.findByTestId("draft-view-choice");
     await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(record.draftRejected).toBe(1));
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=lost-1"]));
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
     expect(create).toHaveBeenCalledTimes(1);
-    expect(core.send).toHaveBeenCalledWith("lost-1", "Sag PONG");
+    expect(core.send).toHaveBeenCalledWith("chat-7", "Sag PONG");
+    expect(core.send).not.toHaveBeenCalledWith("other-1", expect.anything());
+  });
+
+  it("preview on, the choice on screen, the setting does not answer in time: nothing is sent, the line above the field says so", async () => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    let reads = 0;
+    vi.spyOn(api.settings, "get").mockImplementation(async (key: string) => {
+      if (key !== "chat.view") return { key, value: null } as never;
+      reads += 1;
+      // The first read shows the choice; the fresh one at the send is silent.
+      if (reads > 1) await new Promise(() => {});
+      return { key, value: { preview: true } } as never;
+    });
+    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7" } as never);
+    renderPage();
+    await screen.findByTestId("draft-view-choice");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(record.draftRejected).toBe(1), { timeout: 4000 });
+    expect(screen.getByTestId("draft-refusal")).toHaveTextContent("It couldn't be checked that the new view is on, so nothing was sent.");
+    expect(create).not.toHaveBeenCalled();
+    expect(record.sendToChat).not.toHaveBeenCalled();
+    expect(nav.replaced).toEqual([]);
+  });
+
+  it("preview on, today's chat open from its address: a failed RE-read of the list keeps it open (no notice over it)", async () => {
+    preview = { preview: true };
+    const list = vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({})], enabled: true, coreOn: true });
+    nav.searchParamsString = "agent=agent-2&chat=c-9";
+    const { qc } = renderPage();
+    expect(await screen.findByText("Chat: Nova")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 300)); // the page has settled
+    const view = screen.getByTestId("chat-view-stub");
+    list.mockRejectedValue(new Error("API 503: down"));
+    await qc.refetchQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
+    await waitFor(() => expect(qc.getQueryState(RECORD_CHATS_QUERY_KEY)?.status).toBe("error"));
+    expect(screen.queryByTestId("door-failed")).toBeNull();
+    expect(screen.getByTestId("chat-view-stub")).toBe(view);
+    expect(screen.getByText("Chat: Nova")).toBeInTheDocument();
   });
 
   it("sent before the setting and the list have answered: the send waits for both (bounded), then begins it in the core", async () => {

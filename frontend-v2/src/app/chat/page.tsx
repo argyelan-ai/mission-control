@@ -13,11 +13,11 @@
  */
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import AppShell from "@/components/layout/AppShell";
-import { api } from "@/lib/api";
+import { api, type RecordChat } from "@/lib/api";
 import { ALL_CHATS_HREF } from "@/lib/chatLinks";
 import { ChatDoorNotice as Notice } from "@/components/chat/ChatDoorNotice";
 import { coreViewHref, todaysChatHref } from "@/lib/chatDoor";
@@ -77,7 +77,14 @@ function CoreChat() {
     queryFn: () => api.chatRecord.listChats(),
     retry: false,
   });
-  const chat = id ? list.data?.chats?.find((c) => c.id === id) : undefined;
+  const found = id ? list.data?.chats?.find((c) => c.id === id) : undefined;
+  // Once found in the core, the chat stays open here, whatever the list says
+  // later (a failed re-read on return to the window, a moment it is missing):
+  // the view itself says when it is gone. Set during render, so the view
+  // never unmounts in between.
+  const [kept, setKept] = useState<RecordChat | null>(null);
+  if (found?.core === true && found !== kept) setKept(found);
+  const chat = found?.core === true ? found : kept?.id === id ? kept : found;
   const inCore = chat?.core === true;
   // Not a chat of the core: on to its own view (replace, so back skips this).
   const elsewhere = chat && !inCore ? todaysChatHref(chat) : null;
@@ -96,8 +103,9 @@ function CoreChat() {
   }, [inCore, markOwn, agentId]);
 
   if (!id) return <Notice testId="core-chat-not-found" text={t("notFound")} />;
-  if (list.isPending) return <Notice testId="core-chat-loading" text={t("loading")} />;
-  if (list.isError || list.data?.enabled === false) {
+  if (!inCore && list.isPending) return <Notice testId="core-chat-loading" text={t("loading")} />;
+  // Only without a list: a failed re-read keeps the list it had.
+  if (!inCore && ((list.isError && !list.data) || list.data?.enabled === false)) {
     return <Notice testId="core-chat-list-failed" text={t("listFailed")} onAgain={() => void list.refetch()} />;
   }
   // A chat made a moment ago may not be in the list the cache holds yet:
