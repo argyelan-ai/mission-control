@@ -172,6 +172,9 @@ const real = {
     return { ...page, received: Array.from({ length: heard }, (_, i) => i) };
   },
   agent: (said) => agent(said.alive),
+  /** Chats that lost entries on their way into the core: what a move of a session took
+   *  away although nobody but the core has written there. */
+  lost: async () => ({ lost: (await stand("psql", "select chat_id || ' at ' || at || ': ' || (counts->>'set_aside') || ' set aside' from chat_moves where direction = 'session' and coalesce((counts->>'set_aside')::int, 0) > 0 order by at")).split("\n").filter(Boolean) }),
   /** From its next start on omp asks before it runs a command, and nobody answers. */
   permissions: async ({ ask = true }) => {
     await stand("box", "permissions", ask ? "ask" : "yolo");

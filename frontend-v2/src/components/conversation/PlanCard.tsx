@@ -8,7 +8,7 @@ import { Button } from "@/components/foundation/Button";
 import { Spinner } from "@/components/foundation/Indicators";
 import { useSteadyTap } from "@/hooks/useSteadyTap";
 import { exact } from "@/lib/chatCore/steps";
-import { planWord, type Plan } from "@/lib/plan";
+import { planHeading, planRead, planWord, type Plan } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 import { MayWrite } from "./PermissionCard";
 import type { AnswerFn } from "./QuestionCard";
@@ -35,15 +35,15 @@ export function PlanCard({ id, plan, fingerprint, onAnswer }: { id: string; plan
     );
   };
   return (
-    <section ref={tap.card} data-permission-open={may || undefined} aria-label={t("heading")} className="flex min-w-0 flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4 text-sm wrap-anywhere">
-      <p>{t("heading")}</p>
+    <section ref={tap.card} data-permission-open={may || undefined} data-waits={may || undefined} aria-label={t(planHeading(plan))} className="flex min-w-0 flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4 text-sm wrap-anywhere">
+      <p>{t(planHeading(plan))}</p>
       <div ref={tap.wanted} className="flex min-w-0 flex-col gap-3">
         {plan.title ? <p className="text-base font-semibold whitespace-pre-wrap">{exact(plan.title)}</p> : null}
         {plan.body ? <p data-plan className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">{plan.body}</p> : null}
       </div>
       {plan.closed ? <p className="text-ui-warn">{t(plan.closed)}</p> : null}
       {may ? (
-        <div ref={tap.buttons} {...tap.watch} className="flex flex-col gap-3">
+        <div data-buttons ref={tap.buttons} {...tap.watch} className="flex flex-col gap-3">
           <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-start">
             {plan.choices.map((c) => {
               const word = planWord(c);
@@ -54,7 +54,7 @@ export function PlanCard({ id, plan, fingerprint, onAnswer }: { id: string; plan
         </div>
       ) : null}
       {/* Under the buttons, so that it moves none of them; its place stays when it has been read. */}
-      {may && tap.long && !plan.closed ? <p id={why} className={cn("text-xs text-ui-warn", tap.read && "invisible")}>{t("readFirst")}</p> : null}
+      {may && tap.long && !plan.closed ? <p id={why} className={cn("text-xs text-ui-warn", tap.read && "invisible")}>{t(planRead(plan))}</p> : null}
       {may && busy ? <Spinner /> : null}
     </section>
   );

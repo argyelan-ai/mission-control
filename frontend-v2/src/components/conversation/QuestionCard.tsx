@@ -94,10 +94,10 @@ function FormCard({ id, request, inField = false, onAnswer }: { id: string; /** 
   };
 
   return (
-    <section ref={tap.card} aria-label={t("aria")} className="flex min-w-0 flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4 wrap-anywhere">
+    <section data-waits={may || undefined} ref={tap.card} aria-label={t("aria")} className="flex min-w-0 flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4 wrap-anywhere">
       <Prose text={count ? t("count", { count }) : request.message ?? ""} />
       {again ? <p role="status" className="text-sm text-ui-warn">{more("again")}</p> : null}
-      <div ref={tap.buttons} {...tap.watch} className="flex min-w-0 flex-col gap-3">
+      <div data-buttons ref={tap.buttons} {...tap.watch} className="flex min-w-0 flex-col gap-3">
       {fields.map((f) => {
         const many = f.prop.type === "array";
         const options = f.prop.type === "boolean" ? [{ const: true, title: t("yes"), description: undefined }, { const: false, title: t("no"), description: undefined }] : f.choices.map((c) => ({ ...c, title: choiceLabel(f, c.const), description: c.description && plain(c.description) }));

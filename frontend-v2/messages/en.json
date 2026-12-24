@@ -5064,6 +5064,9 @@
       "refine": "Keep planning",
       "odd": "This plan came in a form the app does not know, so it can't be approved here. Let the agent write it into the chat.",
       "cut": "This is only the beginning of the plan, so it can't be approved here. Let the agent write the whole plan into the chat.",
+      "asks": "The agent asks something",
+      "unsure": "This may be about carrying out a plan, so it can't be answered here. Cancel it. If plan mode is on, switch it off and let the agent ask again.",
+      "readAll": "Scroll through all of it first, then you can answer.",
       "readFirst": "Scroll through the whole plan first, then you can approve it.",
       "changed": "The plan has changed: the new one stands below",
       "done": {

@@ -111,7 +111,7 @@ export function PermissionCard({ id, request, onAnswer }: { id: string; request:
     );
   };
   return (
-    <section ref={tap.card} data-permission-open={may || undefined} aria-label={t("heading")} className={FRAME}>
+    <section ref={tap.card} data-permission-open={may || undefined} data-waits={may || undefined} aria-label={t("heading")} className={FRAME}>
       <p>{t("heading")}</p>
       <Wanted request={request} box={tap.wanted} />
       {whole ? null : <p className="text-ui-warn">{t("unseen")}</p>}

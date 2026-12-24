@@ -597,6 +597,45 @@ const CHECKS = {
     assert(/allow/.test((await p.look()).entries.find((e) => e.event.kind === "request").event.answer?.choice), "and the press counts");
     await until(async () => (await gap()) <= 1, "after it the end is followed again");
   },
+  "a card that waits stands still GES-15 GES-16": async () => {
+    if (server.real) throw new NotThere("what is written beside it is put there");
+    const p = await open("playground");
+    const put = (key, n) => dev("put", { chat: "playground", key, event: { kind: "message", role: "assistant", text: Array.from({ length: n }, (_, i) => `Line ${i}`).join("\n\n") } });
+    await put("before", 40);
+    await p.say("permit this");
+    const allow = p.page.getByRole("region", { name: M.chat.permission.heading }).getByRole("button", { name: M.chat.permission.allow, exact: true });
+    await allow.waitFor();
+    // Who sends sees it, and the card as well where both fit; also once the server has it.
+    await p.field.fill("hello there");
+    await p.btn(T.composer.sendLater).click();
+    const mine = p.page.locator("article", { hasText: "hello there" }).last();
+    const sees = (l) => l.evaluate((e) => {
+      const [a, b] = [e.getBoundingClientRect(), e.closest("[data-scroller]").getBoundingClientRect()];
+      return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+    });
+    await until(() => sees(mine), "one's own message is in sight beside a card", 2_000);
+    await sleep(1_500);
+    assert(await sees(mine), "and stays there when the server has it");
+    assert(await sees(allow), "and the card's first button too");
+    let writes = true;
+    const writer = (async () => { for (let n = 1; writes; n++) await put("beside", n), await sleep(90); })();
+    try {
+      await until(async () => !(await allow.getAttribute("aria-disabled")), "it opens although something is written without a pause", 5_000);
+      const { y } = await allow.boundingBox();
+      for (let i = 0; i < 15; i++) {
+        await sleep(100);
+        assert(Math.abs((await allow.boundingBox()).y - y) < 2 && !(await allow.getAttribute("aria-disabled")), "it stays where it is, and open");
+      }
+      await p.btn(T.toEnd).waitFor();
+      await p.shot("23a-a-card-stands-still");
+      await allow.click();
+      await p.ended(1);
+    } finally {
+      writes = false;
+      await writer;
+    }
+    await until(() => p.page.evaluate(() => { const b = document.querySelector("[data-scroller]"); return b.scrollHeight - b.clientHeight - b.scrollTop <= 1; }), "answered, the end is followed again");
+  },
   "permission GES-16": async () => {
     if (server.real) await dev("permissions");
     const p = await open("playground");
@@ -1445,7 +1484,8 @@ const CHECKS = {
     await p.ended(7);
     await until(async () => (await gap()) <= 1, "and its answer is followed");
 
-    const head = p.turns.last().getByRole("button").first();
+    // The lowest that has steps: a short answer of the real agent has none.
+    const head = p.page.locator("section[data-turn]").filter({ has: p.page.locator("button[aria-expanded]") }).last().getByRole("button").first();
     const y = (await head.boundingBox()).y;
     await head.click();
     await sleep(300);
@@ -2461,6 +2501,14 @@ for (const [name, run] of Object.entries(CHECKS)) {
   await ctx.close();
 }
 if (!server.real) await dev("reset");
+else {
+  // Whatever the paths have seen of it: no chat may have lost its beginning.
+  const { lost } = await dev("lost");
+  if (lost.length) {
+    failed++;
+    console.log(`FAIL  the record has lost entries\n      ${lost.join("\n      ")}`);
+  } else console.log("ok    the record has lost no entries");
+}
 await dev("save").catch(() => {}); // the tap writes its record
 console.log(failed ? `${failed} failed` : "all green");
 await leave(failed ? 1 : 0);

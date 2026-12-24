@@ -12,9 +12,13 @@ export interface Plan {
   title: string | null;
   /** All of it, with signs that cannot be seen written out. */
   body: string;
+  /** Something says that it is a plan: its name, or a known choice. Else it can be any
+   *  question of a tool, and nothing more is claimed. */
+  sure: boolean;
   /** Why nobody can approve it: something of it is missing, or it is asked for in a
-   *  form this app does not know. */
-  closed: "cut" | "odd" | null;
+   *  form this app does not know. `unsure`: the same, and it may be no plan at all. In
+   *  plan mode the program's side takes every question for one, to be safe. */
+  closed: "cut" | "odd" | "unsure" | null;
   field: Field | null;
   choices: ElicitationChoice[];
 }
@@ -44,10 +48,13 @@ export function planOf({ message, schema, title, cut = false }: Asks): Plan {
   const body = name && at >= 0 ? text.slice(at + 1) : name ? "" : text;
   // Without the plan itself there is nothing anybody could have read.
   const missing = cut || at < 0 || !body.trim();
+  // Its name and the known choices come from the program's own question about a plan.
+  // Without them it can be one, or any question of a tool: neither may be claimed.
+  const sure = !!name || !!field?.choices.some((c) => planWord(c));
   // One that is not complete can only be sent back.
   // One without a name (and not known by its code and value) would be an empty button.
   const choices = (field?.choices ?? []).filter((c) => (!missing || planWord(c) === "refine") && (planWord(c) || isVisible(c.title?.replace(/[\u200c\u200d]/g, ""))));
-  return { title: name, body: exact(body), closed: missing ? "cut" : field ? null : "odd", field, choices };
+  return { title: name, body: exact(body), sure, closed: field && !missing ? null : !sure ? "unsure" : missing ? "cut" : "odd", field, choices };
 }
 
 /** What a code is believed for: its word, and the value that goes with it. A code alone
@@ -59,6 +66,11 @@ export const planWord = (c: Pick<ElicitationChoice, "code" | "const"> | undefine
   const known = c?.code && Object.hasOwn(KNOWN, c.code) ? KNOWN[c.code as keyof typeof KNOWN] : null;
   return known && c?.const === known[1] ? known[0] : null;
 };
+
+/** What stands above it. */
+export const planHeading = (plan: Plan): "heading" | "asks" => (plan.sure ? "heading" : "asks");
+/** Why its choices are still shut. */
+export const planRead = (plan: Plan): "readFirst" | "readAll" => (plan.sure ? "readFirst" : "readAll");
 
 /** The choice that was answered with. */
 export const planChoice = (plan: Plan, answer: unknown): ElicitationChoice | undefined => {

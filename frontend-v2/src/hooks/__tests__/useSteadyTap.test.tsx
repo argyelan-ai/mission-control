@@ -754,6 +754,47 @@ describe.each(PLANS)("a plan to approve, %s", (view, card) => {
     expect(labels()).toEqual([Q.refine, en.chat.question.cancelStops]);
   });
 
+  it.each([
+    "Which database shall the tool use?",
+    "Which one?\nThe first or the second.",
+    "Start the Pro plan for this workspace?",
+    "Shall I go ahead with it?",
+  ])("nothing says that it is a plan, or that it is none: neither is claimed (%s)", async (message) => {
+    render(page(card({ named: false, cut: true, choices: [{ const: "test", title: "test" }], message })));
+    expect(document.querySelector("[data-plan]")!.textContent).toBe(message);
+    expect(screen.getByText(Q.unsure)).toBeInTheDocument();
+    expect(screen.getByText(Q.asks)).toBeInTheDocument();
+    for (const words of [Q.cut, Q.odd, Q.heading]) expect(document.body).not.toHaveTextContent(words);
+    expect(screen.queryByLabelText(Q.heading)).toBeNull();
+    expect(labels()).toEqual([en.chat.question.cancelStops]);
+  });
+
+  it("all of it is here, but nothing says that it is a plan: it can be answered once read, and nothing more is claimed", async () => {
+    at = { p: { text: [1000, 4000], buttons: 4005 } };
+    scrollTop = 3600;
+    render(page(card({ named: false, choices: [{ const: "Go", title: "Go" }], message: "Shall I?\n1. Pack\n2. Drive" })));
+    await tick(1300);
+    expect(screen.getByText(Q.asks)).toBeInTheDocument();
+    expect(screen.getByText(Q.readAll)).toBeInTheDocument();
+    for (const words of [Q.heading, Q.readFirst, Q.unsure]) expect(document.body).not.toHaveTextContent(words);
+    expect(labels()).toEqual(["Go", en.chat.question.cancelStops]);
+    tap(all("Go")[0]);
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it("in a form nobody knows, and nothing says that it is a plan: neither is claimed", async () => {
+    render(page(card({ named: false, message: "Which?\nOne or two", schema: { type: "object", properties: { n: { type: "integer" } } } })));
+    expect(screen.getByText(Q.unsure)).toBeInTheDocument();
+    expect(screen.getByText(Q.asks)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(Q.odd);
+  });
+
+  it("its name, or one of the known choices, says that it is a plan", async () => {
+    render(page(card({ named: false, cut: true })));
+    expect(screen.getByText(Q.cut)).toBeInTheDocument();
+    expect(screen.getByText(Q.heading)).toBeInTheDocument();
+  });
+
   it("not all of it is here, and no choice came with it: it can still be cancelled", async () => {
     render(page(card({ cut: true, choices: [] })));
     expect(screen.getByText(Q.cut)).toBeInTheDocument();
