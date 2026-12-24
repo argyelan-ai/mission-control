@@ -45,7 +45,8 @@ function RunningFor({ since, frozen }: { since: string | null; frozen: boolean }
   const t = useTranslations("conversation.step");
   useNow(1000);
   const from = since ? Date.parse(since) : NaN;
-  if (frozen || Number.isNaN(from)) return <>{t("runningPlain")}</>;
+  if (frozen) return <>{t("wasRunning")}</>;
+  if (Number.isNaN(from)) return <>{t("runningPlain")}</>;
   return <>{t("running", { clock: clock(serverNow() - from) })}</>;
 }
 

@@ -325,7 +325,6 @@ const CHECKS = {
     let under = 0;
     for (const pause of [0, 120, 250, 500, 900]) {
       await dev("reset");
-      if (server.real) await dev("permissions");
       const p = await open("playground");
       // Room below, so that every place can be brought under the finger.
       await p.page.addStyleTag({ content: "[data-scroller] > div:last-child { padding-bottom: 800px !important }" });
@@ -335,6 +334,8 @@ const CHECKS = {
         await p.say(`hello ${n}`);
         await p.ended(n);
       }
+      // Not before: the first messages run a command too, and would ask for it.
+      if (server.real) await dev("permissions");
       await p.say("both now");
       const cards = p.page.getByRole("region", { name: P.heading });
       await until(async () => (await cards.count()) === 2, "both ask at once");

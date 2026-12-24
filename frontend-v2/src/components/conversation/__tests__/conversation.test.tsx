@@ -1919,6 +1919,42 @@ describe("no sign of life while an answer runs", () => {
     if (says) expect(line()).toHaveTextContent(says);
   });
 
+  it("the header and the step say the same as the line: none of them goes on by itself", async () => {
+    server.write("s", { kind: "tool", tool_kind: "execute", name: "bash", title: "sleep 300", status: "running" }, { turn: "T" });
+    await runs(heard(40));
+    const log = () => document.querySelector("[data-scroller]")!;
+    expect(log()).toHaveTextContent(en.conversation.turn.working);
+    expect(log()).not.toHaveTextContent(en.conversation.step.wasRunning);
+    await tick(25_000);
+    expect(line()).toHaveTextContent(words(60));
+    expect(log()).toHaveTextContent(en.conversation.turn.silent);
+    expect(log()).toHaveTextContent(en.conversation.step.wasRunning);
+    server.push({ type: "state", state: heard(1, { rev: 2 }) });
+    await tick();
+    expect(log()).toHaveTextContent(en.conversation.turn.working);
+    expect(log()).not.toHaveTextContent(en.conversation.step.wasRunning);
+  });
+
+  it("a tab that comes back claims nothing until it has read what is new", async () => {
+    let answer = () => {};
+    const real = server.transport();
+    transport = server.transport({ changes: (rev) => new Promise((ok, no) => { answer = () => void real.changes(rev).then(ok, no); }) });
+    await runs(heard(1));
+    const see = (state: string) => { vi.spyOn(document, "visibilityState", "get").mockReturnValue(state as DocumentVisibilityState); act(() => void document.dispatchEvent(new Event("visibilitychange"))); };
+    see("hidden");
+    await tick(600_000);
+    see("visible");
+    expect(document.body).not.toHaveTextContent("Nothing heard");
+    expect(document.querySelector("[data-scroller]")).toHaveTextContent(en.conversation.turn.wasWorking);
+    expect(button(C.stop)).toBeEnabled();
+    server.write("t", turn("ended"), { turn: "T" });
+    server.state = state(9, { working: "no" });
+    answer();
+    await tick(200);
+    expect(document.body).not.toHaveTextContent(en.conversation.turn.wasWorking);
+    vi.restoreAllMocks();
+  });
+
   it("nothing is claimed when the server says no time", async () => {
     await runs(state(1, { working: "yes" }));
     await tick(90_000);
@@ -2075,7 +2111,8 @@ describe("a message that waits", () => {
     ["nobody tries it by itself", null, O.waits],
     ["right now", -3, O.now],
     ["soon", 20, O.soon],
-    ["later", 200, "It is tried again in about 4 minutes."],
+    ["in three", 181, "It is tried again in about 3 minutes."],
+    ["later", 220, "It is tried again in about 4 minutes."],
   ])("says once when it is tried again: %s", async (_, secs, words) => {
     const nextTry = secs === null ? null : new Date(Date.now() + secs * 1000).toISOString();
     server.state = closed({ notOpen: { since: stamp(1), reason: "process_exit", nextTry } });
@@ -2346,4 +2383,12 @@ it("the heading is never empty, also while the chat is loaded", async () => {
   transport = server.transport({ newest: () => new Promise(() => {}) });
   await show();
   expect(screen.getByRole("heading", { level: 1 })).not.toBeEmptyDOMElement();
+});
+
+it("a chat this person may not see says so, and has no field to write in", async () => {
+  transport = server.transport({ newest: async () => { throw new Refused(404, "chat_gone"); } });
+  await show();
+  expect(document.body).toHaveTextContent(en.conversation.notAvailable);
+  expect(document.body).not.toHaveTextContent(en.conversation.gone);
+  expect(document.querySelector("[data-composer]")).toBeNull();
 });

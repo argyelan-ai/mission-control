@@ -104,6 +104,9 @@ export interface ChatSnapshot {
   loadFailed: string | null;
   loadingOlder: boolean;
   link: Link;
+  /** Looked at again after a while: what it shows is from before, and the newer
+   *  is on its way. Nothing of it may be said as if it were now. */
+  rereading: boolean;
   away: Away | null;
   outbox: OutboxItem[];
   /** Raised by everything the operator sends here: they want to see it. Not by
@@ -248,6 +251,7 @@ export class ChatSession {
       loadFailed: null,
       loadingOlder: false,
       link: { kind: "ok" },
+      rereading: false,
       away: null,
       // On its way when the page closed: nobody knows yet. And whoever sees
       // this page again may have signed in since.
@@ -507,10 +511,25 @@ export class ChatSession {
     else if (this.resting) {
       this.resting = false;
       this.attempt = 1;
+      this.reread();
       void this.connect();
       this.watchBusy();
-    } else this.wake();
+    } else {
+      // A phone that slept did not even get to rest.
+      if (this.now() - this.heardAt >= QUIET_MS) this.reread();
+      this.wake();
+    }
   };
+
+  /** What it shows is from before: it is not said as if it were now. */
+  private reread() {
+    const { store, link, rereading } = this.snap;
+    if (!rereading && store.loaded && (link.kind === "ok" || link.kind === "back")) this.set({ rereading: true });
+  }
+
+  private readAgain() {
+    if (this.snap.rereading) this.set({ rereading: false });
+  }
 
   /** Nothing of this tab is open: unsent, on its way, or waiting for a word. */
   private isSettled(): boolean {
@@ -601,7 +620,7 @@ export class ChatSession {
     this.noGrace();
     clearTimeout(this.backTimer);
     this.knownAtLoss ??= this.snap.store.loaded ? new Set(this.snap.store.entries.keys()) : null;
-    this.set({ link, away: null, ...(this.snap.store.loaded ? {} : { loadFailed: "signed_out" }) });
+    this.set({ link, away: null, rereading: false, ...(this.snap.store.loaded ? {} : { loadFailed: "signed_out" }) });
   }
 
   /** The server took or refused something for another reason: signed in again. */
@@ -654,7 +673,7 @@ export class ChatSession {
     const since = this.now();
     this.graceTimer = setTimeout(() => {
       this.graceTimer = undefined;
-      this.set({ link: { kind: "lost", since }, away: null });
+      this.set({ link: { kind: "lost", since }, away: null, rereading: false });
     }, LOST_GRACE_MS);
   }
 
@@ -669,6 +688,7 @@ export class ChatSession {
    *  request, has brought everything up to now. */
   private upToDate() {
     this.noGrace();
+    this.readAgain();
     const known = this.knownAtLoss;
     this.knownAtLoss = null;
     if (known && (this.snap.link.kind === "lost" || this.snap.link.kind === "signed_out")) {

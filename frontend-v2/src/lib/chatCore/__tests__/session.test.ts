@@ -325,13 +325,27 @@ describe("connection", () => {
       s.seen(false);
       await tick(HIDDEN_MS + 100);
       server.write("a", answer("meanwhile"));
+      expect(s.getSnapshot().rereading).toBe(false);
       s.seen(true);
       expect(texts(s)).toEqual(["one"]);
       expect(s.getSnapshot().store.loaded).toBe(true);
+      expect(s.getSnapshot().rereading).toBe(true);
       await tick(50);
+      expect(s.getSnapshot().rereading).toBe(false);
       expect(s.getSnapshot().store.entries.size).toBe(2);
       expect(now).toEqual({ open: 1, changes: 1 });
       expect(s.getSnapshot()).toMatchObject({ link: { kind: "ok" }, away: null });
+    });
+
+    it("seen again without a connection it says that, and no more that it reads anew", async () => {
+      const { over } = counted();
+      const s = await open({ ...over, changes: async () => { throw new TypeError("no network"); } });
+      s.seen(false);
+      await tick(HIDDEN_MS + 100);
+      s.seen(true);
+      expect(s.getSnapshot().rereading).toBe(true);
+      await tick(LOST_GRACE_MS + 200);
+      expect(s.getSnapshot()).toMatchObject({ rereading: false, link: { kind: "lost" } });
     });
 
     it("asks nothing about other chats either, and goes on when it is seen", async () => {

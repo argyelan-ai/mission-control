@@ -27,6 +27,7 @@ import { LocalPicture, isPicture } from "./Picture";
 import { clock, fileReason } from "./format";
 import { isForThisView } from "@/lib/chatCore/timeline";
 import { isAnswerable, isDecidable } from "./PermissionCard";
+import { useQuiet } from "./useQuiet";
 import { freeField } from "./question";
 
 const STROKE = 1.75;
@@ -87,23 +88,6 @@ interface StatusProps {
   onStop: () => void;
 }
 
-/**
- * So long without a sign of life is said, while an answer runs. A living program
- * gives one every 30 seconds (`ALIVE_S` of the chat daemon), and the stream
- * brings the newer time 15 seconds later at most (`sse_ping_interval`): up to 45
- * are normal, the rest is room for a slow machine. After 100 seconds the server
- * itself says that nobody knows (`STALE_AFTER`), and that counts more.
- */
-const QUIET_AFTER_MS = 60_000;
-
-/** How long nothing was heard, in tens of seconds; null = lately enough. Counted
- *  by the server's clock: a phone's can be minutes off. */
-function useQuiet(heardAt: string | null | undefined): number | null {
-  useNow(5_000);
-  const ms = serverNow() - Date.parse(heardAt ?? "");
-  return ms >= QUIET_AFTER_MS ? Math.floor(ms / 10_000) * 10 : null;
-}
-
 /** The chat's program does not start: when it is tried again. In minutes, so that
  *  the words do not change under a screen reader's voice. */
 function NotOpen({ nextTry, onTry }: { nextTry: string | null; /** The server can try at once. */ onTry: (() => Promise<void>) | null }) {
@@ -112,7 +96,7 @@ function NotOpen({ nextTry, onTry }: { nextTry: string | null; /** The server ca
   const at = Date.parse(nextTry ?? "");
   const left = at - serverNow();
   const [asked, setAsked] = useState(false);
-  const words = <span className="min-w-0 flex-1">{Number.isNaN(at) ? t("waits") : left <= 0 ? t("now") : left < 60_000 ? t("soon") : t("later", { minutes: Math.ceil(left / 60_000) })}</span>;
+  const words = <span className="min-w-0 flex-1">{Number.isNaN(at) ? t("waits") : left <= 0 ? t("now") : left < 60_000 ? t("soon") : t("later", { minutes: Math.round(left / 60_000) })}</span>;
   if (!onTry || !(left > 0)) return words;
   return (
     <>
@@ -132,7 +116,7 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   const t = useTranslations("conversation");
   const { since, waiting, helpers, work, working } = chat.timeline;
   const notOpen = chat.store.state?.notOpen ?? null;
-  const quiet = useQuiet(chat.store.state?.heardAt);
+  const quiet = useQuiet(chat);
   const stopUnconfirmed = chat.timeline.stopUnconfirmed || chat.stopOpen !== null;
   if (text !== "gone" && !chat.stopHeld) {
     if (chat.link.kind !== "ok" && chat.link.kind !== "back") return null;
@@ -155,7 +139,9 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   // The message that waits for its first word says it already, right above.
   else if (chat.timeline.unheard && saysSo) line = null;
   else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
-  else if (quiet !== null && since && !waiting) line = <span className="min-w-0 flex-1">{t("composer.quiet", { seconds: quiet })}</span>;
+  // Hidden for a while: what it was then is no news.
+  else if (chat.rereading) line = null;
+  else if (quiet !== null) line = <span className="min-w-0 flex-1">{t("composer.quiet", { seconds: quiet })}</span>;
   else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} waited={waited} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
   const choices = !!text && (!stopUnconfirmed || text === "gone");
   if (!line && !stop && !choices) return null;

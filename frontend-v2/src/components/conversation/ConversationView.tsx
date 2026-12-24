@@ -197,7 +197,8 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions }: Conversat
         <BusyChats session={session} chat={chat} onOpenChat={onOpenChat} />
       {chat.timeline.plan ? <Guard of={chat.timeline.plan} instead={<p className="px-4 text-center text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><TodoStrip todo={chat.timeline.plan} /></Guard> : null}
       </div>
-      <Composer session={session} chat={chat} draft={draft} />
+      {/* Never seen by this person: nothing can be written there. */}
+      {chat.store.gone && !chat.store.loaded ? null : <Composer session={session} chat={chat} draft={draft} />}
       {over ? <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ui-foreground/30 bg-ui-background/90 text-sm">{t("composer.drop")}</div> : null}
     </section>
   );
