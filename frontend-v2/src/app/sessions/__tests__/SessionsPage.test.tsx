@@ -244,6 +244,7 @@ import { useChatDrawerStore } from "@/lib/chatDrawerStore";
 import { C } from "@/lib/colors";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
 import { Refused, Unreachable } from "@/lib/chatCore/transport";
+import * as chatHistory from "@/lib/chatHistory";
 
 // Tokens are CSS variables (ADR-087): jsdom keeps the specified inline value,
 // so assertions compare against the token from lib/colors.ts directly.
@@ -2053,6 +2054,54 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("a retry after a failed first line, the preview switched off meanwhile (another tab): the same core chat again, never a second chat in today's view", async () => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
+    core.send.mockRejectedValueOnce(new Error("refused: 503 agent_unreachable"));
+    renderPage();
+    await screen.findByTestId("draft-view-choice");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(record.draftRejected).toBe(1));
+    preview = null; // turned off in another tab: the fresh read at the send says so
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith("agent-2", { core: true });
+    expect(record.sendToChat).not.toHaveBeenCalled();
+    expect(core.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("a send that answers after the person left its draft and opened a new one: it never pulls them out of the new draft", async () => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    let answer: (v: unknown) => void = () => {};
+    vi.spyOn(api.chatRecord, "createChat").mockImplementation(() => new Promise((r) => { answer = r; }) as never);
+    const page = renderPage();
+    await screen.findByTestId("draft-view-choice");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    nav.searchParamsString = "all=1";
+    page.rerender(<QueryClientProvider client={page.qc}><SessionsPage /></QueryClientProvider>);
+    nav.searchParamsString = "new=1";
+    page.rerender(<QueryClientProvider client={page.qc}><SessionsPage /></QueryClientProvider>);
+    await screen.findByTestId("chat-view-draft");
+    answer({ id: "chat-7", core: true });
+    await waitFor(() => expect(core.send).toHaveBeenCalledWith("chat-7", "Sag PONG"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(nav.replaced).toEqual([]);
+    expect(screen.getByTestId("chat-view-draft")).toBeInTheDocument();
+  });
+
+  it("a core chat's address typed or bookmarked: the door carries the entry marker, so the phone puts the list beneath the chat", async () => {
+    vi.spyOn(chatHistory, "takeDirectLoad").mockReturnValue(true);
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ core: true })], enabled: true, coreOn: true });
+    nav.searchParamsString = "agent=agent-2&chat=c-9";
+    renderPage();
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9&enter=1"]));
   });
 
   it("the record's list never answers and a line is sent: after the limit the text comes back, nothing is sent (it never hangs)", async () => {

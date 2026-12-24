@@ -836,6 +836,9 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
 
   function send() {
     if (sendBlocked) return;
+    // A file still on its way would be left behind (its tile lands after the
+    // message went, into nothing): the send waits until every upload is in.
+    if (uploading > 0) return;
     // An attachment alone is a full message ("look at this") —
     // text is then not needed.
     if (text.trim().length === 0 && attachments.length === 0) return;
@@ -1784,12 +1787,12 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
                   type="button"
                   onClick={send}
                   aria-label={t("send")}
-                  disabled={!hasText || sendBlocked}
+                  disabled={!hasText || sendBlocked || uploading > 0}
                   data-empty={!hasText}
                   data-testid="send-button"
                   className={`${HIT_44} inline-flex items-center justify-center w-9 h-9 md:w-8 md:h-8 rounded-full cursor-pointer disabled:cursor-not-allowed transition-colors`}
                   style={
-                    hasText && !sendBlocked
+                    hasText && !sendBlocked && uploading === 0
                       ? { backgroundColor: C.accent, color: C.onAccent }
                       : {
                           backgroundColor: "transparent",

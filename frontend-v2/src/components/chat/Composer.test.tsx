@@ -2184,6 +2184,28 @@ describe("Composer — attachments", () => {
     expect(screen.getByText("foto.png")).toBeTruthy();
   });
 
+  it("a second file still uploading: no send (button off, Enter does nothing) until it is in; then both go with the message", async () => {
+    let second: (a: ChatAttachment) => void = () => {};
+    mockUpload
+      .mockResolvedValueOnce(mkAttachment({ path: "/refs/a1/one.png", name: "one.png" }))
+      .mockImplementationOnce(() => new Promise((r) => { second = r; }) as never);
+    const onSend = vi.fn();
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={onSend} onStop={vi.fn()} />);
+    fireEvent.change(screen.getByTestId("attachment-input"), { target: { files: [mkFile("one.png"), mkFile("two.png")] } });
+    await waitFor(() => expect(screen.getAllByTestId("attachment-tile")).toHaveLength(1));
+    expect(screen.getByTestId("attachment-uploading")).toBeTruthy();
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "look" } });
+    expect(screen.getByTestId("send-button")).toBeDisabled();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+    second(mkAttachment({ path: "/refs/a1/two.png", name: "two.png" }));
+    await waitFor(() => expect(screen.getAllByTestId("attachment-tile")).toHaveLength(2));
+    expect(screen.getByTestId("send-button")).not.toBeDisabled();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onSend.mock.calls[0][0]).toBe("look\n[Anhang: /refs/a1/one.png]\n[Anhang: /refs/a1/two.png]"); // lang-de-ok
+  });
+
   it("accepts an image from the clipboard (the operator's screenshot route)", async () => {
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
 
