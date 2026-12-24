@@ -387,18 +387,22 @@ async def _alone(chat: Chat, files: _Files, out: ChatReport) -> ChatReport | _Co
     if files.journal is None and core is not None:
         out.why = JOURNAL_GONE
         return out
-    if files.journal is None or home.core_rests() or datetime.now(timezone.utc) - files.changed < _PATIENCE:
+    if files.journal is None or home.core_rests():
+        return _CoreAlone(chat.id)
+    if core is not None:
+        # Read past it is not the same as having it. Only as far as the core
+        # has read: whoever writes now changes nothing about that.
+        here = {r.source_key for side in core[1:] for r in side}
+        begun = begun_in(await asyncio.to_thread(_lines, files.journal, upto=core[0].journal_offset))
+        gone = [k for k, ts in begun.items() if k not in here and not (chat.cleared_at and ts and ts <= _utc(chat.cleared_at))]
+        if gone:
+            out.differences.append(cc.Difference("journal", "has something that is not in the chat", None, f"{len(gone)}, the first is {gone[0][:80]}"))
+            out.verdict, out.marked = NOT_EXPLAINED, True
+            return out
+    if datetime.now(timezone.utc) - files.changed < _PATIENCE:
         return _CoreAlone(chat.id)
     out.why = _not_read_so_far(core, await asyncio.to_thread(_whole, files.journal))
     if out.why is not None:
-        out.verdict = NOT_EXPLAINED
-        return out
-    # Read past it is not the same as having it.
-    here = {r.source_key for side in core[1:] for r in side}
-    begun = begun_in(await asyncio.to_thread(_lines, files.journal, upto=core[0].journal_offset))
-    gone = [k for k, ts in begun.items() if k not in here and not (chat.cleared_at and ts and ts <= _utc(chat.cleared_at))]
-    if gone:
-        out.differences.append(cc.Difference("journal", "has something that is not in the chat", None, f"{len(gone)}, the first is {gone[0][:80]}"))
         out.verdict = NOT_EXPLAINED
         return out
     return _CoreAlone(chat.id)

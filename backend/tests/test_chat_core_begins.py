@@ -1479,6 +1479,51 @@ async def test_a_chat_somebody_writes_in_while_the_night_looks(place, begin, mon
         assert found is None if kind == "begun in the core" else found.verdict != chat_compare.NOT_EXPLAINED, found
 
 
+@pytest.mark.parametrize("when", ["after the files were listed", "just before"])
+@pytest.mark.parametrize("hole", [False, True], ids=["whole", "a hole"])
+async def test_a_hole_in_a_chat_of_the_core_alone_counts_whoever_writes(place, begin, monkeypatch, when, hole):  # noqa: F811
+    """What the core has read it must have, also of a chat that is never at
+    rest: else a real hole is only counted, night after night."""
+    chat_id = await begin()
+    native, paths = lay(place.root, named(load("tools"), chat_id))
+    await pin(chat_id, native)
+    await place.read_all()
+    if hole:
+        async with _db() as s:
+            lost = (await s.exec(select(ChatEvent).where(ChatEvent.chat_id == chat_id, ChatEvent.kind == "message"))).first()
+            key = lost.source_key
+            await s.delete(lost)
+            await s.commit()
+    for path in paths.values():
+        os.utime(path, times=((utcnow() - timedelta(hours=5)).timestamp(),) * 2)
+    real, last = chat_compare._core_side, json.loads(paths["journal"].read_text().splitlines()[-1])["n"]
+    wrote = []
+
+    async def goes_on() -> None:
+        wrote.append(1)
+        with open(paths["journal"], "a") as fh:
+            fh.write(json.dumps({"n": last + 1, "at": utcnow().isoformat(), "type": "turn_started", "turn": "t-new",
+                                 "ts": utcnow().isoformat()}) + "\n")
+
+    async def asked(*a):
+        said_ = await real(*a)
+        if not wrote:
+            await goes_on()
+        return said_
+
+    if when == "just before":
+        await goes_on()
+    monkeypatch.setattr(chat_compare, "_core_side", asked)
+    found = await night(native)
+    assert wrote == [1]
+    if hole:
+        assert found is not None and found.verdict == chat_compare.NOT_EXPLAINED
+        assert [d.kind for d in found.differences] == ["journal"] and key[:80] in found.differences[0].example
+        assert chat_compare_nights.verdict_of(await chat_compare_nights.run_if_due()) == chat_compare_nights.DIFFERS
+    else:
+        assert found is None
+
+
 async def test_a_line_that_has_only_its_own_time_is_cleared_too():
     """The core takes that time for its place as well."""
     begun = begun_in([{"n": 2, "at": "2026-12-22T20:00:00Z", "type": "entry", "key": "e:t:1", "kind": "message"}])
