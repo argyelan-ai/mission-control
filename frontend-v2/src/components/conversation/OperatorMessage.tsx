@@ -6,7 +6,7 @@
  */
 import Link from "next/link";
 import { loginHref } from "@/lib/loginReturn";
-import { memo, useContext, useState } from "react";
+import { memo, useContext, useState, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { IconAlertCircle, IconClock, IconRefresh, IconTrash, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
@@ -19,6 +19,7 @@ import { isNamed } from "@/lib/chatCore/session";
 import { serverNow } from "@/lib/chatCore/transport";
 import { cn } from "@/lib/utils";
 import { LineButton } from "./LineButton";
+import { MessageActions, ignoresTap } from "./MessageActions";
 import { Clamp } from "./Clamp";
 import { Foreign, RecordHints } from "./Foreign";
 import { plain } from "@/lib/chatCore/steps";
@@ -32,10 +33,10 @@ const ARTICLE = "flex flex-col items-end gap-1 not-first:pt-4";
 /** Sending the same again cannot help here. */
 const NEEDS_EDIT = new Set(["too_long", "install_blocked", "session_command_blocked", "message_id_conflict", "message_withdrawn", "attachment_unknown", "attachments_unsupported", "attachment_not_delivered", "bad_text", "empty"]);
 
-function Bubble({ text, cut, attachments, tone }: { text: string; cut?: boolean; attachments: SentAttachment[]; tone?: "pale" | "failed" }) {
+function Bubble({ text, cut, attachments, tone, className }: { text: string; cut?: boolean; attachments: SentAttachment[]; tone?: "pale" | "failed"; className?: string }) {
   const t = useTranslations("conversation.message");
   return (
-    <div className={cn("flex max-w-[85%] min-w-0 flex-col gap-2 rounded-xl bg-ui-muted px-3.5 py-2 text-base leading-relaxed", tone === "failed" && "hairline border-ui-destructive/50", tone === "pale" && "text-ui-muted-foreground")}>
+    <div className={cn("flex max-w-[85%] min-w-0 flex-col gap-2 rounded-xl bg-ui-muted px-3.5 py-2 text-base leading-relaxed", tone === "failed" && "hairline border-ui-destructive/50", tone === "pale" && "text-ui-muted-foreground", className)}>
       {attachments.length ? (
         <ul className="flex flex-wrap gap-1.5">
           {attachments.map((a) => (
@@ -215,6 +216,7 @@ export const SentMessage = memo(function SentMessage({ item, kept, resent, retry
   const named = isNamed(item.messageId);
   const [taking, setTaking] = useState(false);
   const [closed, setClosed] = useState<number | null>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
   /** Only here: the server has nothing it could forget by a made up id. */
   const [seen, setSeen] = useState(false);
   const back = (to: "field" | "bin") => {
@@ -277,9 +279,19 @@ export const SentMessage = memo(function SentMessage({ item, kept, resent, retry
       </>
     );
   }
+  const agentHas = !retrying && (status.kind === "sent" || status.kind === "empty" || (status.kind === "broken" && status.code !== "mode_not_set"));
+  const toggleActions = (e: MouseEvent<HTMLDivElement>) => {
+    if (agentHas && !ignoresTap(e)) setActionsOpen((wasOpen) => !wasOpen);
+  };
+  const tone = status.kind === "lost" ? (status.stopped || resent || seen ? "pale" : "failed") : status.kind === "queued" ? "pale" : undefined;
   return (
     <article data-message={item.messageId ?? item.key} data-phase={status.kind} className={ARTICLE}>
-      <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={status.kind === "lost" ? (status.stopped || resent || seen ? "pale" : "failed") : status.kind === "queued" ? "pale" : undefined} />
+      {/* The same frame before and after the agent has it: another one would load its pictures again. */}
+      {/* With nothing below it the row stands in the gap to the answer: hidden, it is no hole. */}
+      <div className={cn("group/said flex max-w-[85%] min-w-0 flex-col items-end gap-1", agentHas && !line && !item.differs && !item.withdrawn && "-mb-6")} onClick={toggleActions}>
+        <Bubble text={item.text} cut={item.cut} attachments={item.attachments} tone={tone} className="max-w-full" />
+        {agentHas ? <MessageActions text={item.text} at={item.at.ts} side="right" shown={actionsOpen} copy={!item.cut} /> : null}
+      </div>
       <div className="max-w-[85%] text-right text-balance"><RecordHints differs={item.differs} withdrawn={item.withdrawn} /></div>
       {line ? <Line stacked={status.kind === "lost" || status.kind === "broken" || status.kind === "empty"}>{line}</Line> : null}
     </article>
