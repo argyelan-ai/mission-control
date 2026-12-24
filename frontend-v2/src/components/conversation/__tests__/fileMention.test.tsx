@@ -139,6 +139,62 @@ describe("the file list at the field", () => {
     expect(field()).toHaveValue("");
   });
 
+  it("a file chosen in the middle of a text closes the list for good, and Enter sends", async () => {
+    const send = vi.fn(async () => ({ delivery: null, duplicate: false }));
+    transport = server.transport({ send, files: async () => files([["src/app.ts", "app.ts"]]) });
+    await show();
+    write("see @co and more", 7);
+    await tick(150);
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await tick();
+    expect(field()).toHaveValue("see @src/app.ts and more");
+    fireEvent.select(field());
+    await tick(150);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await tick();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: "see @src/app.ts and more" }));
+  });
+
+  it("opens again at the same place after Escape and sending", async () => {
+    transport = server.transport({ files: async () => files([["src/app.ts", "app.ts"]]) });
+    await show();
+    await search("@src");
+    fireEvent.keyDown(field(), { key: "Escape" });
+    await search("@src/a");
+    expect(screen.queryByRole("listbox"), "the same word stays closed").toBeNull();
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await tick();
+    expect(field()).toHaveValue("");
+    await search("@");
+    expect(options()).toHaveLength(1);
+  });
+
+  it("Enter waits for a search on its way, but not for ever", async () => {
+    const send = vi.fn(async () => ({ delivery: null, duplicate: false }));
+    transport = server.transport({ send, files: () => new Promise(() => {}) });
+    await show();
+    await search("ask @anna");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await tick();
+    expect(send).not.toHaveBeenCalled();
+    await tick(3000);
+    expect(screen.getByText(en.conversation.files.error)).toBeInTheDocument();
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await tick();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: "ask @anna" }));
+  });
+
+  it("Shift+Enter and a held Enter choose nothing", async () => {
+    transport = server.transport({ files: async () => files([["src/app.ts", "app.ts"]]) });
+    await show();
+    await search("@src");
+    fireEvent.keyDown(field(), { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(field(), { key: "Enter", repeat: true });
+    await tick();
+    expect(field()).toHaveValue("@src");
+  });
+
   it("closes with Escape only the list and leaves a running turn alone", async () => {
     const cancel = vi.fn(async () => ({ withdrawn: [] }));
     transport = server.transport({

@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 
 /** Waits this long after the last keystroke before asking the server. */
 export const FILE_SEARCH_DEBOUNCE_MS = 120;
+/** After this long without an answer the search is given up: Enter waits for it. */
+export const FILE_SEARCH_LIMIT_MS = 3000;
 
 export type FileMentionStatus = "idle" | "loading" | "ready" | "no_folder" | "error";
 
@@ -38,26 +40,34 @@ export function useMentionFiles(session: ChatSession, query: string | null) {
     const mine = ++seq.current;
     setStatus((s) => (s === "ready" ? s : "loading"));
     const abort = new AbortController();
+    const failed = (why: FileMentionStatus) => {
+      if (seq.current !== mine) return;
+      setFiles([]);
+      setTruncated(false);
+      setAnsweredQuery(query);
+      setStatus(why);
+    };
+    const limit = setTimeout(() => {
+      failed("error");
+      seq.current += 1;
+      abort.abort();
+    }, FILE_SEARCH_LIMIT_MS);
     const id = setTimeout(() => {
       session.files(query, abort.signal).then(
         (list) => {
           if (seq.current !== mine) return;
+          clearTimeout(limit);
           setFiles(list.files);
           setTruncated(list.truncated === true);
           setAnsweredQuery(query);
           setStatus("ready");
         },
-        (err: unknown) => {
-          if (seq.current !== mine) return;
-          setFiles([]);
-          setTruncated(false);
-          setAnsweredQuery(query);
-          setStatus(err instanceof Refused && err.reason === "no_workspace" ? "no_folder" : "error");
-        },
+        (err: unknown) => failed(err instanceof Refused && err.reason === "no_workspace" ? "no_folder" : "error"),
       );
     }, FILE_SEARCH_DEBOUNCE_MS);
     return () => {
       clearTimeout(id);
+      clearTimeout(limit);
       abort.abort();
       if (seq.current === mine) seq.current += 1;
     };

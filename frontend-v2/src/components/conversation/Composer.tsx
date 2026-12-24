@@ -21,7 +21,7 @@ import { waitedFor } from "@/lib/chatCore/steps";
 import { serverNow } from "@/lib/chatCore/transport";
 import { useEffortWord } from "@/lib/effortWord";
 import { cn } from "@/lib/utils";
-import { findMentionToken, insertMention, type MentionToken } from "@/components/chat/composer/fileMention";
+import { findMentionToken, insertMention, mentionText, type MentionToken } from "@/components/chat/composer/fileMention";
 import { FileMention, useMentionFiles } from "./FileMention";
 import { LineButton } from "./LineButton";
 import type { Draft } from "./useDraft";
@@ -278,7 +278,9 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const [mention, setMention] = useState<MentionToken | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionPicked, setMentionPicked] = useState(false);
-  const mentionDismissedRef = useRef<number | null>(null);
+  /** Closed by Escape: the word that starts there, whatever becomes of it.
+   *  Closed by a choice: only as long as it is exactly the chosen word. */
+  const mentionDone = useRef<{ start: number; word: string | null } | null>(null);
   const caretAtRef = useRef<number | null>(null);
   const [answering, setAnswering] = useState(false);
   /** How much of the page is in sight: the keyboard takes its part. */
@@ -331,8 +333,9 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const syncMention = (el: HTMLTextAreaElement) => {
     const caret = el.selectionStart ?? el.value.length;
     const token = el.selectionEnd === caret ? findMentionToken(el.value, caret) : null;
-    if (!token || token.start !== mentionDismissedRef.current) mentionDismissedRef.current = null;
-    const next = token && mentionDismissedRef.current === null ? token : null;
+    const done = mentionDone.current;
+    if (done && (token?.start !== done.start || (done.word !== null && el.value.slice(token.start, token.end) !== done.word))) mentionDone.current = null;
+    const next = token && mentionDone.current === null ? token : null;
     if (next?.query !== mention?.query || next?.start !== mention?.start) {
       setMentionIndex(0);
       setMentionPicked(false);
@@ -342,6 +345,8 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const selectMention = (file: { path: string }) => {
     if (!mention) return;
     const out = insertMention(draft.text, mention, file.path);
+    // The caret may stand right behind the path: that word is done, not a new search.
+    mentionDone.current = { start: mention.start, word: mentionText(file.path) };
     setMention(null);
     caretAtRef.current = out.caret;
     type(out.text);
@@ -388,6 +393,8 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     el.setSelectionRange(at, at);
   }, [draft.text]);
   useEffect(() => {
+    // Sent, cleared or taken back: the next "@" there is a new one.
+    if (mentionDone.current && draft.text[mentionDone.current.start] !== "@") mentionDone.current = null;
     if (!mention) return;
     const word = draft.text.slice(mention.start, mention.end);
     if (draft.text[mention.start] !== "@" || mention.end > draft.text.length || /\s/.test(word) || !word.slice(1).startsWith(mention.query)) setMention(null);
@@ -511,7 +518,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
         // Closes the list only; the typed "@…" stays.
         e.preventDefault();
         e.stopPropagation();
-        mentionDismissedRef.current = mention.start;
+        mentionDone.current = { start: mention.start, word: null };
         setMention(null);
         return;
       }
