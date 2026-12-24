@@ -17,6 +17,7 @@ import type { AgentWithState } from "./TerminalPanel";
 import { sendToChat, useRecordChat, type RecordChatResult } from "./useRecordChat";
 import { useOpenChat } from "@/components/layout/useChatList";
 import { handOverFirstMessage } from "@/lib/chatList";
+import { useTaskSteps } from "@/hooks/useTaskSteps";
 
 vi.mock("@/hooks/useChatStream", () => ({ useChatStream: vi.fn() }));
 vi.mock("./useRecordChat", async () => {
@@ -157,6 +158,28 @@ beforeEach(() => {
 });
 
 describe("ChatView — New chat draft", () => {
+  it("another agent picked in the draft: the view settles (no render loop)", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { rerender } = renderDraft(vi.fn().mockResolvedValue(undefined));
+    const other = { ...AGENT, id: "agent-2", name: "Stand" } as AgentWithState;
+    // The same tree as renderDraft's, so the view stays mounted (the page's pick).
+    rerender(
+      <>
+        <OpenChatProbe />
+        <ChatView agent={other} hasTranscript detailLevel="normal" onDetailLevelChange={() => {}} centerView="terminal" onCenterViewChange={() => {}} draft={{ chip: CHIP, onSend: vi.fn() }} />
+      </>,
+    );
+    const renders = vi.mocked(useTaskSteps).mock.calls.length;
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    // A view at rest renders no more: a loop would render it on and on.
+    expect(vi.mocked(useTaskSteps).mock.calls.length - renders).toBeLessThan(5);
+    expect(errors.mock.calls.some((c) => String(c[0]).includes("Maximum update depth"))).toBe(false);
+    expect(screen.getByTestId("composer-dropzone")).toBeTruthy();
+    errors.mockRestore();
+  });
+
   it("is an empty chat: no stream, 'New chat' in the header, the chip above the composer, focus in the input", async () => {
     renderDraft(vi.fn().mockResolvedValue(undefined));
     expect(mockChatStream).toHaveBeenLastCalledWith("agent-1", false);
