@@ -162,11 +162,13 @@ def _file_since(adapter: Any, root: Path, since: datetime | None) -> bool:
     return any(at is not None and (since is None or at > since) for at in map(_changed_at, session_files(adapter, root)))
 
 
-def _lines(path: Path, limit: int | None = None) -> list[dict[str, Any]]:
-    out = []
+def _lines(path: Path, limit: int | None = None, *, upto: int | None = None) -> list[dict[str, Any]]:
+    """``upto``: only those that end before this byte."""
+    out, at = [], 0
     with open(path, "rb") as fh:
         for raw in fh:
-            if not raw.endswith(b"\n") or limit is not None and len(out) >= limit:
+            at += len(raw)
+            if not raw.endswith(b"\n") or limit is not None and len(out) >= limit or upto is not None and at > upto:
                 break
             try:
                 line = json.loads(raw)
@@ -274,7 +276,7 @@ async def _one(
         return out
     size = await asyncio.to_thread(_whole, files.journal)
     core = await _core_side(chat.id, native)
-    fresh = datetime.now(timezone.utc) - files.changed < _PATIENCE
+    fresh = await asyncio.to_thread(_changes_now, files)
     if (behind := _not_read_so_far(core, size)) is not None:
         out.verdict = LATER if fresh else NOT_EXPLAINED
         out.why = behind
@@ -326,6 +328,13 @@ async def _one(
     return out
 
 
+def _changes_now(files: _Files) -> bool:
+    """Asked when it is needed: the list of the files can be minutes old, and
+    a chat that rested then may be written in at this moment."""
+    changed = max(filter(None, (files.changed, _changed_at(files.journal), _changed_at(files.today))))
+    return datetime.now(timezone.utc) - changed < _PATIENCE
+
+
 def _not_read_so_far(core: Any, size: int) -> str | None:
     if core is None:
         return "The new record has read nothing of it so far."
@@ -354,15 +363,17 @@ async def _alone(chat: Chat, files: _Files, out: ChatReport) -> ChatReport | _Co
     if files.journal is None and core is not None:
         out.why = JOURNAL_GONE
         return out
-    if files.journal is None or home.core_rests() or datetime.now(timezone.utc) - files.changed < _PATIENCE:
+    if files.journal is None or home.core_rests():
         return _CoreAlone(chat.id)
     out.why = _not_read_so_far(core, await asyncio.to_thread(_whole, files.journal))
+    if await asyncio.to_thread(_changes_now, files):
+        return _CoreAlone(chat.id)  # somebody writes: the two looks were at two moments
     if out.why is not None:
         out.verdict = NOT_EXPLAINED
         return out
     # Read past it is not the same as having it.
     here = {r.source_key for side in core[1:] for r in side}
-    begun = begun_in(await asyncio.to_thread(_lines, files.journal))
+    begun = begun_in(await asyncio.to_thread(_lines, files.journal, upto=core[0].journal_offset))
     gone = [k for k, ts in begun.items() if k not in here and not (chat.cleared_at and ts and ts <= _utc(chat.cleared_at))]
     if gone:
         out.differences.append(cc.Difference("journal", "has something that is not in the chat", None, f"{len(gone)}, the first is {gone[0][:80]}"))

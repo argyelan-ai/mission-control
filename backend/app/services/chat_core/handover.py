@@ -633,6 +633,8 @@ async def settle_late_rows(db: AsyncSession, chat: Chat, own_id: uuid.UUID, nati
     locked = await write.lock_chat(db, chat.id)
     if await write.writer_of(db, locked, own_id) != write.CORE:
         return False  # it has gone back meanwhile, and that has shown what was to be shown
+    if (await db.execute(select(_sessions.c.chat_id).where(_sessions.c.id == own_id))).scalar_one() != chat.id:
+        return False  # it is another chat's now
     standing = set((await db.execute(select(_entries.c.source_key).where(_entries.c.chat_id == chat.id))).scalars())
     for move in (await db.execute(select(ChatMove).where(ChatMove.chat_id == chat.id, ChatMove.direction == LATE))).scalars().all():
         rows = (await db.execute(select(aside.c.source_key, aside.c.ts).where(

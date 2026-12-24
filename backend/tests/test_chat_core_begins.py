@@ -1361,6 +1361,112 @@ async def test_a_binding_while_the_shadow_of_the_own_chat_begins(place, begin, u
     assert (await night(used.native)).verdict in (chat_compare.SAME, chat_compare.EXPLAINED)
 
 
+@pytest.mark.parametrize("read_there_too", [False, True])
+@pytest.mark.parametrize("core", [True, False], ids=["a chat of the core", "an ordinary one"])
+async def test_a_binding_between_the_last_look_and_the_writing(place, program, api, used, monkeypatch, core, read_there_too):  # noqa: F811
+    monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 0.0)
+    lay_picture(place.root)
+    chat_id = uuid.UUID((await api("POST", CHATS, json={"agentId": str(place.agent.id), "core": core}))[1]["id"])
+    sides = named(load("story"), chat_id)
+    native, _ = lay(place.root, sides)
+    source = next(x for x in await chat_journals.sources() if x.native_session_id == native)
+    real, loop = ingest._read, asyncio.get_running_loop()
+
+    async def binds() -> None:
+        await pin(chat_id, native)
+        if read_there_too:
+            await ingest.ingest(source, lines=6)
+
+    def reads(*a):
+        monkeypatch.setattr(ingest, "_read", real)
+        asyncio.run_coroutine_threadsafe(binds(), loop).result(20)
+        return real(*a)
+
+    await words_kept()
+    monkeypatch.setattr(ingest, "_read", reads)
+    try:
+        await ingest.ingest(source, lines=6)
+    except ingest.NotNow:
+        pass
+    await place.read_all()
+    async with shadow.shadow_session() as s:
+        assert native not in (await s.exec(select(ChatSession.native_session_id).where(ChatSession.chat_id == used.id))).all()
+        there = set((await s.exec(select(ChatEvent.source_key).where(ChatEvent.chat_id == chat_id))).all())
+    if core:
+        await _whole(chat_id, sides)
+    else:
+        assert there >= _all_of(sides)
+    assert (await night(used.native)).verdict in (chat_compare.SAME, chat_compare.EXPLAINED)
+
+
+async def test_late_rows_are_not_settled_in_a_chat_the_session_has_left(place, begin, monkeypatch):  # noqa: F811
+    own, chat_id, other = await own_chat(place), await begin(), await begin()
+    sides, _old = _older_than_its_journal(chat_id)
+    native, paths = lay(place.root, sides)
+    await _late(own, chat_id, native, paths, await _todays_items(place, paths))
+    real = chat_journals.cut_of
+
+    async def unknown(*_a):
+        raise CutUnknown("its journal cannot be read")
+
+    monkeypatch.setattr(chat_journals, "cut_of", unknown)
+    await place_today()
+    aside, shown = await count(ChatSetAside), await count(ChatEvent, ChatEvent.chat_id == chat_id)
+    assert aside
+
+    async def meanwhile(*a):
+        monkeypatch.setattr(chat_journals, "cut_of", real)
+        async with _db() as s:
+            await s.execute(text("UPDATE chat_sessions SET chat_id = :c WHERE native_session_id = :n"), {"c": other, "n": native})
+            await s.commit()
+        return await real(*a)
+
+    async with _db() as s:
+        row = (await s.exec(select(ChatSession.id).where(ChatSession.chat_id == chat_id))).one()
+    monkeypatch.setattr(chat_journals, "cut_of", meanwhile)
+    async with _db() as s:
+        assert await handover.settle_late_rows(s, await s.get(Chat, chat_id), row, native) is False
+        await s.commit()
+    assert (await count(ChatSetAside), await count(ChatEvent, ChatEvent.chat_id == chat_id)) == (aside, shown)
+
+
+@pytest.mark.parametrize("kind", ["begun in the core", "moved there"])
+@pytest.mark.parametrize("when", ["before the core is asked", "after it was asked"])
+async def test_a_chat_somebody_writes_in_while_the_night_looks_is_healthy(place, begin, monkeypatch, kind, when):  # noqa: F811
+    """It had rested for long when the files were listed."""
+    if kind == "moved there":
+        chat = await place.add(load("tools"))
+        await place.read_all()
+        await handover.hand_over(chat.id)
+        chat_id, native, paths = chat.id, chat.native, chat.paths
+    else:
+        chat_id = await begin()
+        native, paths = lay(place.root, named(load("tools"), chat_id))
+        await pin(chat_id, native)
+        await place.read_all()
+    for path in paths.values():
+        os.utime(path, times=((utcnow() - timedelta(hours=5)).timestamp(),) * 2)
+    real, last = chat_compare._core_side, json.loads(paths["journal"].read_text().splitlines()[-1])["n"]
+
+    async def goes_on() -> None:
+        with open(paths["journal"], "a") as fh:
+            fh.write(json.dumps({"n": last + 1, "at": utcnow().isoformat(), "type": "turn_started", "turn": "t-new",
+                                 "ts": utcnow().isoformat()}) + "\n")
+
+    async def asked(*a):
+        if when == "before the core is asked":
+            await goes_on()
+            await core_reads()
+            return await real(*a)
+        said_ = await real(*a)
+        await goes_on()
+        return said_
+
+    monkeypatch.setattr(chat_compare, "_core_side", asked)
+    found = await night(native)
+    assert found is None if kind == "begun in the core" else found.verdict != chat_compare.NOT_EXPLAINED, found
+
+
 async def test_a_line_that_has_only_its_own_time_is_cleared_too():
     """The core takes that time for its place as well."""
     begun = begun_in([{"n": 2, "at": "2026-12-22T20:00:00Z", "type": "entry", "key": "e:t:1", "kind": "message"}])

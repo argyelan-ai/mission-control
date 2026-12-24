@@ -142,7 +142,7 @@ async def test_nul_byte_in_name_does_not_reach_the_filesystem(
     ("a" * 400 + ".png", "aaa", ".png"),
     ("\u00fc" * 200 + ".tar.gz", "\u00fc\u00fc", ".gz"),
     ("\U0001f600" * 100 + ".pdf", "\U0001f600", ".pdf"),
-    ("notes." + "x" * 400, "notes.x", "x"),
+    ("notes." + "x" * 400, "notes.x", ""),
 ])
 async def test_a_name_no_file_system_takes_is_shortened(session, refs_root, agent_id, name, begins, ends):
     """It was a server error: "File name too long"."""
@@ -150,6 +150,18 @@ async def test_a_name_no_file_system_takes_is_shortened(session, refs_root, agen
     assert ref.original_name.startswith(begins) and ref.original_name.endswith(ends)
     assert len(ref.original_name.encode()) <= ri.MAX_NAME_BYTES and "\ufffd" not in ref.original_name
     assert (refs_root / ref.rel_path).read_bytes() == b"inhalt"
+
+
+async def test_two_long_names_that_differ_only_at_the_end_stay_two(session, refs_root, agent_id):
+    one, two = [await _store(session, filename="a" * 300 + n + ".png", agent_id=agent_id) for n in "12"]
+    assert one.original_name != two.original_name and one.rel_path != two.rel_path
+    again = await _store(session, filename="a" * 300 + "1.png", agent_id=agent_id)
+    assert again.rel_path == one.rel_path
+
+
+@pytest.mark.parametrize("name", [" " * 300, " " * 300 + ".png"])
+async def test_a_long_name_of_nothing_is_called_file(session, refs_root, agent_id, name):
+    assert (await _store(session, filename=name, agent_id=agent_id)).original_name.startswith("file~")
 
 
 async def test_a_name_that_fits_stays_as_it_is(session, refs_root, agent_id):

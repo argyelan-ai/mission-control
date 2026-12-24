@@ -123,14 +123,17 @@ MAX_NAME_BYTES = 200
 
 def _that_fits(name: str) -> str:
     """A longer name is cut before its ending: the beginning is what a person
-    knows it by, the ending says what it is."""
-    if len(name.encode("utf-8", "replace")) <= MAX_NAME_BYTES:
+    knows it by, the ending says what it is. In between a few signs made of
+    the whole name: two that differ only behind the cut stay two."""
+    whole = name.encode("utf-8", "replace")
+    if len(whole) <= MAX_NAME_BYTES:
         return name
     stem, ext = os.path.splitext(name)
     if len(ext.encode("utf-8", "replace")) > 20:
         stem, ext = name, ""
+    ext = f"~{hashlib.sha256(whole).hexdigest()[:8]}{ext}"
     room = MAX_NAME_BYTES - len(ext.encode("utf-8", "replace"))
-    return stem.encode("utf-8", "replace")[:room].decode("utf-8", "ignore").rstrip() + ext
+    return (stem.encode("utf-8", "replace")[:room].decode("utf-8", "ignore").strip() or "file") + ext
 
 
 async def store_reference(
