@@ -7,7 +7,7 @@ import { Button } from "@/components/foundation/Button";
 import { Divider, Skeleton, Spinner } from "@/components/foundation/Indicators";
 import { ScrollAnchorContext } from "@/hooks/useScrollAnchor";
 import { isForThisView, placeAfter, waitingOf, type NoteItem } from "@/lib/chatCore/timeline";
-import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
+import { isNamed, type ChatSession, type ChatSnapshot } from "@/lib/chatCore/session";
 import { LineButton } from "./LineButton";
 import { Foreign } from "./Foreign";
 import { Guard } from "./Guard";
@@ -41,8 +41,8 @@ const THEIR_OWN = new Set(["task", "nudge", "handoff"]);
 function TakeBack({ item, onTakeBack }: { item: NoteItem; onTakeBack: (id: string) => Promise<void> }) {
   const t = useTranslations("conversation.message");
   const waits = waitingOf(item);
-  const id = waits?.messageId;
-  if (!useContext(MayWrite) || !id || THEIR_OWN.has(waits.from)) return null;
+  const id = waits?.messageId ?? null;
+  if (!useContext(MayWrite) || !waits || !isNamed(id) || THEIR_OWN.has(waits.from)) return null;
   return <LineButton className="-ml-2.5 self-start touch:-ml-3" onClick={() => void onTakeBack(id)}>{t("takeBack")}</LineButton>;
 }
 
@@ -55,7 +55,7 @@ const HIDDEN = new Set(["sending", "unconfirmed", "failed", "accepted", "unretur
 const Centered = ({ children }: { children: React.ReactNode }) => <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center text-sm text-ui-muted-foreground">{children}</div>;
 
 /** Drawn again for the chat, not for every letter typed into the field. */
-export const Thread = memo(function Thread({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
+export const Thread = memo(function Thread({ session, chat, quiet }: { session: ChatSession; chat: ChatSnapshot; quiet: number | null }) {
   const t = useTranslations("conversation");
   const { store, timeline, outbox } = chat;
   // On the way back into the field: this device's own bubble says so.
@@ -98,8 +98,8 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
     fresh = newBehind(said, known.current);
   }
 
-  const silent = timeline.working === "unknown";
-  const frozen = silent || chat.link.kind !== "ok" && chat.link.kind !== "back";
+  const silent = timeline.working === "unknown" || quiet !== null;
+  const frozen = silent || chat.rereading || chat.link.kind !== "ok" && chat.link.kind !== "back";
   const missed = chat.away;
   const away = useMemo(() => (missed ? { firstKey: missed.firstKey, label: t("away", { count: missed.count }) } : null), [missed, t]);
   // The field answers the first question that can be answered here.
@@ -112,7 +112,8 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
     // What was typed here and never arrived is all that is left of it.
     body = (
       <>
-        <Centered>{t("gone")}</Centered>
+        {/* The server does not say whether a chat is not there or not for this person. */}
+        <Centered>{t(store.loaded ? "gone" : "notAvailable")}</Centered>
         {outbox.length ? <p className="text-sm text-ui-muted-foreground">{t("unsent")}</p> : null}
         {outbox.map((i) => <p key={i.messageId} className="max-w-[85%] self-end rounded-xl bg-ui-muted px-3.5 py-2 text-base whitespace-pre-wrap select-text wrap-anywhere">{i.text}</p>)}
       </>
@@ -136,13 +137,13 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
         const runs = item.turn?.status === "running";
         // A helper can work on after its turn: its clock must stand still as well.
         const moves = runs || item.steps.some((s) => s.status === "running" || s.helpers?.some((h) => h.status === "running"));
-        return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} lost={runs && chat.link.kind !== "ok" && chat.link.kind !== "back" ? (chat.link.kind === "lost" ? "connection" : "signIn") : null} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} stopOpen={!!chat.stopOpen?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} fieldQuestion={item.waiting.some((w) => w.key === fieldQuestion) ? fieldQuestion : null} /></Guard>;
+        return <Guard key={item.key} of={item} instead={part}><Turn item={item} frozen={moves && frozen} lost={runs && chat.rereading ? "signIn" : runs && chat.link.kind !== "ok" && chat.link.kind !== "back" ? (chat.link.kind === "lost" ? "connection" : "signIn") : null} stopping={!!chat.stopping?.split(" ").includes(item.turnId ?? "")} stopOpen={!!chat.stopOpen?.split(" ").includes(item.turnId ?? "")} silent={runs && silent} away={mine ? away : null} isReading={isReading} onAnswer={session.answer} fieldQuestion={item.waiting.some((w) => w.key === fieldQuestion) ? fieldQuestion : null} /></Guard>;
       }
       const divider = away?.firstKey === item.key ? <Divider>{away.label}</Divider> : null;
       if (item.type === "note") return <Fragment key={item.key}>{divider}<Guard of={item} instead={part}>{"code" in item.note && item.note.code === "no_record" ? <Foreign origin="none" text={item.note.text} /> : item.note.kind === "message" ? <Foreign origin={item.note.origin} text={item.note.text} cut={item.waits?.cut} waits={item.waits?.state} differs={item.note.differs} withdrawn={item.note.withdrawn}><TakeBack item={item} onTakeBack={session.retract} /></Foreign> : <p className="text-sm text-ui-muted-foreground wrap-anywhere"><NoteText note={item.note} /></p>}</Guard></Fragment>;
       // A key of its own, not the place in a list: what is loaded above must not
       // make every message below anew.
-      return <Fragment key={item.messageId ?? item.key}>{divider}<Guard of={item} instead={part}><SentMessage item={item} kept={!!item.messageId && chat.kept.has(item.messageId)} retrying={!!item.messageId && chat.retrying.has(item.messageId)} onRetry={session.tryAgain} onTakeBack={session.retract} onPlanOff={session.planOff} /></Guard></Fragment>;
+      return <Fragment key={item.messageId ?? item.key}>{divider}<Guard of={item} instead={part}><SentMessage item={item} kept={!!item.messageId && chat.kept.has(item.messageId)} resent={chat.resent.has(item.key)} retrying={!!item.messageId && chat.retrying.has(item.messageId)} onRetry={session.tryAgain} onTakeBack={session.retract} onPlanOff={session.planOff} /></Guard></Fragment>;
     });
 
   return (
@@ -162,8 +163,8 @@ export const Thread = memo(function Thread({ session, chat }: { session: ChatSes
       {atEnd ? null : (
         // Its own row under the conversation, not on top of it: it can never
         // cover a button or a field.
-        <div className="flex shrink-0 justify-center py-1">
-          <Button variant="outline" onClick={toEnd} className="rounded-full bg-ui-popover">
+        <div className="flex shrink-0 justify-center py-1 [@container_view_(max-height:32rem)]:py-0">
+          <Button variant="outline" onClick={toEnd} className="rounded-full bg-ui-popover [@container_view_(max-height:32rem)]:h-8 [@container_view_(max-height:32rem)]:text-xs">
             <IconArrowDown aria-hidden stroke={1.75} />
             {fresh ? t("toEndNew", { count: fresh }) : t("toEnd")}
           </Button>

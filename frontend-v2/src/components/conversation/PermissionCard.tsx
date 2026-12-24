@@ -22,6 +22,9 @@ import type { AnswerFn } from "./QuestionCard";
 /** `false`: this person may only read the chat, so nothing offers to act. */
 export const MayWrite = createContext(true);
 
+/** The chat stands still, and the server takes no message: nothing offers to send. */
+export const Paused = createContext(false);
+
 /** Where this chat stands in today's view. */
 export const OtherView = createContext(ALL_CHATS_HREF);
 
@@ -118,7 +121,7 @@ export function PermissionCard({ id, request, onAnswer }: { id: string; request:
           <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-start">
             {once.map(button)}
             {/* A no is always there, also when the agent offers none for this time only. */}
-            {once.some((c) => verbOf(c) === "reject") ? null : <Button variant="outline" {...shutFor(false)} onClick={tap.press(false, () => void answer("decline"))} className={cn("justify-start px-3", shutFor(false).className)}>{t("reject")}</Button>}
+            {once.some((c) => verbOf(c) === "reject") ? null : <Button variant="outline" {...shutFor(false)} onClick={tap.press(false, () => void answer("decline"))} className={cn("h-auto min-h-9 max-w-full min-w-0 justify-start px-3 py-1.5 text-left whitespace-normal", shutFor(false).className)}>{t("reject")}</Button>}
           </div>
           {lasting.length ? <div data-lasting className="flex flex-col gap-1 border-t border-ui-border pt-3 md:flex-row md:flex-wrap md:items-start">{lasting.map(button)}</div> : null}
         </div>

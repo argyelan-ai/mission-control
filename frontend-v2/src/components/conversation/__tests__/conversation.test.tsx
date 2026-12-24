@@ -31,6 +31,8 @@ let server: FakeServer;
 let transport: Transport;
 vi.mock("@/lib/chatCore/transport", async (real) => ({ ...(await real<object>()), httpTransport: () => transport }));
 const { ConversationView } = await import("../ConversationView");
+const { LocalMessage } = await import("../OperatorMessage");
+const { Paused } = await import("../PermissionCard");
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse(stamp(60)) });
@@ -1935,6 +1937,42 @@ describe("no sign of life while an answer runs", () => {
     if (says) expect(line()).toHaveTextContent(says);
   });
 
+  it("the header and the step say the same as the line: none of them goes on by itself", async () => {
+    server.write("s", { kind: "tool", tool_kind: "execute", name: "bash", title: "sleep 300", status: "running" }, { turn: "T" });
+    await runs(heard(40));
+    const log = () => document.querySelector("[data-scroller]")!;
+    expect(log()).toHaveTextContent(en.conversation.turn.working);
+    expect(log()).not.toHaveTextContent(en.conversation.step.wasRunning);
+    await tick(25_000);
+    expect(line()).toHaveTextContent(words(60));
+    expect(log()).toHaveTextContent(en.conversation.turn.silent);
+    expect(log()).toHaveTextContent(en.conversation.step.wasRunning);
+    server.push({ type: "state", state: heard(1, { rev: 2 }) });
+    await tick();
+    expect(log()).toHaveTextContent(en.conversation.turn.working);
+    expect(log()).not.toHaveTextContent(en.conversation.step.wasRunning);
+  });
+
+  it("a tab that comes back claims nothing until it has read what is new", async () => {
+    let answer = () => {};
+    const real = server.transport();
+    transport = server.transport({ changes: (rev) => new Promise((ok, no) => { answer = () => void real.changes(rev).then(ok, no); }) });
+    await runs(heard(1));
+    const see = (state: string) => { vi.spyOn(document, "visibilityState", "get").mockReturnValue(state as DocumentVisibilityState); act(() => void document.dispatchEvent(new Event("visibilitychange"))); };
+    see("hidden");
+    await tick(600_000);
+    see("visible");
+    expect(document.body).not.toHaveTextContent("Nothing heard");
+    expect(document.querySelector("[data-scroller]")).toHaveTextContent(en.conversation.turn.wasWorking);
+    expect(button(C.stop)).toBeEnabled();
+    server.write("t", turn("ended"), { turn: "T" });
+    server.state = state(9, { working: "no" });
+    answer();
+    await tick(200);
+    expect(document.body).not.toHaveTextContent(en.conversation.turn.wasWorking);
+    vi.restoreAllMocks();
+  });
+
   it("nothing is claimed when the server says no time", async () => {
     await runs(state(1, { working: "yes" }));
     await tick(90_000);
@@ -2091,7 +2129,8 @@ describe("a message that waits", () => {
     ["nobody tries it by itself", null, O.waits],
     ["right now", -3, O.now],
     ["soon", 20, O.soon],
-    ["later", 200, "It is tried again in about 4 minutes."],
+    ["in three", 181, "It is tried again in about 3 minutes."],
+    ["later", 220, "It is tried again in about 4 minutes."],
   ])("says once when it is tried again: %s", async (_, secs, words) => {
     const nextTry = secs === null ? null : new Date(Date.now() + secs * 1000).toISOString();
     server.state = closed({ notOpen: { since: stamp(1), reason: "process_exit", nextTry } });
@@ -2160,6 +2199,270 @@ it.each(["agent_ended_by_stop", "memory_cut"] as const)("%s: seen without openin
   expect(document.querySelector('[data-step="command"]')).toBeInTheDocument();
   expect(said()).toHaveLength(1);
   expect(document.body).not.toHaveTextContent(en.conversation.code[code]);
+});
+
+
+describe("a single line break is one", () => {
+  const show = (text: string, growing = false) => render(<NextIntlClientProvider locale="en" messages={en}><Prose text={text} growing={growing} /></NextIntlClientProvider>).container;
+
+  it("in a paragraph, in a point of a list and in a quote", () => {
+    const box = show("9. Look\n\nStep 10: build\nStep 11: test\n\n- one\n  and more\n\n> a\n> b");
+    expect(box.querySelectorAll("br")).toHaveLength(3);
+    expect([...box.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Step 10: build\nStep 11: test", "a\nb"]);
+  });
+
+  it("not in code, and not in a table", () => {
+    const box = show("```\na\nb\n```\n\n| x | y |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |");
+    expect(box.querySelectorAll("br")).toHaveLength(0);
+    expect(box.querySelector("pre")).toHaveTextContent("a b");
+    expect(box.querySelectorAll("tbody tr")).toHaveLength(2);
+  });
+});
+
+describe("a step the model is still writing", () => {
+  const part = (more: object) => ({ key: "tool:T:c1", turn: "T", ts: stamp(5), event: { kind: "tool", status: "writing", name: "write", input: { path: "docs/big.txt" }, chars: 4200, ts: stamp(5), ...more } }) as never;
+  const live = async (more: object = {}) => {
+    server.write("m", said("go", "x"));
+    server.write("t", turn("running", { message: "x" }), { turn: "T" });
+    server.state = state(1, { working: "yes" });
+    server.live = [part(more)];
+    await show();
+  };
+  const row = () => document.querySelector('[data-step][data-status="running"]');
+
+  it("says what it writes, and how much is there", async () => {
+    await live();
+    expect(row()).toHaveTextContent("Writes");
+    expect(row()).toHaveTextContent("big.txt");
+    expect(row()).toHaveTextContent("4,200 characters");
+    await act(async () => server.push({ type: "live", parts: [part({ chars: 9000 })] }));
+    await tick();
+    expect(row()).toHaveTextContent("9,000 characters");
+  });
+
+  it("without a file it only prepares a step, by the tool's own name", async () => {
+    await live({ name: "bash", input: null });
+    expect(row()).toHaveTextContent("Prepares");
+    expect(row()).toHaveTextContent("bash");
+  });
+
+  it("its entry takes its place, once", async () => {
+    await live();
+    await act(async () => void server.write("tool:T:c1", { kind: "tool", tool_kind: "edit", name: "write", title: "write: docs/big.txt", input: { path: "docs/big.txt" }, status: "running", result: null } as EntryEvent, { turn: "T" }));
+    await tick();
+    expect(document.querySelectorAll('[data-step][data-status="running"]')).toHaveLength(1);
+    expect(row()).not.toHaveTextContent("characters");
+  });
+
+  it("one that runs is not shown before its entry is here", async () => {
+    await live({ status: "running", result: "half of it" });
+    expect(row()).toBeNull();
+  });
+
+  it("gone from the live stream it is gone, and a stored entry that says it is not believed", async () => {
+    await live();
+    await act(async () => server.push({ type: "live", parts: [] }));
+    await tick();
+    expect(row()).toBeNull();
+    await act(async () => void server.write("tool:T:c9", { kind: "tool", name: "write", status: "writing", chars: 7 } as never, { turn: "T" }));
+    await tick();
+    expect(document.body).not.toHaveTextContent("7 characters");
+  });
+});
+
+describe("a message that waits", () => {
+  const M = en.conversation.message;
+  const waits = (more: object, doc: object = {}) => {
+    server.state = state(1, { working: "no", queue: [{ messageId: "m", origin: "operator", state: "queued", text: "later", ...more }], ...doc } as object);
+  };
+  const stopped = { lastStop: { turn: "T", outcome: "stopped", at: stamp(3) } };
+
+  it("held for long it says so at once, also when the page has just been loaded", async () => {
+    waits({ at: new Date(Date.now() - 60_000).toISOString() }, stopped);
+    await show();
+    expect(document.body).toHaveTextContent(M.held);
+    expect(document.body).not.toHaveTextContent(M.queued);
+  });
+
+  it("held by a stop it says when it goes out, and not at once: most run by themselves", async () => {
+    waits({ at: new Date().toISOString() }, stopped);
+    await show();
+    expect(document.body).toHaveTextContent(M.queued);
+    await tick(2_500);
+    expect(document.body).toHaveTextContent(M.held);
+    expect(document.body).not.toHaveTextContent(M.queued);
+  });
+
+  it.each([
+    ["something runs", { working: "yes" }],
+    ["no stop came", { lastStop: null }],
+  ])("it is not held: %s", async (_, doc) => {
+    waits({}, { ...stopped, ...doc });
+    await show();
+    await tick(3_000);
+    expect(document.body).not.toHaveTextContent(M.held);
+  });
+
+  it("taken over and nothing heard yet: said once, at the message", async () => {
+    waits({ state: "accepted" }, { working: "unknown", turn: { status: "unknown" } });
+    await show();
+    expect(document.body).toHaveTextContent(M.accepted);
+    expect(document.body).not.toHaveTextContent(en.conversation.composer.unheard);
+  });
+
+  it("lost, and with a made up id: its words go out as a new message, and nothing asks for that id", async () => {
+    const [again, retract, send] = [vi.fn(async () => ({ delivery: null, duplicate: false })), vi.fn(async () => undefined), vi.fn(async () => ({ delivery: null, duplicate: false }))];
+    transport = server.transport({ again, retract, send });
+    waits({ messageId: "local-abc", state: "lost" });
+    await show();
+    expect(button(M.discard)).toBeNull();
+    fireEvent.click(button(M.retry)!);
+    await tick();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: "later" }));
+    expect([again.mock.calls, retract.mock.calls]).toEqual([[], []]);
+  });
+
+  it("with a made up id its words go out once: not by a double tap, not later, not after a reload", async () => {
+    const send = vi.fn(async () => ({ delivery: null, duplicate: false }));
+    transport = server.transport({ send });
+    waits({ messageId: "local-abc", state: "lost" });
+    await show();
+    const tap = button(M.retry)!;
+    fireEvent.click(tap);
+    fireEvent.click(tap);
+    await tick();
+    expect(send).toHaveBeenCalledTimes(1);
+    const old = () => document.querySelector('[data-message="local-abc"]');
+    expect(old()).toHaveTextContent(M.resent);
+    expect(old()!.querySelector("button")).toBeNull();
+    cleanup();
+    await show();
+    expect(old()).toHaveTextContent(M.resent);
+    expect(old()!.querySelector("button")).toBeNull();
+  });
+
+  it("with a made up id and only its beginning here nothing is offered that cannot work, but the note can go", async () => {
+    waits({ messageId: "local-abc", state: "lost", chars: 900 });
+    await show();
+    expect([button(M.retry), button(M.discard)]).toEqual([null, null]);
+    fireEvent.click(button(M.dismiss)!);
+    expect(document.body).not.toHaveTextContent(M.lost);
+    expect(document.body).toHaveTextContent("later");
+  });
+
+  it("waiting with a made up id it cannot be taken back", async () => {
+    waits({ messageId: "local-abc" }, { working: "yes" });
+    await show();
+    expect(button(M.takeBack)).toBeNull();
+  });
+});
+
+describe("a program that does not start can be asked to try now", () => {
+  const N = en.conversation.notOpen;
+  const down = async (over: object = {}, openNow = vi.fn(async () => undefined)) => {
+    transport = server.transport({ openNow });
+    server.state = state(1, { working: "no", queue: [{ messageId: "m", origin: "operator", state: "queued", text: "x" }], capabilities: { open: true }, notOpen: { since: stamp(1), reason: "process_exit", nextTry: new Date(Date.now() + 180_000).toISOString() }, ...over } as object);
+    await show();
+    return openNow;
+  };
+
+  it("while it has a time for its next try, and once per tap", async () => {
+    let done: () => void = () => {};
+    const openNow = await down({}, vi.fn(() => new Promise<undefined>((yes) => { done = () => yes(undefined); })));
+    fireEvent.click(button(N.tryNow)!);
+    await tick();
+    expect(button(N.tryNow)).toBeDisabled();
+    fireEvent.click(button(N.tryNow)!);
+    expect(openNow).toHaveBeenCalledTimes(1);
+    done();
+    await tick();
+    expect(button(N.tryNow)).toBeEnabled();
+  });
+
+  it.each([
+    ["the server cannot", { capabilities: {} }],
+    ["nobody tries again by itself", { notOpen: { since: stamp(1), reason: "process_exit", nextTry: null } }],
+    ["it is being tried", { notOpen: { since: stamp(1), reason: "process_exit", nextTry: stamp(1) } }],
+  ])("not offered: %s", async (_, over) => {
+    await down(over);
+    expect(button(N.tryNow)).toBeNull();
+  });
+
+  it("there is nothing to open any more: that is no fault, another refusal is", async () => {
+    let reason = "nothing_to_open";
+    await down({}, vi.fn(async () => { throw new Refused(409, reason); }));
+    fireEvent.click(button(N.tryNow)!);
+    await tick();
+    expect(document.body).not.toHaveTextContent(en.conversation.reason.not_allowed);
+    reason = "not_allowed";
+    fireEvent.click(button(N.tryNow)!);
+    await tick();
+    expect(document.body).toHaveTextContent(en.conversation.reason.not_allowed);
+  });
+});
+
+it("a chat that is paused offers no sending: trying again waits as well, taking back does not", async () => {
+  server.state = state(1, { working: "no", paused: true, queue: [{ messageId: "m", origin: "operator", state: "lost", text: "later" }] } as object);
+  await show();
+  expect(button(en.conversation.message.retry)).toBeDisabled();
+  expect(button(en.conversation.message.discard)).toBeEnabled();
+});
+
+it("a word of the page stands under the header, in the place of the view's own", async () => {
+  server.state = state(1, { working: "no", paused: true } as object);
+  const view = (notice?: string) => <NextIntlClientProvider locale="en" messages={en}><ConversationView chatId="c" notice={notice} /></NextIntlClientProvider>;
+  const { rerender } = render(view("Switched off right now."));
+  await tick();
+  const strips = () => [...document.querySelectorAll('[data-region="paused"]')].map((e) => e.textContent);
+  expect(strips()).toEqual(["Switched off right now."]);
+  expect(document.querySelector("header")!.compareDocumentPosition(document.querySelector('[data-region="paused"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  rerender(view());
+  expect(strips()).toEqual([en.conversation.paused]);
+});
+
+it.each([["none", "Thinking off"], ["off", "Thinking off"], ["high", "High"]])("the effort beside the model says what it is of: %s", async (level, words) => {
+  server.state = state(1, { working: "no", model: { confirmed: "m-1" }, effort: { confirmed: level } } as object);
+  await show();
+  expect(document.querySelector("[data-composer]")).toHaveTextContent(`m-1${words}`);
+});
+
+it("a paused chat closes what sends, not what takes a message back", () => {
+  const M = en.conversation.message;
+  const item = (phase: string, more: object = {}) => ({ messageId: phase, text: "x", attachments: [], createdAt: 0, after: null, phase, ...more }) as never;
+  const noop = () => {};
+  const line = (it: never) => {
+    cleanup();
+    render(<NextIntlClientProvider locale="en" messages={en}><Paused.Provider value><LocalMessage item={it} onRetry={noop} onDiscard={noop} onEdit={noop} onDismiss={noop} /></Paused.Provider></NextIntlClientProvider>);
+    return button(M.retry);
+  };
+  expect(line(item("unreturned"))).toBeEnabled();
+  expect(line(item("unreturned", { from: "task" }))).toBeEnabled();
+  expect(line(item("doubtful", { unshown: true }))).toBeEnabled();
+  expect(line(item("unconfirmed"))).toBeDisabled();
+  expect(line(item("failed", { reason: "no_connection" }))).toBeDisabled();
+});
+
+it.each([
+  ["is not there for this person", new Refused(404, "chat_gone"), en.conversation.notAvailable],
+  ["could not be loaded", new Refused(500, "server_error"), en.conversation.untitled],
+])("the heading does not go on loading when the chat %s", async (_, error, words) => {
+  transport = server.transport({ newest: async () => { throw error; } });
+  await show();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(words);
+});
+
+it("the heading is never empty, also while the chat is loaded", async () => {
+  transport = server.transport({ newest: () => new Promise(() => {}) });
+  await show();
+  expect(screen.getByRole("heading", { level: 1 })).not.toBeEmptyDOMElement();
+});
+
+it("a chat this person may not see says so, and has no field to write in", async () => {
+  transport = server.transport({ newest: async () => { throw new Refused(404, "chat_gone"); } });
+  await show();
+  expect(document.body).toHaveTextContent(en.conversation.notAvailable);
+  expect(document.body).not.toHaveTextContent(en.conversation.gone);
+  expect(document.querySelector("[data-composer]")).toBeNull();
 });
 
 it.each([[{ type: "object", properties: { value: { type: "string" } } }], [null]])("a plan is never answered by what stands in the field, and always stands in its card: %j", async (schema) => {

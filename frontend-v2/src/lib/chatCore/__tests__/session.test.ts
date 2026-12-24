@@ -325,13 +325,27 @@ describe("connection", () => {
       s.seen(false);
       await tick(HIDDEN_MS + 100);
       server.write("a", answer("meanwhile"));
+      expect(s.getSnapshot().rereading).toBe(false);
       s.seen(true);
       expect(texts(s)).toEqual(["one"]);
       expect(s.getSnapshot().store.loaded).toBe(true);
+      expect(s.getSnapshot().rereading).toBe(true);
       await tick(50);
+      expect(s.getSnapshot().rereading).toBe(false);
       expect(s.getSnapshot().store.entries.size).toBe(2);
       expect(now).toEqual({ open: 1, changes: 1 });
       expect(s.getSnapshot()).toMatchObject({ link: { kind: "ok" }, away: null });
+    });
+
+    it("seen again without a connection it says that, and no more that it reads anew", async () => {
+      const { over } = counted();
+      const s = await open({ ...over, changes: async () => { throw new TypeError("no network"); } });
+      s.seen(false);
+      await tick(HIDDEN_MS + 100);
+      s.seen(true);
+      expect(s.getSnapshot().rereading).toBe(true);
+      await tick(LOST_GRACE_MS + 200);
+      expect(s.getSnapshot()).toMatchObject({ rereading: false, link: { kind: "lost" } });
     });
 
     it("asks nothing about other chats either, and goes on when it is seen", async () => {
@@ -1911,4 +1925,97 @@ it("counts by the server's clock, however wrong the one of this device is", asyn
   await answered(0);
   expect(serverNow()).toBe(Date.now());
   vi.unstubAllGlobals();
+});
+
+describe("a page of older entries", () => {
+  const long = async (over: Partial<Transport> = {}) => {
+    server.pageSize = 200;
+    for (let n = 1; n <= 500; n++) server.write(`e${n}`, thought(`${n}`));
+    const s = await open(over);
+    const sizes: number[] = [];
+    s.subscribe(() => {
+      const n = s.getSnapshot().store.entries.size;
+      if (n !== sizes.at(-1)) sizes.push(n);
+    });
+    return { s, sizes };
+  };
+
+  it("is drawn a piece at a time, the newest first, and ends where it ends", async () => {
+    const { s, sizes } = await long();
+    const done = s.loadOlder();
+    await tick(200);
+    await done;
+    expect(sizes.filter((n) => n > 200)).toEqual([280, 360, 400]);
+    expect(s.getSnapshot()).toMatchObject({ loadingOlder: false });
+    expect(s.getSnapshot().store.from).not.toBeNull();
+    void s.loadOlder();
+    await tick(200);
+    expect(s.getSnapshot().store.entries.size).toBe(500);
+    expect(s.getSnapshot().store.from).toBeNull();
+  });
+
+  it("left in between it ends: no further piece, and no connection", async () => {
+    const { s, sizes } = await long();
+    void s.loadOlder();
+    await tick(2);
+    s.stop();
+    const seen = sizes.length;
+    await tick(500);
+    expect(sizes).toHaveLength(seen);
+    expect(s.getSnapshot().loadingOlder).toBe(false);
+  });
+
+  it("a page that comes after the chat was left is not put in", async () => {
+    let come = () => {};
+    const { s, sizes } = await long({ older: (first: string) => new Promise((yes) => { come = () => void server.transport().older(first).then(yes); }) });
+    void s.loadOlder();
+    await tick(2);
+    s.stop();
+    const seen = sizes.length;
+    come();
+    await tick(500);
+    expect(sizes).toHaveLength(seen);
+  });
+
+  it("a session that was left opens nothing any more, whatever still asks for it", async () => {
+    const stream = vi.fn(() => () => {});
+    const s = await open({ stream });
+    s.stop();
+    stream.mockClear();
+    void (s as unknown as { connect(): Promise<void> }).connect();
+    await tick(500);
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  it("a reload in between ends it: nothing of the old page is put into the new one", async () => {
+    const { s } = await long();
+    void s.loadOlder();
+    await tick(2);
+    server.remove("e500");
+    await tick(500);
+    const held = [...s.getSnapshot().store.entries.keys()];
+    expect(held).toHaveLength(200);
+    expect(held).toContain("e499");
+  });
+});
+
+it("trying to open now: nothing to open is no fault, anything else is said", async () => {
+  let reason = "nothing_to_open";
+  const s = await open({ openNow: async () => { throw new Refused(409, reason); } });
+  await s.openNow();
+  expect(s.getSnapshot().notice).toBeNull();
+  reason = "not_allowed";
+  await s.openNow();
+  expect(s.getSnapshot().notice).toMatchObject({ code: "not_allowed" });
+});
+
+it("a message with a made up id goes out once more as a new one, once, also before anything is drawn", async () => {
+  const send = vi.fn(async () => ({ delivery: null, duplicate: false }));
+  server.state = state(1, { working: "no", queue: [{ messageId: "local-a", origin: "operator", state: "lost", text: "later" }] } as object);
+  const s = await open({ send });
+  const [item] = s.getSnapshot().timeline.items.filter((i) => i.type === "message");
+  s.tryAgain(item);
+  s.tryAgain(item);
+  await tick(50);
+  expect(send).toHaveBeenCalledTimes(1);
 });

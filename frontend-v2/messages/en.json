@@ -6714,6 +6714,7 @@
     "retryNow": "Try now",
     "loading": "Loading the chat",
     "gone": "This chat is no longer here.",
+    "notAvailable": "This chat is not available to you.",
     "empty": "What's next?",
     "loadOlder": "Show earlier entries",
     "earlier": "Earlier part, without turns: shown step by step",
@@ -6771,8 +6772,12 @@
       "permission": "Permission"
     },
     "step": {
+      "writes": "Writes",
+      "prepares": "Prepares",
+      "written": "{count} characters",
       "running": "running · {clock}",
       "runningPlain": "running",
+      "wasRunning": "was running",
       "ok": "ok",
       "failed": "failed",
       "failedCode": "failed · code {code}",
@@ -6814,6 +6819,7 @@
       "edits": "{count, plural, one {# edit} other {# edits}}"
     },
     "message": {
+      "resent": "Sent once more, as a new message",
       "sending": "Sending …",
       "notSent": "Not sent",
       "unconfirmed": "Not confirmed",
@@ -6825,6 +6831,7 @@
       "signIn": "Sign in",
       "queued": "Waiting until the agent is done",
       "down": "Waiting until the agent starts",
+      "held": "Waits: goes out with your next message",
       "takeBack": "Take back",
       "starting": "Starting …",
       "lost": "The agent didn’t get it",
@@ -6907,6 +6914,7 @@
       "question_gone": "The question is not there as you saw it. Please look at it once more."
     },
     "composer": {
+      "effortOff": "Thinking off",
       "placeholder": "Message the agent …",
       "send": "Send",
       "stop": "Stop",
@@ -7039,6 +7047,7 @@
       "footnoteBack": "Back to note {n} in the text"
     },
     "notOpen": {
+      "tryNow": "Try now",
       "now": "The agent’s program does not start. It is being tried again now.",
       "soon": "The agent’s program does not start. It is tried again in less than a minute.",
       "later": "The agent’s program does not start. It is tried again in {minutes, plural, one {about # minute} other {about # minutes}}.",

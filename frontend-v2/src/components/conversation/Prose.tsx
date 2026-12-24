@@ -9,6 +9,7 @@
 import { createContext, memo, useContext, useId, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import ReactMarkdown, { type Components } from "react-markdown";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { closeDanglingMarkdown, splitStableMarkdown } from "@/lib/streamingMarkdown";
 import { plainProse } from "@/lib/chatCore/steps";
@@ -93,7 +94,8 @@ const COMPONENTS: Components = {
     return <Address href={where} said={alt || where}>{alt || where}</Address>;
   },
 };
-const PLUGINS = [remarkGfm];
+// A model ends a line where it means one, as people do in a chat.
+const PLUGINS = [remarkGfm, remarkBreaks];
 
 const Markdown = memo(function Markdown({ text }: { text: string }) {
   const t = useTranslations("conversation.prose");

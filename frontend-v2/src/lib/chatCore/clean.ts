@@ -180,6 +180,7 @@ export function cleanState(raw: unknown): ChatStateDoc | null {
           cancel: (["yes", "turn-boundary", "no"] as const).find((w) => w === capabilities.cancel),
           queue: (["native", "adapter", "no"] as const).find((w) => w === capabilities.queue),
           messageIds: capabilities.messageIds === true,
+          open: capabilities.open === true,
           attachmentLimits: isObject(capabilities.attachmentLimits) ? { bytes: num(capabilities.attachmentLimits.bytes), count: num(capabilities.attachmentLimits.count) } : null,
           ...(Array.isArray(capabilities.attachments) ? { attachments: strings(capabilities.attachments) } : {}),
         }

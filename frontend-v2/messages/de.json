@@ -6714,6 +6714,7 @@
     "retryNow": "Jetzt versuchen",
     "loading": "Chat wird geladen",
     "gone": "Diesen Chat gibt es nicht mehr.",
+    "notAvailable": "Dieser Chat ist für dich nicht verfügbar.",
     "empty": "Was steht an?",
     "loadOlder": "Frühere Einträge zeigen",
     "earlier": "Früherer Teil ohne Runden: Schritt für Schritt gezeigt",
@@ -6771,8 +6772,12 @@
       "permission": "Erlaubnis"
     },
     "step": {
+      "writes": "Schreibt",
+      "prepares": "Bereitet vor",
+      "written": "{count} Zeichen",
       "running": "läuft · {clock}",
       "runningPlain": "läuft",
+      "wasRunning": "lief zuletzt",
       "ok": "ok",
       "failed": "fehlgeschlagen",
       "failedCode": "fehlgeschlagen · Code {code}",
@@ -6814,6 +6819,7 @@
       "edits": "{count, plural, one {# Änderung} other {# Änderungen}}"
     },
     "message": {
+      "resent": "Nochmals gesendet, als neue Nachricht",
       "sending": "Wird gesendet …",
       "notSent": "Nicht gesendet",
       "unconfirmed": "Nicht bestätigt",
@@ -6825,6 +6831,7 @@
       "signIn": "Anmelden",
       "queued": "Wartet, bis der Agent fertig ist",
       "down": "Wartet, bis der Agent startet",
+      "held": "Wartet: geht mit deiner nächsten Nachricht hinaus",
       "takeBack": "Zurückziehen",
       "starting": "Startet …",
       "lost": "Agent hat sie nicht erhalten",
@@ -6907,6 +6914,7 @@
       "question_gone": "Die Frage steht nicht mehr so da, wie du sie gesehen hast. Bitte schau sie nochmals an."
     },
     "composer": {
+      "effortOff": "Denken aus",
       "placeholder": "Nachricht an den Agenten …",
       "send": "Senden",
       "stop": "Stopp",
@@ -7039,6 +7047,7 @@
       "footnoteBack": "Zurück zu Anmerkung {n} im Text"
     },
     "notOpen": {
+      "tryNow": "Jetzt versuchen",
       "now": "Das Programm des Agenten startet nicht. Es wird gerade nochmals versucht.",
       "soon": "Das Programm des Agenten startet nicht. Es wird in weniger als einer Minute nochmals versucht.",
       "later": "Das Programm des Agenten startet nicht. Es wird in {minutes, plural, one {etwa # Minute} other {etwa # Minuten}} nochmals versucht.",

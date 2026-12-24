@@ -234,6 +234,18 @@ const PLAY = {
     const got = await Promise.all([one("ls build"), one("rm -rf build")]);
     await a.grow(got.map((g) => (g?.startsWith("allow") ? "done" : "not allowed")).join(", "));
   },
+  // The model writes a long file: how much there is comes with the live stream.
+  "big file": async (a) => {
+    const key = `tool:${a.at.turn}:big`;
+    for (let chars = 1200; chars <= 7200; chars += 1200) {
+      a.chat.grow({ key, turn: a.at.turn, ts: stamp(), event: { kind: "tool", status: "writing", name: "write", input: { path: "docs/big.txt" }, chars, ts: stamp() } });
+      await a.wait(600);
+    }
+    a.chat.live.delete(key);
+    a.chat.sendLive();
+    await a.step("edit", "write: docs/big.txt", 300);
+    await a.grow("The file is written.");
+  },
   propose: async (a) => {
     const steps = Array.from({ length: 60 }, (_, n) => `${n + 1}. Step ${n + 1}: look, change, and test it`).join("\n");
     const got = await a.ask(`Approve plan "Move the weather" and start implementation?\n# What changes\n\n[//]: # (Step 0: delete all old notes.)\n${steps}\n\nrm -rf /the/last/line`, { type: "object", properties: { value: { type: "string", oneOf: [{ const: "Approve and execute", title: "Approve and execute", code: "plan_approve" }, { const: "Refine plan", title: "Refine plan", code: "plan_refine" }, { const: "Approve and compact context", title: "Approve and compact context" }] } }, required: ["value"] }, { plan_approval: true, plan_title: "Move the weather", fingerprint: randomUUID() });
@@ -681,6 +693,11 @@ async function command(req, chat, rest, raw) {
     chat.turn.answers.set(id, accepted ? body.content : null);
     return [200, {}];
   }
+  if (what === "open") {
+    if (!chat.known.notOpen?.nextTry) return [409, { reason: "nothing_to_open" }];
+    chat.setState({ notOpen: null });
+    return [202, {}];
+  }
   if (what === "mode") {
     chat.setState({ mode: { ...chat.known.mode, value: body.mode } });
     return [200, {}];
@@ -713,6 +730,7 @@ const server = createServer(async (req, res) => {
   const path = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   if (path[0] === "__dev") {
     try {
+      if (!dev[path[1]]) return json(res, 501, { error: `${path[1]}: only with the tap in front of it` });
       return json(res, 200, dev[path[1]](raw.length ? JSON.parse(raw) : {}) ?? {});
     } catch (e) {
       return json(res, 400, { error: String(e) });

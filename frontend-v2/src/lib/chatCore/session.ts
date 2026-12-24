@@ -60,6 +60,8 @@ export const HIDDEN_MS = 30_000;
 /** Something of this tab is still on its way: so often it is looked at again. */
 const HIDDEN_AGAIN_MS = 5_000;
 /** So often a stop that could not leave is tried again. */
+/** So many older entries are drawn in one go. */
+const DRAWN_AT_ONCE = 80;
 const HELD_MS = 5_000;
 /** So long after the press a stop may still mean "whatever runs". */
 const FRESH_MS = 5_000;
@@ -102,6 +104,9 @@ export interface ChatSnapshot {
   loadFailed: string | null;
   loadingOlder: boolean;
   link: Link;
+  /** Looked at again after a while: what it shows is from before, and the newer
+   *  is on its way. Nothing of it may be said as if it were now. */
+  rereading: boolean;
   away: Away | null;
   outbox: OutboxItem[];
   /** Raised by everything the operator sends here: they want to see it. Not by
@@ -122,6 +127,8 @@ export interface ChatSnapshot {
    *  the first connection, for exactly this turn (`Timeline.work`). */
   stopHeld: string | null;
   /** What was said once and read on this device. */
+  /** Keys of messages whose words went out once more as a new message. */
+  resent: ReadonlySet<string>;
   told: Record<Told, boolean>;
   /** Requests whose entry shows the answer this device gave, by their key:
    *  it arrived, whatever became of its confirmation. */
@@ -161,6 +168,11 @@ const sameAnswer = (given: unknown, content: Record<string, unknown>): boolean =
   const keys = Object.keys(content);
   return typeof said === "object" && keys.length > 0 && Object.keys(said).length === keys.length && keys.every((k) => JSON.stringify(said[k]) === JSON.stringify(content[k]));
 };
+
+/** An id a person's message can be named by. One that came in without an id has a
+ *  made up one (`local-…`, chat-journal.md): the server takes nothing back by it,
+ *  and sends nothing again. */
+export const isNamed = (id: string | null): id is string => !!id && !id.startsWith("local-");
 
 /** Its turn has begun after all. */
 const hasEntry = (s: ChatStore, messageId: string) => [...s.entries.values()].some((e) => e.key === `msg:${messageId}`);
@@ -241,12 +253,14 @@ export class ChatSession {
       loadFailed: null,
       loadingOlder: false,
       link: { kind: "ok" },
+      rereading: false,
       away: null,
       // On its way when the page closed: nobody knows yet. And whoever sees
       // this page again may have signed in since.
       outbox: this.outboxStore.load().map((i) => (i.phase === "sending" ? { ...i, phase: "unconfirmed" } : i.reason === "signed_out" ? { ...i, reason: undefined } : i)),
       discarded: null,
       retrying: new Set(),
+      resent: new Set(this.outboxStore.resent()),
       went: 0,
       kept: new Set(),
       stopping: null,
@@ -284,6 +298,7 @@ export class ChatSession {
       dismiss: check((id: string) => t.dismiss(id)),
       cancel: check((stop: Stop) => t.cancel(stop)),
       setMode: check((mode: string) => t.setMode(mode)),
+      openNow: check(() => t.openNow()),
       upload: check((file: File, signal: AbortSignal) => t.upload(file, signal)),
     };
   }
@@ -482,6 +497,8 @@ export class ChatSession {
   /** The device came back (network, foreground): do not wait for a timer. A
    *  stream that was silent for longer than the server's pings died unnoticed. */
   readonly wake = () => {
+    // The network is back: a stop that waits for it goes first.
+    if (this.held) void this.sendHeld();
     if (!this.running || this.resting || (this.closeStream && this.now() - this.heardAt < QUIET_MS)) return;
     if (this.closeStream) this.dropped();
     this.attempt = 1;
@@ -497,10 +514,25 @@ export class ChatSession {
     else if (this.resting) {
       this.resting = false;
       this.attempt = 1;
+      this.reread();
       void this.connect();
       this.watchBusy();
-    } else this.wake();
+    } else {
+      // A phone that slept did not even get to rest.
+      if (this.now() - this.heardAt >= QUIET_MS) this.reread();
+      this.wake();
+    }
   };
+
+  /** What it shows is from before: it is not said as if it were now. */
+  private reread() {
+    const { store, link, rereading } = this.snap;
+    if (!rereading && store.loaded && (link.kind === "ok" || link.kind === "back")) this.set({ rereading: true });
+  }
+
+  private readAgain() {
+    if (this.snap.rereading) this.set({ rereading: false });
+  }
 
   /** Nothing of this tab is open: unsent, on its way, or waiting for a word. */
   private isSettled(): boolean {
@@ -533,7 +565,7 @@ export class ChatSession {
 
   private async connect() {
     this.flush();
-    if (this.resting) return;
+    if (!this.running || this.resting) return;
     const generation = ++this.generation;
     clearTimeout(this.retryTimer);
     this.closeStream?.();
@@ -591,7 +623,7 @@ export class ChatSession {
     this.noGrace();
     clearTimeout(this.backTimer);
     this.knownAtLoss ??= this.snap.store.loaded ? new Set(this.snap.store.entries.keys()) : null;
-    this.set({ link, away: null, ...(this.snap.store.loaded ? {} : { loadFailed: "signed_out" }) });
+    this.set({ link, away: null, rereading: false, ...(this.snap.store.loaded ? {} : { loadFailed: "signed_out" }) });
   }
 
   /** The server took or refused something for another reason: signed in again. */
@@ -644,7 +676,7 @@ export class ChatSession {
     const since = this.now();
     this.graceTimer = setTimeout(() => {
       this.graceTimer = undefined;
-      this.set({ link: { kind: "lost", since }, away: null });
+      this.set({ link: { kind: "lost", since }, away: null, rereading: false });
     }, LOST_GRACE_MS);
   }
 
@@ -659,6 +691,7 @@ export class ChatSession {
    *  request, has brought everything up to now. */
   private upToDate() {
     this.noGrace();
+    this.readAgain();
     const known = this.knownAtLoss;
     this.knownAtLoss = null;
     if (known && (this.snap.link.kind === "lost" || this.snap.link.kind === "signed_out")) {
@@ -672,6 +705,8 @@ export class ChatSession {
     else if (this.snap.link.kind === "signed_out") this.set({ link: { kind: "ok" } });
     this.reloaded = false;
     this.resumeStop();
+    // Somebody answered: now it gets through, no need to wait for its timer.
+    if (this.held) void this.sendHeld();
     // Once after a break: a request every few seconds has nothing new to ask.
     if (this.checked && !known) return;
     this.checked = true;
@@ -700,8 +735,21 @@ export class ChatSession {
     this.set({ loadingOlder: true });
     try {
       const page = await this.transport.older(first.id);
-      // A reload in between has replaced the part this page belongs to.
-      if (this.snap.store.from && comparePosition(this.snap.store.from, store.from) === 0) this.apply({ type: "older", page });
+      if (!this.running) return;
+      // Drawn a piece at a time, the newest first: all at once would block the
+      // finger that scrolls there.
+      let at = store.from;
+      for (let end = page.entries.length; end >= 0; end -= DRAWN_AT_ONCE) {
+        const start = Math.max(0, end - DRAWN_AT_ONCE);
+        // A reload in between has replaced the part this page belongs to.
+        if (!this.snap.store.from || comparePosition(this.snap.store.from, at) !== 0) break;
+        this.apply({ type: "older", page: { ...page, entries: page.entries.slice(start, end), hasMore: start > 0 || page.hasMore } });
+        if (!start || !this.snap.store.from) break;
+        at = this.snap.store.from;
+        await new Promise((resolve) => setTimeout(resolve, FRAME_MS));
+        // Nobody looks at this chat any more.
+        if (!this.running) return;
+      }
       if (this.snap.store.mustReload) void this.connect();
     } catch (e) {
       this.notify(reasonOf(e));
@@ -940,7 +988,15 @@ export class ChatSession {
 
   /** "Try again" at a message of the chat. After an empty answer its turn is
    *  done: that is a new message with the same words. */
-  readonly tryAgain = (item: MessageItem): void => (item.status.kind === "empty" ? this.send(item.text, item.attachments) : void this.retrySent(item));
+  readonly tryAgain = (item: MessageItem): void => {
+    if (item.status.kind !== "empty" && isNamed(item.messageId)) return void this.retrySent(item);
+    // Its words go out as a new message, with an id of its own: the server cannot
+    // tell a second one from it, so once is enough, over a reload too.
+    if (this.snap.resent.has(item.key)) return;
+    this.outboxStore.sentAgain(item.key);
+    this.set({ resent: new Set(this.snap.resent).add(item.key) });
+    this.send(item.text, item.attachments);
+  };
 
   /** "Try again" for a message the server has: lost on the way to the agent, or
    *  its turn broke. By its id alone: the server has the whole text, this device
@@ -1385,6 +1441,17 @@ export class ChatSession {
     } catch (e) {
       this.failed(e);
       return false;
+    }
+  };
+
+  /** What came of it stands in the state. That there is nothing to open any more
+   *  is what was wanted. */
+  readonly openNow = async (): Promise<void> => {
+    try {
+      await this.transport.openNow();
+      this.ask();
+    } catch (e) {
+      if (!(e instanceof Refused && e.reason === "nothing_to_open")) this.failed(e);
     }
   };
 

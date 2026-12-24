@@ -82,6 +82,11 @@ const overTheEdge = (page) => page.evaluate(() => {
   while (walk.nextNode()) {
     const n = walk.currentNode;
     const e = n.nodeType === 1 ? n : n.parentElement;
+    // Cut in the middle of a letter, and nothing says that there is more.
+    if (n.nodeType === 1 && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 1) {
+      const style = getComputedStyle(e);
+      if (style.whiteSpaceCollapse !== "preserve" && style.textWrapMode === "nowrap" && /hidden|clip/.test(style.overflowX) && style.textOverflow !== "ellipsis" && e.textContent.trim() && !cut(e) && !unseen(e)) found.add(`"${e.textContent.trim().slice(0, 40)}" cut off after ${e.clientWidth} of ${e.scrollWidth} px`);
+    }
     let rects;
     if (n.nodeType === 1) {
       if (!e.matches("button, a[href], input, textarea, img, [role=button]")) continue;
@@ -363,7 +368,6 @@ const CHECKS = {
     let under = 0;
     for (const pause of [0, 120, 250, 500, 900]) {
       await dev("reset");
-      if (server.real) await dev("permissions");
       const p = await open("playground");
       // Room below, so that every place can be brought under the finger.
       await p.page.addStyleTag({ content: "[data-scroller] > div:last-child { padding-bottom: 800px !important }" });
@@ -373,6 +377,8 @@ const CHECKS = {
         await p.say(`short, number ${n}`); // runs no command, so nothing is asked for
         await p.ended(n);
       }
+      // Not before: the first messages run a command too, and would ask for it.
+      if (server.real) await dev("permissions");
       await p.say("both now");
       const cards = p.page.getByRole("region", { name: P.heading });
       await until(async () => (await cards.count()) === 2, "both ask at once");
@@ -911,6 +917,7 @@ const CHECKS = {
     if (server.real) {
       await until(async () => (await p.text()).includes(T.composer.quiet.split("{")[0].trim()), "after a minute it says that nothing was heard", 95_000);
       assert(await p.btn(T.composer.stop).isEnabled(), "and Stop is there");
+      await until(async () => (await p.text()).includes(T.turn.silent), "the header says the same");
       await p.shot("04f-nothing-heard-for-a-minute");
     }
     await until(async () => (await p.text()).includes(T.composer.silent), "says that it is not known", server.real ? 150_000 : undefined); // the real server waits 100 seconds
@@ -1374,7 +1381,7 @@ const CHECKS = {
     const mine = (text) => p.page.locator("article", { hasText: text }).last();
     const up = async () => {
       await box.evaluate((e) => e.scrollBy(0, -250));
-      await p.btn(T.toEnd).waitFor();
+      await p.page.getByRole("button", { name: new RegExp(`^${T.toEnd}`) }).waitFor();
     };
     await up();
     await p.say("short, from further up");
@@ -2102,6 +2109,32 @@ const CHECKS = {
       await p.page.close();
     }
   },
+  "what a real model does differently GES-05 EIN-06": async () => {
+    if (server.real) throw new NotThere("its answers are put there one by one");
+    const p = await open("playground");
+    await p.say("the big file");
+    const row = p.page.locator('[data-step][data-status="running"]');
+    await until(async () => (await row.count()) === 1 && (await row.innerText()).includes(T.step.writes), "it says that it writes");
+    const first = await row.innerText();
+    assert(first.includes("big.txt"), `and which file (${first})`);
+    await until(async () => (await row.count()) && (await row.innerText()) !== first, "and how much there is grows");
+    await p.shot("22a-writes-a-long-file");
+    await p.ended(1);
+    // Folded nobody would see it.
+    await p.page.locator("section[data-turn] button[aria-expanded=false]").first().click();
+    await p.page.locator("[data-step]").first().waitFor();
+    same(await p.page.getByText(T.step.writes, { exact: true }).count(), 0, "written, it is a step like any other");
+    await dev("put", { chat: "playground", key: "lines", event: { kind: "message", role: "assistant", text: "Step 9: look\nStep 10: build\nStep 11: test" } });
+    const lines = p.page.getByText("Step 9: look");
+    await lines.waitFor();
+    same(await lines.locator("br").count(), 2, "a line break is one");
+    await p.shot("22b-line-breaks");
+    await dev("state", { chat: "playground", state: { capabilities: { cancel: "yes", queue: "adapter", messageIds: true, open: true }, notOpen: { since: new Date().toISOString(), reason: "process_exit", nextTry: new Date(Date.now() + 180_000).toISOString() } } });
+    await p.btn(T.notOpen.tryNow).waitFor();
+    await p.shot("22c-try-now");
+    await p.btn(T.notOpen.tryNow).click();
+    await until(async () => !(await p.text()).includes(T.notOpen.waits.split(".")[0]), "tried, and it opens");
+  },
   "a stop whose lists are not taken EIN-03": async () => {
     const p = await open("playground");
     await p.say("sleep");
@@ -2116,6 +2149,12 @@ const CHECKS = {
     assert((await p.text()).includes(T.notice.stopped_rest_waits), "and says what became of the rest");
     same([await p.messages(), await p.field.inputValue()], [2, ""], "what waited stays where it was");
     await p.shot("13h-stopped-the-rest-waits");
+    if (!server.real) return; // the development server holds nothing back
+    await until(async () => (await p.text()).includes(T.message.held), "the message itself says when it goes out", 10_000);
+    await p.shot("13i-held-until-the-next-message");
+    await p.say("short, go on");
+    await p.ended(3);
+    same([await p.phase("short, it waits"), await p.phase("short, go on")], ["sent", "sent"], "and with the next one it goes out");
   },
   "stop without a connection EIN-03": async () => {
     const p = await open("playground");
@@ -2147,6 +2186,28 @@ const CHECKS = {
     await until(async () => (await bar()).includes(word("max")), "shown once confirmed");
     await dev("state", { chat: "weather-done", state: { effort: null, model: null, context: null } });
     await until(async () => !(await bar()).includes("Opus") && !(await bar()).includes("%"), "unknown is not shown");
+  },
+  "what came of a question GES-11 ALL-12": async () => {
+    for (const [width, pct] of PHONE ? [[390, 100], [320, 100], [390, 130], [320, 200]] : [[1440, 100], [768, 200]]) {
+      await dev("reset");
+      const p = await open("playground");
+      await p.page.setViewportSize({ width, height: 844 });
+      await p.page.evaluate((x) => (document.documentElement.style.fontSize = `${x}%`), pct);
+      await p.say("ask me");
+      await p.page.getByRole("region", { name: M.chat.question.aria }).waitFor();
+      await p.btn(T.composer.stop).first().click();
+      await p.ended(1);
+      const head = p.turns.last().getByRole("button").first();
+      if ((await head.getAttribute("aria-expanded")) === "false") await head.click();
+      const row = p.page.locator('[data-step="ask"]');
+      await row.waitFor();
+      const [came, asked] = await row.evaluate((e) => [...e.querySelectorAll("[data-meta], .truncate")].map((x) => [x.hasAttribute("data-meta"), x.textContent, x.clientWidth, x.scrollWidth]).sort((a, z) => z[0] - a[0]));
+      const where = `${width} px, ${pct} %`;
+      assert(came[1].length > 5 && came[3] <= came[2] + 1, `${where}: what came of it stands there whole (${came})`);
+      assert(asked && asked[2] > 60, `${where}: and what was asked can be read, at least its beginning (${asked})`);
+      await p.shot(`06q-question-over-${width}-${pct}`);
+      await p.page.close();
+    }
   },
   "nothing over the edge ALL-12 ALL-13": async () => {
     if (server.real) throw new NotThere("its states are put there one by one");
@@ -2313,6 +2374,10 @@ const CHECKS = {
 }
 
 let failed = 0;
+if (ONLY && !Object.keys(CHECKS).some((name) => name.includes(ONLY))) {
+  failed++;
+  console.log(`FAIL  no path is called "${ONLY}"`);
+}
 for (const [name, run] of Object.entries(CHECKS)) {
   if (ONLY && !name.includes(ONLY)) continue;
   if (name in WITH_MODEL !== !!server.model) {

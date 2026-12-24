@@ -14,7 +14,8 @@ export type SentStatus =
   | { kind: "sent" }
   /** Held back while another turn runs. `down`: nothing runs, the agent's
    *  program is gone and has to start again first. */
-  | { kind: "queued"; down?: boolean }
+  /** `held`: a stop came, nothing works, and it goes out with the next message. */
+  | { kind: "queued"; down?: boolean; held?: /** Since when, by the server's clock. */ { since: string | null } }
   /** Argyelan has it; the agent has not been heard of since. */
   | { kind: "accepted" }
   /** Taken, its turn has not begun. */
@@ -137,10 +138,20 @@ type Shown = ChatEntry & { growing?: boolean };
 
 /** The entries, with what is half written in its place: text under the key its
  *  entry will have, and a running step with its newest output. */
+/** A step whose input the model is still writing. A word of the live stream
+ *  alone: an entry that said so would not be believed. */
+function writingOf(raw: unknown): ToolEvent | null {
+  const e = raw as { kind?: unknown; status?: unknown; chars?: unknown; name?: unknown; input?: { path?: unknown } | null } | null;
+  if (e?.kind !== "tool" || e.status !== "writing") return null;
+  const path = typeof e.input?.path === "string" ? e.input.path : null;
+  const event = cleanEvent({ ...e, status: "running", input: path ? { path } : null, tool_kind: path && (e.name === "write" || e.name === "edit") ? "edit" : "other" }) as ToolEvent;
+  return { ...event, writing: typeof e.chars === "number" && e.chars > 0 ? Math.round(e.chars) : 0 };
+}
+
 function withLive(s: ChatStore, entries: ChatEntry[], runs: (turn: string | null) => boolean): Shown[] {
   if (!s.live.length) return entries;
   const held = new Set([...s.entries.values()].map((e) => e.key));
-  const live = s.live.map((p) => ({ ...p, event: cleanEvent(p.event) }));
+  const live = s.live.map((p) => ({ ...p, event: writingOf(p.event) ?? cleanEvent(p.event) }));
   const steps = new Map(live.flatMap((p) => (p.event.kind === "tool" ? [[p.key, p.event] as const] : [])));
   const shown: Shown[] = entries.map((e) => {
     const newer = e.event.kind === "tool" && e.event.status === "running" ? steps.get(e.key) : undefined;
@@ -148,8 +159,9 @@ function withLive(s: ChatStore, entries: ChatEntry[], runs: (turn: string | null
   });
   for (const p of live) {
     // A late frame of a turn that is over: it is stored, or gone.
-    if (p.event.kind === "tool" || held.has(p.key) || !runs(p.turn)) continue;
-    shown.push({ id: p.key, key: p.key, rev: 0, seq: Number.MAX_SAFE_INTEGER, ts: placeOf(p.ts), turn: p.turn, event: p.event, growing: true });
+    const writes = p.event.kind === "tool" && p.event.writing !== undefined;
+    if ((p.event.kind === "tool" && !writes) || held.has(p.key) || !runs(p.turn)) continue;
+    shown.push({ id: p.key, key: p.key, rev: 0, seq: Number.MAX_SAFE_INTEGER, ts: placeOf(p.ts), turn: p.turn, event: p.event, growing: !writes });
   }
   return shown.sort(comparePosition);
 }
@@ -246,9 +258,10 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   const down = !!s.state?.notOpen;
   const waitsAs = (of: QueuedMessage["state"]) => (down && of !== "lost" && of !== "accepted" ? "queued" : of === "handed_over" || (of === "queued" && begins) ? "starting" : of);
 
+  const held = !down && !begins && !running.length && s.state?.working === "no" && !!s.state.lastStop;
   const waitingAs = (q: QueuedMessage): SentStatus => {
     const state = waitsAs(q.state);
-    return state === "lost" ? { kind: "lost", stopped: q.reason === "cancelled" } : state === "queued" ? { kind: "queued", down } : { kind: state as "accepted" | "starting" };
+    return state === "lost" ? { kind: "lost", stopped: q.reason === "cancelled" } : state === "queued" ? { kind: "queued", down, ...(held ? { held: { since: [q.at, s.state?.lastStop?.at].filter((at) => !!at).sort().at(-1) ?? null } } : {}) } : { kind: state as "accepted" | "starting" };
   };
 
   // A message that was sent again stands where it is tried now. An attempt the

@@ -20,11 +20,12 @@ import { Composer } from "./Composer";
 import { Announcer } from "./Announcer";
 import { Guard } from "./Guard";
 import { SignIn } from "./OperatorMessage";
-import { MayWrite, OtherView } from "./PermissionCard";
+import { MayWrite, Paused, OtherView } from "./PermissionCard";
 import { Thread } from "./Thread";
 import { ChatId } from "./Picture";
 import { TodoStrip } from "./TodoStrip";
 import { useDraft } from "./useDraft";
+import { useQuiet } from "./useQuiet";
 import { reasonText } from "./format";
 
 const STROKE = 1.75;
@@ -133,6 +134,9 @@ function Messages({ session, chat }: { session: ChatSession; chat: ChatSnapshot 
 /** It fills the box it is put into: a whole page, or a panel beside one. The
  *  box has a height; the page around it has the `<main>`. */
 export interface ConversationViewProps {
+  /** A word of the page about this chat, right under its header. It takes the
+   *  place of the view's own word that the chat is paused: one of them is enough. */
+  notice?: ReactNode;
   chatId: string;
   /** Leaves the chat on a phone; without it there is no back button. */
   onBack?: () => void;
@@ -144,10 +148,11 @@ export interface ConversationViewProps {
   actions?: ReactNode;
 }
 
-function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewProps) {
+function Conversation({ chatId, notice, onBack, onOpenChat, actions }: ConversationViewProps) {
   const t = useTranslations("conversation");
   const { session, chat } = useChat(chatId);
   const draft = useDraft(session, chat);
+  const quiet = useQuiet(chat);
   const [over, setOver] = useState(false);
   const { newChat } = chat;
   useEffect(() => {
@@ -179,22 +184,23 @@ function Conversation({ chatId, onBack, onOpenChat, actions }: ConversationViewP
         draft.attach([...e.dataTransfer.files]);
       }}
     >
-      <header className="flex h-13 shrink-0 items-center gap-1 hairline-b px-1 md:h-12 md:pr-3 md:pl-6 [@container_view_(max-height:20rem)]:h-8">
+      <header className="flex h-13 shrink-0 items-center gap-1 hairline-b px-1 md:h-12 md:pr-3 md:pl-6 [@container_view_(max-height:20rem)]:h-8 [@container_view_(max-height:12rem)]:hidden">
         {onBack ? <Button variant="ghost" size="icon" aria-label={t("back")} onClick={onBack} className="md:hidden"><IconChevronLeft aria-hidden className="size-5" stroke={STROKE} /></Button> : null}
-        <h1 title={title} className="min-w-0 flex-1 truncate px-1 text-sm font-medium md:px-0">{title}</h1>
+        <h1 title={title} className="min-w-0 flex-1 truncate px-1 text-sm font-medium md:px-0">{title || <span className="sr-only">{t(chat.store.gone ? "notAvailable" : chat.loadFailed ? "untitled" : "loading")}</span>}</h1>
         {actions}
       </header>
       <LinkStrip chat={chat} typed={draft.text.trim()} onClose={session.dismissLink} />
       <Incomplete session={session} chat={chat} />
-      {chat.store.state?.paused ? <p role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{t("paused")}</p> : null}
-      <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Thread session={session} chat={chat} /></MayWrite.Provider></ChatId.Provider>
+      {notice || chat.store.state?.paused ? <div role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{notice || t("paused")}</div> : null}
+      <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Paused.Provider value={!!chat.store.state?.paused}><Thread session={session} chat={chat} quiet={quiet} /></Paused.Provider></MayWrite.Provider></ChatId.Provider>
       <Announcer chat={chat} />
       <div className="max-h-[30%] min-h-0 shrink overflow-y-auto [&:has(p,button)]:min-h-8">
         <Messages session={session} chat={chat} />
         <BusyChats session={session} chat={chat} onOpenChat={onOpenChat} />
       {chat.timeline.plan ? <Guard of={chat.timeline.plan} instead={<p className="px-4 text-center text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><TodoStrip todo={chat.timeline.plan} /></Guard> : null}
       </div>
-      <Composer session={session} chat={chat} draft={draft} />
+      {/* Never seen by this person: nothing can be written there. */}
+      {chat.store.gone && !chat.store.loaded ? null : <Composer session={session} chat={chat} quiet={quiet} draft={draft} />}
       {over ? <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ui-foreground/30 bg-ui-background/90 text-sm">{t("composer.drop")}</div> : null}
     </section>
   );
