@@ -84,8 +84,11 @@ place is the `ts` of its **first** line (`chat_events.ts` never changes).
   **`copy.bytes` is where the old copy (`.mc/<file>`) ends and the
   journal begins**: a reader that takes the session over from there reads the
   old copy up to that byte and no further.
-- `chat`: MC's chat id of a further chat, `null` for the agent's own chat. A hint:
-  which chat a session belongs to is decided by MC's own binding.
+- `chat`: MC's chat id of a further chat, `null` for the agent's own chat. It
+  binds nothing: which chat a session belongs to is decided by MC's own binding. A name MC has
+  not bound yet only says that the binding is still to come: nothing is read until it is there,
+  or until it is clear that it does not come (the chat has another session, or the journal is
+  ten minutes old). Then the session is the agent's own chat's, and the comparison says why.
 - `previous`: the session this one replaced.
 - `closed`: the chat went on in `next`, or the daemon ended. A
   daemon that was killed writes none. The session can be opened again.

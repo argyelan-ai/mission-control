@@ -266,6 +266,7 @@ async def _session_row_for(db: AsyncSession, agent: Any, adapter: Any, path: Pat
         cwd = adapter.session_cwd(path) if hasattr(adapter, "session_cwd") else None
     except Exception:
         cwd = None
+    await chat_record._leave_to_core(db, chat, native)
     row = await chat_record.ensure_session(
         db,
         chat,
@@ -278,6 +279,19 @@ async def _session_row_for(db: AsyncSession, agent: Any, adapter: Any, path: Pat
         cwd=cwd,
     )
     return chat, row
+
+
+async def _is_not_ours(db: AsyncSession, row: Any) -> bool:
+    """The chat core writes this session: what stands in its row, how far it
+    is read and what is missing, is the core's to say. Or the row is gone,
+    because MC has bound the session to another chat. Asked in the database:
+    both can have happened since the row was loaded."""
+    from app.models.chat_record import ChatSession
+
+    await db.flush()
+    table = ChatSession.__table__
+    now = (await db.execute(select(table.c.writer).where(table.c.id == row.id))).first()
+    return now is None or now.writer == core_write.CORE
 
 
 async def import_session_file(
@@ -306,6 +320,8 @@ async def import_session_file(
         moved, touched = await chat_record.merge_strays(db, chat)
         if touched:
             force = True
+    if await _is_not_ours(db, row):
+        return SKIPPED_UNCHANGED
     if await asyncio.to_thread(_omp_moves_to_bridge, adapter, row.transcript_path, path):
         from app.models.chat_record import ChatEvent
 
@@ -326,6 +342,9 @@ async def import_session_file(
         return SKIPPED_FAILED_UNCHANGED
     items, started_at = await asyncio.to_thread(imported_items, agent, adapter, path)
     written = await chat_record.upsert_events(db, chat.id, row.id, items)
+    await core_write.lock_chat(db, chat.id)
+    if await _is_not_ours(db, row):
+        return written  # it was taken over while the file was read
     row.imported_bytes = size
     row.last_error = None
     row.failed_bytes = 0
@@ -362,7 +381,11 @@ async def mark_failed(db: AsyncSession, agent: Any, adapter: Any, path: Path, ex
         resolved = await _chat_for_file(db, agent, adapter, path)
         if resolved[1].deleted_at is not None:
             return
-        _chat, row = await _session_row_for(db, agent, adapter, path, resolved=resolved)
+        chat, row = await _session_row_for(db, agent, adapter, path, resolved=resolved)
+        await core_write.lock_chat(db, chat.id)
+        if await _is_not_ours(db, row):
+            await db.commit()
+            return
         row.last_error = type(exc).__name__[:200]
         row.failed_bytes = size
         row.last_error_at = utcnow()
@@ -378,6 +401,10 @@ async def import_agent(
 ) -> None:
     from app.services.transcript_adapters import adapter_for
 
+    # Read once: after a rollback the row is expired, and a lazy load would
+    # need a DB round trip outside the async context. One bad file would take
+    # every other one along.
+    agent = agent_snapshot(agent)
     adapter = adapter if adapter is not None else adapter_for(agent)
     tdir = adapter.resolve_transcript_dir(agent)
     files = await asyncio.to_thread(session_files, adapter, tdir) if tdir is not None else []
@@ -387,10 +414,7 @@ async def import_agent(
     if not files:
         return
     stats.agents += 1
-    # Read once: after a rollback the row is expired and a lazy load would
-    # need a DB round trip outside the async context.
-    snap = agent_snapshot(agent)
-    slug = snap.slug or "?"
+    slug = agent.slug or "?"
     for path in files:
         stats.files_seen += 1
         if dry_run:
@@ -403,7 +427,7 @@ async def import_agent(
             await db.rollback()
             stats.errors.append(f"{slug}/{path.name}: {type(exc).__name__}")
             logger.warning("chat record import failed for %s", path.name, exc_info=True)
-            await mark_failed(db, snap, adapter, path, exc)
+            await mark_failed(db, agent, adapter, path, exc)
             continue
         if written == SKIPPED_FAILED_UNCHANGED:
             stats.files_failed_unchanged += 1
@@ -432,7 +456,7 @@ async def import_all(db: AsyncSession, *, dry_run: bool = False) -> ImportStats:
         raise RuntimeError("CHAT_RECORD_ENABLED is off — nothing imported")
     stats = ImportStats()
     t0 = time.monotonic()
-    agents = (await db.exec(select(Agent))).all()
+    agents = [agent_snapshot(a) for a in (await db.exec(select(Agent))).all()]
     for agent in agents:
         await import_agent(db, agent, stats, dry_run=dry_run)
     stats.chats = len((await db.exec(select(Chat.id))).all())
