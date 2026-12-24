@@ -15,10 +15,12 @@ import logging
 import re
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from pydantic import BaseModel, field_validator
 
 from app.auth import require_user
 from app.config import settings
 from app.services import dictation
+from app.services.dictation import cleanup
 from app.services.dictation.local import ending_for
 
 logger = logging.getLogger("mc.dictation")
@@ -75,3 +77,25 @@ async def transcribe(
     if not text:
         return {"text": "", "provider": provider.name, "empty": True}
     return {"text": text, "provider": provider.name}
+
+
+class CleanupRequest(BaseModel):
+    text: str
+    language: str | None = None
+
+    @field_validator("text")
+    @classmethod
+    def _not_empty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("empty")
+        return value
+
+
+@router.post("/cleanup")
+async def smooth(body: CleanupRequest, _user=Depends(require_user)) -> dict:
+    """Smooths a dictated text with the local model. Always answers with the
+    text to use: the smoothed one, or the raw one with the reason it was kept
+    (``disabled``, ``too_slow``, ``model_unavailable``, ``guard`` …). The text
+    is never stored and never leaves the machine."""
+    outcome = await cleanup.clean(body.text, body.language)
+    return {"text": outcome.text, "status": outcome.status, "reason": outcome.reason}

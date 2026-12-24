@@ -563,6 +563,7 @@
     "POST /api/v1/chat-record/chats/{chat_id}/switch-back",
     "POST /api/v1/chat-record/chats/{chat_id}/unclear",
     "POST /api/v1/chat/dictation",
+    "POST /api/v1/chat/dictation/cleanup",
     "POST /api/v1/claude-account/login",
     "POST /api/v1/claude-account/login/code",
     "POST /api/v1/clawhub/install",

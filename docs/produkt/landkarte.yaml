@@ -553,6 +553,7 @@ features:
     api:
       - "POST /api/v1/chat/dictation"
       - "GET /api/v1/chat/dictation/status"
+      - "POST /api/v1/chat/dictation/cleanup"
   - id: F-agent-browser
     name: "Agent browser sessions"
     # One browser area per agent session or head run in the shared agent

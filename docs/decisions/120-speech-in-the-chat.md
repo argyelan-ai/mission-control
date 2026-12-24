@@ -49,6 +49,24 @@ setting.
    (measured after conversion) and answers an unreadable recording with 400
    instead of a bare 500.
 
+6. **Smoothing of the dictated text** (`POST /api/v1/chat/dictation/cleanup`,
+   login needed). The raw text is already in the field; the local model removes
+   fillers and false starts and keeps only the corrected version of a
+   self-correction. The model comes from the app's runtime list and the
+   address from the existing setting of the local model server; nothing is
+   fixed and nothing outside the machine is asked. The text is data (between
+   tags, the instruction is a system message, the text cannot close the tags).
+   A code guard compares raw and answer and refuses an answer that lost or
+   invented a number, a negation, a command, a path or a name, or grew by more
+   than 20 %. The answer is used within 4 s (6 s above 50 words); on any
+   trouble, a switch that is off, another language than German, or a guard
+   finding, the raw text is returned with the reason (`disabled`, `too_slow`,
+   `model_unavailable`, `guard`, `no_answer`, `too_long`,
+   `language_not_supported`). The route never fails and never stores or logs
+   the text. The instruction is the measured "v3"; the guard and the
+   measurement are described in the module docstrings, the invented test
+   sentences are fixtures.
+
 ## Alternatives
 
 - **Reuse `get_voice_transcriber()` for the microphone** → rejected: its cloud

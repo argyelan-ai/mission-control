@@ -1,0 +1,101 @@
+"""The code guard of the dictation clean-up.
+
+The model may smooth a dictated text, but it may never lose or invent what
+matters. This guard compares the raw text with the model's answer and names
+what went wrong; any finding means the raw text stays.
+
+What it protects, taken from the RAW text: numbers and number words,
+negations, command-like or path-like words (``/``, ``-``, ``_``) and capitalised
+words in the middle of a sentence (names, technical terms). A protected word
+may disappear only when a spoken correction cue follows within the next four
+words ("Monday, no, Tuesday": Monday goes, with its cue). It also flags a
+number that is new in the answer and an answer more than 20 % longer.
+
+Measured on invented dictations (docs of the measurement, ADR-120): no false
+alarm on 138 good answers of the main set, 2 of 36 on the extra set; a lost
+number, a lost negation and an invented number were caught every time in the
+built-in breakages; lost names and commands about 80 %, the wrong side of a
+correction about 78 %. It sees loss and invention, not meaning: a dropped
+emphasis ("very, very") passes. It is a net, not a proof.
+
+The word lists are German on purpose: the instruction is German, so is the
+text that is checked.
+"""
+from __future__ import annotations
+
+import re
+
+# Negations, number words and correction cues of German speech.
+_NEGATIONS = {  # lang-de-ok
+    "nicht", "kein", "keine", "keinen", "keinem", "keiner", "nie", "niemals",  # lang-de-ok
+    "nein", "ohne", "nichts", "niemand", "nirgends",  # lang-de-ok
+}
+_NUMBER_WORDS = {  # lang-de-ok
+    "null", "eins", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht",  # lang-de-ok
+    "neun", "zehn", "elf", "zwölf", "hundert", "tausend", "halb", "viertel",  # lang-de-ok
+}
+_CUES = {"nein", "sorry", "warte", "pardon", "meine", "besser", "eigentlich", "korrigiere"}  # lang-de-ok
+_CUE_SPAN = 4
+_PUNCT = ",.?!:;"
+_TOKEN = re.compile(r"[\w/\-_]+(?:\.\w+)*|[,.?!:;]")
+_WORD = re.compile(r"[\w/\-_]+(?:\.\w+)*")
+
+
+def protected_words(text: str) -> tuple[list[str], list[tuple[int, str, str]]]:
+    """``(tokens, [(index, lower-cased word, kind)])`` — kind is ``number``,
+    ``negation``, ``command`` or ``name``. A "no" right after a comma is a
+    spoken correction cue, not a negation, and is not protected."""
+    tokens = _TOKEN.findall(text)
+    found: list[tuple[int, str, str]] = []
+    sentence_start, previous = True, ""
+    for i, word in enumerate(tokens):
+        if word in _PUNCT:
+            if word in ".?!:":
+                sentence_start = True
+            previous = word
+            continue
+        low = word.lower()
+        kind = None
+        if re.search(r"\d", word) or low in _NUMBER_WORDS:
+            kind = "number"
+        elif low in _NEGATIONS:
+            kind = None if (low == "nein" and previous == ",") else "negation"  # lang-de-ok
+        elif re.search(r"[/_]|^--|-", word) or word.startswith("-"):
+            kind = "command"
+        elif word[0].isupper() and not sentence_start:
+            kind = "name"
+        if kind:
+            found.append((i, low, kind))
+        sentence_start, previous = False, word
+    return tokens, found
+
+
+def _cue_follows(tokens: list[str], index: int) -> bool:
+    following = [t.lower() for t in tokens[index + 1:] if t not in _PUNCT][:_CUE_SPAN]
+    return any(cue in following for cue in _CUES)
+
+
+def check(raw: str, answer: str) -> list[str]:
+    """What is wrong with ``answer``, as short codes; empty = nothing found."""
+    tokens, protected = protected_words(raw)
+    have: dict[str, int] = {}
+    for word in _WORD.findall(answer.lower()):
+        have[word] = have.get(word, 0) + 1
+
+    need: dict[str, int] = {}
+    for i, word, kind in protected:
+        if _cue_follows(tokens, i):
+            continue
+        if kind in ("name", "command") and word in [
+            t.lower() for t in tokens[max(0, i - 8):i] + tokens[i + 1:i + 9]
+        ]:
+            need[word] = max(need.get(word, 0), 1)  # said twice near each other
+            continue
+        need[word] = need.get(word, 0) + 1
+
+    flags = [f"lost:{word}" for word, n in need.items() if have.get(word, 0) < n]
+    known = set(re.findall(r"\d+", raw))
+    flags += [f"new_number:{n}" for n in re.findall(r"\d+", answer) if n not in known]
+    if len(answer) > len(raw) * 1.2 + 10:
+        flags.append("too_long")
+    return flags

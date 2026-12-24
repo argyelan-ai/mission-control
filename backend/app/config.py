@@ -239,6 +239,13 @@ class Settings(BaseSettings):
     # Hard limits per recording, checked before the provider is asked.
     dictation_max_bytes: int = 12 * 1024 * 1024
     dictation_max_seconds: int = 600
+    # Smoothing of the dictated text by the local model (ADR-120). A hard
+    # off-switch for the whole install; the user's own switch lives in Settings.
+    dictation_cleanup_enabled: bool = True
+    # Time the model gets: short texts (up to 50 words), longer texts.
+    dictation_cleanup_timeout_s: float = 4.0
+    dictation_cleanup_timeout_long_s: float = 6.0
+    dictation_cleanup_max_chars: int = 4000
     # Jarvis agent PBKDF2 token — the brain runs tool calls through the
     # agent-scoped API path (no auth bypass), the same token as the
     # voice_worker. Empty → inbound stays inactive.
