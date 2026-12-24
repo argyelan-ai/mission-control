@@ -36,6 +36,10 @@ export const STEP_ICON: Record<StepKind, Icon> = {
   note: IconInfoCircle,
   tool: IconTool,
 };
+/** The word for the sign of a step (`conversation.verb`). A text and a note say it
+ *  themselves. */
+export const stepVerb = (step: Step) =>
+  step.kind === "say" || step.kind === "note" ? null : step.kind === "ask" ? (step.request?.type === "permission" ? "permission" : "ask") : step.kind === "think" || step.kind === "agent" ? step.kind : step.verb ?? "other";
 const STROKE = 1.75;
 /** Machine values (path, command, pattern) are set in the mono font. */
 const MACHINE = new Set<StepKind>(["read", "search", "edit", "command", "web"]);
@@ -189,9 +193,10 @@ export function NoteText({ note }: { note: Note }) {
 function Thought({ step }: { step: Step }) {
   const t = useTranslations("conversation.step");
   const message = useTranslations("conversation.message");
+  const verb = useTranslations("conversation.verb");
   return (
     <Clamp more={t("showAll")} less={message("less")} lines={step.growing ? "max-h-none" : "max-h-40"}>
-      <p className="text-sm leading-relaxed whitespace-pre-line text-ui-muted-foreground italic wrap-anywhere">{step.text?.trim()}</p>
+      <p className="text-sm leading-relaxed whitespace-pre-line text-ui-muted-foreground italic wrap-anywhere"><span className="sr-only">{verb("think")}: </span>{step.text?.trim()}</p>
     </Clamp>
   );
 }
@@ -220,7 +225,7 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
     opens = step.kind !== "ask" && (step.kind === "command" || object.length > LONG || diffs.length > 0 || !!step.helpers?.length || (!summed && !!step.output?.trim()));
     // A tool this app does not know: its name is its own word, not the app's.
     const unknown = step.kind === "tool" && (!step.verb || step.verb === "other");
-    const word = step.writing !== undefined ? t(step.verb === "edit" ? "step.writes" : "step.prepares") : step.kind === "ask" ? t(step.request?.type === "permission" ? "verb.permission" : "verb.ask") : step.kind === "agent" ? t("verb.agent") : step.verb && step.verb !== "other" ? t(`verb.${step.verb}`) : t("verb.other");
+    const word = step.writing !== undefined ? t(step.verb === "edit" ? "step.writes" : "step.prepares") : t(`verb.${stepVerb(step) ?? "other"}`);
     // What came of a question can be a whole sentence: it stands under it, all of
     // it, and the question keeps its line.
     const below = step.kind === "ask" && step.status === "done";
