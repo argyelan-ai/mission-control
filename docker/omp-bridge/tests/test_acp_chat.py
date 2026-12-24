@@ -170,9 +170,12 @@ def make_session(tmp: Path, client: FakeClient, **kw) -> "acp_chat.ChatSession":
 
 
 def read_lines(path) -> list[dict]:
+    """Every whole line. The bridge writes while a test reads: a last line
+    without its newline is still being written and counts from the next look."""
     if path is None or not Path(path).exists():
         return []
-    return [json.loads(l) for l in Path(path).read_text().splitlines() if l.strip()]
+    whole = Path(path).read_text(encoding="utf-8").rpartition("\n")[0]
+    return [json.loads(line) for line in whole.splitlines() if line.strip()]
 
 
 def entries_of_type(lines, type_, custom=None) -> list[dict]:
