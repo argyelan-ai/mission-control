@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { IconArrowDown } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
@@ -66,6 +66,13 @@ export const Thread = memo(function Thread({ session, chat, quiet }: { session: 
         return !id || !back.has(id);
       }) : timeline.items, shown);
   const { box, content, atEnd, toEnd, sent, isReading, anchor, keep } = useFollow();
+
+  // Who scrolls a card to its end wants to press there. If the way to the end gave its
+  // room back in that moment, the buttons would jump down under the finger: so it keeps
+  // that as long as somebody waits.
+  const asks = timeline.items.some((i) => i.type === "turn" && i.waiting.length > 0);
+  const [holdsRoom, setHoldsRoom] = useState(false);
+  if (holdsRoom !== (asks && (holdsRoom || !atEnd))) setHoldsRoom(!holdsRoom);
 
   // Who sends something wants to see it, and whether it went out: also from
   // further up. What others add never pulls a reader away.
@@ -160,10 +167,10 @@ export const Thread = memo(function Thread({ session, chat, quiet }: { session: 
           <ScrollAnchorContext.Provider value={anchor}><Grown.Provider value={keep}>{body}</Grown.Provider></ScrollAnchorContext.Provider>
         </div>
       </div>
-      {atEnd ? null : (
+      {atEnd && !holdsRoom ? null : (
         // Its own row under the conversation, not on top of it: it can never
-        // cover a button or a field.
-        <div className="flex shrink-0 justify-center py-1 [@container_view_(max-height:32rem)]:py-0">
+        // cover a button or a field. Out of sight nobody reaches it either.
+        <div data-to-end style={atEnd ? { visibility: "hidden" } : undefined} className="flex shrink-0 justify-center py-1 [@container_view_(max-height:32rem)]:py-0">
           <Button variant="outline" onClick={toEnd} className="rounded-full bg-ui-popover [@container_view_(max-height:32rem)]:h-8 [@container_view_(max-height:32rem)]:text-xs">
             <IconArrowDown aria-hidden stroke={1.75} />
             {fresh ? t("toEndNew", { count: fresh }) : t("toEnd")}
