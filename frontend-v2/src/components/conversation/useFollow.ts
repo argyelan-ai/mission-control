@@ -21,6 +21,8 @@ const HAND_MS = 500;
 /** Further than the browser moves it by itself, when something around it changes. A
  *  search in the page tells of itself by nothing else. */
 const FAR = 120;
+/** So long after it was sent a message can still be drawn anew. */
+const SENT_MS = 10_000;
 /** A second tap comes within this. */
 const DOUBLE_MS = 350;
 /** A finger that is not up after this: its release got lost. */
@@ -29,6 +31,10 @@ const PRESS_MAX_MS = 10_000;
 const LOST = ["pointercancel", "blur", "visibilitychange", "pointermove"] as const;
 /** For so long after its size changed the browser still moves things by itself. */
 const RESIZE_MS = 250;
+
+/** The browser rounds what it scrolls. Measured anew every time, a place would creep
+ *  by that little with every line that is written. */
+const sameTop = (before: number | undefined, now: number): number => (before !== undefined && Math.abs(before - now) < 1 ? before : now);
 
 /** Of something that shrinks a little while it is pressed the middle stays. */
 const middleOf = (el: Element): number => {
@@ -63,11 +69,12 @@ export function useFollow() {
     const el = box.current;
     if (!el) return;
     const frame = el.getBoundingClientRect();
+    const before = waits.current;
     waits.current = [...el.querySelectorAll("[data-waits]")].flatMap((card) => {
       // Its buttons, or the part of it that is being read.
       for (const part of [card.querySelector("[data-buttons]"), card]) {
         const at = part?.getBoundingClientRect();
-        if (part && at && at.top < frame.bottom && at.bottom > frame.top) return [{ card, part, top: at.top }];
+        if (part && at && at.top < frame.bottom && at.bottom > frame.top) return [{ card, part, top: sameTop(before.find((w) => w.part === part)?.top, at.top) }];
       }
       return [];
     });
@@ -101,10 +108,30 @@ export function useFollow() {
     noteCard();
   }, [noteCard]);
 
+  /** The person's own message that has just been sent. */
+  const mine = useRef<{ id: string; el: Element; until: number } | null>(null);
+  /** Who sends something sees it: to the end, once, and then a card holds again. */
+  const sent = useCallback(() => {
+    toEnd();
+    const own = [...(content.current?.querySelectorAll("article[data-message]") ?? [])].at(-1);
+    mine.current = own ? { id: own.getAttribute("data-message")!, el: own, until: performance.now() + SENT_MS } : null;
+  }, [toEnd]);
+  /** Its bubble is drawn anew when the server has it. It is away for a moment then,
+   *  and the view does not reach that far any more. */
+  const isDrawnAnew = () => {
+    const own = mine.current;
+    if (!own || own.el.isConnected) return false;
+    if (performance.now() > own.until) return !!(mine.current = null);
+    const el = [...(content.current?.querySelectorAll("article[data-message]") ?? [])].find((e) => e.getAttribute("data-message") === own.id);
+    if (el) own.el = el;
+    return !!el;
+  };
+
   /** What is new is followed, but for a card that waits. */
   const follow = useCallback(() => {
     const el = box.current;
     if (!el) return;
+    if (isDrawnAnew()) return toEnd();
     const held = waiting();
     if (!held) return toEnd();
     const { part, top } = held;
@@ -135,7 +162,8 @@ export function useFollow() {
     }
     // Not the button for older entries: it stays at the top, whatever comes under it.
     noteCard();
-    lines.current = Array.from(parts).slice(low, low + HELD).filter((part) => part.tagName !== "BUTTON").map((part) => ({ el: part, top: part.getBoundingClientRect().top }));
+    const before = lines.current;
+    lines.current = Array.from(parts).slice(low, low + HELD).filter((part) => part.tagName !== "BUTTON").map((part) => ({ el: part, top: sameTop(before.find((l) => l.el === part)?.top, part.getBoundingClientRect().top) }));
   }, [noteCard]);
   const keep = useCallback(() => {
     const el = box.current;
@@ -331,5 +359,5 @@ export function useFollow() {
   }), [note, follow, keep]);
 
   const isReading = useCallback(() => !following.current, []);
-  return { box, content, atEnd, toEnd, isReading, anchor, keep };
+  return { box, content, atEnd, toEnd, sent, isReading, anchor, keep };
 }

@@ -717,6 +717,63 @@ describe("a card that waits, while something writes without a pause", () => {
     expect(at.bottom).toBeLessThanOrEqual(480);
   });
 
+  it("who sends something sees it, also when their bubble is drawn anew a moment later; then the card stands still again", async () => {
+    await open({ type: "permission", ...yes });
+    await grow(20);
+    const before = place();
+    height += 110;
+    fireEvent.change(screen.getByRole("textbox", { name: en.conversation.composer.placeholder }), { target: { value: "mine" } });
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: en.conversation.composer.sendLater }));
+    await tick();
+    expect(top).toBe(end());
+    const bubble = () => [...document.querySelectorAll("article")].find((e) => e.textContent!.includes("mine"));
+    const first = bubble();
+    expect(first).toBeDefined();
+    // Away for a moment: the browser has less to scroll, and the card comes down.
+    height -= 110;
+    top = end();
+    fireEvent.scroll(box());
+    const id = first!.getAttribute("data-message");
+    await act(async () => server.push({ type: "state", state: state(9, { working: "yes", queue: [{ messageId: id, origin: "operator", state: "queued", text: "mine" }] } as object) }));
+    height += 110;
+    await grow(0);
+    expect(bubble()).not.toBe(first);
+    expect(top).toBe(end());
+    expect(place()).toBeLessThan(before);
+    const now = place();
+    await grow(90);
+    await grow(90);
+    expect(place()).toBe(now);
+  });
+
+  it("a bubble that is drawn anew long after is no reason to move the card", async () => {
+    await open({ type: "permission", ...yes });
+    fireEvent.change(screen.getByRole("textbox", { name: en.conversation.composer.placeholder }), { target: { value: "mine" } });
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: en.conversation.composer.sendLater }));
+    await tick(11_000);
+    await grow(300);
+    const now = place();
+    const bubble = [...document.querySelectorAll("article")].find((e) => e.textContent!.includes("mine"))!;
+    const again = bubble.cloneNode(true);
+    bubble.replaceWith(again);
+    await grow(50);
+    expect(place()).toBe(now);
+    again.parentNode!.replaceChild(bubble, again); // React's own again
+  });
+
+  it("the browser rounds what it scrolls, and the card does not creep by it", async () => {
+    await open({ type: "permission", ...yes });
+    const before = place();
+    vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (this: Element, to: number) { if (this.hasAttribute("data-scroller")) top = Math.max(0, Math.min(Math.floor(to), height - room)); });
+    for (let n = 0; n < 30; n++) {
+      headAt += 22.4;
+      await grow(22.4);
+    }
+    expect(Math.abs(place() - before)).toBeLessThan(1.5);
+  });
+
   it("who goes to the end leaves it, and then the end is followed", async () => {
     await open({ type: "permission", ...yes });
     await grow(900);
