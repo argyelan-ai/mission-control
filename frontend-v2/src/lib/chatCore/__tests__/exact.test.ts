@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { exact } from "@/lib/chatCore/steps";
 
@@ -51,5 +53,64 @@ describe("exact() writes out what cannot be seen", () => {
   it("a presentation selector with nothing before it that takes one is written out", () => {
     expect(exact("x️")).toBe(`x${written(0xfe0f)}`);
     expect(exact("️")).toBe(written(0xfe0f));
+  });
+});
+
+/** The list the server keeps too (`_HIDDEN` in chat_core/values.py, tested in
+ *  backend/tests/test_chat_core_hidden_signs.py from the same file): neither
+ *  side can move without the other. */
+const SIGNS = JSON.parse(
+  // vitest runs in frontend-v2/
+  readFileSync(resolve(process.cwd(), "../docs/specs/hidden-signs.json"), "utf8"),
+) as {
+  written: [string, string][];
+  selectors: string[];
+  selector_bases: [string, string][];
+  kept: string[];
+  stay: string[];
+  selector_cases: [string, string][];
+};
+const cp = (h: string) => parseInt(h, 16);
+const ends = (ranges: [string, string][]) =>
+  ranges.flatMap(([a, b]) => [...new Set([cp(a), cp(b), Math.floor((cp(a) + cp(b)) / 2)])]);
+
+describe("exact() agrees with the shared list docs/specs/hidden-signs.json", () => {
+  it("the list is there", () => {
+    expect(SIGNS.written.length).toBeGreaterThan(10);
+    expect(SIGNS.selector_bases.length).toBeGreaterThan(10);
+  });
+
+  it.each(ends(SIGNS.written).map((c) => [c.toString(16).toUpperCase(), c] as const))("U+%s is written out", (_, c) => {
+    expect(exact(`a${String.fromCodePoint(c)}b`)).toBe(`a${written(c)}b`);
+  });
+
+  it.each(SIGNS.stay.map((h) => [h, cp(h)] as const))("its neighbour U+%s stays", (_, c) => {
+    const t = `a${String.fromCodePoint(c)}b`;
+    expect(exact(t)).toBe(t);
+  });
+
+  it("the texts that must stay as they are stay", () => {
+    for (const ok of SIGNS.kept) expect(exact(ok)).toBe(ok);
+  });
+
+  it("the cases of the selectors come out the same", () => {
+    for (const [from, to] of SIGNS.selector_cases) expect(exact(from)).toBe(to);
+  });
+
+  it.each(ends(SIGNS.selector_bases).map((c) => [c.toString(16).toUpperCase(), c] as const))(
+    "a selector after U+%s stays, in both forms",
+    (_, c) => {
+      for (const sel of SIGNS.selectors) {
+        const t = `${String.fromCodePoint(c)}${String.fromCodePoint(cp(sel))}`;
+        expect(exact(t)).toBe(t);
+      }
+    },
+  );
+
+  it("a selector after a sign just outside the bases is written out", () => {
+    // 0x2B is a plus: no base. The server says the same.
+    expect(exact("+\ufe0f")).toBe(`+${written(0xfe0f)}`);
+    expect(exact("\u{1faff}\ufe0f")).toBe("\u{1faff}\ufe0f");
+    expect(exact("\u{1fb00}\ufe0f")).toBe(`\u{1fb00}${written(0xfe0f)}`);
   });
 });

@@ -59,6 +59,11 @@ const HIDDEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\
 const TURNING = /[\u202a-\u202e\u2066-\u2069]/g;
 const written = (c: string) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`;
 export const plain = (s: string): string => s.replace(HIDDEN, written);
+/** What takes a text or emoji selector (U+FE0E, U+FE0F): fixed ranges, the same as the
+ *  server's and as `selector_bases` in docs/specs/hidden-signs.json. Not
+ *  `\p{Extended_Pictographic}`: that follows the browser's Unicode version. */
+const SELECTOR_BASES =
+  "\\u0023\\u002a\\u0030-\\u0039\\u00a9\\u00ae\\u203c\\u2049\\u2122\\u2139\\u2194-\\u2199\\u21a9-\\u21aa\\u231a-\\u231b\\u2328\\u23cf\\u23e9-\\u23f3\\u23f8-\\u23fa\\u24c2\\u25aa-\\u25ab\\u25b6\\u25c0\\u25fb-\\u25fe\\u2600-\\u27bf\\u2934-\\u2935\\u2b05-\\u2b07\\u2b1b-\\u2b1c\\u2b50\\u2b55\\u3030\\u303d\\u3297\\u3299\\u{1f000}-\\u{1faff}";
 /** The same signs as the server writes out (`_HIDDEN` in chat_core/values.py),
  *  control signs too: for what a person decides about. */
 const DECEPTIVE = new RegExp(
@@ -69,7 +74,9 @@ const DECEPTIVE = new RegExp(
     // the braille blank, annotation anchors and musical formatting.
     "|[\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}\\u{1d173}-\\u{1d17a}\\u3164\\uffa0\\u115f\\u1160\\u17b4\\u17b5\\u034f\\u180b-\\u180f\\u2800\\ufff9-\\ufffc\\ufe00-\\ufe0d]" +
     // The two that make an emoji (or a text sign) stay, after what takes them.
-    "|(?<![\\p{Extended_Pictographic}#*0-9])[\\ufe0e\\ufe0f]",
+    "|(?<![" +
+      SELECTOR_BASES +
+      "])[\\ufe0e\\ufe0f]",
   "gu",
 );
 export const exact = (s: string): string => s.replace(DECEPTIVE, written);

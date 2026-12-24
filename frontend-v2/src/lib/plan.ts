@@ -3,7 +3,7 @@
  * views show of it. The words of the known choices are the app's, by their
  * `code`; one without a code keeps the agent's own words, marked as such.
  */
-import { exact } from "@/lib/chatCore/steps";
+import { exact, isVisible } from "@/lib/chatCore/steps";
 import { fieldsOf, type Field } from "@/lib/questionFields";
 import type { ElicitationChoice, ElicitationSchema } from "@/lib/chatTypes";
 
@@ -46,7 +46,7 @@ export function planOf({ message, schema, title, cut = false }: Asks): Plan {
   const missing = cut || at < 0 || !body.trim();
   // One that is not complete can only be sent back.
   // One without a name (and not known by its code and value) would be an empty button.
-  const choices = (field?.choices ?? []).filter((c) => (!missing || planWord(c) === "refine") && (planWord(c) || c.title?.trim()));
+  const choices = (field?.choices ?? []).filter((c) => (!missing || planWord(c) === "refine") && (planWord(c) || isVisible(c.title?.replace(/[\u200c\u200d]/g, ""))));
   return { title: name, body: exact(body), closed: missing ? "cut" : field ? null : "odd", field, choices };
 }
 

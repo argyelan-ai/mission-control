@@ -787,6 +787,17 @@ describe.each(PLANS)("a plan to approve, %s", (view, card) => {
     expect(labels()).toEqual([Q.approve, Q.refine, en.chat.question.cancelStops]);
   });
 
+  it("a name of nothing but joiners or hidden signs is no name: the choice is not offered", async () => {
+    const hidden = ["\u200d", "\u200c\u200d", " \u200d \u200c", "\u200b", "\u{e0041}\u{e0042}", "\u3164"];
+    render(page(card({ choices: [...KNOWN, ...hidden.map((title, i) => ({ const: `h${i}`, title }))] })));
+    expect(labels()).toEqual([Q.approve, Q.refine, en.chat.question.cancelStops]);
+  });
+
+  it("a name with a joiner inside it is still a name", async () => {
+    render(page(card({ choices: [...KNOWN, { const: "k", title: "a\u200db" }] })));
+    expect(labels()).toContain("a\u200db");
+  });
+
   it("a choice that is known by code and value needs no title", async () => {
     render(page(card({ choices: [{ const: "Approve and execute", title: "", code: "plan_approve" }, { const: "Refine plan", title: "", code: "plan_refine" }] })));
     expect(labels()).toEqual([Q.approve, Q.refine, en.chat.question.cancelStops]);
