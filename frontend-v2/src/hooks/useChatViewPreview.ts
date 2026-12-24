@@ -37,12 +37,29 @@ async function fetchPreview(): Promise<boolean> {
   }
 }
 
-export function useChatViewPreview(): { on: boolean; known: boolean; save: (next: boolean) => void; saving: boolean } {
+/** How long a send waits for the setting before it decides without it (off). */
+const RESOLVE_WAIT_MS = 2_000;
+
+export type ChatViewPreview = {
+  on: boolean;
+  /** Read (or not an admin). A setting that could not be read is NOT known. */
+  known: boolean;
+  /** It could not be read: say so and offer `retry` — never show it as "off". */
+  failed: boolean;
+  retry: () => void;
+  /** Read it afresh for a decision now (a send): at most RESOLVE_WAIT_MS, else off.
+   *  Fresh, so a switch turned in another tab counts at once. */
+  resolve: () => Promise<boolean>;
+  save: (next: boolean) => void;
+  saving: boolean;
+};
+
+export function useChatViewPreview(): ChatViewPreview {
   const t = useTranslations("chatView");
   const isAdmin = useIsAdmin();
   const userId = useAppStore((s) => s.currentUser?.id ?? null);
   const qc = useQueryClient();
-  const { data, isSuccess, isError } = useQuery({
+  const { data, isSuccess, isError, refetch } = useQuery({
     queryKey: queryKey(userId),
     queryFn: fetchPreview,
     enabled: isAdmin && !!userId,
@@ -63,7 +80,21 @@ export function useChatViewPreview(): { on: boolean; known: boolean; save: (next
   });
   return {
     on: isAdmin && data === true,
-    known: !isAdmin || isSuccess || isError,
+    known: !isAdmin || isSuccess,
+    failed: isAdmin && isError,
+    retry: () => void refetch(),
+    resolve: async () => {
+      if (!isAdmin || !userId) return false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), RESOLVE_WAIT_MS)));
+      try {
+        return await Promise.race([qc.fetchQuery({ queryKey: queryKey(userId), queryFn: fetchPreview, staleTime: 0, retry: false }), late]);
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     save: (next) => mutation.mutate(next),
     saving: mutation.isPending,
   };

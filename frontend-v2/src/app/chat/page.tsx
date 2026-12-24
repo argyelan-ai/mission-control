@@ -13,7 +13,7 @@
  */
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import AppShell from "@/components/layout/AppShell";
@@ -22,6 +22,7 @@ import { ALL_CHATS_HREF } from "@/lib/chatLinks";
 import { ChatDoorNotice as Notice } from "@/components/chat/ChatDoorNotice";
 import { coreViewHref, todaysChatHref } from "@/lib/chatDoor";
 import { rememberChat } from "@/lib/recentChats";
+import { CHAT_ENTRY_PARAM, cameFromChatList, isPhoneViewport, noteRoute, takeDirectLoad } from "@/lib/chatHistory";
 import { setOpenChat } from "@/components/layout/useChatList";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
 
@@ -33,8 +34,44 @@ const ConversationView = dynamic(
 
 function CoreChat() {
   const t = useTranslations("chatView");
-  const id = useSearchParams().get("id");
+  const params = useSearchParams();
+  const id = params.get("id");
+  const msg = params.get("msg");
+  const entering = params.get(CHAT_ENTRY_PARAM) === "1";
   const router = useRouter();
+
+  // History, as on the sessions page (lib/chatHistory.ts): the chats list is
+  // the entry behind an open chat. Opened from the list it already is; entered
+  // from outside (a link with the marker, or a typed/bookmarked address) the
+  // phone puts the list in beneath it, and the desktop only drops the marker.
+  const listBehind = useRef(false);
+  const arrived = useRef<string | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    // Once per arrival: the same address seen again (a re-render) is no new one.
+    const arrival = `${id}|${entering}|${msg ?? ""}`;
+    if (arrived.current === arrival) return;
+    arrived.current = arrival;
+    noteRoute(`/chat?${params}`);
+    const fromList = cameFromChatList();
+    if (fromList) listBehind.current = true;
+    const direct = takeDirectLoad();
+    if (!entering && !direct) return;
+    const here = msg ? `${coreViewHref(id)}&msg=${encodeURIComponent(msg)}` : coreViewHref(id);
+    if (isPhoneViewport() && !fromList) {
+      noteRoute(ALL_CHATS_HREF);
+      listBehind.current = true;
+      router.replace(ALL_CHATS_HREF);
+      router.push(here);
+      return;
+    }
+    if (entering) router.replace(here);
+    // Only the address decides; `params` follows it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, entering, msg, router]);
+  // Back: to the list behind (like the swipe), else the list in its place —
+  // never a list pushed on top of the chat (chat/list/chat ping-pong).
+  const back = () => (listBehind.current || cameFromChatList() ? router.back() : router.replace(ALL_CHATS_HREF));
   const list = useQuery({
     queryKey: RECORD_CHATS_QUERY_KEY,
     queryFn: () => api.chatRecord.listChats(),
@@ -77,7 +114,7 @@ function CoreChat() {
       <div className="flex-1 min-h-0">
         <ConversationView
           chatId={chat.id}
-          onBack={() => router.push(ALL_CHATS_HREF)}
+          onBack={back}
           onOpenChat={(next) => router.push(coreViewHref(next))}
         />
       </div>

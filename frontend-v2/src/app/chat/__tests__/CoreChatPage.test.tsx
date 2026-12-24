@@ -9,14 +9,14 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api, type RecordChat } from "@/lib/api";
 
-const nav = vi.hoisted(() => ({ search: "", replaced: [] as string[], pushed: [] as string[] }));
+const nav = vi.hoisted(() => ({ search: "", replaced: [] as string[], pushed: [] as string[], calls: [] as string[], backs: 0 }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
   usePathname: () => "/chat",
   useRouter: () => ({
-    replace: (url: string) => void nav.replaced.push(url),
-    push: (url: string) => void nav.pushed.push(url),
-    back: () => {},
+    replace: (url: string) => void (nav.replaced.push(url), nav.calls.push(`replace ${url}`)),
+    push: (url: string) => void (nav.pushed.push(url), nav.calls.push(`push ${url}`)),
+    back: () => void nav.backs++,
   }),
 }));
 vi.mock("@/components/layout/AppShell", () => ({
@@ -35,6 +35,7 @@ vi.mock("next/dynamic", () => ({
 }));
 
 import CoreChatPage from "../page";
+import { noteRoute } from "@/lib/chatHistory";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
 
 const row = (over: Partial<RecordChat>): RecordChat =>
@@ -72,10 +73,61 @@ describe("/chat — one chat in the new view", () => {
     expect(screen.queryByTestId("core-chat-paused")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Stub Back" }));
     await user.click(screen.getByRole("button", { name: "Stub Open" }));
-    expect(nav.pushed).toEqual(["/sessions?all=1", "/chat?id=c-next"]);
-    expect(nav.replaced).toEqual([]);
+    // No list behind it (opened straight): back REPLACES the chat with the list — no chat/list/chat ping-pong.
+    expect(nav.replaced).toEqual(["/sessions?all=1"]);
+    expect(nav.pushed).toEqual(["/chat?id=c-next"]);
     // "last chat" comes back to this agent (and from there through the door here)
     expect(JSON.parse(localStorage.getItem("mc-recent-chats") ?? "[]")[0]).toEqual({ kind: "agent", id: "a1" });
+  });
+
+  describe("history: the chat list is the entry behind the chat, as on the sessions page", () => {
+    const phone = (on: boolean) =>
+      Object.defineProperty(window, "matchMedia", { configurable: true, value: (q: string) => ({ matches: on && q.includes("max-width"), media: q }) });
+    beforeEach(() => {
+      nav.calls = [];
+      nav.backs = 0;
+      vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [row({})], enabled: true, coreOn: true });
+    });
+    afterEach(() => {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    });
+
+    it("phone, entered from outside (a notification, /home's drawer): the list goes in beneath, then the chat", async () => {
+      phone(true);
+      noteRoute("/home");
+      nav.search = "id=c-1&enter=1&msg=e-4";
+      renderPage();
+      await screen.findByTestId("conversation-view");
+      await waitFor(() => expect(nav.calls).toEqual(["replace /sessions?all=1", "push /chat?id=c-1&msg=e-4"]));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(nav.calls).toHaveLength(2);
+    });
+
+    it("phone, opened from the list: back goes back to it (like the swipe), no second list entry", async () => {
+      phone(true);
+      noteRoute("/sessions?all=1");
+      nav.search = "id=c-1&enter=1";
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByTestId("conversation-view");
+      await waitFor(() => expect(nav.calls).toEqual(["replace /chat?id=c-1"]));
+      await user.click(screen.getByRole("button", { name: "Stub Back" }));
+      expect(nav.backs).toBe(1);
+      expect(nav.calls).toEqual(["replace /chat?id=c-1"]);
+    });
+
+    it("desktop, entered from outside: only the marker goes; back replaces the chat with the list", async () => {
+      phone(false);
+      noteRoute("/home");
+      nav.search = "id=c-1&enter=1";
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByTestId("conversation-view");
+      await waitFor(() => expect(nav.calls).toEqual(["replace /chat?id=c-1"]));
+      await user.click(screen.getByRole("button", { name: "Stub Back" }));
+      expect(nav.backs).toBe(0);
+      expect(nav.calls).toEqual(["replace /chat?id=c-1", "replace /sessions?all=1"]);
+    });
   });
 
   it("a chat NOT in the core goes on to today's view — a further chat with `&chat=`, an agent's own chat as the agent", async () => {

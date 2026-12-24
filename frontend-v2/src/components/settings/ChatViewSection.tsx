@@ -47,6 +47,21 @@ export function ChatViewSection(_props: SectionBodyProps) {
             testId="chat-view-preview"
           />
         </li>
+        {preview.failed && (
+          <li data-testid="chat-view-preview-failed" role="alert" className="flex items-center gap-3 min-h-12 py-2">
+            <span className="flex-1 min-w-0 text-sm" style={{ color: C.textSecondary }}>
+              {t("readFailed")}
+            </span>
+            <button
+              type="button"
+              onClick={preview.retry}
+              className="min-h-touch rounded-md px-3 text-sm cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+              style={{ color: C.textPrimary, border: `1px solid ${C.border}` }}
+            >
+              {t("tryAgain")}
+            </button>
+          </li>
+        )}
       </ul>
     </div>
   );

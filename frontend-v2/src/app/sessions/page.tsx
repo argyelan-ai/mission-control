@@ -47,7 +47,7 @@ import { useComposerInset } from "@/components/chat/useComposerInset";
 import { clampPanelWidth, defaultPanelWidth, loadPanelWidth, panelOverlays, savePanelWidth } from "@/lib/panelWidth";
 import { loadRecentChats, rememberChat } from "@/lib/recentChats";
 import { useChatDrawerStore } from "@/lib/chatDrawerStore";
-import { CHAT_ENTRY_PARAM, chatUrl, isPhoneViewport, takeDirectLoad, usePhoneViewport, type ChatKind } from "@/lib/chatHistory";
+import { CHAT_ENTRY_PARAM, chatUrl, isPhoneViewport, noteRoute, takeDirectLoad, usePhoneViewport, type ChatKind } from "@/lib/chatHistory";
 import { useHeadRuns } from "@/components/heads/useHeadRuns";
 import { useBoundTasks } from "./useBoundTasks";
 import { HeadChatPlaceholder } from "@/components/heads/HeadChatPlaceholder";
@@ -312,7 +312,11 @@ function SessionsPageContent() {
   const draftingNow = useRef(drafting);
   useEffect(() => {
     draftingNow.current = drafting;
-    if (drafting) draftChat.current = null;
+    if (!drafting) return;
+    draftChat.current = null;
+    // Each fresh draft begins with the new view; today's kind is a choice
+    // for this one draft.
+    setDraftView("core");
   }, [drafting]);
   // Mobile (<md) stack navigation: which pane is visible. Desktop (≥md) ignores
   // this and always shows the split. Kept separate from `selected` so a
@@ -676,6 +680,7 @@ function SessionsPageContent() {
       historyStep.current = false;
       seenSearch.current = search;
     }
+    noteRoute(`${pathname}${searchParams.size ? `?${searchParams}` : ""}`);
     const agentParam = searchParams.get("agent");
     const groupParam = searchParams.get("group");
     const headParam = searchParams.get("head");
@@ -691,7 +696,14 @@ function SessionsPageContent() {
       if (doorListPending || (doorListFailed && chatParam)) return;
       const door = coreDoorFor(doorList?.chats ?? [], agentParam, chatParam);
       if (door) {
-        router.replace(door, { scroll: false });
+        // A search hit keeps its message; a link from outside keeps its
+        // marker, so the phone puts the chat list beneath the chat there.
+        const carried = new URLSearchParams();
+        for (const name of ["msg", CHAT_ENTRY_PARAM]) {
+          const value = searchParams.get(name);
+          if (value) carried.set(name, value);
+        }
+        router.replace(carried.size ? `${door}&${carried}` : door, { scroll: false });
         return;
       }
     }
@@ -969,7 +981,17 @@ function SessionsPageContent() {
       }
     }
     const intoNewChat = canMake && choices.canStart.some((a) => a.id === agent.id);
-    const intoCore = intoNewChat && coreOffered && draftView === "core";
+    // Into the core only when the person's switch and the record both say so
+    // NOW: a line sent before either answered waits for them (bounded), and a
+    // switch turned in another tab counts.
+    let intoCore = false;
+    if (intoNewChat && draftView === "core") {
+      const [previewNow, listNow] = await Promise.all([
+        chatViewPreview.resolve(),
+        recordList ?? withTimeout(qc.fetchQuery(recordQuery), DOOR_WAIT_MS).catch(() => undefined),
+      ]);
+      intoCore = previewNow && listNow?.coreOn === true;
+    }
     if (!intoNewChat) {
       try {
         await sendRetryingStart(() => api.chat.sendText(agent.id, text));
@@ -997,7 +1019,9 @@ function SessionsPageContent() {
         // A chat in the core: its first line goes through the core, and it
         // opens in the new view (which reads it from the record — no
         // hand-over needed).
-        await sendIntoCoreChat(id, text);
+        // The same limit as the creation's: a line that hangs gives the
+        // text back and does not hold the next send.
+        await withTimeout(sendIntoCoreChat(id, text), NEW_CHAT_TIMEOUT_MS);
         void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
         if (!stillDrafting()) return;
         rememberChat({ kind: "agent", id: agent.id });

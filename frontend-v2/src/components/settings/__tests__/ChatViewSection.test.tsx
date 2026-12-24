@@ -32,6 +32,19 @@ describe("Settings › Chat view", () => {
     vi.restoreAllMocks();
   });
 
+  it("the setting cannot be read: says so, the switch shows no state it does not know, and it offers to try again", async () => {
+    const get = vi.spyOn(api.settings, "get").mockRejectedValue(new Error("API 500: down"));
+    const user = userEvent.setup();
+    renderSection();
+    expect(await screen.findByTestId("chat-view-preview-failed")).toHaveTextContent("Your setting couldn't be read.");
+    expect(screen.getByTestId("chat-view-preview")).toBeDisabled();
+    get.mockResolvedValue({ key: "chat.view", value: { preview: true } } as never);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByTestId("chat-view-preview")).toHaveAttribute("aria-checked", "true"));
+    expect(screen.getByTestId("chat-view-preview")).not.toBeDisabled();
+    expect(screen.queryByTestId("chat-view-preview-failed")).toBeNull();
+  });
+
   it("is a section for admins only, with its body in the registry", () => {
     expect(SECTIONS.find((s) => s.id === "chat-view")).toMatchObject({ adminOnly: true, labelKey: "sections.chatView" });
     expect(SECTION_BODIES["chat-view"]).toBe(ChatViewSection);

@@ -182,8 +182,10 @@ describe("buildChatList — further chats of an agent (chats slice S2)", () => {
       ],
     }));
     const href = (key: string) => list.find((e) => e.key === key)?.href;
-    expect(href("agent:a1")).toBe("/chat?id=d-1");
-    expect(href("chat:c-2")).toBe("/chat?id=c-2");
+    // The rows keep today's entry marker: opened from outside the list (the
+    // drawer on /home), the phone puts the list beneath the chat.
+    expect(href("agent:a1")).toBe("/chat?id=d-1&enter=1");
+    expect(href("chat:c-2")).toBe("/chat?id=c-2&enter=1");
     expect(href("chat:c-3")).toBe("/sessions?agent=a1&enter=1&chat=c-3");
     expect(href("agent:a2")).toBe("/sessions?agent=a2&enter=1");
   });

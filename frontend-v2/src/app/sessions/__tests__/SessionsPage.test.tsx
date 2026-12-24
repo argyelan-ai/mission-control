@@ -1782,11 +1782,12 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     });
     nav.searchParamsString = "agent=agent-2&chat=c-9&msg=e-1";
     const first = renderPage();
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9"]));
+    // A search hit keeps its message; a link from outside keeps its marker (the phone puts the list beneath).
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9&msg=e-1"]));
     first.unmount();
     nav.searchParamsString = "agent=agent-2&enter=1";
     renderPage();
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9", "/chat?id=d-2"]));
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9&msg=e-1", "/chat?id=d-2&enter=1"]));
   });
 
   it("preview on: a core chat's address never shows today's view first (it would drop `&chat=` as missing); it says it is opening", async () => {
@@ -1929,6 +1930,72 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=lost-1"]));
     expect(create).toHaveBeenCalledTimes(1);
     expect(core.send).toHaveBeenCalledWith("lost-1", "Sag PONG");
+  });
+
+  it("sent before the setting and the list have answered: the send waits for both (bounded), then begins it in the core", async () => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    // A slow server: every request waits until it is ready, then all answer.
+    let settingReady: () => void = () => {};
+    const setting = new Promise<void>((r) => { settingReady = r; });
+    vi.spyOn(api.settings, "get").mockImplementation(async (key: string) => {
+      if (key !== "chat.view") return { key, value: null } as never;
+      await setting;
+      return { key, value: { preview: true } } as never;
+    });
+    let listReady: () => void = () => {};
+    const list = new Promise<void>((r) => { listReady = r; });
+    vi.spyOn(api.chatRecord, "listChats").mockImplementation(async () => {
+      await list;
+      return { chats: [], enabled: true, coreOn: true } as never;
+    });
+    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
+    renderPage();
+    await screen.findByTestId("agent-chip-button");
+    expect(screen.queryByTestId("draft-view-choice")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    settingReady();
+    listReady();
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
+    expect(create.mock.calls).toEqual([["agent-2", { core: true }]]);
+  });
+
+  it("each fresh draft begins with the new view, also after today's was chosen in the last one", async () => {
+    preview = { preview: true };
+    nav.searchParamsString = "new=1";
+    const user = userEvent.setup();
+    const page = renderPage();
+    const choice = await screen.findByTestId("draft-view-choice");
+    await user.click(within(choice).getByRole("radio", { name: "Today's view" }));
+    nav.searchParamsString = "agent=agent-2";
+    page.rerender(<QueryClientProvider client={page.qc}><SessionsPage /></QueryClientProvider>);
+    await waitFor(() => expect(screen.queryByTestId("draft-view-choice")).toBeNull());
+    nav.searchParamsString = "new=1";
+    page.rerender(<QueryClientProvider client={page.qc}><SessionsPage /></QueryClientProvider>);
+    const again = await screen.findByTestId("draft-view-choice");
+    expect(within(again).getByRole("radio", { name: "New view" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("a first line that hangs: after the creation's own limit the text comes back, and the next send is not held", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      preview = { preview: true };
+      nav.searchParamsString = "new=1";
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
+      core.send.mockImplementationOnce(() => new Promise(() => {}));
+      renderPage();
+      await screen.findByTestId("draft-view-choice");
+      await user.click(screen.getByRole("button", { name: "Draft Send" }));
+      await vi.advanceTimersByTimeAsync(15_500);
+      await waitFor(() => expect(record.draftRejected).toBe(1));
+      expect(latestToast()?.message).toBe("Couldn't start a new chat — your message is back in the input.");
+      await user.click(screen.getByRole("button", { name: "Draft Send" }));
+      await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("preview on, today's view picked: today's chat, made as before", async () => {

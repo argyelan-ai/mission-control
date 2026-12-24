@@ -40,7 +40,10 @@ export function todaysChatHref(chat: DoorChat): string | null {
  *  address the caller would have used (with its own markers, such as the
  *  list's `enter=1`). */
 export function openIn(chat: DoorChat | undefined, todays: string): string {
-  return chat?.core === true ? coreViewHref(chat.id) : todays;
+  if (chat?.core !== true) return todays;
+  // Today's entry marker goes along (lib/chatHistory.ts): `/chat` then puts
+  // the chats list beneath the chat on the phone when it came from outside.
+  return new URLSearchParams(todays.split("?")[1] ?? "").get("enter") === "1" ? `${coreViewHref(chat.id)}&enter=1` : coreViewHref(chat.id);
 }
 
 /** Where this chat opens. */
