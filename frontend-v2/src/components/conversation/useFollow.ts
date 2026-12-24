@@ -30,6 +30,12 @@ const LOST = ["pointercancel", "blur", "visibilitychange", "pointermove"] as con
 /** For so long after its size changed the browser still moves things by itself. */
 const RESIZE_MS = 250;
 
+/** Of something that shrinks a little while it is pressed the middle stays. */
+const middleOf = (el: Element): number => {
+  const { top, bottom } = el.getBoundingClientRect();
+  return (top + bottom) / 2;
+};
+
 export function useFollow() {
   const box = useRef<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement | null>(null);
@@ -39,9 +45,12 @@ export function useFollow() {
   /** When the reader last took hold of it: wheel, finger, key, the bar. */
   const hand = useRef(-Infinity);
   const byHand = () => performance.now() - hand.current < HAND_MS;
-  /** A finger or a button is down on something in it. Nothing moves then: what is
-   *  pressed must be what is let go. */
-  const pressed = useRef(false);
+  /** Fingers or a button that are down on something in it, and where that stands.
+   *  It does not move then: what is pressed must be what is let go. */
+  const pressed = useRef<{ by: Set<number>; el: Element; at: number } | null>(null);
+  /** The hand goes up, and is not far enough yet to have left the end. */
+  const rising = useRef(false);
+  const isHeld = () => !!pressed.current || (rising.current && byHand());
   /** Opened by the reader at the end. They have not gone up: what comes below is
    *  followed as long as this stays in sight. */
   const opened = useRef<{ el: Element; height: number } | null>(null);
@@ -50,6 +59,7 @@ export function useFollow() {
     const el = box.current;
     if (!el) return;
     following.current = true;
+    rising.current = false;
     opened.current = null;
     el.scrollTop = el.scrollHeight;
     last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
@@ -76,10 +86,12 @@ export function useFollow() {
   }, []);
   const keep = useCallback(() => {
     const el = box.current;
-    if (!el || (following.current && !pressed.current)) return;
+    if (!el || (following.current && !isHeld())) return;
+    // What is pressed first: something can come above it in the same part.
+    const down = pressed.current?.el.isConnected ? pressed.current : null;
     const line = lines.current.find((l) => l.el.isConnected);
-    if (line) {
-      const moved = line.el.getBoundingClientRect().top - line.top;
+    if (down || line) {
+      const moved = down ? middleOf(down.el) - down.at : line!.el.getBoundingClientRect().top - line!.top;
       if (Math.abs(moved) > 0.5) el.scrollTop += moved;
     }
     last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
@@ -95,6 +107,8 @@ export function useFollow() {
     /** Something around it has just been changed. */
     let stirred = false;
     let settles = 0;
+    /** No neighbour can give away more room than it has. */
+    const whole = el.closest("[data-conversation]");
     const onScroll = () => {
       // Its own correction: what grew meanwhile still has to be evened out, so
       // the places held stay the old ones.
@@ -110,16 +124,22 @@ export function useFollow() {
         const now = performance.now();
         // The keyboard came or went, or the phone was turned: all of that room is free
         // for a moment, before the field takes its share.
-        const byRoom = stirred || now - resized < RESIZE_MS || up <= el.clientHeight - room + 1;
+        const byRoom = (stirred && up <= (whole?.clientHeight ?? 0) - el.clientHeight + 1) || now - resized < RESIZE_MS || up <= el.clientHeight - room + 1;
         if (byHand() || (!byRoom && (still || up > FAR))) following.current = false;
-        else if (following.current) return pressed.current ? keep() : toEnd();
+        else if (following.current) return isHeld() ? keep() : toEnd();
       // A slow finger goes a pixel at a time: that is up as well.
       } else if (up > 0 && gap > NEAR / 4 && byHand()) following.current = false;
+      else if (up > 0 && gap > 1 && byHand() && following.current) {
+        rising.current = true;
+        if (!pressed.current) letGo(HAND_MS);
+      }
       else if (gap <= NEAR && !(up > 0 && byHand())) following.current = true;
       last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
       setAtEnd(following.current);
-      if (!own) opened.current = null;
-      if (!own) note();
+      if (own) return;
+      opened.current = null;
+      note();
+      if (pressed.current) pressed.current.at = middleOf(pressed.current.el);
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     const view = window.visualViewport;
@@ -137,7 +157,6 @@ export function useFollow() {
       stirred = true;
       settles = requestAnimationFrame(() => (settles = requestAnimationFrame(() => (stirred = false))));
     });
-    const whole = el.closest("[data-conversation]");
     if (whole) around.observe(whole, { subtree: true, childList: true, attributeFilter: ["style", "class", "hidden", "rows"] });
     let tapped = -Infinity;
     const onHand = (e: Event) => {
@@ -146,39 +165,52 @@ export function useFollow() {
       if (e.type === "focusin" && performance.now() - tapped < HAND_MS) return;
       // A tap on something in it, or a mouse that only passes, moves nothing.
       if (e.type === "keydown" && !UP_KEYS.has((e as KeyboardEvent).key)) return;
-      if (e.type === "pointerdown" && e.target !== el) return;
+      if (e.type === "pointerdown" && !onBar(e as PointerEvent)) return;
       if (e.type === "pointermove" && !(e as PointerEvent).buttons) return;
       hand.current = performance.now();
     };
     for (const by of HANDS) el.addEventListener(by, onHand, { passive: true });
+    /** The bar at the side: who holds that moves the view, and wants to. */
+    const onBar = (e: PointerEvent) => e.target === el && e.clientX >= el.getBoundingClientRect().left + el.clientLeft + el.clientWidth;
     let release: ReturnType<typeof setTimeout> | undefined;
     const letGo = (after = 0) => {
       clearTimeout(release);
       release = setTimeout(() => {
-        pressed.current = false;
+        pressed.current = null;
         const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
-        if (gap > 1 && !byHand() && (following.current || mayFollow())) toEnd();
+        if (gap <= 1 || !(following.current || mayFollow())) return;
+        // The hand has moved a little just now and gone nowhere: a moment later.
+        if (byHand()) letGo(hand.current + HAND_MS - performance.now() + 1);
+        else toEnd();
       }, after);
     };
     // From the window on: before anything in it looks at where it stands.
     const onDown = (e: PointerEvent) => {
-      if (!(e.target instanceof Node) || !el.contains(e.target) || e.target === el) return;
-      if (!pressed.current) note();
-      pressed.current = true;
+      if (!(e.target instanceof Element) || !el.contains(e.target) || onBar(e)) return;
+      if (!pressed.current?.by.size) {
+        note();
+        pressed.current = { by: new Set(), el: e.target, at: middleOf(e.target) };
+      }
+      pressed.current.by.add(e.pointerId);
       clearTimeout(release);
       // A finger tells when it goes. Should that ever get lost, this ends it.
       if (e.pointerType === "touch") letGo(PRESS_MAX_MS);
     };
+    /** One of them is up; the others hold on. */
+    const lift = (e: PointerEvent, after: number) => {
+      const by = pressed.current?.by;
+      if (by?.delete(e.pointerId) && !by.size) letGo(after);
+    };
     // The click and a second tap belong to the press: they meet what stood there.
-    const onUp = () => void (pressed.current && letGo(DOUBLE_MS));
+    const onUp = (e: PointerEvent) => lift(e, DOUBLE_MS);
     // Nothing is down any more, and nobody said so: a menu of the browser took it, or
     // it was let go outside the window.
     const onLost = (e: Event) => {
-      if (!pressed.current) return;
+      if (e.type === "pointercancel") lift(e as PointerEvent, 0);
+      else if (e.type === "pointermove") {
+        if ((e as PointerEvent).pointerType === "mouse" && !(e as PointerEvent).buttons) lift(e as PointerEvent, DOUBLE_MS);
       // The field loses its focus by the press itself: only the window's own counts.
-      if (e.type === "blur" ? e.target !== window : e.type === "pointermove" && ((e as PointerEvent).pointerType !== "mouse" || (e as PointerEvent).buttons)) return;
-      if (e.type === "pointermove") return onUp();
-      letGo();
+      } else if (pressed.current && (e.type !== "blur" || e.target === window)) letGo();
     };
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("pointerup", onUp, true);
@@ -189,7 +221,7 @@ export function useFollow() {
       const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
       return opened.current.el.getBoundingClientRect().top - gap >= el.getBoundingClientRect().top;
     };
-    const grown = new ResizeObserver(() => (!pressed.current && (following.current || mayFollow()) ? toEnd() : keep()));
+    const grown = new ResizeObserver(() => (!isHeld() && (following.current || mayFollow()) ? toEnd() : keep()));
     grown.observe(el);
     grown.observe(inner);
     return () => {
@@ -218,7 +250,7 @@ export function useFollow() {
   const anchor = useMemo<ScrollAnchor>(() => ({
     settle() {
       const el = box.current;
-      if (pressed.current || !following.current) keep();
+      if (isHeld() || !following.current) keep();
       // Not against the finger that is just going up.
       else if (el && !byHand() && el.scrollHeight - el.clientHeight - el.scrollTop > 1) toEnd();
     },
