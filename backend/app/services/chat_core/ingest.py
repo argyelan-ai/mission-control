@@ -179,8 +179,9 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
             # stored is recognised by its key.
             await write.lock_chat(db, chat_id)
             # Only if that is still so: another reader can have been here.
-            await db.execute(update(_sessions).where(_sessions.c.id == row_id, _sessions.c.journal_state.is_(None)).values(
-                journal_offset=0, journal_n=0, journal_tail=None, journal_state=state.empty()))
+            if not await _has_facts(db, row_id):
+                await db.execute(update(_sessions).where(_sessions.c.id == row_id).values(
+                    journal_offset=0, journal_n=0, journal_tail=None, journal_state=state.empty()))
             start = await _place(db, row_id)
         began = await words.since(db)
         if began is None:
