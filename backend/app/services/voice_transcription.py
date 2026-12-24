@@ -54,7 +54,7 @@ async def get_voice_transcriber():
     unavailable. Bound to the shared jarvis_core chain — the exact voice path
     the Jarvis channel uses, never a second STT stack.
 
-    Two configurations, same protocol, chosen by ``STT_PROVIDER`` (ADR-119);
+    Two configurations, same protocol, chosen by ``STT_PROVIDER`` (ADR-120);
     when that is empty the choice is inferred as described below and logged:
 
       * ``STT_BASE_URL`` set — an OpenAI-compatible server of the operator's

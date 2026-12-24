@@ -13,7 +13,7 @@ guess made at call time:
   provider that sends it away.
 
 The shared chain of channel voice notes (``voice_transcription``) is a
-different thing and is not used here (ADR-119).
+different thing and is not used here (ADR-120).
 """
 from __future__ import annotations
 

@@ -229,10 +229,10 @@ class Settings(BaseSettings):
     # cloud with the OpenAI key, even when stt_base_url is set. Empty = the
     # old behaviour (stt_base_url set -> local, else cloud when a key exists)
     # kept for installs that never set this; it logs once which one it chose
-    # (ADR-119). The chat microphone does not read this: it uses
+    # (ADR-120). The chat microphone does not read this: it uses
     # dictation_provider below and never the cloud.
     stt_provider: str = ""
-    # Dictation in the chat composer (ADR-119). One entry of the provider
+    # Dictation in the chat composer (ADR-120). One entry of the provider
     # register in services/dictation; "local" = stt_base_url above. A name
     # that is not registered is refused, never replaced.
     dictation_provider: str = "local"

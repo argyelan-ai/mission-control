@@ -1,4 +1,4 @@
-# ADR-119 — Speech in the chat: local by default, one interface, providers as register entries
+# ADR-120 — Speech in the chat: local by default, one interface, providers as register entries
 
 **Status:** Accepted (operator decisions 2026-12-24: own microphone button, local first, cloud later and only when switched on)
 **Date:** 2026-12-24

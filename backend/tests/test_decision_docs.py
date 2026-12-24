@@ -93,7 +93,7 @@ from app.services.decision_docs import (
 # +1 on 2026-12-22: ADR-118 (the look "Style A": Geist, one bone accent,
 #   Tabler icons, Base UI, two token sets for a limited time) — Accepted,
 #   operator acceptance of the dark theme.
-# +1 on 2026-12-24: ADR-119 (speech in the chat: local by default, one
+# +1 on 2026-12-24: ADR-120 (speech in the chat: local by default, one
 #   interface, providers as register entries) — Accepted, operator decisions.
 EXPECTED_DECISION_DOCS = 117
 

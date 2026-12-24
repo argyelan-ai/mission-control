@@ -121,7 +121,7 @@ async def test_local_endpoint_wins_over_a_configured_cloud_key():
     assert call.await_args.kwargs["base_url"] == "http://host.docker.internal:8585/v1"
 
 
-# ── the explicit setting (ADR-119) ───────────────────────────────────────
+# ── the explicit setting (ADR-120) ───────────────────────────────────────
 #
 # Until now "no STT_BASE_URL" quietly meant "the OpenAI cloud". STT_PROVIDER
 # makes the choice a setting. Empty keeps the old inference for installs that
