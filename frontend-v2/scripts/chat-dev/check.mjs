@@ -597,6 +597,33 @@ const CHECKS = {
     assert(/allow/.test((await p.look()).entries.find((e) => e.event.kind === "request").event.answer?.choice), "and the press counts");
     await until(async () => (await gap()) <= 1, "after it the end is followed again");
   },
+  "a card that waits stands still GES-15 GES-16": async () => {
+    if (server.real) throw new NotThere("what is written beside it is put there");
+    const p = await open("playground");
+    const put = (key, n) => dev("put", { chat: "playground", key, event: { kind: "message", role: "assistant", text: Array.from({ length: n }, (_, i) => `Line ${i}`).join("\n\n") } });
+    await put("before", 40);
+    await p.say("permit this");
+    const allow = p.page.getByRole("region", { name: M.chat.permission.heading }).getByRole("button", { name: M.chat.permission.allow, exact: true });
+    await allow.waitFor();
+    let writes = true;
+    const writer = (async () => { for (let n = 1; writes; n++) await put("beside", n), await sleep(90); })();
+    try {
+      await until(async () => !(await allow.getAttribute("aria-disabled")), "it opens although something is written without a pause", 5_000);
+      const { y } = await allow.boundingBox();
+      for (let i = 0; i < 15; i++) {
+        await sleep(100);
+        assert(Math.abs((await allow.boundingBox()).y - y) < 2 && !(await allow.getAttribute("aria-disabled")), "it stays where it is, and open");
+      }
+      await p.btn(T.toEnd).waitFor();
+      await p.shot("23a-a-card-stands-still");
+      await allow.click();
+      await p.ended(1);
+    } finally {
+      writes = false;
+      await writer;
+    }
+    await until(() => p.page.evaluate(() => { const b = document.querySelector("[data-scroller]"); return b.scrollHeight - b.clientHeight - b.scrollTop <= 1; }), "answered, the end is followed again");
+  },
   "permission GES-16": async () => {
     if (server.real) await dev("permissions");
     const p = await open("playground");
