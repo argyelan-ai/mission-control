@@ -106,7 +106,7 @@ grep -q '^INTERNAL_BOOTSTRAP_SECRET=' .env || { echo "INTERNAL_BOOTSTRAP_SECRET=
 # index data stays: the key only guards the door. After this, follow
 # docs/setup/qdrant-key.md to recreate qdrant, backend and mc-worker.
 # The last line counts, and a pair of empty quotes is empty too.
-if [ -z "$(grep '^QDRANT_API_KEY=' .env | tail -n 1 | cut -d= -f2- | tr -d "\"' ")" ]; then
+if [ -z "$(grep -E '^[[:space:]]*(export[[:space:]]+)?QDRANT_API_KEY=' .env | tail -n 1 | cut -d= -f2- | tr -d "\"'[:space:]")" ]; then
   echo "QDRANT_API_KEY=$(openssl rand -hex 32)" >> .env
   echo "✅ backfilled QDRANT_API_KEY (newly generated — now follow docs/setup/qdrant-key.md)"
 fi
