@@ -769,6 +769,26 @@ describe.each(PLANS)("a plan to approve, %s", (view, card) => {
     expect(labels()).toEqual([en.chat.question.cancelStops]);
   });
 
+  it("all of it is here, but nothing says that it is a plan: it can be answered once read, and nothing more is claimed", async () => {
+    at = { p: { text: [1000, 4000], buttons: 4005 } };
+    scrollTop = 3600;
+    render(page(card({ named: false, choices: [{ const: "Go", title: "Go" }], message: "Shall I?\n1. Pack\n2. Drive" })));
+    await tick(1300);
+    expect(screen.getByText(Q.asks)).toBeInTheDocument();
+    expect(screen.getByText(Q.readAll)).toBeInTheDocument();
+    for (const words of [Q.heading, Q.readFirst, Q.unsure]) expect(document.body).not.toHaveTextContent(words);
+    expect(labels()).toEqual(["Go", en.chat.question.cancelStops]);
+    tap(all("Go")[0]);
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it("in a form nobody knows, and nothing says that it is a plan: neither is claimed", async () => {
+    render(page(card({ named: false, message: "Which?\nOne or two", schema: { type: "object", properties: { n: { type: "integer" } } } })));
+    expect(screen.getByText(Q.unsure)).toBeInTheDocument();
+    expect(screen.getByText(Q.asks)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(Q.odd);
+  });
+
   it("its name, or one of the known choices, says that it is a plan", async () => {
     render(page(card({ named: false, cut: true })));
     expect(screen.getByText(Q.cut)).toBeInTheDocument();

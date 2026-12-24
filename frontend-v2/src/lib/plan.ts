@@ -12,8 +12,11 @@ export interface Plan {
   title: string | null;
   /** All of it, with signs that cannot be seen written out. */
   body: string;
+  /** Something says that it is a plan: its name, or a known choice. Else it can be any
+   *  question of a tool, and nothing more is claimed. */
+  sure: boolean;
   /** Why nobody can approve it: something of it is missing, or it is asked for in a
-   *  form this app does not know. `unsure`: nothing says that it is a plan at all. In
+   *  form this app does not know. `unsure`: the same, and it may be no plan at all. In
    *  plan mode the program's side takes every question for one, to be safe. */
   closed: "cut" | "odd" | "unsure" | null;
   field: Field | null;
@@ -50,7 +53,7 @@ export function planOf({ message, schema, title, cut = false }: Asks): Plan {
   const sure = !!name || !!field?.choices.some((c) => c.code);
   // One that is not complete can only be sent back.
   const choices = (field?.choices ?? []).filter((c) => !missing || c.code === "plan_refine");
-  return { title: name, body: exact(body), closed: missing ? (sure ? "cut" : "unsure") : field ? null : "odd", field, choices };
+  return { title: name, body: exact(body), sure, closed: field && !missing ? null : !sure ? "unsure" : missing ? "cut" : "odd", field, choices };
 }
 
 const WORDS = { plan_approve: "approve", plan_refine: "refine" } as const;
@@ -58,7 +61,9 @@ const WORDS = { plan_approve: "approve", plan_refine: "refine" } as const;
 export const planWord = (c: Pick<ElicitationChoice, "code"> | undefined): "approve" | "refine" | null => (c?.code && Object.hasOwn(WORDS, c.code) ? WORDS[c.code as keyof typeof WORDS] : null);
 
 /** What stands above it. */
-export const planHeading = (plan: Plan): "heading" | "asks" => (plan.closed === "unsure" ? "asks" : "heading");
+export const planHeading = (plan: Plan): "heading" | "asks" => (plan.sure ? "heading" : "asks");
+/** Why its choices are still shut. */
+export const planRead = (plan: Plan): "readFirst" | "readAll" => (plan.sure ? "readFirst" : "readAll");
 
 /** The choice that was answered with. */
 export const planChoice = (plan: Plan, answer: unknown): ElicitationChoice | undefined => {

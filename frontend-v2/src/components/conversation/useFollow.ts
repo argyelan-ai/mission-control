@@ -55,25 +55,32 @@ export function useFollow() {
    *  followed as long as this stays in sight. */
   const opened = useRef<{ el: Element; height: number } | null>(null);
 
-  /** A card that waits for an answer and is in sight, and where it stands. It stays
-   *  there, whatever is written around it: buttons that wander can be answered by
-   *  nobody, and are shut for a moment by every step they take. */
-  const waits = useRef<{ card: Element; part: Element; top: number } | null>(null);
+  /** Cards that wait for an answer and are in sight, and where they stand. The
+   *  first of them stays there, whatever is written around it: buttons that wander
+   *  can be answered by nobody, and are shut for a moment by every step they take. */
+  const waits = useRef<{ card: Element; part: Element; top: number }[]>([]);
   const noteCard = useCallback(() => {
     const el = box.current;
     if (!el) return;
     const frame = el.getBoundingClientRect();
-    waits.current = null;
-    for (const card of el.querySelectorAll("[data-waits]")) {
+    waits.current = [...el.querySelectorAll("[data-waits]")].flatMap((card) => {
       // Its buttons, or the part of it that is being read.
       for (const part of [card.querySelector("[data-buttons]"), card]) {
         const at = part?.getBoundingClientRect();
-        if (part && at && at.top < frame.bottom && at.bottom > frame.top) return void (waits.current = { card, part, top: at.top });
+        if (part && at && at.top < frame.bottom && at.bottom > frame.top) return [{ card, part, top: at.top }];
       }
-    }
+      return [];
+    });
   }, []);
-  /** Is there one, and does it still wait? */
-  const isWaiting = () => !!waits.current?.card.isConnected && waits.current.card.hasAttribute("data-waits") && waits.current.part.isConnected;
+  /** The first that still waits. When the last one in sight has been answered, the
+   *  next one takes its place, wherever it is: it is not left behind. */
+  const waiting = () => {
+    const held = waits.current.find((w) => w.card.isConnected && w.card.hasAttribute("data-waits") && w.part.isConnected);
+    const card = !held && waits.current.length ? box.current?.querySelector("[data-waits]") : null;
+    if (!card) return held;
+    const part = card.querySelector("[data-buttons]") ?? card;
+    return { card, part, top: Math.max(part.getBoundingClientRect().top, box.current!.getBoundingClientRect().top) };
+  };
 
   const toEnd = useCallback(() => {
     const el = box.current;
@@ -91,12 +98,13 @@ export function useFollow() {
   const follow = useCallback(() => {
     const el = box.current;
     if (!el) return;
-    if (!isWaiting()) return toEnd();
-    const { part, top } = waits.current!;
+    const held = waiting();
+    if (!held) return toEnd();
+    const { part, top } = held;
     const at = part.getBoundingClientRect();
     // The keyboard came, or the button below: as far up as the buttons need.
     const over = Math.min(at.height, el.clientHeight) + top - el.getBoundingClientRect().top - el.clientHeight;
-    const to = part === waits.current!.card || over <= 0 ? top : top - over;
+    const to = part === held.card || over <= 0 ? top : top - over;
     if (Math.abs(at.top - to) > 0.5) el.scrollTop += at.top - to;
     last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
     setAtEnd(el.scrollHeight - el.clientHeight - el.scrollTop <= NEAR);
@@ -127,7 +135,7 @@ export function useFollow() {
     if (!el || (following.current && !isHeld())) return;
     // What is pressed first: something can come above it in the same part.
     const down = pressed.current && pressed.current.el !== el && pressed.current.el.isConnected ? pressed.current : null;
-    const card = isWaiting() ? waits.current : null;
+    const card = waiting();
     const line = lines.current.find((l) => l.el.isConnected);
     if (down || card || line) {
       const moved = down ? middleOf(down.el) - down.at : card ? card.part.getBoundingClientRect().top - card.top : line!.el.getBoundingClientRect().top - line!.top;
@@ -155,6 +163,8 @@ export function useFollow() {
       const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
       const { top, height, room } = last.current;
       const up = top - el.scrollTop;
+      // Down again, or back at the end.
+      if (up < 0 || gap <= 1) rising.current = false;
       // Up, although nothing got shorter: that was the reader. Unless something
       // changed its size just now and nobody took hold of it: then the browser had
       // less to scroll for a moment, and moved it by itself.
@@ -174,7 +184,7 @@ export function useFollow() {
       }
       else if (gap <= NEAR && !(up > 0 && byHand())) following.current = true;
       last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
-      setAtEnd(following.current && (gap <= NEAR || !isWaiting()));
+      setAtEnd(following.current && (gap <= NEAR || !waiting()));
       if (own) return;
       opened.current = null;
       note();

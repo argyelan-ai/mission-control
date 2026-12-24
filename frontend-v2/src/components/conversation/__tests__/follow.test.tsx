@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) { return box(this) ? top : 0; });
   vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (this: Element, to: number) { if (box(this)) top = Math.max(0, Math.min(to, height - room)); });
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const at = box(this) ? 0 : this.closest("[data-waits]") || (this.closest("section[data-turn]") && this.tagName === "BUTTON") ? headAt - top : -top;
+    const at = box(this) ? 0 : this.closest("[data-waits]") ? headAt + [...document.querySelectorAll("[data-waits]")].indexOf(this.closest("[data-waits]")!) * 100 - top : (this.closest("section[data-turn]") && this.tagName === "BUTTON") ? headAt - top : -top;
     return { top: at, bottom: at + (box(this) ? room : 40), left: 0, right: 0, width: 0, height: 40, x: 0, y: at, toJSON: () => ({}) };
   });
   window.localStorage.clear();
@@ -459,6 +459,21 @@ describe("a finger on the conversation", () => {
     expect(top).toBe(end());
   });
 
+  it("back at the end before that, it is followed at once, also with a hand on it", async () => {
+    await show();
+    await scrollTo(end());
+    fireEvent.wheel(box());
+    top -= 2;
+    fireEvent.scroll(box());
+    await tick(60);
+    fireEvent.wheel(box());
+    await scrollTo(end());
+    await tick(900);
+    fireEvent.wheel(box());
+    await grow(80);
+    expect(top).toBe(end());
+  });
+
   it("a wheel during the press scrolls, and is not taken back", async () => {
     await show();
     await scrollTo(end());
@@ -646,6 +661,45 @@ describe("a card that waits, while something writes without a pause", () => {
     expect(document.querySelector("[data-waits]")).toBeNull();
     await grow(100);
     expect(top).toBe(end());
+  });
+
+  const second = (more: object = {}) => server.write("p2", { kind: "request", status: "open", message: "ls", fingerprint: "g", type: "permission", ...yes, ...more } as unknown as EntryEvent, { turn: "T" });
+  const gone = async () => {
+    await act(async () => ask({ type: "permission", ...yes, status: "answered", answer: { choice: "yes" } }));
+    height -= 100;
+    await tick();
+    await grow(0);
+  };
+
+  it("two of them: the first is answered elsewhere, and the second stays where it is", async () => {
+    await open({ type: "permission", ...yes });
+    await act(async () => second());
+    await tick();
+    await grow(0);
+    await tick(1_500);
+    await grow(300);
+    const places = () => [...document.querySelectorAll("[data-buttons]")].map((e) => e.getBoundingClientRect().top);
+    const [, before] = places();
+    await gone();
+    expect(places()).toEqual([before]);
+    await grow(300);
+    expect(places()).toEqual([before]);
+    expect(top).not.toBe(end());
+  });
+
+  it("the next one is out of sight: it is brought in, not left behind", async () => {
+    await open({ type: "permission", ...yes });
+    await act(async () => second());
+    await tick();
+    await grow(0);
+    await tick(1_500);
+    await grow(900);
+    room = 480; // the keyboard: the first keeps its place, the second is under it
+    await grow(0);
+    await gone();
+    const at = document.querySelector("[data-buttons]")!.getBoundingClientRect();
+    expect(at.top).toBeGreaterThanOrEqual(0);
+    expect(at.bottom).toBeLessThanOrEqual(480);
   });
 
   it("who goes to the end leaves it, and then the end is followed", async () => {

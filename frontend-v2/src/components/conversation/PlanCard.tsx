@@ -8,7 +8,7 @@ import { Button } from "@/components/foundation/Button";
 import { Spinner } from "@/components/foundation/Indicators";
 import { useSteadyTap } from "@/hooks/useSteadyTap";
 import { exact } from "@/lib/chatCore/steps";
-import { planHeading, planWord, type Plan } from "@/lib/plan";
+import { planHeading, planRead, planWord, type Plan } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 import { MayWrite } from "./PermissionCard";
 import type { AnswerFn } from "./QuestionCard";
@@ -54,7 +54,7 @@ export function PlanCard({ id, plan, fingerprint, onAnswer }: { id: string; plan
         </div>
       ) : null}
       {/* Under the buttons, so that it moves none of them; its place stays when it has been read. */}
-      {may && tap.long && !plan.closed ? <p id={why} className={cn("text-xs text-ui-warn", tap.read && "invisible")}>{t("readFirst")}</p> : null}
+      {may && tap.long && !plan.closed ? <p id={why} className={cn("text-xs text-ui-warn", tap.read && "invisible")}>{t(planRead(plan))}</p> : null}
       {may && busy ? <Spinner /> : null}
     </section>
   );

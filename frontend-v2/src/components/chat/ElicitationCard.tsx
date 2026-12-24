@@ -31,7 +31,7 @@ import { C } from "@/lib/colors";
 import { notify } from "@/lib/notify";
 import { exact } from "@/lib/chatCore/steps";
 import { askedFor, fieldWord, isLasting, isWhole, needsName, offeredOf, reachOf, verbOf, type PermissionChoice } from "@/lib/permission";
-import { planChoice, planHeading, planOf, planWord, type Plan } from "@/lib/plan";
+import { planChoice, planHeading, planOf, planRead, planWord, type Plan } from "@/lib/plan";
 import { countedOf, fieldsOf, summarize, type Field } from "@/lib/questionFields";
 import {
   isElicitationNotPendingError,
@@ -261,7 +261,7 @@ function PlanElicitation({ plan, ...props }: ElicitationCardProps & { plan: Plan
           </div>
         )}
         {/* Under the buttons, so that it moves none of them; its place stays when it has been read. */}
-        {interactive && tap.long && !plan.closed && <p id={why} className={tap.read ? "invisible text-xs" : "text-xs"} style={{ color: C.warning }}>{t("readFirst")}</p>}
+        {interactive && tap.long && !plan.closed && <p id={why} className={tap.read ? "invisible text-xs" : "text-xs"} style={{ color: C.warning }}>{t(planRead(plan))}</p>}
         {outcome && <p data-testid="elicitation-outcome" className="text-xs" style={{ color: C.textMuted }}>{outcome}</p>}
       </div>
     </div>
