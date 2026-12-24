@@ -35,7 +35,7 @@ setting.
    asked, and returns `{text, provider}`. The text is never sent to the chat by
    the server. The server keeps no recording: it exists in memory for the call.
    When transcription fails the answer carries a stable reason
-   (`service_off`, `transcription_failed`, `unreadable`, `too_long`,
+   (`service_off`, `service_slow`, `transcription_failed`, `unreadable`, `too_long`,
    `too_large`, `unsupported_type`, `provider_unknown`) and the **device keeps
    its recording** for another try. `GET .../status` lets the microphone ask
    once before it records.

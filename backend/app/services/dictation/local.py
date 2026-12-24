@@ -74,8 +74,10 @@ class LocalSpeechToText:
         try:
             async with _client() as http:
                 r = await http.post(url, data=data, files={"file": (filename, audio)})
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout,
-                httpx.RemoteProtocolError, httpx.PoolTimeout) as exc:
+        except httpx.ReadTimeout as exc:
+            logger.warning("local speech service took longer than %.0f s", _READ_S)
+            raise Unavailable("service_slow") from exc
+        except httpx.HTTPError as exc:  # also when it goes away in the middle of the upload
             logger.warning("local speech service unreachable: %s", type(exc).__name__)
             raise Unavailable("service_off") from exc
         if r.status_code == 400:
@@ -86,9 +88,13 @@ class LocalSpeechToText:
             logger.warning("local speech service answered %s", r.status_code)
             raise Failed("transcription_failed")
         try:
-            return str(r.json().get("text") or "").strip()
+            answer = r.json()
         except ValueError as exc:
             raise Failed("transcription_failed") from exc
+        text = answer.get("text") if isinstance(answer, dict) else None
+        if not isinstance(text, str):
+            raise Failed("transcription_failed")
+        return text.strip()
 
     async def available(self) -> bool:
         try:

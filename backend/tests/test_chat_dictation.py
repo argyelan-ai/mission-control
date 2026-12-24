@@ -111,6 +111,26 @@ async def test_service_off_says_so(auth_client, service):
     assert r.json()["detail"]["reason"] == "service_off"
 
 
+@pytest.mark.parametrize("error", [httpx.ReadError, httpx.WriteError, httpx.WriteTimeout, httpx.DecodingError])
+async def test_a_service_that_goes_away_in_the_middle_is_off_too(auth_client, service, error):
+    service(error("gone"))
+    r = await _post(auth_client)
+    assert (r.status_code, r.json()["detail"]["reason"]) == (503, "service_off")
+
+
+async def test_a_slow_service_is_called_slow(auth_client, service):
+    service(httpx.ReadTimeout("slow"))
+    r = await _post(auth_client)
+    assert (r.status_code, r.json()["detail"]["reason"]) == (503, "service_slow")
+
+
+@pytest.mark.parametrize("answer", [["a"], "a", None, {}, {"text": None}, {"text": 5}])
+async def test_an_answer_of_another_shape_is_a_failure_not_silence(auth_client, service, answer):
+    service(httpx.Response(200, json=answer))
+    r = await _post(auth_client)
+    assert r.status_code >= 500 and r.json()["detail"]["reason"] == "transcription_failed"
+
+
 async def test_no_address_set_says_so(auth_client, service):
     svc = service(httpx.Response(200, json={"text": "x"}))
     settings.stt_base_url = ""
