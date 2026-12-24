@@ -543,6 +543,17 @@ features:
     api:
       - "POST /api/v1/voice/token"
       - "POST /api/v1/agent/me/telegram"
+  - id: F-chat-dictation
+    name: "Dictation in the chat composer"
+    # The microphone of the new chat: a recording in, text for the message
+    # field out. Local speech service only; providers are register entries.
+    # `trial`: the route exists, no screen uses it yet (the microphone follows).
+    status: trial
+    source: "ADR-120 (speech in the chat; operator decisions 2026-12-24)"
+    api:
+      - "POST /api/v1/chat/dictation"
+      - "GET /api/v1/chat/dictation/status"
+      - "POST /api/v1/chat/dictation/cleanup"
   - id: F-agent-browser
     name: "Agent browser sessions"
     # One browser area per agent session or head run in the shared agent

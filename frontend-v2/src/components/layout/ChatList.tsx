@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -15,6 +15,9 @@ import { useNotificationStore } from "@/lib/store";
 import { ConfirmDialog, PromptDialog } from "@/components/shared/ConfirmDialog";
 import { useRecentChats } from "@/hooks/useRecentChats";
 import { activeChatKey, useChatList, useOpenChat } from "./useChatList";
+import { ChatLiveLine } from "./ChatLiveLine";
+import { useLiveSteps } from "./useLiveSteps";
+import type { LiveLine } from "@/lib/liveStep";
 import {
   ChatRowMenu,
   ChatUndoToast,
@@ -137,14 +140,17 @@ export function applyRecordFacts(
   };
 }
 
-function Row({
+const Row = memo(function Row({
   entry,
   active,
   onNavigate,
   menu,
   onAction,
+  live,
 }: {
   entry: ChatListEntry;
+  /** What the agent does now (the row's second line); none = a quiet row. */
+  live?: LiveLine;
   active: boolean;
   onNavigate?: () => void;
   menu?: RowMenuSpec;
@@ -156,6 +162,8 @@ function Row({
   const [open, setOpen] = useState<null | "menu" | "sheet">(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const label = entry.ordinal ? t("furtherChat", { name: entry.title, n: entry.ordinal }) : entry.title;
+  // A row with a live line works: its state label says so (the line itself is hidden from screen readers).
+  const state = live && entry.state !== "waiting" ? "working" : entry.state;
   const close = useCallback(() => setOpen(null), []);
   const longPress = useLongPress(() => menu && setOpen("sheet"));
   return (
@@ -193,14 +201,17 @@ function Row({
         style={active ? { background: C.accentSubtle } : undefined}
       >
         <StateDot
-          state={entry.state}
-          label={t(entry.state === "waiting" ? "stateWaiting" : entry.state === "off" ? "stateOff" : "stateWorking")}
+          state={state}
+          label={t(state === "waiting" ? "stateWaiting" : state === "off" ? "stateOff" : "stateWorking")}
         />
-        <span
-          className="flex-1 min-w-0 truncate text-sm"
-          style={{ color: active ? C.textPrimary : C.textSecondary, fontWeight: active ? 500 : 400 }}
-        >
-          {label}
+        <span className="flex-1 min-w-0 flex flex-col">
+          <span
+            className="truncate text-sm"
+            style={{ color: active ? C.textPrimary : C.textSecondary, fontWeight: active ? 500 : 400 }}
+          >
+            {label}
+          </span>
+          <ChatLiveLine line={live} />
         </span>
         {time && (
           <span
@@ -255,7 +266,7 @@ function Row({
       )}
     </li>
   );
-}
+});
 
 function Section({
   label,
@@ -265,9 +276,11 @@ function Section({
   testId,
   menus,
   onAction,
+  live,
   action = null,
 }: {
   label: string;
+  live: ReadonlyMap<string, LiveLine>;
   /** Stands at the right end of the section label (the drawer's "+"). */
   action?: ReactNode;
   entries: ChatListEntry[];
@@ -302,6 +315,7 @@ function Section({
             onNavigate={onNavigate}
             menu={menus.get(e.key)}
             onAction={onAction}
+            live={live.get(e.key)}
           />
         ))}
       </ul>
@@ -602,7 +616,16 @@ export function ChatList({ onNavigate, headerAction = null }: { onNavigate?: () 
   const empty = loaded && waiting.length + pinned.length + today.length + earlier.length === 0;
   const { run, dialogs } = useRowActions(activeKey);
   const toastHost = useIsToastHost();
-  const sectionProps = { activeKey, onNavigate, menus, onAction: run };
+  // One question for all rows; the rows that did not change are not drawn again.
+  const everyEntry = useMemo(() => [...waiting, ...pinned, ...today, ...earlier], [waiting, pinned, today, earlier]);
+  const live = useLiveSteps(everyEntry);
+  // The rows are drawn again only when their own facts change: the handler keeps one identity.
+  const runRef = useRef(run);
+  useEffect(() => {
+    runRef.current = run;
+  }, [run]);
+  const onAction = useCallback<typeof run>((...args) => runRef.current(...args), []);
+  const sectionProps = { activeKey, onNavigate, menus, onAction, live };
   const groups = [
     { label: t("sectionWaiting"), entries: waiting, testId: "chat-section-waiting" },
     { label: t("chatRowSectionPinned"), entries: pinned, testId: "chat-section-pinned" },

@@ -59,7 +59,7 @@ function Sheet({ title, hideTitle, trigger, open, onOpenChange, className, child
           <DrawerPrimitive.Popup
             className={cn(
               PANEL,
-              "flex max-h-[calc(100dvh-52px)] w-full translate-y-(--drawer-swipe-movement-y) flex-col rounded-t-2xl border-x-0 border-b-0 pb-safe",
+              "flex max-h-[calc(100dvh_-_max(52px,var(--sheet-top-gap)))] w-full translate-y-(--drawer-swipe-movement-y) flex-col rounded-t-2xl border-x-0 border-b-0 px-safe pb-safe",
               "transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-starting-style:translate-y-full data-ending-style:translate-y-full data-swiping:duration-0 data-swiping:select-none",
             )}
           >
@@ -86,7 +86,7 @@ export function Dialog(props: OverlayProps) {
       {trigger ? <DialogPrimitive.Trigger render={trigger} /> : null}
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop className={cn("ui-scope fixed inset-0 z-100 bg-ui-scrim", FADE)} />
-        <DialogPrimitive.Viewport className="ui-scope fixed inset-0 z-100 flex items-center justify-center p-4">
+        <DialogPrimitive.Viewport className="ui-scope fixed inset-0 z-100 flex items-center justify-center p-edge">
           <DialogPrimitive.Popup className={cn(PANEL, POP, "flex max-h-full w-[460px] max-w-full flex-col overflow-hidden rounded-xl", className)}>
             <div className={hideTitle ? "sr-only" : "flex shrink-0 items-center gap-2 pt-3 pr-3 pb-3 pl-5"}>
               <DialogPrimitive.Title className="min-w-0 flex-1 text-base font-semibold tracking-tight">{title}</DialogPrimitive.Title>

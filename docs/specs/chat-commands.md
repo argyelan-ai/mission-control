@@ -330,6 +330,19 @@ No body. The chat's program does not start and is tried again after a pause (`st
   message starts it.
 - **409** `unsupported`: an agent's image from before this. `capabilities.open` says beforehand whether the program knows it.
 
+### `GET /commands`
+
+No parameters. The slash commands of this chat's program, for the `/` menu of the field. Read-only: it sends
+nothing to the program.
+
+- **200** `{"commands": [{"name": "model", "description": "Set the AI model"}, …]}` — the name without the `/`;
+  `description` is `null` when there is none. At most 300 rows; a name has at most 64 characters (`A–Z`, `a–z`,
+  `0–9`, `_`, `-`, `:`), a description is cut after 200. No name comes twice (in any case), and rows without a
+  usable name are left out. `new`, `clear` and `context` are left out too: MC's own commands are not offered as
+  plain slash commands here.
+- A program that reports no commands gives **200** with an empty list. It needs no folder: access and the other
+  refusals are as for the routes here.
+
 ## Every refusal
 
 A test compares this table with the code (`backend/app/services/chat_place.py`, `REFUSALS`), in both directions.

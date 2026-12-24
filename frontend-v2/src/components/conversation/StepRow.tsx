@@ -3,7 +3,6 @@
 /** One step of the chain: icon on the line, what it did, what came of it. */
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { IconBrain, IconFileText, IconHandStop, IconInfoCircle, IconMessage, IconPencil, IconSearch, IconTerminal2, IconTool, IconUsers, IconWorld, type Icon } from "@tabler/icons-react";
 import { Spinner } from "@/components/foundation/Indicators";
 import type { LineDiff } from "@/lib/chatCore/lineDiff";
 import { exact, plain, stepDiffs, testSummary, type Note, type Step, type StepKind } from "@/lib/chatCore/steps";
@@ -20,22 +19,10 @@ import { Counts, Diff } from "./Diff";
 import { Foreign } from "./Foreign";
 import { Prose } from "./Prose";
 import { between, clock, duration, wordOf } from "./format";
+import { STEP_ICON } from "./stepIcons";
 import { answerWords } from "./question";
 import { useHold } from "./useHold";
 
-export const STEP_ICON: Record<StepKind, Icon> = {
-  think: IconBrain,
-  say: IconMessage,
-  read: IconFileText,
-  search: IconSearch,
-  edit: IconPencil,
-  command: IconTerminal2,
-  web: IconWorld,
-  agent: IconUsers,
-  ask: IconHandStop,
-  note: IconInfoCircle,
-  tool: IconTool,
-};
 /** The word for the sign of a step (`conversation.verb`). A text and a note say it
  *  themselves. */
 export const stepVerb = (step: Step) =>

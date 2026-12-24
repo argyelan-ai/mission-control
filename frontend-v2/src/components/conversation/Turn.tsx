@@ -22,7 +22,8 @@ import { Guard } from "./Guard";
 import { Prose } from "./Prose";
 import { PermissionCard, isAnswerable } from "./PermissionCard";
 import { QuestionCard, type AnswerFn } from "./QuestionCard";
-import { STEP_ICON, StepRow, stepVerb } from "./StepRow";
+import { StepRow, stepVerb } from "./StepRow";
+import { STEP_ICON } from "./stepIcons";
 import { between, duration } from "./format";
 import { useHold } from "./useHold";
 

@@ -20,8 +20,13 @@ import { waitedFor } from "@/lib/chatCore/steps";
 import { serverNow } from "@/lib/chatCore/transport";
 import { cn } from "@/lib/utils";
 import { findMentionToken, insertMention, mentionText, type MentionToken } from "@/components/chat/composer/fileMention";
+import { CommandMenu, useCommands } from "./CommandMenu";
 import { FileMention, useMentionFiles } from "./FileMention";
+import { commandText, enterCompletes, findSlashToken, insertCommand, searchCommands, type SlashToken } from "./slashCommand";
 import { LineButton } from "./LineButton";
+import { DictationActions, DictationAnnounce, DictationLine, DictationRow, MicButton } from "./DictationBar";
+import { browserPlatform } from "./dictationPlatform";
+import { useDictation } from "./useDictation";
 import { Model } from "./ModelRow";
 import type { Draft } from "./useDraft";
 import { LocalPicture, isPicture } from "./Picture";
@@ -204,8 +209,8 @@ function PlanSwitch({ session, chat }: { session: ChatSession; chat: ChatSnapsho
       setAsking(true);
       void session.setMode(on ? other.value : "plan").finally(() => setAsking(false));
     }}>
-      {asking ? <Spinner className="size-3" /> : <IconListCheck aria-hidden className="hidden @max-2xs:block" stroke={STROKE} />}
-      <span className="@max-2xs:sr-only">{modes("plan")}</span>
+      {asking ? <Spinner className="size-3" /> : <IconListCheck aria-hidden className="hidden @max-[27rem]:block" stroke={STROKE} />}
+      <span className="@max-[27rem]:sr-only">{modes("plan")}</span>
     </Button>
   );
 }
@@ -243,12 +248,18 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const mentionListId = useId();
+  const commandListId = useId();
   const [mention, setMention] = useState<MentionToken | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionPicked, setMentionPicked] = useState(false);
   /** Closed by Escape: the word that starts there, whatever becomes of it.
    *  Closed by a choice: only as long as it is exactly the chosen word. */
   const mentionDone = useRef<{ start: number; word: string | null } | null>(null);
+  const [command, setCommand] = useState<SlashToken | null>(null);
+  const [commandIndex, setCommandIndex] = useState(0);
+  const [commandPicked, setCommandPicked] = useState(false);
+  /** The same for a `/` command: Esc closes the word, a choice only its own. */
+  const commandDone = useRef<{ start: number; word: string | null } | null>(null);
   const caretAtRef = useRef<number | null>(null);
   const [answering, setAnswering] = useState(false);
   /** How much of the page is in sight: the keyboard takes its part. */
@@ -289,6 +300,18 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     else if (!draft.text.trim()) setAim(ask && free ? { key: ask.key, fingerprint: ask.request.fingerprint ?? null, sure: true } : null);
     draft.setText(next);
   };
+  const dict = useDictation({
+    scope: session,
+    text: draft.text,
+    put: (next, caret) => {
+      caretAtRef.current = caret;
+      type(next);
+    },
+    caret: () => field.current?.selectionStart ?? null,
+    platform: browserPlatform,
+    language: null,
+  });
+  const dictating = dict.state.kind === "recording" || dict.state.kind === "writing" || dict.state.kind === "kept";
   const {
     files: mentionFiles,
     status: mentionStatus,
@@ -297,6 +320,10 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   } = useMentionFiles(session, mention ? mention.query : null);
   const mentionVisible = mention !== null;
   const mentionHighlight = Math.min(mentionIndex, Math.max(mentionFiles.length - 1, 0));
+  const { commands, status: commandStatus } = useCommands(session, command !== null);
+  const commandVisible = command !== null && !mentionVisible;
+  const commandShown = command ? searchCommands(commands, command.query) : [];
+  const commandHighlight = Math.min(commandIndex, Math.max(commandShown.length - 1, 0));
 
   const syncMention = (el: HTMLTextAreaElement) => {
     const caret = el.selectionStart ?? el.value.length;
@@ -319,6 +346,27 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     caretAtRef.current = out.caret;
     type(out.text);
   };
+  const syncCommand = (el: HTMLTextAreaElement) => {
+    const caret = el.selectionStart ?? el.value.length;
+    const token = el.selectionEnd === caret ? findSlashToken(el.value, caret) : null;
+    const done = commandDone.current;
+    if (done && (token?.start !== done.start || (done.word !== null && el.value.slice(token.start, token.end) !== done.word))) commandDone.current = null;
+    const next = token && commandDone.current === null ? token : null;
+    if (next?.query !== command?.query || next?.start !== command?.start) {
+      setCommandIndex(0);
+      setCommandPicked(false);
+    }
+    setCommand(next);
+  };
+  const selectCommand = (picked: { name: string }) => {
+    if (!command) return;
+    const out = insertCommand(draft.text, command, picked.name);
+    // The caret may stand right behind the name: that word is done, not a new search.
+    commandDone.current = { start: command.start, word: commandText(picked.name) };
+    setCommand(null);
+    caretAtRef.current = out.caret;
+    type(out.text);
+  };
   // The answer arrived, only its confirmation did not: the entry shows it.
   const arrived = aim ? chat.answered.get(aim.key) : undefined;
   const text = draft.text.trim();
@@ -327,7 +375,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `clear` is new with every render
   }, [arrived, text]);
 
-  const ready = something && isForThisView(chat.store.state) && !draft.uploading && !draft.broken && !answering && chat.store.loaded && !chat.store.gone && !chat.store.state?.paused;
+  const ready = something && !dict.busy && isForThisView(chat.store.state) && !draft.uploading && !draft.broken && !answering && chat.store.loaded && !chat.store.gone && !chat.store.state?.paused;
   const canSend = ready && (textFor === "answer" || (!textFor && !locked));
   /** The agent waits for something the field does not answer: a message is
    *  taken, but goes out later. */
@@ -368,6 +416,13 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     const word = draft.text.slice(mention.start, mention.end);
     if (draft.text[mention.start] !== "@" || mention.end > draft.text.length || /\s/.test(word) || !word.slice(1).startsWith(mention.query)) setMention(null);
   }, [draft.text, mention]);
+  useEffect(() => {
+    // The same for the `/` word: after sending, clearing or taking it back a new one begins.
+    if (commandDone.current && draft.text[commandDone.current.start] !== "/") commandDone.current = null;
+    if (!command) return;
+    const word = draft.text.slice(command.start, command.end);
+    if (draft.text[command.start] !== "/" || command.end > draft.text.length || /\s/.test(word) || !word.slice(1).startsWith(command.query)) setCommand(null);
+  }, [draft.text, command]);
 
   useLayoutEffect(() => {
     const el = field.current;
@@ -394,6 +449,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() }, ask.request.fingerprint)) {
       draft.clear();
       setMention(null);
+      setCommand(null);
     }
     setAnswering(false);
   };
@@ -402,6 +458,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     if (textFor === "answer") return void answer();
     session.send(draft.text.trim(), draft.ready);
     setMention(null);
+    setCommand(null);
     draft.clear();
   };
   /** Nobody has to answer: the question is dropped, the text is a message. */
@@ -410,12 +467,14 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     if (!ask) {
       session.send(text, draft.ready);
       setMention(null);
+      setCommand(null);
       return draft.clear();
     }
     setAnswering(true);
     if (await session.answer(ask.key, "cancel", undefined, ask.request.fingerprint)) {
       session.send(draft.text.trim(), draft.ready);
       setMention(null);
+      setCommand(null);
       draft.clear();
     }
     setAnswering(false);
@@ -442,6 +501,8 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   }, [escAsked]);
   const onEsc = useRef(() => {});
   useEffect(() => void (onEsc.current = () => {
+    // What is open closes first: a recording is discarded before anything is stopped.
+    if (dictating || dict.state.kind === "checking") return dict.discard();
     if (!canStop || chat.stopping) return;
     if ((something || open.length > 0) && !escAsked) return setEscAsked(true);
     setEscAsked(false);
@@ -491,6 +552,40 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
         setMention(null);
         return;
       }
+    } else if (command !== null && !mentionVisible) {
+      const n = commandShown.length;
+      if (e.key === "ArrowDown" && n > 0) {
+        e.preventDefault();
+        setCommandPicked(true);
+        setCommandIndex((i) => Math.min(i + 1, n - 1));
+        return;
+      }
+      if (e.key === "ArrowUp" && n > 0) {
+        e.preventDefault();
+        setCommandPicked(true);
+        setCommandIndex((i) => Math.max(i - 1, 0));
+        return;
+      }
+      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && !e.nativeEvent.isComposing) {
+        if (commandStatus !== "ready" && commandStatus !== "error") {
+          // The list is still asking the program: Enter neither sends nor picks by guess.
+          e.preventDefault();
+          return;
+        }
+        if (n > 0 && (commandPicked || (e.key === "Tab" ? command.query !== "" : enterCompletes(command.query, commandShown[commandHighlight])))) {
+          e.preventDefault();
+          if (!e.repeat) selectCommand(commandShown[commandHighlight]);
+          return;
+        }
+      }
+      if (e.key === "Escape") {
+        // Closes the list only; the typed "/…" stays.
+        e.preventDefault();
+        e.stopPropagation();
+        commandDone.current = { start: command.start, word: null };
+        setCommand(null);
+        return;
+      }
     }
     // An IME ends a word with Enter: not a message.
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -519,11 +614,14 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
         <PlanHint session={session} chat={chat} />
       </div>
       <Status quiet={quiet} onOpen={session.openNow} chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={ask || !open.length ? null : open.every((w) => isDecidable(w.request)) ? (something ? "waitsAllow" : null) : "waitsPermission"} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} escAgain={escAsked && canStop} onStop={() => void stop()} />
+      <DictationLine dict={dict} row={ROW} />
       <div className={cn(ROW, "shrink-0 pb-safe md:mb-3")}>
       <div data-composer className="@container relative z-20 ui-focus-within rounded-xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />
         {mentionVisible ? (
           <FileMention id={mentionListId} files={mentionFiles} status={mentionStatus} truncated={mentionTruncated} active={mentionHighlight} onHover={setMentionIndex} onSelect={selectMention} />
+        ) : commandVisible && command ? (
+          <CommandMenu id={commandListId} commands={commandShown} status={commandStatus} reported={commands.length > 0} active={commandHighlight} onHover={setCommandIndex} onSelect={selectCommand} />
         ) : null}
         <textarea
           ref={field}
@@ -532,19 +630,34 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
           onChange={(e) => {
             type(e.target.value);
             syncMention(e.target);
+            syncCommand(e.target);
           }}
           onKeyDown={onKeyDown}
-          onSelect={(e) => syncMention(e.currentTarget)}
-          onBlur={() => setMention(null)}
+          onSelect={(e) => {
+            syncMention(e.currentTarget);
+            syncCommand(e.currentTarget);
+          }}
+          onBlur={() => {
+            setMention(null);
+            setCommand(null);
+          }}
           onPaste={onPaste}
           onScroll={(e) => setAbove(e.currentTarget.scrollTop > 2)}
-          aria-expanded={mentionVisible || undefined}
-          aria-controls={mentionVisible ? mentionListId : undefined}
-          aria-activedescendant={mentionVisible && mentionFiles.length > 0 ? `${mentionListId}-option-${mentionHighlight}` : undefined}
+          aria-expanded={mentionVisible || commandVisible || undefined}
+          aria-controls={mentionVisible ? mentionListId : commandVisible ? commandListId : undefined}
+          aria-activedescendant={
+            mentionVisible && mentionFiles.length > 0
+              ? `${mentionListId}-option-${mentionHighlight}`
+              : commandVisible && commandShown.length > 0
+                ? `${commandListId}-option-${commandHighlight}`
+                : undefined
+          }
           aria-label={t(free && textFor !== "choose" && textFor !== "gone" ? "composer.answer" : "composer.placeholder")}
           placeholder={t(free && textFor !== "choose" && textFor !== "gone" ? "composer.answer" : begins ? "composer.placeholderEmpty" : "composer.placeholder")}
           className={cn("block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-normal text-ui-foreground placeholder:text-ui-muted-foreground", above && "[mask-image:linear-gradient(to_bottom,transparent,black_2rem)]")}
         />
+        <DictationAnnounce dict={dict} />
+        <DictationRow dict={dict} />
         <div className="flex items-center gap-0.5 px-1.5 pb-1.5 md:px-2 md:pb-2">
           <input ref={picker} type="file" multiple hidden onChange={(e) => {
             draft.attach([...(e.target.files ?? [])]);
@@ -553,9 +666,17 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
           {can?.attachments?.length === 0 ? null : (
             <Button variant="ghost" size="icon" aria-label={t("composer.attach")} title={t("composer.attach")} onClick={() => picker.current?.click()}><IconPlus aria-hidden stroke={STROKE} /></Button>
           )}
+          {dictating ? (
+            <>
+              <span className="flex-1" />
+              <DictationActions dict={dict} />
+            </>
+          ) : (
+            <>
           <PlanSwitch session={session} chat={chat} />
           <Model session={session} chat={chat} />
           <span className="flex-1" />
+          <MicButton dict={dict} />
           {showStop ? (
             <Button variant="ghost" size="icon" aria-label={t(stopping ? "composer.stopping" : "composer.stop")} title={t("composer.stop")} disabled={stopping} onClick={() => void stop()} className="rounded-full border border-ui-foreground/30 text-ui-foreground">
               {stopping ? <Spinner /> : <IconPlayerStopFilled aria-hidden className="size-3.5" />}
@@ -564,6 +685,8 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
             <Button variant={canSend && !later ? "primary" : "secondary"} size="icon" aria-label={t(later ? "composer.sendLater" : "composer.send")} title={t(later ? "composer.sendLater" : "composer.send")} disabled={!canSend} onClick={send} className={cn("rounded-full", !canSend && "bg-ui-muted text-ui-muted-foreground disabled:opacity-100")}>
               {answering ? <Spinner /> : later ? <IconClockUp aria-hidden stroke={STROKE} /> : <IconArrowUp aria-hidden stroke={2} />}
             </Button>
+          )}
+            </>
           )}
         </div>
       </div>

@@ -103,6 +103,22 @@ async def list_record_chats(
             "coreOn": settings.chat_core_mode == "on"}
 
 
+@router.get("/chats/live")
+async def list_live_chats(
+    current_user=Depends(require_role(Role.VIEWER)),
+    session: AsyncSession = Depends(get_session),
+):
+    """What each chat of the signed-in person does right now, for the chat
+    list: only the chats that work or wait, each with its step (``kind`` and,
+    for a step on a file, the last part of its name) or ``null`` when no step
+    is known. Same visibility as ``GET /chats``. Read only. Without the chat
+    core, or with the record off, an empty list (200). This route stands
+    before the ones with a chat id."""
+    from app.services.chat_core import glance
+
+    return {"chats": await glance.overview(session, current_user)}
+
+
 @router.post("/chats", status_code=201)
 async def create_record_chat(
     body: CreateChatBody,

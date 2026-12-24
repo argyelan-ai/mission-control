@@ -131,7 +131,7 @@ async def run_some_hooks(session, ...): ...              # the only caller; erro
 
 ## Catalog
 
-109 extension points: 32 registry · 10 hook · 48 hardwired · 14 missing · 5 locked.
+110 extension points: 33 registry · 10 hook · 48 hardwired · 14 missing · 5 locked.
 
 **Status words**
 
@@ -251,6 +251,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 | `reg.provider.protocol` | Provider protocol adapter | **hardwired** | P3 | yes | [`backend/app/services/model_catalog.py`](../backend/app/services/model_catalog.py) `ADAPTERS`<br>[`backend/app/services/harness_compat.py`](../backend/app/services/harness_compat.py) `HARNESS_PROTOCOLS` | A new OpenAI-compatible provider | Four places; a new provider touches all of them. |
 | `reg.provider.secret` | Key templates per provider | **hardwired** | P3 | yes | [`backend/app/routers/secrets.py`](../backend/app/routers/secrets.py) `PROVIDER_TEMPLATES` | A key field for a new provider | Mirrored by hand in three frontend files. |
 | `reg.provider.embedding` | Embedding / insights provider | **registry** | P3 | yes | [`backend/app/services/embedding_provider.py`](../backend/app/services/embedding_provider.py) `_registry`<br>[`backend/app/services/ai_provider_config.py`](../backend/app/services/ai_provider_config.py) `EMBEDDING_PROVIDERS` | Embeddings from a third device |  |
+| `reg.speech.dictation` | A speech-to-text provider for the chat microphone | **registry** | P2 | yes | [`backend/app/services/dictation/__init__.py`](../backend/app/services/dictation/__init__.py) `register` | A cloud speech service the operator switches on | ADR-120: an unregistered name is refused, never replaced; no fall-back chain. |
 | `reg.runtime.kind` | Runtime kind (lifecycle) | **hardwired** | P3 | yes | [`backend/app/services/runtime_manager.py`](../backend/app/services/runtime_manager.py) `DOCKER_ENGINE_TYPES`<br>[`frontend-v2/src/lib/types.ts`](../frontend-v2/src/lib/types.ts) `RuntimeType` | A new engine kind | Escape hatch without code: `ssh_process`. |
 | `reg.runtime.row` | Runtime rows (database) | **registry** | - | yes | [`backend/app/routers/runtimes.py`](../backend/app/routers/runtimes.py) `/runtimes/db` | Connect a new runtime by address | ADR-017, ADR-028. |
 | `reg.host.row` | Hosts / devices (database) | **registry** | - | yes | [`backend/app/routers/hosts.py`](../backend/app/routers/hosts.py) `_ALLOWED_KINDS` | A new device (SSH or wake-on-LAN) | ADR-048. |

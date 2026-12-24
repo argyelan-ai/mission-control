@@ -304,6 +304,17 @@ export interface ChatFileList {
   truncated: boolean;
 }
 
+/** One slash command of the chat's program, without its `/`. */
+export interface ChatCommand {
+  name: string;
+  description: string | null;
+}
+
+/** `GET …/commands`: the commands the chat's program reports. */
+export interface ChatCommandList {
+  commands: ChatCommand[];
+}
+
 /** What became of a sent message; `null` = it is accepted, more is not known. */
 export interface Delivery {
   state: "accepted" | "queued" | "starting" | "handed_over" | "ended" | "lost" | "withdrawn" | "dismissed";

@@ -1467,6 +1467,12 @@ def _visible(user: Any, *, include_deleted: bool = False):
     return owned if live is True else and_(live, owned)
 
 
+def visible_to(user: Any):
+    """The same rule as the chat list: the clause for the chats ``user`` may
+    see (``True`` = no limit)."""
+    return _visible(user)
+
+
 async def list_chats(
     session: AsyncSession, user: Any, *, limit: int = 100, agent_id: uuid.UUID | None = None
 ) -> list[dict[str, Any]]:

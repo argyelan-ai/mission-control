@@ -31,9 +31,11 @@ def _vault_is_the_empty_test_db(monkeypatch):
 @pytest.fixture(autouse=True)
 def _reset_settings():
     """Each test states its own STT world; none may leak into the next."""
-    before = (settings.openai_api_key, settings.stt_base_url, settings.stt_model)
+    before = (settings.openai_api_key, settings.stt_base_url, settings.stt_model,
+              settings.stt_provider)
     yield
-    settings.openai_api_key, settings.stt_base_url, settings.stt_model = before
+    (settings.openai_api_key, settings.stt_base_url, settings.stt_model,
+     settings.stt_provider) = before
 
 
 def _capture():
@@ -117,3 +119,78 @@ async def test_local_endpoint_wins_over_a_configured_cloud_key():
         await transcriber(b"audio")
 
     assert call.await_args.kwargs["base_url"] == "http://host.docker.internal:8585/v1"
+
+
+# ── the explicit setting (ADR-120) ───────────────────────────────────────
+#
+# Until now "no STT_BASE_URL" quietly meant "the OpenAI cloud". STT_PROVIDER
+# makes the choice a setting. Empty keeps the old inference for installs that
+# never set it (nobody loses voice notes), but says once which way it went.
+
+
+@pytest.mark.asyncio
+async def test_provider_local_never_goes_to_the_cloud():
+    settings.openai_api_key = "sk-test"
+    settings.stt_base_url = ""
+    settings.stt_provider = "local"
+    assert await get_voice_transcriber() is None
+
+
+@pytest.mark.asyncio
+async def test_provider_local_uses_the_local_address():
+    settings.openai_api_key = "sk-test"
+    settings.stt_base_url = "http://host.docker.internal:8585/v1"
+    settings.stt_provider = "local"
+    transcriber = await get_voice_transcriber()
+    with _capture() as call:
+        await transcriber(b"audio")
+    assert call.await_args.kwargs["base_url"] == "http://host.docker.internal:8585/v1"
+
+
+@pytest.mark.asyncio
+async def test_provider_cloud_ignores_a_local_address():
+    settings.openai_api_key = "sk-test"
+    settings.stt_base_url = "http://host.docker.internal:8585/v1"
+    settings.stt_provider = "cloud"
+    transcriber = await get_voice_transcriber()
+    with _capture() as call:
+        await transcriber(b"audio")
+    kwargs = call.await_args.kwargs
+    assert kwargs["api_key"] == "sk-test"
+    assert "base_url" not in kwargs
+
+
+@pytest.mark.asyncio
+async def test_provider_cloud_without_a_key_is_off():
+    settings.openai_api_key = ""
+    settings.stt_base_url = "http://host.docker.internal:8585/v1"
+    settings.stt_provider = "cloud"
+    assert await get_voice_transcriber() is None
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_provider_is_off_not_guessed():
+    settings.openai_api_key = "sk-test"
+    settings.stt_base_url = "http://host.docker.internal:8585/v1"
+    settings.stt_provider = "clod"
+    assert await get_voice_transcriber() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url, key, expect",
+    [("", "sk-test", "cloud"), ("http://host.docker.internal:8585/v1", "", "local")],
+)
+async def test_unset_provider_keeps_the_old_way_and_says_which(caplog, url, key, expect):
+    from app.services import voice_transcription
+
+    voice_transcription._announced.clear()
+    settings.openai_api_key = key
+    settings.stt_base_url = url
+    settings.stt_provider = ""
+    with caplog.at_level("WARNING", logger="mc.voice_transcription"):
+        assert await get_voice_transcriber() is not None
+        assert await get_voice_transcriber() is not None
+    said = [r.getMessage() for r in caplog.records if "STT_PROVIDER" in r.getMessage()]
+    assert len(said) == 1, "once per process, not per voice note"
+    assert expect in said[0]

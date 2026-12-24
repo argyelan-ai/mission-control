@@ -17,13 +17,45 @@ import logging
 
 logger = logging.getLogger("mc.voice_transcription")
 
+# Which inferred choices were already announced (once per process).
+_announced: set[str] = set()
+
+
+def _chosen_provider(local_url: str, api_key: str) -> str | None:
+    """"local", "cloud" or None (= no ears), from the ``stt_provider`` setting.
+
+    An explicit value is obeyed and never second-guessed: "local" does not
+    fall back to the cloud, "cloud" does not look at the local address, an
+    unknown value is off. Empty keeps the behaviour installs had before the
+    setting existed (a local address wins, else the cloud with a key) and
+    says once, in the log, which way it went and how to make it explicit.
+    """
+    from app.config import settings
+
+    mode = (settings.stt_provider or "").strip().lower()
+    if mode in ("local", "cloud"):
+        return mode
+    if mode:
+        logger.error("STT_PROVIDER=%r is not 'local' or 'cloud': voice notes stay off", mode)
+        return None
+    inferred = "local" if local_url else ("cloud" if api_key else None)
+    if inferred and inferred not in _announced:
+        _announced.add(inferred)
+        logger.warning(
+            "STT_PROVIDER is not set: voice notes use the %s speech-to-text because of "
+            "how the other settings stand. Set STT_PROVIDER=%s to make it a decision.",
+            inferred, inferred,
+        )
+    return inferred
+
 
 async def get_voice_transcriber():
     """Async ``(audio_bytes, filename) -> str | None``, or None when STT is
     unavailable. Bound to the shared jarvis_core chain — the exact voice path
     the Jarvis channel uses, never a second STT stack.
 
-    Two configurations, same protocol:
+    Two configurations, same protocol, chosen by ``STT_PROVIDER`` (ADR-120);
+    when that is empty the choice is inferred as described below and logged:
 
       * ``STT_BASE_URL`` set — an OpenAI-compatible server of the operator's
         own (Parakeet v3 on the Mac Mini, see scripts/stt-server). His voice
@@ -41,7 +73,12 @@ async def get_voice_transcriber():
 
     local_url = (settings.stt_base_url or "").strip()
     api_key = await effective_secret("openai_api_key")
-    if not local_url and not api_key:
+    provider = _chosen_provider(local_url, api_key)
+    if provider == "local" and not local_url:
+        return None  # chosen local, no address: off — never the cloud
+    if provider == "cloud" and not api_key:
+        return None
+    if provider is None:
         return None
     try:
         from jarvis_core import brain
@@ -52,7 +89,7 @@ async def get_voice_transcriber():
         try:
             # Called through the module (not a closure-bound name) so tests —
             # and a hot-reloaded jarvis_core — see the current function.
-            if local_url:
+            if provider == "local":
                 return await brain.transcribe_audio(
                     audio,
                     filename=filename,

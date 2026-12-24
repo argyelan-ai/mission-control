@@ -6790,6 +6790,24 @@
       "other": "Werkzeug",
       "permission": "Erlaubnis"
     },
+    "doing": {
+      "read": "Liest eine Datei",
+      "readNamed": "Liest {name}",
+      "edit": "Ändert eine Datei",
+      "editNamed": "Ändert {name}",
+      "delete": "Löscht eine Datei",
+      "deleteNamed": "Löscht {name}",
+      "move": "Verschiebt eine Datei",
+      "moveNamed": "Verschiebt {name}",
+      "search": "Sucht",
+      "execute": "Führt einen Befehl aus",
+      "fetch": "Öffnet eine Webseite",
+      "other": "Nutzt ein Werkzeug",
+      "agent": "Ein Helfer arbeitet",
+      "think": "Denkt nach",
+      "say": "Schreibt die Antwort",
+      "works": "Arbeitet"
+    },
     "step": {
       "writes": "Schreibt",
       "prepares": "Bereitet vor",
@@ -6842,6 +6860,13 @@
       "noFolder": "Dieser Chat hat keinen Ordner.",
       "error": "Die Dateien sind gerade nicht lesbar.",
       "more": "Nur ein Teil eines grossen Ordners wurde durchsucht."
+    },
+    "commands": {
+      "label": "Befehle",
+      "searching": "Suche …",
+      "none": "Kein Befehl passt.",
+      "empty": "Dieses Programm meldet keine Befehle.",
+      "error": "Die Befehle sind gerade nicht lesbar."
     },
     "message": {
       "resent": "Nochmals gesendet, als neue Nachricht",
@@ -6986,6 +7011,36 @@
       "escAgain": "Nochmals Esc stoppt den Agenten",
       "placeholderEmpty": "Worum geht's?",
       "stopOpen": "Stopp nicht bestätigt: Niemand kann sagen, ob er angekommen ist"
+    },
+    "dictation": {
+      "mic": "Diktieren",
+      "micOff": "Diktieren ist gerade aus",
+      "micBlocked": "Mikrofon gesperrt",
+      "discard": "Verwerfen",
+      "done": "Fertig",
+      "retry": "Nochmal versuchen",
+      "writeIt": "Schreiben",
+      "recording": "Aufnahme",
+      "recordingNow": "Aufnahme läuft. Sag, was du schreiben willst.",
+      "writing": "Schreibe …",
+      "kept": "Aufnahme {clock}",
+      "inserted": "Text in die Nachricht eingefügt. Nichts wurde gesendet.",
+      "smoothed": "Geglättet.",
+      "showOriginal": "Original zeigen",
+      "original": "Original, wie gesprochen.",
+      "useSmoothed": "Geglättet nehmen",
+      "slow": "Glätten hat zu lange gedauert. Der Text steht so da, wie du ihn gesagt hast.",
+      "off": "Diktieren ist gerade aus. Versuch es später nochmal.",
+      "failed": "Konnte nicht in Text umgewandelt werden. Die Aufnahme bleibt auf diesem Gerät.",
+      "offline": "Keine Verbindung. Die Aufnahme bleibt hier gespeichert.",
+      "tooLong": "Die Aufnahme ist zu lang, um sie in Text umzuwandeln.",
+      "interrupted": "Aufnahme unterbrochen. Schreiben, was da ist?",
+      "silence": "Nichts gehört.",
+      "denied": "Das Mikrofon ist gesperrt. Erlaube es in den Browser-Einstellungen und tippe dann wieder auf das Mikrofon.",
+      "insecure": "Das Mikrofon geht nur mit HTTPS. Öffne die Adresse mit https://",
+      "unsupported": "Dieser Browser kann nicht aufnehmen.",
+      "noMic": "Es konnte kein Mikrofon benutzt werden.",
+      "limit": "Schon 5 Minuten. Bei {minutes} Minuten wird die Aufnahme automatisch geschrieben."
     },
     "todo": {
       "progress": "{done} von {total} erledigt",

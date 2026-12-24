@@ -446,13 +446,46 @@ function reset() {
 /** `down`: no answer at all. `faults`: what the next matching requests get. */
 const trouble = { down: false, faults: [], delay: 0 };
 
+/** Dictation (ADR-120): the three routes of the real backend, with answers that
+ *  can be set through `__dev/speech`. `proxy`: the base address of a real speech
+ *  service (…/v1); the recording then goes there for real. */
+const SPEECH_START = { available: true, fail: 0, text: "Also bitte prüf noch äh den Healthcheck", empty: false, clean: "Bitte prüf den Healthcheck.", cleanStatus: "cleaned", cleanReason: null, delay: 0, max: 600, proxy: null }; // lang-de-ok
+const speech = { ...SPEECH_START, calls: [] };
+async function dictation(req, res, path, url, raw) {
+  const last = path[4] ?? "";
+  if (speech.delay) await sleep(speech.delay);
+  if (req.method === "GET" && last === "status") return json(res, 200, { available: speech.available, provider: "local", max_seconds: speech.max });
+  if (req.method === "POST" && last === "cleanup") {
+    const body = JSON.parse(raw.toString("utf8") || "{}");
+    speech.calls.push({ what: "cleanup", language: body.language, chars: String(body.text ?? "").length });
+    return json(res, 200, speech.cleanStatus === "cleaned" ? { text: speech.clean, status: "cleaned", reason: null } : { text: body.text, status: speech.cleanStatus, reason: speech.cleanReason });
+  }
+  if (req.method === "POST" && last === "") {
+    speech.calls.push({ what: "transcribe", duration_ms: Number(url.searchParams.get("duration_ms")), language: url.searchParams.get("language"), bytes: raw.length, type: String(req.headers["content-type"]).split(";")[0] });
+    if (speech.fail > 0) {
+      speech.fail--;
+      return json(res, 502, { detail: { reason: "transcription_failed" } });
+    }
+    if (speech.proxy) {
+      const r = await fetch(`${speech.proxy}/audio/transcriptions`, { method: "POST", headers: { "content-type": req.headers["content-type"] }, body: raw });
+      const said = await r.json().catch(() => ({}));
+      return json(res, r.ok ? 200 : 502, r.ok ? { text: String(said.text ?? "").trim(), provider: "local" } : { detail: { reason: "transcription_failed" } });
+    }
+    return json(res, 200, speech.empty ? { text: "", provider: "local", empty: true } : { text: speech.text, provider: "local" });
+  }
+  return json(res, 404, {});
+}
+
 const dev = {
   /** Whose server this is: `check.mjs` asks before it touches anything. */
   token: () => ({ token: arg("--token", null), real: false }),
   reset: () => {
     Object.assign(trouble, { down: false, faults: [], delay: 0, stopFails: false, slowStop: false, opening: false, doubt: false, full: false });
+    Object.assign(speech, SPEECH_START, { calls: [] });
     reset();
   },
+  /** What the dictation routes answer from now on (see `speech`). */
+  speech: (set) => (Object.assign(speech, set), speech),
   /** Nobody answers, and every open connection breaks. */
   down: ({ on }) => {
     trouble.down = on;
@@ -748,6 +781,7 @@ const server = createServer(async (req, res) => {
   }
   if (trouble.down) return req.socket.destroy();
   if (url.pathname === "/api/v1/auth/stream-ticket") return json(res, 200, { ticket: randomUUID(), expires_in: 60 });
+  if (path.slice(0, 4).join("/") === "api/v1/chat/dictation") return dictation(req, res, path, url, raw);
   if (url.pathname === "/api/v1/chat-dev/chats") return json(res, 200, [...chats.keys()]);
   if (path.slice(0, 4).join("/") !== "api/v1/chat-record/chats") return json(res, 404, {});
   if (trouble.delay) await sleep(trouble.delay);

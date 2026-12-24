@@ -132,6 +132,11 @@ async def _seen(client, chat_id, auth, **params):
     return got.status_code, got.json()
 
 
+async def _commands(client, chat_id, auth):
+    got = await client.get(f"{BASE}/{chat_id}/commands", headers=auth)
+    return got.status_code, got.json()
+
+
 ALL = [("/open", None), ("/cancel", {}), (f"/requests/{QUESTION}/answer", {"action": "decline"}), ("/mode", {"mode": "plan"})]
 
 
@@ -502,6 +507,83 @@ async def test_files_are_not_there_for_a_stranger_or_a_chat_put_away(client, pla
         await s.commit()
     await _act(place.more, chat_record.delete_chat)
     assert await _seen(client, place.more, auth) == _no(404, "chat_gone")
+
+
+# ── Slash commands ───────────────────────────────────────────────────────
+
+
+async def test_commands_are_the_ones_of_the_program_without_what_mc_handles_itself(client, place, monkeypatch):
+    asked = []
+
+    async def reported(agent):
+        asked.append(agent.id)
+        return {"slashCommands": [
+            {"name": "model", "description": "Set the model"},
+            {"name": "new", "description": "own"},
+            {"name": "CLEAR", "description": "own"},
+            {"name": "Context", "description": "own"},
+            {"name": "a" * 65, "description": "too long"},
+            {"name": "  plan-review ", "description": " " + "d" * 250},
+            {"name": "", "description": "empty"},
+            {"name": "/model", "description": "again"},
+            {"name": "bad name", "description": "x"},
+            {"name": 7, "description": "x"},
+            "not a row",
+            {"name": "help", "description": None},
+            {"name": "help", "description": "again"},
+        ]}
+
+    monkeypatch.setattr(agent_chat_input, "slash_command_capabilities", reported)
+    _u, auth = await _user(role="admin")
+
+    assert await _commands(client, place.own, auth) == (200, {"commands": [
+        {"name": "model", "description": "Set the model"},
+        {"name": "plan-review", "description": "d" * 200},
+        {"name": "help", "description": None},
+    ]})
+    assert asked == [place.agent.id]
+
+
+async def test_commands_stop_after_three_hundred(client, place, monkeypatch):
+    async def many(_agent):
+        return {"slashCommands": [{"name": f"c{i}", "description": f"n{i}"} for i in range(350)]}
+
+    monkeypatch.setattr(agent_chat_input, "slash_command_capabilities", many)
+    _u, auth = await _user(role="admin")
+
+    status, said = await _commands(client, place.own, auth)
+    assert status == 200
+    assert [c["name"] for c in said["commands"]] == [f"c{i}" for i in range(300)]
+
+
+async def test_commands_come_from_the_program_of_this_chat_and_send_nothing(client, wire, place):
+    wire.states[None] = _modes("default", "plan") | {"commands": [
+        {"name": "build", "description": "Build it"},
+        {"name": "new", "description": "Start over"},
+        {"name": "clear", "description": "Wipe it"},
+    ]}
+    _u, auth = await _user(role="admin")
+
+    assert await _commands(client, place.own, auth) == (200, {"commands": [{"name": "build", "description": "Build it"}]})
+    assert wire.calls == []
+
+
+async def test_commands_are_not_there_for_a_stranger_or_a_chat_put_away(client, wire, place):
+    for role in ("viewer", "operator"):
+        _u, auth = await _user(role=role)
+        assert (await _commands(client, place.own, auth))[0] == 403
+    _u, auth = await _user(role="admin")
+    assert (await client.get(f"{BASE}/{place.own}/commands")).status_code == 401
+    assert await _commands(client, uuid.uuid4(), auth) == _no(404, "chat_gone")
+    async with _db() as s:
+        (await s.get(Chat, place.more)).archived_at = utcnow()
+        await s.commit()
+    assert await _commands(client, place.more, auth) == _no(409, "chat_archived")
+    async with _db() as s:
+        (await s.get(Chat, place.more)).archived_at = None
+        await s.commit()
+    await _act(place.more, chat_record.delete_chat)
+    assert await _commands(client, place.more, auth) == _no(404, "chat_gone")
 
 
 # ── What a chat can do ───────────────────────────────────────────────────

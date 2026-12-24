@@ -207,3 +207,32 @@ about four times a second while it changes. Everything that is not finished, eac
 - A frame replaces the one before it. An empty list: nothing is growing any more.
 - It has no id and is never stored. After a reconnect it comes again.
 - A chat without a state gets the events of today's chat streams instead (`chat_event`), never both.
+
+## The chat list's live line
+
+`GET /api/v1/chat-record/chats/live` answers for all chats of the signed-in person at once, so the chat list can
+say what an agent does right now. Read only, same visibility as `GET /chats`. Static path: it stands before the
+routes with a chat id.
+
+```json
+{"chats":[{"chatId":"<uuid>","agentId":"<uuid>","main":false,"working":true,"waiting":false,
+           "step":{"kind":"read","target":"prices.csv"}}]}
+```
+
+- **Only chats that work or wait.** `working` is the state document's `working: "yes"`, `waiting` its
+  `turn.status: "waiting"`. A quiet chat, a stale one (`unknown`) and a chat of which nothing is known are not
+  listed: the list shows no line for them. After a turn ends, a stop or a crash, the chat is gone at the next
+  look; no file is trusted that the state does not call open.
+- **`step` is what really runs.** It comes from the newest part in the session's open file (`live.py`) that
+  belongs to an open turn of the state document. A finished part, a part of another turn, a missing, unreadable
+  or large file (over 512 KiB), or a chat that waits for the person: `step: null`. The view then says "Works".
+- **`kind`:** `read`, `edit`, `delete`, `move`, `search`, `execute`, `fetch`, `other` (the tool kinds of the entry;
+  a tool of the sort `think` and a step whose input is still being written are `other`), `agent` (the step started
+  a helper that still runs), `think` (the model is thinking), `say` (the model writes its answer).
+- **`target`:** only for `read`, `edit`, `delete`, `move`: the last part of the path, at most 80 characters, cut with
+  `…`. Never a command, a pattern, an address or a whole path. Otherwise `null`.
+- **Without the chat core** (`CHAT_CORE_MODE` `off` or `shadow`) or with the record off: `{"chats":[]}`, never an
+  error. One chat whose file cannot be read never breaks the others; it has `step: null`.
+- **Cost:** one query for the chats, one for the agents of the working ones, one listing of an agent's journals, and
+  one small file per working chat that has an open turn.
+

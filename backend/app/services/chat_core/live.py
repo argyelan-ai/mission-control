@@ -50,15 +50,16 @@ def stamp(source: OpenFile) -> tuple[int, int, int] | None:
     return st.st_ino, st.st_size, st.st_mtime_ns
 
 
-def read(source: OpenFile) -> Snapshot | None:
-    """The open turns' texts and running steps, oldest first."""
+def read(source: OpenFile, max_bytes: int = MAX_BYTES) -> Snapshot | None:
+    """The open turns' texts and running steps, oldest first. ``max_bytes``:
+    a file larger than that is read as nothing."""
     try:
         fd = os.open(source.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
         with os.fdopen(fd, "rb") as fh:
             st = os.fstat(fh.fileno())
-            if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_BYTES:
+            if not stat.S_ISREG(st.st_mode) or st.st_size > max_bytes:
                 return None
-            found = _clean(json.loads(fh.read(MAX_BYTES)))
+            found = _clean(json.loads(fh.read(max_bytes)))
     except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(found, dict) or found.get("format") != 1:

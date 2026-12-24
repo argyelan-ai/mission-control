@@ -14,8 +14,9 @@
  *   A number nobody reported is left out, never guessed. A breakdown by part
  *   is not asked of the program: its `/context` ends a turn that runs.
  *
+ * On a phone the word "Plan" is a symbol, so that the model's name can be read.
  * With too little room (a very large font) the effort and the ring go first,
- * then the word "Plan", and the model's name last; its logo stays.
+ * and the model's name last; its logo stays.
  */
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";

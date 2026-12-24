@@ -41,7 +41,12 @@ and restart the backend (`docker compose -p mission-control up -d backend`).
 Optionally `STT_MODEL=<name>` — the server ignores it (it serves one model),
 but some other OpenAI-compatible servers require it.
 
-To go back to the cloud: remove `STT_BASE_URL`, restart the backend.
+To go back to the cloud for channel voice notes: set `STT_PROVIDER=cloud`
+(or remove `STT_BASE_URL`), restart the backend. The chat microphone never
+uses the cloud; it asks this service only.
+
+Recordings longer than `STT_MAX_SECONDS` (default 600) are refused with a 413,
+measured after the conversion, so it holds for every format.
 
 ## Operations
 

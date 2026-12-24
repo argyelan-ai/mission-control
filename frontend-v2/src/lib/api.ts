@@ -127,6 +127,7 @@ import type {
   HeadSummary,
 } from "./heads";
 import type { ChatChanges } from "./chatTypes";
+import type { LiveChat } from "./liveStep";
 import type { ProgressRequest } from "@/components/voice/live/progress";
 import type { LastNight, NightConfig, NightConfigUpdate, NightEntry, NightTonight } from "./nightShift";
 
@@ -481,6 +482,9 @@ export const api = {
   // treat any failure as "no record chats".
   chatRecord: {
     listChats: () => request<RecordChatList>("/api/v1/chat-record/chats"),
+    /** What each chat that works or waits does right now (the list's live
+     *  line). Read only; an empty list while the chat core is off. */
+    liveChats: () => request<{ chats: LiveChat[] }>("/api/v1/chat-record/chats/live"),
     /** A new, empty chat on an agent's harness (S2) — "New chat" → pick an
      *  agent. Admins only (403 otherwise); no title, so its row reads
      *  "<agent> · chat <n>" in the viewer's own language. */

@@ -2761,6 +2761,15 @@
         ]
       }
     },
+    "/api/v1/chat-record/chats/live": {
+      "get": {
+        "operationId": "list_live_chats_api_v1_chat_record_chats_live_get",
+        "summary": "List Live Chats",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/chats/{chat_id}": {
       "delete": {
         "operationId": "delete_record_chat_api_v1_chat_record_chats__chat_id__delete",
@@ -2808,6 +2817,15 @@
       "post": {
         "operationId": "clear_record_chat_api_v1_chat_record_chats__chat_id__clear_post",
         "summary": "Clear Record Chat",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/commands": {
+      "get": {
+        "operationId": "get_commands_api_v1_chat_record_chats__chat_id__commands_get",
+        "summary": "Get Commands",
         "tags": [
           "chat-record"
         ]
@@ -3024,6 +3042,33 @@
         "summary": "Search Record",
         "tags": [
           "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat/dictation": {
+      "post": {
+        "operationId": "transcribe_api_v1_chat_dictation_post",
+        "summary": "Transcribe",
+        "tags": [
+          "chat-dictation"
+        ]
+      }
+    },
+    "/api/v1/chat/dictation/cleanup": {
+      "post": {
+        "operationId": "smooth_api_v1_chat_dictation_cleanup_post",
+        "summary": "Smooth",
+        "tags": [
+          "chat-dictation"
+        ]
+      }
+    },
+    "/api/v1/chat/dictation/status": {
+      "get": {
+        "operationId": "status_api_v1_chat_dictation_status_get",
+        "summary": "Status",
+        "tags": [
+          "chat-dictation"
         ]
       }
     },

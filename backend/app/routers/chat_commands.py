@@ -413,6 +413,47 @@ async def set_effort(body: EffortBody, place: Place = Depends(acting_on)) -> dic
     return {}
 
 
+#: Commands the chat's field handles itself: not offered as plain slash commands.
+_NOT_OURS = frozenset({"new", "clear", "context"})
+#: What a command name may be: the word after the `/` that the field takes.
+_COMMAND_NAME = re.compile(r"[A-Za-z0-9_:-]{1,64}")
+#: So many commands count; a longer list is cut.
+_MAX_COMMANDS = 300
+#: The longest description that is shown; the rest is cut.
+_MAX_COMMAND_DESCRIPTION = 200
+
+
+def _commands_of(reported: object) -> list[dict[str, str | None]]:
+    """The usable rows of ``slash_command_capabilities``: nothing that the
+    field handles itself, no name twice (in any case), and limits that keep a
+    row readable."""
+    rows = reported.get("slashCommands") if isinstance(reported, dict) else None
+    commands: list[dict[str, str | None]] = []
+    seen: set[str] = set()
+    for row in rows if isinstance(rows, list) else []:
+        if len(commands) >= _MAX_COMMANDS:
+            break
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            continue
+        name = row["name"].strip().lstrip("/").strip()
+        key = name.lower()
+        if not _COMMAND_NAME.fullmatch(name) or key in _NOT_OURS or key in seen:
+            continue
+        seen.add(key)
+        description = row.get("description")
+        words = description.strip()[:_MAX_COMMAND_DESCRIPTION] if isinstance(description, str) else ""
+        commands.append({"name": name, "description": words or None})
+    return commands
+
+
+@router.get("/commands")
+async def get_commands(place: Place = Depends(acting_on)) -> dict[str, Any]:
+    """The slash commands of THIS chat's program: ``{"commands": [{"name",
+    "description"}]}``, the name without its slash. ``new``, ``clear`` and
+    ``context`` are MC's own and left out; no name comes twice. Read-only."""
+    return {"commands": _commands_of(await chat_input.slash_command_capabilities(place.agent))}
+
+
 @router.post("/attachments", status_code=201)
 async def attach(
     file: UploadFile = File(...),

@@ -171,12 +171,14 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs }:
   // When the room is not enough for all: first the conversation gives way, then
   // the notes scroll in themselves. The message field and Stop always stay: what
   // still does not fit leaves at the top (`justify-end`), never at the bottom.
+  // The keyboard is not padded here: the app shell already ends at the visible
+  // edge (`.app-shell-height` subtracts `--keyboard-inset`), a second padding
+  // lifted the message field by the keyboard's height once more.
   return (
     <section
       aria-label={title || undefined}
       data-conversation
       className="ui-scope relative flex h-full min-h-0 min-w-0 flex-col justify-end overflow-hidden bg-ui-background antialiased [container-name:view] [container-type:size]"
-      style={{ paddingBottom: "var(--keyboard-inset, 0px)" }}
       onDragOver={(e) => {
         if (!files(e)) return;
         e.preventDefault();
@@ -190,6 +192,7 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs }:
         draft.attach([...e.dataTransfer.files]);
       }}
     >
+      <div aria-hidden className="h-inset-top" />
       <header className="flex h-13 shrink-0 items-center gap-1 hairline-b px-1 md:h-12 md:pr-3 md:pl-6 [@container_view_(max-height:20rem)]:h-8 [@container_view_(max-height:12rem)]:hidden">
         {onBack ? <Button variant="ghost" size="icon" aria-label={t("back")} onClick={onBack} className="md:hidden"><IconChevronLeft aria-hidden className="size-5" stroke={STROKE} /></Button> : null}
         <h1 title={title} className="min-w-0 flex-1 truncate px-1 text-sm font-medium md:px-0">{title || <span className="sr-only">{t(chat.store.gone ? "notAvailable" : chat.loadFailed ? "untitled" : "loading")}</span>}</h1>

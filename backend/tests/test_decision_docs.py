@@ -95,7 +95,9 @@ from app.services.decision_docs import (
 #   operator acceptance of the dark theme.
 # +1 on 2026-12-24: ADR-119 (a chat's files lie in the agent's working
 #   folder, one way for every file type) — Accepted, operator direction.
-EXPECTED_DECISION_DOCS = 117
+# +1 on 2026-12-24: ADR-120 (speech in the chat: local by default, one
+#   interface, providers as register entries) — Accepted, operator decisions.
+EXPECTED_DECISION_DOCS = 118
 
 
 def _repo_root() -> Path:
