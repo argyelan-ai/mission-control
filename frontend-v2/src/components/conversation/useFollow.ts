@@ -21,6 +21,12 @@ const HAND_MS = 500;
 /** Further than the browser moves it by itself, when something around it changes. A
  *  search in the page tells of itself by nothing else. */
 const FAR = 120;
+/** A second tap comes within this. */
+const DOUBLE_MS = 350;
+/** A finger that is not up after this: its release got lost. */
+const PRESS_MAX_MS = 10_000;
+/** Nothing is pressed any more, although no release was told. */
+const LOST = ["pointercancel", "blur", "visibilitychange", "pointermove"] as const;
 /** For so long after its size changed the browser still moves things by itself. */
 const RESIZE_MS = 250;
 
@@ -130,25 +136,37 @@ export function useFollow() {
     };
     for (const by of HANDS) el.addEventListener(by, onHand, { passive: true });
     let release: ReturnType<typeof setTimeout> | undefined;
-    // From the window on: before anything in it looks at where it stands.
-    const onDown = (e: Event) => {
-      if (!(e.target instanceof Node) || !el.contains(e.target) || e.target === el) return;
-      clearTimeout(release);
-      note();
-      pressed.current = true;
-    };
-    const onUp = (e: Event) => {
-      // The field loses its focus by the press itself: only the window's own counts.
-      if (!pressed.current || (e.type === "blur" && e.target !== window)) return;
-      // The click comes right after it, and belongs to the press.
+    const letGo = (after = 0) => {
       clearTimeout(release);
       release = setTimeout(() => {
         pressed.current = false;
-        if (following.current && !byHand() && el.scrollHeight - el.clientHeight - el.scrollTop > 1) toEnd();
-      });
+        const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
+        if (gap > 1 && !byHand() && (following.current || mayFollow())) toEnd();
+      }, after);
+    };
+    // From the window on: before anything in it looks at where it stands.
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target instanceof Node) || !el.contains(e.target) || e.target === el) return;
+      if (!pressed.current) note();
+      pressed.current = true;
+      clearTimeout(release);
+      // A finger tells when it goes. Should that ever get lost, this ends it.
+      if (e.pointerType === "touch") letGo(PRESS_MAX_MS);
+    };
+    // The click and a second tap belong to the press: they meet what stood there.
+    const onUp = () => void (pressed.current && letGo(DOUBLE_MS));
+    // Nothing is down any more, and nobody said so: a menu of the browser took it, or
+    // it was let go outside the window.
+    const onLost = (e: Event) => {
+      if (!pressed.current) return;
+      // The field loses its focus by the press itself: only the window's own counts.
+      if (e.type === "blur" ? e.target !== window : e.type === "pointermove" && ((e as PointerEvent).pointerType !== "mouse" || (e as PointerEvent).buttons)) return;
+      if (e.type === "pointermove") return onUp();
+      letGo();
     };
     window.addEventListener("pointerdown", onDown, true);
-    for (const by of ["pointerup", "pointercancel", "blur"]) window.addEventListener(by, onUp, true);
+    window.addEventListener("pointerup", onUp, true);
+    for (const by of LOST) window.addEventListener(by, onLost, true);
     const mayFollow = () => {
       // Measured from the tap on: `last` knows what was just drawn already.
       if (!opened.current?.el.isConnected || el.scrollHeight <= opened.current.height) return false;
@@ -165,7 +183,8 @@ export function useFollow() {
       for (const by of HANDS) el.removeEventListener(by, onHand);
       clearTimeout(release);
       window.removeEventListener("pointerdown", onDown, true);
-      for (const by of ["pointerup", "pointercancel", "blur"]) window.removeEventListener(by, onUp, true);
+      window.removeEventListener("pointerup", onUp, true);
+      for (const by of LOST) window.removeEventListener(by, onLost, true);
       grown.disconnect();
     };
   }, [toEnd, keep, note]);

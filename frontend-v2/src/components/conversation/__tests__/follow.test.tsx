@@ -234,7 +234,7 @@ describe("what the browser moves is not the reader", () => {
     height += 20;
     event();
     fireEvent.pointerUp(window);
-    await tick();
+    await tick(500);
     expect(top).toBe(end());
   });
 
@@ -302,7 +302,7 @@ describe("what the browser moves is not the reader", () => {
     height += 20;
     event();
     fireEvent.pointerUp(row);
-    await tick();
+    await tick(500);
     expect(top).toBe(end());
   });
 
@@ -345,13 +345,11 @@ describe("a finger on the conversation", () => {
     server.write("p", { kind: "request", type: "permission", status: "open", message: "rm -rf build", fingerprint: "f", choices: [{ id: "yes", kind: "allow_once", name: "Allow" }, { id: "no", kind: "reject_once", name: "Reject" }] } as unknown as EntryEvent, { turn: "T" });
     await show();
     await tick(2_000);
-    act(() => screen.getByRole("button", { name: en.conversation.toEnd, hidden: true }).click());
-    await tick(2_000);
+    await scrollTo(end());
   };
 
   it("scrolls up as slowly as it likes, also while a card is open that looks where it stands", async () => {
-    await permission().catch(() => {});
-    await scrollTo(end());
+    await permission();
     for (let i = 0; i < 60; i++) {
       fireEvent.touchMove(box());
       top -= 1;
@@ -364,29 +362,81 @@ describe("a finger on the conversation", () => {
     expect(end() - top).toBe(260);
   });
 
-  it("while it is down on something nothing moves under it; after that the end is followed again", async () => {
+  const row = () => document.querySelector("section[data-turn] button")!;
+  const down = (pointerType = "touch") => fireEvent.pointerDown(row(), { pointerType });
+
+  it("while it is down on something nothing moves under it, and not under a second tap; then the end is followed again", async () => {
     await show();
     await scrollTo(end());
     const before = top;
-    const on = document.querySelector("section[data-turn] button")!;
-    fireEvent.pointerDown(on);
+    down();
     await grow(80);
     await grow(80);
+    fireEvent.pointerUp(row());
+    await tick(200);
     expect(top).toBe(before);
-    fireEvent.pointerUp(on);
-    await tick();
+    down();
+    await tick(200);
+    fireEvent.pointerUp(row());
+    await tick(200);
+    expect(top).toBe(before);
+    await tick(200);
     expect(top).toBe(end());
   });
 
-  it.each(["pointercancel", "blur"])("a press that ends without a release (%s) does not hold it for ever", async (how) => {
+  it("the card's own look at its place moves nothing under it either", async () => {
+    await permission();
+    const before = top;
+    fireEvent.pointerDown(document.querySelector("[data-buttons] button")!, { pointerType: "touch" });
+    height += 80;
+    await tick(100);
+    expect(top).toBe(before);
+    fireEvent.pointerUp(window);
+    await tick(500);
+    expect(top).toBe(end());
+  });
+
+  it.each([
+    ["the browser takes it over", () => fireEvent.pointerCancel(row())],
+    ["the window is left", () => fireEvent(window, new Event("blur"))],
+    ["the tab is left", () => fireEvent(document, new Event("visibilitychange", { bubbles: true }))],
+    ["it is never told", () => tick(11_000)],
+  ])("a press without a release does not hold it for ever: %s", async (_, how) => {
     await show();
     await scrollTo(end());
-    fireEvent.pointerDown(document.querySelector("section[data-turn] button")!);
+    down();
     await grow(80);
-    fireEvent(window, new Event(how));
+    expect(top).not.toBe(end());
+    await how();
     await tick();
     expect(top).toBe(end());
     await grow(80);
     expect(top).toBe(end());
+  });
+
+  it("a mouse selects as long as it likes, and one that comes back without its button is let go", async () => {
+    await show();
+    await scrollTo(end());
+    const before = top;
+    down("mouse");
+    fireEvent(row(), Object.assign(new Event("pointermove", { bubbles: true }), { pointerType: "mouse", buttons: 1 }));
+    await tick(30_000);
+    await grow(80);
+    expect(top).toBe(before);
+    fireEvent(row(), Object.assign(new Event("pointermove", { bubbles: true }), { pointerType: "mouse", buttons: 0 }));
+    await tick(500);
+    expect(top).toBe(end());
+  });
+
+  it("the field that loses its focus by the press does not end it", async () => {
+    await show();
+    await scrollTo(end());
+    const before = top;
+    const field = screen.getByRole("textbox", { name: en.conversation.composer.placeholder });
+    act(() => field.focus());
+    down();
+    act(() => field.blur());
+    await grow(80);
+    expect(top).toBe(before);
   });
 });
