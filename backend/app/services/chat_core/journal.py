@@ -306,6 +306,12 @@ class Cut:
     at: datetime | None = None
     #: How long today's copy was when ``all`` was read; ``None`` = no copy.
     bytes: int | None = None
+    #: It is the copy the journal began beside. Another file is what today's
+    #: chat shows now; of what it showed before it can say nothing.
+    same: bool = True
+
+    def knows_what_was_shown(self) -> bool:
+        return self.bytes is not None and self.same
 
     def fingerprint(self) -> dict[str, Any] | None:
         """What a later look can hold against today's copy: whether its

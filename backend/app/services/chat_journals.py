@@ -415,10 +415,9 @@ async def _cut(agent: Any, journal: Path) -> Cut:
             return Cut()
         size = first["copy"].get("bytes") if isinstance(first["copy"], dict) else None
         named = first["copy"].get("file") if isinstance(first["copy"], dict) else None
-        if isinstance(named, str) and named != copy.name or is_own_file(copies.adapter, copy):
-            # The agent's own file stands for a copy that is gone, or a new
-            # copy was begun: its entries have other ids, or other places.
-            raise CutUnknown("today's copy is not the one the journal began beside")
+        # The agent's own file stands for a copy that is gone, or a new copy
+        # was begun: its entries have other ids, or other places.
+        same = not (isinstance(named, str) and named != copy.name or is_own_file(copies.adapter, copy))
         if first["copy"] is not None and (not isinstance(size, int) or isinstance(size, bool)):
             raise CutUnknown("its journal does not say how long today's copy was")
         try:
@@ -427,7 +426,7 @@ async def _cut(agent: Any, journal: Path) -> Cut:
             if copy.stat().st_size < size:
                 raise CutUnknown("today's copy is shorter than it was when the journal began")
             now = copy.stat().st_size
-            return Cut(_keys_of(agent, copy, size), _keys_of(agent, copy, now), parse_ts(first.get("at")), now)
+            return Cut(_keys_of(agent, copy, size), _keys_of(agent, copy, now), parse_ts(first.get("at")), now, same)
         except OSError as exc:
             raise CutUnknown(f"today's copy cannot be read ({type(exc).__name__})") from exc
 

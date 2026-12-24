@@ -578,7 +578,7 @@ async def take_late_rows(db: AsyncSession, chat: Chat, from_id: uuid.UUID, own_i
         except CutUnknown as exc:
             logger.warning("late rows of session %s are set aside, all of them: %s", native, exc)
             known = None
-        if known is not None and known.bytes is None:
+        if known is not None and not known.knows_what_was_shown():
             known = None  # they came from a copy, and it is gone: nobody can say what it held
     locked = await write.lock_chat(db, chat.id)
     for chat_id in sorted((await db.execute(select(_entries.c.chat_id).where(*outside).distinct())).scalars()):
@@ -627,7 +627,7 @@ async def settle_late_rows(db: AsyncSession, chat: Chat, own_id: uuid.UUID, nati
         known = await chat_journals.cut_of(chat.legacy_agent_id, native)
     except CutUnknown:
         return False
-    if known.bytes is None:
+    if not known.knows_what_was_shown():
         return False
     aside = ChatSetAside.__table__
     locked = await write.lock_chat(db, chat.id)
