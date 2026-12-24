@@ -756,6 +756,22 @@ async def _move_session(session: AsyncSession, row: ChatSession, target: Chat) -
     return moved
 
 
+async def _rows_of(session: AsyncSession, chat: Chat, native: str) -> tuple[ChatSession | None, list[ChatSession]]:
+    """The chat's own row of a native session, and those of the agent's other
+    chats, as the database has them now."""
+    await session.flush()
+    rows = (
+        await session.exec(
+            select(ChatSession)
+            .join(Chat, Chat.id == ChatSession.chat_id)
+            .where(Chat.legacy_agent_id == chat.legacy_agent_id, ChatSession.native_session_id == native)
+            .order_by(ChatSession.created_at.asc())
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    return next((r for r in rows if r.chat_id == chat.id), None), [r for r in rows if r.chat_id != chat.id]
+
+
 async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
     """Makes a pinned chat the ONLY home of its native session, by native id
     and not by row: every ``chat_sessions`` row of the agent with that
@@ -769,33 +785,12 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
     native = chat.native_session_id
     if chat.agent_default or not native or chat.legacy_agent_id is None:
         return 0, 0
-    own = (
-        await session.exec(
-            select(ChatSession).where(ChatSession.chat_id == chat.id, ChatSession.native_session_id == native)
-        )
-    ).first()
-    strays = (
-        await session.exec(
-            select(ChatSession)
-            .join(Chat, Chat.id == ChatSession.chat_id)
-            .where(
-                Chat.legacy_agent_id == chat.legacy_agent_id,
-                ChatSession.native_session_id == native,
-                ChatSession.chat_id != chat.id,
-            )
-            .order_by(ChatSession.created_at.asc())
-        )
-    ).all()
+    own, strays = await _rows_of(session, chat, native)
     moved = touched = 0
     table = ChatEvent.__table__
     if strays and own is None and chat.core_since is not None:
         # What today's writers read of it stays outside.
         await _leave_to_core(session, chat, native)
-        own = (
-            await session.exec(
-                select(ChatSession).where(ChatSession.chat_id == chat.id, ChatSession.native_session_id == native)
-            )
-        ).first()
     if strays:
         # The receiving chat first, then the ones that give (chat_core.write),
         # and all of them before a session row is touched: a writer that has
@@ -803,11 +798,13 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
         await core_write.lock_chat(session, chat.id)
         for chat_id in sorted({row.chat_id for row in strays}):
             await core_write.lock_chat(session, chat_id)
+        # Looked at again, now that nobody else can: a binding and an import
+        # come at the same moment, and the second one would take the row that
+        # the first has brought here for a stray, and delete it.
+        await session.refresh(chat, ["core_since"])
+        own, strays = await _rows_of(session, chat, native)
     # What was open there goes along: that chat is no longer at work on it.
     left = sorted({row.chat_id for row in strays if row.writer == core_write.CORE} - {chat.id})
-    if own is not None:
-        # The core can have taken it a moment ago, past this object.
-        await session.refresh(own, ["writer"])
     for row in strays:
         if own is None:
             touched += 1

@@ -425,6 +425,20 @@ def keys_of(items: Iterable[dict[str, Any] | Gap]) -> set[str]:
     return {k for k in keys if isinstance(k, str) and 0 < len(k) <= _MAX_KEY}
 
 
+def begun_in(lines: Iterable[dict[str, Any]]) -> dict[str, datetime | None]:
+    """Everything a journal puts into the chat, with its place: what must
+    stand there when it is read to its end."""
+    out: dict[str, datetime | None] = {}
+    for line in lines:
+        if not isinstance(line.get("type"), str):
+            continue
+        key = _turn_key(line) if line["type"] == "turn_started" else line.get("key") if (
+            kind := _kind_of(line)) is not None and _key_ok(kind, line.get("key")) else None
+        if key is not None:
+            out.setdefault(key, parse_ts(line.get("ts")))
+    return out
+
+
 def _ref_keys(item: dict[str, Any]) -> list[str]:
     keys = item.get("keys")
     return [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []
@@ -457,6 +471,8 @@ class Fold:
         self.entries = dict(stored)
         self._last = last_ts
         self._now = now
+        #: A turn ended that never began here.
+        self.unbegun = False
 
     def changed(self) -> dict[str, Entry]:
         return {k: e for k, e in self.entries.items() if e.changed}
@@ -542,6 +558,7 @@ class Fold:
         if not key:
             return
         stored = self.entries.get(key)
+        self.unbegun = self.unbegun or stored is None
         begun = dict(stored.payload) if stored else {"kind": "turn", "beginning": "unknown"}
         self._put(key, item, {
             **begun, "status": "ended", "ended_at": _ended_at(item),
