@@ -818,9 +818,8 @@ async def test_one_that_never_ended_does_not_keep_all_the_others_in_sight(monkey
             yield item
 
     monkeypatch.setattr(cc._Line, "around", counted)
-    began = time.monotonic()
+    # Counted, not timed: a busy machine is slow without looking more often.
     assert cc.compare(core, today, []).counts["agent"]["core"] == 3000 and len(looked) <= 3 * 3000
-    assert time.monotonic() - began < 1
 
 
 @pytest.mark.parametrize("kind", ["words", "the same words", "figures"])
@@ -975,7 +974,8 @@ async def test_many_answers_in_one_bubble():
     parts = [cc.Item("agent", f"answer {i} " + "x" * 200, at + timedelta(seconds=i), at + timedelta(seconds=i), str(i)) for i in range(8000)]
     glued = cc.Item("agent", "".join(p.text for p in parts), at)
     began = time.monotonic()
-    assert cc._parts_of(glued, parts) == parts and time.monotonic() - began < 1
+    assert cc._parts_of(glued, parts) == parts
+    assert time.monotonic() - began < 8, "hundredths of a second on a quiet machine, over 80 when each part is searched"
     assert cc._parts_of(glued, parts[1:]) == [] and cc._parts_of(parts[0], parts[:1]) == []
     assert cc._parts_of(cc.Item("agent", "ab"), [cc.Item("agent", t) for t in ("a", "a", "b", "c")]) != []
 
