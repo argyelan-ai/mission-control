@@ -57,8 +57,8 @@ setting.
    fixed and nothing outside the machine is asked. The text is data (between
    tags, the instruction is a system message, the text cannot close the tags).
    A code guard compares raw and answer and refuses an answer that lost or
-   invented a number, a negation, a command, a path or a name, or grew by more
-   than 20 %. The answer is used within 4 s (6 s above 50 words); on any
+   invented a number, a negation, a command, a path or a name, holds a word the
+   raw text does not, or grew by more than 20 %. The answer is used within 4 s (6 s above 50 words); on any
    trouble, a switch that is off, another language than German, or a guard
    finding, the raw text is returned with the reason (`disabled`, `too_slow`,
    `model_unavailable`, `guard`, `no_answer`, `too_long`,

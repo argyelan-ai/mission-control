@@ -8,15 +8,18 @@ What it protects, taken from the RAW text: numbers and number words,
 negations, command-like or path-like words (``/``, ``-``, ``_``) and capitalised
 words in the middle of a sentence (names, technical terms). A protected word
 may disappear only when a spoken correction cue follows within the next four
-words ("Monday, no, Tuesday": Monday goes, with its cue). It also flags a
-number that is new in the answer and an answer more than 20 % longer.
+words ("Monday, no, Tuesday": Monday goes, with its cue). Smoothing only takes
+words away: a word that is not in the raw text, or stands more often in the
+answer than there, is flagged ("more" that became "less", another hour). So is
+an answer more than 20 % longer.
 
 Measured on invented dictations (docs of the measurement, ADR-120): no false
-alarm on 138 good answers of the main set, 2 of 36 on the extra set; a lost
+alarm on 138 good answers of the main set, 6 of 36 on the extra set (two sentences, three runs each); a lost
 number, a lost negation and an invented number were caught every time in the
 built-in breakages; lost names and commands about 80 %, the wrong side of a
-correction about 78 %. It sees loss and invention, not meaning: a dropped
-emphasis ("very, very") passes. It is a net, not a proof.
+correction about 78 %. The rule on new words was checked later on the same 174
+recorded answers: no alarm. It sees loss and invention, not meaning: a dropped
+emphasis ("very, very") or a dropped ordinary word passes. It is a net, not a proof.
 
 The word lists are German on purpose: the instruction is German, so is the
 text that is checked.
@@ -24,11 +27,12 @@ text that is checked.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 # Negations, number words and correction cues of German speech.
 _NEGATIONS = {  # lang-de-ok
     "nicht", "kein", "keine", "keinen", "keinem", "keiner", "nie", "niemals",  # lang-de-ok
-    "nein", "ohne", "nichts", "niemand", "nirgends",  # lang-de-ok
+    "nein", "ohne", "nichts", "niemand", "nirgends", "kaum", "weder",  # lang-de-ok
 }
 _NUMBER_WORDS = {  # lang-de-ok
     "null", "eins", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht",  # lang-de-ok
@@ -75,8 +79,13 @@ def _cue_follows(tokens: list[str], index: int) -> bool:
     return any(cue in following for cue in _CUES)
 
 
+def _words(text: str) -> Counter[str]:
+    return Counter(_WORD.findall(text.lower()))
+
+
 def check(raw: str, answer: str) -> list[str]:
     """What is wrong with ``answer``, as short codes; empty = nothing found."""
+    raw, answer = raw.replace("ß", "ss"), answer.replace("ß", "ss")  # one word, two spellings  # lang-de-ok
     tokens, protected = protected_words(raw)
     have: dict[str, int] = {}
     for word in _WORD.findall(answer.lower()):
@@ -94,8 +103,7 @@ def check(raw: str, answer: str) -> list[str]:
         need[word] = need.get(word, 0) + 1
 
     flags = [f"lost:{word}" for word, n in need.items() if have.get(word, 0) < n]
-    known = set(re.findall(r"\d+", raw))
-    flags += [f"new_number:{n}" for n in re.findall(r"\d+", answer) if n not in known]
+    flags += [f"new:{word}" for word in _words(answer) - _words(raw)]
     if len(answer) > len(raw) * 1.2 + 10:
         flags.append("too_long")
     return flags

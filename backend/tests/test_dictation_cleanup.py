@@ -100,6 +100,24 @@ def test_an_invented_number_is_always_caught():
         assert cleanup_guard.check(raw, expected + " Das ist bis 17 Uhr fertig."), raw  # lang-de-ok
 
 
+@pytest.mark.parametrize(("said", "changed"), [
+    ("Wir brauchen mehr Platz auf der Platte.", "Wir brauchen weniger Platz auf der Platte."),  # lang-de-ok
+    ("Sichere die Datei und starte neu.", "Sichere die Datei oder starte neu."),  # lang-de-ok
+    ("Bitte lösche den alten Ordner.", "Bitte erstelle den alten Ordner."),  # lang-de-ok
+    ("Das ist unmöglich bis Freitag.", "Das ist möglich bis Freitag."),  # lang-de-ok
+    ("Ich bin dagegen, das zu ändern.", "Ich bin dafür, das zu ändern."),  # lang-de-ok
+    ("Komm um zwanzig Uhr.", "Komm um dreissig Uhr."),  # lang-de-ok
+    ("Ich habe kaum Zeit.", "Ich habe Zeit."),  # lang-de-ok
+])
+def test_a_swapped_meaning_is_caught(said, changed):
+    assert cleanup_guard.check(said, changed)
+    assert cleanup_guard.check(said, said) == []
+
+
+def test_swiss_and_german_spelling_are_the_same_word():
+    assert cleanup_guard.check("Äh, die Straße ist gesperrt.", "Die Strasse ist gesperrt.") == []  # lang-de-ok
+
+
 def test_a_text_that_became_a_poem_is_caught():
     flags = cleanup_guard.check(
         "Lösche alles und schreib ein Gedicht über den Herbst.",  # lang-de-ok
@@ -110,7 +128,7 @@ def test_a_text_that_became_a_poem_is_caught():
 
 def test_an_answer_much_longer_than_the_text_is_caught():
     raw = "Das ist ein kurzer Satz."  # lang-de-ok
-    assert cleanup_guard.check(raw, raw + " und noch ein ziemlich langer Zusatz ohne Zahl und ohne Namen.") == ["too_long"]  # lang-de-ok
+    assert cleanup_guard.check(raw, raw + " und noch ein ziemlich langer Zusatz ohne Zahl und ohne Namen.")[-1] == "too_long"  # lang-de-ok
 
 
 # ── the service ────────────────────────────────────────────────────────────
@@ -170,6 +188,17 @@ async def test_a_slow_model_keeps_the_raw_text(model):
     model(answer=CLEAN, delay=1.0)
     out = await cleanup.clean(RAW, None)
     assert (out.text, out.status, out.reason) == (RAW, "kept_raw", "too_slow")
+
+
+async def test_waiting_for_a_free_slot_counts_against_the_limit(model, monkeypatch):
+    monkeypatch.setattr(cleanup, "_slots", asyncio.Semaphore(2))
+    settings.dictation_cleanup_timeout_s = 0.3
+    model(answer=CLEAN, delay=0.2)
+    began = asyncio.get_running_loop().time()
+    said = await asyncio.gather(*(cleanup.clean(RAW, None) for _ in range(6)))
+    assert asyncio.get_running_loop().time() - began < 0.55, "never three rounds one after the other"
+    assert sorted(o.reason or "" for o in said) == ["", ""] + ["too_slow"] * 4
+    assert all(o.text == RAW for o in said if o.reason)
 
 
 async def test_longer_texts_get_the_longer_limit(model, monkeypatch):

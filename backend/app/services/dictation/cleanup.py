@@ -72,6 +72,12 @@ async def _ask(system: str, prompt: str, max_tokens: int) -> str:
     )
 
 
+async def _ask_in_turn(system: str, prompt: str, max_tokens: int) -> str:
+    """The wait for a free slot counts against the time limit too."""
+    async with _slots:
+        return await _ask(system, prompt, max_tokens)
+
+
 def _unwrap(answer: str) -> str:
     return _TAG.sub("", answer).strip()
 
@@ -93,10 +99,9 @@ async def clean(raw: str, language: str | None) -> Outcome:
     )
     prompt = f"<diktat>{_TAG.sub('', raw)}</diktat>"  # lang-de-ok
     try:
-        async with _slots:
-            answer = await asyncio.wait_for(
-                _ask(INSTRUCTION_DE, prompt, max(120, words * 3)), limit
-            )
+        answer = await asyncio.wait_for(
+            _ask_in_turn(INSTRUCTION_DE, prompt, max(120, words * 3)), limit
+        )
     except asyncio.TimeoutError:
         return _kept(raw, "too_slow")
     except Exception as exc:  # noqa: BLE001 — any trouble keeps the raw text
