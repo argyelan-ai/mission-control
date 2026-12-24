@@ -346,14 +346,14 @@ it("a picture the browser cannot draw becomes the name tile", async () => {
 
 it("speaks German", async () => {
   renderPictures([pic("bild.png"), pic("zwei.png")], "de");
-  const tile = await screen.findByRole("button", { name: "Bild bild.png öffnen" });
-  await screen.findByRole("button", { name: "Bild zwei.png öffnen" });
+  const tile = await screen.findByRole("button", { name: "Bild bild.png öffnen" }); // lang-de-ok
+  await screen.findByRole("button", { name: "Bild zwei.png öffnen" }); // lang-de-ok
   fireEvent.click(tile);
   expect(screen.getByRole("dialog", { name: "bild.png" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Schliessen" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Speichern" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Nächstes Bild" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Nächstes Bild" })).toBeInTheDocument(); // lang-de-ok
   expect(screen.getByRole("button", { name: "Vorheriges Bild" })).toBeInTheDocument();
   expect(screen.getByText("1 von 2")).toBeInTheDocument();
-  expect(JSON.stringify(de.conversation.picture)).not.toContain("ß");
+  expect(JSON.stringify(de.conversation.picture)).not.toContain("ß"); // lang-de-ok
 });

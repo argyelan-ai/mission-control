@@ -364,15 +364,15 @@ describe("the texts in German", () => {
 
     write("@nf");
     await tick(150);
-    expect(screen.getByText("Dieser Chat hat keinen Ordner.")).toBeInTheDocument();
+    expect(screen.getByText("Dieser Chat hat keinen Ordner.")).toBeInTheDocument(); // lang-de-ok
 
     write("@err");
     await tick(150);
-    expect(screen.getByText("Die Dateien sind gerade nicht lesbar.")).toBeInTheDocument();
+    expect(screen.getByText("Die Dateien sind gerade nicht lesbar.")).toBeInTheDocument(); // lang-de-ok
 
     write("@many");
     await tick(150);
-    expect(screen.getByText("Nur ein Teil eines grossen Ordners wurde durchsucht.")).toBeInTheDocument();
+    expect(screen.getByText("Nur ein Teil eines grossen Ordners wurde durchsucht.")).toBeInTheDocument(); // lang-de-ok
     expect(options()[0]).toHaveTextContent("a.ts");
   });
 });
