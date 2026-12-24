@@ -122,6 +122,10 @@ async def whose(db: AsyncSession, agent_id: uuid.UUID, path: Path) -> Whose:
         _awaited[key] = first
         return Whose(own, waits=True, why=why)
     _awaited.pop(key, None)
+    if (pinned := await chat_record.pinned_chat_id(db, agent_id, native)) is not None:
+        # The binding came between the first look and the ones after it: the
+        # other session of the chat, or the end of its change, is this one.
+        return Whose(pinned)
     if key not in _told:
         _told.add(key)
         logger.warning("session %s is read as the agent's own chat: %s", native, why)

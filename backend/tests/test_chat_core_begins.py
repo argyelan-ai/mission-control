@@ -587,6 +587,35 @@ async def test_the_core_waits_until_mc_knows_whose_it_is(place, begin, used, own
         await handover.hand_over(used.id)
 
 
+@pytest.mark.parametrize("before", ["the first line is read", "the chat is looked at", "its changes are looked at"])
+async def test_a_binding_in_the_middle_of_the_question(place, begin, used, monkeypatch, before):  # noqa: F811
+    """Not bound at the first look, and at the next the chat has a session: this one."""
+    chat_id = await begin()
+    native, paths = lay(place.root, named(load("story"), chat_id))
+    real, bound = (chat_journals._first_line, chat_journals._is_changing), []
+
+    def line(path):
+        found = real[0](path)
+        if before != "its changes are looked at" and path == paths["journal"] and not bound:
+            bound.append(asyncio.run_coroutine_threadsafe(pin(chat_id, native), loop))
+            if before == "the chat is looked at":
+                bound[0].result(10)
+        return found
+
+    async def changes(db, chat):
+        if before == "its changes are looked at" and not bound:
+            bound.append(await pin(chat_id, native))
+        return await real[1](db, chat)
+
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(chat_journals, "_first_line", line)
+    monkeypatch.setattr(chat_journals, "_is_changing", changes)
+    monkeypatch.setattr(chat_journals, "BINDING_COMES_S", 0.0)
+    for _ in range(2):
+        await core_reads()
+    assert bound and await in_shadow(native) == 0 and await entries(chat_id)
+
+
 async def test_the_waiting_ends_and_says_why(place, begin, used, monkeypatch, caplog):  # noqa: F811
     """The agent never says it. Today's writers have it in the agent's own chat; so has the core then."""
     chat_id = await begin()
@@ -823,6 +852,34 @@ async def test_todays_readers_do_not_wipe_out_a_hole_in_the_journal(place, stran
     assert (await noted(chat.native))[0] == ingest.INCOMPLETE and strangers == []
     found = await night(chat.native)
     assert found.verdict == chat_compare.NOT_EXPLAINED and any(d.kind == "journal" for d in found.differences)
+
+
+async def test_a_hole_found_while_todays_reader_reads_the_copy_stays(place, begin, monkeypatch):  # noqa: F811
+    from app.services import chat_record_import as imp
+    from app.services.transcript_adapters import adapter_for
+
+    chat_id = await begin()
+    native, paths = lay(place.root, named(load("tools"), chat_id))
+    journal = paths["journal"].read_bytes()
+    paths["journal"].unlink()
+    await pin(chat_id, native)
+    async with _db() as s:
+        await chat_record.ensure_session(s, await s.get(Chat, chat_id), native_session_id=native, harness="omp",
+                                         runtime_id=None, model=None, place=None, transcript_path=None)
+        await s.commit()
+    real, loop = imp.imported_items, asyncio.get_running_loop()
+
+    def reads(agent, adapter, path):
+        monkeypatch.setattr(imp, "imported_items", real)
+        paths["journal"].write_bytes(journal + b"{ no line\n")
+        asyncio.run_coroutine_threadsafe(core_reads(), loop).result(20)
+        return real(agent, adapter, path)
+
+    monkeypatch.setattr(imp, "imported_items", reads)
+    async with _db() as s:
+        await imp.import_session_file(s, agent_snapshot(await s.get(Agent, place.agent.id)), adapter_for(place.agent), paths["today"])
+        await s.commit()
+    assert (await noted(native))[0] == ingest.INCOMPLETE
 
 
 @pytest.mark.parametrize("when", ["the core's already", "taken over while it is read"])
