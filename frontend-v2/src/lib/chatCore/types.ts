@@ -7,6 +7,7 @@
  * Whatever is missing is unknown, and unknown is not shown.
  */
 import type { ElicitationSchema, ToolDiffLine } from "@/lib/chatTypes";
+import type { PermissionChoice } from "@/lib/permission";
 
 interface Base {
   /** The place in the chat; `began` is the time a person is shown. */
@@ -129,6 +130,10 @@ export interface RequestEvent extends Base, Recorded {
   /** Of a permission: what is to be allowed. */
   title?: string | null;
   input?: Record<string, unknown> | null;
+  /** Of a permission: what it can be answered with. */
+  choices?: PermissionChoice[];
+  /** Something of it is missing: its line was too long for the record. */
+  cut?: boolean;
   answer?: unknown;
   ended_at?: string | null;
   /** Names the question as it stands: goes back with the answer, unchanged. */

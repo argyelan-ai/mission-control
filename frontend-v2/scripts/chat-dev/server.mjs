@@ -123,7 +123,7 @@ const FILES = { "docs/limits.md": "docs/limits.md (3)", "/workspace/outside.md":
 /** One turn: `act` gets the tools to write steps; stop ends it at once. */
 async function runTurn(chat, messageId, act) {
   const id = `t-${randomUUID().slice(0, 12)}`;
-  const turn = { id, stopped: false, answers: new Map(), open: null };
+  const turn = { id, stopped: false, answers: new Map(), open: new Set() };
   chat.turn = turn;
   const at = { turn: id };
   const sent = chat.sent.get(messageId);
@@ -179,15 +179,16 @@ async function runTurn(chat, messageId, act) {
   const ask = async (message, schema, more = {}) => {
     const key = `req:${randomUUID().slice(0, 8)}`;
     chat.put(key, { kind: "request", type: "question", status: "open", message, schema, plan_approval: false, ...more }, at);
-    turn.open = key;
+    turn.open.add(key);
     while (!turn.answers.has(key)) await wait(50);
     return turn.answers.get(key);
   };
   const permission = async (event) => {
     const key = `req:perm:${randomUUID().slice(0, 8)}`;
     chat.put(key, { kind: "request", type: "permission", status: "open", ...event }, at);
-    turn.open = key;
+    turn.open.add(key);
     while (!turn.answers.has(key)) await wait(50);
+    return turn.answers.get(key)?.choice ?? null;
   };
   let reason = "completed";
   let code = null;
@@ -223,8 +224,15 @@ const PLAY = {
     await a.grow(`You chose **${got?.colour ?? "nothing"}**.`);
   },
   permit: async (a) => {
-    await a.permission({ title: "$ rm -rf build", tool_kind: "execute", input: { command: "rm -rf build" }, choices: [{ id: "once", name: "Allow once" }] });
-    await a.grow("Done.");
+    const choices = [["allow_once", "Allow once"], ["allow_always", "Always allow"], ["reject_once", "Reject"], ["reject_always", "Always reject"]];
+    const got = await a.permission({ title: "$ rm -rf build", tool_kind: "execute", input: { command: "rm -rf build" }, fingerprint: randomUUID(), choices: choices.map(([kind, name]) => ({ id: kind, name, kind, ...(kind.endsWith("_always") ? { lasts: true, covers: { tool: "bash", until: "session" } } : {}) })) });
+    await a.grow(got?.startsWith("allow") ? "Done." : "It was not allowed.");
+  },
+  // As the real one does it: two commands at once, each with its question.
+  both: async (a) => {
+    const one = (command) => a.permission({ title: `$ ${command}`, tool_kind: "execute", input: { command }, fingerprint: randomUUID(), choices: [["allow_once", "Allow once"], ["reject_once", "Reject"]].map(([kind, name]) => ({ id: kind, name, kind })) });
+    const got = await Promise.all([one("ls build"), one("rm -rf build")]);
+    await a.grow(got.map((g) => (g?.startsWith("allow") ? "done" : "not allowed")).join(", "));
   },
   word: async (a) => {
     const got = await a.ask("What shall the file be called?", { type: "object", properties: { name: { type: "string" } }, required: ["name"] });
@@ -661,10 +669,10 @@ async function command(req, chat, rest, raw) {
     return [202, { withdrawn }];
   }
   if (what === "requests" && sub === "answer") {
-    if (!chat.turn || chat.turn.open !== id) return [409, { reason: "conflict" }];
+    if (!chat.turn || !chat.turn.open.has(id)) return [409, { reason: "conflict" }];
     const accepted = body.action === "accept";
-    chat.patch(id, { status: accepted ? "answered" : "cancelled", answer: body.content ?? null, ended_at: stamp() });
-    chat.turn.open = null;
+    chat.patch(id, { status: accepted ? "answered" : body.action === "decline" ? "declined" : "cancelled", answer: body.content ?? null, ended_at: stamp() });
+    chat.turn.open.delete(id);
     chat.turn.answers.set(id, accepted ? body.content : null);
     return [200, {}];
   }

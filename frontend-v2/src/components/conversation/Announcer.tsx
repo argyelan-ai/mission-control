@@ -48,8 +48,11 @@ export function Announcer({ chat }: { chat: ChatSnapshot }) {
   if (loaded) {
     const before = was.current;
     if (before) {
+      // Of what is new: with a permission among it, that is what has to be known.
+      const had = new Set(before.ask.split(" "));
+      const permits = chat.timeline.items.some((i) => i.type === "turn" && i.waiting.some((w) => w.request.type === "permission" && !had.has(w.key)));
       const ended = turns.findLast((x) => x.turn.status === "ended" && (before.running.has(x.id) || !before.last || comparePosition(x.at, before.last) > 0));
-      if (now.ask && now.ask !== before.ask) said.current = t("say.waits");
+      if (now.ask && now.ask !== before.ask) said.current = t(permits ? "say.permits" : "say.waits");
       else if (ended) said.current = t(wordsOf(ended.turn));
       else if (before.unconfirmed && !now.unconfirmed && !now.work) said.current = t("say.stopped");
       else if ([...now.notSent].some((id) => !before.notSent.has(id))) said.current = t("message.notSent");
