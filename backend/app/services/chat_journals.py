@@ -66,7 +66,8 @@ _told: set[tuple[uuid.UUID, str]] = set()
 @dataclass(frozen=True)
 class _FirstLine:
     chat: uuid.UUID | None = None
-    #: By its own words, and never after the file's last change.
+    #: By its own words, and never after the file's last change. In the
+    #: future, when a clock was wrong: nobody waits for that to come.
     began: datetime | None = None
     whole: bool = True
 
@@ -104,6 +105,7 @@ async def whose(db: AsyncSession, agent_id: uuid.UUID, path: Path) -> Whose:
             return Whose(own, waits=True, why="Its journal has no whole first line yet.")
     named = first.chat
     if named is None or named == own:
+        _awaited.pop(key, None)
         return Whose(own)
     chat = (await db.execute(select(Chat.native_session_id).where(
         Chat.id == named, Chat.legacy_agent_id == agent_id))).first()
@@ -114,7 +116,7 @@ async def whose(db: AsyncSession, agent_id: uuid.UUID, path: Path) -> Whose:
         why = f"The chat {named} is changing to it."
     elif chat.native_session_id is not None:
         waits, why = False, f"Its journal names the chat {named}, and that one has another session."
-    elif first.began is not None and (utcnow() - first.began).total_seconds() < BINDING_COMES_S:
+    elif first.began is not None and abs((utcnow() - first.began).total_seconds()) < BINDING_COMES_S:
         why = f"Its journal names the chat {named}, and the agent has not told MC yet."
     else:
         waits, why = False, f"Its journal names the chat {named}, and the agent has never told MC."

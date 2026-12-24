@@ -173,6 +173,7 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
         if row_id is None:
             raise NotNow("not the core's session")
         start = await _place(db, row_id)
+        first = record and not start.offset
         if start.offset and not await _has_facts(db, row_id):
             # Read before there was a state: once more from the start. What is
             # stored is recognised by its key.
@@ -185,6 +186,8 @@ async def ingest(source: Source, *, lines: int = PIECE_LINES, skip_bad: bool = F
             raise NotNow(NOBODY_KEEPS)
         old = await _old_parts(db, source, row_id, start, began)
         await db.commit()
+    if first:
+        await shadow.goes_along(chat_id, source.native_session_id, str(source.path))
 
     piece = await asyncio.to_thread(_read, source, start, lines, old)
     if piece is None:

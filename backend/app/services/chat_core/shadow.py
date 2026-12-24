@@ -13,6 +13,7 @@ each write. Only what is deleted for good is deleted here at the same moment
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -25,6 +26,8 @@ from app import database
 from app.models.chat_record import Chat, ChatEvent, ChatSession
 from app.services import chat_record
 from app.services.chat_core import signal, write
+
+logger = logging.getLogger(__name__)
 
 SCHEMA = "chat_shadow"
 
@@ -108,6 +111,23 @@ async def open_chat(db: AsyncSession, chat_id: uuid.UUID) -> bool:
         if marks["purged_at"] is not None:
             await write.remove_entries(db, ChatEvent.__table__.c.chat_id == chat_id)
     return True
+
+
+async def goes_along(chat_id: uuid.UUID, native_session_id: str, path: str) -> None:
+    """The core begins to read a session in the record. Had it begun it in
+    the shadow of another chat, because MC heard too late whose it is, that
+    goes to the shadow of this one: else it stands in the other's for good,
+    which could then never be moved. Never raises: the record goes on."""
+    elsewhere = text(
+        "SELECT 1 FROM chat_sessions s JOIN chats c ON c.id = s.chat_id WHERE s.native_session_id = :native "
+        "AND s.chat_id <> :id AND c.legacy_agent_id = (SELECT legacy_agent_id FROM public.chats WHERE id = :id) LIMIT 1")
+    try:
+        async with shadow_session() as db:
+            if (await db.execute(elsewhere, {"native": native_session_id, "id": chat_id})).first() is not None \
+                    and await open_session(db, chat_id, native_session_id, path):
+                await db.commit()
+    except Exception:  # noqa: BLE001
+        logger.exception("session %s stays in the shadow of another chat", native_session_id)
 
 
 async def open_session(db: AsyncSession, chat_id: uuid.UUID, native_session_id: str, path: str) -> uuid.UUID | None:

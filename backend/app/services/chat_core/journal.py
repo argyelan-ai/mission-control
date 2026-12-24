@@ -250,6 +250,10 @@ def read_piece(
                 lost=lost if isinstance(lost, int) and not isinstance(lost, bool) and 0 <= lost < MAX_N else None,
                 since=values.when(since), at=line.get("at"),
             ))
+        elif not _has_its_key(line):
+            # It can be read and says nothing that can be kept.
+            logger.warning("chat journal: line %s refused, key %.60r", n, line.get("key", line.get("turn")))
+            items.append(Gap(f"gap:{session}:b{at}", LINE_UNREADABLE, at=line.get("at")))
         else:
             items.append(line)
     end = Position(offset + used, n, _tail(before + data[:used]))
@@ -395,6 +399,13 @@ def _turn_key(line: dict[str, Any]) -> str | None:
 
 def _key_ok(kind: str, key: Any) -> bool:
     return isinstance(key, str) and len(key) <= _MAX_KEY and key.startswith(_KEYS[kind])
+
+
+def _has_its_key(line: dict[str, Any]) -> bool:
+    if line["type"] in ("turn_started", "turn_ended"):
+        return _turn_key(line) is not None
+    kind = _kind_of(line)
+    return kind is None or _key_ok(kind, line.get("key"))
 
 
 def keys_of(items: Iterable[dict[str, Any] | Gap]) -> set[str]:
