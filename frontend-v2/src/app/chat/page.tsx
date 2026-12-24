@@ -23,7 +23,7 @@ import { ChatDoorNotice as Notice } from "@/components/chat/ChatDoorNotice";
 import { coreViewHref, todaysChatHref } from "@/lib/chatDoor";
 import { rememberChat } from "@/lib/recentChats";
 import { CHAT_ENTRY_PARAM, cameFromChatList, isPhoneViewport, noteRoute, takeDirectLoad, whenAt } from "@/lib/chatHistory";
-import { setOpenChat } from "@/components/layout/useChatList";
+import { setOpenChat, useChatList } from "@/components/layout/useChatList";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
 
 // The unsent messages of this device are read at the first render: browser only.
@@ -78,6 +78,11 @@ function CoreChat() {
     retry: false,
   });
   const found = id ? list.data?.chats?.find((c) => c.id === id) : undefined;
+  // The chat list's own words for this chat: the header says the same.
+  const tCockpit = useTranslations("cockpit");
+  const sections = useChatList();
+  const entry = id ? [...sections.waiting, ...sections.today, ...sections.earlier].find((e) => e.chatId === id) : undefined;
+  const listedAs = entry ? (entry.ordinal ? tCockpit("furtherChat", { name: entry.title, n: entry.ordinal }) : entry.title) : undefined;
   // Once found in the core, the chat stays open here, whatever the list says
   // later (a failed re-read on return to the window, a moment it is missing):
   // the view itself says when it is gone. Set during render, so the view
@@ -124,6 +129,7 @@ function CoreChat() {
       <div className="flex-1 min-h-0">
         <ConversationView
           chatId={chat.id}
+          listedAs={listedAs}
           onBack={back}
           onOpenChat={(next) => router.push(coreViewHref(next))}
         />

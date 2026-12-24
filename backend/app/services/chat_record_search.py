@@ -275,4 +275,12 @@ async def search(
     for r in ranked:
         del r["_key"]
     hits = ranked[:limit]
+    if hits:
+        # The title of a hit is the one the list and the header say (title.py).
+        from app.services.chat_record import shown_titles
+
+        chats = (await session.exec(select(Chat).where(Chat.id.in_([uuid.UUID(h["chatId"]) for h in hits])))).all()
+        titles = await shown_titles(session, chats)
+        for h in hits:
+            h["chatTitle"] = titles.get(uuid.UUID(h["chatId"]), h["chatTitle"])
     return {"hits": hits, "truncated": truncated} if with_meta else hits

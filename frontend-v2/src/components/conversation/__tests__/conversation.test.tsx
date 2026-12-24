@@ -185,6 +185,22 @@ it("a chat without a title: the translated word, and nothing before it is loaded
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Chat$/);
 });
 
+it("the header says what the chat list says when the chat has no title of its own", async () => {
+  render(<NextIntlClientProvider locale="en" messages={en}><ConversationView chatId="c" listedAs="Alpha · chat 3" /></NextIntlClientProvider>);
+  await tick();
+  server.write("m", said("go", "x"));
+  await tick();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Alpha · chat 3");
+});
+
+it("a title of the chat beats the list's words", async () => {
+  server.write("m", said("go", "x"));
+  server.state = state(1, { title: "Why the importer reads twice" });
+  render(<NextIntlClientProvider locale="en" messages={en}><ConversationView chatId="c" listedAs="Alpha · chat 3" /></NextIntlClientProvider>);
+  await tick();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Why the importer reads twice");
+});
+
 it("a stop nobody could confirm can be tried again on the spot, also with text in the field", async () => {
   const cancel = vi.fn(async () => undefined);
   transport = server.transport({ cancel });

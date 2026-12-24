@@ -215,7 +215,7 @@ async def get_record_history(
     view = await chat_record.chat_view(session, chat)
     history["chat"] = {
         "id": str(chat.id),
-        "title": chat.title,
+        "title": view["title"],
         "harness": chat.harness,
         # The pick, else the runtime's current model (follow_models).
         "model": view["model"],
