@@ -155,6 +155,14 @@ async function context(more = {}) {
   return c;
 }
 
+/** A button that is shut for a moment after its card came. Playwright's own waiting
+ *  tries again and scrolls the view for it, and the view goes back under the press:
+ *  so it is only pressed once it is open. */
+async function pressOpen(button) {
+  await until(async () => !(await button.getAttribute("aria-disabled")), "the button opens", 5_000);
+  await button.click();
+}
+
 /** A page of the view with the few words a check needs. */
 async function open(chat, { on = ctx, wait = true } = {}) {
   const page = await on.newPage();
@@ -421,7 +429,7 @@ const CHECKS = {
       const next = cards.first().getByRole("button", { name: P.allow, exact: true });
       await open_(next);
       if (pause === 900) await p.shot("04o-permission-second-card");
-      await cards.first().getByRole("button", { name: P.reject, exact: true }).click();
+      await pressOpen(cards.first().getByRole("button", { name: P.reject, exact: true }));
       await p.ended(5);
       await p.page.close();
     }
@@ -541,6 +549,54 @@ const CHECKS = {
       await p.page.close();
     }
   },
+  // With raw events: Playwright's own click scrolls first, and lasts no time.
+  "a finger on a card GES-15 GES-16": async () => {
+    if (server.real) throw new NotThere("what the agent writes meanwhile is put there");
+    const p = await open("playground");
+    const put = (key, n) => dev("put", { chat: "playground", key, event: { kind: "message", role: "assistant", text: Array.from({ length: n }, (_, i) => `Line ${i}`).join("\n\n") } });
+    await put("before", 40);
+    await p.say("permit this");
+    const allow = p.page.getByRole("region", { name: M.chat.permission.heading }).getByRole("button", { name: M.chat.permission.allow, exact: true });
+    const opens = () => until(async () => !(await allow.getAttribute("aria-disabled")), "the button opens", 5_000);
+    await allow.waitFor();
+    await opens();
+    const cdp = await ctx.newCDPSession(p.page);
+    const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    const gap = () => p.page.evaluate(() => { const b = document.querySelector("[data-scroller]"); return b.scrollHeight - b.clientHeight - b.scrollTop; });
+    const drag = async (by) => {
+      if (!PHONE) {
+        await p.page.mouse.move(700, 300);
+        for (let i = 0; i < 60; i++) await p.page.mouse.wheel(0, by), await sleep(16);
+        return;
+      }
+      await touch("touchStart", 195, 300);
+      for (let i = 0; i < 80; i++) await touch("touchMove", 195, 300 - i * by), await sleep(16);
+      await touch("touchEnd");
+    };
+    assert((await gap()) <= 1, "it stands at its end");
+    await drag(-1);
+    assert((await gap()) > 30, `a slow way up is one, also while a card is open (${await gap()} px)`);
+    await p.btn(T.toEnd).click();
+    await until(async () => (await gap()) <= 1, "at its end again");
+    await opens();
+    await put("more", 1);
+    await sleep(300);
+    await opens();
+    const box = await allow.boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    if (PHONE) await touch("touchStart", x, y);
+    else await p.page.mouse.move(x, y), await p.page.mouse.down();
+    await put("more", 4);
+    await sleep(120);
+    // A pressed button shrinks a little by itself.
+    const moved = Math.abs((await allow.boundingBox()).y - box.y);
+    assert(moved < 2, `what is written meanwhile moves nothing under the finger (${moved} px)`);
+    if (PHONE) await touch("touchEnd");
+    else await p.page.mouse.up();
+    await p.ended(1);
+    assert(/allow/.test((await p.look()).entries.find((e) => e.event.kind === "request").event.answer?.choice), "and the press counts");
+    await until(async () => (await gap()) <= 1, "after it the end is followed again");
+  },
   "permission GES-16": async () => {
     if (server.real) await dev("permissions");
     const p = await open("playground");
@@ -559,7 +615,7 @@ const CHECKS = {
     assert(line.includes(T.composer.waitsAllow) && !line.includes(T.composer.waitsAbove), `the field claims no answer (${line})`);
     await p.shot("04l-permission");
     await p.field.fill("");
-    await card.getByRole("button", { name: P.reject, exact: true }).click();
+    await pressOpen(card.getByRole("button", { name: P.reject, exact: true }));
     await p.ended(1);
     const asked = async () => (await p.look()).entries.filter((e) => e.event.kind === "request").map((e) => [e.event.status, e.event.answer?.choice ?? null]);
     const [[status, choice]] = await asked();
@@ -567,7 +623,7 @@ const CHECKS = {
     assert((await p.text()).includes("It was not allowed."), "and the agent heard it");
     await p.say("permit this");
     await card.waitFor();
-    await card.getByRole("button", { name: P.allow, exact: true }).click();
+    await pressOpen(card.getByRole("button", { name: P.allow, exact: true }));
     await p.ended(2);
     assert(/allow/.test((await asked())[1][1]), "allowed once");
     const head = p.turns.last().getByRole("button").first();
@@ -1605,6 +1661,7 @@ const CHECKS = {
     await go("Red");
     const ring = await p.page.evaluate(() => { const c = getComputedStyle(document.activeElement); return c.outlineStyle !== "none" || c.boxShadow !== "none"; });
     assert(ring, "what has the focus is seen");
+    await until(async () => p.page.evaluate(() => !document.activeElement.getAttribute("aria-disabled")), "and opens a moment after it came", 5_000);
     await keys.press("Enter");
     await p.ended(1);
     if (PHONE) await p.field.focus();

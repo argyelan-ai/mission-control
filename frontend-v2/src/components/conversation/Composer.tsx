@@ -97,7 +97,7 @@ function NotOpen({ nextTry, onTry }: { nextTry: string | null; /** The server ca
   const at = Date.parse(nextTry ?? "");
   const left = at - serverNow();
   const [asked, setAsked] = useState(false);
-  const words = <span className="min-w-0 flex-1">{Number.isNaN(at) ? t("waits") : left <= 0 ? t("now") : left < 60_000 ? t("soon") : t("later", { minutes: Math.round(left / 60_000) })}</span>;
+  const words = <span className="min-w-0 flex-1 @max-[16rem]:basis-full">{Number.isNaN(at) ? t("waits") : left <= 0 ? t("now") : left < 60_000 ? t("soon") : t("later", { minutes: Math.round(left / 60_000) })}</span>;
   if (!onTry || !(left > 0)) return words;
   return (
     <>
@@ -153,7 +153,7 @@ function Status({ chat, quiet, text, gone, canAnswer, asks, elsewhere, onAnswer,
   return (
     <div className={cn(ROW, "@container flex min-h-8 shrink flex-col")}>
       <div data-region="working" role={text || stopUnconfirmed || escAgain || chat.stopHeld || notOpen ? "status" : undefined} className={cn("flex min-h-8 flex-wrap items-center gap-x-2 overflow-y-auto px-2 pt-0.5 pb-2 text-xs @max-[16rem]:px-0 md:px-1", choices && "[@container_view_(max-height:20rem)]:pb-0.5", waiting || stopUnconfirmed || notOpen || text === "gone" ? "text-ui-warn" : "text-ui-muted-foreground", waiting && !text && "font-medium")}>
-        <div className={cn("flex min-w-0 flex-1 items-center gap-2", stop && "@max-[16rem]:basis-full", choices && "[@container_view_(max-height:20rem)]:sr-only")}>{line}</div>
+        <div className={cn("flex min-w-0 flex-1 items-center gap-2 @max-[16rem]:flex-wrap", stop && "@max-[16rem]:basis-full", choices && "[@container_view_(max-height:20rem)]:sr-only")}>{line}</div>
         {stop}
         {choices ? (
           <div className="flex min-w-0 basis-full flex-wrap items-center gap-1.5 [@container_view_(max-height:20rem)]:gap-0.5 [@container_view_(max-height:20rem)]:[&_button]:py-0.5 [@container_view_(max-height:20rem)]:[&_button]:text-xs">

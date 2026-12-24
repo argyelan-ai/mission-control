@@ -227,7 +227,7 @@ export function StepRow({ step, frozen }: { step: Step; frozen: boolean }) {
     const row = (
       <>
         <span className={cn("shrink-0", active ? "text-ui-foreground" : "text-ui-foreground/80")}>{word}</span>
-        <span className={cn("min-w-0 truncate text-ui-muted-foreground", below ? "flex-1" : "shrink-[999]", MACHINE.has(step.kind) || unknown ? "font-mono text-xs" : "text-sm")}>{step.kind === "ask" ? <Asked step={step} /> : unknown ? [step.name, object].filter(Boolean).join(" · ") : object}</span>
+        <span className={cn("min-w-0 truncate text-ui-muted-foreground", below ? "flex-1 @max-[13rem]:line-clamp-3 @max-[13rem]:basis-full @max-[13rem]:whitespace-normal" : "shrink-[999]", MACHINE.has(step.kind) || unknown ? "font-mono text-xs" : "text-sm")}>{step.kind === "ask" ? <Asked step={step} /> : unknown ? [step.name, object].filter(Boolean).join(" · ") : object}</span>
         <span data-meta className={cn("min-w-0 text-xs text-ui-muted-foreground tabular-nums", below ? "basis-full pb-1 wrap-anywhere empty:hidden" : "ml-auto truncate pl-2 @max-[13rem]:ml-0 @max-[13rem]:basis-full @max-[13rem]:whitespace-normal @max-[13rem]:pl-0 @max-[13rem]:empty:hidden")}><Meta step={step} diffs={diffs} frozen={frozen} /></span>
       </>
     );

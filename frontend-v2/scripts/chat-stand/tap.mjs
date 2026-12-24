@@ -248,8 +248,9 @@ const server = createServer(async (req, res) => {
     let text = "";
     const stream = /event-stream/.test(kept["content-type"] ?? "");
     if (stream) {
-      open.add(req.socket);
-      req.socket.on("close", () => open.delete(req.socket));
+      // The answer, not its socket: a browser keeps that for its next request.
+      open.add(res);
+      res.on("close", () => open.delete(res));
     }
     back.on("data", (c) => {
       res.write(c);

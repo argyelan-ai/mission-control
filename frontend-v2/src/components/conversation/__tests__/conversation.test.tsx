@@ -1953,6 +1953,16 @@ describe("no sign of life while an answer runs", () => {
     expect(log()).not.toHaveTextContent(en.conversation.step.wasRunning);
   });
 
+  it("typing draws only the field anew, and all of them still say the same", async () => {
+    await runs(heard(58));
+    await tick(3_000);
+    fireEvent.change(document.querySelector("[data-composer] textarea")!, { target: { value: "x" } });
+    const says = () => [line()!.textContent!.includes(words(60)), document.querySelector("[data-scroller]")!.textContent!.includes(en.conversation.turn.silent)];
+    expect(says()[0]).toBe(says()[1]);
+    await tick(5_000);
+    expect(says()).toEqual([true, true]);
+  });
+
   it("a tab that comes back claims nothing until it has read what is new", async () => {
     let answer = () => {};
     const real = server.transport();
@@ -2471,4 +2481,20 @@ it.each([[{ type: "object", properties: { value: { type: "string" } } }], [null]
   await show();
   expect(screen.queryByRole("textbox", { name: en.conversation.composer.answer })).toBeNull();
   expect(document.querySelector("[data-plan]")).toHaveTextContent("# Steps");
+});
+
+it("what came of a question stands on a line of its own, whole, and the question beside its name is there in full", async () => {
+  const words = "Which of the two weather services shall the app ask first, and which one only when the first is down?";
+  server.write("t", turn("ended"), { turn: "T" });
+  server.write("q", { kind: "request", type: "question", status: "expired", message: words, schema: { type: "object", properties: { a: { type: "string" } } } } as unknown as EntryEvent, { turn: "T" });
+  await show();
+  for (const head of document.querySelectorAll<HTMLElement>("section[data-turn] button[aria-expanded=false]")) fireEvent.click(head);
+  await tick();
+  const meta = document.querySelector<HTMLElement>('[data-step="ask"] [data-meta]')!;
+  expect(meta).not.toBeEmptyDOMElement();
+  expect(meta).toHaveClass("basis-full");
+  expect(meta).not.toHaveClass("truncate");
+  expect(meta.parentElement).toHaveClass("flex-wrap");
+  expect(meta.parentElement).toHaveTextContent(words);
+  expect(meta).not.toHaveTextContent(words);
 });
