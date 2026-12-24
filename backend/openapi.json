@@ -3009,6 +3009,24 @@
         ]
       }
     },
+    "/api/v1/chat/dictation": {
+      "post": {
+        "operationId": "transcribe_api_v1_chat_dictation_post",
+        "summary": "Transcribe",
+        "tags": [
+          "chat-dictation"
+        ]
+      }
+    },
+    "/api/v1/chat/dictation/status": {
+      "get": {
+        "operationId": "status_api_v1_chat_dictation_status_get",
+        "summary": "Status",
+        "tags": [
+          "chat-dictation"
+        ]
+      }
+    },
     "/api/v1/claude-account": {
       "get": {
         "operationId": "get_claude_account_api_v1_claude_account_get",

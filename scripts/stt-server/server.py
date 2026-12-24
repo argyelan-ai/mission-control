@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import subprocess
 import tempfile
 import time
@@ -34,6 +35,9 @@ logger = logging.getLogger("mc.stt-server")
 
 MODEL_ID = "mlx-community/parakeet-tdt-0.6b-v3"
 PORT = 8585
+# Longest recording accepted, measured on the converted audio (16 kHz mono
+# 16-bit = 32000 bytes per second), so it holds for every input format.
+MAX_SECONDS = int(os.environ.get("STT_MAX_SECONDS", "600"))
 
 app = FastAPI(title="MC local STT", docs_url=None, redoc_url=None)
 _model = None
@@ -61,13 +65,17 @@ def _to_wav(data: bytes, suffix: str) -> Path:
     src = tempfile.NamedTemporaryFile(suffix=suffix or ".bin", delete=False)
     src.write(data)
     src.close()
-    dst = Path(src.name).with_suffix(".wav")
-    subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", src.name,
-         "-ar", "16000", "-ac", "1", str(dst)],
-        check=True, timeout=120,
-    )
-    Path(src.name).unlink(missing_ok=True)
+    # Never derive the target from the source name: a .wav upload would be
+    # converted onto itself and then deleted.
+    dst = Path(src.name + ".out.wav")
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", src.name,
+             "-ar", "16000", "-ac", "1", str(dst)],
+            check=True, timeout=120,
+        )
+    finally:
+        Path(src.name).unlink(missing_ok=True)
     return dst
 
 
@@ -92,11 +100,16 @@ async def transcribe(file: UploadFile = File(...), model: str = Form("")):
     try:
         suffix = Path(file.filename or "audio.bin").suffix
         wav = _to_wav(data, suffix)
+        if (wav.stat().st_size - 44) / 32000 > MAX_SECONDS:
+            return JSONResponse({"error": "too long"}, status_code=413)
         result = _load_model().transcribe(str(wav))
         text = (result.text or "").strip()
         logger.info("transcribed %dKB (%s) -> %d chars", len(data) // 1024,
                     file.filename, len(text))
         return {"text": text}
+    except subprocess.CalledProcessError:
+        # ffmpeg could not read it: the recording is the problem, not us.
+        return JSONResponse({"error": "unreadable"}, status_code=400)
     except Exception as e:  # noqa: BLE001 — one bad clip must not kill the server
         logger.exception("transcription failed")
         return JSONResponse({"error": type(e).__name__}, status_code=500)

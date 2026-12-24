@@ -224,6 +224,21 @@ class Settings(BaseSettings):
     # Model name for the stt_base_url endpoint (the server decides what it
     # does with it; empty -> jarvis_stt_model). Only relevant with stt_base_url.
     stt_model: str = ""
+    # Which speech-to-text the CHANNEL voice notes (Telegram, Slack) use.
+    # "local" -> only stt_base_url, never the cloud; "cloud" -> the OpenAI
+    # cloud with the OpenAI key, even when stt_base_url is set. Empty = the
+    # old behaviour (stt_base_url set -> local, else cloud when a key exists)
+    # kept for installs that never set this; it logs once which one it chose
+    # (ADR-119). The chat microphone does not read this: it uses
+    # dictation_provider below and never the cloud.
+    stt_provider: str = ""
+    # Dictation in the chat composer (ADR-119). One entry of the provider
+    # register in services/dictation; "local" = stt_base_url above. A name
+    # that is not registered is refused, never replaced.
+    dictation_provider: str = "local"
+    # Hard limits per recording, checked before the provider is asked.
+    dictation_max_bytes: int = 12 * 1024 * 1024
+    dictation_max_seconds: int = 600
     # Jarvis agent PBKDF2 token — the brain runs tool calls through the
     # agent-scoped API path (no auth bypass), the same token as the
     # voice_worker. Empty → inbound stays inactive.

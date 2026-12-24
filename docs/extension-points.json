@@ -1538,6 +1538,24 @@
       "registry": "backend/app/services/embedding_provider.py"
     },
     {
+      "id": "reg.speech.dictation",
+      "group": "registries",
+      "title": "A speech-to-text provider for the chat microphone",
+      "kind": "data",
+      "status": "registry",
+      "prio": "P2",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/services/dictation/__init__.py",
+          "symbol": "register"
+        }
+      ],
+      "example": "A cloud speech service the operator switches on",
+      "registry": "backend/app/services/dictation/__init__.py",
+      "note": "ADR-119: an unregistered name is refused, never replaced; no fall-back chain."
+    },
+    {
       "id": "reg.runtime.kind",
       "group": "registries",
       "title": "Runtime kind (lifecycle)",

@@ -225,6 +225,8 @@ services:
       # printenv came back empty while the unit tests were all green).
       STT_BASE_URL: ${STT_BASE_URL:-}
       STT_MODEL: ${STT_MODEL:-}
+      # "local" | "cloud" | empty (infer, and log which) — ADR-119.
+      STT_PROVIDER: ${STT_PROVIDER:-}
       # Agent bootstrap auth (PR #404 Rex review, HIGH): agents fetch their
       # tokens at startup via Bearer INTERNAL_BOOTSTRAP_SECRET
       # (docker/.env.shared via start-all.sh, written by setup.sh into .env).
@@ -584,6 +586,8 @@ services:
       JARVIS_STT_MODEL: ${JARVIS_STT_MODEL:-gpt-4o-mini-transcribe}
       STT_BASE_URL: ${STT_BASE_URL:-}
       STT_MODEL: ${STT_MODEL:-}
+      # "local" | "cloud" | empty (infer, and log which) — ADR-119.
+      STT_PROVIDER: ${STT_PROVIDER:-}
       INTERNAL_BOOTSTRAP_SECRET: ${INTERNAL_BOOTSTRAP_SECRET:-}
       JARVIS_FRONTIER_MODEL: ${JARVIS_FRONTIER_MODEL:-}
       JARVIS_FRONTIER_ENABLED: ${JARVIS_FRONTIER_ENABLED:-false}
