@@ -243,8 +243,8 @@ async def test_router_answers_a_card(auth_client, make_agent, monkeypatch):
     agent = await make_agent(name="Acp One", agent_runtime="cli-bridge")
     sent = []
 
-    async def _answer(a, eid, action, content, *, seen):
-        sent.append((eid, action, content, seen))
+    async def _answer(a, eid, action, content, *, seen, if_known):
+        sent.append((eid, action, content, seen, if_known))
         return {"status": "answered", "stopped": False}
 
     monkeypatch.setattr(mod, "answer_elicitation", _answer)
@@ -254,7 +254,7 @@ async def test_router_answers_a_card(auth_client, make_agent, monkeypatch):
     )
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"status": "answered", "stopped": False}
-    assert sent == [("el-0123456789ab", "accept", {"value": "Refine plan"}, "9f2c")]
+    assert sent == [("el-0123456789ab", "accept", {"value": "Refine plan"}, "9f2c", True)]
 
 
 async def test_router_card_refusals(auth_client, make_agent, monkeypatch):

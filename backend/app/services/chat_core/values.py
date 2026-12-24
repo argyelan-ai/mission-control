@@ -387,3 +387,10 @@ def entry(kind: str, data: Any) -> dict[str, Any]:
     return shaped(ENTRY[kind], data, _ALWAYS[kind])
 
 
+def question(data: Any) -> dict[str, Any]:
+    """What a question asks, as the chat core keeps it."""
+    asked = shaped(ASKED["question"], data, ("message", "schema"))
+    if asked.get("plan_approval") and (asked.get("plan_cut") or not isinstance(data, dict) or data.get("plan_whole") is not True):
+        # Only what is said to be whole can be approved.
+        asked = {**asked, "plan_cut": True, "schema": without_approval(asked["schema"], said=asked.get("plan_cut") is True)}
+    return asked

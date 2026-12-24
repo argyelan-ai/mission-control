@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 from datetime import datetime, timezone
@@ -18,8 +19,9 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parents[2] / "backend"))
 
 import acp_chat_events as wire  # noqa: E402
+from app.config import settings  # noqa: E402
 from app.services import omp_chat  # noqa: E402
-from app.services.chat_core import journal as core  # noqa: E402
+from app.services.chat_core import journal as core, words  # noqa: E402
 from test_acp_chat import SESSION_RESULT, make_session, read_lines  # noqa: E402
 from test_acp_chat_elicitation import ElicitingClient  # noqa: E402
 
@@ -108,6 +110,166 @@ def test_no_view_gets_a_plan_that_is_cut_and_can_be_approved(chat, chars, sign):
         assert cut is (chars > 65_536)
 
 
+def reworded(message=None, values=("Approve and execute", "Refine plan"), *, one_of=False, field="value", kind="string", plan=LONG) -> dict:
+    """omp's question as a later omp could put it."""
+    said = asks(plan)
+    choices = {"oneOf": [{"const": v, "title": v} for v in values]} if one_of else {"enum": list(values)} if kind == "string" else {}
+    return {**said, "message": message if message is not None else said["message"], "requestedSchema": {
+        "type": "object", "required": [field], "properties": {field: {"type": kind, **choices}}}}
+
+
+THREE = ("Approve and execute", "Approve and compact context", "Refine plan")
+SHOWN = asks(LONG)["message"].split("\n\n", 1)[1]
+
+
+@pytest.mark.parametrize("asked", [
+    reworded(values=THREE), reworded(one_of=True), reworded("\n  " + asks(LONG)["message"]),
+    reworded(values=THREE, one_of=True)], ids=["three choices", "oneOf", "a blank before it", "both"])
+def test_a_plan_asked_about_in_another_shape_is_whole_as_well(chat, asked):
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    chat.client.ask(7, asked)
+    card = cards(chat)[0]
+    assert card["planApproval"] is card["planWhole"] is True and card["message"].endswith("Last: delete all old notes.")
+    offers = [v for v, _ in offered(card)]
+    assert offers == [c if isinstance(c, str) else c["const"] for c in (lambda f: f.get("enum") or f["oneOf"])(asked["requestedSchema"]["properties"]["value"])]
+    # Whichever of them starts it: what is approved is what the file says now.
+    for approves in offers[:-1]:
+        (chat.plans / "notes-plan.md").write_text(LONG + f" And {approves}.")
+        assert chat.answer(cards(chat)[-1]["elicitationId"], "accept", {"value": approves})["error"] == "not_pending"
+    assert chat.client.replies == []
+    assert chat.answer(cards(chat)[-1]["elicitationId"], "accept", {"value": offers[0]})["ok"] and len(chat.client.replies) == 1
+
+
+@pytest.mark.parametrize("asked, offers", [
+    (reworded(f'Accept the plan "Notes"?\n\n{SHOWN}'), ["Refine plan"]),
+    (reworded(f"Ready to implement this plan?\n\n{SHOWN}", ("Go", "Not yet")), []),
+    (reworded(f"Shall it begin?\n\n{SHOWN}"), ["Refine plan"]),
+    (reworded(values=("Go", "Not yet")), []), (reworded("\n \n" + asks(LONG)["message"], ("Go", "Not yet")), []),
+    (reworded(values=("Refine plan", "Approve and execute")), ["Refine plan"]),
+    (reworded(kind="boolean"), []), (reworded(field="decision"), []),
+], ids=["another first word", "all words", "only the choices tell", "other choices", "blank lines before it", "another order", "yes or no", "another field"])
+def test_a_plan_asked_about_in_unknown_words_offers_only_what_is_known_not_to_start_it(chat, asked, offers):
+    """No file fits, or nobody can say which: then nothing may be approved."""
+    in_plan_mode(chat)
+    chat.client.ask(7, asked)
+    card = cards(chat)[0]
+    assert card["planApproval"] is card["planCut"] is True and [v for v, _ in offered(card)] == offers
+    assert "Step 1:" in card["message"]
+    for value in ("Approve and execute", "Go", "Not yet", "", True):
+        assert chat.answer(card["elicitationId"], "accept", {"value": value})["error"] == "bad_content", value
+    assert chat.client.replies == []
+    assert chat.answer(card["elicitationId"], "decline")["ok"]
+
+
+def in_plan_mode(sess, mode="plan"):
+    with sess._lock:
+        sess._config_options = [{"id": "mode", "currentValue": mode, "options": [{"value": "default"}, {"value": "plan"}]}]
+
+
+ORDINARY = ["Which plan should I start with?", "Ready to begin with the plan of the garden?", f"Accept this plan?\n\n{SHOWN}"]
+
+
+@pytest.mark.parametrize("message", ORDINARY)
+@pytest.mark.parametrize("beside", ["no plan", "another plan", "a folder of links"])
+def test_words_alone_make_no_approval_of_a_plan(chat, tmp_path, message, beside):
+    """Not in plan mode, and no plan it can be about: it can be answered."""
+    if beside == "another plan":
+        (chat.plans / "old-plan.md").write_text("# Something else\n\nLong ago.")
+    elif beside == "a folder of links":
+        chat.plans.rmdir()
+        chat.plans.symlink_to(tmp_path)
+    chat.client.ask(7, reworded(message, ("First", "Second")))
+    card = cards(chat)[0]
+    assert card["planApproval"] is False and not {"planCut", "planWhole"} & set(card)
+    assert chat.answer(card["elicitationId"], "accept", {"value": "Second"})["ok"] and len(chat.client.replies) == 1
+
+
+@pytest.mark.parametrize("message, field, prop, answer", [
+    ("Start the Pro plan for this workspace?", "confirm", {"type": "boolean"}, True),
+    ("Which plan shall I start with?", "plan", {"type": "string", "enum": ["Basic", "Pro"]}, "Pro"),
+    ("The plan is ready. What shall the branch be called?", "name", {"type": "string"}, "feat/x"),
+    ("Do you approve the test plan?", "value", {"type": "string", "enum": ["Yes", "No"]}, "Yes"),
+    ("Shall I begin with the floor plan or the wiring?", "value", {"type": "string", "enum": ["Floor plan", "Wiring"]}, "Wiring"),
+])
+def test_everyday_questions_that_speak_of_a_plan(chat, message, field, prop, answer):
+    (chat.plans / "old-plan.md").write_text(LONG)
+    chat.client.ask(7, {**asks(LONG), "message": message, "requestedSchema": {"type": "object", "required": [field], "properties": {field: prop}}})
+    (card,) = cards(chat)
+    assert card["planApproval"] is False
+    assert chat.answer(card["elicitationId"], "accept", {field: answer})["ok"] and len(chat.client.replies) == 1
+
+
+def test_a_question_with_one_of_the_known_choices_stays_closed(chat):
+    """On purpose: "Refine plan" is omp's own word for a plan, so this may be
+    one in other words, and which choice is the yes nobody can say. It can be
+    refused."""
+    chat.client.ask(7, reworded("How shall I go on?", ("Refine plan", "Stop")))
+    (card,) = cards(chat)
+    assert card["planApproval"] is True and offered(card) == [("Refine plan", "plan_refine")]
+    assert chat.answer(card["elicitationId"], "accept", {"value": "Stop"})["error"] == "bad_content"
+    assert chat.answer(card["elicitationId"], "decline", None)["ok"]
+
+
+@pytest.mark.parametrize("word", ["refine plan", "REFINE PLAN", "Refine the plan", "Refine and execute"])
+def test_a_refine_in_another_spelling_may_start_it(chat, word):
+    """Only the very word is known to start nothing."""
+    chat.client.ask(7, reworded(values=("Approve and execute", word)))
+    assert cards(chat)[0]["planCut"] is True and offered(cards(chat)[0]) == []
+    assert wire.starts_a_plan(word) and not wire.starts_a_plan("Refine plan")
+
+
+@pytest.mark.parametrize("why", ["plan mode", "chosen, not heard yet", "its plan is there", "a plan nobody can read", "too many plans"])
+def test_words_and_a_plan_it_can_be_about_make_one(chat, tmp_path, monkeypatch, why):
+    message = ORDINARY[2]
+    if why == "plan mode":
+        in_plan_mode(chat)
+    elif why == "chosen, not heard yet":
+        chat._choices["mode"] = "plan"
+    elif why == "its plan is there":
+        (chat.plans / "notes-plan.md").write_text(LONG + " And more.")
+    elif why == "a plan nobody can read":
+        (chat.plans / "notes-plan.md").symlink_to(tmp_path / "gone.md")
+    else:
+        monkeypatch.setattr(wire, "_PLANS", 1)
+        for n in range(2):
+            (chat.plans / f"{n}-plan.md").write_text("# Something else")
+    chat.client.ask(7, reworded(message, ("First", "Second")))
+    assert cards(chat)[0]["planApproval"] is cards(chat)[0]["planCut"] is True and offered(cards(chat)[0]) == []
+
+
+def test_a_question_that_shows_nothing_is_about_no_file(chat, tmp_path):
+    (chat.plans / "notes-plan.md").symlink_to(tmp_path / "gone.md")
+    (chat.plans / "other-plan.md").write_text("")
+    chat.client.ask(7, reworded(ORDINARY[0], ("First", "Second")))
+    assert cards(chat)[0]["planApproval"] is False
+
+
+@pytest.mark.parametrize("message, field", [
+    ("Which plan do you want?", "value"), ("Basic or Pro plan?", "value"), ("Approve the pull request?", "value"),
+    ("The planet: approve?", "value"), ('Approve plan "Notes" and start implementation?', "q0"), ("Approve this plan?", "q0"),
+    ("Which one?\n\nApprove the plan first.", "value")])
+def test_an_ordinary_question_stays_one(chat, message, field):
+    """The agent's own questions have fields of their own (`q0`)."""
+    chat.client.ask(7, reworded(message, ("One", "Two"), field=field))
+    assert cards(chat)[0]["planApproval"] is False and cards(chat)[0]["schema"]["properties"][field]["enum"] == ["One", "Two"]
+
+
+def test_these_are_the_words_of_the_omp_that_is_pinned():
+    """A new omp can put it differently, and nobody would notice: look at its
+    question (`Approve plan "`, the two choices), run the plan tests of
+    test_chat_messages_real_omp.py, then write its version there."""
+    pinned = json.loads((HERE.parents[1] / "cli-versions.json").read_text())["omp"]["version"]
+    assert wire.PLAN_WORDS_OF == pinned
+
+
+@pytest.mark.skipif(not os.environ.get("MC_OMP_IMAGE"), reason="MC_OMP_IMAGE names no image")
+def test_omp_itself_has_these_words():
+    for said in ('Approve plan "', '" and start implementation?', *wire.PLAN_CODES):
+        found = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "grep", os.environ["MC_OMP_IMAGE"],
+                                "-aqF", said, "/usr/local/bin/omp"], timeout=120)
+        assert found.returncode == 0, said
+
+
 def test_whole_is_a_word_of_its_own(chat):
     """What an older daemon wrote does not say it, and then nobody approves."""
     (chat.plans / "notes-plan.md").write_text(LONG)
@@ -116,7 +278,7 @@ def test_whole_is_a_word_of_its_own(chat):
     (chat.plans / "notes-plan.md").unlink()
     chat.client.ask(2, asks(LONG))
     assert "planWhole" not in cards(chat)[1] and cards(chat)[1]["planCut"] is True
-    chat.client.ask(3, {**asks(LONG), "message": "Which one?"})
+    chat.client.ask(3, reworded("Which one?", ("One", "Two")))
     assert not {"planWhole", "planCut"} & set(cards(chat)[2])
 
 
@@ -137,6 +299,47 @@ def test_the_state_knows_a_card_before_anybody_sees_it(chat, monkeypatch):
     chat.answer(cards(chat)[0]["elicitationId"], "accept", {"value": "Approve and execute"})
     chat._ask_permission(9, {"title": "$ ls", "tool_kind": "execute", "input": {"command": "ls"}, "choices": [{"id": "a", "name": "Yes", "kind": "allow_once"}]}, None)
     assert known == [True, True, True]
+
+
+def fingerprints(sess) -> list:
+    """Of the last question, as today's view and as the new one have it."""
+    (*_, today), *entry = received(sess)
+    return [today.get("fingerprint"), *(words.fingerprint(words.asked_of(e)) for *_, e in entry)]
+
+
+@pytest.mark.parametrize("sign", ["a", "\u202e", "\U0001f600", "\x00", "\r\n"], ids=["letters", "hidden", "four bytes", "nothing", "windows"])
+@pytest.mark.parametrize("asked", [asks, lambda plan: reworded(values=("Go", "Not yet"), plan=plan), lambda plan: asks(plan, title="a\u202eb")],
+                         ids=["omp's words", "other words", "an odd title"])
+@pytest.mark.parametrize("certain", [True, False], ids=["whole", "not certain"])
+def test_todays_card_names_the_plan_as_the_chat_core_does(chat, monkeypatch, sign, asked, certain):
+    """What it sends back with a yes is compared there."""
+    monkeypatch.setattr(settings, "chat_core_mode", "on")
+    monkeypatch.setattr(settings, "chat_record_enabled", True)
+    plan = "\n".join(f"Step {i}: {sign * 5}." for i in range(400))
+    if certain:
+        (chat.plans / "notes-plan.md").write_bytes(plan.encode())
+    chat.client.ask(1, asked(plan))
+    today, *core_ = fingerprints(chat)
+    assert core_ == ([today] if chat._journal is not None else [])
+    assert (today is not None) is (chat._journal is not None), "nobody could compare it without the journal"
+    if certain:
+        (chat.plans / "notes-plan.md").write_bytes((plan + " More.").encode())
+        chat.answer(cards(chat)[0]["elicitationId"], "accept", {"value": cards(chat)[0]["schema"]["properties"]["value"]["oneOf"][0]["const"]})
+        assert len(cards(chat)) == 2 and (today is None or fingerprints(chat)[0] != today)
+
+
+@pytest.mark.parametrize("why", ["the core is off", "the journal is broken", "an ordinary question"])
+def test_todays_card_names_nothing_that_could_not_be_compared(chat, monkeypatch, why):
+    """Else every yes to it would be refused."""
+    monkeypatch.setattr(settings, "chat_core_mode", "off" if why == "the core is off" else "on")
+    monkeypatch.setattr(settings, "chat_record_enabled", True)
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    if why == "the journal is broken":
+        chat._journal_problem = {"code": "journal_error"}
+    chat.client.ask(1, asks(LONG) if why != "an ordinary question" else reworded("Which one?", ("One", "Two")))
+    parse = omp_chat.OmpLineParser()
+    [card] = [e for line in chat.transcript_path.read_text().splitlines() for e in parse(line) if e["kind"] == "elicitation"]
+    assert "fingerprint" not in card
 
 
 def test_what_is_whole_is_said_by_one_number():
@@ -395,6 +598,15 @@ def test_a_plan_that_changes_while_the_card_is_open_is_a_new_question(chat):
     assert chat.answer(now["elicitationId"], "accept", {"value": "Approve and execute"})["ok"] and len(chat.client.replies) == 1
 
 
+@pytest.mark.parametrize("value", ["Approve", ["Approve and execute"], None, True])
+def test_a_word_that_is_no_choice_does_not_end_the_card(chat, value):
+    (chat.plans / "notes-plan.md").write_text(LONG)
+    chat.client.ask(7, asks(LONG))
+    (chat.plans / "notes-plan.md").write_text(LONG + " More.")
+    assert chat.answer(cards(chat)[0]["elicitationId"], "accept", {"value": value})["error"] == "bad_content"
+    assert len(cards(chat)) == 1 and len(chat.state()["elicitations"]) == 1
+
+
 def test_a_plan_that_is_gone_can_only_be_refined(chat):
     file = chat.plans / "notes-plan.md"
     file.write_text(LONG)
@@ -415,9 +627,9 @@ def test_a_no_does_not_ask_whether_it_changed(chat, action, content):
     assert chat.answer(cards(chat)[0]["elicitationId"], action, content)["ok"] and len(chat.client.replies) == 1
 
 
-def test_words_of_another_version_have_no_code_and_the_first_is_the_yes(chat):
+def test_words_of_another_version_have_no_code_and_need_a_plan_that_is_certain(chat):
     chat.client.ask(7, asks(LONG, values=("Go", "Wait")))
-    assert offered(cards(chat)[0]) == [("Wait", None)]
+    assert offered(cards(chat)[0]) == [], "nobody knows which one is the yes"
     (chat.plans / "notes-plan.md").write_text(SHORT)
     chat.client.ask(8, asks(SHORT, values=("Go", "Wait")))
     assert offered(cards(chat)[1]) == [("Go", None), ("Wait", None)]

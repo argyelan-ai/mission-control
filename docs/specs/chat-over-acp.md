@@ -823,6 +823,13 @@ without it (an older agent image cut every card at 4,000 characters without a wo
 behind the daemon takes less, and one that had to cut would set `planCut` and take the choice away as well. `planTitle` is the title
 by itself (300 characters), and the choices have a `code` when they are omp's known words. When somebody approves, the file is read again: a plan that is another
 one by then ends the card as `expired` with the reason `plan_changed` (`reason` in both views), and the new plan is a new question for the same request of omp.
+After the yes omp reads the file a moment later, and nobody sees what is changed in it from then on.
+What counts as such a question is generous, because a later omp can put it differently and an ordinary question would offer to approve twelve lines:
+it has omp's sentence or one of the known choices, in whatever shape; or its first line speaks of a plan and of starting it, and there is one now: the chat
+is in plan mode, or the question can be showing a plan of this session. Else it stays an ordinary question that can be answered. The agent's own
+questions (fields `q0`, …) are none. What is
+offered is strict: every choice when the plan is certain, else only one that is known not to start it. That can be none, and the card can still be
+declined or cancelled. A test goes red with every new pinned omp until somebody has looked at its words (`PLAN_WORDS_OF`).
 
 A permission omp asks for (`session/request_permission`) becomes the same line with `permission: true`, one field `choice`, and what
 the agent wants to do as `input`: whole, or, over 64 Ki characters, nested too deep or without any content, `inputCut: true`. `message` is only its title, at
@@ -830,7 +837,12 @@ most 200 characters. It ends with `…` when the daemon cut it; omp cuts a title
 **`covers`** says for what: `{"tool": "bash", "until": "session"}` means that every use of this tool is allowed from now on, whatever the command, until
 omp's session ends. `tool` is null when nobody knows it.
 
-The event has the `fingerprint` of the request, the same as the entry of the chat core. `accept` sends it back as `question`; without it, or
+A plan's event has a `fingerprint` as well, the same as the entry of the chat core, when the server can compare it: the daemon has written the
+question into the journal (`recorded: true`) and MC reads journals. Sent back with the yes, another plan is refused (409 `question_changed`).
+When MC does not know the question (the chat core is behind, cannot read, or is not there), today's route passes the yes on, and the daemon decides: it
+compares the file in any case. A permission is never allowed without the comparison.
+
+A permission's event has the `fingerprint` of the request, the same as the entry of the chat core. `accept` sends it back as `question`; without it, or
 with another one, the answer is 409 `question_changed`. `decline` and `cancel` need none. The same call asked again is another request
 with an id of its own (`perm:<turn>:<call>:2`), so an answer that is still on its way for the first is `elicitation_not_pending`.
 

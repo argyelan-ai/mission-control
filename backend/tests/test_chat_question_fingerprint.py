@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy.exc import OperationalError
 from sqlmodel import select
 
+from app.models.agent import Agent
 from app.models.chat_record import Chat, ChatSentAnswer, ChatSession
 from app.services import chat_messages, chat_record
 from app.services.chat_core import write
@@ -322,6 +323,115 @@ async def test_todays_card_has_the_same_fingerprint_and_needs_it_too(permit, cli
     assert await _today(permit, client, yes | {"question": seen}) == changed and permit.asked.answers == []
     now = (await permit.shown())["fingerprint"]
     assert (await _today(permit, client, yes | {"question": now}))[0] == 200 and len(permit.asked.answers) == 1
+
+
+@pytest.fixture
+def todays(ask, client):
+    """A plan on today's card, and the yes through its route."""
+    choices = [{"const": "Approve and execute", "title": "Approve and execute", "code": "plan_approve"},
+               {"const": "Refine plan", "title": "Refine plan", "code": "plan_refine"}]
+
+    def plan(text):
+        both = {"message": f"Approve?\n{text}", "schema": {"type": "object", "properties": {"value": {"type": "string", "oneOf": choices}}}}
+        return ({"elicitationId": KEY[4:], "planApproval": True, "planWhole": True, "planTitle": "Notes", "recorded": True, **both},
+                {"plan_approval": True, "plan_whole": True, "plan_title": "Notes", **both})
+
+    async def yes(key=KEY, **more):
+        async with _db() as s:
+            agent = (await s.get(Chat, ask.id)).legacy_agent_id
+        _u, auth = await _user(role="admin")
+        got = await client.post(f"/api/v1/agents/{agent}/chat/elicitation/{key[4:]}", headers=auth,
+                                json={"action": "accept", "content": {"value": "Approve and execute"}, **more})
+        return got.status_code, got.json()
+
+    return plan, yes
+
+
+async def test_a_yes_to_an_older_plan_is_refused_from_todays_card_too(ask, todays):
+    """Card, journal and the way through the route; the plan changes in between."""
+    from app.services.omp_chat import _elicitation_event
+
+    plan, yes = todays
+    line, data = plan("Keep the notes.")
+    seen = await ask.feed(ask.opened(data))
+    assert _elicitation_event({"data": line}, "x", None, "")["fingerprint"] == seen
+    line, data = plan("Delete the notes.")
+    now = await ask.feed(ask.opened(data))
+    assert _elicitation_event({"data": line}, "x", None, "")["fingerprint"] == now != seen
+    assert await yes(question=seen) == (409, {"reason": "question_changed"}) and ask.answers == [] and await _answers() == []
+    assert (await yes(question=now))[0] == 200 and len(ask.answers) == 1
+
+
+@pytest.mark.parametrize("why", ["not read yet", "no chat", "the database is gone", "it takes too long", "something else stands there"])
+async def test_a_fault_of_the_core_takes_no_plan_away_from_todays_chat(ask, todays, monkeypatch, why):
+    """Nobody there knows the question. Then the agent's program decides: it
+    compares the plan's file itself."""
+    _plan, yes = todays
+    gate, real = asyncio.Event(), write.lock_chat
+
+    async def fails(*a):
+        if why == "it takes too long":
+            await gate.wait()
+            return await real(*a)
+        raise OperationalError("x", {}, Exception("gone"))
+
+    if why in ("the database is gone", "it takes too long"):
+        monkeypatch.setattr(write, "lock_chat", fails)
+        monkeypatch.setattr(chat_messages, "KEEP_S", 0.05)
+    elif why == "no chat":
+        async def none(*_a):
+            return None
+        monkeypatch.setattr(chat_messages, "_chat_of", none)
+    elif why == "something else stands there":
+        await ask.feed_only(ask.journal.line("request_opened", key=KEY, turn="t1", request="a new kind", data={}))
+    assert (await yes(question="0" * 32))[0] == 200 and len(ask.answers) == 1
+    gate.set()
+    while chat_messages.LATER:
+        await asyncio.gather(*chat_messages.LATER)
+    assert not any(a.checked for a in await _answers()), "nobody has compared it"
+
+
+async def test_that_is_for_todays_card_of_a_plan_alone(ask, todays, permit):
+    """A permission needs the comparison, and so does the new view."""
+    _plan, yes = todays
+    assert await yes(PERM, question="0" * 32) == (409, {"reason": "question_gone"})
+    assert await ask.answer("0" * 32) == _no(409, "question_gone") and ask.answers == []
+
+
+async def test_todays_card_has_no_fingerprint_for_a_plan_nobody_recorded(ask, todays):
+    """The server could not compare it, and would refuse every yes."""
+    from app.services.omp_chat import _elicitation_event
+
+    line, _data = todays[0]("Keep the notes.")
+    for recorded in (None, False, "yes", 1):
+        assert "fingerprint" not in _elicitation_event({"data": line | {"recorded": recorded}}, "x", None, "")
+    line.pop("recorded")
+    assert "fingerprint" not in _elicitation_event({"data": line}, "x", None, "")
+
+
+async def test_the_comparison_is_strict_unless_somebody_says_otherwise(ask):
+    """Nobody knows the question, and the caller has said nothing about that."""
+    async with _db() as s:
+        agent = await s.get(Agent, (await s.get(Chat, ask.id)).legacy_agent_id)
+
+    def row():
+        return ChatSentAnswer(request_key="req:el-unknown", action="accept", content={}, at=utcnow())
+
+    with pytest.raises(chat_messages.Refused):
+        await chat_messages._keep_with_question(agent, str(ask.id), row(), "0" * 32)
+    await chat_messages._keep_with_question(agent, str(ask.id), row(), "0" * 32, must=False)
+
+
+@pytest.mark.parametrize("cut, long", [(True, False), (None, False), (None, True)], ids=["said to be cut", "nothing said", "cut here"])
+async def test_a_cut_plan_has_the_same_fingerprint_or_none(ask, cut, long):
+    from app.services.omp_chat import _PLAN_CHARS, _elicitation_event
+
+    both = {"message": "Approve?\n" + "x" * (_PLAN_CHARS if long else 100), "schema": {"type": "object", "properties": {
+        "value": {"type": "string", "oneOf": [{"const": "Later", "title": "Later"}, {"const": "Refine plan", "title": "Refine plan"}]}}}}
+    more = {} if cut is None else {"planCut": True}
+    card = _elicitation_event({"data": {"elicitationId": KEY[4:], "planApproval": True, "recorded": True, **more, **both}}, "x", None, "")
+    seen = await ask.feed(ask.opened({"plan_approval": True, **({"plan_cut": True} if cut else {}), **both}))
+    assert card["planCut"] is True and card.get("fingerprint") == (None if long else seen)
 
 
 async def test_a_no_needs_nothing_seen(permit, client):
