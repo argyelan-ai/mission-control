@@ -9,13 +9,16 @@
  * line leaves the text, and the message carries the attachment's id. A line
  * without its file (none was handed over) stays in the text.
  *
- * Its message id is kept until the line went through: a repeat of the same
- * words into the same chat (an answer that was lost) carries the same id, so
- * the core stores it once. Other words, or the same words once they arrived,
- * are a new message.
+ * Its message id is kept until the caller has heard that the line went
+ * through (`forgetCoreSend`): a repeat of the same words into the same chat
+ * (an answer that was lost, a send aborted at its limit that the server
+ * stored all the same) carries the same id, so the core stores it once.
+ * Pictures already uploaded for those words are not uploaded again. Other
+ * words, or the same words once forgotten, are a new message.
  */
 import { splitAttachments } from "@/components/chat/attachments";
 import { httpTransport } from "@/lib/chatCore/transport";
+import type { SentAttachment } from "@/lib/chatCore/types";
 
 export interface CoreFile {
   path: string;
@@ -23,6 +26,16 @@ export interface CoreFile {
 }
 
 const tried = new Map<string, string>();
+/** Uploads done for a key's words, by path: a repeat sends the same ones. */
+const uploaded = new Map<string, Map<string, SentAttachment>>();
+
+const keyOf = (chatId: string, body: string) => `${chatId}\n${body}`;
+
+/** The caller heard the line arrive: the same words again are a new message. */
+export function forgetCoreSend(chatId: string, body: string): void {
+  tried.delete(keyOf(chatId, body));
+  uploaded.delete(keyOf(chatId, body));
+}
 
 export async function sendIntoCoreChat(chatId: string, body: string, files: CoreFile[] = [], signal?: AbortSignal): Promise<void> {
   const parsed = splitAttachments(body);
@@ -33,13 +46,19 @@ export async function sendIntoCoreChat(chatId: string, body: string, files: Core
   });
   const left = parsed.attachments.filter((a) => !byPath.has(a.path)).map((a) => `[Anhang: ${a.path}]`); // lang-de-ok
   const text = [parsed.text.trim(), ...left].filter(Boolean).join("\n");
-  const key = `${chatId}\n${body}`;
+  const key = keyOf(chatId, body);
   const messageId = tried.get(key) ?? crypto.randomUUID();
   tried.set(key, messageId);
   const transport = httpTransport(chatId);
   const abort = signal ?? new AbortController().signal;
-  const attachments = [];
-  for (const c of carried) attachments.push(await transport.upload(c.file, abort));
+  const done = uploaded.get(key) ?? new Map<string, SentAttachment>();
+  uploaded.set(key, done);
+  const attachments: SentAttachment[] = [];
+  for (const c of carried) {
+    const had = done.get(c.path);
+    const one = had ?? (await transport.upload(c.file, abort));
+    done.set(c.path, one);
+    attachments.push(one);
+  }
   await transport.send({ messageId, text, attachments });
-  tried.delete(key);
 }

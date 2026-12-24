@@ -16,7 +16,8 @@ import { AgentChip } from "@/components/chat/AgentChip";
 import { DraftViewChoice, type DraftView } from "@/components/chat/DraftViewChoice";
 import { coreDoorFor, coreViewHref } from "@/lib/chatDoor";
 import { ChatDoorNotice } from "@/components/chat/ChatDoorNotice";
-import { sendIntoCoreChat } from "@/lib/coreChatStart";
+import { forgetCoreSend, sendIntoCoreChat } from "@/lib/coreChatStart";
+import { Refused, Unreachable } from "@/lib/chatCore/transport";
 import type { SentFile } from "@/components/chat/Composer";
 import { useChatViewPreview } from "@/hooks/useChatViewPreview";
 import { defaultNewChatAgent, handOverFirstMessage, newChatChoices } from "@/lib/chatList";
@@ -190,18 +191,29 @@ const CORE_REFUSALS = [
  *  (which says whether it lives in the chat core) before it opens as today. */
 const DOOR_WAIT_MS = 2_000;
 
+/** The reason a refusal carries: the core's transport keeps it in `reason`
+ *  (Refused) or in what the server said (Unreachable, a 5xx); the record's
+ *  API puts it in the message. */
+function refusalOf(err: unknown): string {
+  if (err instanceof Refused) return err.reason;
+  if (err instanceof Unreachable && typeof err.said.reason === "string") return err.said.reason;
+  return err instanceof Error ? err.message : "";
+}
+
 /** How long the first send waits for the record to make the chat before it
  *  gives the text back — a hanging request must never lock the draft. */
 const NEW_CHAT_TIMEOUT_MS = 15_000;
 /** An agent that is still starting gets the first line once more after this. */
 const NEW_CHAT_START_RETRY_MS = 3_000;
 
+const NO_ANSWER = "new chat: no answer in time";
+
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     p,
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("new chat: no answer in time")), ms);
+      timer = setTimeout(() => reject(new Error(NO_ANSWER)), ms);
     }),
   ]).finally(() => clearTimeout(timer));
 }
@@ -266,7 +278,10 @@ function SessionsPageContent() {
     const timer = setTimeout(() => setDoorWaited(true), DOOR_WAIT_MS);
     return () => clearTimeout(timer);
   }, [doorListAsked]);
-  const doorListPending = doorListAsked && !doorWaited && chatViewPreview.on;
+  // An admin whose setting is not read yet may have the preview on: the door
+  // waits for the list too, within the same bound (it never adds a request).
+  const settingUnknown = !chatViewPreview.known && !chatViewPreview.failed;
+  const doorListPending = doorListAsked && !doorWaited && (chatViewPreview.on || settingUnknown);
   // The list could not be read (not: the record is off, 404). A further chat
   // (`&chat=`) may then live in the core, which today's view cannot read: it
   // would drop the chat and show another one. So it waits, says so, and
@@ -979,8 +994,14 @@ function SessionsPageContent() {
     let canMake = newChatsOn;
     if (!recordKnown && isAdmin) {
       try {
-        canMake = recordOnOf(await qc.fetchQuery(recordQuery), false);
-      } catch {
+        canMake = recordOnOf(await withTimeout(qc.fetchQuery(recordQuery), NEW_CHAT_TIMEOUT_MS), false);
+      } catch (err) {
+        // No answer at all in time: the text comes back, nothing is sent
+        // (it would hang the next send too). A read that failed sends as before.
+        if (err instanceof Error && err.message === NO_ANSWER) {
+          if (stillDrafting()) notify.error(tCockpit("newChatFailed"));
+          throw err;
+        }
         canMake = false;
       }
     }
@@ -1019,15 +1040,17 @@ function SessionsPageContent() {
     try {
       if (draftChat.current?.agentId !== agent.id || draftChat.current.core !== intoCore) {
         const making = intoCore ? beginInCore(agent.id) : api.chatRecord.createChat(agent.id);
-        const made = withTimeout(making, NEW_CHAT_TIMEOUT_MS).then((c) => c.id);
+        const made = making.then((c) => c.id);
         const entry = { agentId: agent.id, core: intoCore, chatId: made };
         draftChat.current = entry;
         // A chat that could not be made is not kept: the next try asks again.
+        // One that only took longer than the limit stays: the next try waits
+        // for it instead of beginning a second one.
         made.catch(() => {
           if (draftChat.current === entry) draftChat.current = null;
         });
       }
-      const id = await draftChat.current!.chatId;
+      const id = await withTimeout(draftChat.current!.chatId, NEW_CHAT_TIMEOUT_MS);
       if (intoCore) {
         // A chat in the core: its first line goes through the core, and it
         // opens in the new view (which reads it from the record — no
@@ -1035,7 +1058,16 @@ function SessionsPageContent() {
         // The same limit as the creation's (and one more for each picture,
         // uploaded into the chat first): a line that hangs gives the text
         // back and does not hold the next send.
-        await withTimeout(sendIntoCoreChat(id, text, files), NEW_CHAT_TIMEOUT_MS * (1 + files.length));
+        // At the limit the send is aborted; its message id is kept, so a
+        // repeat that the server already stored late is known as the same.
+        const stop = new AbortController();
+        try {
+          await withTimeout(sendIntoCoreChat(id, text, files, stop.signal), NEW_CHAT_TIMEOUT_MS * (1 + files.length));
+        } catch (err) {
+          stop.abort();
+          throw err;
+        }
+        forgetCoreSend(id, text);
         void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
         if (!stillDrafting()) return;
         rememberChat({ kind: "agent", id: agent.id });
@@ -1057,7 +1089,7 @@ function SessionsPageContent() {
       // The core refused to begin it, with its reason: it stopped between the
       // look and the send (409 `core_is_not_on`), the agent keeps no journal
       // (409 `no_journal`), or nobody could ask it (503 `agent_unreachable`).
-      const said = intoCore && err instanceof Error ? CORE_REFUSALS.find(([reason]) => err.message.includes(reason)) : undefined;
+      const said = intoCore ? CORE_REFUSALS.find(([reason]) => refusalOf(err).includes(reason)) : undefined;
       if (stillDrafting()) {
         if (said) setDraftRefusal(tChatView(said[1]));
         else notify.error(tCockpit("newChatFailed"));

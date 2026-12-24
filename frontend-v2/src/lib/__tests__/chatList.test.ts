@@ -216,6 +216,11 @@ describe("buildChatList — further chats of an agent (chats slice S2)", () => {
     expect(list.filter((e) => e.key.startsWith("chat:")).map((e) => e.chatId)).toEqual(["c-o"]);
   });
 
+  it("a chat of the core gets its row whatever its harness (the core keeps it)", () => {
+    const list = buildChatList(input({ recordChats: [rec({ id: "c-hc", harness: "hermes", core: true }), rec({ id: "c-h", harness: "hermes" })] }));
+    expect(list.filter((e) => e.key.startsWith("chat:")).map((e) => e.chatId)).toEqual(["c-hc"]);
+  });
+
   it("a chat with its own title keeps it and gets no number", () => {
     const [row] = buildChatList(input({ recordChats: [rec({ id: "c-9", title: "Refactor" })] }))
       .filter((e) => e.key === "chat:c-9");

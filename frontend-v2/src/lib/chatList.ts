@@ -161,7 +161,8 @@ export function buildChatList(input: ChatListInput, now: Date = new Date()): Cha
   // order (the record sorts by activity, so writing in one chat would
   // renumber the others). The agent's default chat IS the agent row; an
   // archived chat, one of an agent not listed, or one of a harness whose
-  // daemon holds no further chats (only omp does) shows nothing.
+  // daemon holds no further chats (only omp does; a chat of the core is
+  // listed whatever its harness) shows nothing.
   const listed = new Map(
     input.agents.filter((a) => a.status !== "archived").map((a) => [a.id, a] as const),
   );
@@ -169,7 +170,9 @@ export function buildChatList(input: ChatListInput, now: Date = new Date()): Cha
     (c) =>
       !c.agentDefault &&
       !c.archived &&
-      c.harness === FURTHER_CHAT_HARNESS &&
+      // A chat of the core is listed whatever its harness: the core said it
+      // keeps it (it refuses a harness without a journal).
+      (c.harness === FURTHER_CHAT_HARNESS || c.core === true) &&
       c.legacyAgentId &&
       listed.has(c.legacyAgentId),
   );

@@ -70,6 +70,24 @@ describe("/chat — one chat in the new view", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it("a cached `core: false` while the list is read again (the chat moved into the core a moment ago): opening, then the new view — never sent back to today's view", async () => {
+    let answer: (v: unknown) => void = () => {};
+    vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise((r) => { answer = r; }) as never);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(RECORD_CHATS_QUERY_KEY, { chats: [row({ core: false })], enabled: true, coreOn: true });
+    render(
+      <QueryClientProvider client={qc}>
+        <CoreChatPage />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId("core-chat-loading")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(nav.replaced).toEqual([]);
+    answer({ chats: [row({})], enabled: true, coreOn: true });
+    expect(await screen.findByTestId("conversation-view")).toHaveAttribute("data-chat", "c-1");
+    expect(nav.replaced).toEqual([]);
+  });
+
   it.each([
     ["the re-read fails (503, a return to the window)", () => Promise.reject(new Error("API 503: down"))],
     ["the re-read lacks the chat for a moment", () => Promise.resolve({ chats: [], enabled: true, coreOn: true })],

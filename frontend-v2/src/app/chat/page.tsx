@@ -87,7 +87,9 @@ function CoreChat() {
   const chat = found?.core === true ? found : kept?.id === id ? kept : found;
   const inCore = chat?.core === true;
   // Not a chat of the core: on to its own view (replace, so back skips this).
-  const elsewhere = chat && !inCore ? todaysChatHref(chat) : null;
+  // Only on a fresh answer: a cached `core: false` while the list is read
+  // again may be a chat that moved into the core a moment ago.
+  const elsewhere = chat && !inCore && !list.isFetching ? todaysChatHref(chat) : null;
   useEffect(() => {
     if (elsewhere) router.replace(elsewhere);
   }, [elsewhere, router]);
@@ -113,7 +115,7 @@ function CoreChat() {
   if (!chat && list.isFetching) return <Notice testId="core-chat-loading" text={t("loading")} />;
   if (!chat) return <Notice testId="core-chat-not-found" text={t("notFound")} />;
   if (!inCore) {
-    return elsewhere ? <Notice testId="core-chat-loading" text={t("loading")} /> : <Notice testId="core-chat-no-place" text={t("noPlace")} />;
+    return elsewhere || list.isFetching ? <Notice testId="core-chat-loading" text={t("loading")} /> : <Notice testId="core-chat-no-place" text={t("noPlace")} />;
   }
   // No line of our own while the core is off: the view says it under its
   // header (the entries come with state.paused) and closes sending.
