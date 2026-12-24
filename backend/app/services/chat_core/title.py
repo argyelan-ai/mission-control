@@ -28,7 +28,7 @@ _LOOK = 30
 _HEAD = 4000
 
 _COMMAND = re.compile(r"/[A-Za-z][\w:-]*(\s|$)")
-_FILE = re.compile(r"\[Anhang: [^\n]*\]\s*$")
+_FILE = re.compile(r"\[(?:Attachment|Anhang): [^\n]*\]\s*$")
 _LINE = re.compile(r"^\s*(?:(?:#{1,6}|>|[-*+]|\d{1,3}[.)])\s+)+(?:\[[ xX]\]\s+)?")
 _RULE = re.compile(r"^\s*(?:`{3,}.*|~{3,}.*|[-*_=]{3,}|\|?[\s:|-]+\|?)\s*$")
 _LINK = re.compile(r"!?\[([^\[\]\n]*)\]\([^()\s]*(?:\s\"[^\"\n]*\")?\)")

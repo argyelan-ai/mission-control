@@ -169,8 +169,8 @@
    {"id": "chat-attachments", "label": "Images / attachments into the chat", "cells": {
     "claude": {"status": "open", "note": "attachments arrive as a `[Anhang: <path>]` text line; whether the model sees the image is unmeasured"},
     "openclaude": {"status": "open", "note": "same as claude"},
-    "omp": {"status": "open", "note": "same text line; ADR-090 lists 'send an image' (P5) as a package, not found built", "evidence": ["docs/decisions/090-chat-as-remote-control.md:88"]},
-    "hermes": {"status": "open", "note": "same as omp"},
+    "omp": {"status": "partial", "note": "chats of the chat core: each file is copied to `attachments/<file id>/<name>` in the working folder and named with that path, its name, type and size (ADR-119); measured with the real omp in a throwaway container, not live yet. Pictures do not go as image content; other chats keep the `[Anhang: <path>]` line", "evidence": ["backend/app/services/chat_attachment_shelf.py:52-68"]},
+    "hermes": {"status": "open", "note": "the chat core copies the file into its working folder on the Mac and names it by that path (ADR-119); not measured"},
     "kimi": {"status": "no", "note": "input reaches the container TUI, but there is no transcript adapter — the chat shows nothing", "since": "2026-11-02", "recheck": "kimi entry in transcript_adapters._BUILDERS", "evidence": ["backend/app/services/transcript_adapters.py:366-376"]},
     "grok": {"status": "no", "note": "no transcript adapter and no chat input channel", "since": "2026-11-02", "recheck": "grok in transcript_adapters._BUILDERS or acp_chat_transport.headless_chat_kind", "evidence": ["backend/app/services/transcript_adapters.py:343-353", "backend/app/services/agent_chat_input.py:651-656"]},
     "jarvis": {"status": "no", "note": "not in the sessions chat; voice has its own channel (ADR-091)", "since": "2026-09-16", "recheck": "jarvis gets a chat input channel", "evidence": ["backend/app/services/agent_chat_input.py:651-656"]},

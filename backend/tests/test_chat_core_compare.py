@@ -424,6 +424,9 @@ async def test_whose_words_they_are_is_compared_too():
     heard = "look\n[Anhang: /x/a b.png]\n[Anhang: /x/c.png]"
     assert judged(said("look", record="mc", attachments=files), heard) == []
     assert judged(said("", record="mc", attachments=files[:1]), "[Anhang: /x/a.png]") == []
+    new = "look\n[Attachment: /workspace/attachments/f1/a b.png | name \"a b.png\" | image/png | 3 bytes | the file lies at this path and is readable]\n[Attachment: /workspace/attachments/f2/a b.png | name \"a b.png\" | image/png | 3 bytes | the file lies at this path and is readable]"
+    assert judged(said("look", record="mc", attachments=files), new) == [], "the line of today, beside the old one"
+    assert judged(said("look", record="mc", attachments=files[:1]), new), "a file more than MC sent"
     assert judged(said("look", record="mc", attachments=files[:1]), heard), "a file more than MC sent"
     assert judged(said("look", record="mc"), heard), "MC knows of no file"
     assert judged(said("one", record="mc", differs=True), "one") == [("has MC's words, and the agent heard others", None)]

@@ -30,7 +30,7 @@ from app import database
 from app.auth import Role, require_role
 from app.database import get_session, release_session
 from app.services import agent_chat_input as chat_input
-from app.services import chat_messages, chat_record, chat_stops
+from app.services import chat_attachment_shelf, chat_messages, chat_record, chat_stops
 from app.services.acp_chat_transport import AcpChatUnreachableError, headless_chat_kind, transport_for
 from app.services.chat_core import read
 from app.services.chat_place import Place, Refused, place_of
@@ -378,6 +378,8 @@ async def attach(
     ``unsupported_file``, 422 ``empty_file``."""
     if not chat_input.can_receive_input(place.agent):
         raise _no("unsupported")
+    if chat_attachment_shelf.shelf_of(place.agent) is None:
+        raise _no("attachments_unsupported")  # said now, not only when the message is sent
     contents = await file.read()
     if not contents:
         raise _no("empty_file")

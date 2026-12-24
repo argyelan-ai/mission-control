@@ -1,6 +1,6 @@
 # ADR-074 — Chat attachments via a shared path instead of a new protocol
 
-**Status:** Accepted
+**Status:** Accepted · amended by [ADR-119](119-chat-attachments-in-the-working-folder.md) for chats of the chat core (the file is copied into the agent's working folder)
 **Date:** 2026-08-19
 **Scope:** Backend/Services · Backend/API · Frontend/Pages · Security
 

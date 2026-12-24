@@ -47,13 +47,15 @@ async def named_by(session: AsyncSession, *which) -> set[uuid.UUID]:
 async def _needed(session: AsyncSession, ref: ReferenceFile) -> bool:
     """Does a message still name it, by its id or, as today's view does, by
     its path in the text? The name on disk begins with a digest of the
-    content: that is looked for."""
+    content, and a copy in the agent's folder (ADR-119) has the id in its
+    path: both are looked for."""
     name = os.path.basename(ref.rel_path).split("-", 1)[0]
     sent = select(ChatSentMessage.id).where(_naming(ref.id) | ChatSentMessage.text.contains(name))
     if (await session.exec(sent.limit(1))).first() is not None:
         return True
     shown = select(ChatEvent.id).join(Chat, Chat.id == ChatEvent.chat_id).where(
-        Chat.legacy_agent_id == ref.agent_id, ChatEvent.kind == "message", cast(ChatEvent.payload, Text).contains(name))
+        Chat.legacy_agent_id == ref.agent_id, ChatEvent.kind == "message",
+        cast(ChatEvent.payload, Text).contains(name) | cast(ChatEvent.payload, Text).contains(str(ref.id)))
     return (await session.exec(shown.limit(1))).first() is not None
 
 
@@ -75,7 +77,14 @@ async def let_go(session: AsyncSession, files: Iterable[uuid.UUID]) -> None:
 
 
 async def back_to_draft(session: AsyncSession, files: Iterable[uuid.UUID]) -> None:
-    """Their message was refused: like a file that no message has named yet."""
+    """Their message was refused: like a file that no message has named yet,
+    so its copy leaves the agent's working folder too (ADR-119)."""
+    from app.models.agent import Agent
+    from app.services import chat_attachment_shelf
+
     for ref in await _sent_by_chat(session, files):
         ref.uploaded_by = CHAT_DRAFT
         session.add(ref)
+        agent = await session.get(Agent, ref.agent_id) if ref.agent_id else None
+        if agent is not None:
+            chat_attachment_shelf.take_away(agent, [ref.id])

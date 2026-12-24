@@ -124,7 +124,9 @@ async def test_other_words_than_mcs_are_never_shown_and_the_difference_is_said(t
 @pytest.mark.parametrize("heard, differs", [
     ("MC's words\n[Anhang: /x/a.png]", False), ("MC's words", True), ("MC's words\nand more", True),
     ("MC's words\nand more\n[Anhang: /x/a.png]", True), ("MC's words\n[Anhang: /x/a.png]\n[Anhang: /x/b.png]", True),
-    ("[Anhang: /x/a.png]", True)])
+    ("[Anhang: /x/a.png]", True),
+    ("MC's words\n[Attachment: /workspace/attachments/f1/a b.png | name \"a b.png\" | image/png | 3 bytes | the file lies at this path and is readable]", False), ("MC's words\nand more\n[Attachment: /workspace/attachments/f1/a b.png | name \"a b.png\" | image/png | 3 bytes | the file lies at this path and is readable]", True), ("[Attachment: /workspace/attachments/f1/a b.png | name \"a b.png\" | image/png | 3 bytes | the file lies at this path and is readable]", True),
+    ("MC's words\n[Attachment: half", True)])
 async def test_the_line_for_a_file_is_no_other_word_and_everything_else_is(tmp_path, heard, differs):
     j, chat = await _start(tmp_path)
     await _row_in_mc(chat.id, attachments=[FILE])

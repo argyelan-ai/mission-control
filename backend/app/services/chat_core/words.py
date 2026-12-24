@@ -24,6 +24,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -260,12 +261,16 @@ def alike(heard: str, said: str) -> bool:
     return _words(heard) in (_words(said), _words(neutralise(said)))
 
 
+#: The line MC adds for a file: ``[Attachment: …]`` (ADR-119), and before it ``[Anhang: …]``.
+_FILE_LINE = re.compile(r"^\[(?:Attachment|Anhang): .+\]$")
+
+
 def _is_with_files(heard: str, row: ChatSentMessage) -> bool:
     """MC's words, and behind them what it added for the files: one line each."""
     count = len(row.attachments or [])
     lines = heard.rstrip().splitlines()
     said, files = lines[:len(lines) - count], lines[len(lines) - count:]
-    return alike("\n".join(said), row.text) and all(line.startswith("[Anhang: ") and line.endswith("]") for line in files)
+    return alike("\n".join(said), row.text) and all(_FILE_LINE.match(line) for line in files)
 
 
 # -- what was answered -----------------------------------------------------

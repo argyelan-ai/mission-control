@@ -77,6 +77,8 @@ async def delete_reference_rows(session: AsyncSession, refs) -> int:
     for path in paths:  # always in one order: two of these never wait for each other
         await lock_file(session, path)
     going = {ref.id for ref in refs}
+    # Their copies in an agent's working folder (ADR-119) go after the commit too.
+    session.info.setdefault(_SHELVED, set()).update((ref.agent_id, ref.id) for ref in refs if ref.agent_id)
     index = []
     for path in paths:
         rows = (await session.exec(select(ReferenceFile.id).where(ReferenceFile.rel_path == path))).all()
@@ -98,6 +100,8 @@ async def delete_reference_rows(session: AsyncSession, refs) -> int:
 
 #: ``session.info``: files whose last row this session has deleted.
 _UNNAMED = "reference_files_unnamed"
+#: ``session.info``: (agent id, file id) of rows this session has deleted.
+_SHELVED = "reference_files_shelved"
 
 
 async def remove_files(session: AsyncSession) -> None:
@@ -107,6 +111,7 @@ async def remove_files(session: AsyncSession) -> None:
     same file since. Never raises; a file that stays harms nobody. Commits."""
     from app.services.reference_ingest import lock_file
 
+    await _take_copies_away(session)
     root = os.path.realpath(str(mc_home() / "references"))
     for path in sorted(session.info.pop(_UNNAMED, ())):
         try:
@@ -119,3 +124,21 @@ async def remove_files(session: AsyncSession) -> None:
         except Exception:  # noqa: BLE001
             logger.warning("Reference file could not be deleted: %s", path, exc_info=True)
             await session.rollback()
+
+
+async def _take_copies_away(session: AsyncSession) -> None:
+    """The copies of deleted rows in their agent's working folder. Only for a
+    row that is really gone: a failed transaction keeps its rows."""
+    from app.models.agent import Agent
+    from app.services import chat_attachment_shelf
+
+    shelved = sorted(session.info.pop(_SHELVED, ()), key=str)
+    for agent_id, file_id in shelved:
+        try:
+            if await session.get(ReferenceFile, file_id) is not None:
+                continue
+            agent = await session.get(Agent, agent_id)
+            if agent is not None:
+                chat_attachment_shelf.take_away(agent, [file_id])
+        except Exception:  # noqa: BLE001 — a copy that stays harms nobody
+            logger.warning("Copy of reference %s could not be removed", file_id, exc_info=True)

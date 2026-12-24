@@ -40,12 +40,39 @@ const IMAGE_EXTENSIONS = new Set([
 // "[Anhang: …]" in its answer must not produce a tile — and neither lang-de-ok
 // may a user who types the character sequence in the middle of a sentence.
 const ATTACHMENT_LINE = /^\[Anhang:\s*(.+?)\]$/;
+// The line the chat core writes since ADR-119: where the file lies in the
+// agent's working folder, then its original name in JSON quotes, its type and
+// size. The person sees a tile, never the line.
+const SHELF_LINE = /^\[Attachment: (\/[^|\n]+?) \| name (".*)\]$/;
+
+function shelfLine(line: string): ParsedAttachmentRef | null {
+  const match = SHELF_LINE.exec(line);
+  if (!match) return null;
+  let name: string;
+  try {
+    // The name is a JSON string; what follows it are the type, size and note.
+    const quoted = match[2];
+    let end = 1;
+    while (end < quoted.length && quoted[end] !== '"') end += quoted[end] === "\\" ? 2 : 1;
+    name = JSON.parse(quoted.slice(0, end + 1));
+    if (!quoted.slice(end + 1).startsWith(" | ")) return null;
+  } catch {
+    return null;
+  }
+  const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+  return { path: match[1], name, isImage: IMAGE_EXTENSIONS.has(ext) };
+}
 
 export function splitAttachments(text: string): ParsedMessage {
   const attachments: ParsedAttachmentRef[] = [];
   const kept: string[] = [];
 
   for (const line of (text ?? "").split("\n")) {
+    const shelved = shelfLine(line.trim());
+    if (shelved) {
+      attachments.push(shelved);
+      continue;
+    }
     const match = ATTACHMENT_LINE.exec(line.trim());
     if (!match) {
       kept.push(line);

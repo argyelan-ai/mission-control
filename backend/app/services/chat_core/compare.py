@@ -512,7 +512,7 @@ def _whose_words(add, core: list[Item]) -> None:
             add(Difference(item.kind, "has no record in MC", BEFORE, example))
 
 
-_FILE_LINE = re.compile(r"^\[Anhang: .+\]$", re.MULTILINE)
+_FILE_LINE = re.compile(r"^\[(?:Attachment|Anhang): .+\]$", re.MULTILINE)
 
 
 def _same_message(mine: Item, other: Item) -> bool:
