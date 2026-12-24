@@ -5,12 +5,17 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const sent = vi.hoisted(() => ({ ids: [] as string[], fail: true }));
+const sent = vi.hoisted(() => ({ ids: [] as string[], fail: true, messages: [] as unknown[], uploads: [] as File[] }));
 vi.mock("@/lib/chatCore/transport", () => ({
   httpTransport: () => ({
     send: async (m: { messageId: string }) => {
       sent.ids.push(m.messageId);
+      sent.messages.push(m);
       if (sent.fail) throw new Error("timeout");
+    },
+    upload: async (file: File) => {
+      sent.uploads.push(file);
+      return { id: `att-${sent.uploads.length}`, name: file.name, mime: file.type };
     },
   }),
 }));
@@ -20,6 +25,8 @@ describe("sendIntoCoreChat — one message, however often it is tried", () => {
   beforeEach(() => {
     sent.ids = [];
     sent.fail = true;
+    sent.messages = [];
+    sent.uploads = [];
   });
 
   it("the same line into the same chat after a lost answer: the same message id", async () => {
@@ -38,5 +45,16 @@ describe("sendIntoCoreChat — one message, however often it is tried", () => {
     await sendIntoCoreChat("c4", "same");
     await sendIntoCoreChat("c4", "same");
     expect(sent.ids[3]).not.toBe(sent.ids[4]);
+  });
+
+  it("a picture of the draft goes into the chat as its attachment; its line leaves the text", async () => {
+    sent.fail = false;
+    const file = new File(["x"], "two-colours.png", { type: "image/png" });
+    await sendIntoCoreChat("c5", "look at it\n[Anhang: /refs/a/two-colours.png]\n[Anhang: /refs/a/other.png]", [{ path: "/refs/a/two-colours.png", file }]);
+    expect(sent.uploads).toEqual([file]);
+    expect(sent.messages[0]).toMatchObject({
+      text: "look at it\n[Anhang: /refs/a/other.png]",
+      attachments: [{ id: "att-1", name: "two-colours.png" }],
+    });
   });
 });

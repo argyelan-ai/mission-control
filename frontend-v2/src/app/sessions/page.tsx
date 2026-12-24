@@ -17,6 +17,7 @@ import { DraftViewChoice, type DraftView } from "@/components/chat/DraftViewChoi
 import { coreDoorFor, coreViewHref } from "@/lib/chatDoor";
 import { ChatDoorNotice } from "@/components/chat/ChatDoorNotice";
 import { sendIntoCoreChat } from "@/lib/coreChatStart";
+import type { SentFile } from "@/components/chat/Composer";
 import { useChatViewPreview } from "@/hooks/useChatViewPreview";
 import { defaultNewChatAgent, handOverFirstMessage, newChatChoices } from "@/lib/chatList";
 import { isAgentStartingError } from "@/lib/chatTypes";
@@ -937,10 +938,10 @@ function SessionsPageContent() {
    *  place of the draft. An agent without a further chat (or new chats
    *  off) gets the line in its own chat, which then opens. Rejects — with a
    *  toast — to hand the text back to the composer. */
-  function sendDraft(text: string): Promise<void> {
+  function sendDraft(text: string, files: SentFile[] = []): Promise<void> {
     const agent = draftAgent;
     if (!agent) return Promise.reject(new Error("new chat: no agent"));
-    const run = draftQueue.current.then(() => sendDraftNow(agent, text));
+    const run = draftQueue.current.then(() => sendDraftNow(agent, text, files));
     draftQueue.current = run.catch(() => {});
     return run;
   }
@@ -968,7 +969,7 @@ function SessionsPageContent() {
     return row;
   }
 
-  async function sendDraftNow(agent: AgentWithState, text: string): Promise<void> {
+  async function sendDraftNow(agent: AgentWithState, text: string, files: SentFile[] = []): Promise<void> {
     const stillDrafting = () => mounted.current && draftingNow.current;
     // The record's answer decides where the line goes — wait for it if the
     // chip is still waiting too.
@@ -1019,9 +1020,10 @@ function SessionsPageContent() {
         // A chat in the core: its first line goes through the core, and it
         // opens in the new view (which reads it from the record — no
         // hand-over needed).
-        // The same limit as the creation's: a line that hangs gives the
-        // text back and does not hold the next send.
-        await withTimeout(sendIntoCoreChat(id, text), NEW_CHAT_TIMEOUT_MS);
+        // The same limit as the creation's (and one more for each picture,
+        // uploaded into the chat first): a line that hangs gives the text
+        // back and does not hold the next send.
+        await withTimeout(sendIntoCoreChat(id, text, files), NEW_CHAT_TIMEOUT_MS * (1 + files.length));
         void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
         if (!stillDrafting()) return;
         rememberChat({ kind: "agent", id: agent.id });

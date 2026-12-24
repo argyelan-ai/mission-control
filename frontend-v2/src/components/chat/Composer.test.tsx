@@ -2219,6 +2219,37 @@ describe("Composer — attachments", () => {
     expect(sent).toContain(mkAttachment().path);
   });
 
+  it("hands the picked file on with its path, for a sender that uploads it itself", async () => {
+    const onSend = vi.fn();
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={onSend} onStop={vi.fn()} />);
+    const file = mkFile();
+    fireEvent.change(screen.getByTestId("attachment-input"), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByTestId("attachment-tile")).toBeTruthy());
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "look" } });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(onSend.mock.calls[0][1]).toEqual([{ path: mkAttachment().path, file }]);
+  });
+
+  it("a refused send comes back with its picture as a chip, not as a path line", async () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={onSend} onStop={vi.fn()} />);
+    fireEvent.change(screen.getByTestId("attachment-input"), { target: { files: [mkFile()] } });
+    await waitFor(() => expect(screen.getByTestId("attachment-tile")).toBeTruthy());
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "look" } });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(screen.queryByTestId("attachment-tile")).toBeNull();
+    const body = onSend.mock.calls[0][0] as string;
+    rerender(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={onSend} onStop={vi.fn()} prefill={{ text: body, at: 2, keepTyped: true }} />);
+    await waitFor(() => expect(screen.getByTestId("attachment-tile")).toBeTruthy());
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("look");
+  });
+
+  it("a path line whose chip is unknown here stays in the text: nothing is lost", () => {
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} prefill={{ text: "hi\n[Anhang: /x/y.png]", at: 1 }} />);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("hi\n[Anhang: /x/y.png]");
+    expect(screen.queryByTestId("attachment-tile")).toBeNull();
+  });
+
   it("can be sent without text when an attachment is attached", async () => {
     const onSend = vi.fn();
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={onSend} onStop={vi.fn()} />);

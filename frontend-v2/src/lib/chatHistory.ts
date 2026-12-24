@@ -103,3 +103,17 @@ export function cameFromChatList(): boolean {
   const url = new URL(before, "http://app.invalid");
   return url.pathname === "/sessions" && !["agent", "group", "head", "new", "pick"].some((k) => url.searchParams.has(k));
 }
+
+/** Runs `then` once the address shows `path`. The app router drops a
+ *  navigation that a second one overtakes before it lands, and a push to the
+ *  address that is still current becomes a replace: the list put in beneath
+ *  a chat (replace, then push) would be lost, so the push waits for the
+ *  replace to land. Gives up after `limit` ms (the list then stays). */
+export function whenAt(path: string, then: () => void, limit = 5000): void {
+  const until = Date.now() + limit;
+  const look = () => {
+    if (window.location.pathname === path) then();
+    else if (Date.now() < until) setTimeout(look, 30);
+  };
+  look();
+}

@@ -9,12 +9,14 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api, type RecordChat } from "@/lib/api";
 
-const nav = vi.hoisted(() => ({ search: "", replaced: [] as string[], pushed: [] as string[], calls: [] as string[], backs: 0 }));
+const nav = vi.hoisted(() => ({ search: "", replaced: [] as string[], pushed: [] as string[], calls: [] as string[], backs: 0, lands: true }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
   usePathname: () => "/chat",
   useRouter: () => ({
-    replace: (url: string) => void (nav.replaced.push(url), nav.calls.push(`replace ${url}`)),
+    // Like the app router: the address changes once the replace lands
+    // (unless a test holds it back).
+    replace: (url: string) => void (nav.replaced.push(url), nav.calls.push(`replace ${url}`), nav.lands && window.history.replaceState(null, "", url)),
     push: (url: string) => void (nav.pushed.push(url), nav.calls.push(`push ${url}`)),
     back: () => void nav.backs++,
   }),
@@ -86,6 +88,8 @@ describe("/chat — one chat in the new view", () => {
     beforeEach(() => {
       nav.calls = [];
       nav.backs = 0;
+      nav.lands = true;
+      window.history.replaceState(null, "", "/");
       vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [row({})], enabled: true, coreOn: true });
     });
     afterEach(() => {
@@ -101,6 +105,20 @@ describe("/chat — one chat in the new view", () => {
       await waitFor(() => expect(nav.calls).toEqual(["replace /sessions?all=1", "push /chat?id=c-1&msg=e-4"]));
       await new Promise((r) => setTimeout(r, 50));
       expect(nav.calls).toHaveLength(2);
+    });
+
+    it("phone: the chat is pushed only once the list landed (a push that overtakes the replace would replace it)", async () => {
+      phone(true);
+      nav.lands = false;
+      noteRoute("/home");
+      nav.search = "id=c-1&enter=1";
+      renderPage();
+      await screen.findByTestId("conversation-view");
+      await waitFor(() => expect(nav.calls).toEqual(["replace /sessions?all=1"]));
+      await new Promise((r) => setTimeout(r, 100));
+      expect(nav.calls).toEqual(["replace /sessions?all=1"]);
+      window.history.replaceState(null, "", "/sessions?all=1");
+      await waitFor(() => expect(nav.calls).toEqual(["replace /sessions?all=1", "push /chat?id=c-1"]));
     });
 
     it("phone, opened from the list: back goes back to it (like the swipe), no second list entry", async () => {

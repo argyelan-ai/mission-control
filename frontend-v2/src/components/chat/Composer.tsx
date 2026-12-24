@@ -30,6 +30,7 @@ import { formatShare } from "@/lib/usage";
 import { isStatusUnknown } from "./StatusLine";
 import { chatModelId, shortModelName } from "./chatBox";
 import { appendQuote } from "./chatQuote";
+import { splitAttachments } from "./attachments";
 import { type MentionToken, findMentionToken, insertMention } from "./composer/fileMention";
 import { useChatFileSearch } from "./composer/useChatFileSearch";
 import { FileMentionPalette } from "./composer/FileMentionPalette";
@@ -279,6 +280,12 @@ function ringColor(threshold: RingThreshold): string {
   return C.textDim;
 }
 
+/** A picked file, by the path the agent's reference store keeps it under. */
+export interface SentFile {
+  path: string;
+  file: File;
+}
+
 interface ComposerProps {
   agentId: string;
   /** The further chat this composer belongs to; undefined = the agent's own chat. */
@@ -286,7 +293,10 @@ interface ComposerProps {
   /** Transcript truth — never an optimistic guess of what model is active. */
   usage: UsageEvent | null;
   state: StateEvent | null;
-  onSend: (text: string) => void;
+  /** `files`: the picked files behind the text's attachment lines, by the
+   *  path each was stored at — for a sender that hands them on itself (the
+   *  draft of a chat in the core uploads them into that chat). */
+  onSend: (text: string, files?: SentFile[]) => void;
   onStop: () => void;
   /** Whether the underlying CLI session is currently live (derived from
    *  `session.aliveness`) — distinct from `state.status`. Gates the primary
@@ -385,9 +395,22 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
   const effortWord = useEffortWord();
   const locale = useLocale();
   const [text, setText] = useState("");
+  // What the last sends carried, by path: a refused send comes back with its
+  // pictures as chips again, never as raw `[Anhang: …]` lines in the field. lang-de-ok
+  const sentChips = useRef(new Map<string, ChatAttachment>());
+  // The picked files themselves, by the path each was stored at.
+  const pickedFiles = useRef(new Map<string, File>());
   useEffect(() => {
+    if (!prefill) return;
+    const parsed = splitAttachments(prefill.text);
+    const back = parsed.attachments.map((a) => sentChips.current.get(a.path));
+    const chips = back.filter((a): a is ChatAttachment => !!a);
+    // A line whose chip is not known here stays a line: nothing is lost.
+    const unknown = parsed.attachments.filter((_, i) => !back[i]).map((a) => `[Anhang: ${a.path}]`); // lang-de-ok
+    const words = [parsed.text.trim(), ...unknown].filter(Boolean).join("\n");
+    if (chips.length) setAttachments((now) => [...chips, ...now.filter((a) => !chips.some((c) => c.path === a.path))]);
     // A refused send comes back (`keepTyped`): in front of what was typed since.
-    if (prefill) setText((typed) => (prefill.keepTyped && typed.trim() ? `${prefill.text}\n\n${typed}` : prefill.text));
+    setText((typed) => (prefill.keepTyped && typed.trim() ? (words ? `${words}\n\n${typed}` : typed) : words));
   }, [prefill]);
   const [focused, setFocused] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
@@ -712,6 +735,7 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
       for (const file of files) {
         try {
           const stored = await api.chat.uploadAttachment(agentId, file);
+          pickedFiles.current.set(stored.path, file);
           setAttachments((prev) => [...prev, stored]);
         } catch (err) {
           // Visible, not silent: "too large" is the one rejection that
@@ -822,7 +846,14 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
     // after it could pick one instead of sending — a space closes them first.
     const tail = lines.length === 0 && /(^|\s)@\S+$/.test(typed) ? " " : "";
     const body = [typed + tail, ...lines].filter(Boolean).join("\n");
-    onSend(body);
+    attachments.forEach((a) => sentChips.current.set(a.path, a));
+    const files = attachments.flatMap((a) => {
+      const file = pickedFiles.current.get(a.path);
+      return file ? [{ path: a.path, file }] : [];
+    });
+    // Without files the call stays as it always was: the text alone.
+    if (files.length) onSend(body, files);
+    else onSend(body);
     setMention(null);
     setText("");
     setAttachments([]);

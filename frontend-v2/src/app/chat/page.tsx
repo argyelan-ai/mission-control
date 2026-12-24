@@ -22,7 +22,7 @@ import { ALL_CHATS_HREF } from "@/lib/chatLinks";
 import { ChatDoorNotice as Notice } from "@/components/chat/ChatDoorNotice";
 import { coreViewHref, todaysChatHref } from "@/lib/chatDoor";
 import { rememberChat } from "@/lib/recentChats";
-import { CHAT_ENTRY_PARAM, cameFromChatList, isPhoneViewport, noteRoute, takeDirectLoad } from "@/lib/chatHistory";
+import { CHAT_ENTRY_PARAM, cameFromChatList, isPhoneViewport, noteRoute, takeDirectLoad, whenAt } from "@/lib/chatHistory";
 import { setOpenChat } from "@/components/layout/useChatList";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
 
@@ -62,7 +62,7 @@ function CoreChat() {
       noteRoute(ALL_CHATS_HREF);
       listBehind.current = true;
       router.replace(ALL_CHATS_HREF);
-      router.push(here);
+      whenAt("/sessions", () => router.push(here));
       return;
     }
     if (entering) router.replace(here);
