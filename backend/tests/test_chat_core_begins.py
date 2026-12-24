@@ -882,6 +882,26 @@ async def test_a_hole_found_while_todays_reader_reads_the_copy_stays(place, begi
     assert (await noted(native))[0] == ingest.INCOMPLETE
 
 
+async def test_a_row_that_is_gone_meanwhile_is_no_failure(place, begin, monkeypatch):  # noqa: F811
+    """The binding gave the session a row in its own chat while today's reader had the other one."""
+    from app.services import chat_record_import as imp
+
+    chat_id = await begin()
+    native, _paths = lay(place.root, named(load("tools"), chat_id))
+    real = imp._session_row_for
+
+    async def then_bound(db, *a, **k):
+        got = await real(db, *a, **k)
+        if got[0].agent_default:
+            await db.commit()
+            await pin(chat_id, native)
+        return got
+
+    monkeypatch.setattr(imp, "_session_row_for", then_bound)
+    await place_today()
+    assert await count(ChatEvent) == 0
+
+
 @pytest.mark.parametrize("when", ["the core's already", "taken over while it is read"])
 async def test_a_copy_nobody_can_read_makes_no_healthy_session_broken(place, begin, monkeypatch, when):  # noqa: F811
     from app.services import chat_record_import as imp

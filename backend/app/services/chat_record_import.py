@@ -281,13 +281,17 @@ async def _session_row_for(db: AsyncSession, agent: Any, adapter: Any, path: Pat
     return chat, row
 
 
-async def _is_the_cores(db: AsyncSession, row: Any) -> bool:
+async def _is_not_ours(db: AsyncSession, row: Any) -> bool:
     """The chat core writes this session: what stands in its row, how far it
-    is read and what is missing, is the core's to say. Asked in the database:
-    it can have been taken over since the row was loaded."""
+    is read and what is missing, is the core's to say. Or the row is gone,
+    because MC has bound the session to another chat. Asked in the database:
+    both can have happened since the row was loaded."""
+    from app.models.chat_record import ChatSession
+
     await db.flush()
-    await db.refresh(row, ["writer"])
-    return row.writer == core_write.CORE
+    table = ChatSession.__table__
+    now = (await db.execute(select(table.c.writer).where(table.c.id == row.id))).first()
+    return now is None or now.writer == core_write.CORE
 
 
 async def import_session_file(
@@ -316,7 +320,7 @@ async def import_session_file(
         moved, touched = await chat_record.merge_strays(db, chat)
         if touched:
             force = True
-    if await _is_the_cores(db, row):
+    if await _is_not_ours(db, row):
         return SKIPPED_UNCHANGED
     if await asyncio.to_thread(_omp_moves_to_bridge, adapter, row.transcript_path, path):
         from app.models.chat_record import ChatEvent
@@ -339,7 +343,7 @@ async def import_session_file(
     items, started_at = await asyncio.to_thread(imported_items, agent, adapter, path)
     written = await chat_record.upsert_events(db, chat.id, row.id, items)
     await core_write.lock_chat(db, chat.id)
-    if await _is_the_cores(db, row):
+    if await _is_not_ours(db, row):
         return written  # it was taken over while the file was read
     row.imported_bytes = size
     row.last_error = None
@@ -379,7 +383,7 @@ async def mark_failed(db: AsyncSession, agent: Any, adapter: Any, path: Path, ex
             return
         chat, row = await _session_row_for(db, agent, adapter, path, resolved=resolved)
         await core_write.lock_chat(db, chat.id)
-        if await _is_the_cores(db, row):
+        if await _is_not_ours(db, row):
             await db.commit()
             return
         row.last_error = type(exc).__name__[:200]
