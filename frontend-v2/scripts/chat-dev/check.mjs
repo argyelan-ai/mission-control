@@ -155,6 +155,14 @@ async function context(more = {}) {
   return c;
 }
 
+/** A button that is shut for a moment after its card came. Playwright's own waiting
+ *  tries again and scrolls the view for it, and the view goes back under the press:
+ *  so it is only pressed once it is open. */
+async function pressOpen(button) {
+  await until(async () => !(await button.getAttribute("aria-disabled")), "the button opens", 5_000);
+  await button.click();
+}
+
 /** A page of the view with the few words a check needs. */
 async function open(chat, { on = ctx, wait = true } = {}) {
   const page = await on.newPage();
@@ -421,7 +429,7 @@ const CHECKS = {
       const next = cards.first().getByRole("button", { name: P.allow, exact: true });
       await open_(next);
       if (pause === 900) await p.shot("04o-permission-second-card");
-      await cards.first().getByRole("button", { name: P.reject, exact: true }).click();
+      await pressOpen(cards.first().getByRole("button", { name: P.reject, exact: true }));
       await p.ended(5);
       await p.page.close();
     }
@@ -559,7 +567,7 @@ const CHECKS = {
     assert(line.includes(T.composer.waitsAllow) && !line.includes(T.composer.waitsAbove), `the field claims no answer (${line})`);
     await p.shot("04l-permission");
     await p.field.fill("");
-    await card.getByRole("button", { name: P.reject, exact: true }).click();
+    await pressOpen(card.getByRole("button", { name: P.reject, exact: true }));
     await p.ended(1);
     const asked = async () => (await p.look()).entries.filter((e) => e.event.kind === "request").map((e) => [e.event.status, e.event.answer?.choice ?? null]);
     const [[status, choice]] = await asked();
@@ -567,7 +575,7 @@ const CHECKS = {
     assert((await p.text()).includes("It was not allowed."), "and the agent heard it");
     await p.say("permit this");
     await card.waitFor();
-    await card.getByRole("button", { name: P.allow, exact: true }).click();
+    await pressOpen(card.getByRole("button", { name: P.allow, exact: true }));
     await p.ended(2);
     assert(/allow/.test((await asked())[1][1]), "allowed once");
     const head = p.turns.last().getByRole("button").first();

@@ -191,8 +191,9 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
                 <>
                   {open ? <IconChevronDown aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} /> : <IconChevronRight aria-hidden className="size-3.5 text-ui-muted-foreground" stroke={STROKE} />}
                   <span className="sr-only">{t("turn.steps", { count: done.length })}</span>
-                  {/* The longer sentence needs the room: beside it there would be a hole. */}
-                  <span aria-hidden className={cn("ml-1 flex items-center gap-1.5 text-ui-muted-foreground", lost && running && "hidden")}>
+                  {/* The longer sentence needs the room: beside it there would be a hole.
+                      And with very large letters the words come first. */}
+                  <span aria-hidden className={cn("ml-1 flex items-center gap-1.5 text-ui-muted-foreground", lost && running && "hidden", "[@container_view_(max-width:14rem)]:hidden")}>
                     {kinds.map((k) => {
                       const KindIcon = STEP_ICON[k];
                       return <KindIcon key={k} className="size-3.5" stroke={STROKE} />;

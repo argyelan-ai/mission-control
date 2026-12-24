@@ -1953,6 +1953,16 @@ describe("no sign of life while an answer runs", () => {
     expect(log()).not.toHaveTextContent(en.conversation.step.wasRunning);
   });
 
+  it("typing draws only the field anew, and all of them still say the same", async () => {
+    await runs(heard(58));
+    await tick(3_000);
+    fireEvent.change(document.querySelector("[data-composer] textarea")!, { target: { value: "x" } });
+    const says = () => [line()!.textContent!.includes(words(60)), document.querySelector("[data-scroller]")!.textContent!.includes(en.conversation.turn.silent)];
+    expect(says()[0]).toBe(says()[1]);
+    await tick(5_000);
+    expect(says()).toEqual([true, true]);
+  });
+
   it("a tab that comes back claims nothing until it has read what is new", async () => {
     let answer = () => {};
     const real = server.transport();
