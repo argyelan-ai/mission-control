@@ -281,17 +281,28 @@ async def _session_row_for(db: AsyncSession, agent: Any, adapter: Any, path: Pat
     return chat, row
 
 
-async def _is_not_ours(db: AsyncSession, row: Any) -> bool:
+async def _is_not_ours(db: AsyncSession, row: Any, chat_id: Any = None) -> bool:
     """The chat core writes this session: what stands in its row, how far it
     is read and what is missing, is the core's to say. Or the row is gone,
-    because MC has bound the session to another chat. Asked in the database:
-    both can have happened since the row was loaded."""
+    or no longer in ``chat_id``, because MC has bound the session to another
+    chat. Asked in the database: all of it can have happened since the row
+    was loaded."""
     from app.models.chat_record import ChatSession
 
     await db.flush()
     table = ChatSession.__table__
-    now = (await db.execute(select(table.c.writer).where(table.c.id == row.id))).first()
-    return now is None or now.writer == core_write.CORE
+    now = (await db.execute(select(table.c.writer, table.c.chat_id).where(table.c.id == row.id))).first()
+    return now is None or now.writer == core_write.CORE or chat_id not in (None, now.chat_id)
+
+
+async def _settle_late_rows(db: AsyncSession, chat: Any, row_id: Any, *, native: str) -> None:
+    from app.models.chat_record import ChatSession
+    from app.services.chat_core import handover
+
+    table = ChatSession.__table__
+    if (await db.execute(select(table.c.id).where(
+            table.c.id == row_id, table.c.last_error == handover.LATE_ROWS_ASIDE))).first() is not None:
+        await handover.settle_late_rows(db, chat, row_id, native)
 
 
 async def import_session_file(
@@ -321,6 +332,7 @@ async def import_session_file(
         if touched:
             force = True
     if await _is_not_ours(db, row):
+        await _settle_late_rows(db, chat, row.id, native=resolved[0])
         return SKIPPED_UNCHANGED
     if await asyncio.to_thread(_omp_moves_to_bridge, adapter, row.transcript_path, path):
         from app.models.chat_record import ChatEvent
@@ -341,10 +353,10 @@ async def import_session_file(
     if not force and row.last_error and row.failed_bytes == size:
         return SKIPPED_FAILED_UNCHANGED
     items, started_at = await asyncio.to_thread(imported_items, agent, adapter, path)
-    written = await chat_record.upsert_events(db, chat.id, row.id, items)
     await core_write.lock_chat(db, chat.id)
-    if await _is_not_ours(db, row):
-        return written  # it was taken over while the file was read
+    if await _is_not_ours(db, row, chat.id):
+        return SKIPPED_UNCHANGED  # something came while the file was read; the next pass sees it
+    written = await chat_record.upsert_events(db, chat.id, row.id, items)
     row.imported_bytes = size
     row.last_error = None
     row.failed_bytes = 0

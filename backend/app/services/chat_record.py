@@ -803,6 +803,8 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
         await core_write.lock_chat(session, chat.id)
         for chat_id in sorted({row.chat_id for row in strays}):
             await core_write.lock_chat(session, chat_id)
+    # What was open there goes along: that chat is no longer at work on it.
+    left = sorted({row.chat_id for row in strays if row.writer == core_write.CORE} - {chat.id})
     if own is not None:
         # The core can have taken it a moment ago, past this object.
         await session.refresh(own, ["writer"])
@@ -817,10 +819,7 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
             # its journal.
             from app.services.chat_core import handover
 
-            came = await handover.take_late_rows(session, chat, row.id, own.id, native)
-            if came is None:
-                continue
-            moved += came
+            moved += await handover.take_late_rows(session, chat, row.id, own.id, native)
         elif row.transcript_path and own.transcript_path and row.transcript_path != own.transcript_path:
             # Another file of the same session (omp's own file vs the
             # bridge's copy): its entry ids differ, merging would double
@@ -851,9 +850,8 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
 
             here = select(func.count()).select_from(table).where(table.c.session_id == own.id, table.c.chat_id != chat.id)
             late = (await session.execute(here)).scalar_one()
-            came = await handover.take_late_rows(session, chat, own.id, own.id, native) if late else 0
-            if came is not None:
-                moved += came
+            if late:
+                moved += await handover.take_late_rows(session, chat, own.id, own.id, native)
                 touched += late
         else:
             own_strays = await core_write.move_entries(session, own.id, chat.id, own.id)
@@ -861,6 +859,8 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
             touched += own_strays
     if touched:
         await session.flush()
+        for chat_id in left:
+            await core_write.refresh_state(session, chat_id)
         if own is not None and own.writer == core_write.CORE:
             from app.services.chat_core import ingest
 

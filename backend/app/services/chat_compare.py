@@ -220,11 +220,13 @@ async def _without_files(agent: Any, found: set[str]) -> list[ChatReport]:
         async with await home.session_of(chat.id) as db:
             natives = (await db.exec(select(ChatSession.native_session_id).where(
                 ChatSession.chat_id == chat.id, ChatSession.writer == write.CORE))).all()
-        out += [ChatReport(chat.title or agent.name or agent.slug, NOT_CHECKED, str(chat.id), n, "Its files are gone. MC still has it.")
+        out += [ChatReport(chat.title or agent.name or agent.slug, NOT_CHECKED, str(chat.id), n, JOURNAL_GONE if home.began_there(chat) else "Its files are gone. MC still has it.")
                 for n in natives if n not in found]
     return out
 
 
+#: Of a chat of the core alone: there is no other record that could say it.
+JOURNAL_GONE = "Its journal is gone. MC has what it had read of it; whether that was all, nobody can say."
 #: Why a session with a turn that has not ended cannot be compared yet.
 TURN_OPEN = "An answer is still being written, or was never closed."
 #: :func:`_one` of a session of another chat than the one asked for.
@@ -243,7 +245,8 @@ async def _one(
 ) -> Any:
     """``None``: the chat was deleted, or its record is meant to be gone.
     ``_NOT_ASKED``: it is not the ``only`` one asked for. ``_CoreAlone``:
-    there is nothing to compare it with. Else its report."""
+    there is nothing to compare it with, and nothing is wrong with it.
+    Else its report."""
     native = files.native
     async with database.async_session_maker() as db:
         found = await chat_journals.whose(db, agent.id, files.journal) if files.journal is not None else (
@@ -256,9 +259,9 @@ async def _one(
         return ChatReport("(no chat)", NOT_CHECKED, session=native, why="MC has no chat for this session.")
     if chat.deleted_at is not None or chat.purged_at is not None:
         return None
-    if home.began_there(chat):
-        return _CoreAlone(chat.id)
     out = ChatReport(chat.title or agent.name or agent.slug, NOT_CHECKED, str(chat.id), native)
+    if home.began_there(chat):
+        return await _alone(chat, files, out)
     if found.waits:
         out.verdict, out.why = LATER, found.why
         return out
@@ -280,7 +283,7 @@ async def _one(
     row, rows, others = core
     out.version = (row.journal_state or {}).get("version")
     if row.last_error:
-        out.differences.append(cc.Difference("journal", "is damaged or has a hole", None, row.last_error))
+        out.differences.append(_noted(row.last_error))
     if (row.journal_state or {}).get("turns"):
         out.verdict, out.why = LATER, TURN_OPEN
         return out
@@ -322,6 +325,34 @@ async def _one(
     out.verdict = SAME if not out.differences else (
         EXPLAINED if all(d.reason for d in out.differences) else NOT_EXPLAINED)
     return out
+
+
+def _noted(error: str) -> cc.Difference:
+    from app.services.chat_core.handover import LATE_ROWS_ASIDE
+
+    what = "could not be read, so nobody can say what of today's record is older than it; that is set aside" \
+        if error == LATE_ROWS_ASIDE else "is damaged or has a hole"
+    return cc.Difference("journal", what, None, error)
+
+
+async def _alone(chat: Chat, files: _Files, out: ChatReport) -> ChatReport | _CoreAlone:
+    """A session with nothing to hold it against. Its journal says by itself
+    whether it is whole, and the core whether it has read all of it."""
+    core = await _core_side(chat.id, files.native)
+    if core is not None and core[0].last_error:
+        out.differences.append(_noted(core[0].last_error))
+        out.verdict = NOT_EXPLAINED
+        return out
+    if files.journal is None and core is not None:
+        out.why = JOURNAL_GONE
+        return out
+    if files.journal is None or home.core_rests() or datetime.now(timezone.utc) - files.changed < _PATIENCE:
+        return _CoreAlone(chat.id)
+    if core is None or core[0].journal_offset < await asyncio.to_thread(_whole, files.journal):
+        out.verdict = NOT_EXPLAINED
+        out.why = f"The new record has read {'nothing of it' if core is None else 'only a part of it'} so far."
+        return out
+    return _CoreAlone(chat.id)
 
 
 async def _chat_of(agent: Any, native: str) -> str | None:
