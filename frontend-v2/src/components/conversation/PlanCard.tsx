@@ -35,7 +35,7 @@ export function PlanCard({ id, plan, fingerprint, onAnswer }: { id: string; plan
     );
   };
   return (
-    <section ref={tap.card} data-permission-open={may || undefined} aria-label={t(planHeading(plan))} className="flex min-w-0 flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4 text-sm wrap-anywhere">
+    <section ref={tap.card} data-permission-open={may || undefined} data-waits={may || undefined} aria-label={t(planHeading(plan))} className="flex min-w-0 flex-col gap-3 rounded-xl hairline border-ui-warn/50 bg-ui-card p-4 text-sm wrap-anywhere">
       <p>{t(planHeading(plan))}</p>
       <div ref={tap.wanted} className="flex min-w-0 flex-col gap-3">
         {plan.title ? <p className="text-base font-semibold whitespace-pre-wrap">{exact(plan.title)}</p> : null}
@@ -43,7 +43,7 @@ export function PlanCard({ id, plan, fingerprint, onAnswer }: { id: string; plan
       </div>
       {plan.closed ? <p className="text-ui-warn">{t(plan.closed)}</p> : null}
       {may ? (
-        <div ref={tap.buttons} {...tap.watch} className="flex flex-col gap-3">
+        <div data-buttons ref={tap.buttons} {...tap.watch} className="flex flex-col gap-3">
           <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-start">
             {plan.choices.map((c) => {
               const word = planWord(c);

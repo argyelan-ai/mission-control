@@ -55,6 +55,26 @@ export function useFollow() {
    *  followed as long as this stays in sight. */
   const opened = useRef<{ el: Element; height: number } | null>(null);
 
+  /** A card that waits for an answer and is in sight, and where it stands. It stays
+   *  there, whatever is written around it: buttons that wander can be answered by
+   *  nobody, and are shut for a moment by every step they take. */
+  const waits = useRef<{ card: Element; part: Element; top: number } | null>(null);
+  const noteCard = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    const frame = el.getBoundingClientRect();
+    waits.current = null;
+    for (const card of el.querySelectorAll("[data-waits]")) {
+      // Its buttons, or the part of it that is being read.
+      for (const part of [card.querySelector("[data-buttons]"), card]) {
+        const at = part?.getBoundingClientRect();
+        if (part && at && at.top < frame.bottom && at.bottom > frame.top) return void (waits.current = { card, part, top: at.top });
+      }
+    }
+  }, []);
+  /** Is there one, and does it still wait? */
+  const isWaiting = () => !!waits.current?.card.isConnected && waits.current.card.hasAttribute("data-waits") && waits.current.part.isConnected;
+
   const toEnd = useCallback(() => {
     const el = box.current;
     if (!el) return;
@@ -64,7 +84,24 @@ export function useFollow() {
     el.scrollTop = el.scrollHeight;
     last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
     setAtEnd(true);
-  }, []);
+    noteCard();
+  }, [noteCard]);
+
+  /** What is new is followed, but for a card that waits. */
+  const follow = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    if (!isWaiting()) return toEnd();
+    const { part, top } = waits.current!;
+    const at = part.getBoundingClientRect();
+    // The keyboard came, or the button below: as far up as the buttons need.
+    const over = Math.min(at.height, el.clientHeight) + top - el.getBoundingClientRect().top - el.clientHeight;
+    const to = part === waits.current!.card || over <= 0 ? top : top - over;
+    if (Math.abs(at.top - to) > 0.5) el.scrollTop += at.top - to;
+    last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
+    setAtEnd(el.scrollHeight - el.clientHeight - el.scrollTop <= NEAR);
+    noteCard();
+  }, [toEnd, noteCard]);
 
   /** The first part in sight and those behind it, and where they stand. More
    *  than one: the topmost can be half a turn, cut by the page it came with. It
@@ -82,16 +119,18 @@ export function useFollow() {
       else low = mid + 1;
     }
     // Not the button for older entries: it stays at the top, whatever comes under it.
+    noteCard();
     lines.current = Array.from(parts).slice(low, low + HELD).filter((part) => part.tagName !== "BUTTON").map((part) => ({ el: part, top: part.getBoundingClientRect().top }));
-  }, []);
+  }, [noteCard]);
   const keep = useCallback(() => {
     const el = box.current;
     if (!el || (following.current && !isHeld())) return;
     // What is pressed first: something can come above it in the same part.
-    const down = pressed.current?.el.isConnected ? pressed.current : null;
+    const down = pressed.current && pressed.current.el !== el && pressed.current.el.isConnected ? pressed.current : null;
+    const card = isWaiting() ? waits.current : null;
     const line = lines.current.find((l) => l.el.isConnected);
-    if (down || line) {
-      const moved = down ? middleOf(down.el) - down.at : line!.el.getBoundingClientRect().top - line!.top;
+    if (down || card || line) {
+      const moved = down ? middleOf(down.el) - down.at : card ? card.part.getBoundingClientRect().top - card.top : line!.el.getBoundingClientRect().top - line!.top;
       if (Math.abs(moved) > 0.5) el.scrollTop += moved;
     }
     last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
@@ -126,7 +165,7 @@ export function useFollow() {
         // for a moment, before the field takes its share.
         const byRoom = (stirred && up <= (whole?.clientHeight ?? 0) - el.clientHeight + 1) || now - resized < RESIZE_MS || up <= el.clientHeight - room + 1;
         if (byHand() || (!byRoom && (still || up > FAR))) following.current = false;
-        else if (following.current) return isHeld() ? keep() : toEnd();
+        else if (following.current) return isHeld() ? keep() : follow();
       // A slow finger goes a pixel at a time: that is up as well.
       } else if (up > 0 && gap > NEAR / 4 && byHand()) following.current = false;
       else if (up > 0 && gap > 1 && byHand() && following.current) {
@@ -135,7 +174,7 @@ export function useFollow() {
       }
       else if (gap <= NEAR && !(up > 0 && byHand())) following.current = true;
       last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
-      setAtEnd(following.current);
+      setAtEnd(following.current && (gap <= NEAR || !isWaiting()));
       if (own) return;
       opened.current = null;
       note();
@@ -181,7 +220,7 @@ export function useFollow() {
         if (gap <= 1 || !(following.current || mayFollow())) return;
         // The hand has moved a little just now and gone nowhere: a moment later.
         if (byHand()) letGo(hand.current + HAND_MS - performance.now() + 1);
-        else toEnd();
+        else follow();
       }, after);
     };
     // From the window on: before anything in it looks at where it stands.
@@ -221,7 +260,7 @@ export function useFollow() {
       const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
       return opened.current.el.getBoundingClientRect().top - gap >= el.getBoundingClientRect().top;
     };
-    const grown = new ResizeObserver(() => (!isHeld() && (following.current || mayFollow()) ? toEnd() : keep()));
+    const grown = new ResizeObserver(() => (!isHeld() && (following.current || mayFollow()) ? follow() : keep()));
     grown.observe(el);
     grown.observe(inner);
     return () => {
@@ -237,7 +276,7 @@ export function useFollow() {
       around.disconnect();
       cancelAnimationFrame(settles);
     };
-  }, [toEnd, keep, note]);
+  }, [toEnd, follow, keep, note]);
 
   // Whoever reads further up keeps their line, whatever comes or goes above
   // it: older entries, a picture, the button that led there. Browsers that
@@ -252,7 +291,7 @@ export function useFollow() {
       const el = box.current;
       if (isHeld() || !following.current) keep();
       // Not against the finger that is just going up.
-      else if (el && !byHand() && el.scrollHeight - el.clientHeight - el.scrollTop > 1) toEnd();
+      else if (el && !byHand() && el.scrollHeight - el.clientHeight - el.scrollTop > 1) follow();
     },
     capture(el) {
       // Opening one thing after the other is still no way up.
@@ -272,7 +311,7 @@ export function useFollow() {
       setAtEnd(following.current);
       note();
     },
-  }), [note, toEnd, keep]);
+  }), [note, follow, keep]);
 
   const isReading = useCallback(() => !following.current, []);
   return { box, content, atEnd, toEnd, isReading, anchor, keep };
