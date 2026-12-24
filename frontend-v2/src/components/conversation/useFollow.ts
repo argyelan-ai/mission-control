@@ -21,6 +21,8 @@ const HAND_MS = 500;
 /** Further than the browser moves it by itself, when something around it changes. A
  *  search in the page tells of itself by nothing else. */
 const FAR = 120;
+/** Under the buttons of a card that comes up to be answered: not flush with the edge. */
+const AIR = 12;
 /** So long after it was sent a message can still be drawn anew. */
 const SENT_MS = 10_000;
 /** A second tap comes within this. */
@@ -42,7 +44,9 @@ const middleOf = (el: Element): number => {
   return (top + bottom) / 2;
 };
 
-export function useFollow() {
+/** `asks`: a card in it waits for an answer. Only then is it looked for: a long chat
+ *  has tens of thousands of elements, and this runs with every scroll. */
+export function useFollow(asks: boolean) {
   const box = useRef<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement | null>(null);
   const [atEnd, setAtEnd] = useState(true);
@@ -65,9 +69,12 @@ export function useFollow() {
    *  first of them stays there, whatever is written around it: buttons that wander
    *  can be answered by nobody, and are shut for a moment by every step they take. */
   const waits = useRef<{ card: Element; part: Element; top: number }[]>([]);
+  const asking = useRef(asks);
+  useLayoutEffect(() => void (asking.current = asks));
   const noteCard = useCallback(() => {
     const el = box.current;
     if (!el) return;
+    if (!asking.current) return void (waits.current = []);
     const frame = el.getBoundingClientRect();
     const before = waits.current;
     waits.current = [...el.querySelectorAll("[data-waits]")].flatMap((card) => {
@@ -93,7 +100,7 @@ export function useFollow() {
     const part = card.querySelector("[data-buttons]") ?? card;
     const [at, frame] = [part.getBoundingClientRect(), el.getBoundingClientRect()];
     const stood = waits.current.find((w) => w.part === part)?.top ?? at.top;
-    return { card, part, top: Math.max(frame.top, Math.min(stood, frame.top + el.clientHeight - at.height)) };
+    return { card, part, top: Math.max(frame.top, Math.min(stood, frame.top + el.clientHeight - at.height - AIR)) };
   };
 
   const toEnd = useCallback(() => {
@@ -137,7 +144,7 @@ export function useFollow() {
     const { part, top } = held;
     const at = part.getBoundingClientRect();
     // The keyboard came, or the button below: as far up as the buttons need.
-    const over = Math.min(at.height, el.clientHeight) + top - el.getBoundingClientRect().top - el.clientHeight;
+    const over = Math.min(at.height + AIR, el.clientHeight) + top - el.getBoundingClientRect().top - el.clientHeight;
     const to = part === held.card || over <= 0 ? top : top - over;
     if (Math.abs(at.top - to) > 0.5) el.scrollTop += at.top - to;
     last.current = { top: el.scrollTop, height: el.scrollHeight, room: el.clientHeight };
@@ -163,7 +170,12 @@ export function useFollow() {
     // Not the button for older entries: it stays at the top, whatever comes under it.
     noteCard();
     const before = lines.current;
-    lines.current = Array.from(parts).slice(low, low + HELD).filter((part) => part.tagName !== "BUTTON").map((part) => ({ el: part, top: sameTop(before.find((l) => l.el === part)?.top, part.getBoundingClientRect().top) }));
+    const held: typeof lines.current = [];
+    for (let i = low; i < Math.min(low + HELD, parts.length); i++) {
+      const part = parts[i];
+      if (part.tagName !== "BUTTON") held.push({ el: part, top: sameTop(before.find((l) => l.el === part)?.top, part.getBoundingClientRect().top) });
+    }
+    lines.current = held;
   }, [noteCard]);
   const keep = useCallback(() => {
     const el = box.current;

@@ -65,7 +65,7 @@ export const Thread = memo(function Thread({ session, chat, quiet }: { session: 
         const id = i.type === "message" ? i.messageId : i.type === "note" ? i.waits?.messageId : null;
         return !id || !back.has(id);
       }) : timeline.items, shown);
-  const { box, content, atEnd, toEnd, sent, isReading, anchor, keep } = useFollow();
+  const { box, content, atEnd, toEnd, sent, isReading, anchor, keep } = useFollow(timeline.items.some((i) => i.type === "turn" && i.waiting.length > 0));
 
   // Who sends something wants to see it, and whether it went out: also from
   // further up. What others add never pulls a reader away.

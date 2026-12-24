@@ -1987,6 +1987,25 @@ describe("a page of older entries", () => {
     expect(stream).not.toHaveBeenCalled();
   });
 
+  it("the next piece waits until the last one has been drawn, and a hidden tab that draws nothing does not hold it up", async () => {
+    const { s, sizes } = await long();
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
+    try {
+      const done = s.loadOlder();
+      await tick(100);
+      expect(sizes.at(-1)).toBe(280);
+      frames.splice(0).forEach((f) => f(0));
+      await tick(5);
+      expect(sizes.at(-1)).toBe(360);
+      await tick(400); // no frame any more
+      await done;
+      expect(sizes.at(-1)).toBe(400);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("a reload in between ends it: nothing of the old page is put into the new one", async () => {
     const { s } = await long();
     void s.loadOlder();
