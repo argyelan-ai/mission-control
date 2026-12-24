@@ -56,7 +56,7 @@ def _event_writers() -> set[str]:
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
             if (
-                name in {"upsert_events", "ChatEvent"}
+                name in {"upsert_events", "put_prepared", "ChatEvent"}
                 or (name in {"insert", "pg_insert", "sqlite_insert"} and names_model)
             ):
                 found.add(rel)
