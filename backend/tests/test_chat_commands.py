@@ -322,6 +322,21 @@ async def test_a_level_is_taken_while_an_answer_runs_and_a_refusal_is_said(ask, 
     assert await ask(place.own, "/effort", {"level": "high"}) == _no(503, "agent_unreachable")
 
 
+async def test_a_level_is_never_typed_into_a_terminal(ask, wire, place, monkeypatch):
+    from app.services import agent_chat_input
+
+    typed = []
+
+    async def type_it(*a, **k):
+        typed.append(a)
+
+    wire.states[None] = _thinking("medium", "low", "medium", "high")
+    monkeypatch.setattr(agent_chat_input, "headless_chat_kind", lambda agent: None)
+    monkeypatch.setattr(agent_chat_input, "set_effort", type_it)
+    assert await ask(place.own, "/effort", {"level": "high"}) == _no(409, "unsupported")
+    assert typed == [] and wire.calls == []
+
+
 async def test_a_paused_chat_takes_no_level(ask, wire, place, monkeypatch):
     wire.states[None] = _thinking("medium", "low", "medium")
     monkeypatch.setattr(settings, "chat_core_mode", "shadow")

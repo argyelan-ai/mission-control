@@ -77,6 +77,8 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
   const [result, setResult] = useState<Result | null>(null);
   /** Where the grip stands while it is dragged: nothing is sent before it is let go. */
   const [draft, setDraft] = useState<string | null>(null);
+  /** One choice at a time, also for two taps before the next drawing. */
+  const busy = useRef(false);
   const seen = useRef(confirmed);
   seen.current = confirmed;
 
@@ -100,9 +102,10 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
     }, CONFIRM_MS);
     return () => clearTimeout(id);
   }, [asked]);
-  // What the operator is not looking at when it fails is shown to them.
+  // What the person is not looking at when it fails is shown to them. Only
+  // "no word yet" does not open the sheet again: the row has the old value.
   useEffect(() => {
-    if (result) setOpen(true);
+    if (result && result.kind !== "slow") setOpen(true);
   }, [result]);
 
   // The program said nothing about effort at all: nothing to show.
@@ -113,10 +116,12 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
   const working = chat.timeline.working !== "no";
   const choose = async (level: string) => {
     setDraft(null);
-    if (asked || level === confirmed) return;
+    if (busy.current || asked || level === confirmed) return;
+    busy.current = true;
     setResult(null);
     setAsked({ level, before: confirmed, phase: "sending" });
     const reason = await session.setEffort(level);
+    busy.current = false;
     if (reason) {
       setAsked(null);
       setResult({ kind: "failed", reason });

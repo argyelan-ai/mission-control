@@ -7100,7 +7100,7 @@
       "running": "Eine Antwort läuft gerade. Die gewählte Stufe gilt ab der nächsten Antwort.",
       "sending": "{level} wird angefragt …",
       "waiting": "Warte, bis das Programm {level} bestätigt …",
-      "notYet": "Die Denktiefe lässt sich wählen, sobald der Chat begonnen hat.",
+      "notYet": "Der Aufwand lässt sich wählen, sobald der Chat begonnen hat.",
       "locked": "Diesen Chat kannst du von hier aus nicht ändern.",
       "failed": "Nicht geändert: {reason}. Es bleibt bei {level}.",
       "failedUnknown": "Nicht geändert: {reason}.",

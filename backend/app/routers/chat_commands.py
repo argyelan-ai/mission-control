@@ -383,6 +383,8 @@ async def set_effort(body: EffortBody, place: Place = Depends(acting_on)) -> dic
     if home.paused(place.chat):
         raise _no("chat_paused")
     async with _said_as_a_code(place):
+        if chat_input.headless_chat_kind(place.agent) is None:
+            raise Refused("unsupported")  # else it would be typed into a terminal
         try:
             await chat_input.set_effort(place.agent, body.level, **place.chat_kw)
         except ValueError as exc:

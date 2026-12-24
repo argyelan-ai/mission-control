@@ -129,6 +129,31 @@ describe("effort", () => {
     expect(effortButton("Medium")).toBeInTheDocument();
   });
 
+  it("a sheet that was closed meanwhile stays closed when no word comes", async () => {
+    await show();
+    await choose("High");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await tick();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await tick(8_100);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(effortButton("Medium")).not.toHaveAttribute("aria-busy");
+  });
+
+  it("two taps before the next drawing are one choice", async () => {
+    const setEffort = vi.fn(async (_: string) => {});
+    transport = server.transport({ setEffort });
+    await show();
+    fireEvent.click(effortButton());
+    await tick();
+    act(() => {
+      screen.getByText("High").click();
+      screen.getByText("Low").click();
+    });
+    await tick();
+    expect(setEffort.mock.calls).toEqual([["high"]]);
+  });
+
   it("while an answer runs the choice is taken and the sheet says when it counts", async () => {
     server.state = doc(1, { working: "yes" });
     const setEffort = vi.fn(async (_: string) => {});
