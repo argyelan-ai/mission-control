@@ -1374,6 +1374,7 @@
     "sessionIs": "Session is",
     "terminalAdminOnly": "Only admins can open agent terminals.",
     "inputAdminOnly": "Read-only: only admins can type into a live session.",
+    "chatPaused": "This chat is paused: new messages would not show up here, so nothing can be sent. The new chat record is switched off on this installation. Switch it on again, or move the chat back.",
     "connected": "connected",
     "disconnected": "disconnected",
     "agentsBack": "Agents",
@@ -5056,6 +5057,45 @@
       "withdraw": "Take back queued message",
       "edit": "Edit queued message"
     },
+    "permission": {
+      "heading": "The agent asks for permission",
+      "allow": "Allow once",
+      "allowLasting": "Always allow",
+      "reject": "Reject this time",
+      "rejectLasting": "Always reject",
+      "lasts": "Counts from now on, not only this time. It is not known for how much.",
+      "allCommands": "Allows every command in this chat from now on, without asking again",
+      "allUses": "Allows every use of “{tool}” in this chat from now on, without asking again",
+      "noCommands": "Refuses every command in this chat from now on, without asking",
+      "noUses": "Refuses every use of “{tool}” in this chat from now on, without asking",
+      "again": "Please look once more: what is to be allowed has changed.",
+      "field": {
+        "path": "File",
+        "content": "Content",
+        "folder": "Folder",
+        "url": "Address",
+        "pattern": "Pattern",
+        "query": "Search",
+        "timeout": "Time limit",
+        "code": "Code"
+      },
+      "readFirst": "Scroll through all of it first, then you can allow it.",
+      "unseen": "Not all of what it wants to do is known here, so it can only be rejected.",
+      "done": {
+        "allow": "Allowed once",
+        "allowLasting": "Allowed from now on",
+        "reject": "Rejected",
+        "rejectLasting": "Rejected from now on",
+        "other": "Answered"
+      },
+      "not": {
+        "timeout": "Not allowed: nobody answered in time",
+        "stopped": "Not allowed: stopped",
+        "gone": "Not allowed: the agent was gone",
+        "ended": "Not allowed: the answer ended first",
+        "other": "Not allowed: no answer came"
+      }
+    },
     "question": {
       "aria": "Question from the agent",
       "send": "Send answer",
@@ -6801,12 +6841,14 @@
       "message_unknown": "the message is not there",
       "conflict": "the chat has moved on",
       "nothing_running": "nothing is running",
+      "nothing_to_open": "no new try is waited for",
       "turn_over": "that reply was over already, so nothing was stopped",
       "turn_not_alone": "it works on your next message now, so nothing was stopped. Press Stop again if you want",
       "agent_busy": "the agent is still working",
       "message_id_conflict": "this message was already sent with another text",
       "outcome_unknown": "nobody can say whether the agent got it",
       "question_changed": "the question has changed",
+      "question_gone": "this question is not there as you saw it",
       "queue_full": "too many messages are waiting",
       "too_large": "the file is too large",
       "unsupported": "this agent cannot do that",
@@ -6824,6 +6866,7 @@
       "message_withdrawn": "this message was taken back",
       "attachment_unknown": "the file is no longer there, add it again",
       "chat_archived": "the chat is in the archive",
+      "chat_paused": "the chat is paused",
       "chat_record_disabled": "chats are not kept here",
       "agent_refused": "the agent refused it",
       "chats_busy": "too many chats of this agent are working",
@@ -6846,7 +6889,8 @@
       "stop_unanswered": "Nobody can say whether the stop arrived. You can stop again.",
       "stopped_rest_waits": "Stopped. What was waiting still waits, and goes out with your next message.",
       "kept": "Stopped. What still waits could not be taken back.",
-      "question_changed": "Please look at the question once more."
+      "question_changed": "Please look at the question once more.",
+      "question_gone": "The question is not there as you saw it. Please look at it once more."
     },
     "composer": {
       "placeholder": "Message the agent …",
@@ -6879,6 +6923,7 @@
       "sendAsAnswer": "Send as answer",
       "asMessage": "Skip the question and send as a message",
       "stopHeld": "Stop is sent as soon as there is a connection",
+      "waitsAllow": "The agent waits for your permission above. A message goes out after that.",
       "waitsPermission": "The agent waits for something you answer in the other view. A message goes out after that.",
       "readOnly": "You can read this chat, but not write in it.",
       "sendLater": "Send, it goes out when the agent goes on",
@@ -6901,7 +6946,6 @@
       "open": "open"
     },
     "request": {
-      "permission": "The agent asks for a permission",
       "question": "The agent asks something",
       "unnamed": "It did not say for what.",
       "answeredThere": "It cannot be answered here yet, only in the other view.",
@@ -6989,7 +7033,8 @@
     "say": {
       "finished": "Answer finished",
       "stopped": "Stopped",
-      "waits": "The agent asks you something"
+      "waits": "The agent asks you something",
+      "permits": "The agent asks for permission"
     },
     "broken": {
       "part": "This part cannot be shown.",

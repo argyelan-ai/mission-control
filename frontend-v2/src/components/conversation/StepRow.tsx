@@ -6,9 +6,10 @@ import { useTranslations } from "next-intl";
 import { IconBrain, IconFileText, IconHandStop, IconInfoCircle, IconMessage, IconPencil, IconSearch, IconTerminal2, IconTool, IconUsers, IconWorld, type Icon } from "@tabler/icons-react";
 import { Spinner } from "@/components/foundation/Indicators";
 import type { LineDiff } from "@/lib/chatCore/lineDiff";
-import { plain, stepDiffs, testSummary, type Note, type Step, type StepKind } from "@/lib/chatCore/steps";
+import { exact, plain, stepDiffs, testSummary, type Note, type Step, type StepKind } from "@/lib/chatCore/steps";
 import type { RequestEvent } from "@/lib/chatCore/types";
 import { countedOf } from "@/lib/questionFields";
+import { verbOf, whyNot } from "@/lib/permission";
 import { serverNow } from "@/lib/chatCore/transport";
 import { useNow } from "@/hooks/useNow";
 import { maskSecrets } from "@/lib/maskSecrets";
@@ -85,6 +86,15 @@ function Asked({ step }: { step: Step }) {
 
 function Answered({ request }: { request: RequestEvent }) {
   const t = useTranslations("chat.question");
+  const p = useTranslations("chat.permission");
+  if (request.type === "permission") {
+    if (request.status === "expired" || request.status === "open") return <>{p(`not.${whyNot(request.reason)}`)}</>;
+    if (request.status !== "answered") return <>{p("done.reject")}</>;
+    const id = (request.answer as { choice?: unknown } | null)?.choice;
+    const choice = request.choices?.find((c) => c.id === id);
+    const verb = choice && verbOf(choice);
+    return <>{verb ? p(`done.${verb}`) : choice ? <q>{exact(choice.name)}</q> : t("answered")}</>;
+  }
   if (request.status !== "answered") return <>{t(request.status === "open" ? "expired" : request.status)}</>;
   return <>{answerWords(request, t("yes"), t("no")) || t("answered")}</>;
 }

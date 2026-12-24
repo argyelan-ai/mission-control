@@ -297,6 +297,51 @@ class ChatWordsKept(SQLModel, table=True):
     ended: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONType, nullable=True))
 
 
+class ChatMove(SQLModel, table=True):
+    """One move of a chat between today's record and the chat core's, with its
+    numbers (``services/chat_core/handover.py``)."""
+
+    __tablename__ = "chat_moves"
+    __table_args__ = (Index("ix_chat_moves_chat_at", "chat_id", "at"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    chat_id: uuid.UUID = Field(foreign_key="chats.id", ondelete="CASCADE")
+    #: ``there``, ``back``, or ``session``: one that began after the move.
+    direction: str = Field(max_length=20)
+    at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    counts: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONType, nullable=False))
+    #: Of each session that moved there: how long today's copy was then, and
+    #: its keys (``Cut.fingerprint``). The way back sees by it whether the
+    #: copy still has the ids the chat showed.
+    copies: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONType, nullable=False))
+
+
+class ChatSetAside(SQLModel, table=True):
+    """A row of ``chat_events`` that a move took out of sight, as it was. What
+    a person deletes goes here too."""
+
+    __tablename__ = "chat_set_aside"
+    __table_args__ = (Index("ix_chat_set_aside_chat_key", "chat_id", "source_key"),)
+
+    move_id: uuid.UUID = Field(foreign_key="chat_moves.id", ondelete="CASCADE", primary_key=True)
+    id: uuid.UUID = Field(primary_key=True)
+    chat_id: uuid.UUID = Field(foreign_key="chats.id", ondelete="CASCADE")
+    session_id: uuid.UUID
+    seq: int = Field(sa_column=Column(BigInteger, nullable=False))
+    rev: int = Field(sa_column=Column(BigInteger, nullable=False))
+    source_key: str = Field(max_length=300)
+    ts: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    kind: str = Field(max_length=40)
+    role: str | None = Field(default=None, max_length=20)
+    payload: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONType, nullable=False))
+    turn_id: str | None = Field(default=None, max_length=80)
+    native_ref: str | None = Field(default=None, max_length=200)
+    search_text: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    payload_bytes: int = Field(default=0, sa_column=Column(Integer, nullable=False, server_default="0"))
+    payload_hash: str | None = Field(default=None, max_length=64)
+    created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+
+
 class ChatStop(SQLModel, table=True):
     """A stop that a client gave an id (``services/chat_stops.py``)."""
 

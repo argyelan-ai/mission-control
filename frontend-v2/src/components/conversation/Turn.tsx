@@ -223,7 +223,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
       ) : null}
       {news.map((s) => <News key={s.key} code={(s.note as { code: string }).code} />)}
       {steps.some((s) => s.request?.undelivered) ? <p className="text-sm text-ui-warn">{t("step.undelivered")}</p> : null}
-      {item.waiting.map((w) => (isAnswerable(w.request) ? <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><QuestionCard id={w.key} inField={w.key === fieldQuestion} request={w.request} onAnswer={onAnswer} /></Guard> : <PermissionCard key={w.key} request={w.request} />))}
+      {item.waiting.map((w) => (isAnswerable(w.request) ? <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><QuestionCard id={w.key} inField={w.key === fieldQuestion} request={w.request} onAnswer={onAnswer} /></Guard> : <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><PermissionCard id={w.key} request={w.request} onAnswer={onAnswer} /></Guard>))}
       {away && newAnswer >= 0 ? <Divider>{away.label}</Divider> : null}
       {/* The growing text has the key of its entry, so the stored one takes over in place. */}
       {item.answers.map((a) => <Guard key={a.key} of={a.text} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><Prose text={a.text} growing={a.growing} /></Guard>)}

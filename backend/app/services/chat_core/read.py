@@ -27,7 +27,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.chat_record import Chat, ChatEvent, ChatSentMessage, ChatSession
-from app.services.chat_core import state
+from app.services.chat_core import home, state
 from app.services.harness_compat import capabilities_for
 from app.services.reference_ingest import MAX_BYTES
 
@@ -119,13 +119,14 @@ async def page(
 
 
 async def _can(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
-    from app.services.chat_place import shows_ids
+    from app.services.chat_place import shows
 
     can = capabilities_for(chat.harness).chat
     if can is None:
         return None
+    says = await shows(session, chat)
     return {
-        "cancel": can.cancel, "queue": can.queue, "messageIds": can.message_ids and await shows_ids(session, chat),
+        "cancel": can.cancel, "queue": can.queue, "messageIds": can.message_ids and "messageIds" in says, "open": "opensNow" in says,
         "attachments": list(can.attachments),
         "attachmentLimits": {"bytes": MAX_BYTES, "count": state.MAX_ATTACHMENTS},
     }
@@ -214,7 +215,9 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
         doc = state.unknown_document(queue, not_open=shut, **known)
     else:
         doc = state.document({**facts, "queue": queue}, rev=chat.state_rev, **known)
-    return doc | {"title": await title_of(session, chat, doc["title"], queue), "canSend": await may_command(session, user, chat)}
+    # ``canSend`` is about this person, ``paused`` about the chat.
+    return doc | {"title": await title_of(session, chat, doc["title"], queue),
+                  "canSend": await may_command(session, user, chat), "paused": home.paused(chat)}
 
 
 #: A message MC has handed over, and nothing has a trace of it for this long:

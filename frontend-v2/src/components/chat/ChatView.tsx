@@ -31,6 +31,7 @@ import { useChatStream } from "@/hooks/useChatStream";
 import { useHeadTranscript, useHeadTranscriptMeta } from "@/hooks/useHeadTranscript";
 import {
   isAgentStartingError,
+  isChatPausedError,
   isInstallBlockedError,
   isNoTranscriptError,
   resolveSessionAliveness,
@@ -786,6 +787,19 @@ export function ChatView({
   // The chat's pair, named once: the model in the composer chip (the box in
   // its tooltip), the speed in the subline under the title. A further chat
   // runs its own pair (its record row); the agent's chat follows the agent.
+  // The agent's own chat is not read from the record: the refusal says it.
+  const shownChat = agent && !draft ? (furtherChat && chatParam ? chatParam : `agent:${agent.id}`) : null;
+  const [refusedAsPaused, setRefusedAsPaused] = useState<{ chat: string; at: number } | null>(null);
+  const serverPaused = furtherChat ? !!recordStream.chatPaused : !draft && !!stream.paused;
+  const serverReadAt = (furtherChat ? recordStream.chatPausedAt : stream.pausedAt) ?? 0;
+  // A refusal stands in for the server's word until it has a newer one: a
+  // reading of the same chat after the refusal that says it goes on ends it.
+  useEffect(() => {
+    if (refusedAsPaused && refusedAsPaused.chat === shownChat && !serverPaused && serverReadAt > refusedAsPaused.at) {
+      setRefusedAsPaused(null);
+    }
+  }, [refusedAsPaused, shownChat, serverPaused, serverReadAt]);
+  const paused = shownChat != null && (refusedAsPaused?.chat === shownChat || serverPaused);
   const recordRow = furtherChat && chatParam ? recordStream.recordChats.find((c) => c.id === chatParam) ?? null : null;
   const pairRuntimeId = head || draft ? null : (recordRow?.runtimeId ?? agent?.runtime_id ?? null);
   const turnRunning = isTurnRunning(statusState, stream.awaitingResponse);
@@ -996,6 +1010,8 @@ export function ChatView({
         state={stream.state}
         onSend={handleSend}
         onStop={handleStop}
+        // Nothing can be sent while the chat is paused; what is typed stays.
+        sendBlocked={paused}
         prefill={composerPrefill}
         quote={composerQuote}
         placeholder={liveTask ? t("messagePlaceholderTaskRunning") : undefined}
@@ -1087,6 +1103,11 @@ export function ChatView({
       stream.echoFailed(text);
       // The field is already empty: without this the typed text is gone.
       setComposerPrefill({ text, at: Date.now(), keepTyped: true });
+      if (isChatPausedError(err)) {
+        if (shownChat) setRefusedAsPaused({ chat: shownChat, at: Date.now() });
+        (furtherChat ? recordStream.readAgain : stream.readAgain)?.();
+        return;
+      }
       if (isInstallBlockedError(err)) {
         // A real, named refusal — not a transport failure — so it gets its
         // own honest wording instead of the generic "Send failed".
@@ -2128,6 +2149,11 @@ export function ChatView({
                   />
                 }
               />
+              )}
+              {paused && (
+                <p role="status" data-testid="chat-paused" className="px-3 pt-2 text-sm md:px-4" style={{ color: C.textPrimary }}>
+                  {t("chatPaused")}
+                </p>
               )}
               {!isAdmin ? (
                 <>

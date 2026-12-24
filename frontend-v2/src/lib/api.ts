@@ -359,6 +359,8 @@ export type RecordChat = {
   nativeSessionId: string | null;
   pinned: boolean;
   archived: boolean;
+  /** The chat stands still: MC would not write down what is said here. */
+  paused?: boolean;
   /** Deleted in the chat list, restorable until the purge (never listed). */
   deleted?: boolean;
   /** The history was cleared at this instant (only later events show). */
@@ -1285,6 +1287,8 @@ export const api = {
       action: "accept" | "decline" | "cancel",
       content?: Record<string, unknown>,
       chatId?: string,
+      /** Of a permission: its fingerprint, so that nobody allows what he did not see. */
+      question?: string | null,
     ) =>
       request<{ status: string; stopped?: boolean }>(
         `/api/v1/agents/${agentId}/chat/elicitation/${encodeURIComponent(elicitationId)}`,
@@ -1293,6 +1297,7 @@ export const api = {
           body: JSON.stringify({
             ...(action === "accept" ? { action, content } : { action }),
             ...(chatId ? { chatId } : {}),
+            ...(question ? { question } : {}),
           }),
         },
       ),

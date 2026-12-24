@@ -20,8 +20,11 @@ Pure functions, no database, no files.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import re
+from bisect import bisect_left
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -54,6 +57,10 @@ class Item:
     @cached_property
     def words(self) -> str:
         return _words(self.text)
+
+    @cached_property
+    def letters(self) -> str:
+        return re.sub(r"\s", "", self.text)
 
     @cached_property
     def result(self) -> str:
@@ -242,25 +249,83 @@ OWN_FILE_ONLY = "The result was sent in another form; the agent's own file has w
 
 
 class _Pairs:
-    """Who belongs to whom. Every item is given away once."""
+    """Who belongs to whom. Every item is given away once. A long chat has
+    tens of thousands, so the ones that can belong are looked up, not
+    searched for."""
 
     def __init__(self, items: Sequence[Item]) -> None:
-        self._left: dict[str, list[Item]] = {}
+        self._of: dict[str, list[Item]] = {}
+        self._by: dict[tuple[str, str, Any], list[Item]] = {}
         for item in items:
-            self._left.setdefault(item.kind, []).append(item)
+            self._of.setdefault(item.kind, []).append(item)
+            for name, value in _names(item):
+                self._by.setdefault((item.kind, name, value), []).append(item)
+        self._lines: dict[tuple, _Line] = {}
         self.taken: set[int] = set()
 
+    def line(self, kind: str, *name: Any) -> _Line:
+        if (found := self._lines.get((kind, *name))) is None:
+            items = self._by.get((kind, *name), []) if name else self._of.get(kind, [])
+            found = self._lines[(kind, *name)] = _Line(items)
+        return found
+
     def left(self, kind: str) -> list[Item]:
-        return self._left.get(kind, [])
+        return [i for i in self._of.get(kind, []) if id(i) not in self.taken]
+
+    def named(self, kind: str, name: str, value: Any) -> list[Item]:
+        return [i for i in self._by.get((kind, name, value), []) if id(i) not in self.taken]
 
     def take(self, item: Item) -> Item:
         self.taken.add(id(item))
-        self._left[item.kind].remove(item)
         return item
 
 
+def _names(item: Item) -> Iterable[tuple[str, Any]]:
+    if item.ref is not None:
+        yield "ref", item.ref
+    if item.kind == "step":
+        yield "call", item.data.get("call")
+    elif item.words:
+        yield "words", item.words
+
+
 def _pick(pairs: _Pairs, want: Item, same) -> Item | None:
-    found = [i for i in pairs.left(want.kind) if same(i)]
+    """The nearest one that fits: of those with the very same words, else of
+    all."""
+    for line in ([pairs.line(want.kind, "words", want.words)] if want.words else []) + [pairs.line(want.kind)]:
+        for item in line.from_the_nearest(want.at):
+            if id(item) not in pairs.taken and same(item):
+                return pairs.take(item)
+    return None
+
+
+class _Line:
+    """Items by their time. The one that belongs is nearly always the first
+    one looked at, also among thousands that say the same."""
+
+    def __init__(self, items: list[Item]) -> None:
+        self._timed = sorted((i for i in items if i.at), key=lambda i: i.at)
+        self._times = [i.at for i in self._timed]
+        self._all = items
+        self._others = [i for i in items if not i.at]
+
+    def from_the_nearest(self, at: datetime | None) -> Iterable[Item]:
+        if at is None:
+            yield from self._all
+            return
+        right = bisect_left(self._times, at)
+        left = right - 1
+        while left >= 0 or right < len(self._times):
+            if right >= len(self._times) or left >= 0 and at - self._times[left] <= self._times[right] - at:
+                yield self._timed[left]
+                left -= 1
+            else:
+                yield self._timed[right]
+                right += 1
+        yield from self._others
+
+
+def _nearest(pairs: _Pairs, want: Item, found: list[Item]) -> Item | None:
     return pairs.take(min(found, key=lambda i: _near(i, want))) if found else None
 
 
@@ -277,6 +342,59 @@ def compare(core: list[Item], today: list[Item], own: list[Item], *,
     with_own = _against_own(out, core, own, turns, silences)
     _against_today(out, core, today, turns, with_own)
     return out
+
+
+#: What a person would miss. The beginning and end of a turn and figures are
+#: not: today's chat has no word for them, or counts them in another way.
+_MISSED = ("operator", "agent", "thought", "step", "plan", "question", "permission", "card")
+
+
+@dataclass(frozen=True)
+class Lacks:
+    """What the core has and today's copy has not."""
+
+    #: In words, for a person.
+    missing: list[str] = field(default_factory=list)
+    #: The same, of a turn that has no end yet: it may still come.
+    unfinished: list[str] = field(default_factory=list)
+    #: Today's chat never shows what the agent says by itself after its reply,
+    by_itself: int = 0
+    #: nor the first half of an answer that a restart cut off.
+    broken_off: int = 0
+
+
+def missing_today(entries: dict[str, Entry], events: Iterable[dict[str, Any]]) -> Lacks:
+    core = core_items(entries, {})
+    turns = {i.turn: i for i in core if i.kind == "turn"}
+    running = {t for t, i in turns.items() if i.data.get("status") == "running"}
+    today = today_items(events)
+
+    def lacks(items: list[Item]) -> list[Difference]:
+        out = Result()
+        _against_today(out, items, today, turns, {})
+        return [d for d in out.differences if d.what == ONLY_NEW and d.kind in _MISSED]
+
+    def told(gone: list[Difference]) -> list[str]:
+        return [f"{_KINDS.get(d.kind, d.kind)}: {d.example}" for d in gone if d.reason is None]
+
+    gone = lacks([i for i in core if i.turn not in running or i.turn is None])
+    open_ = list((Counter(told(lacks(core))) - Counter(told(gone))).elements()) if running else []
+    return Lacks(told(gone), open_, sum(d.reason == GONE_ON for d in gone), sum(d.reason == HALF for d in gone))
+
+
+ONLY_NEW = "is in the new record, not in today's chat"
+ONLY_TODAY = "is in today's chat, not in the new record"
+_KINDS = {"operator": "a message to the agent", "agent": "an answer", "thought": "a thought", "step": "a step",
+          "plan": "a task list", "permission": "a request", "card": "a notice"}
+
+
+def told_before(differences: Iterable[Difference]) -> list[str]:
+    """What a move into the core's record would change, for the person who
+    decides: first what goes out of sight."""
+    open_ = [d for d in differences if d.reason is None]
+    gone = [f"goes out of sight: {_KINDS.get(d.kind, d.kind)}: {d.example}" for d in open_ if d.what == ONLY_TODAY]
+    other = [f"{_KINDS.get(d.kind, d.kind)} {d.what}: {d.example}" for d in open_ if d.what != ONLY_TODAY]
+    return [line + (f" ({n} times)" if n > 1 else "") for line, n in Counter(gone + other).items()]
 
 
 def _deaf(at: datetime | None, silences: Sequence[tuple[datetime, datetime]]) -> bool:
@@ -360,7 +478,7 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
             elif item.ref not in causes and item.ref not in refs:
                 loss(item, "is in the agent's file, not in the new record")
         elif item.kind == "step":
-            mine = _pick(pairs, item, lambda i: i.data.get("call") == item.data["call"])
+            mine = _nearest(pairs, item, pairs.named("step", "call", item.data["call"]))
             if mine is None:
                 loss(item, "is in the agent's file, not in the new record")
                 continue
@@ -375,9 +493,9 @@ def _against_own(out: Result, core: list[Item], own: list[Item], turns: dict, si
                 return _same_message(i, item) or (
                     item.kind == "operator" and bool(i.words) and item.words.endswith(i.words))
 
-            mine = _pick(pairs, item, lambda i: i.ref == item.ref and says_it(i)) or _pick(pairs, item, says_it)
+            mine = _nearest(pairs, item, [i for i in pairs.named(item.kind, "ref", item.ref) if says_it(i)]) or _pick(pairs, item, says_it)
             if mine is None:
-                wrong = _pick(pairs, item, lambda i: i.ref is not None and i.ref == item.ref)
+                wrong = _nearest(pairs, item, pairs.named(item.kind, "ref", item.ref))
                 if wrong is None:
                     loss(item, "is in the agent's file, not in the new record")
                     continue
@@ -514,7 +632,8 @@ def _against_today(out: Result, core: list[Item], today: list[Item], turns: dict
         if item.kind == "mode":
             add(Difference("mode", "is a line today, not in the new record", MODE, _short(item.data.get("modeId"))))
             continue
-        mine = _pick(pairs, item, lambda i: _same_as_today(i, item))
+        mine = _nearest(pairs, item, pairs.named("step", "call", item.data["call"])) if item.kind == "step" \
+            else _pick(pairs, item, lambda i: _same_as_today(i, item))
         if mine is None:
             lonely.append(item)
         elif item.kind == "step":
@@ -529,12 +648,12 @@ def _against_today(out: Result, core: list[Item], today: list[Item], turns: dict
             pairs.take(part)
         confirmed = bool(parts) and all(id(p) in with_own for p in parts)
         add(Difference(item.kind, "is one bubble today, several messages in the new record" if parts
-                       else "is in today's chat, not in the new record", GLUED if confirmed else None,
+                       else ONLY_TODAY, GLUED if confirmed else None,
                        _short(item.text or item.data.get("title") or item.data.get("code") or item.data)))
     for item in core:
         if id(item) in pairs.taken or item.data.get("elsewhere"):
             continue
-        add(Difference(item.kind, "is in the new record, not in today's chat",
+        add(Difference(item.kind, ONLY_NEW,
                        _only_in_core(item, core, turns, with_own),
                        _short(item.text or item.data.get("title") or item.data.get("reason") or item.data.get("code") or "")))
 
@@ -561,16 +680,16 @@ def _same_as_today(mine: Item, item: Item) -> bool:
 
 def _parts_of(item: Item, left: list[Item]) -> list[Item]:
     """The run of messages that together say what ``item`` says."""
-    whole = re.sub(r"\s", "", item.text)
+    whole = item.letters
     for start in range(len(left)):
-        said, parts = "", []
-        for part in left[start:]:
-            said += re.sub(r"\s", "", part.text)
-            parts.append(part)
-            if said == whole and len(parts) > 1:
-                return parts
-            if not whole.startswith(said):
+        at, parts = 0, []
+        for part in itertools.islice(left, start, None):
+            if not whole.startswith(part.letters, at):
                 break
+            at += len(part.letters)
+            parts.append(part)
+            if at == len(whole) and len(parts) > 1:
+                return parts
     return []
 
 

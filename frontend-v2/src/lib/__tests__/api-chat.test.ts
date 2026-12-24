@@ -71,6 +71,12 @@ describe("api.chat", () => {
       expect(bodyOf(1)).toEqual({ action: "decline", chatId: "chat-2" });
     });
 
+    it("a yes to a permission names what was seen", async () => {
+      fetchSpy.mockResolvedValue(json({ status: "answered" }));
+      await api.chat.answerElicitation("a1", "perm:1", "accept", { choice: "a" }, undefined, "f1");
+      expect(bodyOf()).toEqual({ action: "accept", content: { choice: "a" }, question: "f1" });
+    });
+
     it("clearQueue", async () => {
       fetchSpy.mockResolvedValue(json({ dropped: [] }));
       await api.chat.clearQueue("a1", "chat-2");

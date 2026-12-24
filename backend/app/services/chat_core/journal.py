@@ -286,11 +286,51 @@ class Entry:
     changed: bool = False
 
 
+class CutUnknown(Exception):
+    """Where a journal began in today's copy cannot be said. That is never
+    "there was nothing before": nothing may be taken out of sight for it."""
+
+
+@dataclass(frozen=True)
+class Cut:
+    """The keys of what today's copy of a session held when its journal began,
+    and of all it holds. Both empty: there is no copy."""
+
+    before: frozenset[str] = frozenset()
+    all: frozenset[str] = frozenset()
+    #: When the journal began.
+    at: datetime | None = None
+    #: How long today's copy was when ``all`` was read; ``None`` = no copy.
+    bytes: int | None = None
+
+    def fingerprint(self) -> dict[str, Any] | None:
+        """What a later look can hold against today's copy: whether its
+        beginning, as long as it was, still has these keys."""
+        if self.bytes is None:
+            return None
+        return {"bytes": self.bytes, "keys": keys_digest(self.all)}
+
+    def is_later(self, ts: datetime | None) -> bool:
+        """It cannot have been there before the journal."""
+        return ts is not None and self.at is not None and ts > self.at
+
+
+def keys_digest(keys: Iterable[str]) -> str:
+    return hashlib.sha256("\n".join(sorted(keys)).encode()).hexdigest()
+
+
+#: What a journal can say under a key ``card:``. MC's own rows with such a key
+#: have a kind no journal can write.
+CARD_KINDS = ("error", "notice", "message", "thinking", "tool", "plan")
+
 #: Entry keys a journal may use. Everything else is refused: the content of a
 #: session folder comes from the place, and a key like ``switch:…`` would let
 #: it rewrite a row of MC's own.
 _KEYS = {"entry": ("msg:", "e:", "tool:", "card:"), "compaction": ("compaction:",), "request": ("req:",)}
 _MAX_KEY = 300
+#: What every key of the core begins with. Of today's writers' keys only those
+#: of a step begin like one (``tool:<call>``, here ``tool:<turn>:<call>``).
+CORE_KEYS = (*(k for kinds in _KEYS.values() for k in kinds), "turn:", "gap:")
 
 
 _CLOSED = ("answered", "declined", "cancelled", "expired")

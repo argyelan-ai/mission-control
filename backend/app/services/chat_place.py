@@ -24,7 +24,8 @@ from app.services import chat_record
 REFUSALS: dict[str, int] = {
     "chat_gone": 404, "chat_record_disabled": 404, "message_unknown": 404,
     "chat_archived": 409, "unsupported": 409, "agent_refused": 409, "agent_busy": 409, "chats_busy": 409, "nothing_running": 409, "turn_over": 409, "turn_not_alone": 409,
-    "conflict": 409, "already_running": 409, "too_early": 409, "outcome_unknown": 409, "message_id_conflict": 409, "message_withdrawn": 409, "queue_full": 409, "question_changed": 409,
+    "nothing_to_open": 409,
+    "conflict": 409, "already_running": 409, "too_early": 409, "outcome_unknown": 409, "message_id_conflict": 409, "message_withdrawn": 409, "queue_full": 409, "question_changed": 409, "question_gone": 409, "chat_paused": 409,
     "too_large": 413, "unsupported_file": 415,
     "bad_request": 422, "bad_answer": 422, "empty_file": 422, "empty": 422, "bad_text": 422, "too_long": 422,
     "attachment_unknown": 422, "install_blocked": 422, "session_command_blocked": 422,
@@ -57,25 +58,30 @@ class Place:
 
 #: How long the word of an agent's program about itself is good enough to show.
 _SAID_FOR_S = 5.0
-_said: dict[uuid.UUID, tuple[float, bool]] = {}
+_said: dict[uuid.UUID, tuple[float, frozenset[str]]] = {}
 
 
 async def confirms_ids(agent: Any) -> bool:
     """Does the program that runs *now* confirm a message by its id? An
     agent's image can be older than what its harness is declared to do."""
+    return "messageIds" in await _says(agent)
+
+
+async def _says(agent: Any) -> frozenset[str]:
+    """What the program that runs now says it can."""
     from app.services import acp_chat_transport
 
     if agent is None or acp_chat_transport.headless_chat_kind(agent) is None:
-        return False
+        return frozenset()
     state = await asyncio.to_thread(acp_chat_transport.read_acp_chat_state, agent)
-    return isinstance(state, dict) and state.get("messageIds") is True
+    return frozenset(w for w in ("messageIds", "opensNow") if isinstance(state, dict) and state.get(w) is True)
 
 
-async def shows_ids(session: AsyncSession, chat: Chat) -> bool:
+async def shows(session: AsyncSession, chat: Chat) -> frozenset[str]:
     """The same for the state document, which every open view asks for."""
-    at, known = _said.get(chat.id, (float("-inf"), False))
+    at, known = _said.get(chat.id, (float("-inf"), frozenset()))
     if time.monotonic() - at >= _SAID_FOR_S:
-        known = await confirms_ids(await _agent_of(session, chat))
+        known = await _says(await _agent_of(session, chat))
         _said[chat.id] = (time.monotonic(), known)
     return known
 

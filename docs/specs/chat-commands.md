@@ -257,7 +257,7 @@ approval it stops the agent).
 
 - **200** `{}`: taken. The card goes when the entry says so.
 - **409** `conflict`: it is not open any more, somebody else was faster or its turn is over.
-- **409** `question_changed`: another question or other choices stand there now, or the entry is gone. The agent was not
+- **409** `question_changed`: another question or other choices stand there now, or the entry is gone (`question_gone`: its session has moved). The agent was not
   asked. The client shows the question as it is and lets the operator decide again; it never sends the old answer again
   by itself.
 - **503** `not_stored`: nobody could compare, so nothing was sent.
@@ -294,6 +294,18 @@ approval it stops the agent).
 - **409** `agent_busy`: not while a turn runs or a question is open. **409** `unsupported`: this chat does not offer it.
   `default` is always taken: it is the way out of a plan mode that cannot be set again.
 
+### `POST /open`
+
+No body. The chat's program does not start and is tried again after a pause (`state.notOpen.nextTry`): the next try comes now.
+
+- **202** `{}`: taken. It is tried at once, but not sooner than 5 seconds after the last try began; `nextTry` says when. How it went says
+  the state: `notOpen` is gone, or has its next time. However often and from however many devices it is pressed until then, it is one try.
+  Pressed while a try is at work, one more follows if that one fails.
+- It changes nothing else: not what waits, and not how often it is still tried by itself. The pause after it is the one that would have come.
+- **409** `nothing_to_open`: no next try is waited for. The program runs, nothing waits, a Stop holds what waits, or it has given up; then a
+  message starts it.
+- **409** `unsupported`: an agent's image from before this. `capabilities.open` says beforehand whether the program knows it.
+
 ## Every refusal
 
 A test compares this table with the code (`backend/app/services/chat_place.py`, `REFUSALS`), in both directions.
@@ -307,11 +319,13 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 404 | `chat_record_disabled` | everywhere | nothing: this installation keeps no record of its chats |
 | 404 | `message_unknown` | ask, again | see there |
 | 409 | `chat_archived` | everywhere | take it out of the archive; the text stays in the field |
+| 409 | `chat_paused` | send, again | nothing to repeat: the text stays in the field. MC is set so that nobody would write down what is said here; an admin has to change that. `state.paused` and the list's `paused` say it before anybody sends |
 | 409 | `unsupported` | everywhere | nothing: this chat's agent cannot do that; better not offer it (`capabilities`, `mode`) |
 | 409 | `agent_refused` | everywhere | try again: the agent answered and said no, for a reason no other code has |
 | 409 | `agent_busy` | mode, send | try again in a moment |
 | 409 | `chats_busy` | send, again, mode; `limit` and `chats` are beside it | say how many chats of this agent can work at once and which ones do (`chats`: `[{"chatId", "title"}]`, can be empty), and try again when one is done. A chat at rest makes room by itself. A place is for a program: a chat in which a Stop holds messages and no program runs takes none, and can get this answer itself when somebody writes in it |
 | 409 | `nothing_running` | cancel | nothing |
+| 409 | `nothing_to_open` | open | nothing |
 | 409 | `turn_over` | cancel, with `turn` | nothing: what was to be stopped is over |
 | 409 | `turn_not_alone` | cancel, with `turn` | say that the agent works on the next message now, and offer Stop again (without `turn`) |
 | 409 | `conflict` | answer | "already answered" |
@@ -319,6 +333,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `too_early` | dismiss | nothing yet: the message can still arrive; offer it again after a minute |
 | 409 | `outcome_unknown` | take back; `text` and `attachments` are beside it | offer the text for the field, and say that the agent may have it already |
 | 409 | `question_changed` | answer | show the question as it is now, ask again |
+| 409 | `question_gone` | answer | nobody has exchanged it, but it is not there any more: load the chat again, and keep what was typed |
 | 409 | `message_id_conflict` | send: this id was used for other words | send it as a new message |
 | 409 | `message_withdrawn` | send, again | send it as a new message |
 | 409 | `queue_full` | send, again | try again |

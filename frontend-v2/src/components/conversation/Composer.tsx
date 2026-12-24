@@ -11,6 +11,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { IconAlertCircle, IconArrowUp, IconClockUp, IconFile, IconListCheck, IconPlayerStopFilled, IconPlus, IconRefresh, IconX } from "@tabler/icons-react";
+import { answeredHere } from "@/hooks/useSteadyTap";
 import { Button } from "@/components/foundation/Button";
 import { LiveDot, Ring, Spinner } from "@/components/foundation/Indicators";
 import { HarnessIcon } from "@/components/shared/HarnessIcon";
@@ -25,7 +26,7 @@ import type { Draft } from "./useDraft";
 import { LocalPicture, isPicture } from "./Picture";
 import { clock, fileReason } from "./format";
 import { isForThisView } from "@/lib/chatCore/timeline";
-import { isAnswerable } from "./PermissionCard";
+import { isAnswerable, isDecidable } from "./PermissionCard";
 import { freeField } from "./question";
 
 const STROKE = 1.75;
@@ -71,7 +72,7 @@ interface StatusProps {
   canAnswer: boolean;
   asks: boolean;
   /** The agent waits for something this view cannot answer. */
-  elsewhere: boolean;
+  elsewhere: "waitsAllow" | "waitsPermission" | null;
   onAnswer: () => void;
   /** Sends the text as a message instead; missing while it cannot go out. */
   onSkip: (() => void) | null;
@@ -136,7 +137,7 @@ function Status({ chat, text, gone, canAnswer, asks, elsewhere, onAnswer, onSkip
   else if (escAgain) line = <span className="min-w-0 flex-1">{t("composer.escAgain")}</span>;
   else if (stopUnconfirmed && text !== "gone") line = <><IconAlertCircle aria-hidden className="size-3.5 shrink-0" stroke={STROKE} /><span className="min-w-0 flex-1">{t(chat.timeline.stopUnconfirmed ? "turn.stopUnconfirmed" : "composer.stopOpen")}</span></>;
   else if (text) line = <span className="min-w-0 flex-1">{text === "gone" ? t(`composer.gone.${gone}`) : t(`composer.${{ answer: "isAnswer", choose: "begunBefore", blocked: "waitsAbove" }[text]}`)}</span>;
-  else if (elsewhere) line = <span className="min-w-0 flex-1">{t("composer.waitsPermission")}</span>;
+  else if (elsewhere) line = <span className="min-w-0 flex-1">{t(`composer.${elsewhere}`)}</span>;
   else if (notOpen) line = <NotOpen nextTry={notOpen.nextTry} />;
   else if (working === "unknown") line = <span className="min-w-0 flex-1">{t(chat.timeline.unheard ? "composer.unheard" : "composer.silent")}</span>;
   else if (quiet !== null && since && !waiting) line = <span className="min-w-0 flex-1">{t("composer.quiet", { seconds: quiet })}</span>;
@@ -316,7 +317,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
 
   const ready = something && isForThisView(chat.store.state) && !draft.uploading && !draft.broken && !answering && chat.store.loaded && !chat.store.gone && !chat.store.state?.paused;
   const canSend = ready && (textFor === "answer" || (!textFor && !locked));
-  /** The agent waits for something that is answered elsewhere: a message is
+  /** The agent waits for something the field does not answer: a message is
    *  taken, but goes out later. */
   const later = canSend && !ask && open.length > 0;
   /** Nothing was ever said here: the greeting stands above. */
@@ -342,11 +343,16 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   useLayoutEffect(() => {
     const el = field.current;
     if (!el) return;
+    // Its frame keeps its height while it is measured: else the conversation above
+    // gets more room for a moment, and the browser scrolls it.
+    const frame = el.parentElement!;
+    frame.style.minHeight = `${frame.offsetHeight}px`;
     el.style.height = "auto";
     const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
     const max = Math.max(line, Math.min(line * MAX_ROWS, (window.visualViewport?.height ?? window.innerHeight) * MAX_SHARE));
     el.style.height = `${Math.min(el.scrollHeight, max)}px`;
     el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
+    frame.style.minHeight = "";
     setAbove(el.scrollTop > 2);
   }, [draft.text, inSight]);
 
@@ -354,6 +360,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
     if (!ready || !ask || !free) return;
     setAnswering(true);
     session.sentHere();
+    answeredHere();
     // The words stay in the field until the question has them.
     if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() }, ask.request.fingerprint)) draft.clear();
     setAnswering(false);
@@ -429,7 +436,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
   if (chat.store.state?.canSend === false) 
     return (
       <>
-        <Status chat={chat} text={null} gone="closed" canAnswer={false} asks={false} elsewhere={false} onAnswer={() => {}} onSkip={null} skipStops={false} stopHere={false} mayStop={false} onStop={() => {}} />
+        <Status chat={chat} text={null} gone="closed" canAnswer={false} asks={false} elsewhere={null} onAnswer={() => {}} onSkip={null} skipStops={false} stopHere={false} mayStop={false} onStop={() => {}} />
         <p className="shrink-0 px-2 py-4 pb-safe text-center text-sm text-ui-muted-foreground">{t("composer.readOnly")}</p>
       </>
     );
@@ -440,7 +447,7 @@ export function Composer({ session, chat, draft }: { session: ChatSession; chat:
         <OtherDraft draft={draft} />
         <PlanHint session={session} chat={chat} />
       </div>
-      <Status chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={!ask && open.length > 0} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} escAgain={escAsked && canStop} onStop={() => void stop()} />
+      <Status chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={ask || !open.length ? null : open.every((w) => isDecidable(w.request)) ? (something ? "waitsAllow" : null) : "waitsPermission"} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} escAgain={escAsked && canStop} onStop={() => void stop()} />
       <div className={cn(ROW, "shrink-0 pb-safe md:mb-3")}>
       <div data-composer className="@container relative z-20 ui-focus-within rounded-xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />

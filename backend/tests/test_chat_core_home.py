@@ -10,7 +10,7 @@ from sqlmodel import select
 
 from app import database
 from app.config import settings
-from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage, ChatSession
+from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage, ChatSession, ChatSetAside
 from app.services import chat_messages, chat_record
 from app.services.chat_core import home, ingest, shadow, words, write
 from app.utils import utcnow
@@ -116,8 +116,9 @@ async def test_back_to_shadow_finds_the_entries_of_a_chat_that_was_handed_over(t
     assert (await _keys(chat.id))[0] == ["msg:m1", "msg:m2"], "switched on again it goes on where it was"
 
 
-async def test_a_session_that_is_the_cores_takes_its_chat_along(tmp_path):
-    """Pinned to another chat, its entries stay in the record."""
+async def test_a_session_of_the_core_that_belongs_to_another_chat_is_given_back(tmp_path):
+    """MC pinned it to a chat that nobody has moved. That chat stays as it
+    is; what the core had written is set aside, and the shadow begins anew."""
     j, chat = await _chat(tmp_path, handed_over=True)
     j.write(j.user("m1", "x"))
     await to_end(source(j, chat.id))
@@ -126,10 +127,12 @@ async def test_a_session_that_is_the_cores_takes_its_chat_along(tmp_path):
         assert not await home.in_record(s, target.id)
         await chat_record._move_session(s, await s.get(ChatSession, chat.session), await s.get(Chat, target.id))
         await s.commit()
-        assert await home.in_record(s, target.id)
+        assert not await home.in_record(s, target.id)
+        assert [r.source_key for r in (await s.exec(select(ChatSetAside))).all()] == ["msg:m1"]
+        assert (await s.get(Chat, target.id)).core_since is None
     j.write(j.user("m2", "y"))
     await to_end(source(j, target.id))
-    assert await _keys(target.id) == (["msg:m1", "msg:m2"], [])
+    assert await _keys(target.id) == ([], ["msg:m1", "msg:m2"])
 
 
 async def test_a_move_in_the_shadow_hands_nothing_over(tmp_path):

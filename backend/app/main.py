@@ -269,6 +269,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error("chat core: not marked since when the words are kept: %s", e, exc_info=True)
         app.state.chat_words_task = _create_background_task(_words.mark_start_surely(), name="chat_words_start")
+    try:
+        from app.services.chat_core import home as _chat_home
+        await _chat_home.say_paused()
+    except Exception as e:
+        logger.error("chat core: not known whether chats are paused: %s", e, exc_info=True)
 
     # ── Vertical background loops (ADR-044) ───────────────────────────
     # Loops a vertical registered in hooks.background_loops (e.g. the bench

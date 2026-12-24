@@ -195,6 +195,7 @@ async def get_record_history(
         # The pick, else the runtime's current model (follow_models).
         "model": view["model"],
         "modelPinned": view["modelPinned"],
+        "paused": view["paused"],
     }
     states = await chat_turn_state.turn_states(session, [chat])
     chat_turn_state.with_state(history["chat"], states.get(chat.id))

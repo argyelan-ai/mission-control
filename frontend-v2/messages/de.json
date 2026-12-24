@@ -1374,6 +1374,7 @@
     "sessionIs": "Sitzung ist",
     "terminalAdminOnly": "Agenten-Terminals können nur Admins öffnen.",
     "inputAdminOnly": "Nur lesen: Nur Admins dürfen in eine laufende Sitzung tippen.",
+    "chatPaused": "Dieser Chat ist pausiert: Neue Nachrichten würden hier nicht erscheinen, darum lässt sich nichts senden. Die neue Chat-Aufzeichnung ist auf dieser Installation ausgeschaltet. Schalte sie wieder ein oder hole den Chat zurück.",
     "connected": "verbunden",
     "disconnected": "getrennt",
     "agentsBack": "Agenten",
@@ -5056,6 +5057,45 @@
       "withdraw": "Eingereihte Nachricht zurückziehen",
       "edit": "Eingereihte Nachricht bearbeiten"
     },
+    "permission": {
+      "heading": "Der Agent bittet um eine Erlaubnis",
+      "allow": "Einmal erlauben",
+      "allowLasting": "Immer erlauben",
+      "reject": "Dieses Mal ablehnen",
+      "rejectLasting": "Immer ablehnen",
+      "lasts": "Gilt ab jetzt, nicht nur dieses Mal. Für wie viel, ist nicht bekannt.",
+      "allCommands": "Erlaubt ab jetzt jeden Befehl in diesem Chat, ohne nochmals zu fragen",
+      "allUses": "Erlaubt ab jetzt jede Verwendung von „{tool}“ in diesem Chat, ohne nochmals zu fragen",
+      "noCommands": "Lehnt ab jetzt jeden Befehl in diesem Chat ab, ohne zu fragen",
+      "noUses": "Lehnt ab jetzt jede Verwendung von „{tool}“ in diesem Chat ab, ohne zu fragen",
+      "again": "Bitte schau nochmals hin: Was erlaubt werden soll, hat sich geändert.",
+      "field": {
+        "path": "Datei",
+        "content": "Inhalt",
+        "folder": "Ordner",
+        "url": "Adresse",
+        "pattern": "Muster",
+        "query": "Suche",
+        "timeout": "Zeitlimit",
+        "code": "Code"
+      },
+      "readFirst": "Scroll zuerst durch alles, dann kannst du es erlauben.",
+      "unseen": "Hier ist nicht alles bekannt, was er tun will. Darum lässt es sich nur ablehnen.",
+      "done": {
+        "allow": "Einmal erlaubt",
+        "allowLasting": "Ab jetzt erlaubt",
+        "reject": "Abgelehnt",
+        "rejectLasting": "Ab jetzt abgelehnt",
+        "other": "Beantwortet"
+      },
+      "not": {
+        "timeout": "Nicht erlaubt: niemand hat rechtzeitig geantwortet",
+        "stopped": "Nicht erlaubt: gestoppt",
+        "gone": "Nicht erlaubt: der Agent war weg",
+        "ended": "Nicht erlaubt: die Antwort endete vorher",
+        "other": "Nicht erlaubt: es kam keine Antwort"
+      }
+    },
     "question": {
       "aria": "Rückfrage des Agenten",
       "send": "Antwort senden",
@@ -6801,12 +6841,14 @@
       "message_unknown": "die Nachricht ist nicht da",
       "conflict": "der Chat ist weitergegangen",
       "nothing_running": "es läuft nichts",
+      "nothing_to_open": "es steht kein neuer Versuch an",
       "turn_over": "diese Antwort war schon zu Ende, darum wurde nichts gestoppt",
       "turn_not_alone": "er arbeitet jetzt an deiner nächsten Nachricht, darum wurde nichts gestoppt. Drück nochmals Stopp, wenn du willst",
       "agent_busy": "der Agent arbeitet noch",
       "message_id_conflict": "diese Nachricht wurde schon mit anderem Text gesendet",
       "outcome_unknown": "niemand kann sagen, ob der Agent sie bekommen hat",
       "question_changed": "die Frage hat sich geändert",
+      "question_gone": "diese Frage steht nicht mehr so da",
       "queue_full": "zu viele Nachrichten warten",
       "too_large": "die Datei ist zu gross",
       "unsupported": "das kann dieser Agent nicht",
@@ -6824,6 +6866,7 @@
       "message_withdrawn": "diese Nachricht wurde zurückgenommen",
       "attachment_unknown": "die Datei ist nicht mehr da, bitte nochmals anhängen",
       "chat_archived": "der Chat ist im Archiv",
+      "chat_paused": "der Chat ist pausiert",
       "chat_record_disabled": "Chats werden hier nicht aufbewahrt",
       "agent_refused": "der Agent hat abgelehnt",
       "chats_busy": "zu viele Chats dieses Agenten arbeiten gerade",
@@ -6846,7 +6889,8 @@
       "stop_unanswered": "Niemand kann sagen, ob der Stopp angekommen ist. Du kannst nochmals stoppen.",
       "stopped_rest_waits": "Gestoppt. Was gewartet hat, wartet noch und geht mit deiner nächsten Nachricht hinaus.",
       "kept": "Gestoppt. Was noch wartet, liess sich nicht zurücknehmen.",
-      "question_changed": "Bitte schau dir die Frage nochmals an."
+      "question_changed": "Bitte schau dir die Frage nochmals an.",
+      "question_gone": "Die Frage steht nicht mehr so da, wie du sie gesehen hast. Bitte schau sie nochmals an."
     },
     "composer": {
       "placeholder": "Nachricht an den Agenten …",
@@ -6879,6 +6923,7 @@
       "sendAsAnswer": "Als Antwort senden",
       "asMessage": "Frage überspringen und als Nachricht senden",
       "stopHeld": "Stopp wird gesendet, sobald es wieder eine Verbindung gibt",
+      "waitsAllow": "Der Agent wartet oben auf deine Erlaubnis. Eine Nachricht geht erst danach hinaus.",
       "waitsPermission": "Der Agent wartet auf etwas, das du in der anderen Ansicht beantwortest. Eine Nachricht geht erst danach hinaus.",
       "readOnly": "Du kannst diesen Chat lesen, aber nicht darin schreiben.",
       "sendLater": "Senden, geht hinaus, wenn der Agent weitermacht",
@@ -6901,7 +6946,6 @@
       "open": "offen"
     },
     "request": {
-      "permission": "Der Agent bittet um eine Erlaubnis",
       "question": "Der Agent fragt etwas",
       "unnamed": "Wofür, hat er nicht gesagt.",
       "answeredThere": "Das lässt sich hier noch nicht beantworten, nur in der anderen Ansicht.",
@@ -6989,7 +7033,8 @@
     "say": {
       "finished": "Antwort fertig",
       "stopped": "Gestoppt",
-      "waits": "Der Agent fragt dich etwas"
+      "waits": "Der Agent fragt dich etwas",
+      "permits": "Der Agent bittet um eine Erlaubnis"
     },
     "broken": {
       "part": "Dieser Teil lässt sich nicht anzeigen.",

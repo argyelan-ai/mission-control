@@ -85,6 +85,8 @@ async def _said_as_a_code(place: Place | None = None) -> AsyncIterator[None]:
         raise _no("install_blocked") from exc
     except chat_input.SessionCommandBlockedError as exc:
         raise _no("session_command_blocked") from exc
+    except chat_input.ChatPausedError as exc:
+        raise _no("chat_paused") from exc
     except chat_input.InputNotSupportedError as exc:
         raise _no("unsupported") from exc
     except chat_input.ElicitationNotPendingError as exc:
@@ -302,6 +304,21 @@ async def _stop(place: Place, body: CancelBody) -> dict[str, Any]:
                     **({"ignored": ignored} if ignored else {})}
         await transport.cancel()
     return {"withdrawn": [], "kept": []}
+
+
+@router.post("/open", status_code=202)
+async def open_now(place: Place = Depends(acting_on)) -> dict[str, Any]:
+    """The program of this chat does not start, and it is tried again after a
+    pause (``state.notOpen.nextTry``): the next try comes now. How it went
+    says the state. 409 ``nothing_to_open``: no try is waited for."""
+    async with _said_as_a_code(place):
+        try:
+            await chat_input.open_now(place.agent, **place.chat_kw)
+        except chat_input.AcpChatRefusedError as exc:
+            if exc.code == "nothing_to_open":
+                raise Refused("nothing_to_open") from exc
+            raise
+    return {}
 
 
 class AnswerBody(BaseModel):

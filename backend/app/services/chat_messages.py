@@ -30,12 +30,12 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app import database
-from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage
+from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage, ChatSetAside
 from app.models.reference_file import ReferenceFile
 from app.services import agent_chat_input as chat_input
 from app.services import chat_attachments
 from app.services.acp_chat_transport import ORIGIN_OPERATOR, AcpChatUnreachableError, headless_chat_kind, transport_for
-from app.services.chat_core import shadow, values, words
+from app.services.chat_core import home, shadow, values, words
 from app.services.chat_core.journal import parse_ts
 from app.services.chat_core.signal import mark_changed
 from app.services.chat_core.state import MAX_ATTACHMENTS
@@ -119,6 +119,10 @@ _both_events = [
 ]
 
 
+#: What a move of the chat took out of sight has begun all the same.
+_set_aside = ChatSetAside.__table__
+
+
 def has_entry(session: AsyncSession, *, after: datetime | None = None):
     """Whether the message's turn has begun: its entry is in the chat. For a
     query over ``ChatSentMessage``, in any session. The core writes a chat
@@ -132,7 +136,7 @@ def has_entry(session: AsyncSession, *, after: datetime | None = None):
             (t.c.ts > after) | (t.c.ts.is_(None) & (t.c.created_at > after)),)
         return exists().where(t.c.chat_id == _rows.c.chat_id, t.c.source_key == "msg:" + _rows.c.message_id, *left)
 
-    return or_(*map(in_, _both_events if postgres else [_events]))
+    return or_(*map(in_, [*(_both_events if postgres else [_events]), _set_aside]))
 
 
 def _turn_of(session: AsyncSession, *, earlier: bool):
@@ -330,6 +334,8 @@ async def send(place: Place, user: Any, message_id: str, text: str, attachments:
         row = await find(db, chat_id, message_id, lock=True)
         if row is None:  # another request with this id has just been refused
             raise Refused("not_stored")
+        if created and home.paused(place.chat):
+            raise Refused("chat_paused")  # and the row goes with the transaction
         if not created:
             if row.state != WITHDRAWN and (row.text != text or row.attachments != shown):
                 raise Refused("message_id_conflict")
@@ -362,6 +368,8 @@ async def again(place: Place, message_id: str) -> Sent:
         said = await look_up(place, message_id)
         if not _broke_off(said["state"], said.get("reason")):
             return replace(known, delivery=said)
+    if home.paused(place.chat):
+        raise Refused("chat_paused")
     confirmed = await confirms_ids(place.agent)
     async with database.async_session_maker() as db:
         row = await find(db, place.chat.id, message_id, lock=True)
@@ -913,6 +921,36 @@ async def _chat_of(db: AsyncSession, agent: Any, chat_id: str | None) -> uuid.UU
         Chat.legacy_agent_id == agent.id, Chat.agent_default.is_(True)))).first()
 
 
+#: What the last look said, per agent and chat: a pause that was seen holds
+#: while nobody can look again.
+_SEEN_PAUSED: dict[tuple[Any, str | None], bool] = {}
+
+
+async def refuse_paused(agent: Any, chat_id: str | None) -> None:
+    """For a text that comes by agent: :class:`ChatPausedError`. If nobody
+    can look it goes out as ever, unless the last look saw the chat paused."""
+    if not home.core_rests():
+        return
+
+    async def look() -> bool:
+        async with database.async_session_maker() as db:
+            chat = await _chat_of(db, agent, chat_id)
+            row = await db.get(Chat, chat) if chat is not None else None
+            return row is not None and home.paused(row)
+
+    agent = agent_snapshot(agent)
+    seen = (getattr(agent, "id", None), chat_id)
+    try:
+        there = _SEEN_PAUSED[seen] = await _in_time(look())
+    except Exception:  # noqa: BLE001 — the database is away
+        logger.warning("nobody could look whether the chat of %s is paused", agent.slug, exc_info=True)
+        there = _SEEN_PAUSED.get(seen, False)
+    if len(_SEEN_PAUSED) > 1000:
+        _SEEN_PAUSED.clear()
+    if there:
+        raise chat_input.ChatPausedError()
+
+
 async def _keep(kept: Kept) -> uuid.UUID | None:
     async with database.async_session_maker() as db:
         chat = await _chat_of(db, kept.agent, kept.chat_id)
@@ -1122,20 +1160,24 @@ async def _keep_with_question(agent: Any, chat_id: str | None, row: ChatSentAnsw
     """The question is looked at and stored with its answer in one step,
     under the chat's lock: no line of the journal comes in between. ``must``:
     without the comparison nothing goes out."""
-    from app.services.chat_core import home, ingest
+    from app.services.chat_core import ingest
 
     async with database.async_session_maker() as db:
         chat = await _chat_of(db, agent, chat_id)
     if chat is None:
-        if must:
-            raise Refused("question_changed")
+        if seen is not None and must:
+            raise Refused("question_gone")
         return
     async with await home.session_of(chat) as db:
         row.asked, over = await ingest.question_in(db, chat, row.request_key)
         if over and row.request_key.startswith("req:perm"):
             raise chat_input.ElicitationNotPendingError()  # the agent's program is not even asked
         known = row.asked is not None
-        if seen is not None and (words.fingerprint(row.asked) != seen if known else must):
+        if seen is not None and must and not known:
+            # Its session has moved to another chat, or the chat to another
+            # record: nobody has exchanged it.
+            raise Refused("question_gone")
+        if seen is not None and known and words.fingerprint(row.asked) != seen:
             raise Refused("question_changed")
         row.checked = seen is not None and known
         if words.keeping():

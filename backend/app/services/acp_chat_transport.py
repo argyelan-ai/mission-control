@@ -175,6 +175,8 @@ class ChatTransport(Protocol):
 
     async def delivery(self, message_id: str) -> dict: ...
 
+    async def open_now(self) -> dict: ...
+
     async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None, others: list[str] | None = None) -> dict: ...
 
     async def config(self, id: str, value: str) -> dict: ...
@@ -384,6 +386,11 @@ class DockerCtlTransport:
         """What became of a message, without sending it again."""
         return await self._call("delivery", {"messageId": message_id})
 
+    async def open_now(self) -> dict:
+        """The next try to start the program comes now. ``nothing_to_open``
+        when none is waited for."""
+        return await self._call("open")
+
     async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None, others: list[str] | None = None) -> dict:
         """See :func:`_cancel_op`."""
         return await self._call(*_cancel_op(take_back, turn, others))
@@ -468,6 +475,11 @@ class HttpCtlTransport:
     async def delivery(self, message_id: str) -> dict:
         """What became of a message, without sending it again."""
         return await self._call("delivery", {"messageId": message_id})
+
+    async def open_now(self) -> dict:
+        """The next try to start the program comes now. ``nothing_to_open``
+        when none is waited for."""
+        return await self._call("open")
 
     async def cancel(self, take_back: bool | list[str] = False, turn: str | None = None, others: list[str] | None = None) -> dict:
         """See :func:`_cancel_op`."""

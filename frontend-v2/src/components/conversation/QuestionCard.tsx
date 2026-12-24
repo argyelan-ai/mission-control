@@ -11,6 +11,7 @@ import { IconCheck } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { Input } from "@/components/foundation/Input";
 import { Spinner } from "@/components/foundation/Indicators";
+import { answeredHere, useJustAnswered } from "@/hooks/useSteadyTap";
 import { plain } from "@/lib/chatCore/steps";
 import type { RequestEvent } from "@/lib/chatCore/types";
 import { cn } from "@/lib/utils";
@@ -47,7 +48,9 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
     setSeen(print);
     setAgain(Object.values(chosen).some(filled));
   }
-  const [busy, setBusy] = useState(false);
+  const [sending, setBusy] = useState(false);
+  const just = useJustAnswered();
+  const busy = sending || just;
   const may = useContext(MayWrite);
   const below = inField && may;
   const base = useId();
@@ -62,6 +65,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
 
   const submit = async (action: "accept" | "cancel", content?: Record<string, unknown>) => {
     if (busy) return;
+    answeredHere();
     setBusy(true);
     // It stays closed after a yes: the card goes when the answer is stored.
     if (!(await onAnswer(id, action, content, request.fingerprint))) setBusy(false);
@@ -112,7 +116,7 @@ export function QuestionCard({ id, request, inField = false, onAnswer }: { id: s
         );
       })}
       {may ? <div className="flex flex-wrap items-center justify-end gap-2">
-        {busy ? <Spinner className="mr-auto" /> : !oneTap && !below && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
+        {sending ? <Spinner className="mr-auto" /> : !oneTap && !below && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
         <LineButton size="md" className="text-ui-muted-foreground" disabled={busy} onClick={() => void submit("cancel")}>{request.plan_approval ? t("cancelStops") : t("skip")}</LineButton>
         {oneTap || below ? null : (
           <Button variant="primary" className="h-auto min-h-9 max-w-full min-w-0 shrink py-1.5 whitespace-normal" disabled={busy || missing > 0 || nothing} onClick={() => void submit("accept", said())}>

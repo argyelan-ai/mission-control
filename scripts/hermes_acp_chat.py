@@ -188,7 +188,7 @@ class ChatDaemon:
 
     #: `prompt` returns immediately (the turn runs async), `state` only reads
     #: memory — the op set is the spec's, nothing else is routed.
-    OPS = ("prompt", "cancel", "cancel_turn", "config", "state", "new_session", "queue_clear", "withdraw", "delivery")
+    OPS = ("prompt", "cancel", "cancel_turn", "config", "state", "new_session", "queue_clear", "withdraw", "delivery", "open")
     #: Ops of the chat daemon this bridge does not have, and why. A new op
     #: stands in one of the two (test_acp_chat_ops.py).
     WITHOUT = {
@@ -314,6 +314,8 @@ class ChatDaemon:
                 answer = session.new_session(mode, **extra) if mode else session.new_session(**extra)
             elif op == "queue_clear":
                 answer = session.queue_clear()
+            elif op == "open":
+                answer = session.open_now()
             elif op in ("withdraw", "delivery"):
                 answer = session.message_op(op, payload.get("messageId"))
             elif op in ("cancel", "cancel_turn"):
