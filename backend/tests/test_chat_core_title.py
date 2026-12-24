@@ -467,3 +467,77 @@ async def test_a_link_of_any_kind_is_called_by_its_host(url):
 async def test_the_name_of_an_attachment_that_is_a_secret_names_nothing(chat):
     await (await chat.make()).says(said("", 0, attachments=[{"id": "1", "name": _GH + ".txt"}]), said("Fix the importer", 1))
     assert await chat.name() == "Fix the importer"
+
+
+@pytest.mark.parametrize("text", [
+    "The token is expired after every deploy, why?",
+    "Das Passwort ist abgelaufen, wie setze ich es zurück?",  # lang-de-ok
+    "The API key is missing from the config",
+    "Token: wie viele verbraucht der Bench pro Lauf?",  # lang-de-ok
+    "Secret: what makes the landing page feel premium?",
+    "Mein Geheimtipp ist ein kleiner Router",  # lang-de-ok
+])
+async def test_a_sentence_about_a_secret_keeps_its_title(text):
+    assert title.beginning(text) == text[:title.CHARS] or title.beginning(text).startswith(text[:20])
+
+
+@pytest.mark.parametrize("text", [
+    "Passwort ist hunter2x", "Passwort: sonnenblume", "token = p@ss!w0rd please", "The secret: " + _VAL,  # lang-de-ok
+    "Use " + _GH[:12] + "\u200b" + _GH[12:] + " for it", "Use " + _GH[:12] + "\u2060" + _GH[12:] + " for it",
+])
+async def test_a_value_after_a_secret_word_and_a_key_split_by_an_invisible_character_name_nothing(text):
+    assert title.beginning(text) == ""
+
+
+async def _queue(chat_id, message_id, text, when=None):
+    from app.models.chat_record import ChatSentMessage
+
+    async with _db() as s:
+        now = when or utcnow()
+        s.add(ChatSentMessage(chat_id=chat_id, message_id=message_id, text=text, origin="operator", state="queued", accepted_at=now, asked_at=now))
+        await s.commit()
+
+
+@pytest.mark.parametrize("entries", [[("hey", 0)], [("/compact", 0)], [("hey", 0), ("ok", 1)]])
+async def test_a_real_question_that_waits_names_the_chat_when_what_was_said_does_not(chat, entries):
+    from app.services.chat_core import title as t
+
+    await (await chat.make()).says(*[said(text_, n) for text_, n in entries])
+    await _queue(chat.row.id, "m-q", "Look at the logs of the job")
+    async with _db() as s:
+        row = await s.get(Chat, chat.row.id)
+        header = (await read.state_of(s, row))["title"]
+        listed = next(c for c in await chat_record.list_chats(s, _Admin()) if c["id"] == str(row.id))["title"]
+        assert header == listed == (await t.titles_of(s, [row]))[row.id] == "Look at the logs of the job"
+
+
+async def test_the_list_asks_for_the_queues_of_many_chats_in_one_question(chat):
+    from sqlalchemy import event
+
+    await (await chat.make()).says(said("hey", 0))
+    async with _db() as s:
+        for _ in range(6):
+            s.add(Chat(title="Omp", legacy_agent_id=chat.agent.id, harness="omp"))
+        await s.commit()
+        seen = []
+        listener = lambda conn, cur, statement, *a: seen.append(statement)  # noqa: E731
+        event.listen(s.bind.sync_engine, "before_cursor_execute", listener)
+        try:
+            await chat_record.list_chats(s, _Admin())
+        finally:
+            event.remove(s.bind.sync_engine, "before_cursor_execute", listener)
+        assert sum("chat_sent_messages" in q for q in seen) == 1, seen
+
+
+async def test_what_waits_in_one_chat_never_lands_in_another(chat):
+    from app.services import chat_messages
+
+    await chat.make()
+    other = await core_chat("n-2", writer=None, legacy_agent_id=chat.agent.id, harness="omp")
+    await _queue(chat.row.id, "m-1", "first chat words")
+    await _queue(other.id, "m-1", "other chat words")   # the same id in another chat is allowed
+    await _queue(other.id, "m-2", "only the other chat has this")
+    async with _db() as s:
+        got = await chat_messages.waiting_of(s, {chat.row.id: [{"messageId": "m-1", "origin": "operator", "state": "queued"}], other.id: []})
+    assert {q["messageId"]: q["text"] for q in got[chat.row.id]} == {"m-1": "first chat words"}
+    assert {q["messageId"]: q["text"] for q in got[other.id]} == {"m-1": "other chat words", "m-2": "only the other chat has this"}

@@ -37,7 +37,9 @@ chat does. The secret is looked for in the text as it was written, with its
 line breaks taken out, and as it is once the markdown is gone, before the
 title is cut from it (a key can hide behind bold marks or a line break, and a
 cut can split one); the shapes are those ``heads.redact`` knows, plus a secret word followed
-by its value ("password is …", "token: …"). The same holds for the name of an
+by its value ("password is …", "token: …"), when the value looks like one (six
+characters or more with letters and digits, or with a sign inside) or stands
+alone in its line; "The token is expired" says no secret. The same holds for the name of an
 attachment and for a title the program gave. Code (a fenced block, or text that
 is mostly signs) names nothing; a link of any kind (``https://``, ``redis://``
 …) is called by its host only.
@@ -92,18 +94,46 @@ def _site(url: re.Match[str]) -> str:
         return ""
 
 
-#: A word that says what a secret is, and the value right behind it.
-_SAYS = re.compile(
-    r"\b(?:pass(?:wor[dt])?|passwd|pwd|kennwort|secret|geheim\w*|token|api[ _-]?key|schl[uü]ssel|private[ _-]?key)\b"  # lang-de-ok
-    r"\s*(?:ist|is|lautet|are|sind|[:=])\s*\S", re.IGNORECASE)  # lang-de-ok
+#: A word that says what a secret is, a word that links it to its value
+#: (``is``, ``:``, ``=`` in the two UI languages), and the rest of the line.
+_SAYS_HEAD = (
+    r"\b(?:pass(?:wor[dt])?|passwd|pwd|kennwort|secret|token|api[ _-]?key|schl[uü]ssel|private[ _-]?key)\b"  # lang-de-ok
+    r"\s*(?:ist|is|lautet|are|sind|[:=])[ \t]*")  # lang-de-ok
+_SAYS = re.compile(_SAYS_HEAD + r"([^\n]*)", re.IGNORECASE)
+_SAID = re.compile(_SAYS_HEAD, re.IGNORECASE)
+
+
+def _looks_like_a_value(token: str) -> bool:
+    """Six characters or more that mix letters and digits, or that have a
+    sign inside: what a key or a password looks like, as opposed to a word."""
+    token = token.strip(".,;:!?)\"'")
+    return len(token) >= 6 and (
+        (any(c.isalpha() for c in token) and any(c.isdigit() for c in token)) or bool(re.search(r"\w[^\w\s]+\w", token)))
+
+
+def _says_a_secret(text: str) -> bool:
+    """A secret word, "is" / ":" / "=", and then a value: the next word looks
+    like one, or it is the only thing left of the line ("Password: sunflower").
+    A sentence about a token ("The token is expired") says no secret."""
+    for found in _SAYS.finditer(text):
+        rest = found.group(1).split()
+        if rest and (_looks_like_a_value(rest[0]) or len(rest) == 1):
+            return True
+    return False
 
 
 def _holds_secret(text: str) -> bool:
-    """A secret in ``text``: as it stands, with its line breaks taken out (a
-    key can be split by one), or a secret word with its value behind it."""
+    """A secret in ``text``: as it stands, with its line breaks and its
+    invisible characters taken out (a key can be split by either), or a secret
+    word with its value behind it."""
     from app.services.heads.redact import mask_text
 
-    return any(mask_text(t) != t for t in (text, re.sub(r"\s*\n\s*", "", text))) or bool(_SAYS.search(text))
+    plain = values._HIDDEN.sub("", text)
+    # The redactor takes "token: <word>" for a header whatever the word is;
+    # whether a word behind a secret word is a value is decided by
+    # :func:`_says_a_secret`, so the redactor looks at the rest.
+    seen = (_SAID.sub("x ", t) for t in (text, re.sub(r"\s*\n\s*", "", text), plain, re.sub(r"\s*\n\s*", "", plain)))
+    return any(mask_text(t) != t for t in seen) or _says_a_secret(text) or _says_a_secret(plain)
 
 
 def beginning(text: str) -> str:
@@ -234,9 +264,9 @@ async def title_of(session: AsyncSession, chat: Chat, program: str | None, queue
 async def titles_of(session: AsyncSession, chats: Sequence[Chat]) -> dict[uuid.UUID, str | None]:
     """:func:`title_of` for many chats in a fixed number of questions (a
     list must not ask once per chat): the same rule (:func:`_choose`), the
-    same window of the first :data:`_LOOK` messages. Only a chat that has no
-    entry at all yet asks for what waits in its queue (its first line is a
-    moment away), so the list says what the header says."""
+    same window of the first :data:`_LOOK` messages. Only a chat whose entries
+    give no name with content (none, "hey", a command) asks for what waits in
+    its queue, all of them in one question, so the list says what the header says."""
     from app.services import chat_messages
     from app.services.chat_core.read import after_point
 
@@ -267,7 +297,10 @@ async def titles_of(session: AsyncSession, chats: Sequence[Chat]) -> dict[uuid.U
     said: dict[uuid.UUID, list[dict[str, Any]]] = {}
     for chat_id, payload in rows:
         said.setdefault(chat_id, []).append(payload)
-    empty = {c.id: (c.state or {}).get("queue") or [] for c in open_ if not said.get(c.id)}
+    # What waits is looked at whenever what was said gives no name with content
+    # ("hey", a command, nothing): the header does the same.
+    thin = [c for c in open_ if (name := _pick(said.get(c.id, []))) is None or weak(name)]
+    empty = {c.id: (c.state or {}).get("queue") or [] for c in thin}
     waiting = await chat_messages.waiting_of(session, empty) if empty else {}
     for chat in open_:
         out[chat.id] = _choose(chat, *of(chat), said.get(chat.id, []), waiting.get(chat.id, []))
