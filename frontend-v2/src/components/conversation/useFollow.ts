@@ -44,7 +44,9 @@ const middleOf = (el: Element): number => {
   return (top + bottom) / 2;
 };
 
-export function useFollow() {
+/** `asks`: a card in it waits for an answer. Only then is it looked for: a long chat
+ *  has tens of thousands of elements, and this runs with every scroll. */
+export function useFollow(asks: boolean) {
   const box = useRef<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement | null>(null);
   const [atEnd, setAtEnd] = useState(true);
@@ -67,9 +69,12 @@ export function useFollow() {
    *  first of them stays there, whatever is written around it: buttons that wander
    *  can be answered by nobody, and are shut for a moment by every step they take. */
   const waits = useRef<{ card: Element; part: Element; top: number }[]>([]);
+  const asking = useRef(asks);
+  useLayoutEffect(() => void (asking.current = asks));
   const noteCard = useCallback(() => {
     const el = box.current;
     if (!el) return;
+    if (!asking.current) return void (waits.current = []);
     const frame = el.getBoundingClientRect();
     const before = waits.current;
     waits.current = [...el.querySelectorAll("[data-waits]")].flatMap((card) => {
@@ -165,7 +170,12 @@ export function useFollow() {
     // Not the button for older entries: it stays at the top, whatever comes under it.
     noteCard();
     const before = lines.current;
-    lines.current = Array.from(parts).slice(low, low + HELD).filter((part) => part.tagName !== "BUTTON").map((part) => ({ el: part, top: sameTop(before.find((l) => l.el === part)?.top, part.getBoundingClientRect().top) }));
+    const held: typeof lines.current = [];
+    for (let i = low; i < Math.min(low + HELD, parts.length); i++) {
+      const part = parts[i];
+      if (part.tagName !== "BUTTON") held.push({ el: part, top: sameTop(before.find((l) => l.el === part)?.top, part.getBoundingClientRect().top) });
+    }
+    lines.current = held;
   }, [noteCard]);
   const keep = useCallback(() => {
     const el = box.current;

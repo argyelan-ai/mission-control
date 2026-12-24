@@ -607,6 +607,17 @@ describe("the field gives its room away for a moment, and the browser moves the 
   });
 });
 
+it("nobody waits: then the chat is not searched for cards, however often it is scrolled or drawn", async () => {
+  await show();
+  const search = vi.spyOn(Element.prototype, "querySelectorAll");
+  await scrollTo(1000);
+  await scrollTo(end());
+  await grow(300);
+  await act(async () => void server.write("more", answer("words")));
+  await tick();
+  expect(search.mock.calls.filter(([what]) => String(what).includes("data-waits"))).toEqual([]);
+});
+
 describe("a card that waits, while something writes without a pause", () => {
   const ask = (more: object) => server.write("p", { kind: "request", status: "open", message: "rm -rf build", fingerprint: "f", ...more } as unknown as EntryEvent, { turn: "T" });
   const yes = { choices: [{ id: "yes", kind: "allow_once", name: "Allow" }, { id: "no", kind: "reject_once", name: "Reject" }] };

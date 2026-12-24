@@ -66,6 +66,13 @@ const HELD_MS = 5_000;
 /** So long after the press a stop may still mean "whatever runs". */
 const FRESH_MS = 5_000;
 const FRAME_MS = 16;
+/** Resolves once a frame has been drawn. A timer alone does not say that: on a slow
+ *  phone several of them come before the next frame, and the finger waits for all. A
+ *  hidden tab draws none: there the timer has to do. */
+const drawn = (): Promise<void> => new Promise((resolve) => {
+  const late = setTimeout(resolve, 10 * FRAME_MS);
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(() => (clearTimeout(late), resolve())));
+});
 const RETRY_BASE_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
 
@@ -746,7 +753,7 @@ export class ChatSession {
         this.apply({ type: "older", page: { ...page, entries: page.entries.slice(start, end), hasMore: start > 0 || page.hasMore } });
         if (!start || !this.snap.store.from) break;
         at = this.snap.store.from;
-        await new Promise((resolve) => setTimeout(resolve, FRAME_MS));
+        await drawn();
         // Nobody looks at this chat any more.
         if (!this.running) return;
       }
