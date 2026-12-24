@@ -83,7 +83,8 @@ async def writes_one(agent: Any) -> None:
 async def leave_to_core(db: AsyncSession, chat: Any, native: str) -> None:
     """For today's writers, before they write the first row of a session: in
     a chat of the core a session with a journal is the core's from its first
-    line. Without a journal nobody else would write it, so it stays theirs."""
+    line. Without a journal nobody else would write it, so it stays theirs.
+    So it does when asking goes wrong: a fault here must not stop them."""
     from app.models.agent import Agent
     from app.models.chat_record import ChatSession
     from app.services.chat_core import handover
@@ -96,9 +97,13 @@ async def leave_to_core(db: AsyncSession, chat: Any, native: str) -> None:
     row = await db.get(Agent, chat.legacy_agent_id)
     if row is None:
         return
-    for source in await asyncio.to_thread(_journals_of, agent_snapshot(row)):
-        if source.native_session_id == native:
-            await handover.take_over_session(db, chat.id, native, source.cut)
+    try:
+        async with db.begin_nested():  # what fails in the database is undone up to here, and they can go on
+            for source in await asyncio.to_thread(_journals_of, agent_snapshot(row)):
+                if source.native_session_id == native:
+                    await handover.take_over_session(db, chat.id, native, source.cut)
+    except Exception:  # noqa: BLE001
+        logger.exception("session %s of chat %s stays with today's writers for now", native, chat.id)
 
 
 def _source(agent: Any, path: Path) -> Source:

@@ -236,6 +236,62 @@ async def test_the_live_writer_asks_by_itself(place, begin, strangers, monkeypat
     assert row.writer == "core"
 
 
+@pytest.mark.parametrize("why", ["the seal is not known", "the cut is not known", "the database says no"])
+@pytest.mark.parametrize("who", ["the import", "the live writer", "the pin"])
+async def test_a_fault_while_asking_stops_none_of_todays_writers(place, begin, strangers, monkeypatch, caplog, who, why):  # noqa: F811
+    """They go on as for a session without a journal, and the log says it."""
+    from sqlalchemy import text
+
+    from app.services import chat_record_import
+    from app.services.chat_core.journal import CutUnknown
+    from app.services.transcript_adapters import adapter_for
+
+    chat_id = await begin()
+    native, _paths = lay(place.root, load("tools"))
+    if who == "the pin":  # read before anybody knew whose session it is
+        async with _db() as s:
+            await import_all(s)
+    else:
+        await pin(chat_id, native)
+    strangers.clear()
+
+    def seal(*_a):
+        raise RuntimeError("the seal of this place is not known")
+
+    async def cut(*_a):
+        raise CutUnknown("its journal cannot be read")
+
+    async def database(db, *_a):
+        await db.execute(text("SELECT no_such_column FROM chats"))
+
+    if why == "the seal is not known":
+        monkeypatch.setattr(chat_journals, "_journals_of", seal)
+    elif why == "the cut is not known":
+        monkeypatch.setattr(chat_journals, "_cut", cut)
+    else:
+        monkeypatch.setattr(handover, "take_over_session", database)
+    if who == "the pin":
+        await pin(chat_id, native)
+    elif who == "the import":
+        async with _db() as s:
+            assert (await import_all(s)).errors == []
+    else:
+        async def fails(*_a, **_k):
+            raise OSError("the disk")  # else its import comes first
+
+        monkeypatch.setattr(chat_record_import, "import_session_file", fails)
+        path = next((place.root / "--workspace--" / ".mc").glob(f"*_{native}.jsonl"))
+        live = chat_record.LiveRecorder(place.agent, adapter_for(place.agent), path, session_factory=_db)
+        await live.backfilled.wait()
+        live.record(path, {"kind": "message", "uuid": "live-1", "role": "assistant", "text": "live", "ts": "2026-12-22T21:00:00Z"})
+        await live.wait_idle()
+        live.close()
+    assert await count(ChatEvent, ChatEvent.chat_id == chat_id) > 0, "nothing is lost"
+    async with _db() as s:
+        (row,) = (await s.exec(select(ChatSession).where(ChatSession.chat_id == chat_id))).all()
+    assert row.writer is None and "stays with today's writers" in caplog.text
+
+
 @pytest.mark.parametrize("who", ["the import", "the live writer"])
 async def test_what_came_before_the_session_was_pinned_does_not_come_along(place, begin, strangers, who):  # noqa: F811
     """Read by today's writers before anybody knew whose session it is: into
