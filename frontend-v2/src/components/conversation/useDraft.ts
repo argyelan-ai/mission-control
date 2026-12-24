@@ -3,6 +3,7 @@
 /** What stands in the message field: text (kept over a reload) and files. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
+import { appendQuote } from "@/components/chat/chatQuote";
 import { remember } from "./Picture";
 import type { Aim, OtherDraft, OutboxItem } from "@/lib/chatCore/outbox";
 import { Refused } from "@/lib/chatCore/transport";
@@ -82,6 +83,11 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
     setReturned((n) => n + 1);
     setFiles((fs) => [...asFiles(attachments), ...fs]);
   }, []);
+  /** Adds a quote after what stands in the field, without touching the files. */
+  const quote = useCallback((text: string) => {
+    setText((now) => appendQuote(now, text));
+    setReturned((n) => n + 1);
+  }, []);
 
   // Taken back from the server, or a failed one to be changed: into the field,
   // the first one on top. Read from the session: it is current, `chat` may not be.
@@ -143,6 +149,7 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
     dismissOther: () => setOther(null),
     /** Counts up whenever a text came back. */
     returned,
+    quote,
     ready,
     /** A file could not be attached: the message would go without it. */
     broken: files.some((f) => f.error !== null),

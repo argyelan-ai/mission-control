@@ -5,10 +5,11 @@
  * message field. It knows a chat id and nothing of agents or programs.
  * Reachable only through the development page `/conversation` for now.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { IconChevronLeft, IconWifi, IconWifiOff, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
+import { ChatQuoteContext } from "@/components/chat/chatQuote";
 import { copyText } from "@/lib/clipboard";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { plain } from "@/lib/chatCore/steps";
@@ -152,6 +153,8 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions }: Conversat
   const t = useTranslations("conversation");
   const { session, chat } = useChat(chatId);
   const draft = useDraft(session, chat);
+  const quoteInField = useCallback((text: string) => draft.quote(text), [draft.quote]);
+  const canQuote = chat.store.loaded && !chat.store.gone && !chat.store.state?.paused && chat.store.state?.canSend !== false;
   const quiet = useQuiet(chat);
   const [over, setOver] = useState(false);
   const { newChat } = chat;
@@ -192,7 +195,7 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions }: Conversat
       <LinkStrip chat={chat} typed={draft.text.trim()} onClose={session.dismissLink} />
       <Incomplete session={session} chat={chat} />
       {notice || chat.store.state?.paused ? <div role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{notice || t("paused")}</div> : null}
-      <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Paused.Provider value={!!chat.store.state?.paused}><Thread session={session} chat={chat} quiet={quiet} /></Paused.Provider></MayWrite.Provider></ChatId.Provider>
+      <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Paused.Provider value={!!chat.store.state?.paused}><ChatQuoteContext.Provider value={canQuote ? quoteInField : null}><Thread session={session} chat={chat} quiet={quiet} /></ChatQuoteContext.Provider></Paused.Provider></MayWrite.Provider></ChatId.Provider>
       <Announcer chat={chat} />
       <div className="max-h-[30%] min-h-0 shrink overflow-y-auto [&:has(p,button)]:min-h-8">
         <Messages session={session} chat={chat} />

@@ -342,6 +342,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     if (!draft.returned || !el) return;
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
+    el.scrollTop = el.scrollHeight;
   }, [draft.returned]);
 
   useLayoutEffect(() => {
