@@ -93,7 +93,9 @@ from app.services.decision_docs import (
 # +1 on 2026-12-22: ADR-118 (the look "Style A": Geist, one bone accent,
 #   Tabler icons, Base UI, two token sets for a limited time) — Accepted,
 #   operator acceptance of the dark theme.
-EXPECTED_DECISION_DOCS = 116
+# +1 on 2026-12-24: ADR-119 (a chat's files lie in the agent's working
+#   folder, one way for every file type) — Accepted, operator direction.
+EXPECTED_DECISION_DOCS = 117
 
 
 def _repo_root() -> Path:

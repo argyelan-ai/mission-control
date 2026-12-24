@@ -54,4 +54,21 @@ describe("splitAttachments", () => {
   it("verkraftet leeren Text", () => {
     expect(splitAttachments("")).toEqual({ text: "", attachments: [] });
   });
+
+  it("turns the line of the chat core (ADR-119) into a tile with the original name", () => {
+    const line =
+      '[Attachment: /workspace/attachments/f1/say _hi_ _ _x_.png | name "say \\"hi\\" | [x].png" | image/png | 3 bytes | the file lies at this path and is readable]';
+    const parsed = splitAttachments(`look\n${line}`);
+    expect(parsed.text).toBe("look");
+    expect(parsed.attachments).toEqual([
+      { path: "/workspace/attachments/f1/say _hi_ _ _x_.png", name: 'say "hi" | [x].png', isImage: true },
+    ]);
+  });
+
+  it("keeps a line that only looks like it", () => {
+    for (const text of ["[Attachment: /x | name broken]", '[Attachment: relative | name "a" | x]', 'say [Attachment: /x | name "a" | b] here']) {
+      expect(splitAttachments(text)).toEqual({ text, attachments: [] });
+    }
+  });
 });
+

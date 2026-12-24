@@ -59,6 +59,11 @@ The client makes the id before anything leaves the device and never uses it for 
 is a new id. `text` may be empty if there is at least one attachment. An attachment is a file of the chat's agent, also
 one that was uploaded in another of its chats.
 
+Before the message leaves, each file is copied into the working folder of the chat's place, and the agent gets one line
+per file after the words: `[Attachment: <path as the agent sees it> | name "<original name>" | <type> | <size> | the file
+lies at this path and is readable]` (ADR-119). A file that cannot be put there is `attachment_unknown`; a place without
+such a folder refuses files with `unsupported`. Nothing is stored or sent then.
+
 - **200** `{"messageId": "…", "duplicate": false, "delivery": {…}}`: accepted.
 - **200** with `duplicate: true`: the server has this id, and **nothing was sent again**, whatever became of it: also
   when it is `lost` or its turn broke off. For a request that is repeated because its answer was lost. Only

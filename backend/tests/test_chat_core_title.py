@@ -29,6 +29,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("flag_on")]
     ("```python\nprint(1)\n```\nWhat does this do?", "print(1) What does this do?"),
     ("| a | b |\n|---|---|\nWhy?", "| a | b | Why?"),
     ("Fix this\n[Anhang: shot.png (/tmp/shot.png)]", "Fix this"),
+    ("Fix this\n[Attachment: /workspace/attachments/f1/a b.png | name \"a b.png\" | image/png | 3 bytes | the file lies at this path and is readable]", "Fix this"),
     ("snake_case_name and 2 * 3 * 4", "snake_case_name and 2 * 3 * 4"),
     ("/compact", ""), ("/new now", ""), ("---", ""), ("", ""), ("\n \n", ""),
     ("/etc/hosts is broken", "/etc/hosts is broken"),
