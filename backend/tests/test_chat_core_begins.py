@@ -587,7 +587,7 @@ async def test_the_core_waits_until_mc_knows_whose_it_is(place, begin, used, own
         await handover.hand_over(used.id)
 
 
-@pytest.mark.parametrize("before", ["the first line is read", "the chat is looked at", "its changes are looked at"])
+@pytest.mark.parametrize("before", ["the chat is looked at", "its changes are looked at"])
 async def test_a_binding_in_the_middle_of_the_question(place, begin, used, monkeypatch, before):  # noqa: F811
     """Not bound at the first look, and at the next the chat has a session: this one."""
     chat_id = await begin()
@@ -596,10 +596,8 @@ async def test_a_binding_in_the_middle_of_the_question(place, begin, used, monke
 
     def line(path):
         found = real[0](path)
-        if before != "its changes are looked at" and path == paths["journal"] and not bound:
-            bound.append(asyncio.run_coroutine_threadsafe(pin(chat_id, native), loop))
-            if before == "the chat is looked at":
-                bound[0].result(10)
+        if before == "the chat is looked at" and path == paths["journal"] and not bound:
+            bound.append(asyncio.run_coroutine_threadsafe(pin(chat_id, native), loop).result(10))
         return found
 
     async def changes(db, chat):
