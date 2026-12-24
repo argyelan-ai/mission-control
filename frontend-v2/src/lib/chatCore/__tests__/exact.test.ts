@@ -47,7 +47,7 @@ describe("exact() writes out what cannot be seen", () => {
   });
 
   it("what scripts and emoji need stays: joiners, an emoji with its presentation selector, plain text", () => {
-    for (const ok of ["a‌b", "👨‍👩", "⚠️ careful", "✔︎", "1️⃣", "Grüße, 世界 שלום"]) expect(exact(ok)).toBe(ok);
+    for (const ok of ["a‌b", "👨‍👩", "⚠️ careful", "✔︎", "1️⃣", "Café, 世界 שלום"]) expect(exact(ok)).toBe(ok);
   });
 
   it("a presentation selector with nothing before it that takes one is written out", () => {
