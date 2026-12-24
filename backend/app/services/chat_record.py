@@ -1401,8 +1401,20 @@ async def follow_models(session: AsyncSession, chats: list[Chat]) -> dict[uuid.U
 
 
 async def chat_view(session: AsyncSession, chat: Chat) -> dict[str, Any]:
-    """:func:`chat_out` with the model the chat runs now (:func:`follow_models`)."""
-    return chat_out(chat, model=(await follow_models(session, [chat])).get(chat.id))
+    """:func:`chat_out` with the model the chat runs now (:func:`follow_models`)
+    and the title the chat is called by (:func:`shown_titles`)."""
+    return chat_out(chat, model=(await follow_models(session, [chat])).get(chat.id), title=(await shown_titles(session, [chat]))[chat.id])
+
+
+async def shown_titles(session: AsyncSession, chats: Iterable[Chat]) -> dict[uuid.UUID, str]:
+    """What each chat is called wherever it is shown (list, header, search):
+    ``chat_core/title.py``, and where that finds nothing the title the row
+    holds (the agent's name, which a client numbers: "Alpha · chat 3")."""
+    from app.services.chat_core.title import titles_of
+
+    chats = list(chats)
+    named = await titles_of(session, chats)
+    return {c.id: named.get(c.id) or c.title for c in chats}
 
 
 def _paused(chat: Chat) -> bool:
@@ -1411,13 +1423,14 @@ def _paused(chat: Chat) -> bool:
     return home.paused(chat)
 
 
-def chat_out(chat: Chat, *, model: str | None = None) -> dict[str, Any]:
+def chat_out(chat: Chat, *, model: str | None = None, title: str | None = None) -> dict[str, Any]:
     """``model``: what :func:`follow_models` says — callers that have no
-    session at hand get the pick only (None for a following chat)."""
+    session at hand get the pick only (None for a following chat). ``title``:
+    what :func:`shown_titles` says; without it the row's own."""
     pinned = model_pinned(chat)
     return {
         "id": str(chat.id),
-        "title": chat.title,
+        "title": title or chat.title,
         "harness": chat.harness,
         "model": chat.model if pinned else model,
         "modelPinned": pinned,
@@ -1496,11 +1509,12 @@ async def list_chats(
     # stored, so a chat nobody has open shows its state too.
     states = await chat_turn_state.turn_states(session, [r[0] for r in rows])
     models = await follow_models(session, [r[0] for r in rows])
+    titles = await shown_titles(session, [r[0] for r in rows])
     out = []
     for chat, events, n_sessions, failed in rows:
         out.append(
             {
-                **chat_turn_state.with_state(chat_out(chat, model=models.get(chat.id)), states.get(chat.id)),
+                **chat_turn_state.with_state(chat_out(chat, model=models.get(chat.id), title=titles[chat.id]), states.get(chat.id)),
                 "events": int(events or 0),
                 "sessions": int(n_sessions or 0),
                 # Sessions whose last import failed — "record incomplete".
@@ -1696,7 +1710,11 @@ async def search(session: AsyncSession, user: Any, query: str, *, limit: int = 5
         q = q.where(visible)
     q = q.limit(limit)
     out = []
-    for ev, title in (await session.exec(q)).all():
+    found = (await session.exec(q)).all()
+    chats = (await session.exec(select(Chat).where(Chat.id.in_({ev.chat_id for ev, _ in found})))).all() if found else []
+    titles = await shown_titles(session, chats)
+    for ev, title in found:
+        title = titles.get(ev.chat_id, title)
         text = ev.search_text or ""
         idx = text.lower().find(query.lower().split()[0]) if query.split() else -1
         start = max(0, idx - 60) if idx >= 0 else 0

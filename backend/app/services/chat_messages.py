@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import column, delete, exists, func, or_, table, update
+from sqlalchemy import and_, column, delete, exists, func, or_, table, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -545,37 +545,49 @@ async def waiting(session: AsyncSession, chat_id: uuid.UUID, known: list[dict[st
     in MC's words, and before it what MC has taken and the journal does not
     know yet. So a message is in the queue from the moment it is accepted
     until it is an entry."""
-    ids = [q["messageId"] for q in known]
+    return (await waiting_of(session, {chat_id: known}))[chat_id]
+
+
+async def waiting_of(session: AsyncSession, known_by_chat: dict[uuid.UUID, list[dict[str, Any]]]) -> dict[uuid.UUID, list[dict[str, Any]]]:
+    """:func:`waiting` for many chats in one question (a list of chats must
+    not ask once per chat). ``known_by_chat``: chat id → what its journal
+    knows. The answer has one entry per chat given."""
+    ids_of = {chat_id: [q["messageId"] for q in known] for chat_id, known in known_by_chat.items()}
+    named = [and_(ChatSentMessage.chat_id == chat_id, ChatSentMessage.message_id.in_(ids)) for chat_id, ids in ids_of.items() if ids]
     rows = (await session.exec(
         select(ChatSentMessage).where(
-            ChatSentMessage.chat_id == chat_id,
-            ChatSentMessage.message_id.in_(ids) | (
+            ChatSentMessage.chat_id.in_(list(known_by_chat)),
+            or_(*named, (
                 _no_entry_yet(session) & ChatSentMessage.new_chat_id.is_(None)
                 & (ChatSentMessage.state.is_(None)
-                   | ChatSentMessage.state.in_(("queued", "starting", "handed_over", "lost", UNPROVEN)))),
-        ).order_by(ChatSentMessage.accepted_at).limit(100)
+                   | ChatSentMessage.state.in_(("queued", "starting", "handed_over", "lost", UNPROVEN))))),
+        ).order_by(ChatSentMessage.accepted_at).limit(100 * len(known_by_chat))
     )).all()
-    mine = {r.message_id: r for r in rows}
-    # MC's word for these two is final, whatever the journal still holds.
-    known = [q for q in known if (row := mine.get(q["messageId"])) is None or row.state not in (WITHDRAWN, DISMISSED)]
-    seen = [({k: v for k, v in q.items() if k != "before"}, q.get("before") is True) for q in known]
-    out = [
-        {**q, "origin": mine[q["messageId"]].origin, **_words(mine[q["messageId"]]), **_forgotten(q, mine[q["messageId"]])}
-        if q["messageId"] in mine
-        else {**q, "record": words.BEFORE} if was_there
-        else {**q, "origin": None, "record": words.NONE} if q["origin"] in ("operator", None)
-        else {**q, "record": words.PLACE} for q, was_there in seen
-    ]
-    for row in rows:
-        if row.message_id in ids:
-            continue
-        word = delivery_of(row)["state"]
-        out.append({
-            "messageId": row.message_id, "attempt": row.attempt, "origin": row.origin,
-            # The agent has it, and its entry is a moment away.
-            "state": "starting" if word == "handed_over" else word,
-            "at": row.accepted_at.replace(tzinfo=row.accepted_at.tzinfo or timezone.utc).isoformat(), **_words(row),
-        })
+    out: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for chat_id, known in known_by_chat.items():
+        ids = ids_of[chat_id]
+        mine = {r.message_id: r for r in rows if r.chat_id == chat_id and r.message_id in ids}
+        # MC's word for these two is final, whatever the journal still holds.
+        kept = [q for q in known if (row := mine.get(q["messageId"])) is None or row.state not in (WITHDRAWN, DISMISSED)]
+        seen = [({k: v for k, v in q.items() if k != "before"}, q.get("before") is True) for q in kept]
+        chat_out = [
+            {**q, "origin": mine[q["messageId"]].origin, **_words(mine[q["messageId"]]), **_forgotten(q, mine[q["messageId"]])}
+            if q["messageId"] in mine
+            else {**q, "record": words.BEFORE} if was_there
+            else {**q, "origin": None, "record": words.NONE} if q["origin"] in ("operator", None)
+            else {**q, "record": words.PLACE} for q, was_there in seen
+        ]
+        for row in [r for r in rows if r.chat_id == chat_id][:100]:
+            if row.message_id in ids:
+                continue
+            word = delivery_of(row)["state"]
+            chat_out.append({
+                "messageId": row.message_id, "attempt": row.attempt, "origin": row.origin,
+                # The agent has it, and its entry is a moment away.
+                "state": "starting" if word == "handed_over" else word,
+                "at": row.accepted_at.replace(tzinfo=row.accepted_at.tzinfo or timezone.utc).isoformat(), **_words(row),
+            })
+        out[chat_id] = chat_out
     return out
 
 

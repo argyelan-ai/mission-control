@@ -146,9 +146,12 @@ export interface ConversationViewProps {
   otherViewHref?: string;
   /** Header buttons of later stages (computer, settings, more). */
   actions?: ReactNode;
+  /** What the chat list calls this chat when the chat itself has no title yet
+   *  ("Alpha · chat 3"): the header says the same, never "Untitled" beside it. */
+  listedAs?: string;
 }
 
-function Conversation({ chatId, notice, onBack, onOpenChat, actions }: ConversationViewProps) {
+function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs }: ConversationViewProps) {
   const t = useTranslations("conversation");
   const { session, chat } = useChat(chatId);
   const draft = useDraft(session, chat);
@@ -159,7 +162,7 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions }: Conversat
     if (newChat) onOpenChat?.(newChat);
   }, [newChat, onOpenChat]);
   // Nothing is claimed before the chat is here; an empty one is a new one.
-  const title = plain(chat.store.state?.title ?? "") || (!chat.store.loaded ? "" : chat.timeline.items.length || chat.outbox.length ? t("untitled") : t("newChat"));
+  const title = plain(chat.store.state?.title ?? "") || (chat.store.loaded ? plain(listedAs ?? "") : "") || (!chat.store.loaded ? "" : chat.timeline.items.length || chat.outbox.length ? t("untitled") : t("newChat"));
   const files = (e: React.DragEvent) => [...e.dataTransfer.types].includes("Files");
 
   // When the room is not enough for all: first the conversation gives way, then
