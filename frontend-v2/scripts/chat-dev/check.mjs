@@ -847,6 +847,7 @@ const CHECKS = {
     if (server.real) {
       await until(async () => (await p.text()).includes(T.composer.quiet.split("{")[0].trim()), "after a minute it says that nothing was heard", 95_000);
       assert(await p.btn(T.composer.stop).isEnabled(), "and Stop is there");
+      await until(async () => (await p.text()).includes(T.turn.silent), "the header says the same");
       await p.shot("04f-nothing-heard-for-a-minute");
     }
     await until(async () => (await p.text()).includes(T.composer.silent), "says that it is not known", server.real ? 150_000 : undefined); // the real server waits 100 seconds
@@ -2300,6 +2301,10 @@ const CHECKS = {
 }
 
 let failed = 0;
+if (ONLY && !Object.keys(CHECKS).some((name) => name.includes(ONLY))) {
+  failed++;
+  console.log(`FAIL  no path is called "${ONLY}"`);
+}
 for (const [name, run] of Object.entries(CHECKS)) {
   if (ONLY && !name.includes(ONLY)) continue;
   if (name in WITH_MODEL !== !!server.model) {
