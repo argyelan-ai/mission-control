@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { CHAT_ENTRY_PARAM, chatEntryHref, chatUrl, isPhoneViewport } from "../chatHistory";
+import { CHAT_ENTRY_PARAM, chatEntryHref, chatUrl, isPhoneViewport, whenAt } from "../chatHistory";
 
 describe("chatHistory — chat URLs", () => {
   it("a chat's own URL names one chat, encoded", () => {
@@ -64,5 +64,36 @@ describe("chatHistory — direct load", () => {
     ]);
     const { takeDirectLoad } = await import("../chatHistory");
     expect(takeDirectLoad()).toBe(false);
+  });
+});
+
+describe("chatHistory — whenAt", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("runs once the address shows the path", () => {
+    vi.useFakeTimers();
+    window.history.replaceState(null, "", "/chat");
+    const then = vi.fn();
+    whenAt("/sessions", then);
+    vi.advanceTimersByTime(60);
+    expect(then).not.toHaveBeenCalled();
+    window.history.replaceState(null, "", "/sessions");
+    vi.advanceTimersByTime(60);
+    expect(then).toHaveBeenCalledTimes(1);
+  });
+
+  it("the person went elsewhere first: nothing runs, also when they reach the path later", () => {
+    vi.useFakeTimers();
+    window.history.replaceState(null, "", "/chat");
+    const then = vi.fn();
+    whenAt("/sessions", then);
+    window.history.replaceState(null, "", "/settings");
+    vi.advanceTimersByTime(60);
+    window.history.replaceState(null, "", "/sessions");
+    vi.advanceTimersByTime(6000);
+    expect(then).not.toHaveBeenCalled();
   });
 });

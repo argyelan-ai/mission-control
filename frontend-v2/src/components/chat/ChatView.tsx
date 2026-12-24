@@ -62,7 +62,7 @@ import { filterByDetailLevel } from "./detailLevelFilter";
 import { ChatChangesInline } from "./ChatChangesInline";
 import { ModeChip } from "./ModeChip";
 import { StatusLine } from "./StatusLine";
-import { Composer } from "./Composer";
+import { Composer, type SentFile } from "./Composer";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { AdminOnlyNotice } from "@/components/shared/AdminOnlyNotice";
 import { TerminalPanel, type AgentWithState } from "./TerminalPanel";
@@ -343,7 +343,7 @@ interface ChatViewProps {
    *  the chip sits above the composer. The first send goes to `onSend`,
    *  which makes the chat and moves the page on to it; a rejection hands
    *  the text back to the composer. */
-  draft?: { chip: React.ReactNode; onSend: (text: string) => Promise<void> } | null;
+  draft?: { chip: React.ReactNode; onSend: (text: string, files?: SentFile[]) => Promise<void> } | null;
 }
 
 export function ChatView({
@@ -1056,7 +1056,7 @@ export function ChatView({
     );
   }
 
-  function handleSend(text: string) {
+  function handleSend(text: string, files: SentFile[] = []) {
     if (!agent) return;
     if (draft) {
       // The chat is made on this first send (P4): the page creates it,
@@ -1064,7 +1064,7 @@ export function ChatView({
       // a refusal takes it back into the composer.
       jumpToBottom();
       stream.echoSent(text, false);
-      draft.onSend(text).catch(() => {
+      (files.length ? draft.onSend(text, files) : draft.onSend(text)).catch(() => {
         stream.echoFailed(text);
         setComposerPrefill({ text, at: Date.now(), keepTyped: true });
       });

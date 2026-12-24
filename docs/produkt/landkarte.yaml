@@ -492,7 +492,9 @@ features:
       - runtime_token_counters
   - id: F-sessions
     name: "Sessions chat"
-    ui: {route: /sessions}
+    # /chat: one chat in the new chat view (preview, ADR-117); lib/chatDoor.ts
+    # decides which of the two pages opens a chat.
+    ui: {route: [/sessions, /chat]}
     api:
       # Slices of the /api/v1/agents API the Sessions UI calls (ChatView,
       # Composer, DiffPanel, AgentCard; terminal remount signal). The rest of

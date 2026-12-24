@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useAppStore } from "@/lib/store";
 import { C } from "@/lib/colors";
@@ -17,6 +17,7 @@ import ToastRenderer from "@/components/shared/ToastRenderer";
 import { VoiceProvider, VoiceOverlay } from "@/components/voice/VoiceWidget";
 import { FloatingVoiceCall } from "@/components/voice/live/VoiceLiveCall";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
+import { noteRoute } from "@/lib/chatHistory";
 
 // Refresh the signed-in user from the server once per page load. The stored
 // copy only exists after a form login and goes stale when the role or name
@@ -29,6 +30,7 @@ export default function AppShell({
   mobileChromeless = false,
   mobileHideAppBar = false,
   wide = false,
+  bleed = false,
   mobileTitle,
   mobileAction,
   skipToComposer = false,
@@ -48,6 +50,10 @@ export default function AppShell({
    *  cap their own reading widths (Benchmark: list · result · rail). Every
    *  other page keeps the column, so their left edges stay where they are. */
   wide?: boolean;
+  /** The page fills the whole room beside the sidebar, edge to edge: no
+   *  padding, no column, no top or bottom inset (the new chat view, `/chat`,
+   *  which brings its own header and composer). With `fullHeight`. */
+  bleed?: boolean;
   /** On the phone, let the app bar step back because the screen
    *  brings its own header (task detail). (A bottom
    *  tab bar no longer exists since 04.12.2026, operator decision.)
@@ -78,6 +84,13 @@ export default function AppShell({
   const [authorized, setAuthorized] = useState(false);
 
   useKeyboardShortcuts();
+
+  // Where the app is (lib/chatHistory.ts): `/chat` asks whether the chats
+  // list is the entry behind it. The chat pages note their query themselves.
+  const pathname = usePathname();
+  useEffect(() => {
+    if (pathname && pathname !== "/sessions" && pathname !== "/chat") noteRoute(pathname);
+  }, [pathname]);
   useBoardsBootstrap(authorized);
 
   // Auth guard
@@ -181,7 +194,9 @@ export default function AppShell({
           beneath the fixed mobile app bar (z-40). `relative` alone already
           paints it above the z-0 ambient background (later in tree order). */}
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden relative">
-        {fullHeight ? (
+        {fullHeight && bleed ? (
+          <main className="flex-1 min-h-0 overflow-hidden flex flex-col">{children}</main>
+        ) : fullHeight ? (
           // Full-height mode: no page scroll, but KEEP main-content-pt,
           // horizontal padding, AND the max-w-[1600px] mx-auto wrap so
           // child pages line up at the same left edge as the default

@@ -5,14 +5,21 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, type RecordChat, type RecordChatList } from "@/lib/api";
 import { useAppStore } from "@/lib/store";
-import { C, alpha } from "@/lib/colors";
+import { C, STATUS_TEXT, alpha } from "@/lib/colors";
 import { SessionSidebar } from "@/components/chat/SessionSidebar";
 import { ChatView, type CenterView, type DetailLevel, CENTER_VIEWS, DETAIL_LEVELS } from "@/components/chat/ChatView";
 import { furtherChatHref, sendToChat } from "@/components/chat/useRecordChat";
 import { carryJumpParams, withoutJumpParams } from "@/components/chat/messageJump";
 import { AgentChip } from "@/components/chat/AgentChip";
+import { DraftViewChoice, type DraftView } from "@/components/chat/DraftViewChoice";
+import { coreDoorFor, coreViewHref } from "@/lib/chatDoor";
+import { ChatDoorNotice } from "@/components/chat/ChatDoorNotice";
+import { forgetCoreSend, sendIntoCoreChat } from "@/lib/coreChatStart";
+import { Refused, Unreachable } from "@/lib/chatCore/transport";
+import type { SentFile } from "@/components/chat/Composer";
+import { useChatViewPreview } from "@/hooks/useChatViewPreview";
 import { defaultNewChatAgent, handOverFirstMessage, newChatChoices } from "@/lib/chatList";
 import { isAgentStartingError } from "@/lib/chatTypes";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
@@ -42,7 +49,7 @@ import { useComposerInset } from "@/components/chat/useComposerInset";
 import { clampPanelWidth, defaultPanelWidth, loadPanelWidth, panelOverlays, savePanelWidth } from "@/lib/panelWidth";
 import { loadRecentChats, rememberChat } from "@/lib/recentChats";
 import { useChatDrawerStore } from "@/lib/chatDrawerStore";
-import { CHAT_ENTRY_PARAM, chatUrl, isPhoneViewport, takeDirectLoad, usePhoneViewport, type ChatKind } from "@/lib/chatHistory";
+import { CHAT_ENTRY_PARAM, chatUrl, isPhoneViewport, noteRoute, takeDirectLoad, usePhoneViewport, type ChatKind } from "@/lib/chatHistory";
 import { useHeadRuns } from "@/components/heads/useHeadRuns";
 import { useBoundTasks } from "./useBoundTasks";
 import { HeadChatPlaceholder } from "@/components/heads/HeadChatPlaceholder";
@@ -173,18 +180,40 @@ function agentHasTranscript(agent: AgentWithState | null | undefined): boolean {
 // becomes the real chat's. No empty rows: nothing is made before a send.
 // `?pick=1` (the old picker's address) opens the draft too.
 
+/** The core's reasons for not beginning a chat, and the words for each. */
+const CORE_REFUSALS = [
+  ["core_is_not_on", "coreOff"],
+  ["no_journal", "noJournal"],
+  ["agent_unreachable", "agentUnreachable"],
+] as const;
+
+/** How long a chat named in the address waits for the record's chat list
+ *  (which says whether it lives in the chat core) before it opens as today. */
+const DOOR_WAIT_MS = 2_000;
+
+/** The reason a refusal carries: the core's transport keeps it in `reason`
+ *  (Refused) or in what the server said (Unreachable, a 5xx); the record's
+ *  API puts it in the message. */
+function refusalOf(err: unknown): string {
+  if (err instanceof Refused) return err.reason;
+  if (err instanceof Unreachable && typeof err.said.reason === "string") return err.said.reason;
+  return err instanceof Error ? err.message : "";
+}
+
 /** How long the first send waits for the record to make the chat before it
  *  gives the text back — a hanging request must never lock the draft. */
 const NEW_CHAT_TIMEOUT_MS = 15_000;
 /** An agent that is still starting gets the first line once more after this. */
 const NEW_CHAT_START_RETRY_MS = 3_000;
 
+const NO_ANSWER = "new chat: no answer in time";
+
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     p,
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("new chat: no answer in time")), ms);
+      timer = setTimeout(() => reject(new Error(NO_ANSWER)), ms);
     }),
   ]).finally(() => clearTimeout(timer));
 }
@@ -213,6 +242,7 @@ function SessionsPageContent() {
   const t = useTranslations("sessions");
   const labelOf = useLabel();
   const tCockpit = useTranslations("cockpit");
+  const tChatView = useTranslations("chatView");
   const qc = useQueryClient();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -224,6 +254,46 @@ function SessionsPageContent() {
   // — agents by project, head runs with their archive, groups and the group
   // archive — in place of the chat, on the desktop too.
   const allChats = searchParams.get("all") === "1" && !drafting;
+  // The record's list says which chats live in the chat core (`core`): the
+  // door in the URL effect below sends those to the new view. The same
+  // query as the chat list's and the draft's — one request serves all.
+  const {
+    data: doorList,
+    isPending: doorListAsked,
+    error: doorListError,
+    refetch: refetchDoorList,
+  } = useQuery({
+    queryKey: RECORD_CHATS_QUERY_KEY,
+    queryFn: () => api.chatRecord.listChats(),
+    retry: false,
+  });
+  const chatViewPreview = useChatViewPreview();
+  // Only with the preview on does an address wait for the list (with a sign
+  // that it opens), and then a moment at most: after DOOR_WAIT_MS it opens as
+  // today. With the preview off it opens at once, as before. Either way the
+  // door still moves it on if the list names it as a chat of the core later.
+  const [doorWaited, setDoorWaited] = useState(false);
+  useEffect(() => {
+    if (!doorListAsked) return;
+    const timer = setTimeout(() => setDoorWaited(true), DOOR_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [doorListAsked]);
+  // An admin whose setting is not read yet may have the preview on: the door
+  // waits for the list too, within the same bound (it never adds a request).
+  const settingUnknown = !chatViewPreview.known && !chatViewPreview.failed;
+  const doorListPending = doorListAsked && !doorWaited && (chatViewPreview.on || settingUnknown);
+  // The list could not be read (not: the record is off, 404). A further chat
+  // (`&chat=`) may then live in the core, which today's view cannot read: it
+  // would drop the chat and show another one. So it waits, says so, and
+  // offers to try again.
+  // Only without a list: a failed RE-read (a return to the window, a 503)
+  // keeps the list it had, so an open chat stays open.
+  // Only a person with the preview on is held: with it off the link opens as it
+  // always did, whatever the list says (a chat already known as a core one still
+  // goes through the door, from the list this device holds).
+  const doorListFailed = chatViewPreview.on && !doorList && !!doorListError && !doorListError.message.startsWith("API 404");
+  const doorAgent = !drafting ? searchParams.get("agent") : null;
+  const doorHold = !doorAgent ? null : doorListPending ? "wait" : doorListFailed && searchParams.get("chat") ? "failed" : null;
   const isAdmin = useIsAdmin();
   const [selected, setSelected] = useState<AgentWithState | null>(null);
   // The group selection deliberately sits NEXT TO the agent selection instead of in a
@@ -239,11 +309,17 @@ function SessionsPageContent() {
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   // The draft's agent as chosen in the chip; null = the default.
   const [draftAgentId, setDraftAgentId] = useState<string | null>(null);
+  /** Why the core would not begin the draft's chat: a line above the field,
+   *  in sight with the text that came back (a toast would cover the field). */
+  const [draftRefusal, setDraftRefusal] = useState<string | null>(null);
   // The chat a draft's first send makes — kept as the PROMISE, set before
   // anything is awaited: a second send while the first is still on its way
   // (a quick second Enter on a slow phone network) goes into the same chat,
   // and a retry after a failed send reuses it too. A fresh draft forgets it.
-  const draftChat = useRef<{ agentId: string; chatId: Promise<string> } | null>(null);
+  const draftChat = useRef<{ agentId: string; core: boolean; chatId: Promise<string> } | null>(null);
+  // "New chat" with the preview of the new chat view on: which kind of chat
+  // the draft begins (the new view by default; today's is one tap away).
+  const [draftView, setDraftView] = useState<DraftView>("core");
   // The draft's sends, one after the other: the lines reach the chat in the
   // order they were typed.
   const draftQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -260,7 +336,12 @@ function SessionsPageContent() {
   const draftingNow = useRef(drafting);
   useEffect(() => {
     draftingNow.current = drafting;
-    if (drafting) draftChat.current = null;
+    if (!drafting) return;
+    draftChat.current = null;
+    setDraftRefusal(null);
+    // Each fresh draft begins with the new view; today's kind is a choice
+    // for this one draft.
+    setDraftView("core");
   }, [drafting]);
   // Mobile (<md) stack navigation: which pane is visible. Desktop (≥md) ignores
   // this and always shows the split. Kept separate from `selected` so a
@@ -511,7 +592,16 @@ function SessionsPageContent() {
   // previous fallback (first running agent, else the first in the list).
   useEffect(() => {
     if (agents.length === 0 || selected) return;
+    // The door first (lib/chatDoor.ts): a chat in the chat core is never
+    // shown in this view, not even for a moment — today's view would take
+    // its `&chat=` for a missing chat and drop it.
+    if (doorListPending) return;
+    const doorChats = doorList?.chats ?? [];
     const paramId = searchParams.get("agent");
+    if (paramId && coreDoorFor(doorChats, paramId, searchParams.get("chat"))) return; // the URL effect sends it on
+    // The last chat restored below: an agent whose own chat lives in the
+    // core opens there (not over the draft or the full list).
+    const ownChatInCore = (agentId: string) => (drafting || allChats ? null : coreDoorFor(doorChats, agentId, null));
     const paramAgent = paramId ? agents.find((a) => a.id === paramId) : undefined;
     // MC opens in the last chat (ADR-102, operator decision 2026-11-18): a
     // deep link and a remembered selection alike go straight to the chat
@@ -527,15 +617,19 @@ function SessionsPageContent() {
     const last = loadRecentChats()[0];
     const storedId = last ? (last.kind === "agent" ? last.id : loadLastAgentId()) : loadLastAgentId();
     const storedAgent = storedId ? agents.find((a) => a.id === storedId) : undefined;
+    const storedDoor = storedAgent ? ownChatInCore(storedAgent.id) : null;
+    if (storedDoor) { router.replace(storedDoor, { scroll: false }); return; }
     if (storedAgent) { setSelected(storedAgent); if (open) setMobileView("chat"); return; }
 
     const running = agents.find((a) => agentIsRunning(a));
     const fallback = running ?? agents[0];
+    const fallbackDoor = ownChatInCore(fallback.id);
+    if (fallbackDoor) { router.replace(fallbackDoor, { scroll: false }); return; }
     setSelected(fallback);
     if (open) setMobileView("chat");
     // The chat on screen is the last chat from now on — the drawer marks it.
     if (!last || last.kind === "agent") rememberChat({ kind: "agent", id: fallback.id });
-  }, [agents, selected, searchParams]);
+  }, [agents, selected, searchParams, doorList, doorListPending, drafting, allChats, router]);
 
   // The draft is a chat screen: opening it shows the chat column on the phone.
   useEffect(() => {
@@ -611,12 +705,33 @@ function SessionsPageContent() {
       historyStep.current = false;
       seenSearch.current = search;
     }
+    noteRoute(`${pathname}${searchParams.size ? `?${searchParams}` : ""}`);
     const agentParam = searchParams.get("agent");
     const groupParam = searchParams.get("group");
     const headParam = searchParams.get("head");
     // A further chat of the agent (chats slice S2): part of the key and of
     // every URL below — ChatView reads it from there.
     const chatParam = agentParam ? searchParams.get("chat") : null;
+    // The door (lib/chatDoor.ts): every link that names a chat lands here —
+    // list rows, search hits, notifications, "last chat", one typed by hand.
+    // A chat in the chat core is read only by the new view: on to `/chat`
+    // (replace, so back skips this address). Until the record's list has
+    // answered nothing opens; a list that cannot be read opens as before.
+    if (agentParam && !drafting) {
+      if (doorListPending || (doorListFailed && chatParam)) return;
+      const door = coreDoorFor(doorList?.chats ?? [], agentParam, chatParam);
+      if (door) {
+        // A search hit keeps its message; a link from outside keeps its
+        // marker, so the phone puts the chat list beneath the chat there.
+        const carried = new URLSearchParams();
+        for (const name of ["msg", CHAT_ENTRY_PARAM]) {
+          const value = searchParams.get(name);
+          if (value) carried.set(name, value);
+        }
+        router.replace(carried.size ? `${door}&${carried}` : door, { scroll: false });
+        return;
+      }
+    }
     const key = agentParam ? `agent:${agentParam}${chatParam ? `#${chatParam}` : ""}` : groupParam ? `group:${groupParam}` : headParam ? `head:${headParam}` : null;
     const viaLink = searchParams.get(CHAT_ENTRY_PARAM) === "1";
     if (arrival.current === "pending") {
@@ -705,7 +820,7 @@ function SessionsPageContent() {
       // only the marker goes.
       router.replace(url, { scroll: false });
     }
-  }, [searchParams, agents, groups, router, pathname]);
+  }, [searchParams, agents, groups, router, pathname, doorList, doorListPending, doorListFailed, drafting]);
 
   // The chat header's back chevron. On the phone the list is the history
   // entry behind an open chat (see above), so the chevron goes back exactly
@@ -826,6 +941,10 @@ function SessionsPageContent() {
   // While unknown the chip's menu is drawn as if on (so the default agent
   // does not jump once the answer comes); the send checks the real answer.
   const newChatsOn = isAdmin && (recordKnown ? recordOnOf(recordList, recordError) : true);
+  // The new view's preview (one person's switch, admins only) offers a chat
+  // in the core — only while the core runs (`coreOn`), and never a guess:
+  // an unread list or setting offers nothing.
+  const coreOffered = newChatsOn && chatViewPreview.on && recordList !== undefined && recordList.coreOn === true;
   // Only chat partners: an agent without a chat transcript (Hermes, Jarvis)
   // opens a terminal, not a chat — the chip leaves it out.
   const chatAgents = useMemo(() => agents.filter((a) => agentHasTranscript(a)), [agents]);
@@ -843,27 +962,70 @@ function SessionsPageContent() {
    *  place of the draft. An agent without a further chat (or new chats
    *  off) gets the line in its own chat, which then opens. Rejects — with a
    *  toast — to hand the text back to the composer. */
-  function sendDraft(text: string): Promise<void> {
+  function sendDraft(text: string, files: SentFile[] = []): Promise<void> {
     const agent = draftAgent;
     if (!agent) return Promise.reject(new Error("new chat: no agent"));
-    const run = draftQueue.current.then(() => sendDraftNow(agent, text));
+    const run = draftQueue.current.then(() => sendDraftNow(agent, text, files));
     draftQueue.current = run.catch(() => {});
     return run;
   }
 
-  async function sendDraftNow(agent: AgentWithState, text: string): Promise<void> {
+  /** A new chat of the core for this agent, put into the list at once:
+   *  `/chat` shows it from the creation's own answer, not after the list.
+   *  Never an empty one found in the list: it may be another tab's or
+   *  device's, still uploading its first message. This draft's own chat is
+   *  kept in `draftChat` and reused from there (a first line that failed). */
+  async function beginInCore(agentId: string): Promise<RecordChat> {
+    const made = await api.chatRecord.createChat(agentId, { core: true });
+    const row: RecordChat = { ...made, legacyAgentId: made.legacyAgentId ?? agentId, core: true };
+    qc.setQueryData<RecordChatList>(RECORD_CHATS_QUERY_KEY, (old) => ({
+      enabled: true,
+      coreOn: true,
+      ...old,
+      chats: [row, ...(old?.chats ?? []).filter((c) => c.id !== row.id)],
+    }));
+    return row;
+  }
+
+  async function sendDraftNow(agent: AgentWithState, text: string, files: SentFile[] = []): Promise<void> {
     const stillDrafting = () => mounted.current && draftingNow.current;
     // The record's answer decides where the line goes — wait for it if the
     // chip is still waiting too.
     let canMake = newChatsOn;
     if (!recordKnown && isAdmin) {
       try {
-        canMake = recordOnOf(await qc.fetchQuery(recordQuery), false);
-      } catch {
+        canMake = recordOnOf(await withTimeout(qc.fetchQuery(recordQuery), NEW_CHAT_TIMEOUT_MS), false);
+      } catch (err) {
+        // No answer at all in time: the text comes back, nothing is sent
+        // (it would hang the next send too). A read that failed sends as before.
+        if (err instanceof Error && err.message === NO_ANSWER) {
+          if (stillDrafting()) notify.error(tCockpit("newChatFailed"));
+          throw err;
+        }
         canMake = false;
       }
     }
     const intoNewChat = canMake && choices.canStart.some((a) => a.id === agent.id);
+    // Into the core only when the person's switch and the record both say so
+    // NOW: a line sent before either answered waits for them (bounded), and a
+    // switch turned in another tab counts.
+    let intoCore = false;
+    if (stillDrafting()) setDraftRefusal(null);
+    // A person whose preview is known to be off sends as before: nothing is
+    // asked first.
+    if (intoNewChat && draftView === "core" && !(chatViewPreview.known && !chatViewPreview.on)) {
+      const [previewNow, listNow] = await Promise.all([
+        chatViewPreview.resolve(),
+        recordList ?? withTimeout(qc.fetchQuery(recordQuery), DOOR_WAIT_MS).catch(() => undefined),
+      ]);
+      // What the person sees chosen is what happens: with the choice on the
+      // screen only an answer that says "off" changes it, never silence.
+      if (coreOffered && (previewNow === null || listNow === undefined)) {
+        if (stillDrafting()) setDraftRefusal(tChatView("viewUnchecked"));
+        throw new Error("draft_view_unchecked");
+      }
+      intoCore = previewNow === true && listNow?.coreOn === true;
+    }
     if (!intoNewChat) {
       try {
         await sendRetryingStart(() => api.chat.sendText(agent.id, text));
@@ -876,16 +1038,42 @@ function SessionsPageContent() {
       return;
     }
     try {
-      if (draftChat.current?.agentId !== agent.id) {
-        const made = withTimeout(api.chatRecord.createChat(agent.id), NEW_CHAT_TIMEOUT_MS).then((c) => c.id);
-        const entry = { agentId: agent.id, chatId: made };
+      if (draftChat.current?.agentId !== agent.id || draftChat.current.core !== intoCore) {
+        const making = intoCore ? beginInCore(agent.id) : api.chatRecord.createChat(agent.id);
+        const made = making.then((c) => c.id);
+        const entry = { agentId: agent.id, core: intoCore, chatId: made };
         draftChat.current = entry;
         // A chat that could not be made is not kept: the next try asks again.
+        // One that only took longer than the limit stays: the next try waits
+        // for it instead of beginning a second one.
         made.catch(() => {
           if (draftChat.current === entry) draftChat.current = null;
         });
       }
-      const id = await draftChat.current!.chatId;
+      const id = await withTimeout(draftChat.current!.chatId, NEW_CHAT_TIMEOUT_MS);
+      if (intoCore) {
+        // A chat in the core: its first line goes through the core, and it
+        // opens in the new view (which reads it from the record — no
+        // hand-over needed).
+        // The same limit as the creation's (and one more for each picture,
+        // uploaded into the chat first): a line that hangs gives the text
+        // back and does not hold the next send.
+        // At the limit the send is aborted; its message id is kept, so a
+        // repeat that the server already stored late is known as the same.
+        const stop = new AbortController();
+        try {
+          await withTimeout(sendIntoCoreChat(id, text, files, stop.signal), NEW_CHAT_TIMEOUT_MS * (1 + files.length));
+        } catch (err) {
+          stop.abort();
+          throw err;
+        }
+        forgetCoreSend(id, text);
+        void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
+        if (!stillDrafting()) return;
+        rememberChat({ kind: "agent", id: agent.id });
+        router.replace(coreViewHref(id), { scroll: false });
+        return;
+      }
       await sendRetryingStart(() => sendToChat(agent.id, id, text));
       handOverFirstMessage(id, text);
       // The list asks the record again now: the new row stands there (and
@@ -898,7 +1086,14 @@ function SessionsPageContent() {
       // Whatever it was (record switched off meanwhile, 403, no answer in
       // time): the list is read again, so the chip says the truth next.
       void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
-      if (stillDrafting()) notify.error(tCockpit("newChatFailed"));
+      // The core refused to begin it, with its reason: it stopped between the
+      // look and the send (409 `core_is_not_on`), the agent keeps no journal
+      // (409 `no_journal`), or nobody could ask it (503 `agent_unreachable`).
+      const said = intoCore ? CORE_REFUSALS.find(([reason]) => refusalOf(err).includes(reason)) : undefined;
+      if (stillDrafting()) {
+        if (said) setDraftRefusal(tChatView(said[1]));
+        else notify.error(tCockpit("newChatFailed"));
+      }
       throw err;
     }
   }
@@ -978,7 +1173,7 @@ function SessionsPageContent() {
   // list + chat side by side, so every branch below resolves via `md:` classes.
   // A group is also a "chat screen" in the phone stack — otherwise
   // you tap a group and land back in the list.
-  const onChatScreen = !allChats && (drafting || (mobileView === "chat" && (!!selectedLive || !!selectedGroupId || !!selectedHeadId)));
+  const onChatScreen = !allChats && (drafting || !!doorHold || (mobileView === "chat" && (!!selectedLive || !!selectedGroupId || !!selectedHeadId)));
   // On the phone the list screen keeps the last chat mounted but hidden; a
   // live voice call must float there, not dock into the invisible chat.
   const phone = usePhoneViewport();
@@ -1114,15 +1309,23 @@ function SessionsPageContent() {
                   draft={{
                     onSend: sendDraft,
                     chip: (
+                      <div className="flex flex-wrap items-center gap-x-1">
                       <AgentChip
                         agent={draftAgent}
                         choices={choices}
                         newChatsOn={newChatsOn}
                         known={recordKnown || !isAdmin}
-                        onPick={setDraftAgentId}
+                        onPick={(id) => { setDraftRefusal(null); setDraftAgentId(id); }}
                         onOpenOwnChat={(id) => router.replace(chatUrl("agent", id), { scroll: false })}
                         onNewGroup={() => setCreateGroupOpen(true)}
                       />
+                      {coreOffered && <DraftViewChoice value={draftView} onChange={setDraftView} />}
+                      {draftRefusal && (
+                        <p role="alert" data-testid="draft-refusal" className="basis-full text-sm pt-1" style={{ color: STATUS_TEXT.error }}>
+                          {draftRefusal}
+                        </p>
+                      )}
+                      </div>
                     ),
                   }}
                 />
@@ -1174,6 +1377,10 @@ function SessionsPageContent() {
                   qc.invalidateQueries({ queryKey: ["groups"] });
                 }}
               />
+            ) : doorHold === "wait" ? (
+              <ChatDoorNotice testId="door-wait" text={tChatView("loading")} />
+            ) : doorHold === "failed" ? (
+              <ChatDoorNotice testId="door-failed" text={tChatView("listFailed")} onAgain={() => void refetchDoorList()} />
             ) : isLoading && !selectedLive ? null : (
               // `key` stays on the id, not the object: re-keying on every
               // refetch would remount the chat (and drop its SSE subscription

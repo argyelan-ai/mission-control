@@ -271,7 +271,10 @@ export function AgentChip({ agent, choices, newChatsOn, known = true, onPick, on
   );
 
   return (
-    <div data-testid="agent-chip" className="flex min-w-0 px-1 pb-1">
+    // No side padding here and no negative margin on the button: the two used
+    // to cancel out, but the margin made this shrink-to-fit box 8 px narrower
+    // than the name, which was cut ("With N…").
+    <div data-testid="agent-chip" className="flex min-w-0 pb-1">
       <button
         ref={chipRef}
         type="button"
@@ -281,7 +284,7 @@ export function AgentChip({ agent, choices, newChatsOn, known = true, onPick, on
         aria-expanded={open}
         aria-label={t("agentChipChange", { label })}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-2 min-w-0 max-w-full min-h-touch px-2 -mx-1 rounded-md text-sm cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+        className="inline-flex items-center gap-2 min-w-0 max-w-full min-h-touch px-2 rounded-md text-sm cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
         style={{ color: C.textSecondary }}
       >
         {agent && <ChipHarness harness={agent.harness} size={13} />}

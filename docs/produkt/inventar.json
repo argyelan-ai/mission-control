@@ -709,6 +709,7 @@
     "/agents/[id]",
     "/bench",
     "/bench/r/[id]",
+    "/chat",
     "/files",
     "/home",
     "/inbox",

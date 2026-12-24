@@ -93,7 +93,8 @@ page({
   defaultPlacement: "main",
   required: true,
   menu: { label: { key: "cockpit.tabChat", fallback: "Chat" }, icon: MessageSquare, hrefFrom: "lastChat", badge: "waiting" },
-  alsoActiveFor: ["/"],
+  // `/chat`: one chat in the new chat view (lib/chatDoor.ts).
+  alsoActiveFor: ["/", "/chat"],
 });
 page({
   id: "agents",
