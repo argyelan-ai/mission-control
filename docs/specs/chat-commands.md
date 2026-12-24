@@ -61,8 +61,10 @@ one that was uploaded in another of its chats.
 
 Before the message leaves, each file is copied into the working folder of the chat's place, and the agent gets one line
 per file after the words: `[Attachment: <path as the agent sees it> | name "<original name>" | <type> | <size> | the file
-lies at this path and is readable]` (ADR-119). A file that cannot be put there is `attachment_unknown`; a place without
-such a folder refuses files with `unsupported`. Nothing is stored or sent then.
+lies at this path and is readable]` (ADR-119). A file that is gone is `attachment_unknown`, one whose copy cannot be made
+is `attachment_not_delivered`; a place without such a folder refuses files with `attachments_unsupported`, already
+when the file is attached. Nothing is stored or sent then. The type in the line is a plain `type/subtype` or
+`application/octet-stream`.
 
 - **200** `{"messageId": "…", "duplicate": false, "delivery": {…}}`: accepted.
 - **200** with `duplicate: true`: the server has this id, and **nothing was sent again**, whatever became of it: also
@@ -334,6 +336,8 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `turn_over` | cancel, with `turn` | nothing: what was to be stopped is over |
 | 409 | `turn_not_alone` | cancel, with `turn` | say that the agent works on the next message now, and offer Stop again (without `turn`) |
 | 409 | `conflict` | answer | "already answered" |
+| 409 | `attachments_unsupported` | attachments, send, again: this chat's place has no folder MC can put a file in (a sealed place) | remove the files; the words can go alone |
+| 409 | `attachment_not_delivered` | send, again: the file is there, but its copy cannot be made in the agent's folder (a full disk, something of the agent's at its name) | keep the files, change or try later |
 | 409 | `already_running` | take back | nothing: the agent has it |
 | 409 | `too_early` | dismiss | nothing yet: the message can still arrive; offer it again after a minute |
 | 409 | `outcome_unknown` | take back; `text` and `attachments` are beside it | offer the text for the field, and say that the agent may have it already |

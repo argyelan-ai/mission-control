@@ -532,6 +532,33 @@ describe("a file", () => {
     expect(upload).toHaveBeenCalledTimes(1);
   });
 
+  it("for an agent that cannot take files is refused when it is attached, in its own words", async () => {
+    transport = server.transport({ upload: async () => { throw new Refused(409, "attachments_unsupported"); } });
+    await show();
+    await pick(png);
+    expect(screen.getByText(`shot.png: ${en.conversation.reason.attachments_unsupported}`)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["attachments_unsupported", false],
+    ["attachment_not_delivered", true],
+  ] as const)("a message refused with %s comes back to be changed, its files kept: %s", async (reason, kept) => {
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+    transport = server.transport({ upload: async () => ({ id: "a", name: "shot.png" }), send: async () => { throw new Refused(409, reason); } });
+    await show();
+    fireEvent.change(field(), { target: { value: "look" } });
+    await pick(png);
+    fireEvent.click(button("Send")!);
+    await tick();
+    const article = document.querySelector("article")!;
+    expect(article).toHaveTextContent(en.conversation.reason[reason]);
+    expect(button(en.conversation.message.retry)).toBeNull();
+    fireEvent.click(button(en.conversation.message.edit)!);
+    await tick();
+    expect(field()).toHaveValue("look");
+    expect(button("Remove shot.png") !== null).toBe(kept);
+  });
+
   it("that met no connection is uploaded again on the spot", async () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
     const upload = vi.fn().mockRejectedValueOnce(new Unreachable("down")).mockResolvedValue({ id: "a", name: "shot.png" });

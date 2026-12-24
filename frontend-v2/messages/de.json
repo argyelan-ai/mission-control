@@ -6891,6 +6891,8 @@
       "too_early": "sie kann noch ankommen, warte eine Minute",
       "message_withdrawn": "diese Nachricht wurde zurückgenommen",
       "attachment_unknown": "die Datei ist nicht mehr da, bitte nochmals anhängen",
+      "attachments_unsupported": "Dieser Agent kann keine Dateien annehmen. Sende den Text ohne sie.",
+      "attachment_not_delivered": "Die Datei liess sich nicht dort ablegen, wo der Agent liest. Sie bleibt angehängt: später nochmals versuchen oder die Nachricht ändern.",
       "chat_archived": "der Chat ist im Archiv",
       "chat_paused": "der Chat ist pausiert",
       "chat_record_disabled": "Chats werden hier nicht aufbewahrt",

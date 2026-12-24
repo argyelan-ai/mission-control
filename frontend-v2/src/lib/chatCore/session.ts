@@ -13,6 +13,9 @@ import { type Busy, Refused, Unreachable, type StreamFrame, type Transport, type
 import type { SentAttachment } from "./types";
 
 /** Shorter interruptions are not worth a word. */
+/** A message refused for these comes back without its files. */
+const DROPS_FILES = new Set(["attachment_unknown", "attachments_unsupported"]);
+
 export const LOST_GRACE_MS = 3_000;
 /** How long a message without an answer says "sending" before it says that
  *  nobody has confirmed it. */
@@ -969,8 +972,8 @@ export class ChatSession {
   readonly edit = (messageId: string): void => {
     const item = this.itemOf(messageId);
     if (!item || !["failed", "part", "doubtful", "found"].includes(item.phase)) return;
-    // Files the server does not know any more cannot go out again.
-    this.setItem(messageId, { phase: "returned", to: "field", batch: undefined, ...(item.reason === "attachment_unknown" ? { attachments: [] } : {}) });
+    // Files the server does not know any more, or this agent cannot take, cannot go out again.
+    this.setItem(messageId, { phase: "returned", to: "field", batch: undefined, ...(DROPS_FILES.has(item.reason ?? "") ? { attachments: [] } : {}) });
     if (item.phase === "failed") void this.withdraw(item);
   };
 

@@ -6891,6 +6891,8 @@
       "too_early": "it can still arrive, wait a minute",
       "message_withdrawn": "this message was taken back",
       "attachment_unknown": "the file is no longer there, add it again",
+      "attachments_unsupported": "This agent cannot take files. Send the words without them.",
+      "attachment_not_delivered": "The file could not be put where the agent reads it. It is still attached: try again later or change the message.",
       "chat_archived": "the chat is in the archive",
       "chat_paused": "the chat is paused",
       "chat_record_disabled": "chats are not kept here",

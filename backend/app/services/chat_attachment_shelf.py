@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import shutil
 import stat
 import unicodedata
@@ -108,9 +109,18 @@ def seen_path(shelf: Shelf, ref: ReferenceFile) -> PurePosixPath:
     return shelf.seen / str(ref.id) / disk_name(ref.original_name)
 
 
+#: A type as RFC 6838 writes one, nothing behind it. The type comes from the
+#: browser's upload header: anything else could end the line or forge one.
+_TYPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}")
+
+
+def kind(mime: str | None) -> str:
+    return mime if isinstance(mime, str) and _TYPE.fullmatch(mime) else "application/octet-stream"
+
+
 def line(shelf: Shelf, ref: ReferenceFile) -> str:
     """The line of one file. The same file gives the same bytes every time."""
-    mime = ref.mime or "application/octet-stream"
+    mime = kind(ref.mime)
     return f"{OPENING}{seen_path(shelf, ref)} | name {quoted(ref.original_name)} | {mime} | {_size(ref.size)} | {_SAYS}]"
 
 
@@ -128,7 +138,12 @@ def is_line(text: str) -> bool:
 
 
 class Missing(Exception):
-    """The stored file is gone or cannot be read, or the copy cannot be made."""
+    """The stored file is gone or cannot be read."""
+
+
+class NotDelivered(Exception):
+    """The file is there, but its copy cannot be made (a full disk, something
+    of the agent's at its name)."""
 
 
 _NOFOLLOW_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -167,7 +182,8 @@ def _open_shelf(shelf: Shelf, *, make: bool) -> int:
         os.close(top)
 
 
-def _put(shelf: Shelf, ref: ReferenceFile) -> None:
+def _put(shelf: Shelf, ref: ReferenceFile) -> bool:
+    """``True`` when this call made the copy."""
     source = _source(ref)
     name = disk_name(ref.original_name)
     try:
@@ -182,7 +198,9 @@ def _put(shelf: Shelf, ref: ReferenceFile) -> None:
             except FileNotFoundError:
                 there = None
             if there is not None and stat.S_ISREG(there.st_mode):
-                return  # there already: what the agent changed in it is its own
+                return False  # there already: what the agent changed in it is its own
+            if there is not None:
+                raise IsADirectoryError(name)  # something else of the agent's: never replaced
             part = f".{uuid.uuid4().hex}.part"
             out = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=folder)
             os.fchmod(out, 0o644)
@@ -195,27 +213,35 @@ def _put(shelf: Shelf, ref: ReferenceFile) -> None:
                     os.unlink(part, dir_fd=folder)
         finally:
             os.close(folder)
+        return True
     except OSError as exc:
-        raise Missing(str(ref.id)) from exc
+        raise NotDelivered(str(ref.id)) from exc
 
 
-async def put(shelf: Shelf, refs: Iterable[ReferenceFile]) -> None:
-    """Every file where the agent reads it, before the message leaves.
-    :class:`Missing` when one of them cannot be put there; the copies this
-    call made are gone again then."""
+async def put(shelf: Shelf, refs: Iterable[ReferenceFile]) -> list[uuid.UUID]:
+    """Every file where the agent reads it, before the message leaves; the
+    files whose copy this call made. :class:`Missing` or
+    :class:`NotDelivered` when one cannot be put there: then the copies this
+    call made are gone again, and only those."""
     refs = list(refs)
 
-    def run() -> None:
+    def run() -> list[uuid.UUID]:
         made = []
         try:
             for ref in refs:
-                _put(shelf, ref)
-                made.append(ref.id)
-        except Missing:
+                if _put(shelf, ref):
+                    made.append(ref.id)
+        except (Missing, NotDelivered):
             _take(shelf, made)
             raise
+        return made
 
-    await asyncio.to_thread(run)
+    return await asyncio.to_thread(run)
+
+
+def take_back(shelf: Shelf, file_ids: Iterable[uuid.UUID]) -> None:
+    """The copies one call made, when its message is not kept after all."""
+    _take(shelf, list(file_ids))
 
 
 def _take(shelf: Shelf, file_ids: Iterable[uuid.UUID]) -> None:

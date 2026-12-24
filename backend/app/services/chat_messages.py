@@ -314,19 +314,40 @@ def _wire_text(text: str, files: list[ReferenceFile], shelf: shelves.Shelf | Non
     return "\n".join([*([text] if text.strip() else []), *lines])
 
 
-async def _shelve(agent: Any, files: list[ReferenceFile]) -> shelves.Shelf | None:
+@dataclass(frozen=True)
+class _Shelved:
+    shelf: shelves.Shelf | None = None
+    made: tuple[uuid.UUID, ...] = ()
+
+    def take_back(self) -> None:
+        if self.shelf is not None and self.made:
+            shelves.take_back(self.shelf, self.made)
+
+
+async def _shelve(agent: Any, files: list[ReferenceFile]) -> _Shelved:
     """The files where the agent reads them, before anything leaves. A file
     that cannot be put there is refused, so the person sees it."""
     if not files:
-        return None
+        return _Shelved()
     shelf = shelves.shelf_of(agent)
     if shelf is None:
-        raise Refused("unsupported")
+        raise Refused("attachments_unsupported")
     try:
-        await shelves.put(shelf, files)
+        made = await shelves.put(shelf, files)
     except shelves.Missing as exc:
         raise Refused("attachment_unknown") from exc
-    return shelf
+    except shelves.NotDelivered as exc:
+        raise Refused("attachment_not_delivered") from exc
+    return _Shelved(shelf, tuple(made))
+
+
+async def _commit_shelved(db: AsyncSession, shelved: _Shelved) -> None:
+    """A message MC does not keep leaves no copy behind."""
+    try:
+        await db.commit()
+    except BaseException:
+        shelved.take_back()
+        raise
 
 
 async def send(place: Place, user: Any, message_id: str, text: str, attachments: list[uuid.UUID]) -> Sent:
@@ -362,13 +383,13 @@ async def send(place: Place, user: Any, message_id: str, text: str, attachments:
             db.add(row)
             await db.commit()
             return known
-        shelf = await _shelve(agent, files)  # refused: the row goes with the transaction
+        shelved = await _shelve(agent, files)  # refused: the row goes with the transaction
         opened = await _new_chat(db, user, agent, row, text) if not files else None
         # Nothing leaves before this is on disk.
-        await db.commit()
+        await _commit_shelved(db, shelved)
         if opened is not None:
             return opened
-    return await _hand_over(place, message_id, _wire_text(text, files, shelf), before=None)
+    return await _hand_over(place, message_id, _wire_text(text, files, shelved.shelf), before=None)
 
 
 async def again(place: Place, message_id: str) -> Sent:
@@ -397,13 +418,13 @@ async def again(place: Place, message_id: str) -> Sent:
         if not _broke_off(row.state, row.reason):  # another device was faster
             return Sent(delivery_of(row), True)
         files = await _files(db, place.agent, [uuid.UUID(a["id"]) for a in row.attachments])
-        shelf = await _shelve(place.agent, files)
+        shelved = await _shelve(place.agent, files)
         before = {"state": row.state, "reason": row.reason, "attempt": row.attempt}
-        text = _wire_text(row.text, files, shelf)
+        text = _wire_text(row.text, files, shelved.shelf)
         row.state, row.reason, row.attempt, row.asked_at = None, None, row.attempt + 1, utcnow()
         row.ids_confirmed = confirmed
         db.add(row)
-        await db.commit()
+        await _commit_shelved(db, shelved)
     return await _hand_over(place, message_id, text, before=before)
 
 
