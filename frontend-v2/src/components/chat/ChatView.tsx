@@ -593,8 +593,12 @@ export function ChatView({
   const [memory, setMemory] = useState<TaskMemory>(() => ({
     agentId, shapes: new Map(), stubs: new Map(), wasLive: new Set(),
   }));
-  const mem: TaskMemory =
-    memory.agentId === agentId ? memory : { agentId, shapes: new Map(), stubs: new Map(), wasLive: new Set() };
+  // Another agent (a draft's pick) starts empty — the same object while it
+  // stays: a fresh one each render would turn every memo below over again.
+  const mem: TaskMemory = useMemo(
+    () => (memory.agentId === agentId ? memory : { agentId, shapes: new Map(), stubs: new Map(), wasLive: new Set() }),
+    [memory, agentId],
+  );
   const defaultShape = (stub: ChatTaskStub): Shape =>
     stub.live ? { kind: "segments", frozenAtMs: null } : { kind: "card", frozenAtMs: rowMs(stub.endedAt) ?? Date.now() };
   useEffect(() => {
