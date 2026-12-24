@@ -937,6 +937,20 @@ async def test_a_copy_nobody_can_read_makes_no_healthy_session_broken(place, beg
     assert (await noted(native))[:2] == (None, 0) and (await noted(native))[2] is not None
 
 
+@pytest.mark.parametrize("own_is", [None, write.CORE])
+async def test_the_sign_of_a_hole_goes_with_the_session(place, begin, own_is):  # noqa: F811
+    """The core has read it in the agent's own chat; the chat it belongs to has a row for it already."""
+    own, chat_id = await own_chat(place), await begin()
+    async with _db() as s:
+        for of, writer, error in ((own, write.CORE, ingest.INCOMPLETE), (chat_id, own_is, None)):
+            row = await chat_record.ensure_session(s, await s.get(Chat, of), native_session_id="n-1", harness="omp", runtime_id=None,
+                                                   model=None, place=None, transcript_path=None)
+            row.writer, row.last_error = writer, error
+        await s.commit()
+    await pin(chat_id, "n-1")
+    assert (await noted("n-1"))[0] == ingest.INCOMPLETE
+
+
 async def test_what_todays_reader_could_not_read_is_forgotten_when_the_core_takes_it(place, begin):  # noqa: F811
     chat_id = await begin()
     native, _paths = lay(place.root, named(load("tools"), chat_id))
