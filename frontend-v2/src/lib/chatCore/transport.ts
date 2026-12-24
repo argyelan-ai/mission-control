@@ -10,7 +10,7 @@
 import { BASE_URL, getToken } from "@/lib/authToken";
 import { withStreamTicket } from "@/lib/streamTicket";
 import { attachments, cleanState, whoOf } from "./clean";
-import type { ChatEntry, ChatStateDoc, Delivery, EntriesPage, Known, LivePart, Origin, SentAttachment } from "./types";
+import type { ChatEntry, ChatFileList, ChatStateDoc, Delivery, EntriesPage, Known, LivePart, Origin, SentAttachment } from "./types";
 
 /** The server answered "no". `reason` is a code the view translates. */
 export interface Stopped {
@@ -141,8 +141,14 @@ export interface Transport {
    *  that nobody knows its outcome (503 `stop_unknown`). */
   cancel(stop: Stop): Promise<Stopped | undefined>;
   setMode(mode: string): Promise<void>;
+  /** One of `state.effort.levels`; it counts from the next answer on. What came
+   *  of it is `state.effort.confirmed`. */
+  setEffort(level: string): Promise<void>;
   /** Tries to start the agent's program now instead of at its next time. */
   openNow(): Promise<void>;
+  /** Files of this chat's folder matching `query` (empty: shallow first), best
+   *  first. Refused with `no_workspace` when the chat has no readable folder. */
+  files(query: string, signal: AbortSignal): Promise<ChatFileList>;
   upload(file: File, signal: AbortSignal): Promise<SentAttachment>;
 }
 
@@ -264,7 +270,9 @@ export function httpTransport(chatId: string): Transport {
     },
     answer: (key, action, content, question) => post(`/requests/${encodeURIComponent(key)}/answer`, { action, content, ...(question ? { question } : {}) }),
     setMode: (mode) => post("/mode", { mode }),
+    setEffort: (level) => post("/effort", { level }),
     openNow: () => post("/open", {}),
+    files: (query, signal) => call(`${base}/files?q=${encodeURIComponent(query)}`, { signal }),
     upload: (file, signal) => {
       const form = new FormData();
       form.append("file", file);

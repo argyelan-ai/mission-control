@@ -2813,6 +2813,15 @@
         ]
       }
     },
+    "/api/v1/chat-record/chats/{chat_id}/effort": {
+      "post": {
+        "operationId": "set_effort_api_v1_chat_record_chats__chat_id__effort_post",
+        "summary": "Set Effort",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/chats/{chat_id}/entries": {
       "get": {
         "operationId": "get_chat_entries_api_v1_chat_record_chats__chat_id__entries_get",
@@ -2826,6 +2835,15 @@
       "get": {
         "operationId": "stream_chat_events_api_v1_chat_record_chats__chat_id__events_get",
         "summary": "Stream Chat Events",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/files": {
+      "get": {
+        "operationId": "get_files_api_v1_chat_record_chats__chat_id__files_get",
+        "summary": "Get Files",
         "tags": [
           "chat-record"
         ]

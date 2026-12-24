@@ -47,10 +47,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
+from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import require_user
 from app.database import get_session
+from app.models.chat_record import ChatSession
 from app.routers.agent_chat import _ChatFolders, _chat_repo_picker, _load_agent_or_404
 from app.services import workspace_diff
 from app.services.fs_roots import sensitive_subpaths
@@ -337,6 +339,49 @@ def listing_root(folders: _ChatFolders) -> Path | None:
     return resolved if resolved.is_dir() else None
 
 
+async def chat_folders(chat: Any, agent: Any, session: AsyncSession) -> _ChatFolders:
+    """Where THIS chat works: its own workspace and the folder its own
+    session recorded — never another chat's session. Synchronous listing
+    still goes through the same ``listing_root`` guard."""
+    runtime = agent.agent_runtime
+    # A chat that has not started yet has no folder of its own: it will begin in the agent's.
+    raw = chat.workspace_path or agent.workspace_path
+    root = workspace_diff.resolve_workspace_path(raw) if raw else None
+    rows = (await session.exec(
+        select(ChatSession)
+        .where(ChatSession.chat_id == chat.id)
+        .order_by(ChatSession.started_at.desc().nulls_last(), ChatSession.created_at.desc())
+    )).all()
+    native = chat.native_session_id
+    current = next((r for r in rows if native and r.native_session_id == native and r.cwd), None)
+    if current is None:
+        current = next((r for r in rows if r.cwd), None)
+    cwd = current.cwd if current is not None else None
+    return _ChatFolders(
+        runtime=runtime,
+        root=root,
+        cwd=cwd,
+        session_dir=workspace_diff.host_path_for_agent_cwd(runtime, root, cwd),
+        boundary=workspace_diff.cwd_boundary(runtime, root),
+        running_task=None,
+    )
+
+
+def list_files(folders: _ChatFolders, q: str, limit: int) -> dict[str, Any] | None:
+    """The answer both chat file routes give, or ``None`` when there is no
+    readable folder."""
+    root = listing_root(folders)
+    if root is None:
+        return None
+    files, truncated = _cached_walk(root)
+    hits = rank(files, q, limit)
+    return {
+        "root": workspace_diff.display_path(folders.runtime, folders.root, root),
+        "files": [{"path": p, "name": p.rsplit("/", 1)[-1]} for p in hits],
+        "truncated": truncated,
+    }
+
+
 @router.get("/agents/{agent_id}/chat/files")
 async def get_chat_files(
     agent_id: uuid.UUID,
@@ -352,19 +397,7 @@ async def get_chat_files(
     agent = await _load_agent_or_404(agent_id, session)
     folders = await _chat_repo_picker(agent, session)
 
-    def _list() -> dict[str, Any] | None:
-        root = listing_root(folders)
-        if root is None:
-            return None
-        files, truncated = _cached_walk(root)
-        hits = rank(files, q, limit)
-        return {
-            "root": workspace_diff.display_path(folders.runtime, folders.root, root),
-            "files": [{"path": p, "name": p.rsplit("/", 1)[-1]} for p in hits],
-            "truncated": truncated,
-        }
-
-    result = await asyncio.to_thread(_list)
+    result = await asyncio.to_thread(list_files, folders, q, limit)
     if result is None:
         return JSONResponse(status_code=404, content=_NO_WORKSPACE)
     return result

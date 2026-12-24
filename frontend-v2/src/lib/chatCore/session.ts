@@ -308,7 +308,9 @@ export class ChatSession {
       dismiss: check((id: string) => t.dismiss(id)),
       cancel: check((stop: Stop) => t.cancel(stop)),
       setMode: check((mode: string) => t.setMode(mode)),
+      setEffort: check((level: string) => t.setEffort(level)),
       openNow: check(() => t.openNow()),
+      files: check((query: string, signal: AbortSignal) => t.files(query, signal)),
       upload: check((file: File, signal: AbortSignal) => t.upload(file, signal)),
     };
   }
@@ -1454,6 +1456,21 @@ export class ChatSession {
     }
   };
 
+  /** Asks for one of `state.effort.levels`. `null`: the server took it, and what
+   *  came of it is `state.effort.confirmed`, not this answer. Otherwise the code
+   *  of the "no", for the one who asked: nothing was changed, and a word on the
+   *  sheet says so, not a notice above the field. */
+  readonly setEffort = async (level: string): Promise<string | null> => {
+    try {
+      await this.transport.setEffort(level);
+      this.ask();
+      return null;
+    } catch (e) {
+      if (isSignedOut(e)) this.signedOut();
+      return reasonOf(e);
+    }
+  };
+
   /** What came of it stands in the state. That there is nothing to open any more
    *  is what was wanted. */
   readonly openNow = async (): Promise<void> => {
@@ -1467,6 +1484,8 @@ export class ChatSession {
 
   /** Always taken, also when the agent offers no modes any more. */
   readonly planOff = (): Promise<boolean> => this.setMode("default");
+
+  readonly files = (query: string, signal: AbortSignal) => this.transport.files(query, signal);
 
   readonly upload = (file: File, signal: AbortSignal) => this.transport.upload(file, signal);
 

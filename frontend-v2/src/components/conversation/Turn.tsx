@@ -179,7 +179,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
   };
 
   return (
-    <section data-turn={item.turnId ?? ""} data-status={turn?.status} aria-label={label ? `${label} · ${at}` : undefined} className="flex flex-col gap-4 md:[article+&]:pt-8">
+    <section data-turn={item.turnId ?? ""} data-quote-message data-status={turn?.status} aria-label={label ? `${label} · ${at}` : undefined} className="flex flex-col gap-4 md:[article+&]:pt-8">
       {away && above ? <Divider>{away.label}</Divider> : null}
       {turn || steps.length ? (
         <div className="flex flex-col">
@@ -243,7 +243,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
             {/* The same frame while it grows and after: another one would build the whole answer anew at its end. */}
             <div className="group/said flex min-w-0 flex-col gap-1" onClick={toggleActions}>
               <Prose text={a.text} growing={a.growing} />
-              {last && !running ? <MessageActions text={answerText} at={turn?.ended_at ?? item.at.ts ?? null} side="left" shown={latest || actionsOpen} /> : null}
+              {last && !running ? <MessageActions text={answerText} at={turn?.ended_at ?? item.at.ts ?? null} side="left" shown={latest || actionsOpen} quote /> : null}
             </div>
           </Guard>
         );

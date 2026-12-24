@@ -6721,6 +6721,14 @@
     "gone": "Diesen Chat gibt es nicht mehr.",
     "notAvailable": "Dieser Chat ist für dich nicht verfügbar.",
     "empty": "Was steht an?",
+    "picture": {
+      "open": "Bild {name} öffnen",
+      "close": "Schliessen",
+      "save": "Speichern",
+      "next": "Nächstes Bild",
+      "previous": "Vorheriges Bild",
+      "position": "{n} von {count}"
+    },
     "loadOlder": "Frühere Einträge zeigen",
     "earlier": "Früherer Teil ohne Runden: Schritt für Schritt gezeigt",
     "toEnd": "Nach unten",
@@ -6743,7 +6751,8 @@
     "actions": {
       "copy": "Kopieren",
       "copied": "Kopiert",
-      "copyFailed": "Kopieren ist hier nicht möglich"
+      "copyFailed": "Kopieren ist hier nicht möglich",
+      "quote": "In der Antwort zitieren"
     },
     "away": "Während du weg warst · {count, plural, one {# neuer Eintrag} other {# neue Einträge}}",
     "turn": {
@@ -6826,7 +6835,13 @@
       "changed": "{count, plural, one {# Datei geändert} other {# Dateien geändert}}",
       "view": "Ansehen",
       "title": "Änderungen in dieser Antwort",
-      "edits": "{count, plural, one {# Änderung} other {# Änderungen}}"
+      "edits": "{count, plural, one {# Änderung} other {# Änderungen}}",
+      "label": "Dateien",
+      "searching": "Suche …",
+      "none": "Keine Datei passt.",
+      "noFolder": "Dieser Chat hat keinen Ordner.",
+      "error": "Die Dateien sind gerade nicht lesbar.",
+      "more": "Nur ein Teil eines grossen Ordners wurde durchsucht."
     },
     "message": {
       "resent": "Nochmals gesendet, als neue Nachricht",
@@ -6891,6 +6906,7 @@
       "failed": "der Server hat abgelehnt",
       "too_large_max": "zu gross, höchstens {max} MB",
       "chat_gone": "den Chat gibt es nicht mehr",
+      "no_workspace": "dieser Chat hat keinen Ordner",
       "unknown_command": "der Server kennt diesen Befehl noch nicht",
       "already_running": "der Agent hat sie schon",
       "too_early": "sie kann noch ankommen, warte eine Minute",
@@ -7098,6 +7114,36 @@
       "free": "Es ist wieder ein Platz frei: Deine Nachricht kann jetzt hinaus.",
       "still": "Es arbeiten noch:",
       "later": "Versuch es nochmals, wenn einer fertig ist."
+    },
+    "effort": {
+      "title": "Aufwand",
+      "hint": "Wie viel das Modell nachdenkt, bevor es antwortet. Gilt nur für diesen Chat.",
+      "change": "Aufwand {level}, ändern",
+      "changeUnknown": "Aufwand, ändern",
+      "running": "Eine Antwort läuft gerade. Die gewählte Stufe gilt ab der nächsten Antwort.",
+      "sending": "{level} wird angefragt …",
+      "waiting": "Warte, bis das Programm {level} bestätigt …",
+      "notYet": "Der Aufwand lässt sich wählen, sobald der Chat begonnen hat.",
+      "locked": "Diesen Chat kannst du von hier aus nicht ändern.",
+      "failed": "Nicht geändert: {reason}. Es bleibt bei {level}.",
+      "failedUnknown": "Nicht geändert: {reason}.",
+      "other": "Das Programm hat {got} statt {asked} genommen. Das gilt jetzt.",
+      "slow": "Das Programm hat es noch nicht bestätigt. Es meldet weiter {level}.",
+      "slowUnknown": "Das Programm hat es noch nicht bestätigt.",
+      "unknownLevels": "Stufen noch nicht bekannt. Das Modell läuft mit seinem Standard."
+    },
+    "context": {
+      "title": "Kontext",
+      "full": "{pct} voll",
+      "usedOnly": "{count} Tokens belegt",
+      "used": "Belegt",
+      "window": "Fenster",
+      "free": "Frei",
+      "reported": "Gemeldet",
+      "tokens": "{count} Tokens",
+      "unknown": "noch nicht bekannt",
+      "aria": "Kontext, Details",
+      "note": "Das sind die Zahlen, die das Programm für diesen Chat gemeldet hat. Was nicht bekannt ist, fehlt."
     }
   },
   "errorPage": {

@@ -6721,6 +6721,14 @@
     "gone": "This chat is no longer here.",
     "notAvailable": "This chat is not available to you.",
     "empty": "What's next?",
+    "picture": {
+      "open": "Open picture {name}",
+      "close": "Close",
+      "save": "Save",
+      "next": "Next picture",
+      "previous": "Previous picture",
+      "position": "{n} of {count}"
+    },
     "loadOlder": "Show earlier entries",
     "earlier": "Earlier part, without turns: shown step by step",
     "toEnd": "To the end",
@@ -6743,7 +6751,8 @@
     "actions": {
       "copy": "Copy",
       "copied": "Copied",
-      "copyFailed": "Copying is not possible here"
+      "copyFailed": "Copying is not possible here",
+      "quote": "Quote in reply"
     },
     "away": "While you were away · {count, plural, one {# new entry} other {# new entries}}",
     "turn": {
@@ -6826,7 +6835,13 @@
       "changed": "{count, plural, one {# file changed} other {# files changed}}",
       "view": "View",
       "title": "Changes in this answer",
-      "edits": "{count, plural, one {# edit} other {# edits}}"
+      "edits": "{count, plural, one {# edit} other {# edits}}",
+      "label": "Files",
+      "searching": "Searching …",
+      "none": "No file matches.",
+      "noFolder": "This chat has no folder.",
+      "error": "The files cannot be read right now.",
+      "more": "Only part of a large folder was searched."
     },
     "message": {
       "resent": "Sent once more, as a new message",
@@ -6891,6 +6906,7 @@
       "failed": "the server refused it",
       "too_large_max": "too large, {max} MB at most",
       "chat_gone": "the chat is no longer here",
+      "no_workspace": "this chat has no folder",
       "unknown_command": "the server does not know this command yet",
       "already_running": "the agent already has it",
       "too_early": "it can still arrive, wait a minute",
@@ -7098,6 +7114,36 @@
       "free": "There is a place again: your message can go out now.",
       "still": "Still working:",
       "later": "Try again when one is done."
+    },
+    "effort": {
+      "title": "Effort",
+      "hint": "How much the model thinks before it answers. It counts for this chat only.",
+      "change": "Effort {level}, change",
+      "changeUnknown": "Effort, change",
+      "running": "An answer is running now. The level you choose counts from the next answer.",
+      "sending": "Asking for {level} …",
+      "waiting": "Waiting for the program to confirm {level} …",
+      "notYet": "You can choose the effort once the chat has begun.",
+      "locked": "You cannot change this chat from here.",
+      "failed": "Not changed: {reason}. It stays at {level}.",
+      "failedUnknown": "Not changed: {reason}.",
+      "other": "The program took {got} instead of {asked}. That is what counts now.",
+      "slow": "The program has not confirmed it yet. It still says {level}.",
+      "slowUnknown": "The program has not confirmed it yet.",
+      "unknownLevels": "The levels are not known yet. The model runs with its default."
+    },
+    "context": {
+      "title": "Context",
+      "full": "{pct} full",
+      "usedOnly": "{count} tokens used",
+      "used": "Used",
+      "window": "Window",
+      "free": "Free",
+      "reported": "Reported",
+      "tokens": "{count} tokens",
+      "unknown": "not known yet",
+      "aria": "Context, details",
+      "note": "These are the numbers the program reported for this chat. What is not known is left out."
     }
   },
   "errorPage": {

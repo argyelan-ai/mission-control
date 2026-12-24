@@ -3,6 +3,7 @@ they go, and that a "no" is only said when nothing was done."""
 from __future__ import annotations
 
 import ast
+import os
 import re
 import uuid
 from pathlib import Path
@@ -14,7 +15,8 @@ from sqlmodel import select
 
 from app import database
 from app.config import settings
-from app.models.chat_record import Chat
+from app.models.agent import Agent
+from app.models.chat_record import Chat, ChatSession
 from app.models.reference_file import ReferenceFile
 from app.routers import chat_commands
 from app.services import agent_chat_input, chat_messages, chat_record
@@ -36,6 +38,12 @@ QUESTION = "req:el-0123456789ab"
 def _modes(*values: str) -> dict:
     return {"configOptions": [{"id": "mode", "currentValue": values[0],
                                "options": [{"value": v, "name": v} for v in values]}]}
+
+
+def _thinking(current: str, *levels: str) -> dict:
+    """The thinking-level row of a program's own settings, beside the modes."""
+    return {"configOptions": [{"id": "thinking", "category": "thought_level", "currentValue": current,
+                               "options": [{"value": v, "name": v} for v in levels]}]}
 
 
 class Wire:
@@ -99,6 +107,31 @@ def _no(status: int, reason: str) -> tuple:
     return status, {"detail": {"reason": reason}}
 
 
+@pytest.fixture
+def omp_home(tmp_path, monkeypatch):
+    from app.services import omp_chat, transcript_chat
+    from app.services import workspace_diff as wd
+
+    home = tmp_path / "home"
+    monkeypatch.setattr(omp_chat, "_host_home", lambda: home)
+    monkeypatch.setattr(wd, "_host_home", lambda: home)
+    monkeypatch.setattr(transcript_chat, "_host_home", lambda: home)
+    return home
+
+
+async def _give_folder(chat_id, root: Path, cwd: str, native: str) -> None:
+    async with _db() as s:
+        chat = await s.get(Chat, chat_id)
+        chat.workspace_path = str(root)
+        s.add(ChatSession(chat_id=chat_id, native_session_id=native, cwd=cwd))
+        await s.commit()
+
+
+async def _seen(client, chat_id, auth, **params):
+    got = await client.get(f"{BASE}/{chat_id}/files", headers=auth, params=params)
+    return got.status_code, got.json()
+
+
 ALL = [("/open", None), ("/cancel", {}), (f"/requests/{QUESTION}/answer", {"action": "decline"}), ("/mode", {"mode": "plan"})]
 
 
@@ -112,7 +145,7 @@ async def test_it_goes_to_the_chat_it_names(ask, wire, place, path, body):
     assert [c[1] for c in wire.calls if c[0] != "state"] == [None, str(place.more)]
 
 
-@pytest.mark.parametrize("path, body", [*ALL, ("/attachments", None)])
+@pytest.mark.parametrize("path, body", [*ALL, ("/effort", {"level": "high"}), ("/attachments", None)])
 async def test_nobody_else_and_nothing_that_is_put_away(ask, client, wire, place, path, body):
     kw = {"files": {"file": ("a.txt", b"x")}} if body is None else {}
 
@@ -286,6 +319,61 @@ async def test_not_while_something_runs_and_not_where_there_is_no_choice(ask, wi
     assert await ask(place.own, "/mode", {"mode": "default"}) == (200, {}), "out of plan mode there is always a way"
 
 
+# ── Effort ───────────────────────────────────────────────────────────────
+
+
+async def test_the_effort_is_checked_against_the_offer_of_this_chat(ask, wire, place):
+    wire.states[str(place.more)] = _thinking("low", "low", "high")
+    wire.states[None] = _thinking("medium", "off", "medium", "high")
+    assert await ask(place.more, "/effort", {"level": "high"}) == (200, {})
+    assert await ask(place.more, "/effort", {"level": "medium"}) == _no(409, "unsupported"), "another chat, another ladder"
+    assert await ask(place.own, "/effort", {"level": "medium"}) == (200, {})
+    assert [c[1:] for c in wire.calls] == [(str(place.more), "thinking", "high"), (None, "thinking", "medium")]
+
+
+async def test_a_chat_that_offers_no_levels_takes_none(ask, wire, place):
+    wire.states[None] = _modes("default", "plan")
+    assert await ask(place.own, "/effort", {"level": "high"}) == _no(409, "unsupported")
+    wire.states[None] = None
+    assert await ask(place.own, "/effort", {"level": "high"}) == _no(409, "unsupported")
+    assert wire.calls == [], "nothing was asked of the program"
+
+
+async def test_a_level_is_taken_while_an_answer_runs_and_a_refusal_is_said(ask, wire, place):
+    wire.states[None] = _thinking("medium", "low", "medium", "high")
+    wire.says["state"] = {"ok": True, "busy": True}
+    assert await ask(place.own, "/effort", {"level": "low"}) == (200, {}), "it counts for the next answer"
+    wire.says["config"] = {"ok": False, "error": "rpc_error", "detail": "x"}
+    assert await ask(place.own, "/effort", {"level": "high"}) == _no(409, "agent_refused")
+    wire.says["config"] = AcpChatUnreachableError("gone")
+    assert await ask(place.own, "/effort", {"level": "high"}) == _no(503, "agent_unreachable")
+
+
+async def test_a_level_is_never_typed_into_a_terminal(ask, wire, place, monkeypatch):
+    from app.services import agent_chat_input
+
+    typed = []
+
+    async def type_it(*a, **k):
+        typed.append(a)
+
+    wire.states[None] = _thinking("medium", "low", "medium", "high")
+    monkeypatch.setattr(agent_chat_input, "headless_chat_kind", lambda agent: None)
+    monkeypatch.setattr(agent_chat_input, "set_effort", type_it)
+    assert await ask(place.own, "/effort", {"level": "high"}) == _no(409, "unsupported")
+    assert typed == [] and wire.calls == []
+
+
+async def test_a_paused_chat_takes_no_level(ask, wire, place, monkeypatch):
+    wire.states[None] = _thinking("medium", "low", "medium")
+    monkeypatch.setattr(settings, "chat_core_mode", "shadow")
+    async with _db() as s:
+        (await s.get(Chat, place.own)).core_since = utcnow()
+        await s.commit()
+    assert await ask(place.own, "/effort", {"level": "low"}) == _no(409, "chat_paused")
+    assert wire.calls == []
+
+
 # ── Files ────────────────────────────────────────────────────────────────
 
 
@@ -315,6 +403,107 @@ async def test_files_that_are_refused(ask, wire, place, tmp_path, monkeypatch):
     assert await ask(place.own, "/attachments", files={"file": ("a", b"x")}) == _no(409, "unsupported")
 
 
+async def test_files_are_those_of_this_chat_only(ask, client, place, omp_home):
+    own_root = omp_home / ".mc" / "workspaces" / "own"
+    other_root = omp_home / ".mc" / "workspaces" / "other"
+    for root, *names in ((own_root, "proj/README.md", "proj/src/Composer.tsx"),
+                         (other_root, "elsewhere/secret.txt")):
+        for name in names:
+            p = root / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("x")
+    await _give_folder(place.own, own_root, "/workspace/proj", "own-1")
+    await _give_folder(place.more, other_root, "/workspace/elsewhere", "more-1")
+    _u, auth = await _user(role="admin")
+
+    status, said = await _seen(client, place.own, auth, q="comp")
+
+    assert status == 200, said
+    assert said == {"root": "/workspace/proj",
+                    "files": [{"path": "src/Composer.tsx", "name": "Composer.tsx"}],
+                    "truncated": False}
+    status, said = await _seen(client, place.more, auth)
+    assert status == 200
+    assert said["root"] == "/workspace/elsewhere"
+    assert [f["name"] for f in said["files"]] == ["secret.txt"]
+
+
+async def test_files_are_never_picked_from_another_sessions_folder(client, place, omp_home):
+    own_root = omp_home / ".mc" / "workspaces" / "own"
+    other_root = omp_home / ".mc" / "workspaces" / "other"
+    for root, name in ((own_root, "proj/own.txt"), (other_root, "elsewhere/other.txt")):
+        p = root / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x")
+    await _give_folder(place.own, own_root, "/workspace/proj", "own-1")
+    await _give_folder(place.more, other_root, "/workspace/elsewhere", "more-1")
+    _u, auth = await _user(role="admin")
+
+    status, said = await _seen(client, place.own, auth)
+
+    assert status == 200, said
+    assert said["root"] == "/workspace/proj"
+    assert [f["path"] for f in said["files"]] == ["own.txt"]
+
+
+async def test_files_leave_out_symlinks_going_outside(client, place, omp_home, tmp_path):
+    root = omp_home / ".mc" / "workspaces" / "own"
+    project = root / "proj"
+    project.mkdir(parents=True)
+    (project / "keep.txt").write_text("x")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("x")
+    os.symlink(outside, project / "escape")
+    os.symlink(outside / "secret.txt", project / "link.txt")
+    await _give_folder(place.own, root, "/workspace/proj", "own-1")
+    _u, auth = await _user(role="admin")
+
+    status, said = await _seen(client, place.own, auth)
+
+    assert status == 200, said
+    assert [f["path"] for f in said["files"]] == ["keep.txt"]
+
+
+async def test_a_chat_that_has_not_started_shows_the_folder_it_will_begin_in(client, place, omp_home):
+    root = omp_home / ".mc" / "workspaces" / "own"
+    root.mkdir(parents=True)
+    (root / "begin.txt").write_text("x")
+    async with _db() as s:
+        agent = await s.get(Agent, (await s.get(Chat, place.own)).legacy_agent_id)
+        agent.workspace_path = str(root)
+        await s.commit()
+    _u, auth = await _user(role="admin")
+
+    status, said = await _seen(client, place.own, auth)
+
+    assert status == 200, said
+    assert [f["path"] for f in said["files"]] == ["begin.txt"]
+
+
+async def test_files_without_a_folder_are_no_workspace(client, place, omp_home):
+    _u, auth = await _user(role="admin")
+    assert await _seen(client, place.own, auth) == _no(404, "no_workspace")
+
+
+async def test_files_are_not_there_for_a_stranger_or_a_chat_put_away(client, place, omp_home):
+    for role in ("viewer", "operator"):
+        _u, auth = await _user(role=role)
+        assert (await _seen(client, place.own, auth))[0] == 403
+    _u, auth = await _user(role="admin")
+    assert (await client.get(f"{BASE}/{place.own}/files")).status_code == 401
+    assert await _seen(client, uuid.uuid4(), auth) == _no(404, "chat_gone")
+    async with _db() as s:
+        (await s.get(Chat, place.more)).archived_at = utcnow()
+        await s.commit()
+    assert await _seen(client, place.more, auth) == _no(409, "chat_archived")
+    async with _db() as s:
+        (await s.get(Chat, place.more)).archived_at = None
+        await s.commit()
+    await _act(place.more, chat_record.delete_chat)
+    assert await _seen(client, place.more, auth) == _no(404, "chat_gone")
+
+
 # ── What a chat can do ───────────────────────────────────────────────────
 
 
@@ -341,7 +530,7 @@ async def test_the_state_says_what_the_chat_can_do(client, place, monkeypatch):
 @pytest.mark.parametrize("path, body", [
     ("/cancel", {"takeBack": "perhaps"}), ("/cancel", {"others": []}), ("/cancel", {"takeBack": True, "others": []}),
     ("/cancel", {"takeBack": [], "others": "x"}), ("/cancel", [1]), ("/mode", {}), ("/mode", {"mode": 1}),
-    ("/mode", {"mode": "x" * 65}), (f"/requests/{QUESTION}/answer", {}), ("/attachments", {"file": 1})])
+    ("/mode", {"mode": "x" * 65}), ("/effort", {}), ("/effort", {"level": 1}), ("/effort", {"level": "x" * 65}), (f"/requests/{QUESTION}/answer", {}), ("/attachments", {"file": 1})])
 async def test_a_request_of_the_wrong_shape_has_a_code_too(ask, wire, place, path, body):
     assert await ask(place.own, path, body) == _no(422, "bad_request") and wire.calls == []
 
