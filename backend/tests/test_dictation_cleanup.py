@@ -114,6 +114,19 @@ def test_a_swapped_meaning_is_caught(said, changed):
     assert cleanup_guard.check(said, said) == []
 
 
+@pytest.mark.parametrize(("said", "changed"), [
+    ("Ich bin nicht gegangen, weil meine Frau krank war.", "Ich bin gegangen, weil meine Frau krank war."),  # lang-de-ok
+    ("Das ist nicht besser als vorher.", "Das ist besser als vorher."),  # lang-de-ok
+    ("Ich habe keine Zeit, eigentlich nur kurz.", "Ich habe Zeit, eigentlich nur kurz."),  # lang-de-ok
+    ("Das kostet fünfzig Franken.", "Das kostet Franken."),  # lang-de-ok
+    ("Ich habe zwei Katzen und drei Hunde.", "Ich habe drei Katzen und zwei Hunde."),  # lang-de-ok
+    ("Gestern hat Anna den Peter gesehen.", "Gestern hat Peter den Anna gesehen."),  # lang-de-ok
+])
+def test_a_lost_no_or_a_changed_order_is_caught(said, changed):
+    assert cleanup_guard.check(said, changed)
+    assert cleanup_guard.check(said, said) == []
+
+
 def test_swiss_and_german_spelling_are_the_same_word():
     assert cleanup_guard.check("Äh, die Straße ist gesperrt.", "Die Strasse ist gesperrt.") == []  # lang-de-ok
 
