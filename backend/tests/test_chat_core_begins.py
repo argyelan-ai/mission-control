@@ -756,6 +756,27 @@ async def test_one_broken_file_takes_no_other_along(place, begin, make_agent, mo
             assert (await s.exec(select(ChatSession.last_error).where(ChatSession.native_session_id == broken))).one() == "ValueError"
 
 
+async def test_nor_does_it_for_one_agent_alone(place, monkeypatch):  # noqa: F811
+    """Called with the agent's row itself, which a rollback empties."""
+    from app.services import chat_record_import as imp
+
+    broken, _ = lay(place.root, load("story"))
+    lay(place.root, load("queue"))
+    real = imp.imported_items
+
+    def file(agent, adapter, path):
+        if broken in path.name:
+            raise ValueError("a broken file")
+        return real(agent, adapter, path)
+
+    monkeypatch.setattr(imp, "imported_items", file)
+    monkeypatch.setattr(imp, "session_files", lambda *a, _all=imp.session_files: sorted(_all(*a), key=lambda p: broken not in p.name))
+    stats = imp.ImportStats()
+    async with _db() as s:
+        await imp.import_agent(s, await s.get(Agent, place.agent.id), stats)
+    assert (len(stats.errors), stats.files_imported) == (1, 1)
+
+
 async def _nothing(*_a) -> None:
     pass
 
