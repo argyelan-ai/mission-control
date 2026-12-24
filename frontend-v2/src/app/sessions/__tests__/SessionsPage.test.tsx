@@ -1396,7 +1396,9 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     vi.spyOn(api.groups, "list").mockResolvedValue([
       { id: "g-1", name: "Review room", status: "idle", archived_at: null } as never,
     ]);
-    vi.spyOn(api.groups, "get").mockResolvedValue({ id: "g-1", name: "Review room", status: "idle" } as never);
+    // members is part of a group: without it the group view crashes the whole page
+    // as soon as the answer lands, and that timing decides the test, not the page.
+    vi.spyOn(api.groups, "get").mockResolvedValue({ id: "g-1", name: "Review room", status: "idle", members: [] } as never);
     localStorage.setItem("mc-sessions-last-group", "g-1");
     localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "agent-2" }, { kind: "group", id: "g-1" }]));
     renderPage();
@@ -1417,11 +1419,17 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     vi.spyOn(api.groups, "list").mockResolvedValue([
       { id: "g-1", name: "Review room", status: "idle", archived_at: null } as never,
     ]);
-    vi.spyOn(api.groups, "get").mockResolvedValue({ id: "g-1", name: "Review room", status: "idle" } as never);
+    // members is part of a group: without it the group view crashes the whole page
+    // as soon as the answer lands, and that timing decides the test, not the page.
+    vi.spyOn(api.groups, "get").mockResolvedValue({ id: "g-1", name: "Review room", status: "idle", members: [] } as never);
     localStorage.setItem("mc-sessions-last-group", "g-1");
     localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "group", id: "g-1" }]));
     renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    expect(isHidden(list())).toBe(true);
+    // the group itself is on screen, after its answer has landed
+    expect(await screen.findByTestId("group-chat-view")).toBeInTheDocument();
+    expect(isHidden(chat())).toBe(false);
     expect(isHidden(list())).toBe(true);
   });
 
