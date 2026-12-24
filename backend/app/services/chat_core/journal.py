@@ -417,7 +417,7 @@ def keys_of(items: Iterable[dict[str, Any] | Gap]) -> set[str]:
         elif item["type"] in ("turn_started", "turn_ended"):
             keys.append(_turn_key(item))
         elif _kind_of(item):
-            keys.append(item.get("key"))
+            keys += [item.get("key"), _refused_key(item)]
         elif item["type"] == "ref":
             keys += _ref_keys(item)
         elif item["type"] == "helper":
@@ -437,6 +437,10 @@ def begun_in(lines: Iterable[dict[str, Any]]) -> dict[str, datetime | None]:
         if key is not None:
             out.setdefault(key, parse_ts(line.get("ts")))
     return out
+
+
+def _refused_key(item: dict[str, Any]) -> str:
+    return f"gap:{item.get('key')}:{item['n']}"
 
 
 def _ref_keys(item: dict[str, Any]) -> list[str]:
@@ -471,8 +475,9 @@ class Fold:
         self.entries = dict(stored)
         self._last = last_ts
         self._now = now
-        #: A turn ended that never began here.
-        self.unbegun = False
+        #: A turn ended that never began here, or a line had to be left out
+        #: for what the chat holds.
+        self.missing = False
 
     def changed(self) -> dict[str, Entry]:
         return {k: e for k, e in self.entries.items() if e.changed}
@@ -489,6 +494,8 @@ class Fold:
             stored = self.entries.get(item["key"])
             if stored is not None and stored.payload.get("kind") == "card":
                 logger.warning("chat journal: line %s refused, %s is a card of MC", item["n"], item["key"])
+                self.missing = True
+                self._gap(Gap(_refused_key(item), LINE_UNREADABLE, at=item.get("at")))
                 return
         handler = getattr(self, f"_{item['type']}", None)
         if handler is not None:  # a line type this code does not know is ignored
@@ -558,7 +565,7 @@ class Fold:
         if not key:
             return
         stored = self.entries.get(key)
-        self.unbegun = self.unbegun or stored is None
+        self.missing = self.missing or stored is None
         begun = dict(stored.payload) if stored else {"kind": "turn", "beginning": "unknown"}
         self._put(key, item, {
             **begun, "status": "ended", "ended_at": _ended_at(item),

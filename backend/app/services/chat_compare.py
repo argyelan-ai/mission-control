@@ -275,10 +275,9 @@ async def _one(
     size = await asyncio.to_thread(_whole, files.journal)
     core = await _core_side(chat.id, native)
     fresh = datetime.now(timezone.utc) - files.changed < _PATIENCE
-    if core is None or core[0].journal_offset < size:
-        said = "nothing of it" if core is None else "only a part of it"
+    if (behind := _not_read_so_far(core, size)) is not None:
         out.verdict = LATER if fresh else NOT_EXPLAINED
-        out.why = f"The new record has read {said} so far."
+        out.why = behind
         return out
     row, rows, others = core
     out.version = (row.journal_state or {}).get("version")
@@ -327,6 +326,15 @@ async def _one(
     return out
 
 
+def _not_read_so_far(core: Any, size: int) -> str | None:
+    if core is None:
+        return "The new record has read nothing of it so far."
+    if core[0].journal_offset < size:
+        return "The new record has read only a part of it so far."
+    # The reader marks that too, but not before it has looked.
+    return None if core[0].journal_offset == size else "Its journal is shorter than what the new record has read of it."
+
+
 def _noted(error: str) -> cc.Difference:
     from app.services.chat_core.handover import LATE_ROWS_ASIDE
 
@@ -348,9 +356,9 @@ async def _alone(chat: Chat, files: _Files, out: ChatReport) -> ChatReport | _Co
         return out
     if files.journal is None or home.core_rests() or datetime.now(timezone.utc) - files.changed < _PATIENCE:
         return _CoreAlone(chat.id)
-    if core is None or core[0].journal_offset < await asyncio.to_thread(_whole, files.journal):
+    out.why = _not_read_so_far(core, await asyncio.to_thread(_whole, files.journal))
+    if out.why is not None:
         out.verdict = NOT_EXPLAINED
-        out.why = f"The new record has read {'nothing of it' if core is None else 'only a part of it'} so far."
         return out
     # Read past it is not the same as having it.
     here = {r.source_key for side in core[1:] for r in side}

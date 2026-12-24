@@ -368,9 +368,11 @@ async def test_a_journal_cannot_touch_a_row_of_mcs_own(tmp_path):
             {**j.line("entry", turn=None, kind="message", data={}), "key": 7}, j.say("e:t1:1", "fine"))
     await to_end(source(j, chat.id))
     shown = {e["key"]: e["event"] for e in await entries(chat.id)}
-    gaps = {k for k in shown if k.startswith(f"gap:{j.native}:b")}
+    gaps = {k for k in shown if k.startswith((f"gap:{j.native}:b", "gap:card:c1:"))}
     assert set(shown) - gaps == {"switch:1", "card:c1", "e:t1:1"}
-    assert len(gaps) == 6 and await _gaps(chat.id) == [("line_unreadable", None)] * 6, "what is not kept is not passed over in silence"
+    async with _db() as s:
+        assert (await s.get(ChatSession, chat.session)).last_error == ingest.INCOMPLETE
+    assert len(gaps) == 7 and await _gaps(chat.id) == [("line_unreadable", None)] * 7, "what is not kept is not passed over in silence"
     assert shown["switch:1"]["status"] == "pending" and shown["card:c1"]["kind"] == "card"
 
 

@@ -346,7 +346,17 @@ async def upsert_events(
     ``chat_core.write.put_entries``, which decides under the chat's row lock
     what is new, changed or unchanged. Returns the number of rows written
     (inserted or changed). Does not commit."""
-    rows = [prepared_row(key, ev) for key, ev in _dedupe(items)]
+    return await put_prepared(session, chat_id, session_row_id, prepared_rows(items))
+
+
+def prepared_rows(items: Iterable[tuple[str, dict[str, Any]]]) -> list[dict[str, Any]]:
+    return [prepared_row(key, ev) for key, ev in _dedupe(items)]
+
+
+async def put_prepared(
+    session: AsyncSession, chat_id: uuid.UUID, session_row_id: uuid.UUID, rows: list[dict[str, Any]],
+) -> int:
+    """The second half of :func:`upsert_events`."""
     if not rows:
         return 0
     # Locked only now: preparing a whole session file takes a while.

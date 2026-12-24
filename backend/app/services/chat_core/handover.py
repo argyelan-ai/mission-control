@@ -192,8 +192,12 @@ async def _in_parts(db: AsyncSession, chat: write.LockedChat, move_id: uuid.UUID
                 for part in _parts(keys)])
 
 
-async def _put_back(db: AsyncSession, chat: write.LockedChat, move_id: uuid.UUID, keys: list[str]) -> int:
-    return sum([await write.put_back(db, chat, move_id, ChatSetAside.__table__.c.source_key.in_(part)) for part in _parts(keys)])
+async def _put_back(
+    db: AsyncSession, chat: write.LockedChat, move_id: uuid.UUID, keys: list[str], session_id: uuid.UUID | None = None,
+) -> int:
+    aside = ChatSetAside.__table__
+    of = () if session_id is None else (aside.c.session_id == session_id,)
+    return sum([await write.put_back(db, chat, move_id, aside.c.source_key.in_(part), *of) for part in _parts(keys)])
 
 
 async def _set_old_aside(
@@ -578,6 +582,8 @@ async def take_late_rows(db: AsyncSession, chat: Chat, from_id: uuid.UUID, own_i
         except CutUnknown as exc:
             logger.warning("late rows of session %s are set aside, all of them: %s", native, exc)
             known = None
+        if known is not None and known.bytes is None:
+            known = None  # they came from a copy, and it is gone: nobody can say what it held
     locked = await write.lock_chat(db, chat.id)
     for chat_id in sorted((await db.execute(select(_entries.c.chat_id).where(*outside).distinct())).scalars()):
         await write.lock_chat(db, chat_id)
@@ -594,7 +600,8 @@ async def take_late_rows(db: AsyncSession, chat: Chat, from_id: uuid.UUID, own_i
         return await write.move_entries(db, from_id, chat.id, own_id)
     move = await _begin_move(db, chat.id, "session" if known is not None else LATE)
     for chat_id in {r.chat_id for r in other}:
-        await write.set_aside(db, locked, move.id, _entries.c.id.in_([r.id for r in other if r.chat_id == chat_id]), out_of=chat_id)
+        await write.set_aside(db, locked, move.id, _entries.c.id.in_([r.id for r in other if r.chat_id == chat_id]),
+                              out_of=chat_id, of_session=own_id)
     moved = await write.move_entries(db, from_id, chat.id, own_id)
     before = await _count(db, chat.id)
     if known is None:
@@ -624,6 +631,8 @@ async def settle_late_rows(db: AsyncSession, chat: Chat, own_id: uuid.UUID, nati
         known = await chat_journals.cut_of(chat.legacy_agent_id, native)
     except CutUnknown:
         return False
+    if known.bytes is None:
+        return False
     aside = ChatSetAside.__table__
     locked = await write.lock_chat(db, chat.id)
     if await write.writer_of(db, locked, own_id) != write.CORE:
@@ -636,7 +645,7 @@ async def settle_late_rows(db: AsyncSession, chat: Chat, own_id: uuid.UUID, nati
         standing |= set(keys)
         if rows:
             before = await _count(db, chat.id)
-            back = await _put_back(db, locked, move.id, keys)
+            back = await _put_back(db, locked, move.id, keys, own_id)
             await _add_up(db, move, before=before, set_aside=0, taken_over=len(keys), came_back=back)
             move.direction = "session"
     await db.execute(update(_sessions).where(_sessions.c.id == own_id, _sessions.c.last_error == LATE_ROWS_ASIDE).values(

@@ -296,12 +296,14 @@ async def _is_not_ours(db: AsyncSession, row: Any, chat_id: Any = None) -> bool:
 
 
 async def _settle_late_rows(db: AsyncSession, chat: Any, row_id: Any, *, native: str) -> None:
-    from app.models.chat_record import ChatSession
+    """Asked by the moves, not by the session's sign: it has room for one,
+    and a hole in the journal can stand there."""
+    from app.models.chat_record import ChatMove
     from app.services.chat_core import handover
 
-    table = ChatSession.__table__
+    table = ChatMove.__table__
     if (await db.execute(select(table.c.id).where(
-            table.c.id == row_id, table.c.last_error == handover.LATE_ROWS_ASIDE))).first() is not None:
+            table.c.chat_id == chat.id, table.c.direction == handover.LATE).limit(1))).first() is not None:
         await handover.settle_late_rows(db, chat, row_id, native)
 
 
@@ -353,10 +355,11 @@ async def import_session_file(
     if not force and row.last_error and row.failed_bytes == size:
         return SKIPPED_FAILED_UNCHANGED
     items, started_at = await asyncio.to_thread(imported_items, agent, adapter, path)
+    rows = await asyncio.to_thread(chat_record.prepared_rows, items)  # before the lock: it takes the longest
     await core_write.lock_chat(db, chat.id)
     if await _is_not_ours(db, row, chat.id):
         return SKIPPED_UNCHANGED  # something came while the file was read; the next pass sees it
-    written = await chat_record.upsert_events(db, chat.id, row.id, items)
+    written = await chat_record.put_prepared(db, chat.id, row.id, rows)
     row.imported_bytes = size
     row.last_error = None
     row.failed_bytes = 0
