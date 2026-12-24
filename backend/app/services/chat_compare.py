@@ -32,7 +32,7 @@ from app.services import chat_journals, chat_turn_state, sealed_chat_mirror
 from app.services.acp_chat_transport import headless_chat_kind
 from app.services.chat_core import compare as cc
 from app.services.chat_core import home, read, words, write
-from app.services.chat_core.journal import Entry, parse_ts
+from app.services.chat_core.journal import Entry, begun_in, parse_ts
 from app.services.chat_record_import import _read_events, agent_snapshot, session_files
 from app.services.neutralise import seal_event
 from app.services.transcript_adapters import adapter_for
@@ -351,6 +351,14 @@ async def _alone(chat: Chat, files: _Files, out: ChatReport) -> ChatReport | _Co
     if core is None or core[0].journal_offset < await asyncio.to_thread(_whole, files.journal):
         out.verdict = NOT_EXPLAINED
         out.why = f"The new record has read {'nothing of it' if core is None else 'only a part of it'} so far."
+        return out
+    # Read past it is not the same as having it.
+    here = {r.source_key for side in core[1:] for r in side}
+    begun = begun_in(await asyncio.to_thread(_lines, files.journal))
+    gone = [k for k, ts in begun.items() if k not in here and not (chat.cleared_at and ts and ts <= _utc(chat.cleared_at))]
+    if gone:
+        out.differences.append(cc.Difference("journal", "has something that is not in the chat", None, f"{len(gone)}, the first is {gone[0][:80]}"))
+        out.verdict = NOT_EXPLAINED
         return out
     return _CoreAlone(chat.id)
 

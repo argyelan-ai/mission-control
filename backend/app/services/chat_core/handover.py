@@ -532,6 +532,12 @@ async def take_over_session(
     await db.refresh(chat)
     if chat.core_since is None:
         return None
+    # Asked only now: whoever waited here may be the second one, and the first
+    # has read the beginning already. That is no older version of anything.
+    if (theirs := (await db.execute(select(_sessions.c.id).where(
+            _sessions.c.chat_id == chat_id, _sessions.c.native_session_id == native[:200],
+            _sessions.c.writer == write.CORE))).scalar_one_or_none()) is not None:
+        return theirs
     own = await _own_session(db, chat, native)
     move, before = await _begin_move(db, chat_id, "session"), await _count(db, chat_id)
     move.copies = {native: fp} if (fp := known.fingerprint()) is not None else {}
@@ -620,6 +626,8 @@ async def settle_late_rows(db: AsyncSession, chat: Chat, own_id: uuid.UUID, nati
         return False
     aside = ChatSetAside.__table__
     locked = await write.lock_chat(db, chat.id)
+    if await write.writer_of(db, locked, own_id) != write.CORE:
+        return False  # it has gone back meanwhile, and that has shown what was to be shown
     standing = set((await db.execute(select(_entries.c.source_key).where(_entries.c.chat_id == chat.id))).scalars())
     for move in (await db.execute(select(ChatMove).where(ChatMove.chat_id == chat.id, ChatMove.direction == LATE))).scalars().all():
         rows = (await db.execute(select(aside.c.source_key, aside.c.ts).where(
