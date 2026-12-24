@@ -168,9 +168,11 @@
 }
 .ui-scope.ui-focus-none:focus-visible,
 .ui-scope .ui-focus-none:focus-visible,
-.ui-scope .ui-focus-within :is(input, textarea):focus-visible,
+.ui-scope .ui-focus-within input:focus-visible,
+.ui-scope .ui-focus-within textarea:focus-visible,
 .ui-scope .ui-effort :focus-visible { outline: none; }
-.ui-scope .ui-focus-within:has(:is(input, textarea):focus-visible),
+.ui-scope .ui-focus-within:has(input:focus-visible),
+.ui-scope .ui-focus-within:has(textarea:focus-visible),
 .ui-scope .ui-effort:has(:focus-visible) .ui-effort-thumb,
 .ui-scope .ui-effort:not([data-level]):has(:focus-visible) .ui-effort-track {
   outline: 2px solid var(--ui-ring);
