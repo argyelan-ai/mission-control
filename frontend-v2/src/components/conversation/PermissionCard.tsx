@@ -90,18 +90,20 @@ export function PermissionCard({ id, request, onAnswer }: { id: string; request:
   const once = all.filter((c) => !isLasting(c));
   const lasting = all.filter(isLasting);
   /** Shut without `disabled`: a key's place in the card is not lost by it. */
-  const shutFor = (yes: boolean) => {
+  const shutFor = (yes: boolean, light = false) => {
     const waits = yes && !tap.read;
-    return { "aria-disabled": tap.shut || waits || undefined, "aria-describedby": waits && tap.long ? why : undefined, disabled: busy, className: "transition-opacity duration-150 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100" };
+    return { "aria-disabled": (light ? tap.shutLight : tap.shut) || waits || undefined, "aria-describedby": waits && tap.long ? why : undefined, disabled: busy, className: "transition-opacity duration-150 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100" };
   };
   const button = (c: PermissionChoice) => {
     const verb = verbOf(c)!;
     const yes = !verb.startsWith("reject");
-    const shut = shutFor(yes);
+    // A no for this time only: the next message can make it good. One that lasts cannot.
+    const light = verb === "reject";
+    const shut = shutFor(yes, light);
     const lasts = isLasting(c);
     const reach = reachOf(c);
     return (
-      <Button key={c.id} variant="outline" {...shut} onClick={tap.press(yes, () => void answer("accept", c.id))} className={cn("h-auto min-h-9 max-w-full min-w-0 justify-start px-3 py-2 text-left whitespace-normal", shut.className)}>
+      <Button key={c.id} variant="outline" {...shut} onClick={tap.press(yes, () => void answer("accept", c.id), light)} className={cn("h-auto min-h-9 max-w-full min-w-0 justify-start px-3 py-2 text-left whitespace-normal", shut.className)}>
         <span className="min-w-0 flex-1">
           <span className="block wrap-anywhere">{t(verb)}</span>
           {lasts ? <span className="block text-xs font-normal text-ui-muted-foreground">{t(reach.words, { tool: reach.tool })}</span> : null}
@@ -121,7 +123,7 @@ export function PermissionCard({ id, request, onAnswer }: { id: string; request:
           <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-start">
             {once.map(button)}
             {/* A no is always there, also when the agent offers none for this time only. */}
-            {once.some((c) => verbOf(c) === "reject") ? null : <Button variant="outline" {...shutFor(false)} onClick={tap.press(false, () => void answer("decline"))} className={cn("h-auto min-h-9 max-w-full min-w-0 justify-start px-3 py-1.5 text-left whitespace-normal", shutFor(false).className)}>{t("reject")}</Button>}
+            {once.some((c) => verbOf(c) === "reject") ? null : <Button variant="outline" {...shutFor(false, true)} onClick={tap.press(false, () => void answer("decline"), true)} className={cn("h-auto min-h-9 max-w-full min-w-0 justify-start px-3 py-1.5 text-left whitespace-normal", shutFor(false, true).className)}>{t("reject")}</Button>}
           </div>
           {lasting.length ? <div data-lasting className="flex flex-col gap-1 border-t border-ui-border pt-3 md:flex-row md:flex-wrap md:items-start">{lasting.map(button)}</div> : null}
         </div>

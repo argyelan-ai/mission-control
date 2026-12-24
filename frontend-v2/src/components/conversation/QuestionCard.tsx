@@ -68,7 +68,7 @@ function FormCard({ id, request, inField = false, onAnswer }: { id: string; /** 
   // stands there to be looked at, and only sending waits a moment.
   const tap = useSteadyTap(print, may && oneTap);
   const busy = sending || (just && !oneTap);
-  const guarded = (then: () => void) => (oneTap ? tap.press(false, then) : then);
+  const guarded = (then: () => void, light = false) => (oneTap ? tap.press(false, then, light) : then);
   const shut = { "aria-disabled": (oneTap && tap.shut) || undefined };
   const missing = fields.filter((f) => isRequired(request, f, fields.length) && !filled(values[f.key]) && !(f.otherKey !== null && filled(values[f.otherKey]))).length;
   // Nothing has to be answered, but an empty form is no answer.
@@ -131,7 +131,7 @@ function FormCard({ id, request, inField = false, onAnswer }: { id: string; /** 
       })}
       {may ? <div className="flex flex-wrap items-center justify-end gap-2">
         {sending ? <Spinner className="mr-auto" /> : !oneTap && !below && (missing || nothing) ? <span className="w-full text-xs text-ui-muted-foreground">{missing ? more("missing", { count: missing }) : more("none")}</span> : null}
-        <LineButton size="md" className="text-ui-muted-foreground transition-opacity duration-150 aria-disabled:cursor-not-allowed aria-disabled:opacity-40" disabled={busy} {...shut} onClick={guarded(() => void submit("cancel"))}>{request.plan_approval ? t("cancelStops") : t("skip")}</LineButton>
+        <LineButton size="md" className="text-ui-muted-foreground transition-opacity duration-150 aria-disabled:cursor-not-allowed aria-disabled:opacity-40" disabled={busy} aria-disabled={(oneTap && (request.plan_approval ? tap.shut : tap.shutLight)) || undefined} onClick={guarded(() => void submit("cancel"), !request.plan_approval)}>{request.plan_approval ? t("cancelStops") : t("skip")}</LineButton>
         {oneTap || below ? null : (
           <Button variant="primary" className="h-auto min-h-9 max-w-full min-w-0 shrink py-1.5 whitespace-normal" disabled={busy || missing > 0 || nothing} onClick={() => void submit("accept", said())}>
             {t("send")}

@@ -41,6 +41,7 @@ const VIEWS: [string, (a: Asked, may?: boolean) => React.ReactNode][] = [
 let at: Record<string, { text: [number, number]; buttons: number; head?: number }>;
 let scrollTop: number;
 let room: number;
+let tall: number;
 const BOX = { top: 0, get bottom() { return 600; } };
 
 beforeEach(() => {
@@ -49,10 +50,11 @@ beforeEach(() => {
   at = {};
   scrollTop = 0;
   room = 600;
+  tall = 5000;
   vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(() => scrollTop);
   vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation((to: number) => void (scrollTop = to));
   vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(() => room);
-  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => 5000);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => tall);
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 300, width: 300, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
     if (this.hasAttribute("data-box")) return rect(BOX.top, BOX.bottom);
@@ -857,4 +859,221 @@ it("today's view: what became of a plan, in the app's words", () => {
   expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent(Q.done.approve);
   rerender(page(PLANS[1][1]({ status: "expired", reason: "plan_changed" })));
   expect(screen.getByTestId("elicitation-outcome")).toHaveTextContent(Q.changed);
+});
+
+/** After the reader's own scrolling a no that the next message can make good opens
+ *  sooner. Whatever is not certainly their own shuts everything, as before. */
+describe.each(PLANS)("after scrolling, %s", (view, plan) => {
+  const permission = VIEWS.find(([v]) => v === view)![1];
+  const box = () => document.querySelector("[data-box]")!;
+  const isShut = (name: string) => all(name)[0].getAttribute("aria-disabled") === "true";
+  /** A finger, or whatever `by` is, and the view goes with it: a part in every frame. */
+  const scroll = async (by: (() => void) | null, distance = 120, step = 12) => {
+    for (let gone = 0; gone < distance; gone += step) {
+      by?.();
+      scrollTop += step;
+      await tick(17);
+    }
+  };
+  const finger = () => void fireEvent.touchMove(box());
+  /** All of it read, and everything open for long. */
+  const read = async (node: React.ReactNode = plan()) => {
+    at = { p: { text: [10, 40], buttons: 300 }, 1: { text: [10, 40], buttons: 300 } };
+    const shown = render(page(node));
+    await tick(2_000);
+    expect(isShut(en.chat.question.cancelStops) || isShut(Q.approve) || isShut(Q.refine)).toBe(false);
+    return shown;
+  };
+  /** 200 ms after the last movement: which presses count. */
+  const counts = async () => {
+    await tick(200);
+    const out = { approve: !isShut(Q.approve), refine: !isShut(Q.refine), cancel: !isShut(en.chat.question.cancelStops) };
+    tap(all(Q.approve)[0]);
+    tap(all(en.chat.question.cancelStops)[0]);
+    expect(yes).not.toHaveBeenCalled();
+    tap(all(Q.refine)[0]);
+    return { ...out, sent: yes.mock.calls.map(([, , what]) => what) };
+  };
+  const SHORT = { approve: false, refine: true, cancel: false, sent: ["Refine plan"] };
+  const FULL = { approve: false, refine: false, cancel: false, sent: [] };
+
+  it.each([
+    ["a finger", () => finger()],
+    ["a wheel", () => void fireEvent.wheel(box())],
+    ["a key", () => void fireEvent.keyDown(box(), { key: "PageDown" })],
+  ])("by %s: only what sends the plan back is open after a moment, every yes and what stops the agent waits for its second", async (_, by) => {
+    await read();
+    await scroll(by);
+    expect(isShut(Q.refine)).toBe(true);
+    expect(await counts()).toEqual(SHORT);
+  });
+
+  it("the second of the others ends when it always did", async () => {
+    await read();
+    await scroll(finger);
+    await tick(900);
+    expect([isShut(Q.approve), isShut(en.chat.question.cancelStops)]).toEqual([true, true]);
+    await tick(150);
+    expect([isShut(Q.approve), isShut(en.chat.question.cancelStops)]).toEqual([false, false]);
+  });
+
+  it("the view goes to its end by itself, right after the finger: that is not the finger", async () => {
+    let to: number | null = null;
+    const anchor = { capture() {}, restore() {}, settle: () => { if (to !== null) scrollTop = to; to = null; } };
+    await read(<ScrollAnchorContext.Provider value={anchor}>{plan()}</ScrollAnchorContext.Provider>);
+    finger();
+    to = scrollTop + 80;
+    await tick(17);
+    expect(await counts()).toEqual(FULL);
+  });
+
+  it("not before it stands still, and a press that began before that never counts", async () => {
+    await read();
+    await scroll(finger);
+    await tick(80);
+    down(all(Q.refine)[0]);
+    await tick(400);
+    up(all(Q.refine)[0]);
+    expect(yes).not.toHaveBeenCalled();
+    tap(all(Q.refine)[0]);
+    expect(yes).toHaveBeenCalledTimes(1);
+  });
+
+  it("it glides on after the finger has left: that is still their own", async () => {
+    await read();
+    await scroll(finger, 60);
+    await scroll(null, 600, 10); // a second of it
+    expect(await counts()).toEqual(SHORT);
+  });
+
+  it("it glides on, stops, and moves again by itself: that is not", async () => {
+    await read();
+    await scroll(finger, 60);
+    await scroll(null, 120);
+    await tick(150);
+    await scroll(null, 24);
+    expect(await counts()).toEqual(FULL);
+  });
+
+  it("the view is scrolled and nobody has a hand on it", async () => {
+    await read();
+    await scroll(null);
+    expect(await counts()).toEqual(FULL);
+  });
+
+  it("the wheel turns on something else", async () => {
+    await read();
+    await scroll(() => void fireEvent.wheel(document.body));
+    expect(await counts()).toEqual(FULL);
+  });
+
+  it.each([
+    ["text grows above the buttons", () => { at = { p: { text: [10, 40], buttons: 305 }, 1: { text: [10, 40], buttons: 305 } }; tall += 5; }],
+    ["text grows below them", () => void (tall += 5)],
+    ["the keyboard takes room", () => void (room -= 40)],
+    ["the buttons go another way than what was scrolled", () => { at = { p: { text: [10, 40], buttons: 303 }, 1: { text: [10, 40], buttons: 303 } }; }],
+  ])("%s while the finger scrolls: it is not certain any more", async (_, change) => {
+    await read();
+    await scroll(finger, 60);
+    finger();
+    change();
+    scrollTop += 12;
+    await tick(17);
+    await scroll(finger, 60);
+    expect(await counts()).toEqual(FULL);
+  });
+
+  it("a little at a time is as much in the end", async () => {
+    await read();
+    for (let n = 1; n <= 10; n++) {
+      finger();
+      scrollTop += 12;
+      at = { p: { text: [10, 40], buttons: 300 + n * 0.6 }, 1: { text: [10, 40], buttons: 300 + n * 0.6 } };
+      await tick(17);
+    }
+    expect(await counts()).toEqual(FULL);
+  });
+
+  it("another card takes its place while the finger scrolls: everything is shut for its second", async () => {
+    const two = (ids: string[]) => page(ids.map((id) => permission({ id })));
+    at = { 1: { text: [10, 40], buttons: 300 }, 2: { text: [410, 440], buttons: 700 } };
+    const shown = render(two(["1", "2"]));
+    await tick(2_000);
+    await scroll(finger, 60);
+    at = { 2: { text: [10, 40], buttons: 300 } };
+    shown.rerender(two(["2"]));
+    await scroll(finger, 60);
+    await tick(200);
+    for (const name of [P.allow, P.reject]) {
+      expect(isShut(name)).toBe(true);
+      tap(all(name)[0]);
+    }
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it("an answer to another card is never made short by scrolling", async () => {
+    at = { 1: { text: [10, 40], buttons: 300 }, 2: { text: [410, 440], buttons: 450 } };
+    render(page([permission({ id: "1" }), permission({ id: "2" })]));
+    await tick(2_000);
+    tap(all(P.reject)[0]);
+    await scroll(finger, 60);
+    await tick(200);
+    tap(all(P.reject)[1]);
+    expect(yes).toHaveBeenCalledTimes(1);
+  });
+
+  it("the view shows a card nobody has seen from its beginning, right under the finger: that is not the finger", async () => {
+    at = { p: { text: [1000, 4500], buttons: 4510 } };
+    render(page(plan()));
+    await tick(2_000);
+    for (let to = 400; to <= 4_400; to += 400) {
+      finger();
+      scrollTop = to;
+      await tick(17);
+    }
+    await tick(17);
+    expect(scrollTop).toBeLessThan(1_100); // the view has put it there
+    await tick(200);
+    expect(isShut(Q.refine)).toBe(true);
+    tap(all(Q.refine)[0]);
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it("something else is asked for between down and up: a no for this time does not count either", async () => {
+    at = { 1: { text: [10, 40], buttons: 300 } };
+    const shown = render(page(permission({ id: "1" })));
+    await tick(2_000);
+    down(all(P.reject)[0]);
+    shown.rerender(page(permission({ id: "1", print: "other" })));
+    up(all(P.reject)[0]);
+    expect(yes).not.toHaveBeenCalled();
+  });
+
+  it("a permission: no for this time is open after a moment, a lasting no and every yes are not", async () => {
+    at = { 1: { text: [10, 40], buttons: 300 } };
+    render(page(permission({ id: "1", choices: [...CHOICES, { id: "ra", name: "Never", kind: "reject_always" }, { id: "aa", name: "Always", kind: "allow_always" }] })));
+    await tick(2_000);
+    await scroll(finger);
+    await tick(200);
+    expect(isShut(P.reject)).toBe(false);
+    for (const b of screen.getAllByRole("button").filter((b) => b !== all(P.reject)[0])) {
+      expect(b).toHaveAttribute("aria-disabled", "true");
+      tap(b);
+    }
+    expect(yes).not.toHaveBeenCalled();
+    tap(all(P.reject)[0]);
+    expect(yes.mock.calls).toEqual([["1", "accept", "r"]]);
+  });
+
+  it("a question: skipping is open after a moment, an answer is not", async () => {
+    render(page(QUESTIONS[view]));
+    await tick(2_000);
+    await scroll(finger);
+    await tick(200);
+    expect(isShut("Red")).toBe(true);
+    tap(all("Red")[0]);
+    expect(yes).not.toHaveBeenCalled();
+    tap(all(en.chat.question.skip)[0]);
+    expect(yes).toHaveBeenCalledTimes(1);
+  });
 });
