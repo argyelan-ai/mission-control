@@ -63,7 +63,7 @@ const turnSections = () => [...document.querySelectorAll<HTMLElement>("section[d
 const rowIn = (el: HTMLElement) => within(el).getByTestId("message-actions") as HTMLElement;
 
 async function clickCopy(row: HTMLElement, button?: HTMLElement) {
-  const copy = button ?? within(row).getByRole("button");
+  const copy = button ?? within(row).getByRole("button", { name: en.conversation.actions.copy });
   await act(async () => {
     fireEvent.click(copy);
     await Promise.resolve();
@@ -356,7 +356,7 @@ describe("German texts", () => {
     await show("de");
 
     const row = rowIn(turnSections()[0]);
-    await clickCopy(row);
+    await clickCopy(row, within(row).getByRole("button", { name: de.conversation.actions.copy }));
     expect(within(row).getByRole("status")).toHaveTextContent(de.conversation.actions.copyFailed);
   });
 });

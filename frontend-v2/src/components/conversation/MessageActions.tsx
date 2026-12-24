@@ -8,8 +8,9 @@
  */
 import { useEffect, useRef, useState, type FocusEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { IconCheck, IconCopy } from "@tabler/icons-react";
+import { IconCheck, IconCopy, IconQuote } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
+import { selectionInside, useChatQuote } from "@/components/chat/chatQuote";
 import { copyText } from "@/lib/clipboard";
 import { formatClockTime } from "@/lib/clockTime";
 import { cn } from "@/lib/utils";
@@ -43,11 +44,15 @@ export interface MessageActionsProps {
   shown: boolean;
   /** `false` for a message of which only a preview is known. */
   copy?: boolean;
+  /** An answer may be quoted into the message field; an operator's own message never. */
+  quote?: boolean;
 }
 
-export function MessageActions({ text, at, side, shown, copy = true }: MessageActionsProps) {
+export function MessageActions({ text, at, side, shown, copy = true, quote = false }: MessageActionsProps) {
   const t = useTranslations("conversation.actions");
   const locale = useLocale();
+  const quoteInto = useChatQuote();
+  const picked = useRef<string | null>(null);
   const [state, setState] = useState<"ok" | "failed" | null>(null);
   const [focused, setFocused] = useState(false);
   const timer = useRef<number | null>(null);
@@ -109,6 +114,24 @@ export function MessageActions({ text, at, side, shown, copy = true }: MessageAc
           ) : (
             <IconCopy aria-hidden className="size-3.5" stroke={STROKE} />
           )}
+        </Button>
+      ) : null}
+      {quote && quoteInto ? (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("quote")}
+          title={t("quote")}
+          onPointerDown={(e) => {
+            picked.current = selectionInside(e.currentTarget.closest("[data-quote-message]"));
+          }}
+          onClick={(e) => {
+            const selected = picked.current ?? selectionInside(e.currentTarget.closest("[data-quote-message]"));
+            picked.current = null;
+            quoteInto(selected ?? text);
+          }}
+        >
+          <IconQuote aria-hidden className="size-3.5" stroke={STROKE} />
         </Button>
       ) : null}
       <span role="status" aria-live="polite" data-testid="message-actions-status" className={state === "failed" ? "text-ui-destructive" : "sr-only"}>

@@ -19,6 +19,16 @@ export function useChatQuote(): ((text: string) => void) | null {
   return useContext(ChatQuoteContext);
 }
 
+/** The selected text, when the selection lies wholly inside `scope`. */
+export function selectionInside(scope: Element | null): string | null {
+  const sel = typeof window !== "undefined" ? window.getSelection() : null;
+  if (!scope || !sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+  if (!sel.anchorNode || !sel.focusNode) return null;
+  if (!scope.contains(sel.anchorNode) || !scope.contains(sel.focusNode)) return null;
+  const text = sel.toString();
+  return text.trim() ? text : null;
+}
+
 /** `text` as a Markdown blockquote: every line gets `> ` (a blank line inside
  *  stays part of the quote as `>`). Blank lines at either end are dropped. */
 export function toMarkdownQuote(text: string): string {

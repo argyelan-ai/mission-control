@@ -4,17 +4,7 @@ import { useRef } from "react";
 import { TextQuote } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { C } from "@/lib/colors";
-import { useChatQuote } from "./chatQuote";
-
-/** The selected text, when the selection lies wholly inside `scope`. */
-function selectionInside(scope: Element | null): string | null {
-  const sel = typeof window !== "undefined" ? window.getSelection() : null;
-  if (!scope || !sel || sel.isCollapsed || sel.rangeCount === 0) return null;
-  if (!sel.anchorNode || !sel.focusNode) return null;
-  if (!scope.contains(sel.anchorNode) || !scope.contains(sel.focusNode)) return null;
-  const text = sel.toString();
-  return text.trim() ? text : null;
-}
+import { selectionInside, useChatQuote } from "./chatQuote";
 
 /** The action row under a finished answer (quote, copy) — the spacer below
  *  reserves exactly its height. */

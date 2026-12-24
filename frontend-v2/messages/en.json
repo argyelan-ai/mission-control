@@ -6743,7 +6743,8 @@
     "actions": {
       "copy": "Copy",
       "copied": "Copied",
-      "copyFailed": "Copying is not possible here"
+      "copyFailed": "Copying is not possible here",
+      "quote": "Quote in reply"
     },
     "away": "While you were away · {count, plural, one {# new entry} other {# new entries}}",
     "turn": {
