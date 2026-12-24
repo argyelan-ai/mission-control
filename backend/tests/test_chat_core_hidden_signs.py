@@ -61,7 +61,7 @@ def test_a_selector_stays_after_every_base_of_the_list(cp):
 # ── A question that is open across the deploy ────────────────────────────
 
 #: What the list was before: the same without the new signs.
-_BEFORE = __import__("re").compile("[\x00-\x08\x0b-\x1f\x7f-\x9f؜​‎‏ -‮⁠-⁯﻿­]")
+_BEFORE = __import__("re").compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f -\u202e\u2060-\u206f\ufeff\u00ad]")
 
 
 def _print_of(command: str) -> str:
@@ -72,7 +72,7 @@ def _print_of(command: str) -> str:
     return _permission_asked(raw)["fingerprint"]
 
 
-@pytest.mark.parametrize("command", ["echo a‌b ⚠️ 👨‍👩 Grüße", "ls‮gnp.exe", "tab\tand\nline", "run ­ now"])
+@pytest.mark.parametrize("command", ["echo a\u200cb ⚠️ 👨\u200d👩 Café", "ls\u202egnp.exe", "tab\tand\nline", "run \u00ad now"])
 def test_a_question_open_across_the_deploy_keeps_its_fingerprint(monkeypatch, command):
     """Nothing in it is a sign that is written differently now: the operator's yes is not refused."""
     after = _print_of(command)
