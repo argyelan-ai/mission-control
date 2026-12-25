@@ -1,23 +1,20 @@
 # ADR-121 — A place per chat
 
-**Status:** Accepted (2026-12-25, operator decisions D1–D5). The way out (§4) and the install path (§8) are technical choices of the development lead; the operator has not seen them. · Decides the gate of ADR-117 §12.3 · uses ADR-114's isolation primitive with a profile of its own, ADR-114 unchanged · builds on ADR-119 §2 and ADR-094 decision 7 · names a boundary with ADR-111 F2 (§8)
+**Status:** Accepted (2026-12-25, operator decisions D1–D5). The way out (§4) and the install path (§8) are technical choices of the development lead; the operator has not seen them. · Decides the gate of ADR-117 §12.3 · uses ADR-114's isolation primitive with a profile and a guard service of its own; for places only, takes up the volume sub-path that ADR-114 rejected for older Engines (§4); ADR-114's own design unchanged · builds on ADR-119 §2 and ADR-094 decision 7 · names a boundary with ADR-111 F2 (§8)
 **Date:** 2026-12-25
 **Scope:** Architecture/Direction · Security · Infra/Runtime · Docker · Backend/DB · Backend/Services · Frontend/Chat
 
-> **[O]** decided by the operator · **[T]** technical choice · **[A]**
-> assumption, proven in the step named · **Measured** = by hand on 2026-12-25
-> in throwaway containers, removed afterwards.
+> **[O]** operator decision · **[T]** technical choice · **[A]** assumption,
+> proven in the step named · **Measured** = by hand, 2026-12-25, throwaway.
 
 ## Context
 
 ADR-117 §12 decided that **every chat gets its own isolated place [O]**; its
-gate §12.3 asks whether places start fast enough and fit in memory.
+gate §12.3 asks whether places start fast enough and fit in memory. Today
+(checked in the code):
 
-Today (checked in the code):
-
-- A chat runs in its agent's container, named from the agent's slug
-  (`backend/app/services/acp_chat_transport.py`) and sharing its folder,
-  token and network with the agent's other chats.
+- A chat runs in its agent's container (`services/acp_chat_transport.py`),
+  sharing folder, token and network with the agent's other chats.
 - `/api/v1/internal/bootstrap` checks one shared secret, held by every agent
   container (`docker/docker-compose.agents.example.yml`), then answers for
   **any agent name** with its token and the GitHub key (`routers/internal.py`).
@@ -31,20 +28,19 @@ Today (checked in the code):
   adding the real one itself (`headers.py`).
 - The chat daemon and the browser relay use the MC token only as a `Bearer`
   header (`docker/omp-bridge/acp_chat_pool.py`, `cdp_relay.py`).
+- An internal Docker network is not closed: the Docker VM answers on every
+  network's gateway (ADR-114).
 
 Measured:
 
 | Probe | Result |
 |---|---|
 | One place from today's omp image, 1 GiB / 1 CPU limit | ready in 2.8–3.8 s (once 7.4 s); idle 202–236 MiB; working at most 240 MiB; four working at most 939 MiB together |
-| Pause / stop and start | paused: 235 MiB stay taken, ready in 0.2 s, an open stream loses nothing; stop 10.2 s, start → ready 3.8 s, the conversation goes on |
+| Pause / stop and start | paused: 235 MiB stay taken, ready in 0.2 s, an open stream loses nothing; stop 10.2 s, start → ready 3.8 s |
 | Tools behind a proxy URL (probe door on a network, **not** a socket) | curl, git over https, pip, npm, Python, Chromium, omp work; Node `fetch` only with `NODE_USE_ENV_PROXY=1`; no ssh |
 | Model stream torn | curl reported success after 20 of 100 parts; omp 18.14.2 treats a stream without `finish_reason` as an error and asks the model to continue |
 | Non-root agent user, five capabilities on the container | the agent has none (`CapEff 0`); MC with `docker exec -u 0` installs `jq` in 2 s |
 | Long-lived `docker exec -i` channel (host command line) | 120 KB per round: median 0.7 ms; writable layer 113 MB per place |
-
-ADR-114 found that **an internal Docker network is not closed** (the Docker
-VM answers on every network's gateway); see Alternatives.
 
 ## Decision
 
@@ -55,7 +51,7 @@ VM answers on every network's gateway); see Alternatives.
    after about 10 minutes of quiet, and is off after about two hours —
    **never while something runs or somebody watches.** Files and the chat
    stay. While it starts, the chat says "Starting its computer …".
-2. **[T]** Table `places` (id, chat, state, slot, last used, GitHub switch)
+2. **[T]** Table `places` (id, chat, state, image, last used, GitHub switch)
    and `chats.place_id`, behind the setting `places_per_chat` (default off).
    `chat_place.place_of` stays the one function from chat to place (ADR-117
    §12); `chat_attachment_shelf.shelf_of` changes only inside (ADR-119 §2).
@@ -70,8 +66,8 @@ VM answers on every network's gateway); see Alternatives.
                             2 failures            └──────────────────┘
                                 ▼                 │ ~2 h quiet
                      "Computer does not start"    ▼
-                                                 off (container gone, slot free;
-                                                      folders and chat stay)
+                                                 off (stopped: memory free;
+                                                      programs, folders, chat stay)
 ```
 
 - **One lock per place**, taken by sending, the quiet clock, turning off,
@@ -106,7 +102,6 @@ instead of scanning for them and needs no addresses (Alternatives).
 |---|---|---|
 | Profile | `sealed.reader`: two upstreams, method + exact path | `place`: `mc`, `model` **and the internet** |
 | Host folders, root file system | none; read-only | its own folders (§7); writable |
-| `place` profile | never | always |
 | Credentials inside | none | the GitHub key, only when switched on (§5) |
 | Life | long, set by the operator | one per chat, made and removed by MC |
 
@@ -116,13 +111,23 @@ instead of scanning for them and needs no addresses (Alternatives).
   model base URLs as path prefixes. The forwarder runs as the agent's user
   (killing it hurts only the place). **Fail closed:** forwarder dead →
   container exits → §2's open-turn rule.
-- **Slots.** Recreating the guard for every new place would end every running
-  stream. So the guard is created with a fixed number of **socket slots**
-  (volumes `mc-place-slot-<k>`, one listener each), as ADR-114 §3 foresaw for
-  short-lived kinds. A place takes a free slot and mounts only that volume,
-  read-only. The guard reloads the slot-to-place binding **without a restart**
-  (new). A slot is reused only after `docker inspect` shows the old container
-  gone. The slot count is the place limit of §2.
+- **One socket volume, a folder per place.** The place guard mounts
+  `mc-place-sockets` whole; a place mounts only its folder
+  (`volume-subpath=<place>`), read-only. The guard makes the folder before
+  the place exists and opens its socket (`0666`) **without a restart.**
+  Measured (2026-12-25, Engine 29.2.1, API 1.53): each place has its own
+  identity, sees only its socket, cannot write beside it; the socket survives
+  a place stop/start and a guard restart. So the place limit is a plain
+  setting. ADR-114 rejected sub-paths for older NAS Engines; they need API
+  1.45 (Engine 26), and the repo names no minimum today (`install.sh` checks
+  only that `docker compose` exists). **Places need API 1.45+;** on older
+  Engines the setting stays off and says why.
+- **Its own guard.** A second guard service, same code and image, profile
+  `place` only, on `mc-place-door` (internal: it and the backend,
+  `172.30.98.0/28`) and `mc-place-out` (internet and model, `172.30.97.0/28`);
+  fixed subnets beside the fixed `cdpnet`. No database, Redis or vector store
+  by network: a fault under place load leaves the sealed guard running, and a
+  hole in `CONNECT` does not sit next to the database.
 - **Profile `place`.** Internet through `CONNECT` and plain proxy requests:
   resolve once, check **every** address with `address_classify.py`, connect
   to exactly that address. Private, tailnet, link-local and host addresses
@@ -132,18 +137,17 @@ instead of scanning for them and needs no addresses (Alternatives).
   this chat. A torn model stream is closed hard toward the place and logged
   as `model_stream_torn`. One audit line per request (ADR-114 §6).
 - **Start check, every start.** Inside, before the harness: every interface
-  but `lo` down and without address, routing tables empty, one call through
-  the socket succeeds. Outside, at start and on the health cycle:
-  `keys(NetworkSettings.Networks) == {none}` (ADR-114: `disconnect none` +
-  `connect bridge` works while `NetworkMode` still says `none`), plus mounts,
-  capabilities and limits against the template (`check_sealed_inspect`). A
-  mismatch stops the place.
+  but `lo` down without address, routing tables empty, a call through the
+  socket works. Outside, also on the health cycle: `keys(NetworkSettings.Networks)
+  == {none}` (ADR-114: `NetworkMode` can lie), mounts, capabilities and limits
+  as the template (`check_sealed_inspect`). A mismatch stops the place.
 - **Into the place** only `docker exec` through the socket proxy; later the
   screen and taking over as one long-lived `exec` channel. **Open:** a dev
   server inside a place (a page for the phone) has no way in yet.
 - **Entry gate of P4.** Not measured over the socket yet: curl, git over
   https, pip, npm, Node `fetch` and WebSocket, Chromium, `apt` as root
-  through `exec` (§8), a streamed model answer (SSE), a torn stream. P4 builds
+  through `exec` (§8), a streamed model answer (SSE), a torn stream, and MC's
+own Docker calls passing the volume sub-path through. P4 builds
   nothing until each has passed **over the socket, by hand, in throwaway
   `network none` containers.** If one that matters fails, this ADR comes
   back for a decision; no silent fallback to a network.
@@ -181,29 +185,28 @@ the operator's yes) — **live before the first place is 30 days old.**
 ### 8. Installing programs
 
 **D5 [O].** A chat may install programs with full rights inside its own
-place, without asking each time. Programs are throw-away; files stay (the
-operator's model: a hosted bot product with administrator rights on its
-computer by default).
+place, without asking each time; programs are throw-away, files stay (modelled
+on a hosted bot product). **[T]** That product walls each user off in a
+micro-VM; a place here shares the kernel with the stack. So the agent stays
+without root, and MC does the root part:
 
-**[T] How.** That product walls each user off in a micro-VM; a place here
-shares the kernel with the rest of the stack. So the agent stays without
-root, and MC does the root part:
-
-- `mc install <package>` asks MC (an agent route through the guard's `mc`
-  upstream, under the place lock). MC checks the name, logs it, and runs
-  `apt-get install` as root in that place through the `exec` channel
-  (`docker exec -u 0`). Debian sources only, through the guard socket.
-- A small `sudo` / `apt` wrapper in the image sends the usual commands
-  (`sudo apt-get install x`, `sudo apt install x`, `apt install x`) to
-  `mc install`, so the agent works as it is used to. Any other `sudo`
-  command is refused with one sentence that says what works.
-- Programs live in the writable layer and go at off (§2); folders stay.
+- `mc install <package>` asks MC (an agent route through the guard, under the
+  place lock); MC checks the name, logs it, and runs `apt-get install` as
+  root through `docker exec -u 0`. Debian sources, through the socket.
+- A `sudo` / `apt` wrapper in the image sends `sudo apt-get install x`,
+  `sudo apt install x` and `apt install x` there; any other `sudo` is refused
+  with one sentence that says what works.
+- Programs live in the writable layer. **Off** is `docker stop` without
+  removal, so they survive (measured: a root-written file in `/usr/local/bin`
+  outlives stop and start). They go only when the place is **renewed**
+  (removed and made again): new image, operator reset, chat deleted, or 30
+  days unused. The chat says when a renewal took programs away.
 
 **What a bad package can still do, inside its own place:** its setup script
 runs as root there. It can change every file of the place — the working
 folder, Files, and the session and journal folder on the host, so it can
 write false entries into **its own** chat — and replace programs the agent
-runs later, until the place is off. It can use the guard as the agent can,
+runs later, until the place is renewed. It can use the guard as the agent can,
 and read the GitHub key if that switch is on. **[A]** It gets no further: no
 network, no other place, no read-only mount, no Docker, no MC token. Root
 offers more kernel surface than a non-root user. This is not an ADR-111 F2
@@ -222,70 +225,65 @@ clean nights; the old way stays until then.
 | P1 | `places`, `chats.place_id`, setting (off); the only migration | up and down; nothing changes with the setting off |
 | P2 | place token, own chats only (the missing place check), held by the guard | token of place A refused on a chat of place B; sabotage: drop the check → red |
 | P3 | image place mode: forwarder, proxy variables, placeholder token, no shared env file, inside check | `docker inspect` shows no secret; forwarder killed → container exits |
-| P4 | guard: profile `place`, slots, reload without restart, torn-stream rule — **after the entry gate of §4** | allow/deny matrix with every address form and IPv6; slot reused only after the old container is gone; real omp against a probe model that hangs up |
-| P5 | manager: template, slots, start/pause/off/delete, the lock, outside check, Files, `mc install` and the wrapper, reconcile after restart | four throwaway places: pause, off, a message racing the quiet clock, a killed place closed as `interrupted`, `connect bridge` stops the place |
+| P4 | place guard service on its two networks; profile `place`; a socket per place without restart; torn-stream rule — **after the entry gate of §4** | allow/deny matrix with every address form and IPv6; the guard cannot reach the database or Redis; real omp against a probe model that hangs up |
+| P5 | manager: template, socket folder, start/pause/off/renew/delete, the lock, outside check, Files, `mc install` and the wrapper, reconcile after restart | four throwaway places: pause, off, a message racing the quiet clock, a killed place closed as `interrupted`, `connect bridge` stops the place |
 | P6 | the chat finds its place; starting and waiting lines; way back "read only" | the operator's click path on a phone, DE and EN |
-| P7 | disk guard and the 30-day rule | live before day 30 |
+| P7 | disk guard (folders and writable layers) and the 30-day rule | live before day 30 |
 
 Then two weeks of counters (starts, failures, waits, torn streams).
 
 ### 11. Failures and the way back
 
-- **Guard down:** every place offline at once, the chat shows "model
-  unreachable" (ADR-114 §7). It is recreated (image, more slots) only while
-  no chat works. **A place does not start:** two tries, then "Computer does
-  not start"; the message stays queued. **No free slot or low disk:** the
-  chat waits, or no new place starts and one message says why. **Docker or
-  host restart:** rows, slots and containers reconciled; places come back off.
+- **Place guard down:** all places offline, "model unreachable" (ADR-114 §7);
+  sealed workloads go on. **No start:** two tries, then "Computer does not
+  start", the message stays queued. **Limit or low disk:** the chat waits /
+  one message. **Docker restart:** rows and containers reconciled, places off.
 
-**Way back:** setting off — new chats as today. Chats that had a place stay
-readable (ADR-117 §1) and offer "Continue in a new chat", tried once in P6.
-`places` goes only when no chat points to it.
+**Way back:** setting off — new chats as today; chats with a place stay
+readable (ADR-117 §1) with "Continue in a new chat" (tried in P6).
 
 ## Alternatives
 
-- **An internal network per place with a fixed subnet and a door on each**
-  (the first plan) → rejected: the Docker host's listeners answer on every
-  gateway (ADR-114), so "out only through the door" would not hold; and each
-  network needs addresses that never collide with the operator's (Docker's
-  own pools collided once and cut every container off).
-- **One shared internal network, traffic between containers off** → rejected:
-  measured, it blocks the door too. **A guard per place** → N more containers.
-- **A door program of its own, or Squid** → rejected: a second way out beside
-  the guard (AGENTS.md), no MC audit line.
-- **A one-time start secret** → rejected: can lock the place out, protects
-  nothing once it runs.
+- **An internal network per place with a door on each** (the first plan) →
+  rejected: the Docker host's listeners answer on every gateway (ADR-114);
+  and each network needs addresses that never collide with the operator's
+  (Docker's own pools collided once and cut every container off).
+- **A shared network with traffic between containers off** blocks the door
+  too (measured). **A guard per place:** N more containers. **Socket slots /
+  a guard recreate per place / the sealed guard:** a fixed count / every new
+  chat ends all streams / an internet hole beside the database.
+- **A door program of its own, or Squid** → rejected: a second way out
+  (AGENTS.md). **A one-time start secret** → can lock the place out.
 
 ## Changing it later (ADR-093)
 
-Chat menu (Computer, Files) and setting `places_per_chat`; limits, slots,
+Chat menu (Computer, Files) and setting `places_per_chat`; the place limit,
 quiet times and disk values are constants changed by a measured PR.
 
 ## Consequences
 
 ### Positive
-- No chat sees another's files or keys; the bootstrap secret, the MC token
-  and (unless switched on) the GitHub key leave the containers.
-- No network in a place; one isolation primitive for sealed workloads and
-  places; ADR-117 §12.3 answered (start under 4 s, 0.2–0.24 GiB a place).
+- No chat sees another's files or keys; no bootstrap secret, MC token or
+  (unless switched on) GitHub key in a container; no network in a place;
+  ADR-117 §12.3 answered (start under 4 s, 0.2–0.24 GiB a place).
 
 ### Negative
 - **Memory** 0.2–0.24 GiB per place, also paused (about 0.7 GiB with desktop
-  and browser): chats will wait. **Disk** 113 MB per running place until
-  omp's parts move into the image. **First message** about 3–4 s longer.
-- **The guard is a single point of failure** for all places, now parsing
-  hostile traffic to the internet, with one listener and identity per slot.
-  It sits on the MC network next to the database (ADR-114 §2); a narrower
-  network for it is a later step.
+  and browser): chats will wait. **Disk:** each place keeps its writable
+  layer (113 MB plus its programs) until renewed; P7 counts it. **First
+  message** after off about 3–4 s longer.
+- **The place guard is a single point of failure** for all places and parses
+  hostile internet traffic; one more service and two fixed subnets that
+  must not collide with other networks.
 - **A forwarder per place**; **only proxy-aware traffic** (no raw TCP/UDP, no
   ssh); **not measured over the socket yet** (§4); **root during installs** (§8).
 
 ## Open
 
-Nothing for the operator. Open for the build: a dev server's way in (§4). Assumptions: Docker events
-reach the backend (`EVENTS` unset in `docker-compose.yml`; P5); `exec` through
-the socket proxy is as fast (P6); slot reload without restart (P4); 1.5 GiB
-headroom (P5); other packages need `CHOWN`/`FOWNER` (P5).
+Nothing for the operator. Open for the build: a dev server's way in (§4).
+Assumptions: Docker events reach the backend (`EVENTS` unset; P5); `exec`
+through the socket proxy is as fast (P6); 1.5 GiB headroom and `CHOWN`/`FOWNER`
+for other packages (P5).
 
 ## References
 
