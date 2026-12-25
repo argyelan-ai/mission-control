@@ -15,7 +15,7 @@ import type { ChatListEntry } from "@/lib/chatList";
 import { maskSecrets } from "@/lib/maskSecrets";
 
 /** What the server calls a step. The tool kinds are the chain's own; the rest are no tools. */
-export const LIVE_KINDS = ["read", "edit", "delete", "move", "search", "execute", "fetch", "other", "agent", "think", "say"] as const;
+export const LIVE_KINDS = ["read", "edit", "delete", "move", "search", "execute", "fetch", "other", "agent", "think", "say", "compact"] as const;
 export type LiveKind = (typeof LIVE_KINDS)[number];
 
 /** Kinds that name a file: the line says which one. */
@@ -41,6 +41,7 @@ const isKind = (kind: unknown): kind is LiveKind => (LIVE_KINDS as readonly unkn
 
 /** The sign of a step is the one of the chain: the same list, not a second one. */
 export function iconKindOf(kind: LiveKind): StepKind {
+  if (kind === "compact") return "note";
   return kind === "think" || kind === "say" || kind === "agent" ? kind : STEP_KIND[kind as ToolKind] ?? "tool";
 }
 

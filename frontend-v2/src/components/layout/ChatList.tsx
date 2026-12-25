@@ -154,6 +154,8 @@ const Row = memo(function Row({
   const waited = waitedMinutes(entry.waitingSince);
   // A row with a live line works: its state label says so (the line itself is hidden from screen readers).
   const state = live && entry.state !== "waiting" ? "working" : entry.state;
+  // Said once, in the place of "working": the second line stays what it is on a quiet row.
+  const compacting = live?.step?.kind === "compact";
   const close = useCallback(() => setOpen(null), []);
   const longPress = useLongPress(() => menu && setOpen("sheet"));
   return (
@@ -198,7 +200,7 @@ const Row = memo(function Row({
               <Hand aria-hidden size={12} strokeWidth={1.75} className="shrink-0 text-ui-warn" />
               <span className="truncate">{waited ? t("needsYouFor", { n: waited }) : t("needsYou")}</span>
             </span>
-          ) : live ? (
+          ) : live && !compacting ? (
             <ChatLiveLine line={live} />
           ) : meta ? (
             <span className="mt-px truncate text-xs text-ui-muted-foreground" data-testid="chat-row-meta">
@@ -210,10 +212,10 @@ const Row = memo(function Row({
         {state === "working" ? (
           <span className="shrink-0 flex items-center gap-1.5 text-xs text-ui-muted-foreground" data-testid="chat-row-working" data-state="working">
             <span aria-hidden className="relative inline-flex size-1.5 shrink-0">
-              <span className="absolute inset-0 rounded-full bg-ui-primary animate-ping opacity-60 motion-reduce:animate-none" />
-              <span className="relative size-full rounded-full bg-ui-primary" />
+              <span className={`absolute inset-0 rounded-full ${compacting ? "bg-ui-info" : "bg-ui-primary"} animate-ping opacity-60 motion-reduce:animate-none`} />
+              <span className={`relative size-full rounded-full ${compacting ? "bg-ui-info" : "bg-ui-primary"}`} />
             </span>
-            {t("stateWorking")}
+            {t(compacting ? "stateCompacting" : "stateWorking")}
           </span>
         ) : time && (
           <span

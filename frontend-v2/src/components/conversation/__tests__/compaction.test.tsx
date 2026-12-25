@@ -1,6 +1,6 @@
 /**
- * "/compact" in a chat: while the agent summarises, the turn's head and the line
- * above the field say so, with a quiet blue sign instead of the white one; told
+ * "/compact" in a chat: while the agent summarises, the line above the field
+ * says so, once, with the clock and a quiet blue sign instead of the white one; told
  * by the exact command, never by a harness. Afterwards one quiet line with the
  * figures the record carries, and nothing blue once it stopped or broke.
  */
@@ -62,13 +62,13 @@ async function runs(text: string, locale: "en" | "de" = "en") {
 }
 
 describe("compacting", () => {
-  it("says 'Compacting' in the head and in the line above the field, with the clock and a blue sign", async () => {
+  it("says 'Compacting' once, in the line above the field, with the clock and a blue sign", async () => {
     await runs("/compact");
 
-    expect(head()).toHaveTextContent(en.conversation.turn.compacting);
-    expect(head()).not.toHaveTextContent(en.conversation.turn.working);
+    expect(document.body.textContent!.match(/Compacting/g)).toHaveLength(1);
+    expect(head()).toBeNull();
+    expect(document.body).not.toHaveTextContent(en.conversation.turn.working);
     expect(line()).toHaveTextContent(/^Compacting · \d+:\d\d/);
-    expect(head().querySelector(".text-ui-info")).not.toBeNull();
     expect(line()!.querySelector(".bg-ui-info")).not.toBeNull();
     expect(document.querySelectorAll(".text-ui-primary, .bg-ui-primary")).toHaveLength(0);
   });
@@ -76,8 +76,6 @@ describe("compacting", () => {
   it("knows the command with words after it, and says it in German", async () => {
     await runs("/compact keep the plan", "de");
 
-    expect(head()).toHaveTextContent(de.conversation.turn.compacting);
-    expect(de.conversation.turn.compacting).toBe("Fasst zusammen"); // lang-de-ok
     expect(line()).toHaveTextContent(/^Fasst zusammen · \d+:\d\d/); // lang-de-ok
   });
 

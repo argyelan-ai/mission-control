@@ -57,6 +57,7 @@ describe("one list of kinds", () => {
   it("every tool kind of the chain maps to the chain's own sign", () => {
     for (const kind of LIVE_KINDS) {
       if (kind === "think" || kind === "say" || kind === "agent") expect(iconKindOf(kind)).toBe(kind);
+      else if (kind === "compact") expect(iconKindOf(kind)).toBe("note");
       else expect(iconKindOf(kind)).toBe(STEP_KIND[kind]);
     }
   });

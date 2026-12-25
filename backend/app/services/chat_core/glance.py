@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import uuid
 from typing import Any
 
@@ -23,7 +24,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
-from app.models.chat_record import Chat
+from app.models.chat_record import Chat, ChatEvent
 from app.services import chat_journals, chat_record
 from app.services.chat_core import live, state, values
 
@@ -38,6 +39,9 @@ FILE_BYTES = 512 * 1024
 NAME_CHARS = 80
 #: How many open files are read at the same time.
 _AT_ONCE = 8
+
+#: The command that has the program summarise the chat (the view's ``isCompactCommand``).
+_COMPACT = re.compile(r"/compact(?:\s|$)")
 
 #: The steps on a file say its name.
 _FILE_KINDS = ("read", "edit", "delete", "move")
@@ -98,6 +102,31 @@ async def _step(file: live.OpenFile, open_turns: set[str], gate: asyncio.Semapho
     return step_of(found.parts, open_turns) if found is not None else None
 
 
+async def _compacting(session: AsyncSession, asked: list[tuple[uuid.UUID, str, str]]) -> set[uuid.UUID]:
+    """The chats that are being summarised, of ``asked`` (chat, turn, the
+    message that began the turn): the message is the command, and the turn has
+    no summary yet."""
+    if not asked:
+        return set()
+    rows = (await session.exec(
+        select(ChatEvent.chat_id, ChatEvent.source_key, ChatEvent.payload)
+        .where(ChatEvent.chat_id.in_({c for c, _t, _m in asked}))
+        .where(ChatEvent.source_key.in_({f"msg:{m}" for _c, _t, m in asked}))
+    )).all()
+    said = {(chat, key) for chat, key, payload in rows
+            if isinstance(payload, dict) and _COMPACT.match(str(payload.get("text") or ""))}
+    open_ = {(c, t) for c, t, m in asked if (c, f"msg:{m}") in said}
+    if not open_:
+        return set()
+    done = set((await session.exec(
+        select(ChatEvent.chat_id, ChatEvent.turn_id)
+        .where(ChatEvent.chat_id.in_({c for c, _t in open_}))
+        .where(ChatEvent.turn_id.in_({t for _c, t in open_}))
+        .where(ChatEvent.kind == "compaction")
+    )).all())
+    return {c for c, t in open_ if (c, t) not in done}
+
+
 def _since(doc: dict[str, Any]) -> str | None:
     times = [r.get("at") for r in doc.get("requests") or [] if isinstance(r, dict) and r.get("at")]
     return min(times) if times else None
@@ -131,6 +160,7 @@ async def overview(session: AsyncSession, user: Any) -> list[dict[str, Any]]:
     now = state.now_utc()
     listed: list[dict[str, Any]] = []
     asked: list[tuple[dict[str, Any], set[str], str]] = []
+    begun: list[tuple[uuid.UUID, str, str]] = []
     for chat_id, agent_id, main, held in (await session.exec(q)).all():
         if not isinstance(held, dict):
             continue
@@ -149,6 +179,8 @@ async def overview(session: AsyncSession, user: Any) -> list[dict[str, Any]]:
         listed.append(row)
         turns = {t["id"] for t in doc["turn"]["turns"]}
         native = held.get("session")
+        if not waiting:
+            begun += [(chat_id, t["id"], t["messageId"]) for t in doc["turn"]["turns"] if t["messageId"]]
         # "Waiting for you" says no step, so the file is not even opened.
         if not waiting and turns and agent_id and isinstance(native, str):
             asked.append((row, turns, native))
@@ -164,4 +196,8 @@ async def overview(session: AsyncSession, user: Any) -> list[dict[str, Any]]:
                 logger.info("chat %s: no live step", row["chatId"], exc_info=step)
             else:
                 row["step"] = step
+    compacting = await _compacting(session, begun)
+    for row in listed:
+        if uuid.UUID(row["chatId"]) in compacting:
+            row["step"] = {"kind": "compact", "target": None}
     return listed

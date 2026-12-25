@@ -105,6 +105,17 @@ describe("chat list live line", () => {
     expect(within(rowOf("agent:a1")).getByTestId("chat-live-text")).toHaveTextContent("Works");
   });
 
+  it("says compacting in the place of working, once", async () => {
+    api.live = { chats: [live({ step: { kind: "compact", target: null } })] };
+    wrap();
+    await flush();
+    const row = rowOf("agent:a1");
+    expect(within(row).getByTestId("chat-row-working")).toHaveTextContent(/^compacting$/);
+    expect(within(row).queryByTestId("chat-live-text")).toBeNull();
+    expect(row.textContent!.match(/compacting/gi)).toHaveLength(1);
+    expect(row).not.toHaveTextContent(/working|Works/);
+  });
+
   it("names a command by its kind alone", async () => {
     api.live = { chats: [live({ step: { kind: "execute", target: "curl -H 'X: secret'" } })] };
     wrap();
