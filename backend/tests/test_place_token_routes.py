@@ -218,6 +218,30 @@ async def test_switch_result_of_another_place_is_404_before_the_body(client, mon
     assert resp.status_code == 404, resp.text
 
 
+async def test_a_place_reports_the_switch_of_its_own_chat_and_no_other(client, monkeypatch):
+    from app.config import settings
+    from app.models.chat_record import ChatEvent, ChatSession
+    from app.services.chat_switch import SWITCH_KIND
+
+    monkeypatch.setattr(settings, "chat_record_enabled", True)
+    mine, other = await _place_with_chat(), await _place_with_chat()
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        part = ChatSession(chat_id=mine.chat.id, ordinal=1, harness="omp", native_session_id="one")
+        s.add(part)
+        await s.commit()
+        event = ChatEvent(chat_id=mine.chat.id, session_id=part.id, seq=1, rev=1, source_key="switch:1",
+                          kind=SWITCH_KIND, payload={"path": "restart", "status": "pending"})
+        s.add(event)
+        await s.commit()
+    url = f"{PREFIX}/{mine.chat.id}/switch/{event.id}/result"
+    body = {"status": "failed", "error": {"code": "process_start_failed"}}
+    assert (await client.put(url, headers=_bearer(other.raw), json=body)).status_code == 404
+    resp = await client.put(url, headers=_bearer(mine.raw), json=body)
+    assert resp.status_code == 200, resp.text
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        assert (await s.get(ChatEvent, event.id)).payload["status"] == "failed"
+
+
 async def test_agent_token_unchanged_also_on_a_chat_with_a_place(client, make_agent, monkeypatch):
     from app.auth import generate_agent_token
     from app.config import settings
