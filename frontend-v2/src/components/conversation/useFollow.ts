@@ -140,6 +140,12 @@ export function useFollow(asks: boolean) {
       });
     });
   }, [toEnd]);
+  /** The reader has it again, at once: also in the two frames in which it cannot scroll. */
+  const endJump = useCallback(() => {
+    cancelAnimationFrame(jump.current.frame);
+    jump.current.until = -Infinity;
+    if (box.current) box.current.style.overflowY = "";
+  }, []);
   useEffect(() => () => cancelAnimationFrame(jump.current.frame), []);
 
   /** The person's own message that has just been sent. */
@@ -168,6 +174,8 @@ export function useFollow(asks: boolean) {
     if (isDrawnAnew()) return toEnd();
     const held = waiting();
     if (!held) return toEnd();
+    // What moves from here on is the card being held, not a glide.
+    jump.current.until = -Infinity;
     const { part, top } = held;
     const at = part.getBoundingClientRect();
     // The keyboard came, or the button below: as far up as the buttons need.
@@ -293,7 +301,7 @@ export function useFollow(asks: boolean) {
       if (e.type === "pointerdown" && !onBar(e as PointerEvent)) return;
       if (e.type === "pointermove" && !(e as PointerEvent).buttons) return;
       hand.current = performance.now();
-      jump.current.until = -Infinity;
+      endJump();
     };
     for (const by of HANDS) el.addEventListener(by, onHand, { passive: true });
     /** The bar at the side: who holds that moves the view, and wants to. */
@@ -312,7 +320,9 @@ export function useFollow(asks: boolean) {
     };
     // From the window on: before anything in it looks at where it stands.
     const onDown = (e: PointerEvent) => {
-      if (!(e.target instanceof Element) || !el.contains(e.target) || onBar(e)) return;
+      if (!(e.target instanceof Element) || !el.contains(e.target)) return;
+      endJump();
+      if (onBar(e)) return;
       if (!pressed.current?.by.size) {
         note();
         pressed.current = { by: new Set(), el: e.target, at: middleOf(e.target) };
@@ -363,7 +373,7 @@ export function useFollow(asks: boolean) {
       around.disconnect();
       cancelAnimationFrame(settles);
     };
-  }, [toEnd, follow, keep, note]);
+  }, [toEnd, follow, keep, note, endJump]);
 
   // Whoever reads further up keeps their line, whatever comes or goes above
   // it: older entries, a picture, the button that led there. Browsers that
@@ -385,6 +395,7 @@ export function useFollow(asks: boolean) {
       else if (el && !byHand() && el.scrollHeight - el.clientHeight - el.scrollTop > 1) follow();
     },
     capture(el) {
+      endJump();
       // Opening one thing after the other is still no way up.
       opened.current = el && (following.current || opened.current) ? { el, height: Infinity } : null;
       following.current = false;
@@ -402,7 +413,7 @@ export function useFollow(asks: boolean) {
       setAtEnd(following.current);
       note();
     },
-  }), [note, follow, keep]);
+  }), [note, follow, keep, endJump]);
 
   const isReading = useCallback(() => !following.current, []);
   return { box, content, atEnd, jumpToEnd, sent, isReading, anchor, keep };

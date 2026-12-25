@@ -249,6 +249,43 @@ describe("the way to the end out of a view that still glides", () => {
   });
 });
 
+describe("just after a jump to the end", () => {
+  const scroller = () => document.querySelector<HTMLElement>("[data-scroller]")!;
+  const jump = async () => {
+    await show();
+    await scrollTo(1000);
+    fireEvent.click(screen.getByRole("button", { name: en.conversation.toEnd }));
+  };
+
+  it("a finger that only taps ends it: what then moves the view is not taken back", async () => {
+    await jump();
+    await tick(100);
+    fireEvent.pointerDown(document.querySelector("section[data-turn] button")!, { pointerId: 1, pointerType: "touch" });
+    await scrollTo(1900);
+    expect(top).toBe(1900);
+  });
+
+  it("a finger in the two frames without scrolling gets the scroller back at once", async () => {
+    await jump();
+    expect(scroller().style.overflowY).toBe("hidden");
+    fireEvent.touchMove(scroller());
+    expect(scroller().style.overflowY).toBe("");
+    await scrollTo(1700);
+    await tick(100);
+    expect(top).toBe(1700);
+  });
+
+  it("a row opened by keyboard keeps its place", async () => {
+    await jump();
+    height += 100;
+    const before = top;
+    fireEvent.click(document.querySelector("section[data-turn] button")!);
+    fireEvent.scroll(scroller());
+    await tick();
+    expect(top).toBe(before);
+  });
+});
+
 describe("what the browser moves is not the reader", () => {
   it("the field is measured and the answer grows before the scroll event: it goes on following", async () => {
     await show();
