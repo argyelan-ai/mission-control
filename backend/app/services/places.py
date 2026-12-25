@@ -451,7 +451,7 @@ class PlaceManager:
                     freed += 1
         return freed
 
-    async def _start_locked(self, place_id: uuid.UUID, previous: str) -> Outcome:
+    async def _start_locked(self, place_id: uuid.UUID, previous: str, then: str = "on") -> Outcome:
         began = self._mono()
         async with self._sessions() as s:
             row = await s.get(ChatPlace, place_id)
@@ -488,7 +488,7 @@ class PlaceManager:
             doc = await self._inspect(place_id)
         else:
             raise _Fail("not_ready")
-        await self._set(place_id, state="on", image=image_id, last_used_at=self._clock())
+        await self._set(place_id, state=then, image=image_id, last_used_at=self._clock())
         logger.info("place_started place=%s seconds=%.1f renewed=%s from=%s",
                     place_id, self._mono() - began, renewed, previous)
         return Outcome("ready", "renewed" if renewed else None)
@@ -638,7 +638,8 @@ class PlaceManager:
     async def reconcile(self) -> None:
         """Rows and containers made to agree (worker start, every minute)."""
         if not self._enabled():
-            rows = await self._rows(*HOLDS)
+            # "failed" too: its stop may have been refused, then it still runs
+            rows = await self._rows(*HOLDS, "failed")
             for row in rows:
                 async with self._locks.place(row.id, wait=False) as got:
                     if got and await self._stop(row.id):
@@ -670,7 +671,10 @@ class PlaceManager:
         except place_guard_client.PlaceGuardError as exc:
             logger.warning("place_guard_unreachable reason=%s", exc.code)
             return
-        if served != {str(r.id) for r in await self._rows(*HOLDS)}:
+        # The whole list each time, not only when the ids differ: a changed
+        # runtime changes an entry, a removed one stops its place. The guard
+        # takes the same list again without touching running requests.
+        if served or await self._rows(*HOLDS):
             try:
                 await self._send_list()
             except _Fail:
@@ -692,7 +696,7 @@ class PlaceManager:
                     await self._set(place_id, state="off")
                     logger.warning("place_start_left place=%s now=off", place_id)
             elif row.state in ("on", "paused") and live:
-                if await self._check(place_id, self._template(place_id, row.github, {}), None):
+                if await self._check(place_id, self._template(place_id, row.github, {}), row.image):
                     await self._set(place_id, state="failed")
                 elif (status == "paused") != (row.state == "paused"):
                     # The process died between Docker and the row: the row
@@ -715,10 +719,9 @@ class PlaceManager:
         start it once so its adapter closes the open turn, wait for the end
         with a limit, and turn it off either way."""
         try:
-            await self._start_locked(place_id, "crashed")
-            # Not "on": if this process dies while it waits, the next look
+            # Never "on": if this process dies while it waits, the next look
             # finds a left start and turns the place off.
-            await self._set(place_id, state="starting")
+            await self._start_locked(place_id, "crashed", then="starting")
             deadline = self._mono() + TURN_END_WAIT_S
             while is_busy(await self._daemon(self.name(place_id))) and self._mono() < deadline:
                 await self._sleep(2)

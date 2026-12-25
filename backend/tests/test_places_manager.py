@@ -10,10 +10,12 @@ import stat
 
 import fakeredis.aioredis
 import pytest
+from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.egress_proxy.binding import PLACEHOLDER_TOKEN
 from app.models.chat_place import ChatPlace
+from app.models.chat_record import Chat
 from app.services import place_tokens, places
 from app.services.place_template import Template, check_place_inspect, place_env
 from app.services.secrets_helper import upsert_secret_by_key
@@ -268,7 +270,7 @@ async def test_guard_empty_gets_the_list_again(rig):
     await manager.reconcile()
     assert len(guard.lists) == sent + 1 and sorted(guard.served) == sorted([str(a), str(b)])
     await manager.reconcile()
-    assert len(guard.lists) == sent + 1  # nothing to send
+    assert [e.id for e in guard.lists[-1]] == [e.id for e in guard.lists[sent]]  # the same list again
 
 
 async def test_a_list_never_misses_a_paused_or_running_place(rig):
@@ -363,6 +365,38 @@ async def test_setting_off_turns_everything_off(tmp_path, redis):
     await manager.quiet_tick()
     await manager.reconcile()
     assert len(docker.calls) == calls  # nothing runs while the setting is off
+
+
+async def test_setting_off_also_stops_a_failed_place_that_still_runs(tmp_path, redis):
+    enabled = {"on": True}
+    manager, docker, daemon, guard, clock = build(tmp_path, redis=redis, enabled=lambda: enabled["on"])
+    (pid,) = await _on(manager, await make_runtime())
+    await manager._set(pid, state="failed")  # its stop was refused
+    enabled["on"] = False
+    await manager.reconcile()
+    assert (await row(pid)).state == "off" and docker.status(manager.name(pid)) == "exited"
+
+
+async def test_a_runtime_that_goes_away_stops_its_place_at_the_next_look(rig):
+    """The guard's ids are right, only the entry is not any more."""
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    async with manager._sessions() as s:
+        chat = (await s.exec(select(Chat).where(Chat.place_id == pid))).one()
+        chat.runtime_id = None
+        s.add(chat)
+        await s.commit()
+    assert guard.served == [str(pid)]
+    await manager.reconcile()
+    assert guard.served == [] and docker.status(manager.name(pid)) == "exited"
+
+
+async def test_a_container_of_another_image_under_the_same_name_is_stopped(rig):
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    docker.containers[manager.name(pid)]["Image"] = "sha256:" + "f" * 64
+    await manager.reconcile()
+    assert (await row(pid)).state == "failed" and docker.status(manager.name(pid)) == "exited"
 
 
 async def test_worker_killed_in_the_middle_of_a_start(rig):
