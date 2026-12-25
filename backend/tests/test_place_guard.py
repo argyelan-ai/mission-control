@@ -11,11 +11,13 @@ documentation range.
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import io
+import ipaddress
 import json
 import os
+import socket
 import stat
+import struct
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,7 +27,7 @@ import pytest
 from app.egress_proxy import place_policy as pp
 from app.egress_proxy.binding import PLACEHOLDER_TOKEN
 from app.egress_proxy.places import PlaceGuard, PlaceLimits
-from app.egress_proxy.server import AuditLog, AuditUnavailable, ProxyConfig
+from app.egress_proxy.server import AuditLog, AuditUnavailable, ProxyConfig, _Exchange
 from app.services import address_classify
 from app.services import place_guard_client as client
 from tests.egress_proxy_harness import (
@@ -686,6 +688,54 @@ async def test_a_plain_server_that_never_answers_is_cut_and_says_so():
         server.close()
 
 
+async def test_a_server_that_breaks_off_is_named_not_the_place():
+    for tunnel in (False, True):
+        await _a_server_breaks_off(tunnel)
+
+
+async def _a_server_breaks_off(tunnel: bool) -> None:
+    async with place_world() as w:
+        async def reset(reader, writer) -> None:
+            await reader.read(1)
+            sock = writer.get_extra_info("socket")
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            writer.close()
+
+        server = await asyncio.start_server(reset, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        w.guard.dialer = lambda ip, _port: asyncio.open_connection("127.0.0.1", port)
+        if tunnel:
+            reader, writer = await asyncio.open_unix_connection(w.sock())
+            writer.write(connect("example.com:443"))
+            assert b" 200 " in await reader.readuntil(b"\r\n\r\n")
+            writer.write(b"x" * 100)
+            assert await asyncio.wait_for(reader.read(), 3) == b""
+            writer.close()
+        else:
+            r = await w.send(http_request("GET", "http://example.com/", [("host", "example.com")]))
+            assert r.status == 502 and r.json() == {"error": "egress_upstream_error"}
+        assert (await w.last("tunnel" if tunnel else "http"))["reason"] == "egress_upstream_error"
+        server.close()
+
+
+async def test_a_write_to_a_broken_server_is_the_servers_break():
+    async with place_world() as w:
+        class Gone:
+            def write(self, _data) -> None: ...
+            def can_write_eof(self) -> bool: return False
+            async def drain(self) -> None: raise ConnectionResetError
+
+        client, far = asyncio.StreamReader(), asyncio.StreamReader()
+        client.feed_data(b"x")
+        for up_writer, writer, expected in ((Gone(), None, "egress_upstream_error"),
+                                            (None, Gone(), "egress_client_disconnected")):
+            if writer is not None:
+                far.feed_data(b"x")
+            ex = _Exchange("x", 0.0)
+            await asyncio.wait_for(w.guard._splice(client, writer, far, up_writer, ex, client_to_upstream=True), 3)
+            assert ex.reason == expected
+
+
 async def test_a_server_that_never_closes_does_not_keep_the_connection():
     async with place_world(limits=PlaceLimits(tunnel_half_closed_s=0.3)) as w:
         async def deaf(reader, writer) -> None:
@@ -809,9 +859,9 @@ def test_mc_rules_are_exactly_the_place_token_routes():
 
 
 def test_the_sealed_guard_still_refuses_connect():
+    from app.egress_proxy.binding import build_workload
     from app.egress_proxy.policy import Request, decide
     from tests.egress_proxy_harness import VECTORS
-    from app.egress_proxy.binding import build_workload
     workload = build_workload(VECTORS.binding, {k: "tok" for k in ("MC_TOKEN_VECTOR_WORKLOAD",)})
     assert decide(Request(method="CONNECT", target="example.com:443",
                           headers=[("host", "example.com:443")]), workload).reason == "egress_connect_refused"

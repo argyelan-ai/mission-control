@@ -152,6 +152,19 @@ def _answer_bytes(status: int, body: bytes) -> bytes:
             f"connection: close\r\n\r\n").encode("ascii") + body
 
 
+class _UpstreamBroke(Exception):
+    """The far side of a plain request broke before its answer began."""
+
+
+async def _upstream(step: Awaitable[Any]) -> Any:
+    try:
+        return await step
+    except TimeoutError:
+        raise
+    except OSError:
+        raise _UpstreamBroke from None
+
+
 class PlaceGuard(Guard):
     """The listeners of all places, the control socket, the internet."""
 
@@ -453,6 +466,9 @@ class PlaceGuard(Guard):
                 await self._splice(reader, writer, up_reader, up_writer, ex, client_to_upstream=True)
             else:
                 await self._plain(head, path, authority, reader, writer, up_reader, up_writer, ex)
+        except _UpstreamBroke:
+            ex.reason = codes.UPSTREAM_ERROR
+            await self._send_fixed(writer, ex, 502, _body(codes.UPSTREAM_ERROR))
         except (OSError, h11.ProtocolError):
             if ex.reason == codes.OK:
                 ex.reason = codes.CLIENT_DISCONNECTED
@@ -503,22 +519,27 @@ class PlaceGuard(Guard):
         last = [time.monotonic()]
 
         async def pump(src: asyncio.StreamReader, dst: asyncio.StreamWriter, counter: str) -> None:
-            while True:
-                try:
+            at: object = src
+            try:
+                while True:
+                    at = src
                     data = await src.read(READ_SIZE)
-                except OSError:
-                    if src is up_reader:
-                        ex.reason = codes.UPSTREAM_ERROR  # not the place's doing
-                    raise
-                if not data:
-                    break
+                    if not data:
+                        break
+                    last[0] = time.monotonic()
+                    at = dst
+                    dst.write(data)
+                    await dst.drain()
+                    setattr(ex, counter, getattr(ex, counter) + len(data))
                 last[0] = time.monotonic()
-                dst.write(data)
-                await dst.drain()
-                setattr(ex, counter, getattr(ex, counter) + len(data))
-            last[0] = time.monotonic()
-            if dst.can_write_eof():
-                dst.write_eof()
+                at = dst
+                if dst.can_write_eof():
+                    dst.write_eof()
+            except OSError:
+                if ex.reason == codes.OK:
+                    far = at is up_reader or at is up_writer
+                    ex.reason = codes.UPSTREAM_ERROR if far else codes.CLIENT_DISCONNECTED
+                raise
 
         pending = {asyncio.ensure_future(pump(up_reader, writer, "bytes_out"))}
         if client_to_upstream:
@@ -566,15 +587,15 @@ class PlaceGuard(Guard):
             elif isinstance(event, h11.Data):
                 up_writer.write(up.send(h11.Data(data=event.data)))
                 ex.bytes_in += len(event.data)
-                await up_writer.drain()
+                await _upstream(up_writer.drain())
             elif isinstance(event, h11.EndOfMessage):
                 up_writer.write(up.send(h11.EndOfMessage()))
-                await up_writer.drain()
+                await _upstream(up_writer.drain())
                 break
             else:
                 raise h11.RemoteProtocolError("request")
         try:
-            first = await asyncio.wait_for(up_reader.read(READ_SIZE), self.limits.plain_answer_idle_s)
+            first = await _upstream(asyncio.wait_for(up_reader.read(READ_SIZE), self.limits.plain_answer_idle_s))
         except TimeoutError:
             ex.reason = codes.UPSTREAM_TIMEOUT
             await self._send_fixed(writer, ex, 504, _body(codes.UPSTREAM_TIMEOUT))
