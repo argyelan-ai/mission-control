@@ -10,8 +10,8 @@
  * Behaviour unchanged; ChatMessage now imports from here.
  */
 import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { createContext, useContext } from "react";
+import { GFM } from "@/lib/gfm";
 import { C } from "@/lib/colors";
 
 // ── Markdown renderer — grew out of LegacyMemoryPage's `MarkdownContent`
@@ -169,7 +169,7 @@ function buildComponents(compact: boolean): Components {
 const FULL_COMPONENTS = buildComponents(false);
 const COMPACT_COMPONENTS = buildComponents(true);
 
-const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS = [GFM];
 
 export function MarkdownContent({ content, compact = false }: { content: string; compact?: boolean }) {
   return (
