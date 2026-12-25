@@ -33,6 +33,7 @@ import argparse
 import asyncio
 import logging
 import time
+from collections.abc import Container
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -106,6 +107,32 @@ def session_files(adapter: Any, tdir: Path) -> list[Path]:
 
         files = [p for p in tdir.glob("*.jsonl") if p.is_file() and not is_command_only_session(p)]
     return sorted(files, key=lambda p: p.stat().st_mtime)
+
+
+def newest_session_file(adapter: Any, tdir: Path, *, without: Container[str]) -> Path | None:
+    """The newest of ``session_files`` whose native id is not in ``without``.
+    Goes from the newest file back and stops at the first that counts, so it
+    does not look into every session of the agent."""
+    if not tdir.is_dir():
+        return None
+    if adapter.name == "omp":
+        from app.services import omp_chat
+
+        patterns, skipped, preferred = omp_chat._SESSION_GLOBS, omp_chat.is_task_session, omp_chat.bridge_sibling
+    else:
+        from app.services.transcript_chat import is_command_only_session
+
+        patterns, skipped, preferred = ("*.jsonl",), is_command_only_session, lambda path: path
+    found: list[tuple[float, Path]] = []
+    for path in {p for pattern in patterns for p in tdir.glob(pattern)}:
+        try:
+            found.append((path.stat().st_mtime, path))
+        except OSError:
+            continue  # gone since the folder was read
+    for _at, path in sorted(found, reverse=True):
+        if adapter.session_id_for(path) not in without and path.is_file() and not skipped(path):
+            return preferred(path)
+    return None
 
 
 def further_chat_root(agent: Any, adapter: Any, chat_id: Any) -> Path | None:

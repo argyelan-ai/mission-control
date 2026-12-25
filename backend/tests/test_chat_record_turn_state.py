@@ -311,6 +311,49 @@ async def test_each_chat_of_one_agent_reads_its_own_session(host_home, flag_on, 
     assert rows[str(chat.id)]["turnState"] == "idle"
 
 
+def _omp_session(folder: Path, native: str, stop: str, *, age: float, ended: bool = True) -> Path:
+    lines = [_o_head(), _o_user("u1", T.format(0), "Go")] + ([_o_answer("a1", T.format(1), "Done.", stop)] if ended else [])
+    return _write(folder / f"2026-01-01T00-00-00_{native}.jsonl", lines, age=age)
+
+
+def test_the_list_does_not_read_every_session_of_the_agent(tmp_path, monkeypatch):
+    """The list is loaded with every page: a further chat's file is looked up
+    by its id, the default chat's is the newest that is not pinned. Going
+    through the whole folder took a second for 337 sessions."""
+    import dataclasses
+    from types import SimpleNamespace
+
+    from app.services import chat_record_import, chat_turn_state, omp_chat, transcript_adapters
+
+    folder = tmp_path / "--workspace--"
+    for n in range(30):
+        _omp_session(folder, f"old-{n}", "stop", age=5000 + n)
+    _omp_session(folder, "default-1", "stop", age=100)
+    newest = _omp_session(folder, "further-1", "stop", age=5, ended=False)
+    agent = SimpleNamespace(id="a", slug="alpha", harness="omp")
+    adapter = dataclasses.replace(
+        transcript_adapters.adapter_for(agent),
+        resolve_transcript_dir=lambda _a: tmp_path,
+        find_active_session=lambda _d: (newest, {}),
+        transcript_allowed=lambda _a, _p: True,
+    )
+    monkeypatch.setattr(transcript_adapters, "adapter_for", lambda _a: adapter)
+    looked: list[Path] = []
+    real = omp_chat.is_task_session
+    monkeypatch.setattr(omp_chat, "is_task_session", lambda p: looked.append(p) or real(p))
+
+    def _row(cid, default, native):
+        return {"id": cid, "harness": "omp", "default": default, "native": native, "rows": [], "row_natives": set()}
+
+    out = chat_turn_state._resolve([
+        {"agent": agent, "pinned": {"further-1"}, "chats": [_row("d", True, None), _row("f", False, "further-1")]}
+    ])
+    assert out["f"]["state"] == "busy"  # its own file
+    assert out["d"]["state"] == "idle"  # the newest that is not pinned
+    assert len(looked) <= 4
+    assert chat_record_import.newest_session_file(adapter, tmp_path / "none", without=set()) is None
+
+
 async def test_recorded_session_path_is_used(host_home, flag_on, make_agent, auth_client):
     """A chat whose session the record already knows (e.g. after a switch
     to another harness) reads that file."""

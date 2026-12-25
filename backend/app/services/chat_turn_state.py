@@ -226,14 +226,13 @@ def _mtime(path: Path) -> float:
 
 def _resolve(plan: list[dict[str, Any]]) -> dict[uuid.UUID, dict[str, Any]]:
     """File work for :func:`turn_states` (runs in a thread)."""
-    from app.services.chat_record_import import session_files
+    from app.services.chat_record_import import further_chat_files, newest_session_file
     from app.services.transcript_adapters import adapter_for
 
     out: dict[uuid.UUID, dict[str, Any]] = {}
     for group in plan:
         agent = group["agent"]
         adapter = tdir = active = None
-        by_native: dict[str, Path] | None = None
         if agent is not None:
             try:
                 adapter = adapter_for(agent)
@@ -256,18 +255,17 @@ def _resolve(plan: list[dict[str, Any]]) -> dict[uuid.UUID, dict[str, Any]]:
                         if pick is not None and adapter.session_id_for(pick) in group["pinned"]:
                             # The agent's newest session belongs to a further
                             # chat: the default chat's own newest file decides.
-                            if by_native is None:
-                                by_native = {adapter.session_id_for(p): p for p in session_files(adapter, tdir)}
-                            mine = [p for n, p in by_native.items() if n not in group["pinned"]]
-                            pick = max(mine, key=_mtime) if mine else None
+                            pick = newest_session_file(adapter, tdir, without=group["pinned"])
                         if pick is not None and adapter.transcript_allowed(agent, pick):
                             cands.append((pick, adapter.name))
                     elif item["native"] and item["native"] not in item["row_natives"]:
-                        if by_native is None:
-                            by_native = {adapter.session_id_for(p): p for p in session_files(adapter, tdir)}
-                        hit = by_native.get(item["native"])
-                        if hit is not None and adapter.transcript_allowed(agent, hit):
-                            cands.append((hit, adapter.name))
+                        # Looked up by its id: the list is loaded with every page, and
+                        # reading the agent's whole folder took a second for 337 sessions.
+                        hits = further_chat_files(agent, adapter, item["id"], item["native"])
+                        beside = tdir / f"{Path(item['native']).name}.jsonl"
+                        for hit in hits or ([beside] if beside.is_file() else []):
+                            if adapter.transcript_allowed(agent, hit):
+                                cands.append((hit, adapter.name))
                 except Exception:
                     logger.debug("turn state: session lookup failed", exc_info=True)
             cands = [c for c in cands if _mtime(c[0]) >= 0]
