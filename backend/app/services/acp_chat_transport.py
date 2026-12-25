@@ -254,18 +254,22 @@ class DockerCtlTransport:
     that is waited for — that belongs on the event loop, not in the
     tailer's shared thread pool."""
 
-    def __init__(self, slug: str, chat_id: str | None = None, *, sealed: bool = False):
+    def __init__(self, slug: str, chat_id: str | None = None, *, sealed: bool = False,
+                 container: str | None = None):
         """``chat_id``: a further chat of this agent (chats slice S2,
         ``acp_chat_chats``) — every op then names it (``chatId``) and the
         daemon runs it in that chat's own session. None = the agent's own
         chat; the request stays byte-identical to before.
 
         ``sealed``: the agent is a sealed place (ADR-110 PR 5) — its chat
-        daemon runs in ``mc-sealed-<slug>``, not ``mc-agent-<slug>``."""
+        daemon runs in ``mc-sealed-<slug>``, not ``mc-agent-<slug>``.
+
+        ``container``: the container by name, for a chat's place
+        (``services/places.py``, ``mc-place-<id>``)."""
         self._slug = slug
         self._chat_id = chat_id
         self._sealed = sealed
-        self._container = f"{'mc-sealed-' if sealed else 'mc-agent-'}{slug}"
+        self._container = container or f"{'mc-sealed-' if sealed else 'mc-agent-'}{slug}"
 
     @classmethod
     def for_agent(cls, agent, chat_id: str | None = None) -> "DockerCtlTransport":
