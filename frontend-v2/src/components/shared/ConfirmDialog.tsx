@@ -89,7 +89,7 @@ function DialogShell({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
-          className="fixed inset-0 z-[100] flex items-center justify-center px-4"
+          className="keyboard-frame fixed inset-0 z-[100] flex items-center justify-center px-4 py-4"
           style={{ background: alpha(C.scrim, 0.8) }}
           onClick={() => !loading && onCancel()}
         >
@@ -98,7 +98,7 @@ function DialogShell({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ type: "spring", stiffness: 300, damping: 26 }}
-            className="w-full max-w-md rounded-md flex flex-col overflow-hidden"
+            className="w-full max-w-md max-h-full rounded-md flex flex-col overflow-hidden"
             style={{
               background: "var(--color-bg-elevated)",
               border: "1px solid var(--color-border)",
@@ -110,9 +110,9 @@ function DialogShell({
             aria-label={title}
           >
             {/* v3 modal signature: 2px accent top edge */}
-            <div className="h-[2px] w-full" style={{ background: danger ? C.error : C.accent }} />
+            <div className="h-[2px] w-full shrink-0" style={{ background: danger ? C.error : C.accent }} />
 
-            <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
+            <div className="flex shrink-0 items-start justify-between gap-3 px-5 pt-4 pb-3">
               <div className="flex items-center gap-3 min-w-0">
                 {danger && (
                   <span
@@ -146,14 +146,14 @@ function DialogShell({
             </div>
 
             {(body || children) && (
-              <div className="px-5 pb-4 space-y-3 text-[13px] leading-relaxed" style={{ color: C.textSecondary }}>
+              <div className="min-h-0 overflow-y-auto px-5 pb-4 space-y-3 text-[13px] leading-relaxed" style={{ color: C.textSecondary }}>
                 {body && <div>{body}</div>}
                 {children}
               </div>
             )}
 
             <div
-              className="flex items-center justify-end gap-2 px-5 py-3"
+              className="flex shrink-0 items-center justify-end gap-2 px-5 py-3"
               style={{ borderTop: "1px solid var(--color-border-subtle)" }}
             >
               <button
@@ -258,6 +258,9 @@ export function PromptDialog({
             if (e.key === "Enter") submit();
           }}
           placeholder={placeholder}
+          // Never a person's name or a login: no contact or password autofill.
+          name="prompt-value"
+          autoComplete="off"
           autoFocus
           className="w-full px-2.5 py-2 rounded-md text-xs outline-none"
           style={{

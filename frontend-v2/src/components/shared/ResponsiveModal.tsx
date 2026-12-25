@@ -51,7 +51,7 @@ export function ResponsiveModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: prefersReducedMotion ? 0 : 0.15 }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
+          className="keyboard-frame fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         >
           {/* Backdrop — it covers the wrapper, so it is the click target for
@@ -78,7 +78,8 @@ export function ResponsiveModal({
             className={cn(
               "relative w-full flex flex-col overflow-hidden",
               // Mobile: full-width with margins, rounded top, max 92vh
-              "mx-2 rounded-t-md rounded-b-none max-h-[92dvh]",
+              // …and never taller than the part above the keyboard (keyboard-frame)
+              "mx-2 rounded-t-md rounded-b-none max-h-[min(92dvh,100%)]",
               // Desktop: centered, max-width, fully rounded
               "sm:mx-0 sm:max-w-[680px] sm:rounded-md sm:max-h-[88vh]",
               className

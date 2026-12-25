@@ -1375,6 +1375,41 @@ option {
   }
 }
 
+/* ── Windows and sheets above the keyboard (defect 25.12.2026) ──
+   Measured cause: iOS does not shrink the layout viewport for the keyboard,
+   it shrinks the visual viewport and may move it down (`offsetTop`). A layer
+   pinned with `fixed inset-0` keeps the full layout height, so "Rename chat"
+   stood centred with its field and buttons under the keyboard, and a bottom
+   sheet stood wholly under it. Nobody but the shell read `--keyboard-inset`.
+
+   `.keyboard-frame` goes on every shared full-screen layer (foundation
+   Dialog/Sheet viewport, ConfirmDialog, ResponsiveModal): the layer then
+   covers exactly the visible part, and the window inside is bounded by it
+   (`max-h-full` / `100%`) and scrolls there. `.keyboard-lift` is for a sheet
+   anchored to the bottom without such a layer (SlideOverPanel). Both values
+   are 0 without a keyboard, and the rules are phone-width only: the desktop
+   does not change. Unlayered, so they win over `inset-0`/`bottom-0`. One
+   rule per media block: the AppShell test checks each inset reference. */
+@media (max-width: 767px) {
+  .keyboard-frame {
+    top: var(--keyboard-top, 0px);
+    bottom: var(--keyboard-inset, 0px);
+  }
+}
+/* While the keyboard is open it covers the home indicator: a sheet in the
+   frame drops that padding and stands on the keyboard. */
+@media (max-width: 767px) {
+  .keyboard-frame .pb-safe {
+    padding-bottom: max(0.5rem, calc(env(safe-area-inset-bottom) - var(--keyboard-inset, 0px)));
+  }
+}
+@media (max-width: 767px) {
+  .keyboard-lift {
+    bottom: var(--keyboard-inset, 0px);
+    max-height: min(94dvh, calc(100dvh - var(--sheet-top-gap) - var(--keyboard-inset, 0px) - var(--keyboard-top, 0px)));
+  }
+}
+
 /* ── Icon action buttons (runtime/host rows) ────────────────────────────────
    Outlined by default so a row of them stays quiet; the semantic hue fills in
    only on hover. --action-hover is set per button by the component. */

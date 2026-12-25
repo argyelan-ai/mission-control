@@ -11,7 +11,7 @@
  * trigger on closing (Base UI).
  */
 
-import { useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { useSyncExternalStore, type ReactElement, type ReactNode, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
@@ -41,6 +41,8 @@ export interface OverlayProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   className?: string;
+  /** Dialog and sheet: the element that gets the focus on opening (a field). */
+  initialFocus?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }
 
@@ -48,18 +50,22 @@ const FADE = "transition-opacity duration-200 data-starting-style:opacity-0 data
 const POP = "transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] data-starting-style:scale-[0.98] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0";
 const PANEL = "ui-scope ui-focus-none hairline bg-ui-popover";
 
-function Sheet({ title, hideTitle, trigger, open, onOpenChange, className, children }: OverlayProps) {
+// On a phone the viewport carries `keyboard-frame` (globals.css): it then
+// covers only the part above the keyboard, and the panel inside is bounded by
+// it (`max-h-full`, `100%`) instead of the full window height.
+function Sheet({ title, hideTitle, trigger, open, onOpenChange, className, initialFocus, children }: OverlayProps) {
   const t = useTranslations("common");
   return (
     <DrawerPrimitive.Root open={open} onOpenChange={(next) => onOpenChange?.(next)}>
       {trigger ? <DrawerPrimitive.Trigger render={trigger} /> : null}
       <DrawerPrimitive.Portal>
         <DrawerPrimitive.Backdrop className={cn("ui-scope fixed inset-0 z-100 bg-ui-scrim", FADE)} />
-        <DrawerPrimitive.Viewport className="ui-scope fixed inset-0 z-100 flex items-end">
+        <DrawerPrimitive.Viewport className="ui-scope keyboard-frame fixed inset-0 z-100 flex items-end">
           <DrawerPrimitive.Popup
+            initialFocus={initialFocus}
             className={cn(
               PANEL,
-              "flex max-h-[calc(100dvh_-_max(52px,var(--sheet-top-gap)))] w-full translate-y-(--drawer-swipe-movement-y) flex-col rounded-t-2xl border-x-0 border-b-0 px-safe pb-safe",
+              "flex max-h-[calc(100%_-_max(52px,var(--sheet-top-gap)))] w-full translate-y-(--drawer-swipe-movement-y) flex-col rounded-t-2xl border-x-0 border-b-0 px-safe pb-safe",
               "transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-starting-style:translate-y-full data-ending-style:translate-y-full data-swiping:duration-0 data-swiping:select-none",
             )}
           >
@@ -80,14 +86,14 @@ export function Dialog(props: OverlayProps) {
   const t = useTranslations("common");
   const phone = usePhone();
   if (phone) return <Sheet {...props} />;
-  const { title, hideTitle, trigger, open, onOpenChange, className, children } = props;
+  const { title, hideTitle, trigger, open, onOpenChange, className, initialFocus, children } = props;
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => onOpenChange?.(next)}>
       {trigger ? <DialogPrimitive.Trigger render={trigger} /> : null}
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop className={cn("ui-scope fixed inset-0 z-100 bg-ui-scrim", FADE)} />
-        <DialogPrimitive.Viewport className="ui-scope fixed inset-0 z-100 flex items-center justify-center p-edge">
-          <DialogPrimitive.Popup className={cn(PANEL, POP, "flex max-h-full w-[460px] max-w-full flex-col overflow-hidden rounded-xl", className)}>
+        <DialogPrimitive.Viewport className="ui-scope keyboard-frame fixed inset-0 z-100 flex items-center justify-center p-edge">
+          <DialogPrimitive.Popup initialFocus={initialFocus} className={cn(PANEL, POP, "flex max-h-full w-[460px] max-w-full flex-col overflow-hidden rounded-xl", className)}>
             <div className={hideTitle ? "sr-only" : "flex shrink-0 items-center gap-2 pt-3 pr-3 pb-3 pl-5"}>
               <DialogPrimitive.Title className="min-w-0 flex-1 text-base font-semibold tracking-tight">{title}</DialogPrimitive.Title>
               {hideTitle ? null : <DialogPrimitive.Close render={<Button variant="ghost" size="icon-sm" aria-label={t("close")} />}><IconX stroke={1.75} /></DialogPrimitive.Close>}
