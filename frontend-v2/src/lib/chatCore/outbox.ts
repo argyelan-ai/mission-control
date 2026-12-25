@@ -84,6 +84,9 @@ export interface Draft {
   aim?: Aim | null;
   /** Uploaded already; the server keeps them for a day. */
   files: SentAttachment[];
+  /** Quoted from answers, whole, in the order chosen; they go out in front of
+   *  the text. Missing in a draft stored before quotes were kept apart. */
+  quotes?: string[];
 }
 export interface OtherDraft extends Draft {
   /** `""`: from before every tab had its own. */
@@ -173,8 +176,8 @@ function stopOf(json: string | null): HeldStop | null {
 function draftOf(stored: string | null): (Draft & { at: number }) | null {
   if (!stored) return null;
   try {
-    const d = JSON.parse(stored) as { text?: unknown; files?: unknown; at?: unknown; aim?: unknown } | null;
-    if (d && typeof d === "object" && typeof d.text === "string") return { text: d.text, files: attachments(d.files), at: Number(d.at) || 0, aim: aimOf(d.aim) };
+    const d = JSON.parse(stored) as { text?: unknown; files?: unknown; at?: unknown; aim?: unknown; quotes?: unknown } | null;
+    if (d && typeof d === "object" && typeof d.text === "string") return { text: d.text, files: attachments(d.files), at: Number(d.at) || 0, aim: aimOf(d.aim), quotes: strings(d.quotes) };
   } catch {
     // the bare text
   }
@@ -233,7 +236,7 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
     told: (what) => attempt((s) => s.getItem(toldKey(what)) !== null, false),
     setTold: (what) => write((s) => s.setItem(toldKey(what), "1")),
     draft: () => attempt((s) => draftOf(s.getItem(draftKey())), null) ?? { text: "", files: [] },
-    saveDraft: ({ text, files, aim }) => write((s) => (text || files.length ? s.setItem(draftKey(), JSON.stringify({ text, files, at: Date.now(), ...(aim ? { aim } : {}) })) : s.removeItem(draftKey()))),
+    saveDraft: ({ text, files, aim, quotes = [] }) => write((s) => (text || files.length || quotes.length ? s.setItem(draftKey(), JSON.stringify({ text, files, at: Date.now(), ...(aim ? { aim } : {}), ...(quotes.length ? { quotes } : {}) })) : s.removeItem(draftKey()))),
     otherDrafts: () =>
       attempt((s) => {
         const found: OtherDraft[] = [];
@@ -241,7 +244,7 @@ export function createOutbox(chatId: string, storage: Storage | null, userId: st
           const key = s.key(i) ?? "";
           const of = key === draftBase ? "" : key.startsWith(`${draftBase}.`) ? key.slice(draftBase.length + 1) : null;
           const draft = of === null || of === tab() ? null : draftOf(s.getItem(key));
-          if (draft && (draft.text.trim() || draft.files.length)) found.push({ ...draft, tab: of! });
+          if (draft && (draft.text.trim() || draft.files.length || draft.quotes?.length)) found.push({ ...draft, tab: of! });
         }
         return found.sort((a, b) => b.at - a.at);
       }, []),

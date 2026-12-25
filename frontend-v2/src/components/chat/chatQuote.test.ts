@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { appendQuote, toMarkdownQuote } from "./chatQuote";
+import { appendQuote, quotedPart, splitQuotes, toMarkdownQuote, withQuotes } from "./chatQuote";
 
 describe("toMarkdownQuote", () => {
   it("prefixes every line, keeping blank lines inside the quote", () => {
@@ -30,5 +30,49 @@ describe("appendQuote", () => {
 
   it("leaves the draft untouched when there is nothing to quote", () => {
     expect(appendQuote("keep", "   ")).toBe("keep");
+  });
+});
+
+describe("withQuotes", () => {
+  it("puts every quote as its own block, an empty line, then the reply", () => {
+    expect(withQuotes(["a\n\nb", "c"], "my reply")).toBe("> a\n>\n> b\n\n> c\n\nmy reply");
+  });
+
+  it("is the quote alone when nothing is typed, and the text alone without a quote", () => {
+    expect(withQuotes(["a"], "")).toBe("> a");
+    expect(withQuotes([], "just words")).toBe("just words");
+    expect(withQuotes(["  "], "x")).toBe("x");
+  });
+});
+
+describe("splitQuotes", () => {
+  it("takes back exactly what withQuotes put together", () => {
+    for (const [quotes, text] of [[["a\n\nb", "c"], "my reply"], [["one"], ""], [["  indented\nline"], "reply\n> later"]] as const)
+      expect(splitQuotes(withQuotes([...quotes], text))).toEqual({ quotes: [...quotes], text });
+  });
+
+  it("reads an older message that begins with '>' lines the same way", () => {
+    expect(splitQuotes(">first\n> second\n\n\nthe reply")).toEqual({ quotes: ["first\nsecond"], text: "the reply" });
+  });
+
+  it("leaves a '>' further down, and a text without a quote, as they are", () => {
+    expect(splitQuotes("Note:\n> keep this")).toEqual({ quotes: [], text: "Note:\n> keep this" });
+    expect(splitQuotes("a > b")).toEqual({ quotes: [], text: "a > b" });
+  });
+
+  it("does not cut a quote that runs on into the next line, as Markdown reads it", () => {
+    expect(splitQuotes("> a\nstill the quote")).toEqual({ quotes: [], text: "> a\nstill the quote" });
+    expect(splitQuotes("> a\n\n> b\nruns on")).toEqual({ quotes: ["a"], text: "> b\nruns on" });
+  });
+
+  it("is no quote when the '>' lines hold nothing", () => {
+    expect(splitQuotes(">\n> \n\nx")).toEqual({ quotes: [], text: ">\n> \n\nx" });
+  });
+});
+
+describe("quotedPart", () => {
+  it("drops empty lines at either end and is empty for whitespace", () => {
+    expect(quotedPart("\r\n\n  a\r\nb \n\n")).toBe("  a\nb ");
+    expect(quotedPart(" \n ")).toBe("");
   });
 });

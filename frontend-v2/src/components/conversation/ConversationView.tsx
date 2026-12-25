@@ -212,7 +212,7 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs, d
         {ring || actions ? <div className="flex shrink-0 items-center md:contents max-md:h-11 max-md:rounded-full max-md:bg-ui-secondary max-md:px-1 max-md:hairline empty:hidden">{ring}{actions}</div> : null}
       </header>
       <div aria-hidden className="pointer-events-none relative z-10 -mb-5 h-5 shrink-0 bg-linear-to-b from-ui-background to-transparent md:hidden" />
-      <LinkStrip chat={chat} typed={draft.text.trim()} onClose={session.dismissLink} />
+      <LinkStrip chat={chat} typed={draft.message()} onClose={session.dismissLink} />
       <Incomplete session={session} chat={chat} />
       {notice || chat.store.state?.paused ? <div role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{notice || t("paused")}</div> : null}
       <ChatId.Provider value={chatId}><MayWrite.Provider value={chat.store.state?.canSend !== false}><Paused.Provider value={!!chat.store.state?.paused}><ChatQuoteContext.Provider value={canQuote ? quoteInField : null}><Thread session={session} chat={chat} quiet={quiet} /></ChatQuoteContext.Provider></Paused.Provider></MayWrite.Provider></ChatId.Provider>

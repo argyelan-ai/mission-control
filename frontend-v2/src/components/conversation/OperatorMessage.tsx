@@ -26,6 +26,8 @@ import { plain } from "@/lib/chatCore/steps";
 import { reasonText, wordOf } from "./format";
 import { MayWrite, Paused } from "./PermissionCard";
 import { PictureGroup, SentFile } from "./Picture";
+import { SentQuote } from "./Quote";
+import { splitQuotes } from "@/components/chat/chatQuote";
 
 const STROKE = 1.75;
 /** A message begins something new: more room above it than between its parts. */
@@ -33,8 +35,11 @@ const ARTICLE = "flex flex-col items-end gap-1 not-first:pt-4";
 /** Sending the same again cannot help here. */
 const NEEDS_EDIT = new Set(["too_long", "install_blocked", "session_command_blocked", "message_id_conflict", "message_withdrawn", "attachment_unknown", "attachments_unsupported", "attachment_not_delivered", "bad_text", "empty"]);
 
-function Bubble({ text, cut, attachments, tone, className }: { text: string; cut?: boolean; attachments: SentAttachment[]; tone?: "pale" | "failed"; className?: string }) {
+/** A quote the message begins with stands above the operator's own words, as a
+ *  quote; the text is what was sent, so copying it gives the Markdown. */
+function Bubble({ text: sent, cut, attachments, tone, className }: { text: string; cut?: boolean; attachments: SentAttachment[]; tone?: "pale" | "failed"; className?: string }) {
   const t = useTranslations("conversation.message");
+  const { quotes, text } = splitQuotes(sent);
   return (
     <div className={cn("flex max-w-[85%] min-w-0 flex-col gap-2 rounded-xl bg-ui-muted px-3.5 py-2 text-base leading-relaxed", tone === "failed" && "hairline border-ui-destructive/50", tone === "pale" && "text-ui-muted-foreground", className)}>
       {attachments.length ? (
@@ -46,6 +51,7 @@ function Bubble({ text, cut, attachments, tone, className }: { text: string; cut
           </ul>
         </PictureGroup>
       ) : null}
+      {quotes.map((quote, at) => <SentQuote key={at} text={quote} />)}
       {text ? (
         <Clamp more={t("more")} less={t("less")}>
           <p className="whitespace-pre-wrap wrap-anywhere">{text}{cut ? " …" : ""}</p>

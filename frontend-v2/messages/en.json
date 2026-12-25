@@ -7038,6 +7038,7 @@
       },
       "escAgain": "Esc again stops the agent",
       "placeholderEmpty": "What is it about?",
+      "removeQuote": "Remove quote",
       "stopOpen": "Stop not confirmed: nobody can say whether it arrived"
     },
     "dictation": {

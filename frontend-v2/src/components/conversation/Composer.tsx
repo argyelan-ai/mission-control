@@ -35,6 +35,7 @@ import { clock, fileReason } from "./format";
 import { isForThisView } from "@/lib/chatCore/timeline";
 import { isAnswerable, isDecidable } from "./PermissionCard";
 import { freeField } from "./question";
+import { DraftQuotes } from "./Quote";
 
 const STROKE = 1.75;
 const MAX_ROWS = 8;
@@ -276,7 +277,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const { work, items } = chat.timeline;
   const runs = chat.timeline.since !== null;
   const can = chat.store.state?.capabilities;
-  const something = draft.text.trim() !== "" || draft.files.length > 0;
+  const something = draft.text.trim() !== "" || draft.files.length > 0 || draft.quotes.length > 0;
   const stopping = work !== null && chat.stopping === work;
   const locked = runs && can?.queue === "no";
 
@@ -296,9 +297,10 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const stands = useRef(isFor);
   if (!answering) stands.current = isFor;
   const textFor = stands.current;
+  // A quote begins the text as well: what was quoted before is not the answer by itself.
   const type = (next: string) => {
-    if (!next.trim()) setAim(null);
-    else if (!draft.text.trim()) setAim(ask && free ? { key: ask.key, fingerprint: ask.request.fingerprint ?? null, sure: true } : null);
+    if (!next.trim() && !draft.quotes.length) setAim(null);
+    else if (!draft.text.trim() && !draft.quotes.length) setAim(ask && free ? { key: ask.key, fingerprint: ask.request.fingerprint ?? null, sure: true } : null);
     draft.setText(next);
   };
   const speech = useSpeechPrefs();
@@ -375,7 +377,8 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   };
   // The answer arrived, only its confirmation did not: the entry shows it.
   const arrived = aim ? chat.answered.get(aim.key) : undefined;
-  const text = draft.text.trim();
+  /** What would go out: the quotes in front of the typed words. */
+  const text = draft.message();
   useEffect(() => {
     if (arrived && Object.values(arrived).includes(text)) clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `clear` is new with every render
@@ -452,7 +455,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     session.sentHere();
     answeredHere();
     // The words stay in the field until the question has them.
-    if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() }, ask.request.fingerprint)) {
+    if (await session.answer(ask.key, "accept", { [free]: text }, ask.request.fingerprint)) {
       draft.clear();
       setMention(null);
       setCommand(null);
@@ -462,7 +465,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const send = () => {
     if (!canSend) return;
     if (textFor === "answer") return void answer();
-    session.send(draft.text.trim(), draft.ready);
+    session.send(text, draft.ready);
     setMention(null);
     setCommand(null);
     draft.clear();
@@ -478,7 +481,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     }
     setAnswering(true);
     if (await session.answer(ask.key, "cancel", undefined, ask.request.fingerprint)) {
-      session.send(draft.text.trim(), draft.ready);
+      session.send(text, draft.ready);
       setMention(null);
       setCommand(null);
       draft.clear();
@@ -624,6 +627,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
       <div className={cn(ROW, "shrink-0 pb-safe md:mb-3")}>
       <div data-composer className="@container relative z-20 ui-focus-within rounded-xl max-md:rounded-3xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />
+        <DraftQuotes quotes={draft.quotes} onRemove={draft.removeQuote} />
         {mentionVisible ? (
           <FileMention id={mentionListId} files={mentionFiles} status={mentionStatus} truncated={mentionTruncated} active={mentionHighlight} onHover={setMentionIndex} onSelect={selectMention} />
         ) : commandVisible && command ? (
