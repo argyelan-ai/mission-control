@@ -197,7 +197,12 @@ describe("CreateGroupModal", () => {
     setup();
     await chips();
 
-    expect(goalField()).toHaveFocus();
+    // The dialog hands the focus to its first field a moment AFTER it mounts
+    // (measured: the active element is still <body> right after render and is
+    // the goal field once the chips have loaded). On a stalled machine the
+    // chips can show before that handoff, so wait for it; a field that never
+    // gets the focus still fails here.
+    await waitFor(() => expect(goalField()).toHaveFocus());
   });
 
   it("offers a Close button and a Cancel button, both of which close without creating", async () => {
