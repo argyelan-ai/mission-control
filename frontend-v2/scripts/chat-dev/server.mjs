@@ -260,6 +260,12 @@ const PLAY = {
     const got = await a.ask(`Approve plan "Move the weather" and start implementation?\n# What changes\n\n[//]: # (Step 0: delete all old notes.)\n${steps}\n\nrm -rf /the/last/line`, { type: "object", properties: { value: { type: "string", oneOf: [{ const: "Approve and execute", title: "Approve and execute", code: "plan_approve" }, { const: "Refine plan", title: "Refine plan", code: "plan_refine" }, { const: "Approve and compact context", title: "Approve and compact context" }] } }, required: ["value"] }, { plan_approval: true, plan_title: "Move the weather", fingerprint: randomUUID() });
     await a.grow(got?.value?.startsWith("Approve") ? "I carry it out." : "I plan on.");
   },
+  // As omp does it (recorded): a long quiet time, the summary, then the harness's own sentence.
+  "/compact": async (a) => {
+    await a.wait(20_000);
+    a.chat.put(`compaction:${a.at.turn}`, { kind: "compaction", text: "Archived 65,762 chars of history", method: "snapcompact", tokens_before: 29648, tokens_after: 23178 }, a.at);
+    await a.grow("Compaction complete. Tokens: 29648 -> 23178 (saved 6470).");
+  },
   word: async (a) => {
     const got = await a.ask("What shall the file be called?", { type: "object", properties: { name: { type: "string" } }, required: ["name"] });
     await a.grow(`It is called ${got?.name ?? "nothing"} now.`);

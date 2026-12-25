@@ -50,10 +50,10 @@ const ROW = "mx-auto w-full max-w-[728px] px-4 md:px-6";
 const OPEN = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-esc-open]";
 
 /** `waited`: the time the operator took for a question is not the agent's. */
-function WorkingFor({ since, waited }: { since: string; waited: number }) {
+function WorkingFor({ since, waited, compacting }: { since: string; waited: number; /** Summarising the chat. */ compacting: boolean }) {
   const t = useTranslations("conversation.composer");
   useNow(1000);
-  return <span className="tabular-nums">{t("working", { clock: clock(serverNow() - Date.parse(since) - waited) })}</span>;
+  return <span className="tabular-nums">{t(compacting ? "compacting" : "working", { clock: clock(serverNow() - Date.parse(since) - waited) })}</span>;
 }
 
 /** A mouse or a trackpad: taking the focus opens no keyboard over the chat. */
@@ -150,7 +150,11 @@ function Status({ chat, quiet, text, gone, canAnswer, asks, elsewhere, onAnswer,
   // Hidden for a while: what it was then is no news.
   else if (chat.rereading) line = null;
   else if (quiet !== null) line = <span className="min-w-0 flex-1">{t("composer.quiet", { seconds: quiet })}</span>;
-  else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} waited={waited} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
+  else {
+    // While a stop is under way nothing claims the summary any more.
+    const compacting = !!since && chat.timeline.compacting && chat.stopping === null;
+    line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" tone={compacting ? "info" : "primary"} />{since ? <WorkingFor since={since} waited={waited} compacting={compacting} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
+  }
   const choices = !!text && (!stopUnconfirmed || text === "gone");
   if (!line && !stop && !choices) return null;
   // With a very large font and a keyboard open there is room for the choices or

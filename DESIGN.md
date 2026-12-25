@@ -148,9 +148,9 @@ This system explicitly rejects: the generic AI-tool purple, color gradients, neo
 
 ### Colors
 - **Ground:** warm near-black, one step per layer: `sidebar` → `background` (page) → `card` → `popover` → `secondary` → `muted` (hover, selected, tracks). Light: warm paper, cards lighter than the page.
-- **Text:** `foreground`, `muted-foreground`, `dim`. All three, and `ok`, `warn`, `destructive`, are ≥ 4.5:1 on every ground in both themes.
+- **Text:** `foreground`, `muted-foreground`, `dim`. All three, and `ok`, `warn`, `destructive`, `info`, are ≥ 4.5:1 on every ground in both themes.
 - **One accent: bone** (`primary`, #EBE8DE). It marks the one primary button of a screen and what is running right now, nothing else. In light, bone and ink swap places: the primary button is ink on paper. **Selection is neutral** (`muted` + a stronger line), never the accent.
-- **Colour means status** (`ok`, `warn`, `destructive`), always with a word or an icon. No clay, no cyan.
+- **Colour means status** (`ok`, `warn`, `destructive`), always with a word or an icon. No clay, no cyan. **`info`** is a calm blue (never cyan or turquoise) for one state only: the chat is being summarised ("Compacting"); it colours the small moving sign beside that word, never the word or a surface.
 - **The one exception to the Zero-Purple rule:** the effort slider runs from grey over lavender to violet and may glow (operator decision 2026-12-22). `--ui-effort-*` is used in `EffortSlider.tsx` and nowhere else.
 - **Light is derived** from the same roles and is not accepted by the operator yet; no screen ships it before the operator has seen it.
 

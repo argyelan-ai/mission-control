@@ -22,7 +22,7 @@ import { Guard } from "./Guard";
 import { Prose } from "./Prose";
 import { PermissionCard, isAnswerable } from "./PermissionCard";
 import { QuestionCard, type AnswerFn } from "./QuestionCard";
-import { StepRow, stepVerb } from "./StepRow";
+import { NoteText, StepRow, stepVerb } from "./StepRow";
 import { STEP_ICON } from "./stepIcons";
 import { between, duration } from "./format";
 import { useHold } from "./useHold";
@@ -33,7 +33,7 @@ function useLabel(item: TurnItem, stopping: boolean, stopOpen: boolean, silent: 
   const t = useTranslations("conversation");
   const { turn } = item;
   if (!turn) return "";
-  if (turn.status === "running") return stopping ? t("composer.stopping") : stopOpen ? t("turn.stopOpen") : item.waiting.length ? t("composer.waiting") : lost ? t(lost === "connection" ? "turn.cutOff" : "turn.wasWorking") : silent ? t("turn.silent") : t("turn.working");
+  if (turn.status === "running") return stopping ? t("composer.stopping") : stopOpen ? t("turn.stopOpen") : item.waiting.length ? t("composer.waiting") : lost ? t(lost === "connection" ? "turn.cutOff" : "turn.wasWorking") : silent ? t("turn.silent") : item.compacting ? t("turn.compacting") : t("turn.working");
   if (turn.code === "stop_incomplete") return t("turn.stopOpen");
   const ms = turn.beginning === "unknown" ? null : between(turn.began ?? turn.ts, turn.ended_at);
   const key = turn.reason === "cancelled" ? "stopped" : turn.reason === "error" || turn.reason === "interrupted" ? "broken" : "worked";
@@ -41,11 +41,12 @@ function useLabel(item: TurnItem, stopping: boolean, stopOpen: boolean, silent: 
   return t(`turn.${key}`, { duration: duration(t, Math.max(0, ms - waitedFor(item.steps, Date.parse(turn.ended_at ?? "")))) });
 }
 
-function HeaderIcon({ item, frozen }: { item: TurnItem; frozen: boolean }) {
+/** `calm`: nothing in the way of the summary (a stop, a question, silence): the blue sign. */
+function HeaderIcon({ item, frozen, calm }: { item: TurnItem; frozen: boolean; calm: boolean }) {
   const turn = item.turn!;
   if (turn.status === "running") {
     if (item.waiting.length) return <IconHandStop aria-hidden className="size-3.5" stroke={STROKE} />;
-    return frozen ? <span aria-hidden className="mx-1 size-1.5 rounded-full bg-ui-muted-foreground" /> : <Spinner />;
+    return frozen ? <span aria-hidden className="mx-1 size-1.5 rounded-full bg-ui-muted-foreground" /> : <Spinner tone={item.compacting && calm ? "info" : "primary"} />;
   }
   const Done = turn.reason === "cancelled" ? IconPlayerStop : turn.reason === "error" || turn.reason === "interrupted" ? IconAlertCircle : IconCircleCheck;
   return <Done aria-hidden className="size-3.5" stroke={STROKE} />;
@@ -54,7 +55,8 @@ function HeaderIcon({ item, frozen }: { item: TurnItem; frozen: boolean }) {
 /** What the operator has to know without opening anything: it changed more than
  *  this turn. It stands under the turn, not in its chain. */
 const IN_SIGHT = new Set(["agent_ended_by_stop", "memory_cut"]);
-const inSight = (s: TurnItem["steps"][number]) => s.note?.kind === "notice" && IN_SIGHT.has(s.note.code ?? "");
+/** A summary of the chat changes what the model knows from here on: in sight too. */
+const inSight = (s: TurnItem["steps"][number]) => (s.note?.kind === "notice" && IN_SIGHT.has(s.note.code ?? "")) || s.note?.kind === "compaction";
 
 /** In the words of today's chat: what happened, and what it means for the rest. */
 function News({ code }: { code: string }) {
@@ -194,7 +196,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
               onClick={(e) => hold(e.currentTarget, () => setChoice(!open))}
               className={cn("-ml-1.5 flex min-h-8 w-fit max-w-full items-center gap-2 rounded-md px-1.5 text-left text-sm touch:min-h-11", done.length > 0 && "hover:bg-ui-muted", item.waiting.length ? "text-ui-warn" : running ? "text-ui-foreground" : "text-ui-muted-foreground")}
             >
-              <HeaderIcon item={item} frozen={frozen} />
+              <HeaderIcon item={item} frozen={frozen} calm={!stopping && !stopOpen && !silent && !lost} />
               <span className="min-w-0">{label}</span>
               <span className="sr-only"> · {at}</span>
               {done.length ? (
@@ -232,7 +234,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
           ) : null}
         </div>
       ) : null}
-      {news.map((s) => <News key={s.key} code={(s.note as { code: string }).code} />)}
+      {news.map((s) => (s.note?.kind === "compaction" ? <p key={s.key} data-news="compaction" className="text-sm text-ui-muted-foreground"><NoteText note={s.note} /></p> : <News key={s.key} code={(s.note as { code: string }).code} />))}
       {steps.some((s) => s.request?.undelivered) ? <p className="text-sm text-ui-warn">{t("step.undelivered")}</p> : null}
       {item.waiting.map((w) => (isAnswerable(w.request) || w.request.plan_approval ? <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><QuestionCard id={w.key} inField={w.key === fieldQuestion} request={w.request} onAnswer={onAnswer} /></Guard> : <Guard key={w.key} of={w.request} instead={<p className="text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><PermissionCard id={w.key} request={w.request} onAnswer={onAnswer} /></Guard>))}
       {away && newAnswer >= 0 ? <Divider>{away.label}</Divider> : null}

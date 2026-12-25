@@ -157,6 +157,9 @@ export interface RequestEvent extends Base, Recorded {
 export interface CompactionEvent extends Base {
   kind: "compaction";
   text?: string | null;
+  /** The size of the context before and after, as the harness counted it. */
+  tokens_before?: number | null;
+  tokens_after?: number | null;
 }
 
 /** Something is missing here. `lost: null` = nobody knows how much. */
