@@ -16,7 +16,8 @@ names its place (``mcplace_<place id>_<secret>``), so a lookup reads one
 vault row and compares SHA-256 digests in constant time; a token whose place
 row is gone is refused even if its vault row were left behind.
 
-Nothing issues a token outside tests yet; the manager (P5) will.
+The manager (``services/places.py``) issues one at a place's first start and
+hands the clear text to the guard only.
 """
 from __future__ import annotations
 
@@ -73,6 +74,12 @@ async def issue(session: AsyncSession, place: ChatPlace) -> str:
         description="MC token of a chat's place; held by the place guard only (ADR-121 §5)",
     )
     return raw
+
+
+async def token_of(session: AsyncSession, place_id: uuid.UUID) -> str | None:
+    """The clear text of ``place_id``'s token, for the guard's list only."""
+    secret = await _secret(session, place_id)
+    return safe_decrypt(secret.encrypted_value) if secret else None
 
 
 async def resolve(session: AsyncSession, raw: str) -> ChatPlace | None:

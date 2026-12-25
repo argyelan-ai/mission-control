@@ -124,6 +124,7 @@ from app.services.runtime_pulse import runtime_pulse
 from app.services.heads.sync import heads_sync
 from app.services.checklist_todo_sync import chat_todo_sync
 from app.services.chat_reset_audit import chat_reset_audit
+from app.services.places import places_loop
 from app.services.chat_core.ingest import journal_ingester
 from app.services.chat_record_import import chat_record_sync
 from app.services.knowledge_import import knowledge_sync
@@ -218,6 +219,7 @@ async def start_background_services(app: Any) -> None:
     # /clear MC sent, and records the resets nobody in MC asked for (a
     # daemon restart that could not resume, new_session from outside MC).
     await chat_reset_audit.start()
+    await places_loop.start()  # ADR-121: a place per chat — reconcile + quiet clock
     # MC's own chat record (ADR-103): sweeps every agent's session files into
     # the record — the live sink only writes while a chat is open. Idles
     # while CHAT_RECORD_ENABLED is off.
@@ -312,6 +314,7 @@ async def stop_background_services(app: Any) -> None:
     await _timed_stop("heads_sync", heads_sync.stop())
     await _timed_stop("chat_todo_sync", chat_todo_sync.stop())
     await _timed_stop("chat_reset_audit", chat_reset_audit.stop())
+    await _timed_stop("places_loop", places_loop.stop())
     await _timed_stop("journal_ingester", journal_ingester.stop())
     await _timed_stop("chat_record_sync", chat_record_sync.stop())
     await _timed_stop("knowledge_sync", knowledge_sync.stop())

@@ -565,8 +565,12 @@ class Settings(BaseSettings):
     # CHAT_CORE_MODE. Goes 30 days after the switch (ADR-117 §10).
     chat_core_mode: Literal["off", "shadow", "on"] = "off"
     # A place per chat (ADR-121): new chats get a place of their own. Env
-    # PLACES_PER_CHAT; nothing reads it before the manager is built.
+    # PLACES_PER_CHAT; the manager (services/places.py) runs only while it is
+    # on, except that its first round turns off what is still on.
     places_per_chat: bool = False
+    # Seconds between the place manager's rounds (reconcile, quiet clock),
+    # in the background-services process. Env PLACES_INTERVAL; 0 = no loop.
+    places_interval: int = 60
     # Do the omp agents write a chat journal (docs/specs/chat-journal.md)?
     # Env OMP_ACP_CHAT_JOURNAL. The containers read the same line of .env
     # themselves (compose_renderer); MC needs the value for sealed places,
