@@ -801,6 +801,7 @@
     "model_usage_events",
     "model_usage_harvest_state",
     "notifications",
+    "places",
     "planner_messages",
     "project_phases",
     "projects",
