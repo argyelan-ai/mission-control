@@ -88,10 +88,13 @@ export default function ToastRenderer() {
   const visible = notifications.filter((n) => !n.dismissed).slice(-MAX_VISIBLE);
 
   return (
+    // Above every window (z-110 over the overlays' z-100) and usable there: a
+    // modal window closes only on a press on its own backdrop, and aria-live
+    // keeps the toasts out of the window's aria-hidden.
     <div
       role="status"
       aria-live="polite"
-      className="fixed toast-corner z-[100] flex flex-col gap-2 w-[360px] max-w-[calc(100vw-2rem)]"
+      className="fixed toast-corner z-[110] flex flex-col gap-2 w-[360px] max-w-[calc(100vw-2rem)]"
     >
       <AnimatePresence initial={false}>
         {visible.map((n) => (

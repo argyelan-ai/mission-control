@@ -56,7 +56,7 @@ function DialogShell({
   // behind stays harmless. Esc cancels; Tab reaches the buttons.
   const text = useRef<HTMLDivElement>(null);
   return (
-    <Dialog title={title} open={open} onOpenChange={(next) => !next && !loading && onCancel()} initialFocus={form ? undefined : text}>
+    <Dialog title={title} open={open} locked={loading} onOpenChange={(next) => !next && onCancel()} initialFocus={form ? undefined : text}>
       <div ref={text} tabIndex={-1} className="ui-focus-none flex flex-col gap-3 text-sm text-ui-muted-foreground outline-none">
         {body && <div>{body}</div>}
         {children}
@@ -114,6 +114,8 @@ export function PromptDialog({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    // Enter submits the form even when the button is disabled: empty and busy block here too.
+    if (rest.loading || value.trim().length === 0) return;
     const err = validate?.(value) ?? null;
     if (err) {
       setError(err);

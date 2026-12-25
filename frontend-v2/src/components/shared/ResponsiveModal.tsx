@@ -1,12 +1,14 @@
 "use client";
 
 import { Dialog, usePhone } from "@/components/foundation/Overlay";
+import { cn } from "@/lib/utils";
 
 interface ResponsiveModalProps {
   open: boolean;
   onClose: () => void;
   children: React.ReactNode;
-  /** Desktop window only (its width, e.g. `sm:max-w-md`); the phone sheet is full width. */
+  /** Desktop window only (its width, e.g. `sm:max-w-md` or `lg:max-w-[980px]`,
+   *  narrower or wider than the 680 px default); the phone sheet is full width. */
   className?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
@@ -43,7 +45,8 @@ export function ResponsiveModal({
       dismissible={dismissOnOutside}
       open={open}
       onOpenChange={(next) => !next && onClose()}
-      className={phone ? undefined : `w-[680px] ${className ?? ""}`}
+      // Full width up to 680 px; a caller's max-width wins (cn merges it).
+      className={phone ? undefined : cn("w-full max-w-[680px]", className)}
     >
       {children}
     </Dialog>

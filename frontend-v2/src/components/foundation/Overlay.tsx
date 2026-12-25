@@ -11,7 +11,7 @@
  * trigger on closing (Base UI).
  */
 
-import { useSyncExternalStore, type ReactElement, type ReactNode, type RefObject } from "react";
+import { useRef, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
@@ -46,16 +46,21 @@ export interface OverlayProps {
   /** The content brings its own heading and spacing; the overlay gives only the
    *  shell, named by `labelledBy` or else by `title` (as aria-label). */
   bare?: boolean;
-  /** Dialog and sheet: false keeps it open on a click outside (a form); Esc still closes. */
+  /** Dialog and sheet: false keeps it open on a click outside and, on the
+   *  phone, on a swipe down (a form: the draft stays); Esc still closes. */
   dismissible?: boolean;
+  /** Dialog and sheet: refuses every close (Esc, outside, swipe) while true,
+   *  e.g. while the action it asked for is running. */
+  locked?: boolean;
   /** The element that opens it. Leave out and drive `open` instead. */
   trigger?: ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   className?: string;
   /** Dialog and sheet: what gets the focus on opening (a field). By default a
-   *  field that focused itself keeps it, then a `bare` window's first field,
-   *  else the first button or the panel. */
+   *  field that focused itself keeps it; a `bare` window gives it to its first
+   *  field (mouse and keyboard only), else to the panel itself, never to an
+   *  action; any other window to its first button. */
   initialFocus?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }
@@ -69,21 +74,45 @@ const PANEL = "ui-scope ui-focus-none hairline bg-ui-popover";
 export const OVERLAY_SHEET = cn(PANEL, "ui-lift-sheet rounded-t-2xl border-x-0 border-b-0");
 export const OVERLAY_WINDOW = cn(PANEL, "ui-lift-dialog rounded-xl");
 
-// A field that focused itself on mounting (autoFocus) keeps the focus. A bare
-// window (older content that focused its field in an effect, before the panel
-// was there) gives it to its first field, with a mouse and keyboard only. Otherwise the default: the first
-// tabbable element or the panel.
+// A field that focused itself on mounting (autoFocus) keeps the focus, if it
+// sits in THIS window (a window below has its own panel). A bare window (older
+// content that focused its field in an effect, before the panel was there)
+// gives it to its first field, with a mouse and keyboard only; otherwise to
+// the panel itself: its first tabbable element may be an action ("Stop and
+// switch") that one Enter would set off. Other windows: the default.
 const FIELD = "input:not([disabled]):not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea:not([disabled]), select:not([disabled])";
-function startFocus(bare?: boolean) {
+function startFocus(panel: RefObject<HTMLElement | null>, bare?: boolean) {
   return (): boolean | HTMLElement => {
-    if (document.activeElement?.closest("[data-overlay-panel]")) return false;
-    // Never on a finger device: a focused field would raise the keyboard
-    // over a sheet the person only opened to look or pick.
-    if (!bare || window.matchMedia?.("(pointer: coarse)").matches) return true;
-    const panels = document.querySelectorAll<HTMLElement>("[data-overlay-panel]");
-    return panels[panels.length - 1]?.querySelector<HTMLElement>(FIELD) ?? true;
+    const own = panel.current;
+    if (own && own.contains(document.activeElement)) return false;
+    if (!bare) return true;
+    // Never a field on a finger device: it would raise the keyboard over a
+    // sheet the person only opened to look or pick.
+    const coarse = !!window.matchMedia?.("(pointer: coarse)").matches;
+    return (!coarse && own?.querySelector<HTMLElement>(FIELD)) || own || true;
   };
 }
+
+interface CloseDetails {
+  reason: string;
+  cancel: () => void;
+}
+/** One gate for every close: refused while locked, and a click outside or a
+ *  swipe when the window is not dismissible. A refused swipe lets the sheet
+ *  spring back (Base UI resets it on cancel). */
+export function closeGate(onOpenChange: OverlayProps["onOpenChange"], dismissible: boolean, locked?: boolean) {
+  return (next: boolean, details: CloseDetails) => {
+    if (!next) {
+      const pointer = details.reason === "outside-press" || details.reason === "swipe";
+      if (locked || (pointer && !dismissible)) {
+        details.cancel();
+        return;
+      }
+    }
+    onOpenChange?.(next);
+  };
+}
+
 /** How a window is named: its title row, its own heading, or its title as a label. */
 function naming(title: string, labelledBy?: string, bare?: boolean) {
   if (labelledBy) return { "aria-labelledby": labelledBy };
@@ -93,18 +122,20 @@ function naming(title: string, labelledBy?: string, bare?: boolean) {
 // On a phone the viewport carries `keyboard-frame` (globals.css): it then
 // covers only the part above the keyboard, and the panel inside is bounded by
 // it (`max-h-full`, `100%`) instead of the full window height.
-function Sheet({ title, hideTitle, labelledBy, bare, dismissible = true, trigger, open, onOpenChange, className, initialFocus, children }: OverlayProps) {
+function Sheet({ title, hideTitle, labelledBy, bare, dismissible = true, locked, trigger, open, onOpenChange, className, initialFocus, children }: OverlayProps) {
   const t = useTranslations("common");
+  const panel = useRef<HTMLDivElement>(null);
   const head = !hideTitle && !labelledBy && !bare;
   return (
-    <DrawerPrimitive.Root open={open} onOpenChange={(next) => onOpenChange?.(next)} disablePointerDismissal={!dismissible}>
+    <DrawerPrimitive.Root open={open} onOpenChange={closeGate(onOpenChange, dismissible, locked)} disablePointerDismissal={!dismissible}>
       {trigger ? <DrawerPrimitive.Trigger render={trigger} /> : null}
       <DrawerPrimitive.Portal>
         <DrawerPrimitive.Backdrop data-testid="overlay-backdrop" className={cn("ui-scope fixed inset-0 z-100 bg-ui-scrim", FADE)} />
         <DrawerPrimitive.Viewport className="ui-scope keyboard-frame fixed inset-0 z-100 flex items-end">
           <DrawerPrimitive.Popup
+            ref={panel}
             data-overlay-panel=""
-            initialFocus={initialFocus ?? startFocus(bare)}
+            initialFocus={initialFocus ?? startFocus(panel, bare)}
             {...naming(title, labelledBy, bare)}
             className={cn(
               OVERLAY_SHEET,
@@ -130,16 +161,17 @@ function Sheet({ title, hideTitle, labelledBy, bare, dismissible = true, trigger
 export function Dialog(props: OverlayProps) {
   const t = useTranslations("common");
   const phone = usePhone();
+  const panel = useRef<HTMLDivElement>(null);
   if (phone) return <Sheet {...props} />;
-  const { title, hideTitle, labelledBy, bare, dismissible = true, trigger, open, onOpenChange, className, initialFocus, children } = props;
+  const { title, hideTitle, labelledBy, bare, dismissible = true, locked, trigger, open, onOpenChange, className, initialFocus, children } = props;
   const head = !hideTitle && !labelledBy && !bare;
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={(next) => onOpenChange?.(next)} disablePointerDismissal={!dismissible}>
+    <DialogPrimitive.Root open={open} onOpenChange={closeGate(onOpenChange, dismissible, locked)} disablePointerDismissal={!dismissible}>
       {trigger ? <DialogPrimitive.Trigger render={trigger} /> : null}
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop data-testid="overlay-backdrop" className={cn("ui-scope fixed inset-0 z-100 bg-ui-scrim", FADE)} />
         <DialogPrimitive.Viewport className="ui-scope keyboard-frame fixed inset-0 z-100 flex items-center justify-center p-edge">
-          <DialogPrimitive.Popup data-overlay-panel="" initialFocus={initialFocus ?? startFocus(bare)} {...naming(title, labelledBy, bare)} className={cn(OVERLAY_WINDOW, POP, "flex max-h-full w-[460px] max-w-full flex-col overflow-hidden", className)}>
+          <DialogPrimitive.Popup ref={panel} data-overlay-panel="" initialFocus={initialFocus ?? startFocus(panel, bare)} {...naming(title, labelledBy, bare)} className={cn(OVERLAY_WINDOW, POP, "flex max-h-full w-[460px] max-w-full flex-col overflow-hidden", className)}>
             {labelledBy || bare ? null : (
               <div className={head ? "flex shrink-0 items-center gap-2 pt-3 pr-3 pb-3 pl-5" : "sr-only"}>
                 <DialogPrimitive.Title className="min-w-0 flex-1 text-base font-semibold tracking-tight">{title}</DialogPrimitive.Title>
