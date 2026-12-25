@@ -46,6 +46,8 @@ def _doc_from_run(args: list[str], image_ids: dict[str, str]) -> dict:
             host["PidsLimit"] = int(next(it))
         elif arg == "--memory":
             host["Memory"] = int(next(it))
+        elif arg == "--cpu-shares":
+            host["CpuShares"] = int(next(it))
         elif arg == "--restart":
             host["RestartPolicy"] = {"Name": next(it)}
         elif arg == "--entrypoint":

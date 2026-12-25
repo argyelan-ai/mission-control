@@ -21,6 +21,8 @@ from app.services.sealed_workloads import is_credential_name
 #: the agent user holds none of them.
 CAPABILITIES = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID")
 PIDS_LIMIT = 512
+#: Far below the default (1024): a place may use what is free, MC goes first.
+CPU_SHARES = 128
 MEMORY_LIMIT_BYTES = 1024 ** 3  # measured: idle 0.2-0.24 GiB, working at most 0.24 GiB
 ENTRYPOINT = "/usr/local/bin/place-entrypoint"
 SOCKETS_VOLUME = "mc-place-sockets"
@@ -88,7 +90,8 @@ class Template:
         for cap in CAPABILITIES:
             args += ["--cap-add", cap]
         args += ["--security-opt", "no-new-privileges", "--pids-limit", str(PIDS_LIMIT),
-                 "--memory", str(MEMORY_LIMIT_BYTES), "--restart", "no", "--entrypoint", ENTRYPOINT]
+                 "--memory", str(MEMORY_LIMIT_BYTES), "--cpu-shares", str(CPU_SHARES),
+                 "--restart", "no", "--entrypoint", ENTRYPOINT]
         for m in self.mounts():
             spec = f"type={m['Type']},src={m['Source']},dst={m['Target']}"
             if m.get("Subpath"):
@@ -132,6 +135,8 @@ def check_place_inspect(doc: Mapping[str, Any], t: Template, image_id: str | Non
         v.append("pids_limit")
     if host.get("Memory") != MEMORY_LIMIT_BYTES:
         v.append("memory_limit")
+    if host.get("CpuShares") != CPU_SHARES:
+        v.append("cpu_shares")
     if (host.get("RestartPolicy") or {}).get("Name") not in ("no", ""):
         v.append("restart_policy")
     for key, bad in (("PidMode", "pid_mode_set"), ("UsernsMode", "userns_mode_set"),

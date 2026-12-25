@@ -474,6 +474,7 @@ _DEVIATIONS = {
                                            lambda o: o + ["seccomp=unconfined"]),
     "pids_limit": _mutate(("HostConfig", "PidsLimit"), 0),
     "memory_limit": _mutate(("HostConfig", "Memory"), 0),
+    "cpu_shares": _mutate(("HostConfig", "CpuShares"), 0),
     "restart_policy": _mutate(("HostConfig", "RestartPolicy"), {"Name": "always"}),
     "pid_mode_set": _mutate(("HostConfig", "PidMode"), "host"),
     "devices_present": _mutate(("HostConfig", "Devices"), [{"PathOnHost": "/dev/kvm"}]),
