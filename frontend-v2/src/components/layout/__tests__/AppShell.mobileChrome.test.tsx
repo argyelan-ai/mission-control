@@ -47,7 +47,6 @@ vi.mock("../MobileNav", () => ({
 // shell — its count and recent-chat hooks are stubbed so nothing fetches.
 vi.mock("@/hooks/useWaitingCount", () => ({ useWaitingCount: () => 2 }));
 vi.mock("@/hooks/useKeyboardOpen", () => ({ useKeyboardOpen: () => false }));
-vi.mock("../ChatDrawer", () => ({ ChatDrawer: () => null, DrawerButton: () => null }));
 vi.mock("../ChatSidebar", () => ({ ChatSidebar: () => null }));
 vi.mock("../WorkspaceSwitcher", () => ({ __esModule: true, default: () => null }));
 vi.mock("../StatusBar", () => ({ __esModule: true, default: () => null }));
@@ -77,9 +76,9 @@ describe("AppShell — mobileChromeless", () => {
     ["scrolling page", {}],
     ["full-height page", { fullHeight: true }],
     ["chat screen", { fullHeight: true, mobileHideAppBar: true }],
-  ])("renders no bottom dock on the phone (%s) — the drawer is the one menu", async (_name, props) => {
-    // Operator decision 04.12.2026: Chat · Models · Knowledge and the badge
-    // live in the drawer behind the sidebar icon; nothing sits at the bottom.
+  ])("renders no bottom bar and no menu of its own on the phone (%s)", async (_name, props) => {
+    // Operator picture 25.12.2026: every way to the pages stands on the
+    // overview (`/chats`) alone; the shell draws none.
     const { container } = render(<AppShell {...props}>inhalt</AppShell>);
     await screen.findByText("inhalt");
     expect(screen.queryByTestId("mobile-tab-bar")).toBeNull();

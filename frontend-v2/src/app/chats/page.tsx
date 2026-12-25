@@ -1,16 +1,19 @@
 "use client";
 
 /**
- * `/chats` — the chats list as a page of its own (operator template
- * 24.12.2026, `navigation/neu-handy-liste.png`). On the phone it is the home
- * of the app and the page beneath a chat opened from this list or from outside
- * the app (a link, a typed address): the chat's back arrow and the system's
- * edge swipe (browser back, which no script can stop inside an installed web
- * app) land here, never on the old sessions page. A chat opened by a link from
- * inside the app goes back to the page it came from.
+ * `/chats` — the phone's one overview (operator picture 25.12.2026,
+ * `navigation/eine-uebersicht`). Every page starts here and every back arrow
+ * and system edge swipe (browser back, which no script can stop inside an
+ * installed web app) lands here: a page and a chat opened from outside stand
+ * on it (lib/chatHistory.ts). A chat opened by a link from inside the app goes
+ * back to the page it came from, that page back to here.
  *
- * Head: the menu button (the sheet with every page; the edge swipe opens the
- * same sheet here), the title, search and new chat. Then the list.
+ * Head: the brand's name, search and new chat. Then one scroll area: the ways
+ * (the user's main pages after Chat and More, which unfolds the rest in
+ * place — MainNavRows, the desktop column's part), a thin line, the chats
+ * (Needs you, Pinned, Today, Yesterday …) and the regular jobs as one quiet
+ * block. Fixed at the bottom: Talk to Jarvis and Settings (OverviewFoot).
+ * No tab bar, no floating menu.
  * On the desktop the same list stands in the left column; the room beside it
  * only says to pick one.
  */
@@ -20,7 +23,10 @@ import { useTranslations } from "next-intl";
 import AppShell from "@/components/layout/AppShell";
 import { ChatList, NEW_CHAT_HREF } from "@/components/layout/ChatList";
 import { JobsBlock } from "@/components/layout/JobsBlock";
+import { MainNavRows } from "@/components/layout/MainNavRows";
+import { OverviewFoot } from "@/components/layout/OverviewFoot";
 import { HEAD_ACTION, PhoneHead } from "@/components/layout/PhoneHead";
+import { BRAND, brandName } from "@/lib/brand";
 import { useAppStore } from "@/lib/store";
 
 function ChatsPage() {
@@ -34,7 +40,8 @@ function ChatsPage() {
       <div className="ui-scope md:hidden flex flex-col flex-1 min-h-0 bg-ui-background" data-chats-page data-testid="chats-page">
         <PhoneHead
           testId="chats-head"
-          title={t("chatList")}
+          back={false}
+          title={brandName(BRAND)}
           actions={
             <>
               <button
@@ -52,12 +59,19 @@ function ChatsPage() {
             </>
           }
         />
-        <div className="ui-scope flex-1 min-h-0 overflow-y-auto px-2 [scrollbar-width:none]" data-testid="chats-scroll">
-          <ChatList />
-        </div>
-        <div className="pb-safe-bottom">
+        {/* One scroll area between the head and the floor: the ways scroll
+            away with the chats. */}
+        <div className="ui-scope flex-1 min-h-0 overflow-y-auto [scrollbar-width:none]" data-testid="chats-scroll">
+          <nav aria-label={t("mainNav")} data-testid="overview-ways" className="px-2">
+            <MainNavRows phone withoutChats />
+          </nav>
+          <div aria-hidden data-testid="overview-line" className="mx-5 mt-2 border-t border-ui-border" />
+          <div className="px-2">
+            <ChatList />
+          </div>
           <JobsBlock />
         </div>
+        <OverviewFoot />
       </div>
       <div className="hidden md:flex flex-1 items-center justify-center px-8">
         <p className="text-sm text-ui-muted-foreground" data-testid="chats-pick-one">

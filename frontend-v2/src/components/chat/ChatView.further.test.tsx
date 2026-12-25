@@ -51,7 +51,7 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/hooks/useIsAdmin", () => ({ useIsAdmin: () => true }));
 const navMock = vi.hoisted(() => ({ params: new URLSearchParams() }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => navMock.params }));
-vi.mock("@/components/layout/ChatDrawer", () => ({ DrawerButton: () => null }));
+vi.mock("@/components/layout/BackToOverview", () => ({ BackToOverview: () => null }));
 vi.mock("@/components/voice/VoiceWidget", () => ({ VoiceButton: () => null }));
 // The live voice dock wraps only the agent's own composer — marked, so a
 // test can see which of the two composers stands.

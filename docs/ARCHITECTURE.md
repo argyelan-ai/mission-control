@@ -1715,7 +1715,7 @@ All ADRs in `docs/decisions/`:
 - **2026-12-04** — **Settings › Navigation (ADR-107, PR C2).** Each user places every page in the
   navigation (at most six rows, ordered; desktop drag, phone ↑/↓), under More, or hidden; stored
   per user as `nav.layout` in `user_settings` through the existing settings routes, repaired by
-  `resolveLayout` on read; one order for the desktop column and the phone drawer. Every menu
+  `resolveLayout` on read; one order for the desktop column and the phone's overview (`/chats`). Every menu
   surface shows a page's menu name; Cmd-K finds every page. New Settings sections take their body
   from `SECTION_BODIES`. The unmounted legacy `Sidebar.tsx`, `QuickSheet.tsx`, `NAV_TREE`,
   `NAV_ITEMS`, the pinned routes in the app store and `sheetPages` are gone.

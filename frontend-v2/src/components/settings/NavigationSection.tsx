@@ -4,7 +4,7 @@
  * Settings › Navigation (ADR-107 §5) — the user composes the main menu.
  *
  * Every `nav.page` entry stands here with one of three places: in the
- * navigation (the rows of the desktop column and the phone drawer), under
+ * navigation (the rows of the desktop column and of the phone's overview), under
  * More, or hidden. "Hidden" only takes the menu entry away — the route and
  * Cmd-K keep working. Chat is required (movable, never hidden); Inbox can be
  * moved but not hidden (approvals arrive there); at most MAIN_MAX rows.

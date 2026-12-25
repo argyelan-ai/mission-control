@@ -5,7 +5,7 @@
  * The rows themselves are `nav.page` entries (extensionPoints/navPages.ts,
  * ADR-107) placed in main by lib/navLayout.ts — the default, or the user's
  * layout from Settings › Navigation (hooks/useNavLayout.ts); `MainNavRows`
- * renders them in the desktop column and in the phone drawer (ChatDrawer.tsx).
+ * renders them in the desktop column and on the phone's overview (`/chats`).
  * The pages placed under More sit on the More page (/more, `morePages`).
  * Frozen pages (nav.ts `FROZEN_ITEMS`) are not offered anywhere.
  *

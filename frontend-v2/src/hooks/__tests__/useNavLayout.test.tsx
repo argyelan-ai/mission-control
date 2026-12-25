@@ -64,7 +64,8 @@ describe("useNavLayout", () => {
     api.get.mockResolvedValue({ key: NAV_LAYOUT_SETTING_KEY, value: mine });
     const { result } = setup();
     await waitFor(() => expect(mainIds(result)).toEqual(["knowledge", "chat", "models"]));
-    expect(result.current.layout.off.map((p) => p.id)).toEqual(["insights"]);
+    // Benchmark is missing from the stored value: it takes its default, off.
+    expect(result.current.layout.off.map((p) => p.id)).toEqual(["insights", "bench"]);
     await waitFor(() => expect(JSON.parse(localStorage.getItem(navLayoutCacheKey("u1"))!)).toEqual(mine));
   });
 

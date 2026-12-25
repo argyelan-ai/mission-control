@@ -120,12 +120,12 @@ const navMock = vi.hoisted(() => ({ params: new URLSearchParams() }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => navMock.params,
 }));
-// The drawer button needs the shell's MobileNavProvider; its own behaviour is
-// tested in components/layout/__tests__/ChatDrawer.test.tsx. Here only where
-// the chat header puts it.
-vi.mock("@/components/layout/ChatDrawer", () => ({
-  DrawerButton: ({ className = "" }: { className?: string }) => (
-    <button type="button" aria-label="Open chats" data-testid="drawer-button" className={className} />
+// The back arrow to the overview has its own tests
+// (components/layout/__tests__/usePageHops.test.tsx). Here only where the chat
+// header puts it and that it takes the chat's own back.
+vi.mock("@/components/layout/BackToOverview", () => ({
+  BackToOverview: ({ className = "", onBack }: { className?: string; onBack?: () => void }) => (
+    <button type="button" aria-label="Back to overview" data-testid="back-to-overview" className={className} onClick={onBack} />
   ),
 }));
 // The real VoiceButton hangs off <VoiceProvider>, which builds a LiveKit room
@@ -1332,16 +1332,20 @@ describe("ChatView", () => {
     expect(screen.queryByRole("button", { name: "Back to chats" })).not.toBeInTheDocument();
   });
 
-  // Variant C (operator decision 2026-11-18): the chats are one tap away in
-  // the drawer — the sidebar icon replaces the back chevron on the phone.
-  it("puts the drawer icon where the back chevron was — phone only", () => {
+  // Operator picture 25.12.2026 (`eine-uebersicht`): the back arrow to the
+  // overview stands first in the header on the phone, and it is the chat's
+  // own back (the same step as the system's edge swipe).
+  it("puts the back arrow first in the header — phone only — and it takes the chat's back", async () => {
     mockUseChatStream.mockReturnValue(mkStream());
-    renderChatView({ onBack: vi.fn() });
+    const onBack = vi.fn();
+    renderChatView({ onBack });
     const header = screen.getByTestId("chat-header");
-    const drawer = within(header).getByTestId("drawer-button");
-    expect(drawer.className).toContain("md:hidden");
-    expect(header.firstElementChild).toBe(drawer);
+    const arrow = within(header).getByTestId("back-to-overview");
+    expect(arrow.className).toContain("md:hidden");
+    expect(header.firstElementChild).toBe(arrow);
     expect(screen.queryByRole("button", { name: "Back to chats" })).toBeNull();
+    await userEvent.click(arrow);
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it("shows the running task as one quiet row that links to the task", () => {
@@ -2462,15 +2466,15 @@ describe("ChatView", () => {
       mockUseChatStream.mockReturnValue(mkStream());
     });
 
-    // Variant C: the title sits left next to the drawer icon, in the flow,
-    // with one muted subline under it (it was centred and absolute before).
-    it("Variant A: only the name, left of the drawer icon — no sub-line", () => {
+    // The title sits right of the back arrow, in the flow (it was centred
+    // and absolute before).
+    it("Variant A: only the name, right of the back arrow — no sub-line", () => {
       mockUseChatStream.mockReturnValue(mkStream({ state: { kind: "state", status: "idle", prompt: null } }));
       renderChatView({ onBack: vi.fn() });
       const title = screen.getByTestId("chat-header-title");
       expect(title.className).not.toContain("absolute");
       expect(title.className).toContain("flex-1");
-      expect(title.previousElementSibling).toBe(screen.getByTestId("drawer-button"));
+      expect(title.previousElementSibling).toBe(screen.getByTestId("back-to-overview"));
       expect(within(title).queryByTestId("chat-header-subline")).toBeNull();
       expect(title.textContent).toBe("Cody");
     });
@@ -2554,10 +2558,10 @@ describe("ChatView", () => {
       // phone sheets (options/context) hang their top edge on it. If the header had
       // grown, a strip of conversation would remain under the sheet.
       renderChatView({ onBack: vi.fn() });
-      // Both 44-px buttons reach into the header's padding — the drawer icon
-      // (w-11 h-11, ChatDrawer.tsx) as much as the options button.
+      // Both 44-px buttons reach into the header's padding — the back arrow
+      // (size-11, BackToOverview.tsx) as much as the options button.
       expect(phoneLabeled("Chat options").className).toContain("-m-1");
-      expect(screen.getByTestId("drawer-button").className).toContain("-m-1");
+      expect(screen.getByTestId("back-to-overview").className).toContain("-m-1");
       expect(GLOBALS_CSS).toContain(
         "--mobile-chat-topbar-h: calc(env(safe-area-inset-top) + 3.6875rem)"
       );
@@ -2572,7 +2576,7 @@ describe("ChatView", () => {
       expect(h1.style.color).toBe(C.textPrimary);
     });
 
-    // Variant C: the header carries only drawer icon, title and ⋯. Voice in a
+    // The header carries only the back arrow, title and ⋯. Voice in a
     // chat is the composer's live-voice mic (ADR-102); the assistant's mic
     // stays in the app bar of every other page.
     it("carries no voice mic in the header any more", () => {
@@ -2981,8 +2985,8 @@ describe("ChatView — one header on the phone", () => {
     const { container } = renderChatView({ onBack: noop });
     expect(container.querySelector("[data-testid='detail-action-bar']")).toBeNull();
     expect(screen.queryByRole("button", { name: /^reply$|antworten/i })).toBeNull();
-    // Variant C: no back button at all — the drawer icon replaced it.
-    expect(screen.queryAllByRole("button", { name: /back|zurück/i })).toEqual([]); // lang-de-ok: bilingual label regex
+    // One back control: the arrow to the overview.
+    expect(screen.queryAllByRole("button", { name: /back|zurück/i })).toEqual([screen.getByTestId("back-to-overview")]); // lang-de-ok: bilingual label regex
   });
 });
 

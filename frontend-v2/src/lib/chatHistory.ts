@@ -15,9 +15,9 @@ import { CHATS_HREF } from "./appStart";
  *
  * Desktop shows list and chat side by side; it keeps one entry per link.
  *
- * On the phone that list entry shows as the chat drawer over the chat (the
- * same drawer as the header's sidebar icon, lib/chatDrawerStore.ts), not
- * the old full-screen list; dismissing it goes forward to the chat again.
+ * The list (`/chats`) is the phone's one overview: every other page stands on
+ * it too, so back and the edge swipe always land there (`pageHop`,
+ * `leaveForOverview` below).
  */
 
 export type ChatKind = "agent" | "group" | "head";
@@ -136,6 +136,55 @@ export function forgetRoutes(): void {
  *  one. Without this the chat's back went a step back into nothing. */
 export function dropRoute(url: string): void {
   if (routes[routes.length - 1] === url) routes.pop();
+}
+
+/* ── Pages stand on the overview ──
+ * On the phone every page's back arrow and the system's edge swipe lead to
+ * the overview (`/chats`). The edge swipe is the browser's back, so the entry
+ * beneath a page must be the overview: a link from one page to another page
+ * takes the place of the page it leaves instead of piling up on it
+ * (components/layout/usePageHops.ts). A step into the same page (a detail)
+ * and a chat are pushed: back returns to the page, then to the overview. */
+
+/** Addresses that are a chat, not a page (their own back rules above). */
+const CHAT_PATHS = new Set(["/chat", "/sessions", "/conversation"]);
+
+const ORIGIN = "http://app.invalid";
+
+/** How a link from `from` to `to` moves on the phone. */
+export function pageHop(from: string, to: string): "push" | "replace" | "overview" {
+  let a: URL;
+  let b: URL;
+  try {
+    a = new URL(from, ORIGIN);
+    b = new URL(to, ORIGIN);
+  } catch {
+    return "push";
+  }
+  if (b.origin !== ORIGIN || a.pathname === CHATS_HREF) return "push";
+  if (b.pathname === CHATS_HREF) return "overview";
+  if (CHAT_PATHS.has(b.pathname)) return "push";
+  const section = (path: string) => path.split("/")[1] ?? "";
+  return section(a.pathname) === section(b.pathname) ? "push" : "replace";
+}
+
+/** This document came back to history already in place (a reload, back or
+ *  forward into it): the entries beneath it are the app's. */
+function historyInPlace(): boolean {
+  try {
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    return (nav?.type === "reload" || nav?.type === "back_forward") && window.history.length > 1;
+  } catch {
+    return false;
+  }
+}
+
+/** The back arrow of a page: pop to the overview beneath, never push a second
+ *  copy of it. With nothing of the app beneath, the overview takes the page's
+ *  place. */
+export function leaveForOverview(router: { back: () => void; replace: (href: string, opts?: { scroll?: boolean }) => void }, here: string): void {
+  if (appPageBehind(here) || historyInPlace()) router.back();
+  else router.replace(CHATS_HREF, { scroll: false });
 }
 
 /** The route before the current one was the chats list (the sessions page

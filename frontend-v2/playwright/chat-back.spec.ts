@@ -72,8 +72,8 @@ async function expectChatsList(page: Page) {
 
 async function goHome(page: Page) {
   await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
-  // No bottom dock since 04.12.2026 — the app bar's drawer button is the shell's sign of life.
-  await expect(page.getByTestId("drawer-button").first()).toBeVisible({ timeout: 60_000 });
+  // The start is the overview (`/chats`): its ways are the shell's sign of life.
+  await expect(page.getByTestId("overview-ways")).toBeVisible({ timeout: 60_000 });
 }
 
 test.beforeAll(async ({ browser }) => {

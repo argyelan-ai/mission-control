@@ -123,8 +123,7 @@ function PaletteLayer({ onClose }: { onClose: () => void }) {
   const debounced = useDebounced(query.trim(), MESSAGE_SEARCH_DEBOUNCE_MS);
   const typing = query.trim().length > 0;
 
-  // Focus after the opener let go: the phone drawer closes in the same
-  // click and hands focus back to its button on unmount.
+  // Focus after the opener let go (its click may still move focus).
   useEffect(() => {
     inputRef.current?.focus();
   }, []);

@@ -10,7 +10,6 @@ import { api, getToken, getStoredUser, setStoredUser } from "@/lib/api";
 import { SETUP_PATH, shouldRedirectToSetup } from "@/lib/firstRun";
 import { StatusEdge } from "./StatusEdge";
 import MobileNav, { MobileNavProvider } from "./MobileNav";
-import { ChatDrawer } from "./ChatDrawer";
 import { ChatSidebar } from "./ChatSidebar";
 import CommandPalette from "@/components/shared/CommandPalette";
 import ToastRenderer from "@/components/shared/ToastRenderer";
@@ -19,6 +18,7 @@ import { FloatingVoiceCall } from "@/components/voice/live/VoiceLiveCall";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { noteRoute } from "@/lib/chatHistory";
 import { useAppPlace } from "./useAppPlace";
+import { usePageHops } from "./usePageHops";
 import { loginHref } from "@/lib/loginReturn";
 
 // Refresh the signed-in user from the server once per page load. The stored
@@ -73,7 +73,7 @@ export default function AppShell({
    *  contributes anything at all (`md:hidden`). */
   mobileChromeless?: boolean;
   /** Phone: only the top app bar steps aside — the screen brings its own
-   *  head that carries the drawer's sidebar icon or a back link (chat
+   *  head that carries the back arrow to the overview or its own back (chat
    *  header, benchmark result; DESIGN.md K12, a sticky bar never comes as a
    *  third bar). Only with `fullHeight`. Such a screen also owns its floor:
    *  the shell reserves no home-indicator strip below it (the chat's
@@ -95,6 +95,8 @@ export default function AppShell({
   }, [pathname]);
   // Remembered for the next start; a page loaded straight stands on the list.
   useAppPlace(pathname);
+  // Phone: a link from page to page keeps the overview beneath (back lands there).
+  usePageHops();
   useBoardsBootstrap(authorized);
 
   // Auth guard
@@ -180,13 +182,9 @@ export default function AppShell({
 
       <StatusEdge />
 
-      {/* Phone: top app bar (wordmark + voice) */}
+      {/* Phone: the page's head — back arrow to the overview, title, action.
+          The overview (`/chats`) carries the phone's navigation itself. */}
       {!mobileChromeless && <MobileNav showBar={!mobileHideAppBar} title={mobileTitle} action={mobileAction} />}
-
-      {/* Phone: the chat drawer — the one phone menu (operator decision
-          2026-11-18, variant A's menu), opened by the sidebar icon in the
-          chat header and in the app bar. md:hidden inside. */}
-      <ChatDrawer />
 
       {/* Desktop: one column — the chats, then Chat · Models · Knowledge,
           More and the user (components/layout/ChatSidebar.tsx). The Shell v4
@@ -248,9 +246,7 @@ export default function AppShell({
         )}
         {/* A live voice call whose chat is not on screen: compact bar —
             phone: in the flow at the bottom edge (covers nothing);
-            desktop: a small card bottom-right over the page. No bottom dock
-            below it any more: the phone's one menu is the drawer behind the
-            sidebar icon (operator decision 04.12.2026). */}
+            desktop: a small card bottom-right over the page. */}
         <FloatingVoiceCall />
       </div>
 

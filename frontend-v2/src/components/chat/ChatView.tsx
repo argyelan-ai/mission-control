@@ -72,7 +72,7 @@ import { DirectorySheet } from "./DirectorySheet";
 import { reachableCount } from "@/lib/comms";
 import { ChatHeaderSubline, isTurnRunning } from "./ChatHeaderSubline";
 import { chatModelId, useChatBox } from "./chatBox";
-import { DrawerButton } from "@/components/layout/ChatDrawer";
+import { BackToOverview } from "@/components/layout/BackToOverview";
 import { setOpenChat } from "@/components/layout/useChatList";
 import { furtherChatLabel, newChatIdOf, sendToChat, useRecordChat } from "./useRecordChat";
 import { takeHandedMessages } from "@/lib/chatList";
@@ -162,7 +162,7 @@ export const MOBILE_HEADER_METRICS = {
  * How much room the header row on a phone needs on the left and right for its buttons.
  * Since variant A "name only" (operator 01.12.2026) only "…" is on the
  * right — no state dot, no "ended" word any more (the
- * status line above the input says that). On the left the drawer button.
+ * status line above the input says that). On the left the back arrow.
  */
 export function headerSideReservation(opts: { hasBack: boolean }): { left: number; right: number } {
   const M = MOBILE_HEADER_METRICS;
@@ -1614,7 +1614,7 @@ export function ChatView({
           className="relative flex items-center gap-2 pl-1 pr-2 md:px-4 py-2 md:py-3 pt-safe-top md:pt-3 shrink-0 bg-[var(--color-bg-surface)] md:bg-transparent"
           style={{ borderColor: C.border }}
         >
-          <DrawerButton className="md:hidden -m-1" />
+          <BackToOverview onBack={onBack} className="md:hidden -m-1" />
           <h1 className="flex-1 min-w-0 truncate text-sm leading-tight font-medium" style={{ color: C.textPrimary }}>
             {tCockpit("newChat")}
           </h1>
@@ -1679,11 +1679,10 @@ export function ChatView({
             speed and "ended" stand in the status line above the composer;
             the Chat/Terminal switch and "N reachable" live behind ⋯.
 
-            Phone: the sidebar icon that opens the chat drawer (variant C +
-            A's menu, operator decision 2026-11-18) is the way back — every
-            other chat is one tap away there. Desktop: the shell's left
-            column shows the list, so no button. */}
-        <DrawerButton className="md:hidden -m-1" />
+            Phone: the back arrow to the overview (operator picture
+            25.12.2026), the same step as the system's edge swipe. Desktop:
+            the shell's left column shows the list, so no button. */}
+        <BackToOverview onBack={onBack} className="md:hidden -m-1" />
 
         <div data-testid="chat-header-title" className="flex-1 min-w-0 flex items-center">
           {/* The chat's name is the page's h1 (a11y). 14 px, weight 500. */}

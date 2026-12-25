@@ -33,13 +33,3 @@ export function navBadgeCount(kind: NavBadgeKind | undefined, counts: NavBadgeCo
 export function behindMoreCount(pages: readonly { menu?: { badge?: NavBadgeKind } }[], counts: NavBadgeCounts): number {
   return pages.reduce((n, p) => n + navBadgeCount(p.menu?.badge, counts), 0);
 }
-
-/** The menu button's dot: what the menu can show as a number — the sum of the
- *  badges of the pages it lists (main and More). A number the menu does not
- *  draw (a page the user switched off) never lights the dot. */
-export function menuDotCount(
-  layout: { main: readonly { menu?: { badge?: NavBadgeKind } }[]; more: readonly { menu?: { badge?: NavBadgeKind } }[] },
-  counts: NavBadgeCounts,
-): number {
-  return behindMoreCount([...layout.main, ...layout.more], counts);
-}
