@@ -226,7 +226,7 @@ async def test_lead_reassign_ordering_sees_fresh_assignee_not_stale_copy(client,
     test_task_status_postgres.py, which pins the identical
     `lock_task`/`populate_existing` primitive for the `status` field).
     Postgres lane only (`@pytest.mark.postgres`): the concurrent write
-    needs NullPool's genuinely separate connection — see conftest.py's
+    needs a genuinely separate connection — see conftest.py's
     "Test engine" section on why the SQLite lane's shared connection makes
     identity-map traps like this look harmless.
     """

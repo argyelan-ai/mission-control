@@ -135,7 +135,7 @@ async def test_with_for_update_does_not_refresh_identity_map(session: AsyncSessi
     async with AsyncSession(test_engine, expire_on_commit=False) as a:
         loaded = (await a.exec(select(Task).where(Task.id == task.id))).scalar_one()
         assert loaded.status == "in_progress"
-        # Concurrent writer on its own connection (NullPool → real 2nd tx).
+        # Concurrent writer on its own connection (open at the same time → real 2nd tx).
         async with test_engine.begin() as conn:
             await conn.execute(
                 text("UPDATE tasks SET status = 'done' WHERE id = :id"), {"id": task.id}
