@@ -200,4 +200,26 @@ describe("a chat that is not made yet", () => {
     expect(create).toHaveBeenCalledTimes(1);
     s.stop();
   });
+
+  it("the server has the first line but its answer was lost: the chat opens all the same, and the next new chat is another one", async () => {
+    real.send.mockRejectedValue(new Unreachable("answer lost"));
+    const known = { ...real, message: vi.fn(async () => ({ delivery: { state: "queued" } })) };
+    const s = new ChatSession("new-a1", draftTransport({ agentId: "a1", create, open: () => known as unknown as Transport }), { storage: window.localStorage, online: () => true, newId: () => "id1" });
+    s.start();
+    await vi.waitFor(() => expect(s.getSnapshot().store.loaded).toBe(true));
+    s.send("hello", []);
+    await vi.waitFor(() => expect(s.getSnapshot().newChat).toBe("chat-1"));
+    expect(s.getSnapshot().outbox).toEqual([]);
+    s.stop();
+    real.send.mockResolvedValue({ delivery: null, duplicate: false });
+    await make().send(msg({ messageId: "m2" }));
+    expect(create.mock.calls[1][0]).not.toBe(create.mock.calls[0][0]);
+  });
+
+  it.each(["withdrawn", "dismissed"])("a first line the server gave back (%s) opens no chat", async (state) => {
+    const t = draftTransport({ agentId: "a1", create, open: () => ({ ...real, message: async () => ({ delivery: { state } }) }) as unknown as Transport });
+    real.send.mockRejectedValueOnce(new Unreachable("lost"));
+    await expect(t.send(msg())).rejects.toBeInstanceOf(Unreachable);
+    expect(await t.message("m1")).toEqual({ delivery: { state } });
+  });
 });

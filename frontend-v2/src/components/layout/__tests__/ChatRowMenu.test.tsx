@@ -45,6 +45,7 @@ const data = vi.hoisted(() => ({
   hostAgents: [] as unknown[],
   groups: [] as unknown[],
   recordChats: [] as Record<string, unknown>[],
+  coreOn: false,
 }));
 const calls = vi.hoisted(() => ({
   deleteChat: vi.fn(),
@@ -71,7 +72,7 @@ vi.mock("@/lib/api", () => ({
     },
     heads: { list: vi.fn(async () => ({ runs: [] })) },
     chatRecord: {
-      listChats: vi.fn(async () => ({ chats: data.recordChats, enabled: true })),
+      listChats: vi.fn(async () => ({ chats: data.recordChats, enabled: true, coreOn: data.coreOn })),
       deleteChat: calls.deleteChat,
       restoreChat: calls.restoreChat,
       updateChat: calls.updateChat,
@@ -148,6 +149,7 @@ beforeEach(() => {
     { id: "a2", name: "Bench video", status: "idle", last_task_activity_at: iso(0, 8), last_seen_at: new Date().toISOString() },
   ];
   data.groups = [{ id: "g1", name: "Launch room", status: "idle", created_at: iso(0, 7), last_message: null }];
+  data.coreOn = false;
   data.recordChats = [
     { id: "d-1", title: "Recipe rework", legacyAgentId: "a1", agentDefault: true, archived: false, pinned: false, lastActivityAt: iso(0, 9) },
     { id: "c-2", title: "Recipe rework", harness: "omp", legacyAgentId: "a1", agentDefault: false, archived: false, pinned: false, lastActivityAt: iso(0, 10), createdAt: iso(0, 9) },
@@ -491,6 +493,26 @@ describe("critic findings 28.11.2026", () => {
     await userEvent.type(input, "Recipe rework{Enter}");
     expect(calls.updateChat).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toHaveTextContent("Pick a name other than the agent's");
+  });
+
+  it("deleting the open chat of the core goes to the chat list, not into an older chat of its agent", async () => {
+    const { setOpenChat } = await import("../useChatList");
+    nav.pathname = "/chat";
+    act(() => setOpenChat("c-2"));
+    try {
+      data.coreOn = true;
+      data.recordChats = data.recordChats.map((c) => ({ ...c, core: true }));
+      wrap();
+      await waitFor(() => expect(more("chat:c-2")).toBeTruthy());
+      fireEvent.click(more("chat:c-2")!);
+      fireEvent.click(within(screen.getByRole("menu")).getByText("Delete"));
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+      await waitFor(() => expect(calls.deleteChat).toHaveBeenCalledWith("c-2"));
+      expect(nav.replace).toHaveBeenLastCalledWith("/chats");
+    } finally {
+      act(() => setOpenChat(null));
+      nav.pathname = "/models";
+    }
   });
 
   it("undo after deleting the open chat brings the operator back into it", async () => {

@@ -139,7 +139,14 @@ export function draftTransport({ agentId, create, open = httpTransport }: DraftO
       // `/new` and `/clear` name the chat they opened: that one is shown.
       return { ...taken, newChat: taken.newChat ?? { id } };
     },
-    message: async (messageId) => (made ? (await made.catch(() => null))?.at.message(messageId) ?? null : null),
+    message: async (messageId) => {
+      const chat = await made?.catch(() => null);
+      const known = (await chat?.at.message(messageId)) ?? null;
+      if (!chat || !known || ["withdrawn", "dismissed"].includes(known.delivery?.state ?? "")) return known;
+      // Taken, only the answer to `send` was lost: the same end as there.
+      writeKept(agentId, null);
+      return { ...known, newChat: { id: chat.id } };
+    },
     answer: async () => {},
     again: async () => {
       throw new Refused(409, "unsupported");

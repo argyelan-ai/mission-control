@@ -216,6 +216,8 @@ export interface DictationOptions {
   text: string;
   /** Writes the draft and moves the caret to `caret`. */
   put: (text: string, caret: number) => void;
+  /** The chat is left while live words show: the draft with them, for that chat. */
+  onLeave?: (text: string) => void;
   /** Where the caret stands in the field, if it is known. */
   caret: () => number | null;
   platform: Platform;
@@ -229,7 +231,7 @@ export interface DictationOptions {
   keyterms?: readonly string[];
 }
 
-export function useDictation({ scope, text, put, caret, platform, language, smooth, provider = null, keyterms = [] }: DictationOptions) {
+export function useDictation({ scope, text, put, onLeave, caret, platform, language, smooth, provider = null, keyterms = [] }: DictationOptions) {
   const [state, setState] = useState<DictationState>({ kind: "idle" });
   const [line, setLine] = useState<Line | null>(null);
   const [after, setAfter] = useState<After | null>(null);
@@ -299,8 +301,17 @@ export function useDictation({ scope, text, put, caret, platform, language, smoo
     setAfter(null);
     setInserted(false);
   }, [free]);
-  // Leaving the chat, switching chats: the same as discarding.
-  useEffect(() => reset, [scope, reset]);
+  /** Of the last commit: on a chat switch the refs above are the next chat's already. */
+  const leaving = useRef({ text, onLeave });
+  // Leaving the chat, switching chats: everything stops and a recording is gone.
+  // Words the person has seen in the field stay in the draft they were said for.
+  useEffect(() => () => {
+    const said = liveText.current?.text().trim();
+    const { text: draft, onLeave: keepFor } = leaving.current;
+    if (said) keepFor?.(insertAt(draft, liveCaret.current, said).text);
+    reset();
+  }, [scope, reset]);
+  useEffect(() => void (leaving.current = { text, onLeave }), [text, onLeave]);
 
   const guarded = <T,>(mine: number, signalOwner: AbortController, work: Promise<T>) =>
     work.finally(() => aborts.current.delete(signalOwner)).then((v) => (epoch.current === mine ? v : undefined));

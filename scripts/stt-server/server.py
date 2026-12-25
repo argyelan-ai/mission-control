@@ -8,7 +8,7 @@ code knows or cares which model answers.
 
 Engines (`STT_ENGINE`), one loaded at a time:
 
-* `whisper` (default): Whisper large-v3-turbo. The language can be SET: the
+* `whisper` (what setup.sh installs): Whisper large-v3-turbo. The language can be SET: the
   `language` field of a request, else the best of `STT_LANGUAGES`.
 * `parakeet`: Parakeet TDT 0.6B v3. Faster, but it only guesses the language
   among 25 and cannot be told: with an accent, German came out in Cyrillic.
@@ -39,7 +39,9 @@ MODELS = {
     "whisper": "mlx-community/whisper-large-v3-turbo",
     "parakeet": "mlx-community/parakeet-tdt-0.6b-v3",
 }
-ENGINE = os.environ.get("STT_ENGINE", "whisper").strip().lower()
+#: setup.sh always writes the engine into the service (whisper). Without one this
+#: is a service set up before there was a choice: its venv has parakeet only.
+ENGINE = os.environ.get("STT_ENGINE", "parakeet").strip().lower()
 MODEL_ID = MODELS.get(ENGINE, "")
 #: The languages spoken here, the most likely one first ("de,en"). Without a
 #: language in the request only these are considered. Empty: any language.

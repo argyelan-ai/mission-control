@@ -7,6 +7,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Hand, MoreHorizontal, Plus, SquarePen } from "lucide-react";
 import { api, type RecordChat } from "@/lib/api";
+import { CHATS_HREF } from "@/lib/appStart";
+import { CORE_VIEW_PATH } from "@/lib/chatDoor";
 import { chatEntryHref } from "@/lib/chatHistory";
 import { ModelTile } from "@/components/shared/ModelTile";
 import { chatRowTime, liftWaiting, rowMeta, splitYesterday, waitedMinutes, type ChatListEntry, type ChatListSections, type ChatListState } from "@/lib/chatList";
@@ -373,12 +375,13 @@ export function useRowActions(activeKey: string | null) {
     },
     [qc],
   );
-  /** A removed row that was open: go to the agent's own chat instead.
+  /** A removed row that was open: go to the chat list, from an old chat to
+   *  its agent's own one.
    *  Returns the undo's way back: into the chat again once it is restored. */
   const leaveIfOpen = useCallback(
     (entry: ChatListEntry): (() => void) => {
       if (entry.key !== activeKey || entry.kind !== "agent") return () => {};
-      router.replace(chatEntryHref("agent", entry.id));
+      router.replace(entry.href.startsWith(`${CORE_VIEW_PATH}?`) ? CHATS_HREF : chatEntryHref("agent", entry.id));
       return () => router.replace(entry.href);
     },
     [activeKey, router],

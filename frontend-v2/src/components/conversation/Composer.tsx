@@ -309,6 +309,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
       caretAtRef.current = caret;
       type(next);
     },
+    onLeave: draft.store,
     caret: () => field.current?.selectionStart ?? null,
     platform: browserPlatform,
     language: speech.language === "auto" ? null : speech.language,

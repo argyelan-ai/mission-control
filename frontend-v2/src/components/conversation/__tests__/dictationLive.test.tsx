@@ -92,16 +92,17 @@ function setup(over: Partial<Platform> = {}, start = "", pcm = true) {
   } satisfies Platform;
   let caret: number | null = null;
   const puts: string[] = [];
+  const left: string[] = [];
   const view = renderHook(
     ({ scope }: { scope: string }) => {
       const [text, setText] = useState(start);
-      const dict = useDictation({ scope, text, put: (t) => (puts.push(t), setText(t)), caret: () => caret, platform, language: "de", smooth: false, provider: "elevenlabs" });
+      const dict = useDictation({ scope, text, put: (t) => (puts.push(t), setText(t)), caret: () => caret, platform, language: "de", smooth: false, provider: "elevenlabs", onLeave: (t) => void left.push(`${scope}:${t}`) });
       return { dict, text, type: setText };
     },
     { initialProps: { scope: "a" } },
   );
   const sock = () => sockets[sockets.length - 1];
-  return { ...view, platform, mics, sockets, sock, hidden, puts, setCaret: (c: number | null) => void (caret = c) };
+  return { ...view, platform, mics, sockets, sock, hidden, puts, left, setCaret: (c: number | null) => void (caret = c) };
 }
 type Rig = ReturnType<typeof setup>;
 const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
@@ -208,6 +209,31 @@ describe("live text while speaking", () => {
     expect(r.puts).toEqual([]);
     expect(r.mics[0].released).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("words that were seen are kept for the chat that is left, by leaving and by switching", async () => {
+    for (const leave of [(r: Rig) => r.unmount(), (r: Rig) => r.rerender({ scope: "b" })]) {
+      const r = setup({}, "Hallo");
+      await start(r);
+      server(r, { message_type: "committed_transcript", text: "zwei Minuten Text" });
+      leave(r);
+      expect(r.left).toEqual(["a:Hallo zwei Minuten Text"]);
+      expect(r.sock().closed).toBe(true);
+      cleanup();
+    }
+  });
+
+  it("nothing is kept on leaving when no word came, or after Discard", async () => {
+    const r = setup({}, "Hallo");
+    await start(r);
+    r.unmount();
+    expect(r.left).toEqual([]);
+    const q = setup({}, "Hallo");
+    await start(q);
+    server(q, { message_type: "committed_transcript", text: "weg" });
+    act(() => q.result.current.dict.discard());
+    q.unmount();
+    expect(q.left).toEqual([]);
   });
 
   it("switching chats closes the connection", async () => {

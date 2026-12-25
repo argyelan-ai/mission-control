@@ -20,6 +20,7 @@ import { ChatDoorNotice } from "@/components/chat/ChatDoorNotice";
 import { forgetCoreSend, sendIntoCoreChat } from "@/lib/coreChatStart";
 import { ConversationView } from "@/components/conversation/ConversationView";
 import { draftTransport } from "@/lib/chatCore/draftTransport";
+import { carryDraftText } from "@/lib/chatCore/useChat";
 import { Refused, Unreachable } from "@/lib/chatCore/transport";
 import type { SentFile } from "@/components/chat/Composer";
 import { defaultNewChatAgent, handOverFirstMessage, newChatChoices } from "@/lib/chatList";
@@ -1276,7 +1277,7 @@ function SessionsPageContent() {
                 choices={choices}
                 newChatsOn={newChatsOn}
                 known
-                onPick={(id) => { setDraftRefusal(null); setDraftAgentId(id); }}
+                onPick={(id) => { carryDraftText(`new-${draftAgent.id}`, `new-${id}`); setDraftRefusal(null); setDraftAgentId(id); }}
                 onOpenOwnChat={(id) => router.replace(chatUrl("agent", id), { scroll: false })}
                 onNewGroup={() => setCreateGroupOpen(true)}
               />

@@ -71,22 +71,24 @@ _ABBREVIATIONS = {
 
 _FENCE = re.compile(r"^[ \t]*(```|~~~).*?(?:^[ \t]*\1[ \t]*$|\Z)", re.S | re.M)
 _TABLE_LINE = re.compile(r"^\s*\|.*\|?\s*$")
-_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
-_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
-_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
-_REFLINK = re.compile(r"\[([^\]]+)\]\[[^\]]*\]")
+_RULE_CELL = re.compile(r":?-{2,}:?")
+# Everything that looks for an end is bounded: an unclosed mark looks this far,
+# not to the end of the text. Unbounded it took time quadratic in the length,
+# and `re` holds the GIL: one text of the allowed length stopped the whole API.
+_IMAGE = re.compile(r"!\[([^\]]{0,500})\]\([^)]{0,2000}\)")
+_LINK = re.compile(r"\[([^\]]{1,500})\]\([^)]{0,2000}\)")
+_REFLINK = re.compile(r"\[([^\]]{1,500})\]\[[^\]]{0,500}\]")
 _AUTOLINK = re.compile(r"<(?:https?|ftp)://[^>\s]+>")
 _URL = re.compile(r"\bhttps?://[^\s<>)\]]+|\bwww\.[^\s<>)\]]+", re.I)
-_TAG = re.compile(r"</?[A-Za-z][^>]*>")
-_CODE = re.compile(r"(`+)(.+?)\1", re.S)
+_TAG = re.compile(r"</?[A-Za-z][^>]{0,2000}>")
+_CODE = re.compile(r"(?<!`)(`{1,3})(?!`)(.{1,500}?)(?<!`)\1(?!`)", re.S)
 _HASH = re.compile(r"^[0-9a-f]{7,64}$", re.I)
-_PATH_WORD = re.compile(r"(?<![\w/])(?:~|\.{1,2})?(?:/[\w.@+-]+|[\w.@+-]+/)(?:[\w.@+-]+/?)*")
+# A whole run of path characters; which of them are paths is decided in `path`.
+_PATH_WORD = re.compile(r"[\w.@+~/-]+")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+")
 _BULLET = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s+")
 _QUOTE = re.compile(r"^\s*(?:>\s?)+")
 _RULE = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
-# Bounded: an unclosed mark looks this far for its end, not to the end of a
-# very long line (that took time quadratic in the length).
 _EMPHASIS = [
     re.compile(r"(\*\*|__)(?=\S)(.{1,500}?)(?<=\S)\1"),
     re.compile(r"(?<![\w*])\*(?=\S)(.{1,500}?)(?<=\S)\*(?![\w*])"),
@@ -105,6 +107,11 @@ def _says(language: str | None) -> tuple[str, dict]:
     return lang, _SAY[lang]
 
 
+def _is_table_rule(line: str) -> bool:
+    cells = line.strip().removeprefix("|").removesuffix("|").split("|")
+    return all(_RULE_CELL.fullmatch(c.strip()) for c in cells)
+
+
 def _announce_tables(text: str, table: tuple[str, str], table0: str) -> str:
     out: list[str] = []
     lines = text.split("\n")
@@ -116,11 +123,14 @@ def _announce_tables(text: str, table: tuple[str, str], table0: str) -> str:
             while j < len(lines) and _TABLE_LINE.match(lines[j]) and "|" in lines[j]:
                 j += 1
             block = lines[i:j]
-            if len(block) >= 2 and _TABLE_RULE.match(block[1]):
+            if len(block) >= 2 and _is_table_rule(block[1]):
                 rows = len(block) - 2
                 out += ["", (table[0] if rows == 1 else table[1].format(n=rows)) if rows else table0, ""]
-                i = j
-                continue
+            else:
+                # No table: the whole run is done, not looked at again per line.
+                out += block
+            i = j
+            continue
         out.append(lines[i])
         i += 1
     return "\n".join(out)
@@ -154,12 +164,14 @@ def clean_for_speech(text: str, language: str | None = "de") -> str:
     t = _REFLINK.sub(r"\1", t)
     t = _AUTOLINK.sub(say["link"], t)
     t = _URL.sub(say["link"], t)
-    t = _CODE.sub(lambda m: _code_words(m, say), t)
+    t = _CODE.sub(lambda m: _code_words(m, say), t).replace("`", "")
     t = _TAG.sub(" ", t)
 
     # A bare path in the text is its file name.
     def path(m: re.Match) -> str:
         word = m.group(0)
+        if "/" not in word:
+            return word
         name = word.rstrip("/").rsplit("/", 1)[-1]
         looks_like_a_path = word.startswith(("/", "~", ".")) or "." in name
         return name if looks_like_a_path and name else word

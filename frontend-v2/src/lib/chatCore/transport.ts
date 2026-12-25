@@ -121,7 +121,8 @@ export interface Transport {
    *  just opening): neither an error nor delivered. */
   send(message: OutgoingMessage): Promise<Taken>;
   /** `null` = the server does not know this message. */
-  message(messageId: string): Promise<{ delivery: Delivery | null } | null>;
+  /** `newChat`: the chat that was made for it (a draft whose answer was lost). */
+  message(messageId: string): Promise<{ delivery: Delivery | null; newChat?: { id: string } } | null>;
   /** Answers a request by the key of its entry (`req:…`). `question`: the
    *  `fingerprint` it had when the operator saw it, if it had one; the server
    *  refuses with `question_changed` when it is another one by now. */

@@ -125,3 +125,41 @@ def test_an_emphasis_line_of_60000_characters_is_cleaned_in_under_a_second(unit)
     started = time.monotonic()
     say(text, "en")
     assert time.monotonic() - started < 1.0
+
+
+# Marks without their end, as long as the route accepts. Each of these took
+# time quadratic in the length; `re` holds the GIL, so the whole API stood still.
+@pytest.mark.parametrize(
+    "text",
+    ["[" * 20_000, "![" * 10_000, "|\n" * 10_000, "a" * 10_000 + "`" * 10_000, "." * 20_000, "|a|\n|--" + " " * 20_000 + "x"],
+    ids=["brackets", "images", "pipe lines", "backticks", "dots", "rule line"],
+)
+def test_a_hostile_text_takes_no_long_time(text):
+    started = time.process_time()
+    say(text, "en")
+    assert time.process_time() - started < 0.6
+
+
+def test_code_and_links_and_paths_read_as_before():
+    out = say("See `npm run x`, ``a ` b``, [the docs](http://x.y/z), [ref][1] and /tmp/some/file.txt or ./a/b.md.", "en")
+    assert "npm run x" in out and "the docs" in out and "ref" in out
+    assert "file.txt" in out and "/tmp" not in out and "b.md" in out and "http" not in out
+
+
+def test_lines_with_pipes_before_a_table_stay_and_the_table_is_announced():
+    out = say("| just a line |\n\n| a | b |\n| :-- | --: |\n| 1 | 2 |", "en")
+    assert "just a line" in out and "a table with 1 row" in out
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("Open /tmp/some/file.txt.", "Open file.txt."),
+        ("Open ~/.config/tool-a/skills/my-skill/README.md now.", "Open README.md now."),
+        ("Call GET /api/v1/things-here/access.", "Call GET access."),
+        ("Read this and/or that...", "Read this and/or that..."),
+        ("A stray ` mark is silent.", "A stray mark is silent."),
+    ],
+)
+def test_a_path_is_its_last_name_and_a_stray_mark_is_silent(text, spoken):
+    assert say(text, "en") == spoken
