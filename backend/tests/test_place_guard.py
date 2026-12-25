@@ -242,17 +242,22 @@ REFUSED_ADDRESSES = [
 def test_every_refused_address_form_is_refused_alone_and_among_public_answers():
     leaked = []
     for raw in REFUSED_ADDRESSES:
-        for answers in ([raw], [PUBLIC_V4, raw], [raw, PUBLIC_V6]):
+        for answers in ([raw], [PUBLIC_V4, raw], [raw, PUBLIC_V4]):
             try:
-                pp.dial_order(answers)
+                found = pp.dial_order(answers)
+            except pp.Refused:
+                continue
+            # A public name may have IPv6 answers beside its IPv4 ones; they are left out.
+            if ":" not in raw or found != [PUBLIC_V4]:
                 leaked.append((raw, answers))
-            except pp.Refused as exc:
-                assert exc.code == pp.ADDRESS_REFUSED
     assert leaked == []
 
 
-def test_public_answers_pass_ipv4_first():
-    assert pp.dial_order([PUBLIC_V6, PUBLIC_V4, PUBLIC_V4_2, PUBLIC_V4]) == [PUBLIC_V4, PUBLIC_V4_2, PUBLIC_V6]
+def test_only_ipv4_is_dialled():
+    """A device at home can have a public IPv6 address."""
+    assert pp.dial_order([PUBLIC_V6, PUBLIC_V4, PUBLIC_V4_2, PUBLIC_V4]) == [PUBLIC_V4, PUBLIC_V4_2]
+    with pytest.raises(pp.Refused):
+        pp.dial_order([PUBLIC_V6])
     with pytest.raises(pp.Refused):
         pp.dial_order([])
 
@@ -668,6 +673,19 @@ async def test_limits_per_place_and_in_total():
         assert pp.TUNNEL_IDLE in [x["reason"] for x in w.lines()]
 
 
+async def test_a_plain_server_that_never_answers_is_cut_and_says_so():
+    async with place_world(limits=PlaceLimits(plain_answer_idle_s=0.3)) as w:
+        async def silent(reader, writer) -> None:
+            await asyncio.sleep(30)
+
+        server = await asyncio.start_unix_server(silent, path=str(w.root / "silent.sock"))
+        w.guard.dialer = lambda ip, port: asyncio.open_unix_connection(str(w.root / "silent.sock"))
+        r = await asyncio.wait_for(w.send(http_request("GET", "http://example.com/", [("host", "example.com")])), 3)
+        assert r.status == 504 and r.json() == {"error": "egress_upstream_timeout"}
+        assert "egress_upstream_timeout" in [x["reason"] for x in w.lines()]
+        server.close()
+
+
 async def test_a_server_that_never_closes_does_not_keep_the_connection():
     async with place_world(limits=PlaceLimits(tunnel_half_closed_s=0.3)) as w:
         async def deaf(reader, writer) -> None:
@@ -784,8 +802,7 @@ def test_mc_rules_are_exactly_the_place_token_routes():
     }
     assert rules == expected
     from app import sealed_routes
-    held = getattr(sealed_routes, "PLACE_TOKEN_ROUTES", None)  # P2; equal once it is merged
-    assert held is None or set(held) == expected
+    assert set(sealed_routes.PLACE_TOKEN_ROUTES) == expected
     model = {(r.method, r.path) for r in pp.PLACE_PROFILE.upstreams["model"].rules}
     assert model == {("POST", "/v1/chat/completions"), ("GET", "/v1/models")}
     assert pp.PLACE_PROFILE.upstreams["model"].limits.total_timeout_s >= 3600

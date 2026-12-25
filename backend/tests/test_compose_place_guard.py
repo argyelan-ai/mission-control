@@ -48,6 +48,7 @@ def test_two_networks_of_its_own_and_no_data_beside_it():
     assert _networks(GUARD) == {DOOR, OUT}
     assert COMPOSE["networks"][DOOR]["internal"] is True
     assert not COMPOSE["networks"][OUT].get("internal")
+    assert COMPOSE["networks"][OUT]["enable_ipv6"] is False
     on = {net: {n for n, s in SERVICES.items() if net in _networks(s)} for net in (DOOR, OUT)}
     assert on == {DOOR: {"backend", "place-guard"}, OUT: {"place-guard"}}
     for name in DATA:

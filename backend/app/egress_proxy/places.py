@@ -116,6 +116,7 @@ class PlaceLimits:
     lookups_per_place: int = 4  # a place's lookups in flight, a hanging one included
     resolve_threads: int = 16
     tunnel_idle_s: float = 3600.0  # long enough for a WebSocket
+    plain_answer_idle_s: float = 300.0  # a plain answer: no WebSocket there
     tunnel_half_closed_s: float = 60.0  # one side hung up, the other says nothing more
     plain_body_idle_s: float = 60.0
 
@@ -503,7 +504,12 @@ class PlaceGuard(Guard):
 
         async def pump(src: asyncio.StreamReader, dst: asyncio.StreamWriter, counter: str) -> None:
             while True:
-                data = await src.read(READ_SIZE)
+                try:
+                    data = await src.read(READ_SIZE)
+                except OSError:
+                    if src is up_reader:
+                        ex.reason = codes.UPSTREAM_ERROR  # not the place's doing
+                    raise
                 if not data:
                     break
                 last[0] = time.monotonic()
@@ -517,7 +523,8 @@ class PlaceGuard(Guard):
         pending = {asyncio.ensure_future(pump(up_reader, writer, "bytes_out"))}
         if client_to_upstream:
             pending.add(asyncio.ensure_future(pump(reader, up_writer, "bytes_in")))
-        idle, open_sides = self.limits.tunnel_idle_s, len(pending)
+        idle = self.limits.tunnel_idle_s if client_to_upstream else self.limits.plain_answer_idle_s
+        open_sides = len(pending)
         try:
             while pending:
                 if len(pending) < open_sides:
@@ -525,7 +532,8 @@ class PlaceGuard(Guard):
                 done, pending = await asyncio.wait(pending, timeout=min(idle, 30.0),
                                                    return_when=asyncio.FIRST_COMPLETED)
                 if any(not t.cancelled() and t.exception() is not None for t in done):
-                    ex.reason = codes.CLIENT_DISCONNECTED
+                    if ex.reason == codes.OK:
+                        ex.reason = codes.CLIENT_DISCONNECTED
                     return
                 if pending and time.monotonic() - last[0] > idle:
                     ex.reason = TUNNEL_IDLE
@@ -565,7 +573,12 @@ class PlaceGuard(Guard):
                 break
             else:
                 raise h11.RemoteProtocolError("request")
-        first = await asyncio.wait_for(up_reader.read(READ_SIZE), self.limits.tunnel_idle_s)
+        try:
+            first = await asyncio.wait_for(up_reader.read(READ_SIZE), self.limits.plain_answer_idle_s)
+        except TimeoutError:
+            ex.reason = codes.UPSTREAM_TIMEOUT
+            await self._send_fixed(writer, ex, 504, _body(codes.UPSTREAM_TIMEOUT))
+            return
         if not first:
             ex.reason = CONNECT_FAILED
             await self._send_fixed(writer, ex, 502, _body(CONNECT_FAILED))
@@ -601,7 +614,9 @@ class PlaceGuard(Guard):
         kind = decision.upstream if decision.upstream in UPSTREAMS else (
             "local" if decision.decision == LOCAL else "unknown")
         host = port = None
-        if kind in UPSTREAMS:
+        if decision.plan is not None:  # what is dialled, also when the list changes meanwhile
+            host, port = _address(decision.plan.target)
+        elif kind in UPSTREAMS:
             host, port = _address(listener.workload.binding.upstreams[kind].target)
         return self._note(listener, ex, kind=kind, method=decision.method, verdict=decision.decision,
                           reason=decision.reason, host=host, port=port, path=decision.path or None)

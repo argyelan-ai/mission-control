@@ -180,42 +180,41 @@ def check_name(name: str) -> None:
 
 # -- addresses ------------------------------------------------------------------
 
-GLOBAL_V6 = ipaddress.ip_network("2000::/3")  # the only range given out for the internet
 
 
 def public_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    """Only an address on the public internet. ``address_classify`` decides
-    private, LAN and tailnet; the rest is refused here as well, so no
-    special range can pass as "not private"."""
-    if classify_address(str(ip)) != CLASS_PUBLIC:
-        return False
-    if (not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_unspecified
-            or ip.is_loopback or ip.is_link_local or ip.is_private):
-        return False
-    if ip.version == 4:
-        return True
-    # Every other range is closed, and with it the ways to write an IPv4
-    # address in an IPv6 one: mapped, compatible, translated, NAT64. 6to4 and
-    # Teredo lie inside it; ``is_global`` refuses the first.
-    return ip in GLOBAL_V6 and ip.teredo is None and ip.sixtofour is None
+    """Only an IPv4 address on the public internet. ``address_classify``
+    decides private, LAN and tailnet; the rest is refused here as well, so no
+    special range can pass as "not private".
+
+    Never IPv6: a device at home can have a public one, so no rule on the
+    address could keep a place out of the home network."""
+    return (ip.version == 4 and classify_address(str(ip)) == CLASS_PUBLIC and ip.is_global
+            and not (ip.is_multicast or ip.is_reserved or ip.is_unspecified or ip.is_loopback
+                     or ip.is_link_local or ip.is_private))
 
 
 def dial_order(addresses: list[str]) -> list[str]:
-    """Every resolved address must be public (one bad answer refuses the
-    name); IPv4 first, then IPv6, each in the resolver's order."""
+    """The IPv4 addresses, in the resolver's order. Each must be public (one
+    bad answer refuses the name). IPv6 answers are never dialled; a name with
+    nothing else is refused."""
     if not addresses:
         raise Refused(RESOLVE_FAILED)
-    ips = []
+    found: list[str] = []
     for raw in addresses:
         try:
             ip = ipaddress.ip_address(raw)
         except ValueError:
             raise Refused(ADDRESS_REFUSED) from None  # a zone, or no address at all
+        if ip.version == 6:
+            continue
         if not public_address(ip):
             raise Refused(ADDRESS_REFUSED)
-        if ip not in ips:
-            ips.append(ip)
-    return [str(ip) for ip in ips if ip.version == 4] + [str(ip) for ip in ips if ip.version == 6]
+        if str(ip) not in found:
+            found.append(str(ip))
+    if not found:
+        raise Refused(ADDRESS_REFUSED)
+    return found
 
 
 # -- the control list ------------------------------------------------------------

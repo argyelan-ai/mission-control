@@ -1231,6 +1231,7 @@ networks:
   # ADR-121 §4: the place guard's way to the internet and the model.
   mc-place-out:
     driver: bridge
+    enable_ipv6: false  # the guard dials IPv4 only (place_policy.public_address)
     ipam:
       config:
         - subnet: 172.30.97.0/28
