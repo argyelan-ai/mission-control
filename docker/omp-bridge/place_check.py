@@ -56,8 +56,9 @@ def check_network(root: Path) -> None:
     for name, what in (("if_inet6", "ipv6_address_on"), ("ipv6_route", "ipv6_route_on")):
         for line in (net / name).read_text().splitlines() if (net / name).exists() else ():
             # The kernel keeps null routes of its own on lo.
-            if line.split() and line.split()[-1] != "lo":
-                raise NotAPlace(E_NETWORK, f"{what}:{line.split()[-1]}")
+            parts = line.split()
+            if parts and (parts[-1] != "lo" or name == "if_inet6" and int(parts[0], 16) != 1):
+                raise NotAPlace(E_NETWORK, f"{what}:{parts[-1]}")
 
 
 def check_mounts(root: Path) -> None:

@@ -91,6 +91,7 @@ CASES = {
     "an address": ("proc/net/fib_trie", "        |-- 10.9.8.7\n           /32 host LOCAL\n", 10, "ipv4_address:10.9.8.7"),
     "a route": ("proc/net/route", "eth0\t00000000\t0108090A\n", 10, "ipv4_route"),
     "an IPv6 address": ("proc/net/if_inet6", f"fe80{ZERO[4:]} 02 40 20 80     eth0\n", 10, "ipv6_address_on:eth0"),
+    "an IPv6 address on lo": ("proc/net/if_inet6", f"fd00{ZERO[4:]} 01 80 00 80       lo\n", 10, "ipv6_address_on:lo"),
     "an IPv6 route": ("proc/net/ipv6_route", f"{ZERO} 00 {ZERO} 00 {ZERO} 00000400 00000001 00000000 00000003     eth0\n",
                       10, "ipv6_route_on:eth0"),
     "a writable mount on top": ("proc/self/mountinfo", "3 2 0:3 / /run/mc rw - tmpfs tmpfs rw\n", 13, "run_mc_not_a_read_only_mount"),
