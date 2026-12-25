@@ -38,7 +38,7 @@ class FakeInstall:
 
     async def __call__(self, args: list[str]) -> tuple[int, str]:
         self.calls.append(args)
-        name = args[args.index("exec") + 5]
+        name = args[args.index("timeout") - 1]
         if self.docker.status(name) != "running":
             return 1, "container is not running"
         self.docker.installing.add(name)
