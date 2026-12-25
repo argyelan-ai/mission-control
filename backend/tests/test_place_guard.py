@@ -11,6 +11,7 @@ documentation range.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import io
 import json
 import os
@@ -25,6 +26,7 @@ from app.egress_proxy import place_policy as pp
 from app.egress_proxy.binding import PLACEHOLDER_TOKEN
 from app.egress_proxy.places import PlaceGuard, PlaceLimits
 from app.egress_proxy.server import AuditLog, ProxyConfig
+from app.services import address_classify
 from app.services import place_guard_client as client
 from tests.egress_proxy_harness import (
     Stub,
@@ -217,12 +219,19 @@ MC_RESUME = f"/mc/api/v1/chat-record/agent/me/chats/{CHAT}/resume"
 
 # ── 1. the address matrix (pure) ─────────────────────────────────────────
 
+# Every range Python knows as private, its first and its last address, and the
+# tailnet's: a list by hand would miss some.
+RANGES = [*ipaddress._IPv4Constants._private_networks, *ipaddress._IPv6Constants._private_networks,
+          address_classify._TAILSCALE_V4_NET, address_classify._TAILSCALE_V6_NET]
+HOME = ipaddress.IPv6Address("64:ff9b::c0a8:101")  # a home router's address, inside NAT64
+HOME_V4 = str(ipaddress.IPv4Address(int(HOME) & 0xFFFFFFFF))
+TAILNET = str(address_classify._TAILSCALE_V4_NET[1])
 REFUSED_ADDRESSES = [
-    "127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1", "100.100.100.100",
+    *(str(end) for net in RANGES for end in (net[0], net[-1])), HOME_V4, TAILNET,
+    "127.0.0.1", "10.0.0.1", "172.16.0.1",
     "169.254.169.254", "224.0.0.1", "239.255.255.250", "240.0.0.1", "255.255.255.255", "0.0.0.0",
-    "192.0.2.1", "198.51.100.1", "203.0.113.1", "198.18.0.1", "192.0.0.1", "172.30.98.1",
     "::1", "::", "fe80::1", "fd00::1", "fd7a:115c:a1e0::1", "ff02::1", "2001:db8::1",
-    "::ffff:8.8.8.8", "::ffff:127.0.0.1", "::ffff:192.168.1.1", "::8.8.8.8", "::127.0.0.1",
+    "::ffff:8.8.8.8", "::ffff:127.0.0.1", f"::ffff:{HOME_V4}", "::8.8.8.8", "::127.0.0.1",
     "64:ff9b::a00:1", "64:ff9b::c0a8:101", "64:ff9b::7f00:1", "64:ff9b:1::a00:1",
     "2002:a00:1::1", "2002:c0a8:101::1", "2002:7f00:1::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2",
     "fe80::1%eth0", "not-an-address",
@@ -337,8 +346,8 @@ async def test_every_refused_form_through_connect_and_plain_never_dials():
                 r = await w.send(connect(value, host="example.com:443"))
                 if r.status not in (400, 403):
                     bad.append((value, r.status))
-        for literal in ("127.0.0.1", "10.0.0.1", "[::1]", "[::ffff:192.168.1.1]", "169.254.169.254",
-                        "100.100.100.100", "[fd00::1]"):
+        for literal in ("127.0.0.1", "10.0.0.1", "[::1]", f"[::ffff:{HOME_V4}]", "169.254.169.254",
+                        TAILNET, "[fd00::1]"):
             for data in (connect(f"{literal}:443"),
                          http_request("GET", f"http://{literal}/", [("host", literal)])):
                 r = await w.send(data)
@@ -656,6 +665,41 @@ async def test_limits_per_place_and_in_total():
         for _, writer in held:
             writer.close()
         assert pp.TUNNEL_IDLE in [x["reason"] for x in w.lines()]
+
+
+async def test_a_server_that_never_closes_does_not_keep_the_connection():
+    async with place_world(limits=PlaceLimits(tunnel_half_closed_s=0.3)) as w:
+        async def deaf(reader, writer) -> None:
+            await reader.read()  # the client's end arrives, nothing follows
+            await asyncio.sleep(30)
+
+        server = await asyncio.start_unix_server(deaf, path=str(w.root / "deaf.sock"))
+        w.guard.dialer = lambda ip, port: asyncio.open_unix_connection(str(w.root / "deaf.sock"))
+        reader, writer = await asyncio.open_unix_connection(w.sock())
+        writer.write(connect("example.com:443"))
+        assert b" 200 " in await reader.readuntil(b"\r\n\r\n")
+        await asyncio.sleep(0.6)  # both sides open: the short limit does not count
+        assert w.guard._total == 1
+        writer.write_eof()
+        assert await asyncio.wait_for(reader.read(), 3) == b""
+        assert (await w.last("tunnel"))["reason"] == "place_tunnel_idle"
+        assert w.guard._total == 0
+        writer.close()
+        server.close()
+
+
+async def test_a_connection_accepted_just_before_the_removal_is_closed_unserved():
+    async with place_world() as w:
+        old = w.guard._listeners[A]
+        await client.send_places([], socket_path=w.control)
+        await client.send_places([entry(A, TOKEN_B)], socket_path=w.control)  # the same place, anew
+
+        late = await asyncio.start_unix_server(lambda r, wr: w.guard._handle(old, r, wr), path=str(w.root / "late.sock"))
+        reader, writer = await asyncio.open_unix_connection(str(w.root / "late.sock"))
+        writer.write(b"GET /health/live HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        assert await asyncio.wait_for(read_all(reader, 3), 5) == b""  # no answer at all
+        writer.close()
+        late.close()
 
 
 async def test_a_hanging_lookup_of_one_place_does_not_block_another():

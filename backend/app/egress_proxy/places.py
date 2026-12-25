@@ -39,7 +39,6 @@ import socket
 import stat
 import sys
 import time
-import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -117,6 +116,7 @@ class PlaceLimits:
     lookups_per_place: int = 4  # a place's lookups in flight, a hanging one included
     resolve_threads: int = 16
     tunnel_idle_s: float = 3600.0  # long enough for a WebSocket
+    tunnel_half_closed_s: float = 60.0  # one side hung up, the other says nothing more
     plain_body_idle_s: float = 60.0
 
 
@@ -495,7 +495,9 @@ class PlaceGuard(Guard):
                       up_reader: asyncio.StreamReader, up_writer: asyncio.StreamWriter, ex: _Exchange,
                       *, client_to_upstream: bool) -> None:
         """Bytes both ways (or only back, for a plain request) until both
-        sides are done, one breaks, or nothing moved for ``tunnel_idle_s``."""
+        sides are done, one breaks, or nothing moved for ``tunnel_idle_s``.
+        Once one side of a tunnel hung up the limit is short: a server that
+        never closes would keep one of the place's connections for an hour."""
         last = [time.monotonic()]
 
         async def pump(src: asyncio.StreamReader, dst: asyncio.StreamWriter, counter: str) -> None:
@@ -507,15 +509,18 @@ class PlaceGuard(Guard):
                 dst.write(data)
                 await dst.drain()
                 setattr(ex, counter, getattr(ex, counter) + len(data))
+            last[0] = time.monotonic()
             if dst.can_write_eof():
                 dst.write_eof()
 
         pending = {asyncio.ensure_future(pump(up_reader, writer, "bytes_out"))}
         if client_to_upstream:
             pending.add(asyncio.ensure_future(pump(reader, up_writer, "bytes_in")))
-        idle = self.limits.tunnel_idle_s
+        idle, open_sides = self.limits.tunnel_idle_s, len(pending)
         try:
             while pending:
+                if len(pending) < open_sides:
+                    idle = self.limits.tunnel_half_closed_s
                 done, pending = await asyncio.wait(pending, timeout=min(idle, 30.0),
                                                    return_when=asyncio.FIRST_COMPLETED)
                 if any(not t.cancelled() and t.exception() is not None for t in done):

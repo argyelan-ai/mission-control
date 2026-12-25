@@ -181,7 +181,6 @@ def check_name(name: str) -> None:
 # -- addresses ------------------------------------------------------------------
 
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
-TAILNET_V4 = ipaddress.ip_network("100.64.0.0/10")
 
 
 def public_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -194,7 +193,7 @@ def public_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
             or ip.is_loopback or ip.is_link_local or ip.is_private):
         return False
     if ip.version == 4:
-        return ip not in TAILNET_V4
+        return True
     if ip.ipv4_mapped is not None or int(ip) >> 32 == 0:
         return False  # IPv4-mapped, IPv4-compatible
     if ip.teredo is not None:
