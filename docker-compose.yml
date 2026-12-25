@@ -111,6 +111,8 @@ services:
       - cdpnet
       - docker-control
       - qdrant-net
+      # ADR-121: the place guard's way to MC (only it and the backend)
+      - mc-place-door
     depends_on:
       db:
         condition: service_healthy
@@ -411,6 +413,9 @@ services:
       MC_AGENTS_ROOT: ${HOME}/.mc/agents
     volumes:
       - ${HOME}/.mc:${HOME}/.mc
+      # ADR-121: the place guard's control socket (an empty folder until the
+      # `places` profile runs the guard)
+      - mc-place-control:/run/mc-place-control:ro
       # Host-specific extras (SSH keys for remote runtimes, free-code sandbox
       # mounts, custom Caddyfile) belong in docker-compose.override.yml —
       # see docker-compose.override.example.yml. Do NOT hardcode them here.
@@ -701,6 +706,7 @@ services:
       MC_AGENTS_ROOT: ${HOME}/.mc/agents
     volumes:
       - ${HOME}/.mc:${HOME}/.mc
+      - mc-place-control:/run/mc-place-control:ro
       - ${HOME}/.mc/deliverables:/deliverables:ro
       - mc_shared_deliverables:/shared-deliverables
       - ${HOME}/.mc/mcp-screenshots:/shared-mcp
@@ -1134,6 +1140,49 @@ services:
       start_period: 20s
       retries: 3
 
+  # The place guard (ADR-121 §4): the only way out of a chat's place. Same
+  # image as the backend, its own entry; places reach it through one socket
+  # each (volume mc-place-sockets), the backend tells it which places exist
+  # over mc-place-control. Only behind the profile: an update never starts it.
+  #   docker compose --profile places up -d place-guard
+  # Two networks: mc-place-door (internal, it and the backend: MC) and
+  # mc-place-out (the internet and the model). No database, Redis or vector
+  # store is on either.
+  place-guard:
+    image: ghcr.io/argyelan-ai/mc-backend:${MC_IMAGE_TAG:-latest}
+    profiles: ["places"]
+    container_name: mc-place-guard
+    entrypoint: ["python", "-m", "app.egress_proxy.places"]
+    command: []
+    init: true
+    # uid 0 with no capability: it owns the socket folders it makes, nothing
+    # else (as the sealed guard, sealed_workloads.guard_service)
+    user: "0"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    ipc: private
+    pids_limit: 64
+    mem_limit: 256m
+    restart: unless-stopped
+    stop_grace_period: 10s
+    logging: *default-logging
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    networks:
+      - mc-place-door
+      - mc-place-out
+    volumes:
+      - mc-place-sockets:/run/mc-place-sockets
+      - mc-place-control:/run/mc-place-control
+      - mc-place-audit:/var/log/mc-place
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.egress_proxy.places", "health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
 volumes:
   mc_postgres_data:
   mc_redis_data:
@@ -1141,6 +1190,14 @@ volumes:
   mc_shared_deliverables:
   caddy_data:
   caddy_config:
+  # ADR-121: fixed names, so the place manager (P5) mounts a place's folder
+  # by name whatever the compose project is called
+  mc-place-sockets:
+    name: mc-place-sockets
+  mc-place-control:
+    name: mc-place-control
+  mc-place-audit:
+    name: mc-place-audit
 
 # ADR-023 ultrareview: explicitly pin the default network name so
 # docker-compose.agents.yml can resolve it via `external: true` as
@@ -1165,3 +1222,15 @@ networks:
     ipam:
       config:
         - subnet: 172.30.99.0/24
+  # ADR-121 §4: the place guard and the backend, nothing else; no way out.
+  mc-place-door:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.98.0/28
+  # ADR-121 §4: the place guard's way to the internet and the model.
+  mc-place-out:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.97.0/28

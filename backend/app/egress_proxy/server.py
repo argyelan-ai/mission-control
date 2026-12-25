@@ -95,6 +95,7 @@ NO_BODY_STATUSES = frozenset({204, 304})
 # protocol error: there a cut stream would only look complete.
 CLOSE_DELIMITED_UPSTREAMS = frozenset({"model"})
 CLOSE_FRAMING = "close"
+STREAM_TAIL = 64  # the last bytes of an answer the end-of-stream hook sees
 
 Connector = Callable[[str, int], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]
 
@@ -463,6 +464,14 @@ class _PathInvalid(Exception):
 
 
 @dataclass
+class _Head:
+    method: str
+    target: str
+    headers: list[tuple[str, str]]
+    conn: h11.Connection = field(repr=False)
+
+
+@dataclass
 class _Parsed:
     request: Request
     conn: h11.Connection = field(repr=False)
@@ -470,6 +479,10 @@ class _Parsed:
 
 class Guard:
     """All listeners of one guard process."""
+
+    # Methods that may come as HTTP/1.0 (none here: a 1.0 answer is
+    # close-delimited; the place guard takes a 1.0 CONNECT, Python's own).
+    HTTP10_METHODS: frozenset[str] = frozenset()
 
     def __init__(
         self,
@@ -529,6 +542,25 @@ class Guard:
         code; the others run (ADR-114 §7). ``GuardStartError`` when another
         guard holds the root, the audit file cannot be opened, or no
         workload can be served."""
+        await self._open()
+        for slug, listener in self._listeners.items():
+            try:
+                await self._bind(listener)
+            except _PathInvalid:
+                oplog(self.log, "socket_path_invalid", workload=slug)
+                continue
+            except OSError:
+                oplog(self.log, "socket_bind_failed", workload=slug)
+                continue
+            oplog(self.log, "listening", workload=slug, profile=listener.workload.profile.id,
+                  profile_hash=listener.workload.profile.hash)
+        if not self.serving():
+            raise GuardStartError("no_workload")
+        self._summary = asyncio.ensure_future(self._summary_loop())
+
+    async def _open(self) -> None:
+        """Take the socket root's lock, open the audit file, start the check
+        threads."""
         self._stopping = False
         try:
             self.socket_root.mkdir(mode=DIRECTORY_MODE, parents=True, exist_ok=True)
@@ -549,20 +581,6 @@ class Guard:
             raise GuardStartError("audit_unavailable") from None
         self._executor = concurrent.futures.ThreadPoolExecutor(
             max_workers=self.config.check_threads, thread_name_prefix="egress-check")
-        for slug, listener in self._listeners.items():
-            try:
-                await self._bind(listener)
-            except _PathInvalid:
-                oplog(self.log, "socket_path_invalid", workload=slug)
-                continue
-            except OSError:
-                oplog(self.log, "socket_bind_failed", workload=slug)
-                continue
-            oplog(self.log, "listening", workload=slug, profile=listener.workload.profile.id,
-                  profile_hash=listener.workload.profile.hash)
-        if not self.serving():
-            raise GuardStartError("no_workload")
-        self._summary = asyncio.ensure_future(self._summary_loop())
 
     async def _bind(self, listener: _Listener) -> None:
         """Bind one workload's socket without ever following a symlink.
@@ -702,6 +720,10 @@ class Guard:
         parsed = await self._read_request(listener, reader, ex)
         if parsed is None:
             return
+        await self._serve_parsed(listener, reader, writer, ex, parsed)
+
+    async def _serve_parsed(self, listener: _Listener, reader: asyncio.StreamReader,
+                            writer: asyncio.StreamWriter, ex: _Exchange, parsed: _Parsed | Decision) -> None:
         if isinstance(parsed, Decision):
             self._release_body(listener, ex)
             # refused before the body was read: answer, then drop what is
@@ -757,6 +779,13 @@ class Guard:
 
     async def _read_request(self, listener: _Listener, reader: asyncio.StreamReader,
                             ex: _Exchange) -> _Parsed | Decision | None:
+        head = await self._read_head(listener, reader)
+        if not isinstance(head, _Head):
+            return head
+        return await self._read_body(listener, reader, ex, head)
+
+    async def _read_head(self, listener: _Listener, reader: asyncio.StreamReader) -> _Head | Decision | None:
+        """The request head, and the checks on it that need no rule."""
         cfg = self.config
         workload = listener.workload
         conn = h11.Connection(h11.SERVER, max_incomplete_event_size=cfg.max_head_bytes)
@@ -787,7 +816,7 @@ class Guard:
         headers = [(n.decode("latin-1"), v.decode("latin-1")) for n, v in event.headers.raw_items()]
         names = [n.lower() for n, _ in headers]
 
-        if event.http_version != b"1.1":
+        if event.http_version != b"1.1" and not (event.http_version == b"1.0" and method in self.HTTP10_METHODS):
             return refusal(codes.HTTP_VERSION_REFUSED, workload, method, target)
         refused = _head_refusal(head)
         if refused is not None:
@@ -796,6 +825,14 @@ class Guard:
             return refusal(codes.FRAMING_INVALID, workload, method, target)
         if "expect" in names:
             return refusal(codes.EXPECT_REFUSED, workload, method, target)
+        return _Head(method=method, target=target, headers=headers, conn=conn)
+
+    async def _read_body(self, listener: _Listener, reader: asyncio.StreamReader, ex: _Exchange,
+                         head: _Head) -> _Parsed | Decision:
+        cfg = self.config
+        workload = listener.workload
+        method, target, headers, conn = head.method, head.target, head.headers, head.conn
+        names = [n.lower() for n, _ in headers]
         # The route, method, query and header rules need no body: refuse on
         # them before the body is read, in the core's own order. Only
         # body-dependent reasons wait for the body.
@@ -921,7 +958,7 @@ class Guard:
 
     async def _exchange(self, listener: _Listener, ex: _Exchange, plan: ForwardPlan, limits: Limits,
                         writer: asyncio.StreamWriter, client: h11.Connection) -> None:
-        host, port = listener.addresses[plan.upstream]
+        host, port = _address(plan.target)
         idle = limits.idle_timeout_s
         try:
             async with asyncio.timeout(self.config.connect_timeout_s):
@@ -981,6 +1018,7 @@ class Guard:
                 ex.status = answer.status
                 await self._client_send(writer, client.send(h11.Response(
                     status_code=answer.status, headers=[*headers, ("connection", "close")])), idle)
+                tail = b""
                 while True:
                     event = await self._upstream_event(up, up_reader, idle)
                     if isinstance(event, h11.Data):
@@ -998,7 +1036,13 @@ class Guard:
                         if safe:
                             await self._client_send(writer, client.send(h11.Data(data=safe)), idle)
                         ex.bytes_out += len(event.data)
+                        tail = (tail + bytes(event.data[-STREAM_TAIL:]))[-STREAM_TAIL:]
                     elif isinstance(event, h11.EndOfMessage):
+                        torn = self._stream_torn(plan, headers, tail)
+                        if torn is not None:
+                            ex.reason = torn
+                            writer.transport.abort()  # never a clean end of a stream that did not end
+                            return
                         rest = scan.flush()
                         if rest:
                             await self._client_send(writer, client.send(h11.Data(data=rest)), idle)
@@ -1016,6 +1060,12 @@ class Guard:
             await self._upstream_failed(writer, ex, 502, codes.UPSTREAM_UNREACHABLE)
         finally:
             up_writer.transport.abort()
+
+    def _stream_torn(self, plan: ForwardPlan, headers: Sequence[tuple[str, str]], tail: bytes) -> str | None:
+        """The reason a whole-looking answer did not really end, or ``None``.
+        The sealed guard passes every answer the upstream ended; the place
+        guard overrides this."""
+        return None
 
     @staticmethod
     def _upstream_request_bytes(up: h11.Connection, plan: ForwardPlan) -> bytes:
