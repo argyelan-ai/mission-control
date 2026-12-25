@@ -257,6 +257,17 @@ describe("just after a jump to the end", () => {
     fireEvent.click(screen.getByRole("button", { name: en.conversation.toEnd }));
   };
 
+  it("what is left of a glide after the two frames is brought back, and only for a moment", async () => {
+    await jump();
+    await tick(100);
+    expect(scroller().style.overflowY).toBe("");
+    await scrollTo(2100);
+    expect(top).toBe(end());
+    await tick(600);
+    await scrollTo(1500);
+    expect(top).toBe(1500);
+  });
+
   it("a finger that only taps ends it: what then moves the view is not taken back", async () => {
     await jump();
     await tick(100);
@@ -756,6 +767,19 @@ describe("a card that waits, while something writes without a pause", () => {
     expect(top).toBe(end());
     await grow(100);
     expect(top).toBe(end());
+  });
+
+  it("holds its place again right after a jump to the end", async () => {
+    await open({ type: "permission", ...yes });
+    await grow(300);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${en.conversation.toEnd}`) }));
+    await tick(50);
+    await scrollTo(top);
+    const before = place();
+    await grow(100);
+    fireEvent.scroll(document.querySelector("[data-scroller]")!);
+    await tick();
+    expect(place()).toBe(before);
   });
 
   it("while it stands there the way to the end stays offered, also when the browser tells of its own scrolling", async () => {
