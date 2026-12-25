@@ -1,5 +1,6 @@
 import { defineConfig, configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import os from "os";
 import path from "path";
 
 // Test files that must run in a plain `forks` worker instead of a VM context.
@@ -17,6 +18,19 @@ const NEEDS_NODE_GLOBALS = [
 // not vitest tests — collecting them here fails the run.
 const EXCLUDE = [...configDefaults.exclude, "playwright/**"];
 
+// A vm worker's heap only grows: every test file leaves its context and module
+// graph behind (~30-40 MB a file, measured), so after ~55 files a worker holds
+// ~1.8 GB, and its RSS is ~1.3x its heap. Vitest replaces a worker only once its
+// heap passes `1 / workers` of ALL memory: 4 GB on a 4-vCPU, 16 GB CI runner,
+// i.e. 4 x 4 GB x 1.3 = ~21 GB of RSS on a 16 GB machine. The runner then
+// swaps, whole workers stall for tens of seconds, and whichever tiny test is
+// running at that moment times out at 20 s (CI: always 70-77 % into the run,
+// always a different file). Replacing a worker at 40 % of RAM / workers keeps
+// the sum of all workers around half of RAM; the price is one process respawn
+// (~3 s) per ~40 files.
+const WORKERS = os.availableParallelism();
+const WORKER_HEAP_LIMIT_BYTES = Math.floor((os.totalmem() * 0.4) / WORKERS);
+
 export default defineConfig({
   plugins: [react()],
   test: {
@@ -30,6 +44,7 @@ export default defineConfig({
     // One worker per CPU. Vitest's default is CPUs − 1, i.e. 3 of the 4
     // vCPUs on a GitHub runner; the main process only hands out files.
     maxWorkers: "100%",
+    vmMemoryLimit: WORKER_HEAP_LIMIT_BYTES,
     projects: [
       {
         extends: true,
