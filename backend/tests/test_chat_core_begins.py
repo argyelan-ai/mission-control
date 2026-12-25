@@ -595,8 +595,8 @@ async def test_a_binding_in_the_middle_of_the_question(place, begin, used, monke
     native, paths = lay(place.root, named(load("story"), chat_id))
     real, bound = (chat_journals._first_line, chat_journals._is_changing), []
 
-    def line(path):
-        found = real[0](path)
+    def line(path, root=None):
+        found = real[0](path, root)
         if before == "the chat is looked at" and path == paths["journal"] and not bound:
             bound.append(asyncio.run_coroutine_threadsafe(pin(chat_id, native), loop).result(10))
         return found

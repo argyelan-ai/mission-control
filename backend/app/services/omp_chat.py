@@ -91,6 +91,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import stat
 import time
@@ -110,6 +111,7 @@ from app.services.transcript_chat import (
     resolve_context_window,
 )
 from app.services.token_harvester import _host_home
+from app.services.open_below import linked_below, open_below
 from app.services.transcript_adapters import TaskFile
 from app.services.chat_core import values, words
 from app.services.chat_core.journal import _clean as clean
@@ -162,7 +164,7 @@ _SESSION_GLOBS = ("*.jsonl", "*/*.jsonl", f"*/{_MC_SINK_DIRNAME}/*.jsonl")
 def journal_files(root: Path) -> list[Path]:
     """The chat journals under a sessions root, one per native session
     (``docs/specs/chat-journal.md``, "Files")."""
-    return sorted(root.glob(f"*/{_MC_SINK_DIRNAME}/journal/*.jsonl"))
+    return sorted(p for p in root.glob(f"*/{_MC_SINK_DIRNAME}/journal/*.jsonl") if not linked_below(root, p))
 
 
 def journal_file(root: Path, native_session_id: str) -> Path | None:
@@ -170,6 +172,8 @@ def journal_file(root: Path, native_session_id: str) -> Path | None:
     :func:`journal_files`, without listing all of them. ``None`` if it is not
     there."""
     for path in root.glob(f"*/{_MC_SINK_DIRNAME}/journal/{glob_escape(native_session_id)}.jsonl"):
+        if linked_below(root, path):
+            continue
         return path
     return None
 
@@ -407,12 +411,19 @@ def session_files(path: Path) -> list[Path]:
     found: list[Path] = []
     for place in places:
         try:
+            if place.is_symlink():
+                continue
             candidates = sorted(place.glob("*.jsonl"))
         except OSError:
             continue
         for candidate in candidates:
-            if session_id_for(candidate) == session_id and candidate.is_file():
-                found.append(candidate)
+            if session_id_for(candidate) != session_id:
+                continue
+            try:
+                if stat.S_ISREG(os.lstat(candidate).st_mode):
+                    found.append(candidate)
+            except OSError:
+                continue
     return found
 
 
@@ -679,7 +690,7 @@ def _session_header(path: Path) -> dict[str, Any] | None:
     """The ``{"type": "session", ...}`` header line of a session file, or
     ``None``. Reads at most ``_SESSION_HEADER_SCAN_LINES`` lines."""
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as fh:
+        with open_below(path.parent, path) as fh:
             for i, line in enumerate(fh):
                 if i >= _SESSION_HEADER_SCAN_LINES:
                     break
@@ -707,7 +718,10 @@ def is_bridge_file(path: Path) -> bool:
     """Written by the omp-bridge ACP sink (header ``"bridge": "acp"``,
     ``acp_chat_events.ChatEventSink``) rather than by omp itself."""
     try:
-        key = (str(path), path.stat().st_ino)
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode):
+            return False
+        key = (str(path), st.st_ino)
     except OSError:
         return False
     cached = _BRIDGE_FILE_CACHE.get(key)
@@ -2253,8 +2267,11 @@ def transcript_suggests_turn_ended(path: Path) -> bool:
     behaviour applies, conservatively).
     """
     try:
-        size = path.stat().st_size
-        with open(path, "rb") as f:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode):
+            return False
+        size = st.st_size
+        with open_below(path.parent, path) as f:
             f.seek(max(0, size - _TURN_END_TAIL_BYTES))
             tail = f.read()
         lines = [ln for ln in tail.split(b"\n") if ln.strip()]

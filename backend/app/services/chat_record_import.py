@@ -32,6 +32,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
+import stat
 import time
 from collections.abc import Callable, Container
 from dataclasses import dataclass, field
@@ -45,6 +47,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.services import chat_record, reference_cleanup
 from app.services.chat_core import write as core_write
+from app.services.open_below import linked_below
 from app.utils import utcnow
 
 logger = logging.getLogger(__name__)
@@ -86,6 +89,19 @@ class ImportStats:
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
 
 
+def _regular(path: Path, root: Path | None = None) -> bool:
+    try:
+        if root is not None and linked_below(root, path):
+            return False
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _mtime(path: Path) -> float:
+    return os.lstat(path).st_mtime
+
+
 def session_files(adapter: Any, tdir: Path) -> list[Path]:
     """The chat session files under ``tdir``, oldest first, each native
     session once."""
@@ -97,16 +113,18 @@ def session_files(adapter: Any, tdir: Path) -> list[Path]:
         chosen: dict[str, Path] = {}
         for pattern in omp_chat._SESSION_GLOBS:
             for path in tdir.glob(pattern):
-                if not path.is_file() or omp_chat.is_task_session(path):
+                if not _regular(path, tdir) or omp_chat.is_task_session(path):
                     continue
                 preferred = omp_chat.bridge_sibling(path)
+                if not _regular(preferred, tdir):
+                    continue
                 chosen[omp_chat.session_id_for(preferred)] = preferred
         files = list(chosen.values())
     else:
         from app.services.transcript_chat import is_command_only_session
 
-        files = [p for p in tdir.glob("*.jsonl") if p.is_file() and not is_command_only_session(p)]
-    return sorted(files, key=lambda p: p.stat().st_mtime)
+        files = [p for p in tdir.glob("*.jsonl") if _regular(p, tdir) and not is_command_only_session(p)]
+    return sorted(files, key=_mtime)
 
 
 def _reading(adapter: Any) -> tuple[tuple[str, ...], Callable[[Path], bool], Callable[[Path], Path]]:
@@ -132,7 +150,9 @@ def newest_session_file(adapter: Any, tdir: Path, *, without: Container[str]) ->
     found: list[tuple[float, Path]] = []
     for path in {p for pattern in patterns for p in tdir.glob(pattern)}:
         try:
-            found.append((path.stat().st_mtime, path))
+            if not _regular(path, tdir):
+                continue
+            found.append((_mtime(path), path))
         except OSError:
             continue  # gone since the folder was read
     best: tuple[float, Path] | None = None
@@ -144,10 +164,12 @@ def newest_session_file(adapter: Any, tdir: Path, *, without: Container[str]) ->
         if native in seen or native in without:
             continue
         try:
-            if not path.is_file() or skipped(path):
+            if not _regular(path, tdir) or skipped(path):
                 continue
             counts = preferred(path)
-            when = counts.stat().st_mtime
+            if not _regular(counts, tdir):
+                continue
+            when = _mtime(counts)
         except OSError:
             continue  # the other copy of it may still be there
         seen.add(native)
@@ -161,9 +183,10 @@ def session_file_named(adapter: Any, tdir: Path, native: str) -> Path | None:
     ``session_files`` would list it."""
     _patterns, skipped, preferred = _reading(adapter)
     path = tdir / f"{Path(native).name}.jsonl"
-    if not path.is_file() or adapter.session_id_for(path) != native or skipped(path):
+    if not _regular(path, tdir) or adapter.session_id_for(path) != native or skipped(path):
         return None
-    return preferred(path)
+    chosen = preferred(path)
+    return chosen if _regular(chosen, tdir) else None
 
 
 def further_chat_root(agent: Any, adapter: Any, chat_id: Any) -> Path | None:
@@ -223,11 +246,13 @@ def _omp_files_of_session(tdir: Path, native: str) -> list[Path]:
     chosen: Path | None = None
     for pattern in omp_chat._SESSION_GLOBS:
         for path in tdir.glob(pattern.replace("*.jsonl", f"*_{native}.jsonl")):
-            if omp_chat.session_id_for(path) != native or not path.is_file():
+            if omp_chat.session_id_for(path) != native or not _regular(path, tdir):
                 continue
             if omp_chat.is_task_session(path):
                 return []
             chosen = omp_chat.bridge_sibling(path)
+            if not _regular(chosen, tdir):
+                continue
             if omp_chat.is_bridge_file(chosen):
                 return [chosen]
     return [chosen] if chosen is not None else []
@@ -257,18 +282,31 @@ async def _further_claude_files(db: AsyncSession, agent: Any, adapter: Any) -> l
     return files
 
 
-def _read_events(agent: Any, adapter: Any, path: Path) -> tuple[list[dict[str, Any]], str | None, dict | None]:
+def _root_of(agent: Any, adapter: Any, path: Path) -> Path:
+    try:
+        root = adapter.resolve_transcript_dir(agent)
+    except Exception:  # noqa: BLE001
+        root = None
+    return root if root is not None and path.is_relative_to(root) else path.parent
+
+
+def _read_events(
+    agent: Any, adapter: Any, path: Path, *, root: Path | None = None
+) -> tuple[list[dict[str, Any]], str | None, dict | None]:
     from app.services import chat_media
     from app.services.transcript_chat import read_history
 
-    history = read_history(path, adapter, limit=_READ_ALL, media=chat_media.context_for(agent, path))
+    history = read_history(path, adapter, limit=_READ_ALL, media=chat_media.context_for(agent, path),
+                           root=root or _root_of(agent, adapter, path))
     return history["events"], history["session"].get("startedAt"), history.get("todos")
 
 
-def imported_items(agent: Any, adapter: Any, path: Path) -> tuple[list[tuple[str, dict[str, Any]]], str | None]:
+def imported_items(
+    agent: Any, adapter: Any, path: Path, *, root: Path | None = None
+) -> tuple[list[tuple[str, dict[str, Any]]], str | None]:
     """What the import makes of a file: each event with its key, and when the
     session began."""
-    events, started_at, todos = _read_events(agent, adapter, path)
+    events, started_at, todos = _read_events(agent, adapter, path, root=root)
     if todos and chat_record.is_recordable(todos):
         # read_history keeps only the NEWEST list (a slot, not a timeline);
         # the record keeps that one — the live tailer adds every later one.
@@ -374,8 +412,14 @@ async def import_session_file(
         return SKIPPED_GATE
     if await asyncio.to_thread(_omp_shadowed, adapter, path):
         return SKIPPED_SHADOW
+    root = _root_of(agent, adapter, path)
     try:
-        size = path.stat().st_size
+        if linked_below(root, path):
+            return 0
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode):
+            return 0
+        size = st.st_size
     except OSError:
         return 0
     resolved = await _chat_for_file(db, agent, adapter, path)
@@ -450,7 +494,12 @@ async def mark_failed(db: AsyncSession, agent: Any, adapter: Any, path: Path, ex
     ``agent`` must be an :func:`agent_snapshot` taken before the failure.
     Never raises."""
     try:
-        size = path.stat().st_size
+        if linked_below(_root_of(agent, adapter, path), path):
+            return
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode):
+            return
+        size = st.st_size
         resolved = await _chat_for_file(db, agent, adapter, path)
         if resolved[1].deleted_at is not None:
             return
@@ -491,7 +540,10 @@ async def import_agent(
     for path in files:
         stats.files_seen += 1
         if dry_run:
-            stats.bytes_read += path.stat().st_size
+            try:
+                stats.bytes_read += os.lstat(path).st_size
+            except OSError:
+                pass
             continue
         try:
             written = await import_session_file(db, agent, adapter, path)
@@ -517,7 +569,10 @@ async def import_agent(
         else:
             stats.files_imported += 1
             stats.events += written
-            stats.bytes_read += path.stat().st_size
+            try:
+                stats.bytes_read += os.lstat(path).st_size
+            except OSError:
+                pass
 
 
 async def import_all(db: AsyncSession, *, dry_run: bool = False) -> ImportStats:

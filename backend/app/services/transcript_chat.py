@@ -91,10 +91,12 @@ from __future__ import annotations
 import asyncio
 import functools
 import contextlib
+import io
 import json
 import logging
 import os
 import re
+import stat
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -105,6 +107,7 @@ from app.services import fresh_session, sse
 from app.services.chat_diff import diffs_from_claude_tool, stats_of
 from app.services import chat_media
 from app.services.chat_todos import todo_event_from_tool
+from app.services.open_below import open_below
 from app.services.harness_catalog import get_observed_model_windows, observe_model_window
 from app.services.pane_preview import PanePreview
 from app.services.acp_chat_transport import (
@@ -1740,6 +1743,7 @@ def read_history(
     observed_windows: dict[str, int] | None = None,
     fileobj: Any = None,
     media: Any = None,
+    root: Path | None = None,
 ) -> dict[str, Any]:
     """Reads a transcript file top-to-bottom and returns one page of chat
     events plus session metadata.
@@ -1801,7 +1805,14 @@ def read_history(
 
     session_id = path.stem
     try:
-        mtime = os.fstat(fileobj.fileno()).st_mtime if fileobj is not None else path.stat().st_mtime
+        if fileobj is not None:
+            mtime = os.fstat(fileobj.fileno()).st_mtime
+        else:
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode):
+                mtime = 0.0
+            else:
+                mtime = st.st_mtime
         live = (time.time() - mtime) < _LIVE_WINDOW_SECONDS
     except OSError:
         live = False
@@ -1817,7 +1828,7 @@ def read_history(
         lines_file = fileobj
     else:
         try:
-            lines_file = path.open("r", encoding="utf-8", errors="replace")
+            lines_file = io.TextIOWrapper(open_below(root or path.parent, path), encoding="utf-8", errors="replace")
         except OSError:
             lines_file = None
 

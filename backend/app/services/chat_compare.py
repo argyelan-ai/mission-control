@@ -15,6 +15,7 @@ import asyncio
 import json
 import logging
 import os
+import stat
 import uuid
 from collections import Counter
 from collections.abc import Collection, Sequence
@@ -35,6 +36,7 @@ from app.services.chat_core import home, read, words, write
 from app.services.chat_core.journal import Entry, begun_in, parse_ts
 from app.services.chat_record_import import _read_events, agent_snapshot, session_files
 from app.services.neutralise import seal_event
+from app.services.open_below import linked_below, open_below
 from app.services.transcript_adapters import adapter_for
 
 logger = logging.getLogger(__name__)
@@ -109,6 +111,7 @@ class _Files:
     journal: Path | None
     today: Path | None
     changed: datetime
+    root: Path | None = None
 
 
 # ── Finding the sessions ─────────────────────────────────────────────────
@@ -116,24 +119,30 @@ class _Files:
 
 def _changed_at(path: Path | None) -> datetime | None:
     try:
-        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) if path else None
+        if path is None:
+            return None
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        return datetime.fromtimestamp(st.st_mtime, timezone.utc)
     except OSError:
         return None
 
 
 def _sessions_of(adapter: Any, agent: Any, root: Path) -> list[_Files]:
-    journals = {p.stem: p for p in adapter.journal_files(root) if adapter.transcript_allowed(agent, p)}
+    journals = {p.stem: p for p in adapter.journal_files(root)
+                if not linked_below(root, p) and adapter.transcript_allowed(agent, p)}
     if not journals:
         return []
     today = {adapter.session_id_for(p): p for p in session_files(adapter, root) if adapter.transcript_allowed(agent, p)}
     # A chat from before the journal was switched on has none; one that
     # changed since then must have one.
-    began = min(filter(None, (parse_ts((_lines(p, 1) or [{}])[0].get("at")) for p in journals.values())), default=None)
+    began = min(filter(None, (parse_ts((_lines(p, 1, root=root) or [{}])[0].get("at")) for p in journals.values())), default=None)
     out = []
     for native in journals.keys() | today.keys():
         times = [t for t in (_changed_at(journals.get(native)), _changed_at(today.get(native))) if t]
         if times and (native in journals or began is not None and max(times) > began + _PATIENCE):
-            out.append(_Files(native, journals.get(native), today.get(native), max(times)))
+            out.append(_Files(native, journals.get(native), today.get(native), max(times), root))
     return out
 
 
@@ -166,10 +175,10 @@ def _file_since(adapter: Any, root: Path, since: datetime | None) -> bool:
     return any(at is not None and (since is None or at > since) for at in map(_changed_at, session_files(adapter, root)))
 
 
-def _lines(path: Path, limit: int | None = None, *, upto: int | None = None) -> list[dict[str, Any]]:
+def _lines(path: Path, limit: int | None = None, *, upto: int | None = None, root: Path | None = None) -> list[dict[str, Any]]:
     """``upto``: only those that end before this byte."""
     out, at = [], 0
-    with open(path, "rb") as fh:
+    with open_below(root or path.parent, path) as fh:
         for raw in fh:
             at += len(raw)
             if not raw.endswith(b"\n") or limit is not None and len(out) >= limit or upto is not None and at > upto:
@@ -187,10 +196,11 @@ def _utc(ts: datetime | None) -> datetime | None:
     return ts.replace(tzinfo=timezone.utc) if ts is not None and ts.tzinfo is None else ts
 
 
-def _whole(path: Path) -> int:
+def _whole(path: Path, root: Path | None = None) -> int:
     """The bytes of a journal's finished lines. What a killed writer left
     behind the last newline is no line, and nobody will ever read it."""
-    data = path.read_bytes()
+    with open_below(root or path.parent, path) as fh:
+        data = fh.read()
     return data.rfind(b"\n") + 1
 
 
@@ -310,7 +320,7 @@ async def _looked_at(
         return out
 
     def look() -> tuple[cc.Result, int, list[float]] | None:
-        lines = _lines(files.journal)
+        lines = _lines(files.journal, root=files.root)
         own = adapter.own_record(root, native)
         if own is None:
             return None
