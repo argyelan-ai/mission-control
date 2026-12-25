@@ -106,7 +106,7 @@ def test_names_that_pass_and_names_that_never_pass():
     good = ["jq", "libssl3", "g++", "python3.11-venv", "libfoo1=1.2-3+deb12u1", "tzdata=2024a-0+deb12u1"]
     assert place_install.check_packages(good) == good
     for bad in ("-o", "--allow-unauthenticated", "-oAPT::Get::AllowUnauthenticated=1", "jq;rm", "jq x",
-                "JQ", "j", "../jq", "/tmp/x.deb", "jq=", "jq=1 2", "jq\n", "", "a" * 64, "jq=$(id)"):
+                "JQ", "j", "../jq", "/tmp/x.deb", "jq=", "jq=1 2", "jq\n", "", "a" * 64, "jq=$(id)", "git-", "git-=1"):  # to apt "git-" means: remove git
         with pytest.raises(place_install.InstallRefused) as caught:
             place_install.check_packages([bad])
         assert caught.value.code == "bad_name", bad
@@ -149,7 +149,7 @@ async def test_an_install_as_root_through_timeout_and_its_result(rig, caplog):
     manager, docker, daemon, clock, fake, pid = rig
     caplog.set_level(logging.INFO, logger="mc.places")
     await _running(manager, fake, pid, ["jq", "curl=7.88.1-10"])
-    assert fake.calls == [["exec", "-u", "0", "-e", "DEBIAN_FRONTEND=noninteractive", manager.name(pid),
+    assert fake.calls == [["exec", "-u", "0", "-w", "/", "-e", "HOME=/root", "-e", "DEBIAN_FRONTEND=noninteractive", manager.name(pid),
                            "timeout", "-k", str(place_install.KILL_AFTER_S), str(place_install.INSTALL_LIMIT_S),
                            place_install.SCRIPT, "--", "jq", "curl=7.88.1-10"]]
     assert (await manager.installs.status(pid))["state"] == "running"

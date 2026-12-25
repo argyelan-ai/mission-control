@@ -507,7 +507,7 @@ def _mc_request(body: bytes, *, model: str = "") -> FilteredBody:
 
 #: ``place_install.PACKAGE_RE`` (the guard imports nothing from the backend;
 #: tests/test_place_install.py holds the two equal).
-PACKAGE_RE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,62}(?:=[A-Za-z0-9.+~:-]{1,64})?")
+PACKAGE_RE = re.compile(r"[a-z0-9][a-z0-9+.-]{0,61}[a-z0-9+.](?:=[A-Za-z0-9.+~:-]{1,64})?")
 MAX_PACKAGES = 20
 
 

@@ -53,9 +53,10 @@ TAIL_CHARS = 4000
 WATCH_S = 10.0
 STATUS_TTL_S = 24 * 60 * 60
 #: A Debian package name, optionally ``=version``. Never starts with ``-``,
-#: so nothing can be an option; ``--`` stands before the names as well.
+#: so nothing can be an option; ``--`` stands before the names as well. Never
+#: ends with ``-`` either: to apt, ``git-`` means "remove git".
 #: The guard holds the same pattern (``body_filters.PACKAGE_RE``).
-PACKAGE_RE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,62}(?:=[A-Za-z0-9.+~:-]{1,64})?")
+PACKAGE_RE = re.compile(r"[a-z0-9][a-z0-9+.-]{0,61}[a-z0-9+.](?:=[A-Za-z0-9.+~:-]{1,64})?")
 
 RUNNING, DONE, FAILED, TIME_LIMIT, ENDED = "running", "done", "failed", "time_limit", "ended"
 
@@ -172,7 +173,9 @@ class Installer:
 
     async def _install(self, place_id: uuid.UUID, name: str, packages: list[str], status: dict) -> None:
         began = time.monotonic()
-        args = ["exec", "-u", "0", "-e", "DEBIAN_FRONTEND=noninteractive", name,
+        # Not in the agent's folders: a package's setup script in Python would run
+        # the agent's own modules (its home, the folder it stands in) as root.
+        args = ["exec", "-u", "0", "-w", "/", "-e", "HOME=/root", "-e", "DEBIAN_FRONTEND=noninteractive", name,
                 "timeout", "-k", str(KILL_AFTER_S), str(INSTALL_LIMIT_S), SCRIPT, "--", *packages]
         run = asyncio.create_task(self._exec(args))
         watch = asyncio.create_task(self._watch(place_id, name, run))

@@ -226,7 +226,8 @@ without root, and MC does the root part:
 
 - `mc install <package>` asks MC (an agent route through the guard); MC checks
   the name, logs it, and runs `apt-get install` as root through `docker exec
-  -u 0`. Debian sources, through the socket. It never asks (`noninteractive`)
+  -u 0`, outside the agent's folders (`HOME=/root`, `/`: a setup script in
+  Python would else run the agent's own modules as root). Debian sources, through the socket. It never asks (`noninteractive`)
   and has a time limit. The route starts the install and answers at once; the
   agent asks for the result until it is there (an install takes longer than
   the guard gives one MC request, and a cut connection loses nothing).

@@ -11,7 +11,7 @@ set -eu
 [ "${1:-}" = "--" ] && shift
 [ "$#" -ge 1 ] && [ "$#" -le 20 ] || { echo "place-install: 1 to 20 package names" >&2; exit 2; }
 for name in "$@"; do
-    printf '%s\n' "$name" | grep -Eqx '[a-z0-9][a-z0-9+.-]{1,62}(=[A-Za-z0-9.+~:-]{1,64})?' \
+    printf '%s\n' "$name" | grep -Eqx '[a-z0-9][a-z0-9+.-]{0,61}[a-z0-9+.](=[A-Za-z0-9.+~:-]{1,64})?' \
         || { echo "place-install: not a package name: $name" >&2; exit 2; }
 done
 
