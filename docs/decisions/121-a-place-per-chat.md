@@ -84,12 +84,14 @@ Measured:
   that hold memory, **on and paused counted together**, in about 5.5 GiB
   (measured: Docker 9.7 GiB, live stack 2.65 GiB; assumed: 1.5 GiB headroom).
   Counting and reserving is one step under one global lock, and a starting
-  place counts. If full, the longest-paused place **nobody watches** goes off
+  place counts. Nobody waits for a place's lock while holding the global one
+  (a busy place is skipped), so the two cannot block each other. If full, the longest-paused place **nobody watches** goes off
   before a new one starts; if there is none, the chat waits.
 - **An open turn after a crash has one writer,** the adapter: its next start
   closes it as `interrupted` (ADR-117 §2.3; `acp_chat.py`, `close_left_open`).
   With `restart: no`, the manager starts such a place once, waits for
-  `turn_ended`, and turns it off. MC never writes the journal itself.
+  `turn_ended` with a time limit, and turns it off either way; if the limit
+  passed, the next start closes the turn. MC never writes the journal itself.
 
 ### 3. What the operator sees [O]
 
@@ -153,13 +155,15 @@ instead of scanning for them and needs no addresses (Alternatives).
 - **Into the place** only `docker exec` through the socket proxy; later the
   screen and taking over as one long-lived `exec` channel. **Open:** a dev
   server inside a place (a page for the phone) has no way in yet.
-- **Entry gate of P4.** Not measured over the socket yet: curl, git over
-  https, pip, npm, Node `fetch` and WebSocket, Chromium, `apt` as root
-  through `exec` (§8), a streamed model answer (SSE), a torn stream, and MC's
-  own Docker calls passing the volume sub-path through. P4 builds
-  nothing until each has passed **over the socket, by hand, in throwaway
-  `network none` containers.** If one that matters fails, this ADR comes
-  back for a decision; no silent fallback to a network.
+- **Entry gate of P4.** Tried by hand on 2026-12-25 over the socket with a
+  probe guard, in a `network none` container of the omp image: curl, git,
+  pip, npm, Node 24 `fetch` and WebSocket, Chromium, `apt` as root, a whole and
+  a torn stream passed; private, tailnet, link-local, mapped and numeric
+  addresses and port 22 were refused. **Still open**, and P4 builds nothing until
+  each has passed the same way: omp against the real model, a name that
+  resolves to a private address, and MC's own Docker calls passing the volume
+  sub-path through. If one fails, this ADR comes back for a decision; no
+  silent fallback to a network.
 
 ### 5. Token and keys [T]
 
@@ -177,7 +181,8 @@ instead of scanning for them and needs no addresses (Alternatives).
   asks to stop the turn first (a mount outlives `docker stop`), and every start
   compares the mounts with the switch. The menu says that programs go. Off
   cannot take back what an agent copied while it was on: the renewal removes
-  copies in the container, not in the chat's folders.
+  copies in the container, not in the chat's folders. The menu says that too,
+  and that only a new key ends such a copy.
 - No bootstrap secret, shared environment file or subscription token in a
   place; `/internal/bootstrap` goes with the old agents.
 
@@ -213,7 +218,8 @@ without root, and MC does the root part:
   place lock); MC checks the name, logs it, and runs `apt-get install` as
   root through `docker exec -u 0`. Debian sources, through the socket. It
   never asks (`noninteractive`) and has a time limit; at the limit, on Turn
-  off, on delete and after a backend restart MC ends it and frees the lock.
+  off, on delete and after a backend restart MC ends it and frees the lock. MC refuses an install
+  while the place's writable layer is above its size limit or the disk is low (§7).
 - A `sudo` / `apt` wrapper in the image sends `sudo apt-get install x`,
   `sudo apt install x` and `apt install x` there; any other `sudo` is refused
   with one sentence that says what works.
@@ -248,7 +254,7 @@ clean nights; the old way stays until then.
 | P2 | place token, own chats only (the missing place check), held by the guard | token of place A refused on a chat of place B and on every route outside the short list of §5; sabotage: drop the check → red |
 | P3 | image place mode: forwarder, proxy variables, placeholder token, no shared env file, inside check | `docker inspect` shows no secret; forwarder killed → container exits |
 | P4 | place guard service on its two networks; profile `place`; a socket per place without restart; torn-stream rule — **after the entry gate of §4** | allow/deny matrix with every address form and IPv6, and with `/internal/*` as dot segments, encoded and doubled slashes; `CONNECT` to port 22 and a model path outside inference refused; the guard cannot reach the database or Redis; real omp against a probe model that hangs up |
-| P5 | manager: template, socket folder, start/pause/off/renew/delete, the lock, outside check, Files, `mc install` and the wrapper, reconcile after restart | throwaway places: pause; off → message; a message racing the quiet clock and racing a renewal; an open chat without messages stays on; a viewer racing the quiet clock; Turn off now while watched; two starts for the last free place; a link to another place's folder is not followed, by reading, writing or deleting; a package that never finishes is ended; more paused places than the limit; image changed while off; GitHub switched off → key gone; a killed place closed as `interrupted`; `connect bridge` stops the place; `mc install jq` as the agent, a bad name and other `sudo` refused, program there after off and gone after renewal; `exec` round trip through the socket proxy measured |
+| P5 | manager: template, socket folder, start/pause/off/renew/delete, the lock, outside check, Files, `mc install` and the wrapper, reconcile after restart | throwaway places: pause; off → message; a message racing the quiet clock and racing a renewal; an open chat without messages stays on; a viewer racing the quiet clock; Turn off now while watched; two starts for the last free place; a link to another place's folder is not followed, by reading, writing or deleting; a package that never finishes is ended; an install above the size limit is refused; an adapter that never closes its turn; a start with a full house against a send to the longest-paused place; more paused places than the limit; image changed while off; GitHub switched off → key gone; a killed place closed as `interrupted`; `connect bridge` stops the place; `mc install jq` as the agent, a bad name and other `sudo` refused, program there after off and gone after renewal; `exec` round trip through the socket proxy measured |
 | P6 | the chat finds its place; starting and waiting lines; way back "read only" | the operator's click path on a phone, DE and EN |
 | P7 | disk guard (folders and writable layers) and the 30-day rule | live before day 30; low disk refuses a start; a folder with unsaved git work and Files stay |
 
@@ -298,7 +304,7 @@ quiet times and disk values are constants changed by a measured PR.
   hostile internet traffic; one more service and two fixed subnets that
   must not collide with other networks.
 - **A forwarder per place**; **only proxy-aware traffic** (no raw TCP/UDP, no
-  ssh); **not measured over the socket yet** (§4); **root during installs** (§8).
+  ssh); **three probes over the socket still open** (§4); **root during installs** (§8).
 
 ## Open
 
