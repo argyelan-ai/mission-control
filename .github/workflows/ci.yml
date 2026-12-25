@@ -125,6 +125,28 @@ jobs:
           pip install -r requirements.lock
           pip install --no-deps -e .
 
+      # Every test empties every table, and each TRUNCATE waits for the disk:
+      # 13 to 22 of the 25 minutes on main. This database lives as long as the
+      # job, so nothing has to survive a crash of the server.
+      - name: Do not wait for the disk
+        run: |
+          python - <<'PY'
+          import asyncio, asyncpg
+
+          async def main():
+              db = await asyncpg.connect("postgresql://test:test@localhost:5432/test")
+              for name in ("fsync", "synchronous_commit", "full_page_writes"):
+                  await db.execute(f"ALTER SYSTEM SET {name} = off")
+              await db.execute("SELECT pg_reload_conf()")
+              await db.close()
+              await asyncio.sleep(1)
+              db = await asyncpg.connect("postgresql://test:test@localhost:5432/test")
+              assert await db.fetchval("SHOW fsync") == "off"
+              await db.close()
+
+          asyncio.run(main())
+          PY
+
       # The real schema — migrations, plpgsql trigger validate_task_transition,
       # indexes. The SQLite lane never runs any of this (W0.2, 10.09.2026).
       - name: Apply migrations

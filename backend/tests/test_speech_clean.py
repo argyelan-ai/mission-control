@@ -131,8 +131,8 @@ def test_an_emphasis_line_of_60000_characters_is_cleaned_in_under_a_second(unit)
 # time quadratic in the length; `re` holds the GIL, so the whole API stood still.
 @pytest.mark.parametrize(
     "text",
-    ["[" * 20_000, "![" * 10_000, "|\n" * 10_000, "a" * 10_000 + "`" * 10_000, "." * 20_000, "|a|\n|--" + " " * 20_000 + "x"],
-    ids=["brackets", "images", "pipe lines", "backticks", "dots", "rule line"],
+    ["[" * 20_000, "![" * 10_000, "|\n" * 10_000, "a" * 10_000 + "`" * 10_000, "." * 20_000, "|a|\n|--" + " " * 20_000 + "x", "<http://" * 7_500],
+    ids=["brackets", "images", "pipe lines", "backticks", "dots", "rule line", "addresses"],
 )
 def test_a_hostile_text_takes_no_long_time(text):
     started = time.process_time()
