@@ -192,7 +192,7 @@ def test_the_order_and_the_daemons_code(start):
 
 
 def test_a_secret_or_a_gap_in_the_environment_stops_it_first(start):
-    for name in ("INTERNAL_BOOTSTRAP_SECRET", "GH_TOKEN", "MC_TOKEN_SOMEBODY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"):
+    for name in ("INTERNAL_BOOTSTRAP_SECRET", "GH_TOKEN", "MC_TOKEN", "MC_TOKEN_SOMEBODY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"):
         place = start()
         place.env[name] = "hidden-value"
         code, out = place.run()

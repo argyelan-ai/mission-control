@@ -43,7 +43,7 @@ trap stop TERM INT
 # Names only, never a value.
 for name in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
     case "$name" in
-        INTERNAL_BOOTSTRAP_SECRET|GH_TOKEN|GITHUB_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|MC_TOKEN_*|ANTHROPIC_*)
+        INTERNAL_BOOTSTRAP_SECRET|GH_TOKEN|GITHUB_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|MC_TOKEN*|ANTHROPIC_*)
             fail 21 "forbidden:$name" ;;
     esac
 done
