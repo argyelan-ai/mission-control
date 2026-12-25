@@ -346,3 +346,33 @@ async def test_turn_state_reads_are_cached_per_file_version(tmp_path, monkeypatc
     _write(p, [_c_answer("a1", T.format(5), "Done.")])
     assert chat_turn_state.file_turn_state(p, "claude")["state"] == "idle"
     assert len(calls) == 2
+
+
+# ── A killed program must not read as busy for 15 minutes ──────────────────
+
+
+@pytest.mark.parametrize("alive,age,want,probed", [
+    (False, 120, "stale", True),   # program provably gone, file quiet: no sign of life
+    (True, 120, "busy", True),     # still running: a long tool call is fine
+    (None, 120, "busy", True),     # nobody knows (host agent, docker hiccup): never guessed
+    (False, 5, "busy", False),     # fresh writes: no probe at all
+])
+async def test_a_busy_chat_whose_program_is_gone_is_not_busy(
+    host_home, flag_on, make_agent, auth_client, monkeypatch, alive, age, want, probed
+):
+    from app.services import pane_state
+
+    calls = []
+
+    async def fake_alive(agent, process_name):
+        calls.append(process_name)
+        return alive
+
+    monkeypatch.setattr(pane_state, "process_alive", fake_alive)
+    _agent, chat, _ = await _chats(make_agent, host_home)
+    _write(_claude_dir(host_home, "alpha") / "n-1.jsonl", TURN, age=age)
+
+    r = await auth_client.get("/api/v1/chat-record/chats")
+    row = {c["id"]: c for c in r.json()["chats"]}[str(chat.id)]
+    assert row["turnState"] == want
+    assert bool(calls) is probed

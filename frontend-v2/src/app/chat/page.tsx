@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * `/chat?id=<chat id>` — one chat in the new chat view (ADR-117, stage 2 as a
- * preview). Only a chat in the chat core opens here; the record's list says
+ * `/chat?id=<chat id>` — one chat in the chat view of the core (ADR-117).
+ * Only a chat in the chat core opens here; the record's list says
  * which (`core`). Any other chat goes on to where it always opened, so a
  * link to the wrong view still lands in the right one (lib/chatDoor.ts).
  *
@@ -18,12 +18,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import AppShell from "@/components/layout/AppShell";
 import { api, type RecordChat } from "@/lib/api";
-import { ALL_CHATS_HREF } from "@/lib/chatLinks";
 import { ChatDoorNotice as Notice } from "@/components/chat/ChatDoorNotice";
 import { coreViewHref, todaysChatHref } from "@/lib/chatDoor";
 import { rememberChat } from "@/lib/recentChats";
-import { CHAT_ENTRY_PARAM, cameFromChatList, isPhoneViewport, noteRoute, takeDirectLoad, whenAt } from "@/lib/chatHistory";
+import { CHATS_HREF, CHAT_ENTRY_PARAM, appPageBehind, cameFromChatList, dropRoute, isPhoneViewport, noteRoute, standOnList, takeDirectLoad } from "@/lib/chatHistory";
 import { setOpenChat, useChatList } from "@/components/layout/useChatList";
+import { ChatMoreMenu } from "@/components/layout/ChatMoreMenu";
+import { usePhone } from "@/components/foundation/Overlay";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
 
 // The unsent messages of this device are read at the first render: browser only.
@@ -31,6 +32,11 @@ const ConversationView = dynamic(
   () => import("@/components/conversation/ConversationView").then((m) => m.ConversationView),
   { ssr: false },
 );
+
+/** The header menu is the phone's: the desktop has the chat list's own row menu beside the chat. */
+function PhoneOnly({ children }: { children: React.ReactNode }) {
+  return usePhone() ? <>{children}</> : null;
+}
 
 function CoreChat() {
   const t = useTranslations("chatView");
@@ -45,6 +51,9 @@ function CoreChat() {
   // from outside (a link with the marker, or a typed/bookmarked address) the
   // phone puts the list in beneath it, and the desktop only drops the marker.
   const listBehind = useRef(false);
+  // A page of the app is behind this chat (a link inside the app): back
+  // returns there, where the person came from.
+  const appBehind = useRef(false);
   const arrived = useRef<string | null>(null);
   useEffect(() => {
     if (!id) return;
@@ -52,26 +61,36 @@ function CoreChat() {
     const arrival = `${id}|${entering}|${msg ?? ""}`;
     if (arrived.current === arrival) return;
     arrived.current = arrival;
-    noteRoute(`/chat?${params}`);
+    const noted = `/chat?${params}`;
+    noteRoute(noted);
     const fromList = cameFromChatList();
     if (fromList) listBehind.current = true;
+    appBehind.current = appPageBehind(noted);
     const direct = takeDirectLoad();
     if (!entering && !direct) return;
+    // The address with the marker is replaced: it is no page behind this one.
+    dropRoute(noted);
     const here = msg ? `${coreViewHref(id)}&msg=${encodeURIComponent(msg)}` : coreViewHref(id);
-    if (isPhoneViewport() && !fromList) {
-      noteRoute(ALL_CHATS_HREF);
+    // The list goes beneath only when nothing of the app is behind (a link
+    // from outside, a typed address, a start that brought this page back).
+    if (isPhoneViewport() && !fromList && !appBehind.current) {
+      // The new chats list (`/chats`), never the old sessions page: the
+      // phone's edge swipe is the browser's back, and inside an installed web
+      // app no script can stop it — so the page beneath must be the right one.
+      // Written beneath without showing it (no frame of the list in between).
       listBehind.current = true;
-      router.replace(ALL_CHATS_HREF);
-      whenAt("/sessions", () => router.push(here));
+      standOnList(here);
       return;
     }
     if (entering) router.replace(here);
     // Only the address decides; `params` follows it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, entering, msg, router]);
-  // Back: to the list behind (like the swipe), else the list in its place —
-  // never a list pushed on top of the chat (chat/list/chat ping-pong).
-  const back = () => (listBehind.current || cameFromChatList() ? router.back() : router.replace(ALL_CHATS_HREF));
+  // Back: to the list behind (like the swipe) or the app page the person came
+  // from; with nothing behind, the list in its place — never a list pushed on
+  // top of the chat (chat/list/chat ping-pong).
+  const back = () =>
+    listBehind.current || appBehind.current || cameFromChatList() ? router.back() : router.replace(CHATS_HREF);
   const list = useQuery({
     queryKey: RECORD_CHATS_QUERY_KEY,
     queryFn: () => api.chatRecord.listChats(),
@@ -101,7 +120,9 @@ function CoreChat() {
 
   // The chat list marks this chat's row, and "last chat" comes back here.
   const agentId = chat?.legacyAgentId ?? null;
-  const markOwn = inCore && !chat?.agentDefault ? chat!.id : null;
+  // Where the list holds the core's chats, an agent's own chat is a row like
+  // any other; the old list has it as the agent's row.
+  const markOwn = inCore && (list.data?.coreOn === true || !chat?.agentDefault) ? chat!.id : null;
   useEffect(() => {
     if (!inCore) return;
     setOpenChat(markOwn);
@@ -131,6 +152,7 @@ function CoreChat() {
           chatId={chat.id}
           listedAs={listedAs}
           onBack={back}
+          actions={entry ? <PhoneOnly><ChatMoreMenu entry={entry} /></PhoneOnly> : undefined}
           onOpenChat={(next) => router.push(coreViewHref(next))}
         />
       </div>

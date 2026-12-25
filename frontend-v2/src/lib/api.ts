@@ -374,6 +374,12 @@ export type RecordChat = {
   /** The chat lives in the chat core (ADR-117) and opens in the new chat
    *  view (`lib/chatDoor.ts`). Missing on an older backend = false. */
   core?: boolean;
+  /** List rows only: the program's display name ("omp", "Claude Code") and
+   *  the box the runtime runs on ("Box A + Box B"); null = none known. */
+  harnessLabel?: string | null;
+  boxName?: string | null;
+  /** The model catalogue's display name for `model`, when it has one (never made up). */
+  modelLabel?: string | null;
 };
 
 /** The record's chat list. `enabled: false` while the record is off;
@@ -488,12 +494,14 @@ export const api = {
     /** A new, empty chat on an agent's harness (S2) — "New chat" → pick an
      *  agent. Admins only (403 otherwise); no title, so its row reads
      *  "<agent> · chat <n>" in the viewer's own language. */
-    createChat: (agentId: string, options: { core?: boolean } = {}) =>
+    createChat: (agentId: string, options: { core?: boolean; id?: string } = {}) =>
       request<RecordChat>("/api/v1/chat-record/chats", {
         method: "POST",
         // `core: true` begins the chat in the chat core (409
         // `core_is_not_on` while the core does not run).
-        body: JSON.stringify(options.core ? { agentId, core: true } : { agentId }),
+        // `id`: made by the caller; asking again with it gives the chat
+        // that exists (an answer that was lost never makes a second chat).
+        body: JSON.stringify({ agentId, ...(options.core ? { core: true } : {}), ...(options.id ? { id: options.id } : {}) }),
       }),
     /** Messages of every chat the viewer can see — one best hit per chat
      *  (concept "Suche", P3/P5). Flag off: `{hits: [], enabled: false}`. */

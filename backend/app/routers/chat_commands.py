@@ -463,6 +463,12 @@ async def attach(
     """Puts a file where the chat's agent can read it. The message names the
     ``id``; no path leaves the server. 413 ``too_large``, 415
     ``unsupported_file``, 422 ``empty_file``."""
+    return await store_attachment(place, file, session)
+
+
+async def store_attachment(place: Place, file: UploadFile, session: AsyncSession) -> dict[str, Any]:
+    """The upload of :func:`attach`, also for a chat that is not made yet: the
+    file belongs to the agent, not to a chat."""
     if not chat_input.can_receive_input(place.agent):
         raise _no("unsupported")
     if chat_attachment_shelf.shelf_of(place.agent) is None:

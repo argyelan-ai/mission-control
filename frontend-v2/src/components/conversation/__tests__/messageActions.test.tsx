@@ -202,6 +202,47 @@ describe("actions under an answer", () => {
   });
 });
 
+describe("keyboard", () => {
+  it("has one tab stop in the rows of older messages, not two per message", async () => {
+    server.write("m1", said("first", "x"));
+    server.write("t1", turn("ended", { message: "x" }), { turn: "T1" });
+    server.write("a1", answer("Old answer"), { turn: "T1" });
+    server.write("m2", said("second", "y"));
+    server.write("t2", turn("ended", { message: "y" }), { turn: "T2" });
+    server.write("a2", answer("New answer"), { turn: "T2" });
+    await show();
+
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="message-actions"]')];
+    const stops = rows.flatMap((r) => [...r.querySelectorAll("button")]).filter((b) => b.tabIndex >= 0);
+    // Only the row that is shown (the newest answer) can be tabbed to.
+    expect(rows.filter((r) => r.dataset.shown === "true")).toHaveLength(1);
+    expect(stops.every((b) => b.closest<HTMLElement>('[data-testid="message-actions"]')!.dataset.shown === "true")).toBe(true);
+  });
+
+  it("walks from the newest row to the older ones with the arrow keys, and shows the one it lands on", async () => {
+    server.write("m1", said("first", "x"));
+    server.write("t1", turn("ended", { message: "x" }), { turn: "T1" });
+    server.write("a1", answer("Old answer"), { turn: "T1" });
+    server.write("m2", said("second", "y"));
+    server.write("t2", turn("ended", { message: "y" }), { turn: "T2" });
+    server.write("a2", answer("New answer"), { turn: "T2" });
+    await show();
+
+    const rows = () => [...document.querySelectorAll<HTMLElement>('[data-testid="message-actions"]')];
+    const newest = rows()[rows().length - 1];
+    const button = within(newest).getByRole("button", { name: en.conversation.actions.copy });
+    act(() => button.focus());
+    fireEvent.keyDown(button, { key: "ArrowUp" });
+    await tick(0);
+    const upper = rows()[rows().length - 2];
+    expect(upper.contains(document.activeElement)).toBe(true);
+    expect(upper).toHaveAttribute("data-shown", "true");
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    await tick(0);
+    expect(rows()[rows().length - 1].contains(document.activeElement)).toBe(true);
+  });
+});
+
 describe("actions under the operator's message", () => {
   it("has no action row under a queued message", async () => {
     server.state = state(1, {
@@ -243,6 +284,19 @@ describe("actions under the operator's message", () => {
     expect(within(broken.closest("article")!).getByText(en.conversation.message.broken, { exact: false })).toBeInTheDocument();
     expect(fine.className).toContain("-mb-6");
     expect(broken.className).not.toContain("-mb-6");
+  });
+
+  it("paints its row above the content that is pulled up over it, so the whole button takes a tap", async () => {
+    server.write("m1", said("fine", "x"));
+    server.write("t1", turn("ended", { message: "x" }), { turn: "T1" });
+    server.write("a1", answer("Answer"), { turn: "T1" });
+    await show();
+
+    const row = rowIn(document.querySelector("article")!);
+    // -mb-6 lets the answer start under the row; a later sibling paints over
+    // an unpositioned row and ate the lower 11 px of the 44 px button.
+    expect(row.parentElement!.className).toContain("-mb-6");
+    expect(row.classList.contains("relative")).toBe(true);
   });
 
   it("offers no copy button when only the beginning of the message is known", async () => {

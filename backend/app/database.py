@@ -22,6 +22,7 @@ Transaction-over-await rule (same incident):
   transaction after db_session_hold_warn_seconds so the next occurrence
   is visible in the log without psql.
 """
+import asyncio
 import logging
 import time
 from collections.abc import AsyncGenerator
@@ -48,6 +49,36 @@ engine = create_async_engine(
     # chats, and errors go to the log.
     hide_parameters=True,
 )
+
+#: The close that runs for a session now. A second ask joins it: two closes of
+#: one session at once could hand the same pool connection back twice.
+_closing: dict[int, asyncio.Task] = {}
+
+
+def _closed(key: int, task: asyncio.Task) -> None:
+    if _closing.get(key) is task:
+        del _closing[key]
+    # Nobody may be waiting any more (a cancelled request): the error is read
+    # here, so it is never "never retrieved".
+    if not task.cancelled() and task.exception() is not None:
+        logger.warning("closing a database session failed: %r", task.exception())
+
+
+async def _close_undisturbed(session: AsyncSession) -> None:
+    """``session.close()`` in a task of its own, shielded: a client that goes
+    away cancels its request at EVERY await, the cleanup included, and a
+    close cut off in the middle leaves the pool connection to the garbage
+    collector ("non-checked-in connection", seen on the chat stream route).
+    Same idea as ``app.services.sse.undisturbed``. A close that already runs
+    for this session is joined, not repeated."""
+    key = id(session)
+    task = _closing.get(key)
+    if task is None:
+        task = asyncio.create_task(session.close())
+        _closing[key] = task
+        task.add_done_callback(lambda t: _closed(key, t))
+    await asyncio.shield(task)
+
 
 @asynccontextmanager
 async def managed_session(
@@ -88,7 +119,7 @@ async def managed_session(
     finally:
         held = time.monotonic() - t0
         open_txn = session.in_transaction()
-        await session.close()
+        await _close_undisturbed(session)
         if held >= settings.db_session_hold_warn_seconds:
             if open_txn:
                 logger.warning(
@@ -127,7 +158,7 @@ async def release_session(session: AsyncSession, *, route: str = "?") -> None:
     which is exactly the hold this helper exists to prevent.
     """
     had_txn = session.in_transaction()
-    await session.close()
+    await _close_undisturbed(session)
     if had_txn:
         logger.info(
             "DB connection released early, open transaction ended (endpoint=%s)",

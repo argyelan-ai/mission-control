@@ -617,3 +617,61 @@ async def test_pg_a_stray_row_from_the_pin_race_is_merged_into_the_pinned_chat(h
     assert await _chat_texts(default.id) == []
     assert await _chat_texts(second.id) == ["hello acp", "stray copy"]
     assert [r.chat_id for r in await _session_rows(agent, "s-acp")] == [second.id]
+
+
+async def test_api_creating_with_the_same_id_again_gives_the_same_chat(host_home, flag_on, make_agent, auth_client):
+    """A client whose answer was lost asks again with the id it made itself:
+    it gets the chat that exists, never a second empty one."""
+    agent = await make_agent(name="Alpha", slug="alpha", harness="claude")
+    chat_id = str(uuid.uuid4())
+    body = {"agentId": str(agent.id), "id": chat_id}
+    first = await auth_client.post(f"{_BASE}/chats", json=body)
+    again = await auth_client.post(f"{_BASE}/chats", json=body)
+    assert first.status_code == 201 and again.status_code == 201, again.text
+    assert first.json()["id"] == again.json()["id"] == chat_id
+    listed = (await auth_client.get(f"{_BASE}/chats", params={"agentId": str(agent.id)})).json()["chats"]
+    assert [c["agentDefault"] for c in listed].count(False) == 1
+
+
+async def test_api_an_id_of_another_agents_chat_is_refused(host_home, flag_on, make_agent, auth_client):
+    one = await make_agent(name="Alpha", slug="alpha", harness="claude")
+    two = await make_agent(name="Beta", slug="beta", harness="claude")
+    chat_id = str(uuid.uuid4())
+    assert (await auth_client.post(f"{_BASE}/chats", json={"agentId": str(one.id), "id": chat_id})).status_code == 201
+    r = await auth_client.post(f"{_BASE}/chats", json={"agentId": str(two.id), "id": chat_id})
+    assert r.status_code == 409 and r.json()["detail"] == {"reason": "id_taken"}
+
+
+async def test_api_two_asks_with_one_id_at_once_give_one_chat(host_home, flag_on, make_agent, auth_client, monkeypatch):
+    """Both asks miss each other's chat; the slower one hits the unique id,
+    rolls back and still answers with the chat that exists, not with a 500."""
+    from app.routers import chat_record as router
+
+    agent = await make_agent(name="Alpha", slug="alpha", harness="claude")
+    chat_id = str(uuid.uuid4())
+    body = {"agentId": str(agent.id), "id": chat_id}
+    assert (await auth_client.post(f"{_BASE}/chats", json=body)).status_code == 201
+
+    look, looked = router._chat_made_with, []
+
+    async def missed_the_first_time(*args, **kwargs):
+        looked.append(1)
+        return None if len(looked) == 1 else await look(*args, **kwargs)
+
+    monkeypatch.setattr(router, "_chat_made_with", missed_the_first_time)
+    again = await auth_client.post(f"{_BASE}/chats", json=body)
+    assert again.status_code == 201, again.text
+    assert again.json()["id"] == chat_id
+    assert len(looked) == 2
+
+
+async def test_the_purge_holds_no_connection_while_it_deletes_picture_folders(session, monkeypatch):
+    """Deleting folders can take long: the look at the agents is over before."""
+    from app.services import chat_media
+
+    held: list[bool] = []
+    monkeypatch.setattr(chat_media, "agent_keys", lambda: [str(uuid.uuid4())])
+    monkeypatch.setattr(chat_media, "settle_marks", lambda *a, **k: held.append(session.in_transaction()))
+    monkeypatch.setattr(chat_media, "purge_marked", lambda **k: held.append(session.in_transaction()))
+    await chat_record.purge_expired(session)
+    assert held == [False, False]

@@ -11,12 +11,8 @@
 <meta charset="utf-8">
 <title>Mission Control — social preview</title>
 <style>
-  @font-face { font-family: "Clash Display"; src: url("../../frontend-v2/public/fonts/ClashDisplay-600.woff2") format("woff2"); font-weight: 600; }
-  @font-face { font-family: "General Sans"; src: url("../../frontend-v2/public/fonts/GeneralSans-400.woff2") format("woff2"); font-weight: 400; }
-  @font-face { font-family: "General Sans"; src: url("../../frontend-v2/public/fonts/GeneralSans-500.woff2") format("woff2"); font-weight: 500; }
-  @font-face { font-family: "General Sans"; src: url("../../frontend-v2/public/fonts/GeneralSans-600.woff2") format("woff2"); font-weight: 600; }
-  @font-face { font-family: "JetBrains Mono"; src: url("../../frontend-v2/public/fonts/JetBrainsMono-Regular.woff2") format("woff2"); font-weight: 400; }
-  @font-face { font-family: "JetBrains Mono"; src: url("../../frontend-v2/public/fonts/JetBrainsMono-Bold.woff2") format("woff2"); font-weight: 700; }
+  @font-face { font-family: "Geist"; src: url("../../frontend-v2/public/fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; }
+  @font-face { font-family: "Geist Mono"; src: url("../../frontend-v2/public/fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; }
 
   :root {
     --accent: #EBE8DE; --on-accent: #151411;
@@ -27,7 +23,7 @@
   }
   * { box-sizing: border-box; margin: 0; }
   html, body { width: 1280px; height: 640px; overflow: hidden; background: var(--bg-base); }
-  body { font-family: "General Sans", -apple-system, "Segoe UI", sans-serif; color: var(--text-primary); position: relative; }
+  body { font-family: "Geist", -apple-system, "Segoe UI", sans-serif; color: var(--text-primary); position: relative; }
 
   /* corner ticks — the instrument signature */
   .tick { position: absolute; width: 22px; height: 22px; border-color: var(--border-accent); border-style: solid; }
@@ -35,8 +31,8 @@
   .br { bottom: 40px; right: 40px; border-width: 0 1.5px 1.5px 0; }
 
   .copy { position: absolute; left: 96px; top: 0; bottom: 0; width: 700px; display: flex; flex-direction: column; justify-content: center; }
-  .kicker { font-family: "JetBrains Mono", monospace; font-size: 15px; font-weight: 700; letter-spacing: 0.16em; color: var(--text-muted); text-transform: uppercase; margin-bottom: 26px; }
-  .word { font-family: "Clash Display", "General Sans", sans-serif; font-weight: 600; font-size: 92px; line-height: 0.98; letter-spacing: -0.02em; color: var(--text-primary); }
+  .kicker { font-family: "Geist Mono", monospace; font-size: 15px; font-weight: 700; letter-spacing: 0.16em; color: var(--text-muted); text-transform: uppercase; margin-bottom: 26px; }
+  .word { font-family: "Geist", "Geist", sans-serif; font-weight: 600; font-size: 92px; line-height: 0.98; letter-spacing: -0.02em; color: var(--text-primary); }
   .rule { width: 72px; height: 3px; background: var(--accent); margin: 34px 0 30px; border-radius: 9999px; }
   .tag { font-size: 34px; line-height: 1.28; font-weight: 500; color: var(--text-primary); max-width: 660px; }
   .tag span { color: var(--text-secondary); font-weight: 400; }
@@ -47,8 +43,8 @@
   .head { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 14px; font-weight: 600; font-size: 16px; }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); }
   .card { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
-  .mono { font-family: "JetBrains Mono", monospace; font-size: 14px; line-height: 1.6; }
-  .meta { font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+  .mono { font-family: "Geist Mono", monospace; font-size: 14px; line-height: 1.6; }
+  .meta { font-family: "Geist Mono", monospace; font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
   .del { color: var(--err); } .add { color: var(--ok); }
   .t1 { font-size: 15px; font-weight: 600; } .t2 { font-size: 14px; color: var(--text-secondary); margin-top: 4px; }
   .ask { background: var(--accent-subtle); border-color: var(--border-accent); }

@@ -203,7 +203,7 @@ function SkillContentModal({ skillKey, onClose }: { skillKey: string; onClose: (
                   <textarea value={editContent} onChange={(e) => { setEditContent(e.target.value); setDirty(true); }}
                     spellCheck={false} className="w-full h-full px-6 py-4 text-sm outline-none resize-none"
                     style={{ background: "transparent", color: "var(--color-text-body)",
-                      fontFamily: 'ui-monospace, "Cascadia Code", "Fira Code", monospace', lineHeight: 1.7, fontSize: 13 }}
+                      fontFamily: "var(--font-mono)", lineHeight: 1.7, fontSize: 13 }}
                     placeholder={t("mdPlaceholder")} />
                 ) : (
                   <div className="h-full overflow-y-auto px-6 py-5">
@@ -391,7 +391,7 @@ export default function SkillsPage() {
         {/* ── Header ── */}
         <div className="flex items-start justify-between mb-6 gap-4">
           <div>
-            <h1 className="display text-2xl font-semibold" style={{ color: "var(--color-text-primary)" }}>{t("title")}</h1>
+            <h1 className="hidden md:block display tracking-tight text-title font-semibold" style={{ color: "var(--color-text-primary)" }}>{t("title")}</h1>
             <p className="text-[13px] mt-1" style={{ color: "var(--color-text-secondary)" }}>
               {t("subtitle")}
             </p>

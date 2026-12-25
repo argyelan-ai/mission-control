@@ -98,6 +98,17 @@ PROVIDER_TEMPLATES = [
         "placeholder": "sk-ant-...",
     },
     {
+        "provider": "elevenlabs",
+        "key": "elevenlabs_api_key",
+        "label": "ElevenLabs API Key",
+        "description": (
+            "For dictation with ElevenLabs in the chat (Settings -> Dictation). "
+            "Stays on the server: the browser only gets a single-use token. "
+            "Needs the speech-to-text permission."
+        ),
+        "placeholder": "sk_...",
+    },
+    {
         "provider": "discord",
         "key": "discord_bot_token",
         "label": "Discord Bot Token",

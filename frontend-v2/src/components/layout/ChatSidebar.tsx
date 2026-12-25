@@ -1,16 +1,19 @@
 "use client";
 
+import { CHATS_HREF } from "@/lib/appStart";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Search } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { Plus, Search, Settings } from "lucide-react";
 import { useAppStore } from "@/lib/store";
-import { C, P2 } from "@/lib/colors";
 import { NavVoiceButton } from "@/components/voice/live/NavVoiceButton";
-import { ChatList, NewChatLink } from "./ChatList";
+import { ChatList } from "./ChatList";
+import { NEW_CHAT_HREF } from "@/lib/chatLinks";
 import { MainNavRows } from "./MainNavRows";
-import SidebarFooter from "./SidebarFooter";
-import { BRAND, wordmarkParts } from "@/lib/brand";
+import { JobsBlock } from "./JobsBlock";
+import { BRAND, brandName } from "@/lib/brand";
 import { ResizeSeparator } from "@/components/shared/ResizeSeparator";
 import {
   SIDEBAR_DEFAULT,
@@ -22,9 +25,9 @@ import {
   sidebarMaxWidth,
 } from "@/lib/sidebarWidth";
 
-// Wordmark — one rule for the desktop column and the phone app bar
-// (lib/brand.ts: a domain ending like ".ai" is dropped).
-const { main: BRAND_MAIN, accent: BRAND_ACCENT } = wordmarkParts(BRAND);
+/** A row of the column's top and foot (template 24.12.2026: 32 px, 13 px type, 16 px icons). */
+export const SIDEBAR_ROW =
+  "flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-sm text-ui-muted-foreground transition-colors hover:bg-ui-muted hover:text-ui-foreground";
 
 /**
  * ChatSidebar — the desktop's one column (operator decision 2026-11-18,
@@ -45,6 +48,8 @@ export function ChatSidebar() {
   const t = useTranslations("cockpit");
   const tShell = useTranslations("shell");
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
+  const pathname = usePathname() ?? "/";
+  const settingsOn = pathname === "/settings" || pathname.startsWith("/settings/");
 
   // Width: the operator's choice (null = default), capped by the viewport.
   const [widthChoice, setWidthChoice] = useState<number | null>(() => loadSidebarWidth());
@@ -57,56 +62,63 @@ export function ChatSidebar() {
   const width = clampSidebarWidth(widthChoice ?? SIDEBAR_DEFAULT, viewport);
 
   return (
-    <div className="relative flex h-full shrink-0">
+    <div className="ui-scope relative flex h-full shrink-0">
       <aside
         data-testid="chat-sidebar"
         aria-label={t("chatList")}
-        className="flex flex-col h-full rounded-xl overflow-hidden"
-        style={{ width, background: "var(--color-p2-pan)", border: "1px solid var(--color-p2-line2)" }}
+        // The darkest surface, edge to edge, one hairline to the page
+        // (template 24.12.2026). Style A's scope: General Sans and its type scale.
+        className="font-sans flex flex-col h-full overflow-hidden bg-ui-sidebar border-r border-ui-border pt-3 text-ui-foreground"
+        style={{ width }}
       >
-        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3 shrink-0">
-          <Link
-            href="/"
-            className="flex items-center h-9 text-base font-bold"
-            style={{ color: "var(--color-p2-txt)", fontFamily: "var(--font-p2-display)" }}
-          >
-            {BRAND_MAIN}
-            {BRAND_ACCENT && <span style={{ color: P2.amb }}>{BRAND_ACCENT}</span>}
+        <div className="flex items-center px-4 pb-2 shrink-0">
+          <Link href={CHATS_HREF} data-testid="sidebar-wordmark" className="flex-1 text-sm font-semibold tracking-tight">
+            {brandName(BRAND)}
           </Link>
-          <NavVoiceButton size={30} variant="sidebar" enforceTouchTarget={false} />
+          <NavVoiceButton size={32} variant="sidebar" enforceTouchTarget={false} />
         </div>
 
-        {/* Top, like a desktop chat app (operator request 29.11.2026):
-            New chat, search (⌘K reaches every page and action), then the
-            menu. Only the chat list below scrolls. */}
-        <div className="shrink-0 px-2 pb-2 flex flex-col gap-1">
-          <NewChatLink />
+        {/* Top, like a desktop chat app: New chat, search (⌘K reaches every
+            page and action), then the menu. Only the chat list scrolls. */}
+        <div className="shrink-0 px-2">
+          <Link href={NEW_CHAT_HREF} data-testid="chat-list-new" className={SIDEBAR_ROW}>
+            <Plus size={16} strokeWidth={1.75} aria-hidden />
+            {t("newChat")}
+          </Link>
           <button
             type="button"
             data-testid="chat-sidebar-search"
             onClick={() => setCommandPaletteOpen(true)}
-            className="w-full flex items-center gap-3 min-h-10 px-3 rounded-lg text-sm cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
-            style={{ color: C.textMuted }}
+            className={`${SIDEBAR_ROW} cursor-pointer`}
           >
-            <Search size={17} strokeWidth={1.75} aria-hidden />
+            <Search size={16} strokeWidth={1.75} aria-hidden />
             <span className="flex-1 text-left">{tShell("search")}</span>
-            <kbd className="text-xs font-mono" style={{ color: C.textMuted }}>
-              ⌘K
-            </kbd>
+            <kbd className="font-sans text-xs opacity-70">⌘K</kbd>
           </button>
+          <nav aria-label={t("mainNav")} className="flex flex-col">
+            {/* The main pages and More (MainNavRows); the chats are the list below. */}
+            <MainNavRows withoutChats />
+          </nav>
         </div>
 
-        <nav aria-label={t("mainNav")} className="shrink-0 px-2 pb-2 flex flex-col" style={{ borderBottom: "1px solid var(--color-p2-line2)" }}>
-          {/* The same rows as the phone drawer (MainNavRows). */}
-          <MainNavRows />
-        </nav>
-
-        <div data-testid="chat-sidebar-scroll" className="fade-bottom flex-1 min-h-0 overflow-y-auto px-2 pt-2">
+        <div data-testid="chat-sidebar-scroll" className="fade-bottom flex-1 min-h-0 overflow-y-auto px-2 [scrollbar-width:none]">
           <ChatList />
         </div>
 
-        <div className="shrink-0 px-3 pb-3">
-          <SidebarFooter collapsible={false} />
+        <JobsBlock />
+
+        {/* One row (template): who is signed in, health, theme and log out
+            live on the settings page. */}
+        <div className="shrink-0 border-t border-ui-border px-2 py-2">
+          <Link
+            href="/settings"
+            data-testid="sidebar-settings"
+            aria-current={settingsOn ? "page" : undefined}
+            className={`${SIDEBAR_ROW} ${settingsOn ? "bg-ui-muted text-ui-foreground" : ""}`}
+          >
+            <Settings size={16} strokeWidth={1.75} aria-hidden />
+            {t("settings")}
+          </Link>
         </div>
       </aside>
 
@@ -130,7 +142,7 @@ export function ChatSidebar() {
         }}
         testId="sidebar-resize-handle"
         className="hidden md:block absolute inset-y-0 -right-1 z-10 w-2"
-        lineClassName="inset-y-6 right-1 w-0.5 translate-x-1/2 rounded-full bg-transparent group-hover:bg-[var(--color-border-accent)] group-focus-visible:bg-[var(--color-accent)] group-active:bg-[var(--color-accent)]"
+        lineClassName="inset-y-6 right-1 w-0.5 translate-x-1/2 rounded-full bg-transparent group-hover:bg-ui-ring group-focus-visible:bg-ui-primary group-active:bg-ui-primary"
       />
     </div>
   );

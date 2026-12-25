@@ -15,7 +15,7 @@
   padding: 32px 24px max(16px, env(safe-area-inset-bottom));
   background: var(--ground);
   color: var(--ink);
-  font-family: "Geist", var(--font-sans);
+  font-family: var(--font-sans);
 }
 
 :global([data-theme="light"]) .stage {

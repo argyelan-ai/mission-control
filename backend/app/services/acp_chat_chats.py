@@ -107,6 +107,18 @@ def can_start_chat(agent: Any) -> bool:
     return any(supported(agent) for supported in _FURTHER_CHAT_SUPPORT.values())
 
 
+def can_start_core_chat(agent: Any) -> bool:
+    """True when a chat of the chat core can begin with this agent: a new
+    chat of it can run at all, its program writes a journal (its adapter has
+    journal files) and its chat runs on the headless service. The creation
+    asks the running program once more (``chat_journals.writes_one``); this
+    is the part known without asking, so the UI offers only these agents
+    instead of comparing harness names (PRINCIPLES §3.4)."""
+    from app.services.transcript_adapters import adapter_for
+
+    return can_start_chat(agent) and adapter_for(agent).journal_files is not None and headless_chat_kind(agent) is not None
+
+
 def host_fresh_supported(agent: Any) -> bool:
     """True when this agent runs ONE coding-CLI session on the host that MC
     can start over: the record is on (so the earlier sessions stay readable

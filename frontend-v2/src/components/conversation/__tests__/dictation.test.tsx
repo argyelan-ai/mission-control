@@ -34,7 +34,7 @@ const later = <T,>() => {
 };
 const cleaned = (text: string): Smoothed => ({ text, status: "cleaned", reason: null });
 
-function setup(over: Partial<Platform> = {}, start = "") {
+function setup(over: Partial<Platform> = {}, start = "", smooth = true) {
   const mics: FakeMic[] = [];
   const hidden: (() => void)[] = [];
   const unhidden = vi.fn();
@@ -58,7 +58,7 @@ function setup(over: Partial<Platform> = {}, start = "") {
   const view = renderHook(
     ({ scope }: { scope: string }) => {
       const [text, setText] = useState(start);
-      const dict = useDictation({ scope, text, put: (t) => (puts.push(t), setText(t)), caret: () => caret, platform, language: "de" });
+      const dict = useDictation({ scope, text, put: (t) => (puts.push(t), setText(t)), caret: () => caret, platform, language: "de", smooth });
       return { dict, text, type: setText };
     },
     { initialProps: { scope: "a" } },
@@ -234,6 +234,15 @@ describe("2 · done writes at the caret and sends nothing", () => {
 });
 
 describe("3 · smoothing", () => {
+  it("smooth off: no clean-up request and no line", async () => {
+    const r = setup({}, "", false);
+    await record(r);
+    await done(r);
+    expect(r.result.current.text).toBe("hallo welt");
+    expect(r.platform.cleanup).not.toHaveBeenCalled();
+    expect(r.result.current.dict.line).toBeNull();
+    expect(r.result.current.dict.canToggle).toBe(false);
+  });
   it("keeps the raw text visible and editable until the smoothed one is there", async () => {
     const c = later<Smoothed>();
     const r = setup({ cleanup: vi.fn(() => c.promise) });

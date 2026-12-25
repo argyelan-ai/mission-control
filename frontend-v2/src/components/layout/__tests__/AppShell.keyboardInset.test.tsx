@@ -54,7 +54,7 @@ describe("AppShell height subtracts the keyboard", () => {
       "@media (max-width: 767px) and (display-mode: standalone)",
     );
     expect(block).toBeDefined();
-    expect(block).toMatch(/height:\s*calc\(100lvh\s*-\s*var\(--keyboard-inset,\s*0px\)\)/);
+    expect(block).toMatch(/height:\s*calc\(min\(100lvh, 100dvh \+ env\(safe-area-inset-top, 0px\)\)\s*-\s*var\(--keyboard-inset,\s*0px\)\)/);
   });
 
   it("keeps desktop out: no inset rule outside a max-width-767px query", () => {

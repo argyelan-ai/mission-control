@@ -91,6 +91,14 @@ export function resolveLayout(stored: unknown, pages: readonly NavPageEntry[] = 
   return { main, more, off };
 }
 
+/** "Older chats" is offered only while the chat core runs and something is in
+ *  it: without that the entry is left out of the menus. */
+export function withoutEmptyOlder(layout: ResolvedNavLayout, hasOlder: boolean): ResolvedNavLayout {
+  if (hasOlder) return layout;
+  const drop = (list: NavPageEntry[]) => list.filter((p) => p.id !== "older-chats");
+  return { main: drop(layout.main), more: drop(layout.more), off: layout.off };
+}
+
 const matches = (prefix: string, pathname: string) => (prefix === "/" ? pathname === "/" : pathname.startsWith(prefix));
 
 /**

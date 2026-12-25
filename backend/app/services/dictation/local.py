@@ -63,6 +63,8 @@ def _base() -> str:
 
 class LocalSpeechToText:
     name = "local"
+    where = "home"
+    live = False
 
     async def transcribe(
         self, audio: bytes, *, filename: str, language: str | None = None

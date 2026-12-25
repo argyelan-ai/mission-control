@@ -267,7 +267,9 @@ export function SentFile({ file }: { file: SentAttachment }) {
   const picture = shownPicture(file);
   const { blobUrl, error } = useAuthBlob(picture && chatId && !mine ? attachmentUrl(chatId, file.id) : null, file.mime ?? mine?.type);
   const [localUrl, setLocalUrl] = useState<string | null>(null);
-  const [broken, setBroken] = useState(false);
+  // Which address the browser could not draw (not a yes/no reset by an effect:
+  // the browser may report it before that effect has run).
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const tileRef = useRef<HTMLButtonElement>(null);
 
@@ -282,8 +284,7 @@ export function SentFile({ file }: { file: SentAttachment }) {
   }, [picture, mine]);
 
   const src = mine ? localUrl : blobUrl;
-
-  useEffect(() => setBroken(false), [src]);
+  const broken = src !== null && brokenSrc === src;
 
   const register = gallery?.register;
   const unregister = gallery?.unregister;
@@ -317,7 +318,7 @@ export function SentFile({ file }: { file: SentAttachment }) {
         className="block size-16 shrink-0 rounded-md touch:min-h-11 touch:min-w-11"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={file.name} title={file.name} className={TILE} onError={() => setBroken(true)} />
+        <img src={src} alt={file.name} title={file.name} className={TILE} onError={() => setBrokenSrc(src)} />
       </button>
       {open ? <PictureViewer items={items} startId={file.id} onClose={() => setOpen(false)} returnFocus={tileRef} /> : null}
     </>

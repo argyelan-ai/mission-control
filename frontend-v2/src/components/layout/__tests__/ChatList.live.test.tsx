@@ -89,12 +89,12 @@ describe("chat list live line", () => {
     await flush();
     const row = rowOf("agent:a1");
     expect(within(row).getByTestId("chat-live")).toHaveAttribute("aria-hidden", "true");
-    const label = within(row).getByRole("img", { name: "working" });
+    const label = within(row).getByTestId("chat-row-working");
     const name = within(row).getByText("Recipe rework");
     api.live = { chats: [live({ step: { kind: "execute", target: null } })] };
     await again();
     await waitFor(() => expect(within(row).getByTestId("chat-live-text")).toHaveTextContent("Runs a command"));
-    expect(within(row).getByRole("img", { name: "working" })).toBe(label);
+    expect(within(row).getByTestId("chat-row-working")).toBe(label);
     expect(within(row).getByText("Recipe rework")).toBe(name);
   });
 

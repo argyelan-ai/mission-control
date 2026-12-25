@@ -220,6 +220,42 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
                   "canSend": await may_command(session, user, chat), "paused": home.paused(chat)}
 
 
+def chat_to_be(agent: Any) -> Chat:
+    """A chat of ``agent`` that does not exist yet and never will as this row:
+    only for asking what the first message of a new chat would meet (settings,
+    capabilities, folder). Its id is the same for the same agent, so what is
+    cached by chat id does not grow with every look. Never added to a session."""
+    from app.services.chat_record import harness_name
+
+    return Chat(
+        id=uuid.uuid5(uuid.NAMESPACE_URL, f"new-chat:{agent.id}"),
+        title=None,
+        harness=harness_name(agent),
+        # As :func:`chat_record.create_chat` will make it: it follows its
+        # runtime (the model), so what is shown is what it will run with.
+        runtime_id=getattr(agent, "runtime_id", None),
+        model=None,
+        workspace_path=getattr(agent, "workspace_path", None),
+        legacy_agent_id=agent.id,
+        agent_default=False,
+        next_seq=1,
+    )
+
+
+async def state_of_new(session: AsyncSession, agent: Any, user: Any = None) -> dict[str, Any]:
+    """The state document of a chat that does not exist yet: what it will begin
+    with (``settingsFrom: "agent"``), what the harness can do. It works with
+    nothing, and nobody is waiting for it, so it is idle, not unknown."""
+    chat = chat_to_be(agent)
+    begins_with, follows = await _begins_with(session, chat)
+    doc = state.unknown_document([], **{
+        "now": state.now_utc(), "harness": chat.harness, "complete": True, "capabilities": await _can(session, chat),
+        "requested_model": follows, "begins_with": begins_with,
+    })
+    doc |= {"working": "no", "canStop": "no", "turn": {"status": "idle", "turns": []}}
+    return doc | {"title": None, "canSend": user is not None, "paused": False}
+
+
 #: A message MC has handed over, and nothing has a trace of it for this long:
 #: its program is asked what became of it (``chat_messages.look_up``), and
 #: that word is written down. The clock says only when to ask, never what.

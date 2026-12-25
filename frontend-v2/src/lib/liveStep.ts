@@ -29,6 +29,8 @@ export type LiveChat = {
   working: boolean;
   waiting: boolean;
   step: { kind: string; target: string | null } | null;
+  /** Since when it waits for the operator (ISO); null while it works. */
+  waitingSince?: string | null;
 };
 
 export type LiveStep = { kind: LiveKind; target: string | null };
@@ -52,6 +54,21 @@ function lineOf(chat: LiveChat): LiveLine {
 }
 
 /**
+ * Every live chat by its chat id, and the agents' own chats by their agent. A
+ * row that names a chat (a chat of the core, the agent's own one included) is
+ * joined by that id; a row of the old list that names none, by its agent.
+ */
+function indexLive(chats: readonly LiveChat[]) {
+  const own = new Map<string, LiveChat>();
+  const byChat = new Map<string, LiveChat>();
+  for (const chat of chats) {
+    if (chat.main && chat.agentId) own.set(chat.agentId, chat);
+    byChat.set(chat.chatId, chat);
+  }
+  return { own, byChat };
+}
+
+/**
  * The rows that get a line, by their key. A row of the agent's own chat is
  * joined by the agent, a further chat by its chat id. A row that waits for the
  * operator, one whose agent is off, groups and heads get none.
@@ -62,15 +79,10 @@ export function joinLive(
 ): Map<string, LiveLine> {
   const out = new Map<string, LiveLine>();
   if (!chats?.length) return out;
-  const own = new Map<string, LiveChat>();
-  const further = new Map<string, LiveChat>();
-  for (const chat of chats) {
-    if (chat.main && chat.agentId) own.set(chat.agentId, chat);
-    else further.set(chat.chatId, chat);
-  }
+  const { own, byChat } = indexLive(chats);
   for (const entry of entries) {
     if (entry.kind !== "agent" || entry.state === "waiting" || entry.state === "off") continue;
-    const chat = entry.chatId ? further.get(entry.chatId) : own.get(entry.id);
+    const chat = entry.chatId ? byChat.get(entry.chatId) : own.get(entry.id);
     if (chat && chat.working && !chat.waiting) out.set(entry.key, lineOf(chat));
   }
   return out;
@@ -91,3 +103,23 @@ export const LIVE_BUSY_MS = 2_000;
 export const LIVE_QUIET_MS = 10_000;
 export const liveMs = (chats: readonly LiveChat[] | null | undefined): number =>
   chats?.some((c) => c.working) ? LIVE_BUSY_MS : LIVE_QUIET_MS;
+
+/**
+ * The rows whose chat waits for the operator, by key, with since when (ISO
+ * or null). Joined like `joinLive`: the agent's own chat by the agent, a
+ * further chat by its id.
+ */
+export function waitingOf(
+  entries: readonly Pick<ChatListEntry, "key" | "kind" | "id" | "chatId">[],
+  chats: readonly LiveChat[] | null | undefined,
+): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  if (!chats?.length) return out;
+  const { own, byChat } = indexLive(chats.filter((c) => c.waiting));
+  for (const entry of entries) {
+    if (entry.kind !== "agent") continue;
+    const chat = entry.chatId ? byChat.get(entry.chatId) : own.get(entry.id);
+    if (chat) out.set(entry.key, chat.waitingSince ?? null);
+  }
+  return out;
+}

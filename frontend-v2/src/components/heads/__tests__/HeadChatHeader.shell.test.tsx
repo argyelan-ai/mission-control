@@ -15,6 +15,8 @@ vi.mock("next/navigation", () => ({
 // The drawer button carries the waiting dot (no bottom dock since
 // 04.12.2026); its count is not under test here.
 vi.mock("@/hooks/useWaitingCount", () => ({ useWaitingCount: () => 0 }));
+vi.mock("@/hooks/useNavLayout", () => ({ useNavLayout: () => ({ layout: { main: [], more: [] } }) }));
+vi.mock("@/components/layout/useNavBadges", () => ({ useNavBadges: () => ({ waiting: 0, olderWaiting: 0, inbox: 0 }) }));
 
 import { MobileNavProvider } from "@/components/layout/MobileNav";
 import { HeadChatHeader } from "../HeadChatHeader";

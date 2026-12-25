@@ -244,7 +244,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
             {/* The same frame while it grows and after: another one would build the whole answer anew at its end. */}
             <div className="group/said flex min-w-0 flex-col gap-1" onClick={toggleActions}>
               <Prose text={a.text} growing={a.growing} />
-              {last && !running ? <MessageActions text={answerText} at={turn?.ended_at ?? item.at.ts ?? null} side="left" shown={latest || actionsOpen} quote /> : null}
+              {last && !running ? <MessageActions text={answerText} at={turn?.ended_at ?? item.at.ts ?? null} side="left" shown={latest || actionsOpen} quote read /> : null}
             </div>
           </Guard>
         );

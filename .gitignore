@@ -135,3 +135,6 @@ frontend-v2/test-results/
 # ADR-114: rendered bindings file of the egress guard (no secret, but it
 # describes the operator's sealed places — like the fleet file next to it)
 docker/egress/
+
+# Fonts whose licence forbids passing them on (public/fonts/LICENSE-NOTES.md).
+frontend-v2/public/fonts/private/

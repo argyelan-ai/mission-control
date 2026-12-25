@@ -28,7 +28,7 @@ function subscribePhone(fn: () => void) {
   return () => query?.removeEventListener("change", fn);
 }
 
-function usePhone(): boolean {
+export function usePhone(): boolean {
   return useSyncExternalStore(subscribePhone, () => !!window.matchMedia?.(PHONE).matches, () => false);
 }
 

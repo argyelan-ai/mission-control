@@ -202,7 +202,7 @@ export default function FilesPage() {
         {/* Header */}
         <div className="flex items-end justify-between mb-6 gap-4">
           <div>
-            <h1 className="display text-2xl font-semibold" style={{ color: C.textPrimary }}>
+            <h1 className="hidden md:block display tracking-tight text-title font-semibold" style={{ color: C.textPrimary }}>
               {tr("title")}
             </h1>
             <p className="text-[13px] mt-1" style={{ color: C.textSecondary }}>

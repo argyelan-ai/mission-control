@@ -85,7 +85,7 @@ vi.setConfig({ testTimeout: 20_000 });
 // registry must turn this test red, not silently shrink the expectation.
 const ALL = [
   "more", "navigation",
-  "profile", "security", "appearance", "language", "chat-view", "shortcuts",
+  "profile", "security", "appearance", "language", "speech", "shortcuts",
   "autonomy", "intelligence", "costs", "night-shift", "jarvis",
   "claude", "github", "slack", "telegram", "ai-providers",
   "apikeys", "credentials",
@@ -98,7 +98,7 @@ const PARKED = ["slack", "telegram", "night-shift"];
 // MC answers nothing, so it stays out (its own test: JarvisSection.test.tsx).
 const FEATURE_OFF = ["jarvis"];
 const SHOWN = ALL.filter((id) => !PARKED.includes(id) && !FEATURE_OFF.includes(id));
-const MEMBER = ["more", "navigation", "profile", "security", "appearance", "language", "shortcuts", "about"];
+const MEMBER = ["more", "navigation", "profile", "security", "appearance", "language", "speech", "shortcuts", "about"];
 
 const ADMIN = { id: "u1", email: "a@b.com", name: "Admin", role: "admin" };
 const MEMBER_USER = { id: "u2", email: "m@b.com", name: "Member", role: "member" };
@@ -197,7 +197,8 @@ describe("Settings on the phone — an opened section", () => {
   it("hides the page header on the phone while a section is open", () => {
     nav.search = "section=about";
     renderPage();
-    const header = screen.getByRole("heading", { level: 1 }).parentElement!;
+    const title = screen.getAllByRole("heading", { level: 1 }).find((h) => !h.dataset.testid)!;
+    const header = title.parentElement!.parentElement!.parentElement!;
     expect(classes(header)).toEqual(expect.arrayContaining(["hidden", "md:block"]));
   });
 

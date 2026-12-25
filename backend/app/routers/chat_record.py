@@ -24,10 +24,12 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import IntegrityError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import Role, require_agent, require_role
 from app.config import settings
+from app.models.chat_record import Chat
 from app.database import get_session, release_session
 from app.scopes import Scope, require_any_scope
 from app.services import (
@@ -66,6 +68,9 @@ class CreateChatBody(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     #: The chat belongs to the chat core from its first message (ADR-117).
     core: bool = False
+    #: An id the client made itself. Asking again with it (the answer was lost)
+    #: gives the chat that exists, never a second one.
+    id: uuid.UUID | None = None
 
 
 class UpdateChatBody(BaseModel):
@@ -135,9 +140,15 @@ async def create_record_chat(
     _require_enabled()
     from app.models.agent import Agent
 
+    # Read now: a rollback below expires every loaded row, these two included.
+    owner_id = getattr(current_user, "id", None)
     agent = await session.get(Agent, body.agent_id)
     if agent is None:
         raise HTTPException(status_code=404, detail={"reason": "agent_not_found"})
+    if body.id is not None:
+        again = await _chat_made_with(session, owner_id, body.agent_id, body.id)
+        if again is not None:
+            return await chat_record.chat_view(session, again)
     if body.core:
         if settings.chat_core_mode != "on":
             raise HTTPException(status_code=409, detail={"reason": "core_is_not_on"})
@@ -152,11 +163,29 @@ async def create_record_chat(
         if agent is None:
             raise HTTPException(status_code=404, detail={"reason": "agent_not_found"})
     try:
-        chat = await chat_record.create_chat(session, current_user, agent, title=body.title, core=body.core)
+        chat = await chat_record.create_chat(session, current_user, agent, title=body.title, core=body.core, chat_id=body.id)
+        await session.commit()
     except chat_record.ChatRecordError as exc:
         _raise(exc)
-    await session.commit()
+    except IntegrityError:
+        # Two asks with the same id at once: the other one made it.
+        await session.rollback()
+        again = await _chat_made_with(session, owner_id, body.agent_id, body.id) if body.id else None
+        if again is None:
+            raise
+        return await chat_record.chat_view(session, again)
     return await chat_record.chat_view(session, chat)
+
+
+async def _chat_made_with(session: AsyncSession, owner_id: uuid.UUID | None, agent_id: uuid.UUID, chat_id: uuid.UUID):
+    """The chat this person made earlier with this id for this agent; ``None``
+    when there is none. An id that is another's: 409 ``id_taken``."""
+    existing = await session.get(Chat, chat_id)
+    if existing is None:
+        return None
+    if existing.legacy_agent_id != agent_id or existing.deleted_at is not None or (existing.owner_user_id not in (None, owner_id)):
+        raise HTTPException(status_code=409, detail={"reason": "id_taken"})
+    return existing
 
 
 @router.get("/search")

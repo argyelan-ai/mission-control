@@ -61,7 +61,9 @@ describe("FilesPage — root selector", () => {
     renderPage();
 
     // Header.
-    expect(await screen.findByRole("heading", { name: "Files" })).toBeInTheDocument();
+    // The phone head and the desktop title both name the page (the page title is md+ only).
+    expect(await screen.findAllByRole("heading", { name: "Files" })).toHaveLength(2);
+    expect(screen.getByTestId("mobile-app-bar-head-title")).toHaveTextContent("Files");
 
     // Both roots appear as selectable tabs, with their indexed_count badges.
     // The active root also shows as the first breadcrumb button — whether

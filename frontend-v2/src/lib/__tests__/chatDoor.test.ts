@@ -4,7 +4,7 @@
  * opened.
  */
 import { describe, expect, it } from "vitest";
-import { chatDoorHref, chatNamedBy, coreDoorFor, coreViewHref, todaysChatHref, type DoorChat } from "../chatDoor";
+import { chatDoorHref, chatNamedBy, coreDoorFor, coreViewHref, newestCoreChat, todaysChatHref, type DoorChat } from "../chatDoor";
 
 const own: DoorChat = { id: "d-1", agentDefault: true, legacyAgentId: "a1", core: false };
 const further: DoorChat = { id: "c-2", agentDefault: false, legacyAgentId: "a1", core: false };
@@ -45,5 +45,22 @@ describe("chatDoor", () => {
     expect(coreDoorFor(chats, "a1", null)).toBeNull();
     expect(coreDoorFor(chats, "a1", "gone")).toBeNull();
     expect(coreDoorFor([], "a1", null)).toBeNull();
+  });
+});
+
+describe("newestCoreChat — where the start page goes", () => {
+  it("is the core chat with the latest activity (else creation); archived and outside-the-core chats never", () => {
+    const chats = [
+      { id: "a", core: true, lastActivityAt: "2026-12-20T10:00:00Z" },
+      { id: "b", core: true, lastActivityAt: null, createdAt: "2026-12-23T10:00:00Z" },
+      { id: "c", core: false, lastActivityAt: "2026-12-24T10:00:00Z" },
+      { id: "d", core: true, archived: true, lastActivityAt: "2026-12-24T11:00:00Z" },
+    ];
+    expect(newestCoreChat(chats)?.id).toBe("b");
+  });
+
+  it("is null with no chat in the core", () => {
+    expect(newestCoreChat([])).toBeNull();
+    expect(newestCoreChat([{ id: "x", core: false }])).toBeNull();
   });
 });

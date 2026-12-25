@@ -203,14 +203,41 @@ export async function call<T>(path: string, init: RequestInit = {}, timeout = TI
   } catch (e) {
     throw new Unreachable(String(e));
   }
+  if (!res.ok || res.status >= 500) failed(res, body);
+  return (body ? JSON.parse(body) : undefined) as T;
+}
+
+/** Like `call`, for an answer that is a file (audio): the bytes come back as a
+ *  `Blob`; a "no" is told apart exactly as `call` does it. */
+export async function callBlob(path: string, init: RequestInit = {}, timeout = TIMEOUT_MS): Promise<Blob> {
+  const limit = AbortSignal.timeout(timeout);
+  let res: Response;
+  let blob: Blob | null = null;
+  let body = "";
+  try {
+    res = await fetch(`${BASE_URL}${path}`, {
+      ...init,
+      cache: "no-store",
+      signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit,
+      headers: { Authorization: `Bearer ${getToken()}`, ...(typeof init.body === "string" ? { "Content-Type": "application/json" } : {}) },
+    });
+    readClock(res.headers.get("Date"));
+    if (res.ok) blob = await res.blob();
+    else body = await res.text();
+  } catch (e) {
+    throw new Unreachable(String(e));
+  }
+  if (!blob || res.status >= 500) failed(res, body);
+  return blob;
+}
+
+/** What a "no" or a broken server becomes. */
+function failed(res: Response, body: string): never {
   // A server that broke, or a proxy answering for one: the request may have
   // been carried out all the same.
   if (res.status >= 500) throw new Unreachable(`HTTP ${res.status}`, {}, detailOf(body));
-  if (!res.ok) {
-    const said = detailOf(body);
-    throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...(typeof said.chars === "number" ? { chars: said.chars } : {}), ...("origin" in said ? { origin: saidOf(said) } : {}) }, said.reason === "chats_busy" ? busyOf(said) : null);
-  }
-  return (body ? JSON.parse(body) : undefined) as T;
+  const said = detailOf(body);
+  throw new Refused(res.status, typeof said.reason === "string" ? said.reason : (REASON_BY_STATUS[res.status] ?? "failed"), { text: typeof said.text === "string" ? said.text : null, attachments: attachments(said.attachments), ...(typeof said.chars === "number" ? { chars: said.chars } : {}), ...("origin" in said ? { origin: saidOf(said) } : {}) }, said.reason === "chats_busy" ? busyOf(said) : null);
 }
 
 function detailOf(body: string): Record<string, unknown> {

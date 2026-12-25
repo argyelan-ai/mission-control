@@ -11,6 +11,7 @@
  * Pure data: imports only lucide and the registry core — lib/nav.ts imports
  * this file, never the other way round.
  */
+import type { NavBadgeKind } from "@/lib/navBadges";
 import {
   Bot,
   BookOpen,
@@ -21,6 +22,7 @@ import {
   FolderKanban,
   FolderOpen,
   Gauge,
+  History,
   Home,
   Inbox,
   MessageSquare,
@@ -44,13 +46,16 @@ export interface NavPageEntry extends EntryBase {
   /** May be "main" or "more", never "off" (Inbox: the approvals live there). */
   hideable?: false;
   /** How the page looks as a main-navigation row when that differs from the page. */
-  menu?: { label?: Label; icon?: LucideIcon; hrefFrom?: "lastChat"; badge?: "waiting" };
+  menu?: { label?: Label; icon?: LucideIcon; hrefFrom?: "lastChat"; badge?: NavBadgeKind };
   /** Further route prefixes that light this row when no main row matches by its own href ("/" = exact). */
   alsoActiveFor?: readonly string[];
   /** This page is linked on another page's landing; More does not repeat it while that page is in main. */
   landing?: string;
   /** Place in More's "Used most" group (from measured page views, #692), 1 = first. */
   phoneRank?: number;
+  /** Place in the phone menu sheet's top part (template 24.12.2026), 1 = first;
+   *  a page in More without one is reached through the sheet's "More" row. */
+  sheetRank?: number;
   /** Extra search words for Cmd-K, any language. */
   keywords?: readonly string[];
 }
@@ -67,6 +72,7 @@ const page = (e: Omit<NavPageEntry, "buildingBlock"> & { buildingBlock?: string 
 page({ id: "home", href: "/home", label: { key: "nav.home", fallback: "Home" }, icon: Home, order: 10, defaultPlacement: "more" });
 page({
   id: "insights",
+  sheetRank: 5,
   href: "/insights",
   label: { key: "nav.insights", fallback: "Insights" },
   icon: TrendingUp,
@@ -83,6 +89,8 @@ page({
   order: 40,
   defaultPlacement: "more",
   hideable: false,
+  // Its own number (For you + failed journeys) — never on the Chats row.
+  menu: { badge: "inbox" },
 });
 page({
   id: "chat",
@@ -96,8 +104,23 @@ page({
   // `/chat`: one chat in the new chat view (lib/chatDoor.ts).
   alsoActiveFor: ["/", "/chat"],
 });
+// The one place for the chats that were before the chat core (an agent's one
+// endless chat, groups, head runs). Its number is what waits there — the
+// Chat row counts only what its own list shows. Not listed in More while
+// the chat core is off? It is: on another installation these ARE the chats.
+page({
+  id: "older-chats",
+  href: "/older-chats",
+  label: { key: "nav.olderChats", fallback: "Older chats" },
+  icon: History,
+  order: 55,
+  defaultPlacement: "more",
+  menu: { badge: "olderWaiting" },
+  keywords: ["old", "groups", "archive", "history"],
+});
 page({
   id: "agents",
+  sheetRank: 1,
   href: "/agents",
   label: { key: "nav.agents", fallback: "Agents" },
   icon: Bot,
@@ -115,7 +138,7 @@ page({
   landing: "knowledge",
   phoneRank: 4,
 });
-page({ id: "files", href: "/files", label: { key: "nav.files", fallback: "Files" }, icon: FolderOpen, order: 80, defaultPlacement: "more" });
+page({ id: "files", href: "/files", label: { key: "nav.files", fallback: "Files" }, icon: FolderOpen, order: 80, defaultPlacement: "more", sheetRank: 4 });
 page({ id: "repos", href: "/repos", label: { key: "nav.repos", fallback: "Repos" }, icon: FolderGit2, order: 90, defaultPlacement: "more" });
 page({
   id: "models",
@@ -140,6 +163,7 @@ page({
 });
 page({
   id: "skills",
+  sheetRank: 3,
   href: "/skills",
   label: { key: "nav.skills", fallback: "Skills" },
   icon: Puzzle,
@@ -160,6 +184,7 @@ page({
 });
 page({
   id: "schedule",
+  sheetRank: 2,
   href: "/schedule",
   label: { key: "nav.schedule", fallback: "Schedule" },
   icon: Calendar,

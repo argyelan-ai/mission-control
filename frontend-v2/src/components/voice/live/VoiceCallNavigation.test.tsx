@@ -58,7 +58,6 @@ vi.mock("@/components/layout/MobileNav", async () => {
 });
 vi.mock("@/components/layout/ChatDrawer", () => ({ ChatDrawer: () => null, DrawerButton: () => null }));
 vi.mock("@/components/layout/ChatSidebar", () => ({ ChatSidebar: () => null }));
-vi.mock("@/components/layout/AmbientBackground", () => ({ AmbientBackground: () => null }));
 vi.mock("@/components/shared/CommandPalette", () => ({ __esModule: true, default: () => null }));
 vi.mock("@/components/shared/ToastRenderer", () => ({ __esModule: true, default: () => null }));
 vi.mock("@/components/voice/VoiceWidget", () => ({

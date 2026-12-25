@@ -803,6 +803,32 @@ async def _cache_set(key: str, payload: dict, ttl: int) -> None:
         logger.warning("model catalog: cache write failed (%s)", exc)
 
 
+async def known_display_names() -> dict[str, str]:
+    """Model id -> display name, from what the catalogue already holds: the
+    manifest and the providers' cached answers. Never probes a provider (the
+    chat list reads this on every look) and never makes a name up — a model
+    nobody named has none here."""
+    names: dict[str, str] = {}
+    for entry in read_manifest().values():
+        for m in (entry or {}).get("models") or []:
+            if m.get("id") and m.get("display_name"):
+                names[m["id"]] = m["display_name"]
+    try:
+        redis = await get_redis()
+        async for key in redis.scan_iter(match=RedisKeys.model_catalog_provider("*"), count=100):
+            raw = await redis.get(key)
+            try:
+                payload = json.loads(raw) if raw else None
+            except (TypeError, json.JSONDecodeError):
+                continue
+            for m in (payload or {}).get("models") or [] if isinstance(payload, dict) else []:
+                if isinstance(m, dict) and m.get("id") and m.get("display_name"):
+                    names[m["id"]] = m["display_name"]
+    except Exception as exc:  # noqa: BLE001 — Redis down: the manifest's names still stand
+        logger.warning("model catalog: cached names unreadable (%s)", exc)
+    return names
+
+
 async def invalidate_cache(session: AsyncSession) -> None:
     """Drop every provider's cached entry (the "Check now" button)."""
     try:

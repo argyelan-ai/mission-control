@@ -23,6 +23,7 @@ import { openHeadQuestions } from "@/lib/inbox";
 import { isAgentWorking } from "@/lib/agentStatus";
 import { chatEntryHref, type ChatKind } from "@/lib/chatHistory";
 import { openIn } from "@/lib/chatDoor";
+import { modelDisplayName } from "@/lib/modelDisplayName";
 
 /** waiting = the operator has to act · working = a turn runs · off = the
  *  agent's session is not running (not started, switched off, heartbeat
@@ -87,6 +88,15 @@ export type ChatListEntry = {
    */
   chatId?: string;
   ordinal?: number;
+  /** What runs the chat (record rows only): the model id the record names,
+   *  the program's display name and the box. The row's second line. */
+  model?: string | null;
+  /** The catalogue's display name for the model, when it has one. */
+  modelLabel?: string | null;
+  harnessLabel?: string | null;
+  boxName?: string | null;
+  /** Since when it waits for the operator (ISO), when known. */
+  waitingSince?: string | null;
 };
 
 export type ChatListSections = {
@@ -105,10 +115,15 @@ export type ChatListInput = {
   headRuns: HeadRun[];
   approvals: Pick<Approval, "agent_id" | "status">[];
   /** Chats of MC's chat record; empty while the record is off. */
-  recordChats?: Pick<
+  recordChats?: (Pick<
     RecordChat,
     "id" | "title" | "harness" | "legacyAgentId" | "agentDefault" | "archived" | "lastActivityAt" | "createdAt" | "core"
-  >[];
+  > &
+    Partial<Pick<RecordChat, "model" | "modelLabel" | "harnessLabel" | "boxName">>)[];
+  /** The chat core runs: the list holds only chats of the core. An agent's
+   *  one endless chat, further chats of today's kind, groups and heads are
+   *  not rows then — they live under "Older chats". */
+  coreOnly?: boolean;
 };
 
 /** The one harness whose chat daemon holds further chats (S2: omp over ACP
@@ -135,6 +150,8 @@ export function buildChatList(input: ChatListInput, now: Date = new Date()): Cha
 
   for (const agent of input.agents) {
     if (agent.status === "archived") continue;
+    // With the core running an agent is never a row: its chats are (below).
+    if (input.coreOnly) continue;
     entries.push({
       key: `agent:${agent.id}`,
       kind: "agent",
@@ -168,15 +185,16 @@ export function buildChatList(input: ChatListInput, now: Date = new Date()): Cha
   );
   const further = (input.recordChats ?? []).filter(
     (c) =>
-      !c.agentDefault &&
+      (!c.agentDefault || input.coreOnly) &&
       !c.archived &&
       // A chat of the core is listed whatever its harness: the core said it
       // keeps it (it refuses a harness without a journal).
       (c.harness === FURTHER_CHAT_HARNESS || c.core === true) &&
+      (!input.coreOnly || c.core === true) &&
       c.legacyAgentId &&
       listed.has(c.legacyAgentId),
   );
-  const created = [...further].sort(
+  const created = [...further].filter((c) => !c.agentDefault).sort(
     (a, b) =>
       (a.createdAt ?? "\uffff").localeCompare(b.createdAt ?? "\uffff") || a.id.localeCompare(b.id),
   );
@@ -190,7 +208,7 @@ export function buildChatList(input: ChatListInput, now: Date = new Date()): Cha
   for (const chat of further) {
     const agent = listed.get(chat.legacyAgentId as string)!;
     const n = ordinalOf.get(chat.id)!;
-    const ownTitle = chat.title && chat.title !== agent.name ? chat.title : null;
+    const ownTitle = chat.agentDefault || (chat.title && chat.title !== agent.name) ? (chat.title || agent.name) : null;
     entries.push({
       key: `chat:${chat.id}`,
       kind: "agent",
@@ -205,10 +223,14 @@ export function buildChatList(input: ChatListInput, now: Date = new Date()): Cha
       href: openIn(chat, `${chatEntryHref("agent", agent.id)}&chat=${encodeURIComponent(chat.id)}`),
       chatId: chat.id,
       ordinal: ownTitle ? undefined : n,
+      model: chat.model ?? null,
+      modelLabel: chat.modelLabel ?? null,
+      harnessLabel: chat.harnessLabel ?? null,
+      boxName: chat.boxName ?? null,
     });
   }
 
-  for (const group of input.groups) {
+  for (const group of input.coreOnly ? [] : input.groups) {
     entries.push({
       key: `group:${group.id}`,
       kind: "group",
@@ -222,7 +244,7 @@ export function buildChatList(input: ChatListInput, now: Date = new Date()): Cha
 
   // Heads only while they wait on an answer — a finished run is history, it
   // lives on the task, not in the chat list.
-  for (const run of openHeadQuestions(input.headRuns)) {
+  for (const run of input.coreOnly ? [] : openHeadQuestions(input.headRuns)) {
     entries.push({
       key: `head:${run.run_id}`,
       kind: "head",
@@ -252,13 +274,34 @@ export function sectionChats(entries: ChatListEntry[], now: Date = new Date()): 
   return out;
 }
 
-/** The quiet time at the end of a row: "14:02" today, "14.11." / "11/14" before. */
+function dayBefore(now: Date): Date {
+  const d = new Date(now);
+  d.setDate(d.getDate() - 1);
+  return d;
+}
+
+/** The template's groups below Today (24.12.2026): Yesterday, then Earlier.
+ *  The data keeps one "earlier" list; the list splits it where it draws. */
+export function splitYesterday(earlier: ChatListEntry[], now: Date = new Date()): { yesterday: ChatListEntry[]; older: ChatListEntry[] } {
+  const before = dayBefore(now);
+  const yesterday: ChatListEntry[] = [];
+  const older: ChatListEntry[] = [];
+  for (const e of earlier) (e.at && sameDay(new Date(e.at), before) ? yesterday : older).push(e);
+  return { yesterday, older };
+}
+
+/** The quiet time at the end of a row: "14:02" today, "Yesterday" / "Gestern"
+ *  the day before (the template's word), "14.11." / "Nov 14" before. */
 export function chatRowTime(at: string | null, locale: string, now: Date = new Date()): string | null {
   if (!at) return null;
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return null;
   if (sameDay(d, now)) {
     return d.toLocaleTimeString(locale === "de" ? "de-CH" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+  }
+  if (sameDay(d, dayBefore(now))) {
+    const word = new Intl.RelativeTimeFormat(locale === "de" ? "de" : "en", { numeric: "auto" }).format(-1, "day");
+    return word.charAt(0).toUpperCase() + word.slice(1);
   }
   return locale === "de"
     ? `${d.getDate()}.${d.getMonth() + 1}.`
@@ -281,6 +324,8 @@ export type NewChatAgent = {
   container_state?: string | null;
   last_seen_at?: string | null;
   can_start_chat?: boolean | null;
+  /** The server's word: a chat of the chat core can begin with this agent. */
+  can_start_core_chat?: boolean | null;
 };
 
 export type NewChatChoices<T extends NewChatAgent = NewChatAgent> = {
@@ -313,10 +358,13 @@ export function isAgentAliveForNewChat(agent: NewChatAgent, now: Date = new Date
  */
 export function newChatChoices<T extends NewChatAgent>(
   agents: readonly T[],
-  opts: { newChatsOn: boolean },
+  opts: { newChatsOn: boolean; core?: boolean },
   now: Date = new Date(),
 ): NewChatChoices<T> {
   const alive = agents.filter((a) => isAgentAliveForNewChat(a, now));
+  // The core runs: only agents whose chats it can hold are offered (the
+  // server says it per agent); the others are left out, not dimmed.
+  if (opts.core) return { canStart: opts.newChatsOn ? alive.filter((a) => a.can_start_core_chat === true) : [], onlyOne: [] };
   const can = (a: T) => opts.newChatsOn && a.can_start_chat === true && a.agent_runtime !== "host";
   return { canStart: alive.filter(can), onlyOne: alive.filter((a) => !can(a)) };
 }
@@ -356,4 +404,47 @@ export function takeHandedMessages(key: string): string[] {
   const texts = handedMessages.get(key) ?? [];
   handedMessages.delete(key);
   return texts;
+}
+
+/** The row's second line: program · model · box, each only when known
+ *  ("omp · DeepSeek-V4.1-Flash · Box A"); "" when nothing is. */
+export function rowMeta(entry: Pick<ChatListEntry, "harnessLabel" | "model" | "modelLabel" | "boxName">): string {
+  return [entry.harnessLabel, modelDisplayName(entry.model, entry.modelLabel), entry.boxName].filter((p) => !!p && p.trim()).join(" · ");
+}
+
+/** Whole minutes since `since`, at least 1; null when unknown. */
+export function waitedMinutes(since: string | null | undefined, now: Date = new Date()): number | null {
+  if (!since) return null;
+  const at = Date.parse(since);
+  if (Number.isNaN(at)) return null;
+  return Math.max(1, Math.floor((now.getTime() - at) / 60_000));
+}
+
+type Row = { key: string; state?: ChatListState; waitingSince?: string | null };
+type Lists<E extends Row = ChatListEntry> = { waiting: E[]; pinned: E[]; today: E[]; earlier: E[] };
+
+/**
+ * A chat of the core that waits for the operator (the live look says so) goes
+ * to "Needs you" — out of its day or "Pinned", never shown twice. The list
+ * draws this, and the Chats badge and the menu dot count it (`needsYouCount`):
+ * one function, so they cannot disagree. A chat is in "Needs you" once.
+ */
+export function liftWaiting<E extends Row, T extends Lists<E>>(view: T, waiting: ReadonlyMap<string, string | null>): T {
+  if (waiting.size === 0) return view;
+  const lifted: E[] = [];
+  const keep = (list: E[]) =>
+    list.filter((e) => {
+      if (!waiting.has(e.key)) return true;
+      lifted.push({ ...e, state: "waiting", waitingSince: waiting.get(e.key) ?? null });
+      return false;
+    });
+  const pinned = keep(view.pinned ?? []);
+  const today = keep(view.today);
+  const earlier = keep(view.earlier);
+  const waitingNow = view.waiting.map((e) =>
+    waiting.has(e.key) ? { ...e, waitingSince: waiting.get(e.key) ?? e.waitingSince ?? null } : e,
+  );
+  const seen = new Set<string>();
+  const once = [...waitingNow, ...lifted].filter((e) => !seen.has(e.key) && !!seen.add(e.key));
+  return { ...view, waiting: once, pinned, today, earlier };
 }

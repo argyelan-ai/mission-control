@@ -68,6 +68,24 @@ describe("useLiveSteps", () => {
     expect(result.current.size).toBe(0);
   });
 
+  it("drops the old line when the next look fails, and looks again in 10 s", async () => {
+    api.chats = [chat(true)];
+    const { result } = setup();
+    await tick(10);
+    expect(result.current.size).toBe(1);
+    // A failed look says nothing about now: the line from before must not stay.
+    api.liveChats.mockRejectedValue(new Error("down"));
+    await tick(2_000);
+    expect(api.liveChats).toHaveBeenCalledTimes(2);
+    expect(result.current.size).toBe(0);
+    await tick(8_000);
+    expect(api.liveChats).toHaveBeenCalledTimes(2);
+    api.liveChats.mockImplementation(async () => ({ chats: api.chats }));
+    await tick(2_100);
+    expect(api.liveChats).toHaveBeenCalledTimes(3);
+    expect(result.current.size).toBe(1);
+  });
+
   it("no stream: it never opens an event source", async () => {
     const source = vi.fn();
     vi.stubGlobal("EventSource", source);

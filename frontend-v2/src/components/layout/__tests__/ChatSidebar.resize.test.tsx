@@ -27,6 +27,8 @@ const mem = vi.hoisted(() => {
   return m;
 });
 
+vi.mock("../JobsBlock", () => ({ JobsBlock: () => null, useRunningModels: () => null }));
+vi.mock("../useNavBadges", () => ({ useNavBadges: () => ({ waiting: 0, olderWaiting: 0, inbox: 0 }) }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   usePathname: () => "/sessions",
@@ -37,8 +39,12 @@ vi.mock("@/lib/store", () => {
   return { useAppStore: (sel?: (s: typeof state) => unknown) => (sel ? sel(state) : state) };
 });
 vi.mock("@/hooks/useWaitingCount", () => ({ useWaitingCount: () => 0 }));
+vi.mock("../useChatList", async (orig) => ({
+  ...(await orig<typeof import("../useChatList")>()),
+  useChatList: () => ({ waiting: [], today: [], earlier: [], waitingCount: 0, loaded: true, coreOn: false, olderWaiting: 0 }),
+}));
 vi.mock("@/components/voice/live/NavVoiceButton", () => ({ NavVoiceButton: () => null }));
-vi.mock("../ChatList", () => ({ ChatList: () => null, NewChatLink: () => null }));
+vi.mock("../ChatList", () => ({ ChatList: () => null }));
 vi.mock("@/hooks/useRecentChats", () => ({ useRecentChats: () => [] }));
 // The rows' layout is not this test's subject: the default, without a server.
 vi.mock("@/hooks/useNavLayout", async () => {
@@ -62,10 +68,10 @@ beforeEach(() => {
 describe("chat column resize", () => {
   it("starts at the default width with a labelled, focusable separator on its edge", () => {
     render(<ChatSidebar />);
-    expect(width()).toBe("256px");
+    expect(width()).toBe("300px");
     const sep = screen.getByRole("separator", { name: "Resize sidebar" });
     expect(sep).toHaveAttribute("aria-orientation", "vertical");
-    expect(sep).toHaveAttribute("aria-valuenow", "256");
+    expect(sep).toHaveAttribute("aria-valuenow", "300");
     expect(sep).toHaveAttribute("aria-valuemin", "224");
     expect(sep).toHaveAttribute("aria-valuemax", "400");
     expect(sep).toHaveAttribute("tabindex", "0");
@@ -75,12 +81,12 @@ describe("chat column resize", () => {
     render(<ChatSidebar />);
     const sep = screen.getByRole("separator");
     fireEvent.keyDown(sep, { key: "ArrowRight" });
-    expect(width()).toBe("272px");
-    expect(sep).toHaveAttribute("aria-valuenow", "272");
-    expect(mem[SIDEBAR_WIDTH_STORAGE_KEY]).toBe("272");
+    expect(width()).toBe("316px");
+    expect(sep).toHaveAttribute("aria-valuenow", "316");
+    expect(mem[SIDEBAR_WIDTH_STORAGE_KEY]).toBe("316");
     fireEvent.keyDown(sep, { key: "ArrowLeft" });
     fireEvent.keyDown(sep, { key: "ArrowLeft" });
-    expect(width()).toBe("240px");
+    expect(width()).toBe("284px");
   });
 
   it("Home / End jump to the limits", () => {
@@ -97,10 +103,10 @@ describe("chat column resize", () => {
     const sep = screen.getByRole("separator");
     fireEvent.pointerDown(sep, { clientX: 264, pointerId: 1, button: 0 });
     fireEvent.pointerMove(sep, { clientX: 344, pointerId: 1 });
-    expect(width()).toBe("336px");
+    expect(width()).toBe("380px");
     expect(mem[SIDEBAR_WIDTH_STORAGE_KEY]).toBeUndefined();
     fireEvent.pointerUp(sep, { clientX: 344, pointerId: 1 });
-    expect(mem[SIDEBAR_WIDTH_STORAGE_KEY]).toBe("336");
+    expect(mem[SIDEBAR_WIDTH_STORAGE_KEY]).toBe("380");
   });
 
   it("a drag is clamped to min and max", () => {
@@ -118,7 +124,7 @@ describe("chat column resize", () => {
     render(<ChatSidebar />);
     expect(width()).toBe("360px");
     fireEvent.doubleClick(screen.getByRole("separator"));
-    expect(width()).toBe("256px");
+    expect(width()).toBe("300px");
     expect(mem[SIDEBAR_WIDTH_STORAGE_KEY]).toBeUndefined();
   });
 
@@ -131,7 +137,7 @@ describe("chat column resize", () => {
   it("ignores a corrupted stored value and uses the default", () => {
     mem[SIDEBAR_WIDTH_STORAGE_KEY] = "wide please";
     render(<ChatSidebar />);
-    expect(width()).toBe("256px");
+    expect(width()).toBe("300px");
   });
 
   it("caps a remembered width on a narrower desktop", () => {

@@ -4,10 +4,15 @@ MC transcribes operator voice messages (Slack, Telegram) through one shared
 chain. By default that chain uses the OpenAI cloud; with this server it runs
 **locally** — your voice never leaves the machine, and no OpenAI key is needed.
 
-- **Model**: [Parakeet TDT 0.6B v3](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3)
-  (NVIDIA) — 25 European languages incl. German, matches or beats
-  Whisper large-v3 on them, ~2 GB RAM, far faster than realtime on Apple
-  Silicon via MLX.
+- **Model**: [Whisper large-v3-turbo](https://huggingface.co/mlx-community/whisper-large-v3-turbo)
+  via MLX, about 2 GB RAM, about 1 s for a sentence. It can be told the
+  language: the chat's dictation setting (German / English) reaches it, and
+  `STT_LANGUAGES=de,en` limits what "Automatic" may choose (the first one is
+  preferred; empty means any language).
+- **Other engine**: `STT_ENGINE=parakeet` (Parakeet TDT 0.6B v3, faster). It
+  guesses among 25 languages and cannot be told: with an accent, German came
+  out in Cyrillic letters.
+- **Silence** gives an empty text: Whisper would invent a phrase.
 - **Protocol**: OpenAI-compatible `POST /v1/audio/transcriptions` on port
   `8585`, bound to `127.0.0.1` (not exposed on LAN/Tailscale). The backend
   container reaches it as `host.docker.internal`.
@@ -23,7 +28,7 @@ chain. By default that chain uses the OpenAI cloud; with this server it runs
 ## Setup
 
 ```bash
-./setup.sh
+STT_LANGUAGES=de,en ./setup.sh     # the languages spoken here, the first one first
 ```
 
 Idempotent. Creates the venv, installs deps, registers + starts the launchd
@@ -57,6 +62,5 @@ launchctl unload ~/Library/LaunchAgents/com.mc.stt.plist   # stop
 launchctl load ~/Library/LaunchAgents/com.mc.stt.plist     # start
 ```
 
-Swapping the model (e.g. to `mlx-community/whisper-large-v3-turbo` if
-Parakeet's German disappoints): change `MODEL_ID` in `server.py`, re-run
-`setup.sh`. Nothing on the MC side changes.
+Swapping the engine: run `STT_ENGINE=parakeet ./setup.sh`. Nothing on the MC
+side changes.

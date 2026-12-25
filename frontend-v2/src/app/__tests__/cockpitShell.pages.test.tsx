@@ -14,6 +14,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
+// The counts come from the live lists; none here.
+vi.mock("@/components/layout/useNavBadges", () => ({ useNavBadges: () => ({ waiting: 0, olderWaiting: 0, inbox: 0 }) }));
 vi.mock("@/components/layout/AppShell", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <div data-testid="shell">{children}</div>,
@@ -34,9 +36,9 @@ import { MorePagesSection } from "@/components/settings/MorePagesSection";
 const hrefs = (el: HTMLElement) => within(el).getAllByRole("link").map((a) => a.getAttribute("href"));
 
 describe("start route", () => {
-  it("/ goes to the chat page, which opens the last chat", () => {
+  it("/ opens the chat list (behind the middleware, which may bring back the last page)", () => {
     StartPage();
-    expect(redirect).toHaveBeenCalledWith("/sessions");
+    expect(redirect).toHaveBeenCalledWith("/chats");
   });
 });
 

@@ -190,6 +190,41 @@ describe("buildChatList — further chats of an agent (chats slice S2)", () => {
     expect(href("agent:a2")).toBe("/sessions?agent=a2&enter=1");
   });
 
+  it("with the core running (coreOnly) only chats of the core are listed: no agent row of an old chat, no group, no head", () => {
+    const runs = [
+      { run_id: "r1", task_id: "t1", title: "Fix login", state: "needs_you", created_at: today(8), task_deleted: false },
+    ] as unknown as HeadRun[];
+    const list = buildChatList(input({
+      coreOnly: true,
+      headRuns: runs,
+      recordChats: [
+        rec({ id: "d-1", agentDefault: true, core: true }),
+        rec({ id: "c-2", createdAt: today(1), core: true }),
+        rec({ id: "c-3", createdAt: today(2), core: false }),
+        rec({ id: "d-2", legacyAgentId: "a2", agentDefault: true, core: false }),
+      ],
+    }));
+    expect(list.map((e) => e.key).sort()).toEqual(["chat:c-2", "chat:d-1"]);
+    expect(list.every((e) => e.href.startsWith("/chat?id="))).toBe(true);
+  });
+
+  it("coreOnly: an agent's own chat that lives in the core is a chat row named like the agent, never an agent row", () => {
+    const list = buildChatList(input({ coreOnly: true, recordChats: [rec({ id: "d-1", agentDefault: true, core: true, title: "Lead" })] }));
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ key: "chat:d-1", title: "Lead", href: expect.stringMatching(/^\/chat\?id=d-1/) });
+    expect(list[0].ordinal).toBeUndefined();
+  });
+
+  it("coreOnly with no chat of the core is an empty list", () => {
+    expect(buildChatList(input({ coreOnly: true, recordChats: [] }))).toEqual([]);
+  });
+
+  it("without coreOnly the list is as before (another installation: the core is not running)", () => {
+    const list = buildChatList(input({ recordChats: [rec({ id: "c-3", createdAt: today(2), core: false, harness: "omp" })] }));
+    expect(list.map((e) => e.key)).toContain("group:g1");
+    expect(list.map((e) => e.key)).toContain("agent:a2");
+  });
+
   it("a chat just made from the draft (no activity recorded yet) is dated by its creation — Today, not last in Earlier", () => {
     const list = buildChatList(input({ recordChats: [rec({ id: "c-new", lastActivityAt: null, createdAt: today(14) })] }), NOW);
     const row = list.find((e) => e.key === "chat:c-new")!;

@@ -8,7 +8,7 @@
 
 The new chat has no way to speak a message or hear an answer. Two speech
 services run on the operator's own machine (a speech-to-text service, see
-`scripts/stt-server`; a text-to-speech engine comes with a later PR). The
+`scripts/stt-server`; a text-to-speech service, see `scripts/tts-server`). The
 shared transcription chain of the channel voice notes
 (`services/voice_transcription.py`) chooses between that local service and the
 OpenAI cloud **by what happens to be configured**: no `STT_BASE_URL` meant
@@ -45,6 +45,12 @@ setting.
    notes off. **Empty keeps today's behaviour** (a local address wins, else the
    cloud with a key) so no install loses voice notes on update; it logs once
    per process which way it went and which value makes it a decision.
+   *Amended 2026-12-24:* the local service runs Whisper large-v3-turbo instead
+   of Parakeet. Parakeet guesses the language and cannot be told; with an
+   accent, German came out in Cyrillic letters and the language setting had no
+   effect on the recognition. Whisper takes the language of the request, else
+   the best of `STT_LANGUAGES`. Silence is answered with an empty text, because
+   Whisper invents a phrase for it. Parakeet stays as `STT_ENGINE=parakeet`.
 5. The local speech service refuses recordings longer than `STT_MAX_SECONDS`
    (measured after conversion) and answers an unreadable recording with 400
    instead of a bare 500.
@@ -76,6 +82,65 @@ setting.
    dictated piece only while the draft is unchanged; a failed call keeps the
    recording in memory (Try again, Discard); every late answer is dropped by an
    epoch check.
+
+8. **Reading an answer aloud** (`POST /api/v1/chat/speech`, `GET .../status`,
+   login needed). Same shape as dictation: a provider register in
+   `services/speech/` (`speech_provider`, default `local`; an unregistered
+   name is refused, never replaced), one local provider that talks to one
+   address (`tts_base_url`, the service in `scripts/tts-server`: Piper, voice
+   `de_DE-thorsten-medium`, bound to loopback; the voice file is not in the
+   repository and is never fetched while a request is served). The Piper
+   engine is GPL-3.0 and so runs as its own process. The text of the answer
+   goes in as Markdown and is **cleaned in code** before any voice sees it:
+   code blocks and tables are announced ("Here is a code block with 12
+   lines"), links are read by their words, paths by their file name, hashes
+   as "a hash", markup and emoji dropped, abbreviations spelled out, and
+   English words in German text respelled from a short measured list
+   (`pronunciation.py`). The length limits (`speech_max_chars`, counted on
+   what is spoken; `speech_max_input_chars`) and the login hold before the
+   service is asked. The answer is a wav file, never stored. A service that is
+   off or slow gives `service_off` / `service_slow`, and the button shows
+   "off"; nothing else is tried. The button (`useReadAloud`, one hook with an
+   injectable platform) asks nothing until it is tapped, unlocks the sound
+   inside the tap (iOS), lets one answer play at a time, and stops when the
+   chat is left, another chat opens, or dictation starts. Known limit: the
+   voice is German; an English answer read by it is hardly understandable
+   (measured with a speech recogniser). The smallest right fix is a second
+   Piper voice chosen by the language of the answer, one more entry in the
+   service's voice list; it is not built yet.
+
+9. **Amended 2026-12-24 — ElevenLabs as the second dictation provider, live
+   text while speaking** (operator decision: local recognition of German was
+   too poor and too slow). `elevenlabs` is one more entry of the register
+   (`services/dictation/elevenlabs.py`, `where: cloud`, `live: true`); the
+   local one says `where: home`. **The person chooses in Settings › Dictation**
+   ("At home" / "ElevenLabs (Cloud)", stored per device); every call names
+   that provider (`?provider=`), nothing ever falls back to the other one.
+   - The key is the secret `elevenlabs_api_key` (offered in Settings › API
+     keys) and never leaves the backend: `POST .../live-token` asks ElevenLabs
+     for a single-use token (15 minutes, one session, closed by ElevenLabs at
+     `dictation_max_seconds`) and returns only the token and the socket
+     address. Reasons: `key_missing`, `key_refused`, `quota_used_up`,
+     `service_unreachable`, `service_busy`, `too_many` (per-person limit,
+     `dictation_live_tokens_per_minute`), `not_live`. The status of a cloud
+     provider never calls it (a call may cost money).
+   - The browser streams 16 kHz PCM to `wss://api.elevenlabs.io/v1/speech-to-text/realtime`
+     (`scribe_v3_live`, `commit_strategy=vad`, the chosen language; keyterms
+     within 100 terms / 1000 characters when a personal word list exists —
+     none exists yet). A partial transcript is grey, a committed one firm;
+     nothing reaches the draft before Done, Discard leaves it as it was.
+   - Billing is per second, silence included: the socket closes on Done,
+     Discard, leaving or switching the chat, the app going to the background,
+     an iOS audio interruption, and after 30 s without a new word.
+   - A lost connection puts the words recognised so far into the field and
+     keeps the recording: Keep, Recognise again (the whole recording through
+     ElevenLabs' batch endpoint, never the local service) or Discard (the
+     draft as before).
+   - Sources: the AsyncAPI of the realtime endpoint, the token endpoint, the
+     commit-strategy and keyterm guides and the error reference on
+     elevenlabs.io/docs (cited in the module docstrings).
+   - The unfinished local live text (pieces uploaded while speaking) is
+     removed; local dictation stays record-then-write.
 
 ## Alternatives
 
@@ -112,5 +177,6 @@ environment.
 ## References
 
 - `backend/app/services/dictation/`, `backend/app/routers/chat_dictation.py`
+- `backend/app/services/speech/`, `backend/app/routers/chat_speech.py`, `scripts/tts-server/`
 - `backend/app/services/voice_transcription.py`, `scripts/stt-server/`
 - Related: ADR-091, ADR-093, ADR-107, ADR-115

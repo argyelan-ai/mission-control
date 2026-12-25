@@ -4,11 +4,13 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { ChatSession, type ChatSnapshot } from "./session";
 import { getStoredUser } from "@/lib/api";
 import { currentTab } from "./tab";
-import { httpTransport } from "./transport";
+import { httpTransport, type Transport } from "./transport";
 
-/** The open chat `chatId`. Mount it with `key={chatId}`: one session, one chat. */
-export function useChat(chatId: string): { session: ChatSession; chat: ChatSnapshot } {
-  const [session] = useState(() => new ChatSession(chatId, httpTransport(chatId), { userId: getStoredUser()?.id, person: () => getStoredUser()?.id ?? null, tab: currentTab() }));
+/** The open chat `chatId`. Mount it with `key={chatId}`: one session, one chat.
+ *  `transport`: another way to the server for a chat that is not made yet
+ *  (`draftTransport`); `chatId` then only names its place on this device. */
+export function useChat(chatId: string, transport?: () => Transport): { session: ChatSession; chat: ChatSnapshot } {
+  const [session] = useState(() => new ChatSession(chatId, transport ? transport() : httpTransport(chatId), { userId: getStoredUser()?.id, person: () => getStoredUser()?.id ?? null, tab: currentTab() }));
   const chat = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   useEffect(() => {
     session.start();

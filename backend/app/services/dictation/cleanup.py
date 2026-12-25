@@ -46,6 +46,19 @@ INSTRUCTION_DE = "\n".join((
 
 _TAG = re.compile(r"</?\s*diktat\s*>", re.IGNORECASE)  # lang-de-ok
 _LONG_FROM_WORDS = 50
+# Small words that nearly every sentence of the language has; words both share
+# (in, so, was, die, will, man, also, am) are in neither list.
+_GERMAN = frozenset(
+    "der das den dem des und oder aber ist sind nicht nie kein keine ich du er sie es wir ihr mich mir dich dir uns ein eine einen einem einer "  # lang-de-ok
+    "mit für auf von zu zum zur im vom beim bei nach aus an um bis wenn dass weil dann noch nur auch schon mal bitte nein ja doch wie wo wer warum "  # lang-de-ok
+    "hat habe haben hab kann kannst können muss müssen soll sollen wird werden heute morgen gestern jetzt hier da diese dieser dieses alle alles sehr äh ähm"  # lang-de-ok
+    .split()
+)
+_ENGLISH = frozenset(
+    "the and or but is are not i you he she it we they me my your our a an with for on of to from by if that this these then there please no yes "
+    "how what where who why has have can could should would must do does did be been today tomorrow yesterday now here all very at".split()
+)
+_WORD = re.compile(r"[^\W\d_]+")
 _slots = asyncio.Semaphore(2)  # the model server is shared: never a crowd from here
 
 
@@ -78,6 +91,14 @@ async def _ask_in_turn(system: str, prompt: str, max_tokens: int) -> str:
         return await _ask(system, prompt, max_tokens)
 
 
+def looks_german(raw: str) -> bool:
+    """Nobody tells the language of a dictation, so the words must: the
+    instruction is German and would drop good words of another language."""
+    words = [w.lower() for w in _WORD.findall(raw)]
+    german = sum(w in _GERMAN for w in words)
+    return german > 0 and german >= sum(w in _ENGLISH for w in words)
+
+
 def _unwrap(answer: str) -> str:
     return _TAG.sub("", answer).strip()
 
@@ -86,10 +107,10 @@ async def clean(raw: str, language: str | None) -> Outcome:
     """The text to use, and what became of the smoothing. Never raises."""
     if not settings.dictation_cleanup_enabled:
         return _kept(raw, "disabled")
-    if language not in (None, "", "auto", "de"):
-        return _kept(raw, "language_not_supported")
     if len(raw) > settings.dictation_cleanup_max_chars:
         return _kept(raw, "too_long")
+    if language not in (None, "", "auto", "de") or (language != "de" and not looks_german(raw)):
+        return _kept(raw, "language_not_supported")
 
     words = len(raw.split())
     limit = (

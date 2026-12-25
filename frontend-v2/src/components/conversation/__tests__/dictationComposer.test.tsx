@@ -9,6 +9,7 @@ import en from "../../../../messages/en.json";
 import de from "../../../../messages/de.json";
 import { FakeServer, stamp } from "@/lib/chatCore/__tests__/fakeServer";
 import { Unreachable, type Transport } from "@/lib/chatCore/transport";
+import { SPEECH_PREFS_KEY } from "@/lib/speechPrefs";
 import type { Platform } from "../useDictation";
 
 vi.unmock("next-intl");
@@ -159,6 +160,38 @@ describe("the microphone in the field", () => {
     await tick();
     expect(screen.queryByRole("button", { name: d.done })).toBeNull();
     expect(rig.released).toBe(1);
+  });
+
+  it("passes the chosen spoken language and leaves automatic open", async () => {
+    const transcribe = vi.fn(
+      async (
+        _rec: Parameters<Platform["transcribe"]>[0],
+        _opts: Parameters<Platform["transcribe"]>[1],
+      ) => ({ text: "hallo welt" }),
+    );
+    rig.platform = platform({ transcribe });
+    await show();
+    await press(d.mic);
+    await press(d.done);
+    expect(transcribe.mock.calls[0][1]).toMatchObject({ language: null });
+    cleanup();
+    window.localStorage.setItem(SPEECH_PREFS_KEY, JSON.stringify({ language: "de", smooth: true }));
+    await show();
+    await press(d.mic);
+    await press(d.done);
+    expect(transcribe.mock.calls[1][1]).toMatchObject({ language: "de" });
+  });
+
+  it("smooth off: no clean-up request and no line", async () => {
+    window.localStorage.setItem(SPEECH_PREFS_KEY, JSON.stringify({ language: "auto", smooth: false }));
+    const cleanup = vi.fn();
+    rig.platform = platform({ cleanup });
+    await show();
+    await press(d.mic);
+    await press(d.done);
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(field().value).toBe("hallo welt");
+    expect(screen.queryByText(d.smoothed)).toBeNull();
   });
 
   it("every word of it exists in both languages", () => {

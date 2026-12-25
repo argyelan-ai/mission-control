@@ -116,7 +116,7 @@ export default function LoopsPage() {
         {/* Header */}
         <div className="flex items-center justify-between gap-3 mb-6">
           <div>
-            <h1 className="display text-xl font-semibold flex items-center gap-2" style={{ color: C.textPrimary }}>
+            <h1 className="hidden md:flex display tracking-tight text-title font-semibold flex items-center gap-2" style={{ color: C.textPrimary }}>
               <Repeat size={18} style={{ color: C.accent }} />
               {t("title")}
             </h1>

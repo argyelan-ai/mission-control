@@ -4,7 +4,7 @@
  * shown is said in words, never an empty page.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api, type RecordChat } from "@/lib/api";
@@ -38,7 +38,8 @@ vi.mock("next/dynamic", () => ({
 }));
 
 import CoreChatPage from "../page";
-import { noteRoute } from "@/lib/chatHistory";
+import { forgetRoutes, noteRoute } from "@/lib/chatHistory";
+import { useOpenChat } from "@/components/layout/useChatList";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
 
 const row = (over: Partial<RecordChat>): RecordChat =>
@@ -117,7 +118,7 @@ describe("/chat — one chat in the new view", () => {
     await user.click(screen.getByRole("button", { name: "Stub Back" }));
     await user.click(screen.getByRole("button", { name: "Stub Open" }));
     // No list behind it (opened straight): back REPLACES the chat with the list — no chat/list/chat ping-pong.
-    expect(nav.replaced).toEqual(["/sessions?all=1"]);
+    expect(nav.replaced).toEqual(["/chats"]);
     expect(nav.pushed).toEqual(["/chat?id=c-next"]);
     // "last chat" comes back to this agent (and from there through the door here)
     expect(JSON.parse(localStorage.getItem("mc-recent-chats") ?? "[]")[0]).toEqual({ kind: "agent", id: "a1" });
@@ -130,6 +131,7 @@ describe("/chat — one chat in the new view", () => {
       nav.calls = [];
       nav.backs = 0;
       nav.lands = true;
+      forgetRoutes(); // each case starts as a fresh document
       window.history.replaceState(null, "", "/");
       vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [row({})], enabled: true, coreOn: true });
     });
@@ -137,34 +139,26 @@ describe("/chat — one chat in the new view", () => {
       delete (window as { matchMedia?: unknown }).matchMedia;
     });
 
-    it("phone, entered from outside (a notification, /home's drawer): the list goes in beneath, then the chat", async () => {
+    it("phone, entered from outside (nothing of the app behind): the list is written beneath without a navigation, then back goes to it", async () => {
       phone(true);
-      noteRoute("/home");
       nav.search = "id=c-1&enter=1&msg=e-4";
+      window.history.replaceState({ __NA: true }, "", "/chat?id=c-1&enter=1&msg=e-4");
+      const before = window.history.length;
+      const user = userEvent.setup();
       renderPage();
       await screen.findByTestId("conversation-view");
-      await waitFor(() => expect(nav.calls).toEqual(["replace /sessions?all=1", "push /chat?id=c-1&msg=e-4"]));
-      await new Promise((r) => setTimeout(r, 50));
-      expect(nav.calls).toHaveLength(2);
-    });
-
-    it("phone: the chat is pushed only once the list landed (a push that overtakes the replace would replace it)", async () => {
-      phone(true);
-      nav.lands = false;
-      noteRoute("/home");
-      nav.search = "id=c-1&enter=1";
-      renderPage();
-      await screen.findByTestId("conversation-view");
-      await waitFor(() => expect(nav.calls).toEqual(["replace /sessions?all=1"]));
-      await new Promise((r) => setTimeout(r, 100));
-      expect(nav.calls).toEqual(["replace /sessions?all=1"]);
-      window.history.replaceState(null, "", "/sessions?all=1");
-      await waitFor(() => expect(nav.calls).toEqual(["replace /sessions?all=1", "push /chat?id=c-1"]));
+      // One entry more and the address without the marker — but no router
+      // navigation: nothing renders the list in between (no jump).
+      await waitFor(() => expect(window.history.length).toBe(before + 1));
+      expect(window.location.pathname + window.location.search).toBe("/chat?id=c-1&msg=e-4");
+      expect(nav.calls).toEqual([]);
+      await user.click(screen.getByRole("button", { name: "Stub Back" }));
+      expect(nav.backs).toBe(1);
     });
 
     it("phone, opened from the list: back goes back to it (like the swipe), no second list entry", async () => {
       phone(true);
-      noteRoute("/sessions?all=1");
+      noteRoute("/chats");
       nav.search = "id=c-1&enter=1";
       const user = userEvent.setup();
       renderPage();
@@ -175,7 +169,23 @@ describe("/chat — one chat in the new view", () => {
       expect(nav.calls).toEqual(["replace /chat?id=c-1"]);
     });
 
-    it("desktop, entered from outside: only the marker goes; back replaces the chat with the list", async () => {
+    it("phone, a link inside the app (a page of the app behind): no list beneath, only the marker goes; back returns where the person came from", async () => {
+      phone(true);
+      noteRoute("/runtimes");
+      nav.search = "id=c-1&enter=1";
+      window.history.replaceState({ __NA: true }, "", "/chat?id=c-1&enter=1");
+      const before = window.history.length;
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByTestId("conversation-view");
+      await waitFor(() => expect(nav.calls).toEqual(["replace /chat?id=c-1"]));
+      expect(window.history.length).toBe(before);
+      await user.click(screen.getByRole("button", { name: "Stub Back" }));
+      expect(nav.backs).toBe(1);
+      expect(nav.calls).toEqual(["replace /chat?id=c-1"]);
+    });
+
+    it("desktop, a link inside the app: only the marker goes; back returns where the person came from", async () => {
       phone(false);
       noteRoute("/home");
       nav.search = "id=c-1&enter=1";
@@ -184,9 +194,42 @@ describe("/chat — one chat in the new view", () => {
       await screen.findByTestId("conversation-view");
       await waitFor(() => expect(nav.calls).toEqual(["replace /chat?id=c-1"]));
       await user.click(screen.getByRole("button", { name: "Stub Back" }));
-      expect(nav.backs).toBe(0);
-      expect(nav.calls).toEqual(["replace /chat?id=c-1", "replace /sessions?all=1"]);
+      expect(nav.backs).toBe(1);
+      expect(nav.calls).toEqual(["replace /chat?id=c-1"]);
     });
+
+    it("desktop, entered from outside (nothing behind): only the marker goes; back replaces the chat with the list", async () => {
+      phone(false);
+      nav.search = "id=c-1&enter=1";
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByTestId("conversation-view");
+      await waitFor(() => expect(nav.calls).toEqual(["replace /chat?id=c-1"]));
+      await user.click(screen.getByRole("button", { name: "Stub Back" }));
+      expect(nav.backs).toBe(0);
+      expect(nav.calls).toEqual(["replace /chat?id=c-1", "replace /chats"]);
+    });
+
+    it("desktop, entered from outside, once the marker is gone from the address: its own old address is no page behind", async () => {
+      phone(false);
+      nav.search = "id=c-1&enter=1";
+      const user = userEvent.setup();
+      const view = renderPage();
+      await waitFor(() => expect(nav.calls).toEqual(["replace /chat?id=c-1"]));
+      nav.search = "id=c-1"; // the replace landed
+      view.rerender(<QueryClientProvider client={view.qc}><CoreChatPage /></QueryClientProvider>);
+      await user.click(await screen.findByRole("button", { name: "Stub Back" }));
+      expect(nav.backs).toBe(0);
+      expect(nav.calls).toEqual(["replace /chat?id=c-1", "replace /chats"]);
+    });
+  });
+
+  it("an agent's own chat in the core marks its own row in the list (there it is a chat like any other)", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [row({ id: "c-1", agentDefault: true })], enabled: true, coreOn: true });
+    const { result } = renderHook(() => useOpenChat());
+    renderPage();
+    await screen.findByTestId("conversation-view");
+    await waitFor(() => expect(result.current).toBe("c-1"));
   });
 
   it("a chat NOT in the core goes on to today's view — a further chat with `&chat=`, an agent's own chat as the agent", async () => {

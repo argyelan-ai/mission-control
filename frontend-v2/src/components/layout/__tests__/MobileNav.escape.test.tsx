@@ -53,7 +53,7 @@ import MobileNav, { MobileNavProvider } from "../MobileNav";
 import { ChatDrawer } from "../ChatDrawer";
 
 describe("phone menu", () => {
-  it("the chat drawer closes on Esc", async () => {
+  it("the menu sheet closes on Esc", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -65,7 +65,7 @@ describe("phone menu", () => {
     );
 
     await userEvent.click(screen.getByTestId("drawer-button"));
-    expect(screen.getByRole("dialog", { name: "Chats" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Menu" })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });

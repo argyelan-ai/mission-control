@@ -46,7 +46,7 @@ export function ActivityHeatmap({ enabled, onToggle, className }: ActivityHeatma
         padding: "4px 10px",
         borderRadius: "4px",
         fontSize: "11px",
-        fontFamily: "'Geist Mono', monospace",
+        fontFamily: "var(--font-mono)",
         textTransform: "uppercase",
         letterSpacing: "0.06em",
         cursor: "pointer",

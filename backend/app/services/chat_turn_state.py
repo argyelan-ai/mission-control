@@ -47,6 +47,11 @@ TURN_STALE = "stale"
 #: ``stale``. Long enough for a slow build or test run, short enough that a
 #: dead process does not read as "working" for the evening.
 TURN_STALE_SECONDS = 15 * 60
+#: A "busy" file that has been quiet this long is checked against the
+#: agent's program: if that is provably gone the turn is ``stale`` at once,
+#: not only after ``TURN_STALE_SECONDS``. Shorter than that, a write is
+#: proof enough and no probe is made.
+PROBE_AFTER_SECONDS = 60
 
 _TAIL_BYTES = 262_144
 _SCAN_LINES = 50
@@ -324,10 +329,38 @@ async def turn_states(session: AsyncSession, chats: list[Any]) -> dict[uuid.UUID
             "row_natives": {n for _p, _h, n in mine},
         })
     try:
-        return await asyncio.to_thread(_resolve, list(groups.values()))
+        states = await asyncio.to_thread(_resolve, list(groups.values()))
     except Exception:  # noqa: BLE001 — a state lookup never breaks the list
         logger.warning("turn state lookup failed", exc_info=True)
         return {c.id: dict(UNKNOWN) for c in chats}
+    await _demote_gone(states, [(c.id, agents.get(c.legacy_agent_id)) for c in chats])
+    return states
+
+
+async def _demote_gone(states: dict[uuid.UUID, dict[str, Any]], owners: list[tuple[uuid.UUID, Any]]) -> None:
+    """``busy`` chats whose file is quiet and whose agent's program is
+    provably gone (``process_alive`` is ``False``, not ``None``) become
+    ``stale``: a killed program is no "working" for 15 minutes. One probe per
+    agent (it is cached as well). Never raises."""
+    from app.services import pane_state
+    from app.services.transcript_adapters import adapter_for
+
+    now = time.time()
+    verdict: dict[Any, bool | None] = {}
+    for chat_id, agent in owners:
+        st = states.get(chat_id)
+        if agent is None or not st or st.get("state") != TURN_BUSY or not st.get("at"):
+            continue
+        try:
+            quiet = now - datetime.fromisoformat(st["at"]).timestamp()
+            if quiet <= PROBE_AFTER_SECONDS:
+                continue
+            if agent.id not in verdict:
+                verdict[agent.id] = await pane_state.process_alive(agent, adapter_for(agent).process_name)
+            if verdict[agent.id] is False:
+                states[chat_id] = {**st, "state": TURN_STALE}
+        except Exception:  # noqa: BLE001 — unknown stays "busy", as before
+            logger.debug("turn state: liveness probe failed", exc_info=True)
 
 
 def with_state(out: dict[str, Any], state: dict[str, Any] | None) -> dict[str, Any]:

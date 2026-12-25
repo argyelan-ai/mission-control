@@ -1,103 +1,80 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { AudioLines, PanelLeft, Search, Settings } from "lucide-react";
-import { alpha, C } from "@/lib/colors";
-import { useAppStore } from "@/lib/store";
-import { useWaitingCount } from "@/hooks/useWaitingCount";
+import { Mic, MoreHorizontal, Settings, X, type LucideIcon } from "lucide-react";
+import { useNavBadges } from "./useNavBadges";
+import { behindMoreCount, navBadgeCount } from "@/lib/navBadges";
 import { useVoiceContext } from "@/components/voice/VoiceWidget";
 import Link from "next/link";
-import { ChatList, NewChatPlus } from "./ChatList";
-import { MainNavTiles } from "./MainNavRows";
-import { useMobileNav, useMobileNavOptional } from "./MobileNav";
-import { useChatDrawerStore } from "@/lib/chatDrawerStore";
-import { useSwipeToClose } from "@/hooks/useDrawerSwipe";
+import { useMobileNav } from "./MobileNav";
+import { useSwipeDownToClose } from "@/hooks/useDrawerSwipe";
+import { useNavLayout } from "@/hooks/useNavLayout";
+import { useLabel } from "@/extensionPoints/useLabel";
+import { activeMainId, withoutEmptyOlder } from "@/lib/navLayout";
+import { useChatList } from "./useChatList";
+import { sheetHref, sheetPages, sheetSplit } from "@/lib/navSheet";
+import { MORE_HREF } from "@/lib/mobileNav";
+import { useRunningModels } from "./JobsBlock";
+import { BRAND, brandName } from "@/lib/brand";
+import { badgeLabel } from "@/lib/inbox";
 
-/** The sidebar icon that opens the drawer — chat header and app bar alike.
- *  Visible circle 36 px, finger target 44 px (K11).
- *
- *  Since the phone lost its bottom dock (operator decision 04.12.2026) this
- *  is the only way into the menu, so it carries a small accent dot while
- *  something waits on the operator — the number itself sits on the drawer's
- *  Chat row (MainNavRows), the dot only says "look inside". */
-export function DrawerButton({ className = "" }: { className?: string }) {
-  const nav = useMobileNavOptional();
-  if (!nav) return null;
-  return <DrawerButtonInner className={className} open={nav.drawerOpen} onOpen={() => nav.setDrawerOpen(true)} />;
-}
+export { DrawerButton } from "./DrawerButton";
 
-function DrawerButtonInner({ className, open, onOpen }: { className: string; open: boolean; onOpen: () => void }) {
-  const t = useTranslations("cockpit");
-  const count = useWaitingCount();
-  // While this icon is on screen, the edge swipe opens the same drawer
-  // (hooks/useDrawerSwipe.ts) — one way in, whether tapped or swiped.
-  useEffect(() => useChatDrawerStore.getState().registerMenuButton(), []);
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label={count > 0 ? `${t("openChats")}, ${t("chatWaiting", { count })}` : t("openChats")}
-      aria-expanded={open}
-      aria-controls="chat-drawer"
-      data-testid="drawer-button"
-      className={`relative flex items-center justify-center w-11 h-11 shrink-0 cursor-pointer ${className}`}
-      style={{ color: C.textSecondary }}
-    >
-      <PanelLeft size={20} strokeWidth={1.75} aria-hidden />
-      {count > 0 && (
-        <span
-          data-testid="drawer-button-dot"
-          aria-hidden
-          className="absolute top-2 right-2 w-2 h-2 rounded-full"
-          style={{ background: C.accent, boxShadow: "0 0 0 2px var(--color-p2-pan)" }}
-        />
-      )}
-    </button>
-  );
-}
 
 /**
- * ChatDrawer — the phone's chat menu (variant A, operator decision
- * 2026-11-18): slides in from the left over the chat. On top a search field
- * with the round Jarvis and Settings buttons next to it, then the user's main
- * pages + More as tiles (MainNavTiles — the same entries as the desktop
- * column, Chat with the waiting count), then the chats by section with "+"
- * for a new chat on the first section label — the only part that scrolls (menu on top since
- * 29.11.2026, like a desktop chat app; tiles instead of rows since
- * 08.12.2026, variant A, so six pinned pages no longer squeeze the list). Since 04.12.2026 it is the phone's
- * only menu: the bottom dock is gone (operator decision). Closes on a
- * pick, on the scrim, on Esc, on a swipe to the left and on any route change
- * (MobileNavProvider). A swipe from the left edge opens it like the sidebar
- * icon does (hooks/useDrawerSwipe.ts).
- * Desktop never shows it — the same list stands in the left column there.
+ * ChatDrawer — the phone's one menu (operator template 24.12.2026,
+ * `navigation/neu-handy-menu.png`): a sheet from the bottom over the page.
+ * On top the wordmark and close, then every page of the `nav.page` register
+ * through the user's layout — the rarer pages and Settings above, a line,
+ * then the main pages and "Talk to Jarvis" at the thumb (lib/navSheet.ts).
+ * The chats themselves are no longer in it: they are their own page
+ * (`/chats`), the page beneath a chat opened from the list or from outside the app.
+ *
+ * Closes on a pick, on the scrim, on Esc, on close, on a swipe down from its
+ * head and on any route change (MobileNavProvider). A swipe from the left
+ * edge opens it where the page shows the menu button (hooks/useDrawerSwipe.ts).
+ * Desktop never shows it — the same entries stand in the left column there.
  */
 export function ChatDrawer() {
   const t = useTranslations("cockpit");
-  const tShell = useTranslations("shell");
-  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
+  const label = useLabel();
   const voice = useVoiceContext();
   const { drawerOpen, setDrawerOpen, dismissDrawer } = useMobileNav();
   const reduce = useReducedMotion();
-  // A pick (a row, a tile, search, Jarvis) closes; the scrim, Esc and a swipe
-  // to the left dismiss — see MobileNavProvider.dismissDrawer.
+  const pathname = usePathname() ?? "/";
+  const { layout: stored } = useNavLayout();
+  // Like the desktop rows and the More page: no "Older chats" while there are none.
+  const layout = withoutEmptyOlder(stored, useChatList().olderCount > 0);
+  const { rare, main } = sheetPages(layout, (p) => label(p.label));
+  const { top, behindMore } = sheetSplit(rare, layout.more);
+  const running = useRunningModels();
+  const active = activeMainId(pathname, main);
+  // Each row its own number: Chats what its list says needs you, Inbox its
+  // own, More what waits behind it (lib/navBadges.ts).
+  const counts = useNavBadges();
+  const countMeta = (n: number) =>
+    badgeLabel(n) ? (
+      <span data-testid="main-nav-badge" aria-label={t("chatWaiting", { count: n })} className="text-xs font-normal tabular-nums text-ui-muted-foreground">
+        {badgeLabel(n)}
+      </span>
+    ) : null;
+  // A pick (a row, Jarvis) closes; the scrim, Esc, close and a swipe down
+  // dismiss — see MobileNavProvider.dismissDrawer.
   const close = () => setDrawerOpen(false);
   const panelRef = useRef<HTMLDivElement>(null);
-  const layerRef = useRef<HTMLDivElement>(null);
-  useSwipeToClose(layerRef, drawerOpen, dismissDrawer);
+  const headRef = useRef<HTMLDivElement>(null);
+  useSwipeDownToClose(headRef, drawerOpen, dismissDrawer);
 
-  // Focus (shell review D1): into the drawer on open, kept inside while it is
-  // open (Tab cycles), back to whatever opened it on close — a modal dialog
-  // must not let Tab wander into the chat behind the scrim.
+  // Focus (shell review D1): into the sheet on open, kept inside while it is
+  // open (Tab cycles), back to whatever opened it on close.
   useEffect(() => {
     if (!drawerOpen) return;
     const opener = document.activeElement as HTMLElement | null;
     const focusables = () =>
       [...(panelRef.current?.querySelectorAll<HTMLElement>("a[href], button:not([disabled])") ?? [])];
-    // The dialog itself takes focus (not "New chat": a ring around the first
-    // button read as a selection in the operator's picture); Tab goes on
-    // from there into the list.
     panelRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Tab") return;
@@ -123,16 +100,21 @@ export function ChatDrawer() {
     };
   }, [drawerOpen]);
 
+  const settingsOn = pathname === "/settings" || pathname.startsWith("/settings/");
+
   return (
     <AnimatePresence>
       {drawerOpen && (
-        <div ref={layerRef} className="md:hidden fixed inset-0 z-50" data-testid="chat-drawer-layer">
+        <div className="ui-scope md:hidden fixed inset-0 z-50" data-testid="chat-drawer-layer">
+          {/* The scrim closes on a tap; for keys and screen readers the close
+              button and Esc do it (one named control, not two). */}
           <motion.button
             type="button"
-            aria-label={t("closeChats")}
+            aria-hidden
+            tabIndex={-1}
+            data-testid="nav-sheet-scrim"
             onClick={dismissDrawer}
-            className="absolute inset-0 cursor-pointer"
-            style={{ background: alpha(C.scrim, 0.75) }}
+            className="absolute inset-0 cursor-pointer bg-ui-scrim"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -144,76 +126,149 @@ export function ChatDrawer() {
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
-            aria-label={t("chatList")}
+            aria-label={t("menu")}
             data-testid="chat-drawer"
-            className="absolute inset-y-0 left-0 flex flex-col w-[85%] max-w-sm pt-island pb-safe-bottom"
-            // The panel holds focus only as a starting point for Tab — no ring around
-            // the whole drawer (the global focus-visible rule would draw one).
-            style={{ background: "var(--color-p2-pan)", borderRight: "1px solid var(--color-p2-line2)", boxShadow: "var(--shadow-elevated)", outline: "none" }}
-            initial={{ x: "-100%" }}
-            animate={{ x: 0 }}
-            exit={{ x: "-100%" }}
-            transition={{ duration: reduce ? 0 : 0.25, ease: [0.16, 1, 0.3, 1] }}
+            // Style A's scope (template 24.12.2026): General Sans, the popover surface.
+            className="ui-scope font-sans absolute inset-x-0 bottom-0 flex flex-col max-h-[calc(100dvh-3.25rem)] rounded-t-2xl border-t border-ui-border bg-ui-popover text-ui-foreground pb-safe-bottom"
+            // The panel holds focus only as a starting point for Tab — no ring.
+            style={{ boxShadow: "var(--shadow-elevated)", outline: "none" }}
+            initial={{ y: reduce ? 0 : "100%", opacity: reduce ? 0 : 1 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: reduce ? 0 : "100%", opacity: reduce ? 0 : 1 }}
+            transition={{ duration: reduce ? 0 : 0.28, ease: [0.16, 1, 0.3, 1] }}
           >
-            {/* Top: the search field (opens the search full screen) and
-                Jarvis — the LiveKit voice assistant, started like the
-                search's "Jarvis" item — and the Settings gear; the drawer
-                closes underneath. Then the menu as tiles. None of it
-                scrolls; the "+" for a new chat sits on the list's first
-                section label. */}
-            <div className="shrink-0 px-3 pt-3 flex flex-col">
-              <div className="flex items-center gap-2">
+            {/* Head: the grab handle (swipe down closes), the wordmark, close. */}
+            <div ref={headRef} className="shrink-0" data-testid="nav-sheet-head">
+              <div aria-hidden className="mx-auto mt-2 mb-1 h-1 w-9 rounded-full bg-ui-muted-foreground/35" />
+              <div className="flex items-center h-12 pl-5 pr-1">
+                <span className="flex-1 text-base font-semibold tracking-tight" data-testid="nav-sheet-wordmark">
+                  {brandName(BRAND)}
+                </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    close();
-                    setCommandPaletteOpen(true);
-                  }}
-                  data-testid="drawer-search"
-                  className="flex flex-1 min-w-0 items-center gap-2 h-11 px-3 rounded-full text-sm cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
-                  style={{ color: C.textMuted, background: C.bgSurface, border: `1px solid ${C.border}` }}
+                  onClick={dismissDrawer}
+                  aria-label={t("closeMenu")}
+                  data-testid="nav-sheet-close"
+                  className="flex items-center justify-center size-11 rounded-md cursor-pointer text-ui-muted-foreground transition-colors hover:bg-ui-muted"
                 >
-                  <Search size={18} strokeWidth={1.75} aria-hidden style={{ color: C.textSecondary }} />
-                  <span className="truncate">{tShell("search")}</span>
+                  <X size={16} strokeWidth={1.75} aria-hidden />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    close();
-                    voice.toggleButton();
-                  }}
-                  aria-label={t("talkToJarvis")}
-                  data-testid="drawer-jarvis"
-                  className="flex items-center justify-center w-11 h-11 shrink-0 rounded-full cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
-                  style={{ color: C.textSecondary, background: C.bgSurface, border: `1px solid ${C.border}` }}
-                >
-                  <AudioLines size={20} strokeWidth={1.75} aria-hidden />
-                </button>
-                <Link
-                  href="/settings"
-                  onClick={close}
-                  aria-label={t("settings")}
-                  data-testid="drawer-settings"
-                  className="flex items-center justify-center w-11 h-11 shrink-0 rounded-full transition-colors hover:bg-[var(--color-bg-hover)]"
-                  style={{ color: C.textSecondary, background: C.bgSurface, border: `1px solid ${C.border}` }}
-                >
-                  <Settings size={20} strokeWidth={1.75} aria-hidden />
-                </Link>
               </div>
-              <nav
-                aria-label={t("mainNav")}
-                className="pt-3 pb-3"
-                style={{ borderBottom: "1px solid var(--color-p2-line2)" }}
-              >
-                <MainNavTiles onNavigate={close} />
-              </nav>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 pt-2 pb-3">
-              <ChatList onNavigate={close} headerAction={<NewChatPlus onNavigate={close} />} />
-            </div>
+            <nav aria-label={t("mainNav")} className="flex flex-col min-h-0">
+              {/* The rarer pages and Settings: the only part that scrolls. */}
+              <ul className="flex-1 min-h-0 overflow-y-auto px-2 pb-1" data-testid="nav-sheet-rare">
+                {top.map((page) => (
+                  <SheetRow
+                    key={page.id}
+                    tab={page.id}
+                    href={sheetHref(page)}
+                    icon={page.menu?.icon ?? page.icon}
+                    label={label(page.menu?.label ?? page.label)}
+                    on={!active && (pathname === page.href || pathname.startsWith(`${page.href}/`))}
+                    onNavigate={close}
+                    meta={countMeta(navBadgeCount(page.menu?.badge, counts))}
+                  />
+                ))}
+                <SheetRow tab="settings" href="/settings" icon={Settings} label={t("settings")} on={settingsOn} onNavigate={close} />
+                {/* Every other page (Inbox, Benchmark, Repos, …) is on /more. */}
+                {behindMore.length > 0 && (
+                  <SheetRow
+                    tab="more"
+                    href={MORE_HREF}
+                    icon={MoreHorizontal}
+                    label={t("more")}
+                    on={pathname === MORE_HREF}
+                    onNavigate={close}
+                    meta={countMeta(behindMoreCount(behindMore, counts))}
+                  />
+                )}
+              </ul>
+              <div aria-hidden className="mx-2 my-1.5 border-t border-ui-border" />
+              <ul className="shrink-0 px-2 pb-1" data-testid="nav-sheet-main">
+                {main.map((page) => (
+                  <SheetRow
+                    key={page.id}
+                    tab={page.id}
+                    href={sheetHref(page)}
+                    icon={page.menu?.icon ?? page.icon}
+                    // The chat entry leads to the chats list here: it is named so.
+                    label={page.menu?.hrefFrom === "lastChat" ? t("chatList") : label(page.menu?.label ?? page.label)}
+                    on={active === page.id}
+                    strong
+                    onNavigate={close}
+                    meta={
+                      navBadgeCount(page.menu?.badge, counts) > 0 ? (
+                        countMeta(navBadgeCount(page.menu?.badge, counts))
+                      ) : page.id === "models" && running ? (
+                        <span data-testid="models-running" className="text-xs font-normal text-ui-muted-foreground">
+                          {t("modelsRunning", { n: running })}
+                        </span>
+                      ) : null
+                    }
+                  />
+                ))}
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      voice.toggleButton();
+                    }}
+                    data-testid="drawer-jarvis"
+                    className={`${SHEET_ROW} w-full cursor-pointer font-medium text-ui-foreground`}
+                  >
+                    <Mic size={20} strokeWidth={1.75} aria-hidden />
+                    <span className="flex-1 text-left">{t("talkToJarvis")}</span>
+                  </button>
+                </li>
+              </ul>
+            </nav>
           </motion.div>
         </div>
       )}
     </AnimatePresence>
+  );
+}
+
+/** The template's sheet row: 48 px (K11), 15 px type, 20 px icons. */
+const SHEET_ROW = "flex items-center gap-3.5 h-12 w-full px-3 rounded-lg text-left text-base transition-colors hover:bg-ui-muted/70";
+
+/** One row of the sheet: icon and name, 48 px high (K11), lit where you are. */
+function SheetRow({
+  tab,
+  href,
+  icon: Icon,
+  label,
+  on,
+  strong = false,
+  meta = null,
+  onNavigate,
+}: {
+  /** What stands at the row's right end (the waiting count on Chats). */
+  meta?: ReactNode;
+  tab: string;
+  href: string;
+  icon: LucideIcon;
+  label: string;
+  on: boolean;
+  /** The main pages at the thumb read a step brighter than the rarer ones. */
+  strong?: boolean;
+  onNavigate: () => void;
+}) {
+  return (
+    <li>
+      <Link
+        href={href}
+        onClick={onNavigate}
+        data-tab={tab}
+        aria-current={on ? "page" : undefined}
+        className={`${SHEET_ROW} ${strong ? "font-medium text-ui-foreground" : "text-ui-foreground/85"} ${on ? "bg-ui-muted" : ""}`}
+      >
+        <Icon size={20} strokeWidth={1.75} aria-hidden className={strong ? "" : "text-ui-muted-foreground"} />
+        <span className="flex-1 truncate">{label}</span>
+        {meta}
+      </Link>
+    </li>
   );
 }

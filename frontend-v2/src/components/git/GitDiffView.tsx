@@ -56,7 +56,7 @@ function FileStatusBadge({ status }: { status: string }) {
   return (
     <span
       className="text-[9px] font-bold rounded-sm px-1 py-0.5 shrink-0 leading-none"
-      style={{ color: cfg.color, background: cfg.bg, fontFamily: "var(--font-geist-mono), monospace" }}
+      style={{ color: cfg.color, background: cfg.bg, fontFamily: "var(--font-mono), monospace" }}
     >
       {cfg.label}
     </span>
@@ -70,7 +70,7 @@ function LangBadge({ ext }: { ext: string }) {
   return (
     <span
       className="text-[9px] font-semibold px-1 py-0.5 rounded-sm shrink-0 leading-none"
-      style={{ color, background: alpha(color, 0.09), border: `1px solid ${alpha(color, 0.19)}`, fontFamily: "var(--font-geist-mono), monospace" }}
+      style={{ color, background: alpha(color, 0.09), border: `1px solid ${alpha(color, 0.19)}`, fontFamily: "var(--font-mono), monospace" }}
     >
       {label}
     </span>
@@ -222,7 +222,7 @@ function FileDiff({
                               padding: "2px 12px",
                               borderTop: `1px solid ${alpha(C.info, 0.12)}`,
                               borderBottom: `1px solid ${alpha(C.info, 0.08)}`,
-                              fontFamily: "var(--font-geist-mono), monospace",
+                              fontFamily: "var(--font-mono), monospace",
                             }}
                           >
                             {hunk.header}

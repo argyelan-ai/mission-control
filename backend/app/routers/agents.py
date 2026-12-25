@@ -1373,7 +1373,9 @@ async def _clear_agent_references(session: AsyncSession, agent_id: uuid.UUID) ->
     from sqlalchemy import inspect as _sa_inspect
 
     def _referencing_columns(sync_session) -> list[tuple[str, str, bool]]:
-        insp = _sa_inspect(sync_session.get_bind())
+        # The session's own connection: a second one would not see this
+        # transaction, and on a shared one its rollback would undo it.
+        insp = _sa_inspect(sync_session.connection())
         found: list[tuple[str, str, bool]] = []
         for table in insp.get_table_names():
             # Never touch the agents table itself: a self-reference would
@@ -1429,7 +1431,11 @@ async def delete_agent(
       approvals.agent_id
       cost_events.agent_id
       task_checkpoints.agent_id
-      task_deliverables.agent_id
+
+    task_deliverables.agent_id is nullable: the rows stay (the work product
+    outlives its author) and lose the agent. The agent's chats are
+    soft-deleted (30-day purge); tasks that pointed at its conversations
+    lose that pointer.
 
     Nullable FK tables (SET NULL):
       activity_events, board_memory,
@@ -1438,7 +1444,8 @@ async def delete_agent(
       deploy_history,
       project_phases.default_agent_id, scheduled_jobs, skill_runs,
       task_checklist_items, task_comments.author_agent_id, task_events,
-      tasks.{callback, owner, help_request_from, assigned}_agent_id
+      tasks.{callback, owner, help_request_from, assigned}_agent_id,
+      task_deliverables.agent_id
     """
     from sqlalchemy import text
 
@@ -1496,7 +1503,7 @@ async def delete_agent(
 
     existing_tables = set(
         await session.run_sync(
-            lambda sync_session: _sa_inspect(sync_session.get_bind()).get_table_names()
+            lambda sync_session: _sa_inspect(sync_session.connection()).get_table_names()
         )
     )
 
@@ -1510,15 +1517,6 @@ async def delete_agent(
     except Exception:  # noqa: BLE001
         logger.warning("Agent references could not be deleted", exc_info=True)
 
-    # Chat package P2: the pictures its tools produced in the chat go with
-    # the agent (same never-block-the-delete convention).
-    try:
-        from app.services import chat_media
-
-        await asyncio.to_thread(chat_media.delete_for_agent, str(agent_id))
-    except Exception:  # noqa: BLE001
-        logger.warning("Chat pictures could not be deleted", exc_info=True)
-
     # FK cleanup — derived from the schema, not from a list.
     #
     # Until 31.08.2026 two hand-kept table lists stood here. Every migration
@@ -1530,6 +1528,34 @@ async def delete_agent(
     # Rules: column NOT NULL -> delete the row. Column nullable -> set to
     # NULL. Skip foreign keys with their own ON DELETE rule — the database
     # handles those itself.
+    # Its chats first: soft delete (restorable for 30 days), not left behind
+    # without an owner. Never blocks the delete.
+    try:
+        from app.services import chat_record
+
+        async with session.begin_nested():
+            await chat_record.delete_chats_of_agent(session, agent_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("Chats of the agent could not be deleted", exc_info=True)
+
+    # Tasks keep pointing at the agent's conversations (tasks.thread_id has
+    # no ON DELETE rule); the database deletes those threads together with
+    # the agent (threads.agent_id is ON DELETE CASCADE) and would refuse. A
+    # vanished conversation never blocks or deletes a task: let go first.
+    await session.execute(
+        text(
+            "UPDATE tasks SET thread_id = NULL WHERE thread_id IN "
+            "(SELECT id FROM threads WHERE agent_id IN (:dashed, :hex))"
+        ),
+        {"dashed": str(agent_id), "hex": agent_id.hex},
+    )
+    await session.execute(
+        text(
+            "UPDATE tasks SET origin_thread_id = NULL WHERE origin_thread_id IN "
+            "(SELECT id FROM threads WHERE agent_id IN (:dashed, :hex))"
+        ),
+        {"dashed": str(agent_id), "hex": agent_id.hex},
+    )
     await _clear_agent_references(session, agent_id)
 
     # External-artifact cleanup (found 2026-07-11 — DELETE only touched the DB,
@@ -1562,6 +1588,20 @@ async def delete_agent(
     await session.commit()
     await reference_cleanup.remove_files(session)
     logger.info("Agent %s (%s) deleted with FK cleanup", agent_name, agent_id)
+
+    # Chat package P2: the pictures its tools produced in the chat stay as long
+    # as its chats can be restored; the purge of those chats takes them
+    # (chat_record.purge_expired). The mark is written only now, once the agent
+    # is really gone: a delete that failed must not leave a live agent's
+    # pictures marked. A crash between the commit and this mark is covered by
+    # the purge, which marks folders whose agent no longer exists
+    # (chat_media.settle_marks). Never blocks the delete.
+    try:
+        from app.services import chat_media
+
+        await asyncio.to_thread(chat_media.mark_agent_deleted, str(agent_id))
+    except Exception:  # noqa: BLE001
+        logger.warning("Chat pictures could not be marked", exc_info=True)
 
     # Filesystem / compose teardown runs AFTER the commit succeeds — best-effort,
     # so an rmtree or lock error never resurrects a half-deleted agent.

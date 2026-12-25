@@ -284,6 +284,90 @@ def delete_for_agent(agent_key: str) -> bool:
         return False
 
 
+#: Written into an agent's picture folder the day the agent is deleted.
+_DELETED_MARK = ".agent-deleted"
+
+
+def mark_agent_deleted(agent_key: str, *, now: "datetime | None" = None) -> bool:
+    """The agent is deleted, its chats are restorable for a while: the pictures
+    stay, dated, and :func:`purge_marked` takes them when that time is over.
+    Never raises."""
+    from datetime import datetime, timezone
+
+    adir = _agent_dir(agent_key)
+    if adir is None or not adir.is_dir() or adir.is_symlink():
+        return False
+    try:
+        (adir / _DELETED_MARK).write_text((now or datetime.now(timezone.utc)).isoformat())
+        return True
+    except OSError as exc:
+        logger.warning("chat_media: could not mark pictures of %s: %s", agent_key, exc)
+        return False
+
+
+def agent_keys() -> list[str]:
+    """The agents (uuid folder names) that have pictures here."""
+    try:
+        folders = [p for p in media_root().iterdir() if p.is_dir() and not p.is_symlink()]
+    except OSError:
+        return []
+    keys: list[str] = []
+    for adir in folders:
+        try:
+            keys.append(str(uuid.UUID(adir.name)))
+        except ValueError:
+            continue
+    return keys
+
+
+def settle_marks(looked_up: "list[str]", alive: "set[str]", *, now: "datetime | None" = None) -> int:
+    """Brings the deleted marks in line with the agents that exist. Only the
+    folders in ``looked_up`` are touched: one that appeared after the lookup
+    belongs to an agent nobody asked about. An agent that is gone without a
+    mark (the process stopped before it was written) gets one, its time starts
+    now; an agent that lives loses a wrong one. Returns how many were marked.
+    Never raises."""
+    marked = 0
+    for key in looked_up:
+        adir = _agent_dir(key)
+        if adir is None or not adir.is_dir() or adir.is_symlink():
+            continue
+        mark = adir / _DELETED_MARK
+        if key in alive:
+            try:
+                mark.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.warning("chat_media: could not clear the mark of %s: %s", key, exc)
+        elif not mark.exists() and mark_agent_deleted(key, now=now):
+            marked += 1
+    return marked
+
+
+def purge_marked(*, days: int, now: "datetime | None" = None) -> int:
+    """Removes the folders of agents that were deleted more than ``days``
+    ago. Only a folder with the mark is touched. Returns how many went."""
+    from datetime import datetime, timedelta, timezone
+
+    root = media_root()
+    now = now or datetime.now(timezone.utc)
+    cutoff = (now if now.tzinfo else now.replace(tzinfo=timezone.utc)) - timedelta(days=days)
+    gone = 0
+    try:
+        folders = [p for p in root.iterdir() if p.is_dir() and not p.is_symlink()]
+    except OSError:
+        return 0
+    for adir in folders:
+        try:
+            marked = datetime.fromisoformat((adir / _DELETED_MARK).read_text().strip())
+            if marked.tzinfo is None:
+                marked = marked.replace(tzinfo=timezone.utc)
+            if marked < cutoff and delete_for_agent(adir.name):
+                gone += 1
+        except (OSError, ValueError):
+            continue
+    return gone
+
+
 @dataclass(frozen=True)
 class MediaContext:
     """Where one chat read stores its pictures: the agent they belong to and

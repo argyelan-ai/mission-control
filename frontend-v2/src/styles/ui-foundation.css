@@ -83,7 +83,7 @@
   --ui-effort-ink-share: 28%;
 
   /* ---- Scales: the same Tailwind names, other values inside the scope ---- */
-  --font-sans: "Geist", ui-sans-serif, sans-serif;
+  --font-sans: "General Sans", "Geist", ui-sans-serif, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, monospace;
   --text-xs: 0.703125rem; /* 11.25px */
   --text-sm: 0.8203125rem; /* 13.125px */
@@ -154,7 +154,7 @@
 @utility hairline-t { border-top-style: var(--tw-border-style); border-top-width: var(--ui-hairline); }
 @utility hairline-b { border-bottom-style: var(--tw-border-style); border-bottom-width: var(--ui-hairline); }
 
-/* One focus ring for everything. Not in a layer, because the app-wide clay
+/* One focus ring for everything. Not in a layer, because the app-wide accent
    ring in globals.css is not either; the corner goes back to the element's
    own class. `ui-focus-within` moves the ring to the frame of a bare field
    (a button in that frame keeps its own: else nobody sees which one it is),

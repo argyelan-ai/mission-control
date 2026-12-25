@@ -86,7 +86,9 @@ describe("ReposPage", () => {
 
     renderPage();
 
-    expect(await screen.findByRole("heading", { name: "Repos" })).toBeInTheDocument();
+    // The phone head and the desktop title both name the page (the page title is md+ only).
+    expect(await screen.findAllByRole("heading", { name: "Repos" })).toHaveLength(2);
+    expect(screen.getByTestId("mobile-app-bar-head-title")).toHaveTextContent("Repos");
     expect(await screen.findByText("No repos registered yet")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Import repo/ }).length).toBeGreaterThan(0);
   });

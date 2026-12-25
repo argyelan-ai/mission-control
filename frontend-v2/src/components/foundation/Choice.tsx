@@ -79,14 +79,16 @@ export interface SwitchProps {
   onCheckedChange: (checked: boolean) => void;
   /** Accessible name; the visible text usually stands left of the switch. */
   label: string;
+  describedBy?: string;
   disabled?: boolean;
 }
 
-export function Switch({ checked, onCheckedChange, label, disabled }: SwitchProps) {
+export function Switch({ checked, onCheckedChange, label, describedBy, disabled }: SwitchProps) {
   // The button is the finger target, the track inside keeps its drawn size.
   return (
     <SwitchPrimitive.Root
       aria-label={label}
+      aria-describedby={describedBy}
       checked={checked}
       onCheckedChange={(next) => onCheckedChange(next)}
       disabled={disabled}

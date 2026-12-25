@@ -25,3 +25,13 @@ export function insertAt(text: string, caret: number | null, said: string): Piec
 export function swapPiece(piece: Piece, next: string): Piece {
   return { text: piece.text.slice(0, piece.start) + next + piece.text.slice(piece.end), start: piece.start, end: piece.start + next.length };
 }
+
+/** Where the dictated part stands now that the draft may have been edited
+ *  around it; `null` when it is gone, was changed, or stands there twice. */
+export function findPiece(piece: Piece, text: string): Piece | null {
+  if (text === piece.text) return piece;
+  const said = piece.text.slice(piece.start, piece.end);
+  const at = said ? text.indexOf(said) : -1;
+  if (at < 0 || text.indexOf(said, at + 1) >= 0) return null;
+  return { text, start: at, end: at + said.length };
+}

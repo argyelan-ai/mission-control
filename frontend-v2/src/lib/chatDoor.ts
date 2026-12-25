@@ -64,3 +64,18 @@ export function coreDoorFor(chats: readonly DoorChat[], agentId: string, chatId:
   const chat = chatNamedBy(chats, agentId, chatId);
   return openIn(chat, "") || null;
 }
+
+/** The newest chat of the core (by its last activity, else its creation):
+ *  where the start page goes. Archived chats and chats outside the core
+ *  never; null when there is none. */
+export function newestCoreChat<T extends { id: string; core?: boolean; archived?: boolean; lastActivityAt?: string | null; createdAt?: string | null }>(
+  chats: readonly T[],
+): T | null {
+  const at = (c: T) => Date.parse(c.lastActivityAt ?? c.createdAt ?? "") || 0;
+  let best: T | null = null;
+  for (const c of chats) {
+    if (c.core !== true || c.archived) continue;
+    if (!best || at(c) > at(best)) best = c;
+  }
+  return best;
+}

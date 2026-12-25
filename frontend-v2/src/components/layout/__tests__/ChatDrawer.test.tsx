@@ -101,10 +101,19 @@ const voice = vi.hoisted(() => ({ toggleButton: vi.fn() }));
 vi.mock("@/components/voice/VoiceWidget", () => ({ useVoiceContext: () => voice }));
 vi.mock("@/components/shared/ThemeSwitch", () => ({ ThemeCycleButton: () => null }));
 
+// The user's own menu, where a test sets one; else the real hook.
+const layout = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock("@/hooks/useNavLayout", async (real) => {
+  const mod = await real<typeof import("@/hooks/useNavLayout")>();
+  return { ...mod, useNavLayout: () => { const own = mod.useNavLayout(); return layout.value ? { ...own, layout: layout.value as ResolvedNavLayout } : own; } };
+});
+
 import MobileNav, { MobileNavProvider } from "../MobileNav";
 import { ChatDrawer } from "../ChatDrawer";
 import { ChatSidebar } from "../ChatSidebar";
+import { ChatList } from "../ChatList";
 import { activeChatKey, setOpenChat } from "../useChatList";
+import { resolveLayout, type ResolvedNavLayout } from "@/lib/navLayout";
 
 function wrap(ui: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -113,6 +122,11 @@ function wrap(ui: React.ReactNode) {
       <MobileNavProvider>{ui}</MobileNavProvider>
     </QueryClientProvider>,
   );
+}
+
+async function openList() {
+  wrap(<ChatList />);
+  return screen.getByTestId("chat-list");
 }
 
 async function openDrawer() {
@@ -129,6 +143,7 @@ async function openDrawer() {
 beforeEach(() => {
   nav.pathname = "/sessions";
   localStorage.clear();
+  layout.value = null;
   data.approvals = [];
   data.groups = [];
   data.recordChats = null;
@@ -151,174 +166,6 @@ describe("chat drawer (phone)", () => {
     expect(screen.getByTestId("drawer-button")).toHaveAttribute("aria-expanded", "false");
   });
 
-  // Variant A (operator decision 08.12.2026): a search field and the round
-  // Jarvis button on top; "New chat" moved to the "+" in the Chats header.
-  it("has a search field on top that opens the search and closes the drawer", async () => {
-    palette.open.mockClear();
-    const drawer = await openDrawer();
-    const search = within(drawer).getByTestId("drawer-search");
-    expect(search).toHaveAccessibleName("Search");
-    expect(within(drawer).getByTestId("chat-list")).not.toContainElement(search);
-    await userEvent.click(search);
-    expect(palette.open).toHaveBeenCalledWith(true);
-    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
-  });
-
-  it("has a round Jarvis button next to the search that starts Jarvis and closes the drawer", async () => {
-    voice.toggleButton.mockClear();
-    const drawer = await openDrawer();
-    const search = within(drawer).getByTestId("drawer-search");
-    const jarvis = within(drawer).getByRole("button", { name: "Talk to Jarvis" });
-    // same row, right of the search field
-    expect(jarvis.parentElement).toBe(search.parentElement);
-    expect(search.compareDocumentPosition(jarvis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // 44 px finger target (K11), round
-    expect(jarvis.className).toMatch(/\bw-11\b/);
-    expect(jarvis.className).toMatch(/\bh-11\b/);
-    expect(jarvis.className).toContain("rounded-full");
-    expect(voice.toggleButton).not.toHaveBeenCalled();
-    await userEvent.click(jarvis);
-    expect(voice.toggleButton).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
-  });
-
-  it("draws the main pages + More as a four-column tile grid (Settings is the gear on top)", async () => {
-    const drawer = await openDrawer();
-    const grid = within(drawer).getByTestId("main-nav-tiles");
-    expect(grid.className).toContain("grid-cols-4");
-    const tiles = [...grid.children] as HTMLElement[];
-    expect(tiles.map((a) => [a.getAttribute("data-tab"), a.textContent, pathOnly(a.getAttribute("href"))])).toEqual([
-      ["chat", "Chat", "/sessions"],
-      ["models", "Models", "/runtimes"],
-      ["knowledge", "Knowledge", "/knowledge"],
-      ["more", "More", "/more"],
-    ]);
-    // icon above a one-line label
-    for (const tile of tiles) {
-      expect(tile.className).toContain("flex-col");
-      expect(tile.querySelector("svg")).not.toBeNull();
-      expect(tile.querySelector("span.truncate")).not.toBeNull();
-    }
-  });
-
-  it("lights the tile of the page that is open, and only that one", async () => {
-    nav.pathname = "/runtimes";
-    const drawer = await openDrawer();
-    const lit = [...within(drawer).getByTestId("main-nav-tiles").querySelectorAll('[aria-current="page"]')];
-    expect(lit.map((a) => a.getAttribute("data-tab"))).toEqual(["models"]);
-    expect((lit[0] as HTMLElement).style.background).toBe("var(--color-accent-subtle)");
-  });
-
-  it("has a round Settings gear right of Jarvis in the top row, not a tile", async () => {
-    const drawer = await openDrawer();
-    const search = within(drawer).getByTestId("drawer-search");
-    const gear = within(drawer).getByRole("link", { name: "Settings" });
-    expect(gear).toHaveAttribute("href", "/settings");
-    expect(gear).toBe(within(drawer).getByTestId("drawer-settings"));
-    expect(gear.parentElement).toBe(search.parentElement);
-    expect([...search.parentElement!.children].map((c) => c.getAttribute("data-testid"))).toEqual([
-      "drawer-search",
-      "drawer-jarvis",
-      "drawer-settings",
-    ]);
-    expect(gear.className).toMatch(/\bw-11\b/);
-    expect(gear.className).toMatch(/\bh-11\b/);
-    expect(gear.className).toContain("rounded-full");
-    expect(within(drawer).getByTestId("main-nav-tiles").querySelector('[data-tab="settings"]')).toBeNull();
-    await userEvent.click(gear);
-    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
-  });
-
-  it("puts + for a new chat at the end of the list's first section label — no header row, no New chat button", async () => {
-    const drawer = await openDrawer();
-    const today = await within(drawer).findByTestId("chat-section-today");
-    const plus = within(drawer).getByRole("link", { name: "New chat" });
-    expect(plus).toHaveAttribute("href", "/sessions?new=1");
-    expect(plus.className).toMatch(/\bh-11\b/);
-    // same row as the first label ("Today"), right of it
-    const sectionLabel = within(today).getByRole("heading", { name: "Today" });
-    expect(plus.parentElement).toBe(sectionLabel.parentElement);
-    expect(sectionLabel.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // only once, and only on the first section
-    expect(within(drawer).getAllByTestId("chat-list-plus")).toHaveLength(1);
-    expect(within(within(drawer).getByTestId("chat-section-earlier")).queryByTestId("chat-list-plus")).toBeNull();
-    expect(within(drawer).queryByTestId("chat-list-new")).toBeNull();
-    expect(within(drawer).queryByTestId("chat-list-head")).toBeNull();
-    await userEvent.click(plus);
-    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
-  });
-
-  it("with Waiting for you on top, the + rides that label", async () => {
-    data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
-    const drawer = await openDrawer();
-    const waiting = await within(drawer).findByTestId("chat-section-waiting");
-    expect(within(waiting).getByTestId("chat-list-plus")).toBeInTheDocument();
-    expect(within(drawer).getAllByTestId("chat-list-plus")).toHaveLength(1);
-  });
-
-  // Operator request 29.11.2026, like a desktop chat app: search on top (New chat + search until 08.12.),
-  // then the menu, then the chats (scrolling on their own).
-  it("puts search + Jarvis + Settings, then Chat · Models · Knowledge · More ABOVE the chat list", async () => {
-    // Since 04.12.2026 the drawer is the phone's only menu (no bottom dock):
-    // it carries the same entries as the desktop column (MainNavRows).
-    const drawer = await openDrawer();
-    const newChat = within(drawer).getByTestId("drawer-search");
-    const menu = within(drawer).getByRole("navigation", { name: "Main navigation" });
-    const list = within(drawer).getByTestId("chat-list");
-    const rows = within(menu).getAllByRole("link").map((a) => [a.textContent, pathOnly(a.getAttribute("href"))]);
-    expect(rows).toEqual([
-      ["Chat", "/sessions"],
-      ["Models", "/runtimes"],
-      ["Knowledge", "/knowledge"],
-      ["More", "/more"],
-    ]);
-    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(newChat, menu)).toBe(true);
-    expect(follows(menu, list)).toBe(true);
-    // only the list scrolls; the menu stays put
-    expect(list.closest(".overflow-y-auto")).not.toBeNull();
-    expect(menu.closest(".overflow-y-auto")).toBeNull();
-  });
-
-  it("shows two chats of the same agent once the record has a further chat (chats slice S2)", async () => {
-    data.recordChats = [
-      { id: "d-1", title: "Recipe rework", legacyAgentId: "a1", agentDefault: true, archived: false, lastActivityAt: iso(0, 9) },
-      { id: "c-2", title: "Recipe rework", harness: "omp", legacyAgentId: "a1", agentDefault: false, archived: false, lastActivityAt: iso(0, 10), createdAt: iso(0, 9) },
-    ];
-    const drawer = await openDrawer();
-    const today = () => within(drawer).getByTestId("chat-section-today");
-    await waitFor(() => expect(within(today()).getAllByTestId("chat-list-row")).toHaveLength(3));
-    const rows = within(today()).getAllByTestId("chat-list-row");
-    expect(rows.map((r) => r.querySelector(".truncate")?.textContent)).toEqual([
-      "Recipe rework · chat 2", "Recipe rework", "Bench video",
-    ]);
-    expect(rows[0]).toHaveAttribute("href", "/sessions?agent=a1&enter=1&chat=c-2");
-    expect(rows[1]).toHaveAttribute("href", "/sessions?agent=a1&enter=1");
-  });
-
-  it("marks the open further chat — not the agent row it shares an agent with", async () => {
-    data.recordChats = [
-      { id: "d-1", title: "Recipe rework", legacyAgentId: "a1", agentDefault: true, archived: false, lastActivityAt: iso(0, 9) },
-      { id: "c-2", title: "Recipe rework", harness: "omp", legacyAgentId: "a1", agentDefault: false, archived: false, lastActivityAt: iso(0, 10), createdAt: iso(0, 9) },
-    ];
-    // The sessions page remembers the agent; ChatView names the open chat.
-    localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "a1" }]));
-    act(() => setOpenChat("c-2"));
-    try {
-      const drawer = await openDrawer();
-      await waitFor(() => expect(within(drawer).getAllByTestId("chat-list-row")).toHaveLength(4));
-      const row = (key: string) => within(drawer).getAllByTestId("chat-list-row").find((r) => r.getAttribute("data-chat") === key)!;
-      expect(row("chat:c-2")).toHaveAttribute("aria-current", "page");
-      expect(row("agent:a1")).not.toHaveAttribute("aria-current");
-      // Back in the agent's own chat: the agent row again.
-      act(() => setOpenChat(null));
-      expect(row("agent:a1")).toHaveAttribute("aria-current", "page");
-      expect(row("chat:c-2")).not.toHaveAttribute("aria-current");
-    } finally {
-      act(() => setOpenChat(null));
-    }
-  });
-
   it("off the chat page nothing is marked, not even an open further chat", () => {
     expect(activeChatKey("/models", { kind: "agent", id: "a1" }, "c-2")).toBeNull();
     expect(activeChatKey("/sessions", { kind: "agent", id: "a1" }, "c-2")).toBe("chat:c-2");
@@ -330,113 +177,10 @@ describe("chat drawer (phone)", () => {
     expect(activeChatKey("/chatter", { kind: "agent", id: "a1" }, null)).toBeNull();
   });
 
-  it("with the record off the list is the agents' list", async () => {
-    const drawer = await openDrawer();
-    await waitFor(() => expect(within(drawer).getByTestId("chat-section-today")).toBeInTheDocument());
-    expect(within(drawer).getAllByTestId("chat-list-row").map((r) => r.getAttribute("data-chat")))
-      .toEqual(["agent:a1", "agent:a2", "agent:a3"]);
-  });
-
-  it("sorts chats into Waiting for you, Today and Earlier", async () => {
-    data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
-    const drawer = await openDrawer();
-    await waitFor(() => expect(within(drawer).getByTestId("chat-section-waiting")).toBeInTheDocument());
-    const titles = (id: string) =>
-      within(within(drawer).getByTestId(id)).getAllByTestId("chat-list-row").map((r) => r.querySelector(".truncate")?.textContent);
-    expect(titles("chat-section-waiting")).toEqual(["Cooling stand"]);
-    expect(titles("chat-section-today")).toEqual(["Recipe rework", "Bench video"]);
-    expect(within(drawer).queryByTestId("chat-section-earlier")).toBeNull();
-    expect(within(drawer).getByRole("heading", { name: "Waiting for you" })).toBeInTheDocument();
-  });
-
-  // Operator pictures 18.11.2026: the desktop had a Today section the phone
-  // did not — opening a chat on one device must not regroup it there.
-  it("opening an old chat on this device does not move it to Today", async () => {
-    localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "a3" }]));
-    const drawer = await openDrawer();
-    await waitFor(() => expect(within(drawer).getByTestId("chat-section-earlier")).toBeInTheDocument());
-    expect(within(within(drawer).getByTestId("chat-section-earlier")).getByText("Cooling stand")).toBeInTheDocument();
-  });
-
-  it("an older chat lands in Earlier", async () => {
-    const drawer = await openDrawer();
-    await waitFor(() => expect(within(drawer).getByTestId("chat-section-earlier")).toBeInTheDocument());
-    expect(within(within(drawer).getByTestId("chat-section-earlier")).getByText("Cooling stand")).toBeInTheDocument();
-  });
-
-  it("a row is title + time with one dot only for working or waiting — no badges", async () => {
-    const drawer = await openDrawer();
-    await waitFor(() => expect(within(drawer).getAllByTestId("chat-list-row")).toHaveLength(3));
-    const row = (name: string) => within(drawer).getByText(name).closest("a") as HTMLElement;
-    expect(row("Bench video").querySelector("[data-state='working']")).not.toBeNull();
-    expect(row("Recipe rework").querySelector("[data-state]")).toBeNull();
-    expect(row("Recipe rework")).toHaveAttribute("href", "/sessions?agent=a1&enter=1");
-    expect(row("Recipe rework").textContent).toMatch(/Recipe rework\d{2}:05/);
-  });
-
-  it("marks the chat that is open on the chat page", async () => {
-    localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "a2" }]));
-    const drawer = await openDrawer();
-    await waitFor(() => expect(within(drawer).getAllByTestId("chat-list-row")).toHaveLength(3));
-    expect(within(drawer).getByText("Bench video").closest("a")).toHaveAttribute("aria-current", "page");
-    expect(within(drawer).getByText("Recipe rework").closest("a")).not.toHaveAttribute("aria-current");
-  });
-
-  // Menu on top since 29.11.2026 (was: at the foot of the drawer).
-  it("starts with search + Jarvis + Settings, then Chat · Models · Knowledge · More, then + New chat", async () => {
-    const drawer = await openDrawer();
-    await within(drawer).findByTestId("chat-list-plus");
-    const buttons = within(drawer).getAllByRole("button");
-    expect(buttons.slice(0, 2).map((b) => b.getAttribute("data-testid"))).toEqual(["drawer-search", "drawer-jarvis"]);
-    const links = within(drawer).getAllByRole("link");
-    expect(links.slice(0, 6).map((a) => [a.textContent || a.getAttribute("aria-label"), pathOnly(a.getAttribute("href"))])).toEqual([
-      ["Settings", "/settings"],
-      ["Chat", "/sessions"],
-      ["Models", "/runtimes"],
-      ["Knowledge", "/knowledge"],
-      ["More", "/more"],
-      ["New chat", "/sessions"],
-    ]);
-    expect(links[5]).toHaveAttribute("href", "/sessions?new=1");
-  });
-
   it("closes when a menu row is picked", async () => {
     const drawer = await openDrawer();
     await userEvent.click(within(drawer).getByText("Models"));
     await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
-  });
-
-  it("closes when a chat is picked", async () => {
-    const drawer = await openDrawer();
-    await waitFor(() => expect(within(drawer).getAllByTestId("chat-list-row")).toHaveLength(3));
-    await userEvent.click(within(drawer).getByText("Bench video"));
-    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
-  });
-
-  // Shell review D1: a modal drawer takes focus, keeps it, gives it back.
-  it("moves focus into the drawer and gives it back to the icon on close", async () => {
-    await openDrawer();
-    // the dialog itself — no ring around the first control that reads as a selection
-    expect(document.activeElement).toBe(screen.getByTestId("chat-drawer"));
-    await userEvent.tab();
-    expect(document.activeElement).toBe(screen.getByTestId("drawer-search"));
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
-    expect(document.activeElement).toBe(screen.getByTestId("drawer-button"));
-    await userEvent.click(screen.getByTestId("drawer-button"));
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
-    expect(document.activeElement).toBe(screen.getByTestId("drawer-button"));
-  });
-
-  it("Tab from the last control wraps to the first, never into the chat behind", async () => {
-    const drawer = await openDrawer();
-    const links = within(drawer).getAllByRole("link");
-    links[links.length - 1].focus();
-    await userEvent.tab();
-    expect(document.activeElement).toBe(within(drawer).getByTestId("drawer-search"));
-    await userEvent.tab({ shift: true });
-    expect(document.activeElement).toBe(links[links.length - 1]);
   });
 
   it("is a dialog that holds its own navigation landmark", async () => {
@@ -466,30 +210,209 @@ describe("chat drawer (phone)", () => {
     }
   });
 
+  // The phone menu as a sheet from the bottom (operator template 24.12.2026,
+  // navigation/neu-handy-menu.png): the rarer pages and Settings on top, a
+  // line, the main pages and Jarvis at the thumb. No chats in it.
+  it("the template's order: Agents, Schedule, Skills, Files, Insights, Settings, More on top; the main pages below", async () => {
+    const drawer = await openDrawer();
+    const rare = within(within(drawer).getByTestId("nav-sheet-rare")).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]);
+    const main = within(within(drawer).getByTestId("nav-sheet-main")).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]);
+    expect(rare).toEqual([
+      ["Agents", "/agents"],
+      ["Schedule", "/schedule"],
+      ["Skills", "/skills"],
+      ["Files", "/files"],
+      ["Insights", "/insights"],
+      ["Settings", "/settings"],
+      ["More", "/more"],
+    ]);
+    expect(main).toEqual([
+      ["Chats", "/chats"],
+      ["Models", "/runtimes"],
+      ["Knowledge", "/knowledge"],
+    ]);
+    expect(within(drawer).getByTestId("nav-sheet-wordmark")).toHaveTextContent(/^Argyelan$/);
+  });
+
+  it("offers no \"Older chats\" while there are none, even where the user put it in the menu", async () => {
+    layout.value = resolveLayout({ v: 1, main: ["chat", "older-chats", "models"], more: ["knowledge"], off: [] });
+    const drawer = await openDrawer();
+    const main = [...within(drawer).getByTestId("nav-sheet-main").querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(main).toEqual(["/chats", "/runtimes"]);
+  });
+
+  it("holds no chat list: the chats are their own page", async () => {
+    const drawer = await openDrawer();
+    expect(within(drawer).queryByTestId("chat-list")).toBeNull();
+  });
+
+  it("is a sheet from the bottom with a close button", async () => {
+    const drawer = await openDrawer();
+    expect(drawer.className).toContain("bottom-0");
+    expect(drawer.className).not.toMatch(/\bleft-0\b/);
+    await userEvent.click(within(drawer).getByRole("button", { name: "Close menu" }));
+    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
+  });
+
+  it("lights the row of the page that is open, and only that one", async () => {
+    nav.pathname = "/runtimes";
+    const drawer = await openDrawer();
+    const lit = within(drawer).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page");
+    expect(lit.map((a) => a.textContent)).toEqual(["Models"]);
+  });
+
+  it("every row is a 48 px finger target", async () => {
+    const drawer = await openDrawer();
+    for (const a of within(drawer).getAllByRole("link")) expect(a.className).toMatch(/\bh-12\b/);
+    expect(within(drawer).getByTestId("drawer-jarvis").className).toMatch(/\bh-12\b/);
+  });
+
+  it("'Talk to Jarvis' starts Jarvis and closes the sheet", async () => {
+    voice.toggleButton.mockClear();
+    const drawer = await openDrawer();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Talk to Jarvis" }));
+    expect(voice.toggleButton).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
+  });
+
+  it("moves focus into the sheet and gives it back to the menu button on close", async () => {
+    await openDrawer();
+    expect(document.activeElement).toBe(screen.getByTestId("chat-drawer"));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByTestId("nav-sheet-close"));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByTestId("drawer-button"));
+  });
+
+  it("Tab from the last control wraps to the first, never into the page behind", async () => {
+    const drawer = await openDrawer();
+    within(drawer).getByTestId("drawer-jarvis").focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(within(drawer).getByTestId("nav-sheet-close"));
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(within(drawer).getByTestId("drawer-jarvis"));
+  });
+});
+
+describe("chat list (the /chats page and the desktop column)", () => {
+  it("shows two chats of the same agent once the record has a further chat (chats slice S2)", async () => {
+    data.recordChats = [
+      { id: "d-1", title: "Recipe rework", legacyAgentId: "a1", agentDefault: true, archived: false, lastActivityAt: iso(0, 9) },
+      { id: "c-2", title: "Recipe rework", harness: "omp", legacyAgentId: "a1", agentDefault: false, archived: false, lastActivityAt: iso(0, 10), createdAt: iso(0, 9) },
+    ];
+    const drawer = await openList();
+    const today = () => within(drawer).getByTestId("chat-section-today");
+    await waitFor(() => expect(within(today()).getAllByTestId("chat-list-row")).toHaveLength(3));
+    const rows = within(today()).getAllByTestId("chat-list-row");
+    expect(rows.map((r) => r.querySelector(".truncate")?.textContent)).toEqual([
+      "Recipe rework · chat 2", "Recipe rework", "Bench video",
+    ]);
+    expect(rows[0]).toHaveAttribute("href", "/sessions?agent=a1&enter=1&chat=c-2");
+    expect(rows[1]).toHaveAttribute("href", "/sessions?agent=a1&enter=1");
+  });
+
+  it("marks the open further chat — not the agent row it shares an agent with", async () => {
+    data.recordChats = [
+      { id: "d-1", title: "Recipe rework", legacyAgentId: "a1", agentDefault: true, archived: false, lastActivityAt: iso(0, 9) },
+      { id: "c-2", title: "Recipe rework", harness: "omp", legacyAgentId: "a1", agentDefault: false, archived: false, lastActivityAt: iso(0, 10), createdAt: iso(0, 9) },
+    ];
+    // The sessions page remembers the agent; ChatView names the open chat.
+    localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "a1" }]));
+    act(() => setOpenChat("c-2"));
+    try {
+      const drawer = await openList();
+      await waitFor(() => expect(within(drawer).getAllByTestId("chat-list-row")).toHaveLength(4));
+      const row = (key: string) => within(drawer).getAllByTestId("chat-list-row").find((r) => r.getAttribute("data-chat") === key)!;
+      expect(row("chat:c-2")).toHaveAttribute("aria-current", "page");
+      expect(row("agent:a1")).not.toHaveAttribute("aria-current");
+      // Back in the agent's own chat: the agent row again.
+      act(() => setOpenChat(null));
+      expect(row("agent:a1")).toHaveAttribute("aria-current", "page");
+      expect(row("chat:c-2")).not.toHaveAttribute("aria-current");
+    } finally {
+      act(() => setOpenChat(null));
+    }
+  });
+
+  it("with the record off the list is the agents' list", async () => {
+    const drawer = await openList();
+    await waitFor(() => expect(within(drawer).getByTestId("chat-section-today")).toBeInTheDocument());
+    expect(within(drawer).getAllByTestId("chat-list-row").map((r) => r.getAttribute("data-chat")))
+      .toEqual(["agent:a1", "agent:a2", "agent:a3"]);
+  });
+
+  it("sorts chats into Waiting for you, Today and Earlier", async () => {
+    data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
+    const drawer = await openList();
+    await waitFor(() => expect(within(drawer).getByTestId("chat-section-waiting")).toBeInTheDocument());
+    const titles = (id: string) =>
+      within(within(drawer).getByTestId(id)).getAllByTestId("chat-list-row").map((r) => r.querySelector(".truncate")?.textContent);
+    expect(titles("chat-section-waiting")).toEqual(["Cooling stand"]);
+    expect(titles("chat-section-today")).toEqual(["Recipe rework", "Bench video"]);
+    expect(within(drawer).queryByTestId("chat-section-earlier")).toBeNull();
+    expect(within(drawer).getByRole("heading", { name: /^Needs you/ })).toBeInTheDocument();
+  });
+
+  // Operator pictures 18.11.2026: the desktop had a Today section the phone
+  // did not — opening a chat on one device must not regroup it there.
+  it("opening an old chat on this device does not move it to Today", async () => {
+    localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "a3" }]));
+    const drawer = await openList();
+    await waitFor(() => expect(within(drawer).getByTestId("chat-section-earlier")).toBeInTheDocument());
+    expect(within(within(drawer).getByTestId("chat-section-earlier")).getByText("Cooling stand")).toBeInTheDocument();
+  });
+
+  it("an older chat lands in Earlier", async () => {
+    const drawer = await openList();
+    await waitFor(() => expect(within(drawer).getByTestId("chat-section-earlier")).toBeInTheDocument());
+    expect(within(within(drawer).getByTestId("chat-section-earlier")).getByText("Cooling stand")).toBeInTheDocument();
+  });
+
+  it("a row is title + time with one dot only for working or waiting — no badges", async () => {
+    const drawer = await openList();
+    await waitFor(() => expect(within(drawer).getAllByTestId("chat-list-row")).toHaveLength(3));
+    const row = (name: string) => within(drawer).getByText(name).closest("a") as HTMLElement;
+    expect(row("Bench video").querySelector("[data-state='working']")).not.toBeNull();
+    expect(row("Recipe rework").querySelector("[data-state]")).toBeNull();
+    expect(row("Recipe rework")).toHaveAttribute("href", "/sessions?agent=a1&enter=1");
+    expect(row("Recipe rework").textContent).toMatch(/Recipe rework\d{2}:05/);
+  });
+
+  it("marks the chat that is open on the chat page", async () => {
+    localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "a2" }]));
+    const drawer = await openList();
+    await waitFor(() => expect(within(drawer).getAllByTestId("chat-list-row")).toHaveLength(3));
+    expect(within(drawer).getByText("Bench video").closest("a")).toHaveAttribute("aria-current", "page");
+    expect(within(drawer).getByText("Recipe rework").closest("a")).not.toHaveAttribute("aria-current");
+  });
+
   it("says so when there are no chats", async () => {
     data.hostAgents = [];
-    const drawer = await openDrawer();
-    await waitFor(() => expect(within(drawer).getByText("No chats yet")).toBeInTheDocument());
-    // no section label to ride: the + stands alone with "Chats"
-    const head = within(drawer).getByTestId("chat-list-head");
-    expect(within(head).getByRole("heading", { name: "Chats" })).toBeInTheDocument();
-    expect(within(head).getByRole("link", { name: "New chat" })).toHaveAttribute("href", "/sessions?new=1");
+    const list = await openList();
+    await waitFor(() => expect(within(list).getByText("No chats yet")).toBeInTheDocument());
+  });
+
+  it("puts the number of waiting chats beside 'Waiting for you', in sentence case", async () => {
+    data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
+    const list = await openList();
+    const waiting = await within(list).findByTestId("chat-section-waiting");
+    expect(within(waiting).getByTestId("chat-section-count")).toHaveTextContent("1");
+    expect(within(waiting).getByRole("heading").className).not.toContain("label-sys");
   });
 });
 
 describe("chat column (desktop)", () => {
-  it("shows the same list and Chat · Models · Knowledge · More at its foot", async () => {
+  it("shows the list and Models · Knowledge · More above it — no Chat row, the chats are right there", async () => {
     wrap(<ChatSidebar />);
     const column = screen.getByTestId("chat-sidebar");
     await waitFor(() => expect(within(column).getAllByTestId("chat-list-row")).toHaveLength(3));
     const nav = within(column).getByRole("navigation", { name: "Main navigation" });
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["Chat", "/sessions"],
       ["Models", "/runtimes"],
       ["Knowledge", "/knowledge"],
       ["More", "/more"],
     ]);
-    expect(within(nav).getByRole("link", { name: /^Chat/ })).toHaveAttribute("aria-current", "page");
   });
 
   // Head runs with their archive, groups and the group archive are not rows
@@ -540,7 +463,7 @@ describe("chat column (desktop)", () => {
     const column = screen.getByTestId("chat-sidebar");
     const menu = within(column).getByRole("navigation", { name: "Main navigation" });
     expect(within(menu).getByRole("link", { name: "More" })).toHaveAttribute("aria-current", "page");
-    for (const name of [/^Chat/, "Models", "Knowledge"]) {
+    for (const name of ["Models", "Knowledge"]) {
       expect(within(menu).getByRole("link", { name })).not.toHaveAttribute("aria-current");
     }
   });
@@ -552,23 +475,25 @@ describe("chat column (desktop)", () => {
     expect(within(menu).getByRole("link", { name: "More" })).not.toHaveAttribute("aria-current");
   });
 
-  it("adds failed journey tests to the count next to Chat (admin)", async () => {
+  it("adds failed journey tests to the inbox's number — on More, where Inbox is, not on Chats (admin)", async () => {
     user.current = { id: "u1", role: "admin" };
     data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
     data.journeys = {
       status: "red", finished_at: new Date().toISOString(), commit: "abc", total: 3, passed: 1,
       failed: ["J-usage", "J-setup"], known_gaps: 0, reason: null,
     };
-    wrap(<ChatSidebar />);
-    await waitFor(() => expect(screen.getByTestId("main-nav-badge")).toHaveTextContent("3"));
+    await openDrawer();
+    await waitFor(() =>
+      expect(screen.getByTestId("chat-drawer").querySelector('a[data-tab="more"] [data-testid="main-nav-badge"]')).toHaveTextContent("3"),
+    );
     data.journeys = null;
     user.current = null;
   });
 
-  it("carries the waiting count next to Chat", async () => {
+  it("carries the waiting count beside 'Waiting for you' in the column", async () => {
     data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
     wrap(<ChatSidebar />);
-    await waitFor(() => expect(screen.getByTestId("main-nav-badge")).toHaveTextContent("1"));
+    await waitFor(() => expect(screen.getByTestId("chat-section-count")).toHaveTextContent("1"));
   });
 
   // Operator pictures 18.11.2026: search (⌘K) was missing in the column.

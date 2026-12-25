@@ -684,7 +684,7 @@ export default function AgentsPage() {
         {/* Header */}
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h1 className="display text-2xl font-semibold text-[var(--color-text-primary)]">
+            <h1 className="hidden md:block display tracking-tight text-title font-semibold text-[var(--color-text-primary)]">
               {t("title")}
             </h1>
             <p className="text-[13px] text-[var(--color-text-secondary)] mt-1">

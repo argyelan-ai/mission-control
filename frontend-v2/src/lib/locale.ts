@@ -140,7 +140,8 @@ function renderedLocale(): Locale {
   return isLocale(lang) ? lang : "en";
 }
 
-function reveal() {
+/** Show the page the head script hid while the language was looked up. */
+export function reveal() {
   const e = document.documentElement;
   if (e.hasAttribute(LOCALE_PENDING_ATTR)) {
     e.removeAttribute(LOCALE_PENDING_ATTR);
@@ -225,16 +226,21 @@ async function applyStartupLocale(opts: { lookup: boolean; prefetched?: SavedLoo
 
 /**
  * Runs once per full page load (<LocaleSync> in the root layout).
- * `reload` is injectable: jsdom's `location.reload` cannot be replaced.
+ * `switchTo` draws the page in the other language. <LocaleSync> passes
+ * `router.refresh()`: the root layout reads the new cookie and the page is
+ * drawn again in place. A document reload (the default, for callers outside
+ * React) mounted the whole app a second time — on a slow lookup the page was
+ * already shown, so the start went Chats -> nothing -> Chats (24.12.2026).
+ * The page stays hidden; <LocaleSync> shows it once the language is drawn.
  */
-export async function syncLocaleOnLoad(reload: () => void = () => window.location.reload()): Promise<void> {
+export async function syncLocaleOnLoad(switchTo: (locale: Locale) => void = () => window.location.reload()): Promise<void> {
   // No authenticated call on /login: a stale token would answer 401, and
   // lib/api.ts then reloads the login page (critic 19.11.2026). The saved
   // language is taken over right after login (adoptSavedLocaleAfterLogin).
   const plan = await applyStartupLocale({ lookup: !onLoginPage() });
   if (plan.reload && readLocaleCookie() === plan.locale && get("sessionStorage", LOCALE_RELOAD_KEY) !== plan.locale) {
     put("sessionStorage", LOCALE_RELOAD_KEY, plan.locale);
-    reload(); // stays hidden if the head script hid it
+    switchTo(plan.locale); // stays hidden if the head script hid it
     return;
   }
   reveal();

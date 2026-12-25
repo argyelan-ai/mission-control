@@ -3036,6 +3036,42 @@
         ]
       }
     },
+    "/api/v1/chat-record/new-chat/{agent_id}/attachments": {
+      "post": {
+        "operationId": "attach_api_v1_chat_record_new_chat__agent_id__attachments_post",
+        "summary": "Attach",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/new-chat/{agent_id}/commands": {
+      "get": {
+        "operationId": "get_commands_api_v1_chat_record_new_chat__agent_id__commands_get",
+        "summary": "Get Commands",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/new-chat/{agent_id}/files": {
+      "get": {
+        "operationId": "get_files_api_v1_chat_record_new_chat__agent_id__files_get",
+        "summary": "Get Files",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/new-chat/{agent_id}/state": {
+      "get": {
+        "operationId": "get_state_api_v1_chat_record_new_chat__agent_id__state_get",
+        "summary": "Get State",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/search": {
       "get": {
         "operationId": "search_record_api_v1_chat_record_search_get",
@@ -3063,12 +3099,48 @@
         ]
       }
     },
+    "/api/v1/chat/dictation/live-token": {
+      "post": {
+        "operationId": "live_token_api_v1_chat_dictation_live_token_post",
+        "summary": "Live Token",
+        "tags": [
+          "chat-dictation"
+        ]
+      }
+    },
+    "/api/v1/chat/dictation/providers": {
+      "get": {
+        "operationId": "providers_api_v1_chat_dictation_providers_get",
+        "summary": "Providers",
+        "tags": [
+          "chat-dictation"
+        ]
+      }
+    },
     "/api/v1/chat/dictation/status": {
       "get": {
         "operationId": "status_api_v1_chat_dictation_status_get",
         "summary": "Status",
         "tags": [
           "chat-dictation"
+        ]
+      }
+    },
+    "/api/v1/chat/speech": {
+      "post": {
+        "operationId": "read_aloud_api_v1_chat_speech_post",
+        "summary": "Read Aloud",
+        "tags": [
+          "chat-speech"
+        ]
+      }
+    },
+    "/api/v1/chat/speech/status": {
+      "get": {
+        "operationId": "status_api_v1_chat_speech_status_get",
+        "summary": "Status",
+        "tags": [
+          "chat-speech"
         ]
       }
     },

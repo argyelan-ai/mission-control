@@ -6,7 +6,8 @@ import AppShell from "@/components/layout/AppShell";
 import { PAGE_READ } from "@/components/layout/AppShellWidth";
 import { MorePagesSection } from "@/components/settings/MorePagesSection";
 import { sectionHref } from "@/components/settings/sections";
-import { moreIsEmpty } from "@/lib/navLayout";
+import { moreIsEmpty, withoutEmptyOlder } from "@/lib/navLayout";
+import { useChatList } from "@/components/layout/useChatList";
 import { useNavLayout } from "@/hooks/useNavLayout";
 import { C } from "@/lib/colors";
 
@@ -22,14 +23,15 @@ import { C } from "@/lib/colors";
  */
 export default function MorePage() {
   const t = useTranslations("cockpit.more_page");
-  const { layout } = useNavLayout();
+  const { layout: stored } = useNavLayout();
+  const layout = withoutEmptyOlder(stored, useChatList().olderCount > 0);
   const empty = moreIsEmpty(layout);
   return (
     <AppShell mobileTitle={t("title")}>
       <div className={`${PAGE_READ} flex flex-col gap-8`} data-region="more" data-testid="more-page">
         <header>
           {/* Phone: the title stands in the app bar (like Knowledge). */}
-          <h1 className="hidden md:block display text-2xl font-semibold" style={{ color: C.textPrimary }}>
+          <h1 className="hidden md:block display tracking-tight text-title font-semibold" style={{ color: C.textPrimary }}>
             {t("title")}
           </h1>
           <p className="text-sm md:mt-1" style={{ color: C.textSecondary }}>
@@ -46,7 +48,7 @@ export default function MorePage() {
             </Link>
           )}
         </header>
-        {!empty && <MorePagesSection />}
+        {!empty && <MorePagesSection layout={layout} />}
       </div>
     </AppShell>
   );

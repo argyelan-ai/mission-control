@@ -693,7 +693,7 @@ async def _leave_to_core(session: AsyncSession, chat: Chat, native: str) -> None
     await chat_journals.leave_to_core(session, chat, native)
 
 
-async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: str | None = None, core: bool = False) -> Chat:
+async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: str | None = None, core: bool = False, chat_id: uuid.UUID | None = None) -> Chat:
     """A further chat on ``agent``'s harness, owned by ``user``. Claude Code
     gets its native session id now (MC starts the CLI with it); omp gets it
     from ``session/new`` later (:func:`pin_native_session`). ``core``: it is
@@ -715,7 +715,7 @@ async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: st
             owner = None
     now = utcnow()
     chat = Chat(
-        id=uuid.uuid4(),
+        id=chat_id or uuid.uuid4(),
         title=((title or "").strip() or getattr(agent, "name", None) or "Chat")[:200],
         owner_user_id=owner,
         harness=harness,
@@ -955,6 +955,12 @@ def _has_pending_switch(payloads: Iterable[Any]) -> bool:
     return any(isinstance(p, dict) and p.get("status") == "pending" for p in payloads)
 
 
+def _owned_default(chat: Chat) -> bool:
+    """The default chat of an agent that still exists. Without its agent
+    (the column is NULL after the agent's deletion) nothing routes into it."""
+    return bool(chat.agent_default and chat.legacy_agent_id is not None)
+
+
 async def update_chat(
     session: AsyncSession,
     chat: Chat,
@@ -965,6 +971,7 @@ async def update_chat(
 ) -> Chat:
     """Rename, archive / unarchive, pin a chat. The default chat of an agent
     cannot be archived: the importer would keep writing into a hidden chat.
+    A default chat whose agent is gone has no importer and may be archived.
     Does not commit."""
     before = (chat.title, chat.archived_at)
     if title is not None:
@@ -973,7 +980,7 @@ async def update_chat(
             raise ChatRecordInvalid("empty_title")
         chat.title = clean[:200]
     if archived is not None:
-        if archived and chat.agent_default:
+        if archived and _owned_default(chat):
             raise ChatRecordConflict("default_chat")
         chat.archived_at = utcnow() if archived else None
     if pinned is not None:
@@ -1031,9 +1038,10 @@ async def delete_chat(session: AsyncSession, chat: Chat) -> Chat:
     guard that keeps an archived chat quiet (follower, runners) holds; a chat
     archived before keeps its own ``archived_at``. The agent's default chat
     cannot be deleted (the importer and the live sink route every session
-    nobody pinned into it). The native transcript files are not touched.
+    nobody pinned into it). Once its agent is gone the default chat is an
+    ordinary one. The native transcript files are not touched.
     Does not commit."""
-    if chat.agent_default:
+    if _owned_default(chat):
         raise ChatRecordConflict("default_chat")
     if chat.deleted_at is not None:
         return chat
@@ -1046,6 +1054,30 @@ async def delete_chat(session: AsyncSession, chat: Chat) -> Chat:
     mark_changed(session, chat.id)  # open streams end now
     _bump_now_and_after_commit(session)
     return chat
+
+
+async def delete_chats_of_agent(session: AsyncSession, agent_id: uuid.UUID) -> int:
+    """The agent is being deleted: every chat of it, the default one too,
+    goes into the normal soft delete (restorable until the purge) instead of
+    staying behind without an owner. Returns how many were deleted. Does not
+    commit."""
+    chats = (
+        await session.exec(
+            select(Chat).where(Chat.legacy_agent_id == agent_id, Chat.deleted_at.is_(None))
+        )
+    ).all()
+    now = utcnow()
+    for chat in chats:
+        chat.deleted_at = now
+        if chat.archived_at is None:
+            chat.archived_at = now
+        session.add(chat)
+    if chats:
+        await session.flush()
+        for chat in chats:
+            mark_changed(session, chat.id)
+        _bump_now_and_after_commit(session)
+    return len(chats)
 
 
 class ChatRecordGone(ChatRecordError):
@@ -1139,6 +1171,22 @@ async def forget_set_aside(session: AsyncSession, *, before: datetime) -> int:
     return gone.rowcount
 
 
+async def _settle_picture_marks(session: AsyncSession, now: datetime | None) -> None:
+    """Before the purge: a picture folder is marked as deleted exactly when its
+    agent no longer exists (chat_media.settle_marks)."""
+    from app.models.agent import Agent
+    from app.services import chat_media
+
+    keys = await asyncio.to_thread(chat_media.agent_keys)
+    if not keys:
+        return
+    ids = [uuid.UUID(k) for k in keys]
+    alive = (await session.execute(sa_select(Agent.__table__.c.id).where(Agent.__table__.c.id.in_(ids)))).scalars().all()
+    # The work on the folders can take long: no connection is held for it.
+    await session.commit()
+    await asyncio.to_thread(chat_media.settle_marks, keys, {str(a) for a in alive}, now=now)
+
+
 async def purge_expired(session: AsyncSession, *, now: datetime | None = None, days: int = PURGE_AFTER_DAYS) -> int:
     """Purges every chat deleted more than ``days`` ago. Commits; returns
     the chats purged."""
@@ -1157,6 +1205,15 @@ async def purge_expired(session: AsyncSession, *, now: datetime | None = None, d
         await purge_chat(session, chat)
         await session.commit()
         await reference_cleanup.remove_files(session)
+    # The pictures of a deleted agent leave when its chats can no longer come
+    # back (marked on the agent's delete). Never blocks the purge.
+    try:
+        from app.services import chat_media
+
+        await _settle_picture_marks(session, now)
+        await asyncio.to_thread(chat_media.purge_marked, days=days, now=now)
+    except Exception:  # noqa: BLE001
+        logger.warning("Pictures of deleted agents could not be purged", exc_info=True)
     return len(rows)
 
 
@@ -1406,6 +1463,39 @@ async def chat_view(session: AsyncSession, chat: Chat) -> dict[str, Any]:
     return chat_out(chat, model=(await follow_models(session, [chat])).get(chat.id), title=(await shown_titles(session, [chat]))[chat.id])
 
 
+async def box_names(session: AsyncSession, chats: Iterable[Chat]) -> dict[uuid.UUID, str | None]:
+    """The box each chat's runtime runs on, by runtime id, as the composer
+    names it (head, then the workers: "Box A + Box B"); None when the runtime
+    has no host (cloud). Stored rows only, never a probe; two queries for the
+    whole list."""
+    from app.models.host import Host
+    from app.models.runtime import Runtime
+    from app.models.runtime_host import RuntimeHost
+
+    ids = {c.runtime_id for c in chats if c.runtime_id is not None}
+    if not ids:
+        return {}
+    names: dict[uuid.UUID, list[str]] = {}
+    heads: dict[uuid.UUID, uuid.UUID | None] = {}
+    for rid, hid, name in (await session.exec(
+        select(Runtime.id, Runtime.host_id, Host.display_name)
+        .outerjoin(Host, Host.id == Runtime.host_id)
+        .where(Runtime.id.in_(ids))
+    )).all():
+        heads[rid] = hid
+        if name:
+            names[rid] = [name]
+    for rid, hid, role, name in (await session.exec(
+        select(RuntimeHost.runtime_id, RuntimeHost.host_id, RuntimeHost.role, Host.display_name)
+        .join(Host, Host.id == RuntimeHost.host_id)
+        .where(RuntimeHost.runtime_id.in_(ids))
+        .order_by(RuntimeHost.node_rank)
+    )).all():
+        if rid in names and hid != heads.get(rid) and role == "worker" and name and name not in names[rid]:
+            names[rid].append(name)
+    return {rid: " + ".join(n) for rid, n in names.items()}
+
+
 async def shown_titles(session: AsyncSession, chats: Iterable[Chat]) -> dict[uuid.UUID, str]:
     """What each chat is called wherever it is shown (list, header, search):
     ``chat_core/title.py``, and where that finds nothing the title the row
@@ -1516,15 +1606,28 @@ async def list_chats(
     states = await chat_turn_state.turn_states(session, [r[0] for r in rows])
     models = await follow_models(session, [r[0] for r in rows])
     titles = await shown_titles(session, [r[0] for r in rows])
+    boxes = await box_names(session, [r[0] for r in rows])
+    # The catalogue's own names for the models (no probe, nothing made up).
+    from app.services import model_catalog
+
+    labels = await model_catalog.known_display_names()
+    from app.services.harness_compat import HARNESS_LABELS
+
     out = []
     for chat, events, n_sessions, failed in rows:
+        base = chat_out(chat, model=models.get(chat.id), title=titles[chat.id])
         out.append(
             {
-                **chat_turn_state.with_state(chat_out(chat, model=models.get(chat.id), title=titles[chat.id]), states.get(chat.id)),
+                **chat_turn_state.with_state(base, states.get(chat.id)),
                 "events": int(events or 0),
                 "sessions": int(n_sessions or 0),
                 # Sessions whose last import failed — "record incomplete".
                 "failedSessions": int(failed or 0),
+                # What runs the chat, for the list's second line: the
+                # program's display name and the box (no probe).
+                "harnessLabel": HARNESS_LABELS.get(chat.harness or "", chat.harness or None),
+                "boxName": boxes.get(chat.runtime_id) if chat.runtime_id else None,
+                "modelLabel": labels.get(base.get("model") or ""),
             }
         )
     return out

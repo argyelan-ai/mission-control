@@ -344,6 +344,23 @@ it("a picture the browser cannot draw becomes the name tile", async () => {
   expect(screen.getByText("bad.png")).toBeInTheDocument();
 });
 
+it("a picture that breaks the moment it is on the page stays the name tile", async () => {
+  // The browser may say so before React has run the effects of that render.
+  const watch = new MutationObserver((changes) => {
+    for (const c of changes) for (const n of c.addedNodes) if (n instanceof HTMLElement) n.querySelector("img")?.dispatchEvent(new Event("error"));
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+  try {
+    renderPictures([pic("bad.png")]);
+    await waitFor(() => expect(screen.getByText("bad.png")).toBeInTheDocument());
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.getByText("bad.png")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open picture bad.png" })).toBeNull();
+  } finally {
+    watch.disconnect();
+  }
+});
+
 it("speaks German", async () => {
   renderPictures([pic("bild.png"), pic("zwei.png")], "de");
   const tile = await screen.findByRole("button", { name: "Bild bild.png öffnen" }); // lang-de-ok

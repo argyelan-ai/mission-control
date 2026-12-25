@@ -189,6 +189,31 @@ def test_delete_for_agent_removes_only_that_agent(media_root):
     assert chat_media.delete_for_agent("not-a-uuid") is False
 
 
+def test_pictures_of_a_deleted_agent_stay_until_the_chats_are_purged(media_root):
+    """The agent's chats can be restored for 30 days: their pictures stay for
+    as long, and only then go."""
+    from datetime import datetime, timedelta, timezone
+
+    chat_media.ingest_bytes(AGENT, _png())
+    chat_media.ingest_bytes(OTHER, _png())
+    now = datetime.now(timezone.utc)
+    chat_media.mark_agent_deleted(AGENT, now=now)
+    assert (media_root / AGENT).is_dir()                       # not removed by the delete itself
+    assert chat_media.purge_marked(days=30, now=now + timedelta(days=29)) == 0
+    assert (media_root / AGENT).is_dir()
+    assert chat_media.purge_marked(days=30, now=now + timedelta(days=31)) == 1
+    assert not (media_root / AGENT).exists()
+    assert (media_root / OTHER).is_dir()                        # an agent that is not deleted is never touched
+    assert chat_media.purge_marked(days=30, now=now + timedelta(days=90)) == 0
+
+
+def test_a_marked_directory_still_works_as_before(media_root):
+    chat_media.ingest_bytes(AGENT, _png())
+    chat_media.mark_agent_deleted(AGENT)
+    ref = chat_media.ingest_bytes(AGENT, _png(colour=(1, 2, 3)))
+    assert ref is not None and chat_media.open_variant(AGENT, ref["id"], "full") is not None
+
+
 # ── omp bridge files ────────────────────────────────────────────────────────
 
 

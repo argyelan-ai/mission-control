@@ -3,7 +3,6 @@ import { LANE } from "../colors";
 import { RUNTIME_TYPE_COLOR } from "../../components/shared/RuntimePill";
 import { TYPE_COLORS } from "../../components/memory/graphConfig";
 import { buildSegments } from "../../components/chat/ContextPanel";
-import { CHAT_STATE_COLOR } from "../../components/layout/ChatList";
 import { blockVars, cssText, resolveVar } from "./cssTokens";
 
 /**
@@ -67,9 +66,4 @@ describe("category colours keep their meaning (warm palette)", () => {
     }
   });
 
-  it.each(MODES)("%s: chat list 'waiting for you' dot matches the user_test lane, apart from errors and working", (_m, vars) => {
-    expect(dE(vars, CHAT_STATE_COLOR.waiting, LANE.user_test)).toBeLessThan(1);
-    expect(dE(vars, CHAT_STATE_COLOR.waiting, LANE.blocked)).toBeGreaterThanOrEqual(30);
-    expect(dE(vars, CHAT_STATE_COLOR.waiting, CHAT_STATE_COLOR.working)).toBeGreaterThanOrEqual(20);
-  });
 });

@@ -74,7 +74,22 @@ export function activeChatKey(
   return recent ? `${recent.kind}:${recent.id}` : null;
 }
 
-export function useChatList(): ChatListSections & { waitingCount: number; loaded: boolean } {
+export type ChatListResult = ChatListSections & {
+  waitingCount: number;
+  loaded: boolean;
+  /** The chat core runs: the sections hold only chats of the core. */
+  coreOn: boolean;
+  /** Old chats (an agent's one endless chat, groups, heads) that wait for the
+   *  person — not rows of these sections, but they must still be found:
+   *  "Older chats" shows this number. 0 while the core is not running. */
+  olderWaiting: number;
+  /** How many old chats (agents, groups, heads) are not rows of these sections. */
+  olderCount: number;
+};
+
+const NO_SECTIONS: ChatListSections = { waiting: [], today: [], earlier: [] };
+
+export function useChatList(): ChatListResult {
   const poll = chatListPollMs(usePathname() ?? "/");
   const { data: dockerAgents, isSuccess: dockerLoaded } = useQuery({
     queryKey: ["agents", "docker-sessions"],
@@ -93,7 +108,7 @@ export function useChatList(): ChatListSections & { waitingCount: number; loaded
   });
   // Further chats of an agent (chats slice S2). While its flag is off the
   // record answers an empty list: then the list is exactly the one before.
-  const { data: record } = useQuery({
+  const { data: record, isPending: recordPending } = useQuery({
     queryKey: ["chat-record", "chats"],
     queryFn: () => api.chatRecord.listChats(),
     refetchInterval: (query) =>
@@ -102,19 +117,34 @@ export function useChatList(): ChatListSections & { waitingCount: number; loaded
   });
   const inbox = useInbox();
 
-  const sections = useMemo(
-    () =>
-      sectionChats(
-        buildChatList({
-          agents: [...(Array.isArray(dockerAgents) ? dockerAgents : []), ...(Array.isArray(hostAgents) ? hostAgents : [])],
-          groups: (Array.isArray(groups) ? groups : []).filter((g) => !g.archived_at),
-          headRuns: inbox.headQuestions,
-          approvals: inbox.approvals,
-          recordChats: Array.isArray(record?.chats) ? record.chats : [],
-        }),
-      ),
-    [dockerAgents, hostAgents, groups, record, inbox.headQuestions, inbox.approvals],
-  );
+  // The core runs (the record says so): the list holds only its chats.
+  const coreOn = record?.coreOn === true;
+  const built = useMemo(() => {
+    const input = {
+      agents: [...(Array.isArray(dockerAgents) ? dockerAgents : []), ...(Array.isArray(hostAgents) ? hostAgents : [])],
+      groups: (Array.isArray(groups) ? groups : []).filter((g) => !g.archived_at),
+      headRuns: inbox.headQuestions,
+      approvals: inbox.approvals,
+      recordChats: Array.isArray(record?.chats) ? record.chats : [],
+    };
+    const all = buildChatList(input);
+    if (!coreOn) return { sections: sectionChats(all), olderWaiting: 0, olderCount: 0 };
+    const core = buildChatList({ ...input, coreOnly: true });
+    const shown = new Set(core.map((e) => e.key));
+    // An agent's own chat that lives in the core is shown as `chat:<id>`; the
+    // old list has it as the row `agent:<id>`. It is the same chat: not older.
+    for (const c of input.recordChats) if (c.agentDefault && c.legacyAgentId && shown.has(`chat:${c.id}`)) shown.add(`agent:${c.legacyAgentId}`);
+    return {
+      sections: sectionChats(core),
+      olderWaiting: all.filter((e) => e.state === "waiting" && !shown.has(e.key)).length,
+      olderCount: all.filter((e) => !shown.has(e.key)).length,
+    };
+  }, [dockerAgents, hostAgents, groups, record, coreOn, inbox.headQuestions, inbox.approvals]);
 
-  return { ...sections, waitingCount: inbox.count, loaded: dockerLoaded || hostLoaded };
+  // Until the record has answered nobody knows which kind of list this is:
+  // show none (never the old list for a moment, then the new one).
+  const known = !recordPending;
+  const sections = known ? built.sections : NO_SECTIONS;
+
+  return { ...sections, waitingCount: inbox.count, loaded: known && (dockerLoaded || hostLoaded), coreOn, olderWaiting: known ? built.olderWaiting : 0, olderCount: known ? built.olderCount : 0 };
 }

@@ -16,3 +16,11 @@ export function wordmarkParts(brand: string): { main: string; accent: string } {
 }
 
 export const BRAND = process.env.NEXT_PUBLIC_BRAND || "argyelan.ai";
+
+/** The wordmark as a name: a web-domain brand ("argyelan.ai") reads
+ *  "Argyelan" (template 24.12.2026); a two-part name stays as written. */
+export function brandName(brand: string): string {
+  const { main, accent } = wordmarkParts(brand);
+  if (accent) return `${main}${accent}`;
+  return main && main === main.toLowerCase() ? main[0].toUpperCase() + main.slice(1) : main;
+}
