@@ -47,6 +47,9 @@ def upgrade() -> None:
             "fk_chats_place_id_places", "places", ["place_id"], ["id"], ondelete="SET NULL"
         )
         batch.create_unique_constraint("uq_chats_place", ["place_id"])
+    if op.get_bind().dialect.name == "postgresql":
+        # The shadow holds the same tables (0236) and is written by the same code.
+        op.execute("ALTER TABLE chat_shadow.chats ADD COLUMN place_id UUID UNIQUE")
 
 
 def downgrade() -> None:
@@ -56,6 +59,8 @@ def downgrade() -> None:
             f"{busy} places are not off: their containers would run on with nobody knowing it. "
             "Stop them first."
         )
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute("ALTER TABLE chat_shadow.chats DROP COLUMN place_id")
     with op.batch_alter_table("chats") as batch:
         batch.drop_column("place_id")
     op.drop_table("places")
