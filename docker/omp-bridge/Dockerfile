@@ -214,12 +214,18 @@ COPY sigforward.sh        /opt/omp-bridge/sigforward.sh
 COPY place_check.py       /opt/omp-bridge/place_check.py
 COPY entrypoint.sh        /usr/local/bin/entrypoint.sh
 COPY place-entrypoint.sh  /usr/local/bin/place-entrypoint
+# mc install (ADR-121 §8): the root script MC starts, and sudo/apt/apt-get
+# for the agent that send an install to `mc install` (only where MC_PLACE=1).
+COPY place-install.sh     /usr/local/lib/mc-place/install
+COPY place-sudo.sh        /usr/local/lib/mc-place/sudo
 COPY omp-recycler.sh      /usr/local/bin/omp-recycler.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/omp-recycler.sh \
         /opt/omp-bridge/sigforward.sh /opt/omp-bridge/launch-omp.sh /opt/omp-bridge/render-omp-config.sh \
         /opt/omp-bridge/cdp-relay.sh \
         /opt/omp-bridge/cdp_relay.py \
     && chmod 755 /usr/local/bin/place-entrypoint /opt/omp-bridge/place_check.py \
+        /usr/local/lib/mc-place/install /usr/local/lib/mc-place/sudo \
+    && for c in sudo apt apt-get; do ln -sf /usr/local/lib/mc-place/sudo "/usr/local/bin/$c"; done \
     && ln -sf /opt/omp-bridge/launch-omp.sh /usr/local/bin/launch-omp.sh \
     && ln -sf /opt/omp-bridge/render-omp-config.sh /usr/local/bin/render-omp-config.sh
 

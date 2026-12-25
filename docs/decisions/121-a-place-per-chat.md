@@ -224,17 +224,28 @@ on a hosted bot product). **[T]** That product walls each user off in a
 micro-VM; a place here shares the kernel with the stack. So the agent stays
 without root, and MC does the root part:
 
-- `mc install <package>` asks MC (an agent route through the guard, under the
-  place lock); MC checks the name, logs it, and runs `apt-get install` as root
-  through `docker exec -u 0`. Debian sources, through the socket. It never
-  asks (`noninteractive`) and has a time limit; at the limit, on Turn off, on
-  delete and after a backend restart MC ends it and frees the lock. Turn off
-  and delete end the install **before** they wait for the lock; the time limit
-  runs inside the place (`timeout`), so it holds without the backend, and a
-  starting backend ends what is left of an install before it acts on the
-  place. While it runs, MC watches disk and layer and ends it at the limit. MC
-  refuses an install while the place's writable layer is above its size limit
-  or the disk is low (§7).
+- `mc install <package>` asks MC (an agent route through the guard); MC checks
+  the name, logs it, and runs `apt-get install` as root through `docker exec
+  -u 0`. Debian sources, through the socket. It never asks (`noninteractive`)
+  and has a time limit. The route starts the install and answers at once; the
+  agent asks for the result until it is there (an install takes longer than
+  the guard gives one MC request, and a cut connection loses nothing).
+- **Its own lock, not the place lock.** An install takes minutes and a message
+  to the chat holds the place lock while it is sent, so the message would
+  wait. Instead one install lock per place is held for the whole install; the
+  place lock only for the moment that sees the place is on. Pause, renew, the
+  GitHub switch and the quiet clock's Turn off refuse while an install runs.
+  Delete ends it first. The operator's Turn off: while a turn runs and the
+  daemon answers, it is refused as before and the install is not touched;
+  otherwise it ends the install first. Order: install lock, then place lock;
+  nobody waits for an install lock while holding a place lock.
+- At the limit, on Turn off, on delete and after a backend restart MC ends it;
+  the time limit runs inside the place (`timeout`), so it holds without the
+  backend, and what a dead backend left is ended by the next one that looks
+  (its lock went with its connection) before it acts on the place. While it
+  runs, MC watches disk and layer and ends it at the limit. MC refuses an
+  install while the place's writable layer is above its size limit or the
+  disk is low (§7).
 - A `sudo` / `apt` wrapper in the image sends `sudo apt-get install x`, `sudo
   apt install x` and `apt install x` there; any other `sudo` is refused with
   one sentence that says what works.

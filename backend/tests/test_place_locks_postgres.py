@@ -77,3 +77,35 @@ async def test_two_starts_for_the_last_free_slot_on_postgres(tmp_path):
     outs = await asyncio.gather(manager.ensure_on(a), manager.ensure_on(b))
     assert sorted(o.status for o in outs) == ["ready", "waiting"]
     assert sorted([(await row(a)).state, (await row(b)).state]) == ["off", "on"]
+
+
+async def test_the_install_lock_is_its_own_and_goes_with_its_connection():
+    """``mc install`` (§8): one install per place, the place lock stays free
+    for a message, and a backend that dies takes its install lock along."""
+    locks, pid = PgLocks(test_engine), uuid.uuid4()
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def install():
+        async with locks.install(pid):
+            entered.set()
+            await release.wait()
+
+    task = asyncio.create_task(install())
+    await entered.wait()
+    async with PgLocks(test_engine).place(pid, wait=False) as place:
+        assert place is True  # a message is not held up by the install
+    async with PgLocks(test_engine).install(pid, wait=False) as second:
+        assert second is False
+    async with test_engine.connect() as admin:  # the backend's connection dies
+        await admin.execute(text(
+            "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' "
+            "AND classid = 1212 AND pid <> pg_backend_pid()"))
+        await admin.commit()
+    for _ in range(50):
+        async with PgLocks(test_engine).install(pid, wait=False) as free:
+            if free:
+                break
+        await asyncio.sleep(0.05)
+    assert free is True
+    release.set()
+    await asyncio.gather(task, return_exceptions=True)

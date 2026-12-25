@@ -80,6 +80,10 @@ class FakeDocker:
         self.calls: list[list[str]] = []
         self.drained = False
         self.after_run = None  # a hook that changes a fresh container (an attacker)
+        self.installing: set[str] = set()  # containers with install processes inside
+        self.on_pkill = None  # what ending an install does to the exec waiting on it
+        self.docker_free = 50 * 10**9
+        self.layer = 10**8
 
     def status(self, name: str) -> str | None:
         doc = self.containers.get(name)
@@ -96,6 +100,10 @@ class FakeDocker:
         if self.drained and docker_gateway.deferred_in_drain(args):
             raise docker_gateway.DockerDeferred(args, docker_gateway.DrainState(active=True, run_id="r1"))
         verb = args[0]
+        if verb == "exec":
+            return self._exec(args)
+        if args[:3] == ["container", "inspect", "--size"]:
+            return places.Ran(0, f"{self.layer}\n") if args[-1] in self.containers else places.Ran(1, "", "No such")
         if args[:2] == ["container", "inspect"]:
             doc = self.containers.get(args[2])
             if doc is None:
@@ -128,6 +136,25 @@ class FakeDocker:
         if verb == "ps":
             return places.Ran(0, "".join(f"{n}\t{d['State']['Status']}\n" for n, d in self.containers.items()))
         raise AssertionError(f"unexpected docker call {args}")
+
+
+    def _exec(self, args: list[str]) -> places.Ran:
+        name = next(a for a in args[1:] if a.startswith(("mc-place-", "argt-")))
+        if self.status(name) != "running":
+            return places.Ran(1, "", f"container {name} is not running")
+        cmd = args[args.index(name) + 1:]
+        if cmd[0] == "pgrep":
+            return places.Ran(0 if name in self.installing else 1, "")
+        if cmd[0] == "pkill":
+            if name in self.installing:
+                self.installing.discard(name)
+                if self.on_pkill:
+                    self.on_pkill(name)
+                return places.Ran(0, "")
+            return places.Ran(1, "")
+        if cmd[0] == "df":
+            return places.Ran(0, f"Avail\n{self.docker_free}\n")
+        raise AssertionError(f"unexpected docker exec {cmd}")
 
 
 class FakeDaemon:

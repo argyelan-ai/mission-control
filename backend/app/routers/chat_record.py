@@ -32,7 +32,7 @@ from app.auth import Role, require_role
 from app.config import settings
 from app.models.chat_record import Chat
 from app.database import get_session, release_session
-from app.scopes import Scope, require_agent_or_place
+from app.scopes import Scope, require_agent_or_place, require_place
 from app.services import (
     chat_journals,
     chat_record,
@@ -894,3 +894,46 @@ async def agent_report_switch_result(
         )
     except chat_switch.SwitchError as exc:
         _raise_switch(exc)
+
+
+# ── a place's own programs (ADR-121 §8, `mc install`) ────────────────────────
+
+
+class InstallBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    packages: list[str] = Field(min_length=1, max_length=20)
+
+
+def _places_on() -> None:
+    if not settings.places_per_chat:
+        raise HTTPException(status_code=409, detail={"code": "places_off"})
+
+
+@router.post("/agent/me/place/install", status_code=202)
+async def place_install_start(body: InstallBody, place=Depends(require_place())):
+    """Install Debian packages in the calling place, as root, by MC. Answers
+    at once; ``GET`` the same path for the result (an install takes minutes,
+    longer than the guard gives one request)."""
+    from app.services import place_install, places
+
+    _places_on()
+    try:
+        return await places.manager().installs.start(place.id, body.packages)
+    except place_install.InstallRefused as exc:
+        status = 422 if exc.code in ("bad_name", "too_many", "none") else 409
+        raise HTTPException(status_code=status, detail={"code": exc.code}) from None
+
+
+@router.get("/agent/me/place/install")
+async def place_install_status(place=Depends(require_place())):
+    """The calling place's last install: ``running``, ``done``, ``failed``,
+    ``time_limit`` or ``ended`` (with ``reason``), its packages, duration and
+    the end of apt's output."""
+    from app.services import places
+
+    _places_on()
+    status = await places.manager().installs.status(place.id)
+    if status is None:
+        raise HTTPException(status_code=404, detail={"code": "no_install"})
+    return status

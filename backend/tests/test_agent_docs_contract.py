@@ -152,6 +152,9 @@ def test_registry_verbs_all_documented_or_intentionally_absent():
         # Terminal-session plumbing (ADR-100): run by the session hook, not
         # by agents in a task loop.
         "hello", "presence", "bye",
+        # Only a chat's own place (ADR-121 §8) can install; a fleet agent's
+        # docs must not offer it. Its sudo/apt wrapper points there.
+        "install",
     }
     unexpected = undocumented - intentionally_absent
     assert not unexpected, (
