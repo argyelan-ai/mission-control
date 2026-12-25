@@ -55,6 +55,8 @@ DEFAULT_TIMEOUT_S = 90.0
 RETRY_AFTER_S = 3600.0
 #: Starts per chat and hour, cancelled ones included.
 MAX_STARTS = 3
+#: How long a wait for the process lasts before the rules are looked at again (seconds).
+_RECHECK_S = 0.25
 
 #: What is shown to omp of the first message and of the answer.
 FIRST_CHARS = 500
@@ -226,6 +228,10 @@ class TitleMaker:
         self._running = False
         # Raised by every message that arrives; a try that began before it is over.
         self._gen = 0
+        # The `_gen` the running try began with; it is cancelled once `_gen` has moved on.
+        self._run_gen = 0
+        # The newest offer that met a cancelled try that is not yet reaped: (session, omp, env).
+        self._waiting: Optional[tuple[Any, OmpTitle, Mapping[str, str]]] = None
 
     def register(self, session: Any) -> None:
         self._sessions.add(session)
@@ -238,6 +244,8 @@ class TitleMaker:
         """A message arrived: whatever runs for a title is given up now.
         ``only``: just the try for that chat (a chat is closed)."""
         with self._lock:
+            if only is None or (self._waiting is not None and self._waiting[0] is only):
+                self._waiting = None  # a message (or the end of its chat) drops the waiting offer
             if only is not None and self._owner is not only:
                 return
             self._gen += 1
@@ -251,6 +259,7 @@ class TitleMaker:
             return False
         with self._lock:
             if self._running:
+                self._park_locked(session, omp, env)
                 return False
             gen = self._gen
         if self.somebody_waits():
@@ -259,14 +268,24 @@ class TitleMaker:
         if pair is None:
             return False
         with self._lock:
-            if self._running or self._gen != gen:
-                session.title_ended(pair[0], False)  # asked, not run
-                return False
-            self._running = True
-            self._owner = session
+            starts = not self._running and self._gen == gen
+            if starts:
+                self._running = True
+                self._run_gen = gen
+                self._owner = session
+        if not starts:
+            session.title_ended(pair[0], False)  # asked, not run
+            return False
         threading.Thread(target=self._work, args=(session, omp, pair, gen, timeout_s(env)),
                          name="acp-chat-title", daemon=True).start()
         return True
+
+    def _park_locked(self, session: Any, omp: OmpTitle, env: Mapping[str, str]) -> None:
+        """An offer met a try that a message already cancelled but that is not
+        reaped yet: keep the newest such offer, to be made when that try has
+        ended. An offer that meets a live try is dropped. Caller holds the lock."""
+        if self._gen != self._run_gen:
+            self._waiting = (session, omp, env)
 
     def _work(self, session: Any, omp: OmpTitle, pair: tuple[str, str, str], gen: int, limit: float) -> None:
         sid, first, answer = pair
@@ -289,6 +308,13 @@ class TitleMaker:
             with self._lock:
                 self._running = False
                 self._owner = None
+                waiting, self._waiting = self._waiting, None
+            if waiting is not None:
+                # Every rule is looked at anew; no lock is held while calling in.
+                try:
+                    self.offer(*waiting)
+                except Exception:  # noqa: BLE001 — a title is never worth a broken worker
+                    logger.exception("chat title: waiting offer failed")
 
     def wait_done(self, timeout: float = 5.0) -> bool:
         """True when no try runs (tests: wait for the end of one)."""
@@ -310,12 +336,20 @@ class TitleMaker:
             except OSError:
                 return "", "spawn_failed"
             self._proc = proc
+        end = time.monotonic() + limit
         try:
-            out, _ = proc.communicate(prompt, timeout=limit)
-        except subprocess.TimeoutExpired:
-            _kill_group(proc)
-            proc.communicate()
-            return "", "timeout"
+            _send(proc, prompt)
+            while True:
+                try:
+                    out, _ = proc.communicate(timeout=max(0.01, min(_RECHECK_S, end - time.monotonic())))
+                    break
+                except subprocess.TimeoutExpired:
+                    # Cancelled but the pipe is still open: a child forked while
+                    # the group was killed escaped that kill.
+                    why = "cancelled" if self._gen != gen else "timeout" if time.monotonic() >= end else None
+                    if why is not None:
+                        _end(proc)
+                        return "", why
         finally:
             with self._lock:
                 self._proc = None
@@ -332,6 +366,35 @@ def _kill_group(proc: subprocess.Popen) -> None:
         os.killpg(proc.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError, OSError):
         pass
+
+
+def _send(proc: subprocess.Popen, prompt: str) -> None:
+    """The whole question, then the end of the input. It is far smaller than a
+    pipe holds (FIRST_CHARS + ANSWER_CHARS), so this never waits for omp."""
+    stdin, proc.stdin = proc.stdin, None  # communicate() has nothing left to send
+    try:
+        with stdin:
+            stdin.write(prompt)
+    except OSError:
+        pass  # omp is gone already; its exit says so
+
+
+def _end(proc: subprocess.Popen) -> None:
+    """Kill the group until its pipe is closed, but not for ever: a child in a
+    session of its own is out of reach and may hold the pipe. Then the pipe is
+    let go, or no chat of the bridge would get a title any more."""
+    for _ in range(4):
+        _kill_group(proc)
+        try:
+            proc.communicate(timeout=_RECHECK_S)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+    proc.stdout.close()
+    try:
+        proc.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        logger.warning("chat title: a killed omp is not gone")
 
 
 #: The bridge's one maker (tests replace it).

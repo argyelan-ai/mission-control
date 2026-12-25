@@ -589,3 +589,120 @@ def test_a_title_checked_after_a_message_arrived_is_thrown_away(bench, monkeypat
     sess, _ = bench.chat()
     bench.ask(sess)
     assert bench.title(sess) is None
+
+
+# -- an answer that ends while a cancelled try is not yet reaped is not lost --------------------
+
+
+class _HeldReaping(_REAL_POPEN):
+    """The first process is killed as usual, but its reaping waits for the test."""
+    gate = None
+
+    def communicate(self, *args, **kwargs):
+        done = super().communicate(*args, **kwargs)
+        if self.gate is not None:
+            self.gate.wait(10)
+        return done
+
+
+def _hold_reaping(monkeypatch):
+    _HeldReaping.gate = threading.Event()
+    monkeypatch.setattr(acp_chat_title.subprocess, "Popen", _HeldReaping)
+    return _HeldReaping.gate
+
+
+def test_an_answer_that_ends_while_a_cancelled_try_is_not_reaped_still_gets_its_try(bench, monkeypatch):
+    bench.mode("sleep")
+    gate = _hold_reaping(monkeypatch)
+    sess, _ = bench.chat()
+    assert sess.prompt(FIRST, origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    assert _started(bench, 1)
+    bench.mode("ok")
+    # The message cancels the first try; its reaping is held, so `_running` stays True.
+    assert sess.prompt("A second question", origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    assert poll(lambda: getattr(bench.maker, "_waiting", None) is not None)  # the offer waits, it is not lost
+    assert len(bench.calls()) == 1
+    monkeypatch.setattr(acp_chat_title.subprocess, "Popen", _REAL_POPEN)
+    gate.set()
+    assert poll(lambda: bench.title(sess) == "Fixing the importer") and bench.maker.wait_done(5)
+    assert len(bench.calls()) == 2 and bench.maker._waiting is None
+
+
+def test_a_message_that_comes_while_an_offer_waits_drops_it(bench, monkeypatch):
+    bench.mode("sleep")
+    gate = _hold_reaping(monkeypatch)
+    sess, _ = bench.chat()
+    assert sess.prompt(FIRST, origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    assert _started(bench, 1)
+    assert sess.prompt("A second question", origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    assert poll(lambda: getattr(bench.maker, "_waiting", None) is not None)
+    bench.maker.cancel()  # the next message
+    assert bench.maker._waiting is None
+    monkeypatch.setattr(acp_chat_title.subprocess, "Popen", _REAL_POPEN)
+    gate.set()
+    assert bench.maker.wait_done(5)
+    assert len(bench.calls()) == 1
+
+
+def test_an_offer_that_meets_a_try_that_was_not_cancelled_is_dropped(bench):
+    bench.mode("sleep")
+    sess, _ = bench.chat()
+    assert sess.prompt(FIRST, origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    assert _started(bench, 1)
+    other, _ = bench.chat("other")
+    assert not bench.maker.offer(other, bench.omp(), os.environ)
+    assert bench.maker._waiting is None
+
+
+def test_a_child_that_escaped_the_kill_is_killed_again(bench, monkeypatch):
+    bench.mode("sleep")
+    sess, _ = bench.chat()
+    assert sess.prompt(FIRST, origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    assert _started(bench, 1) and poll(bench.pids.exists)
+    real, missed = acp_chat_title._kill_group, []
+
+    def misses_once(proc):
+        if missed:
+            real(proc)
+        missed.append(proc.pid)
+
+    monkeypatch.setattr(acp_chat_title, "_kill_group", misses_once)
+    bench.mode("ok")
+    assert sess.prompt("A second question", origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    assert poll(lambda: bench.title(sess) == "Fixing the importer")
+    assert len(bench.calls()) == 2
+
+
+def _a_child_out_of_reach_holds_the_pipe(bench, end):
+    bench.mode("escape")
+    sess, _ = bench.chat()
+    assert sess.prompt(FIRST, origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    assert poll(lambda: bench.pids.exists() and bench.pids.read_text().endswith("]"))
+    child = json.loads(bench.pids.read_text())[1]
+    try:
+        end()
+        assert bench.maker.wait_done(10)
+        assert alive(child)  # it still holds the pipe
+        bench.mode("ok")
+        other, _ = bench.chat("other")
+        bench.ask(other)
+        assert bench.title(other) == "Fixing the importer"
+    finally:
+        os.kill(child, 9)
+
+
+def test_a_child_out_of_reach_does_not_stop_the_titles_after_a_message(bench):
+    _a_child_out_of_reach_holds_the_pipe(bench, bench.maker.cancel)
+
+
+def test_a_child_out_of_reach_does_not_stop_the_titles_after_the_time_limit(bench, monkeypatch):
+    monkeypatch.setattr(acp_chat_title, "timeout_s", lambda env: 3.0)
+    _a_child_out_of_reach_holds_the_pipe(bench, lambda: None)
+
+
+def test_a_chat_is_closed_before_its_try_is_given_up(bench, monkeypatch):
+    sess, _ = bench.chat()
+    seen = []
+    monkeypatch.setattr(bench.maker, "cancel", lambda only=None: seen.append((only is sess, sess._closed)))
+    sess.close()
+    assert seen == [(True, True)]
