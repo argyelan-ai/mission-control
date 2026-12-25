@@ -682,8 +682,11 @@ class PlaceManager:
             elif row.state in ("on", "paused") and live:
                 if await self._check(place_id, self._template(place_id, row.github, {}), None):
                     await self._set(place_id, state="failed")
-            elif row.state in ("on", "paused"):
+            elif row.state == "on":
                 await self._after_crash(place_id)
+            elif row.state == "paused":  # only a quiet place is paused: no turn to close
+                await self._set(place_id, state="off")
+                logger.info("place_off place=%s why=ended_while_paused", place_id)
             elif live:
                 await self._stop(place_id)
         except docker_gateway.DockerDeferred:

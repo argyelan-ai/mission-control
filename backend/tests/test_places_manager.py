@@ -399,6 +399,18 @@ async def test_a_place_that_ended_by_itself_is_started_once_and_turned_off(rig):
     assert (await row(pid)).state == "off" and docker.status(name) == "exited"
 
 
+async def test_a_place_that_ended_while_paused_is_off_and_not_started(rig):
+    """The machine restarted: nothing was running in it, so nothing to close."""
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    clock.forward(places.QUIET_PAUSE_S + 1)
+    assert (await manager.pause(pid)).status == "done"
+    docker.containers[manager.name(pid)]["State"]["Status"] = "exited"
+    docker.calls.clear()
+    await manager.reconcile()
+    assert (await row(pid)).state == "off" and "start" not in [c[0] for c in docker.calls]
+
+
 async def test_a_turn_that_never_closes_is_turned_off_at_the_limit(rig):
     manager, docker, daemon, guard, clock, runtime = rig
     (pid,) = await _on(manager, runtime)
