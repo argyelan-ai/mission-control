@@ -33,6 +33,8 @@ const PRESS_MAX_MS = 10_000;
 const LOST = ["pointercancel", "blur", "visibilitychange", "pointermove"] as const;
 /** For so long after its size changed the browser still moves things by itself. */
 const RESIZE_MS = 250;
+/** For so long after a jump to the end a view that still glides is not the reader. */
+const GLIDE_MS = 600;
 
 /** The browser rounds what it scrolls. Measured anew every time, a place would creep
  *  by that little with every line that is written. */
@@ -115,14 +117,39 @@ export function useFollow(asks: boolean) {
     noteCard();
   }, [noteCard]);
 
+  /** Until when a jump holds the end, and the frame that gives the scroller back. */
+  const jump = useRef({ until: -Infinity, frame: 0 });
+  /** To the end because the reader asked for it, also out of a view that still glides
+   *  after a flick. iOS goes on with the glide and writes its own place over the new
+   *  one, frame by frame; only a box that cannot scroll makes it stop. So it cannot,
+   *  for two frames. The flick before the tap is no way up any more either. */
+  const jumpToEnd = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    cancelAnimationFrame(jump.current.frame);
+    hand.current = -Infinity;
+    jump.current.until = performance.now() + GLIDE_MS;
+    el.style.overflowY = "hidden";
+    // The browser has to see it before the place is set.
+    void el.offsetHeight;
+    toEnd();
+    jump.current.frame = requestAnimationFrame(() => {
+      jump.current.frame = requestAnimationFrame(() => {
+        el.style.overflowY = "";
+        if (performance.now() < jump.current.until) toEnd();
+      });
+    });
+  }, [toEnd]);
+  useEffect(() => () => cancelAnimationFrame(jump.current.frame), []);
+
   /** The person's own message that has just been sent. */
   const mine = useRef<{ id: string; el: Element; until: number } | null>(null);
   /** Who sends something sees it: to the end, once, and then a card holds again. */
   const sent = useCallback(() => {
-    toEnd();
+    jumpToEnd();
     const own = [...(content.current?.querySelectorAll("article[data-message]") ?? [])].at(-1);
     mine.current = own ? { id: own.getAttribute("data-message")!, el: own, until: performance.now() + SENT_MS } : null;
-  }, [toEnd]);
+  }, [jumpToEnd]);
   /** Its bubble is drawn anew when the server has it. It is away for a moment then,
    *  and the view does not reach that far any more. */
   const isDrawnAnew = () => {
@@ -204,6 +231,8 @@ export function useFollow(asks: boolean) {
     /** No neighbour can give away more room than it has. */
     const whole = el.closest("[data-conversation]");
     const onScroll = () => {
+      // What is left of a glide, just after a jump to the end.
+      if (performance.now() < jump.current.until && el.scrollHeight - el.clientHeight - el.scrollTop > 1) return toEnd();
       // Its own correction: what grew meanwhile still has to be evened out, so
       // the places held stay the old ones.
       const own = Math.abs(el.scrollTop - last.current.top) < 1;
@@ -264,6 +293,7 @@ export function useFollow(asks: boolean) {
       if (e.type === "pointerdown" && !onBar(e as PointerEvent)) return;
       if (e.type === "pointermove" && !(e as PointerEvent).buttons) return;
       hand.current = performance.now();
+      jump.current.until = -Infinity;
     };
     for (const by of HANDS) el.addEventListener(by, onHand, { passive: true });
     /** The bar at the side: who holds that moves the view, and wants to. */
@@ -375,5 +405,5 @@ export function useFollow(asks: boolean) {
   }), [note, follow, keep]);
 
   const isReading = useCallback(() => !following.current, []);
-  return { box, content, atEnd, toEnd, sent, isReading, anchor, keep };
+  return { box, content, atEnd, jumpToEnd, sent, isReading, anchor, keep };
 }

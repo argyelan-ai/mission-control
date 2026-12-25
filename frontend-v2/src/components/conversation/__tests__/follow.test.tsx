@@ -185,6 +185,70 @@ it("an answer written into the field is sent by the operator too", async () => {
 /** A scroll event of the browser, without anything else before the next frame. */
 const event = () => fireEvent.scroll(document.querySelector("[data-scroller]")!);
 
+describe("the way to the end out of a view that still glides", () => {
+  const scroller = () => document.querySelector<HTMLElement>("[data-scroller]")!;
+  /** As iOS does it: after a flick every frame writes its own place over whatever was
+   *  set, until the box cannot scroll. */
+  const flick = async (from: number) => {
+    fireEvent.touchMove(scroller());
+    await scrollTo(from);
+    let at = from;
+    const step = () => {
+      if (scroller().style.overflowY === "hidden") return;
+      at -= 20;
+      top = at;
+      fireEvent.scroll(scroller());
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  const toEnd = () => fireEvent.click(screen.getByRole("button", { name: en.conversation.toEnd }));
+
+  it("one tap stops the glide, goes to the end and stays there", async () => {
+    await show();
+    await flick(1500);
+    await tick(100);
+    expect(top).toBeLessThan(1500);
+    toEnd();
+    // Longer than the jump holds the end: the glide itself has to be over.
+    await tick(1000);
+    expect(top).toBe(end());
+    expect(screen.queryByRole("button", { name: en.conversation.toEnd })).toBeNull();
+    await grow(200);
+    expect(top).toBe(end());
+  });
+
+  it("the box can scroll again right after", async () => {
+    await show();
+    await scrollTo(1000);
+    toEnd();
+    expect(scroller().style.overflowY).toBe("hidden");
+    await tick(100);
+    expect(scroller().style.overflowY).toBe("");
+  });
+
+  it("a last piece of the glide that comes after the tap does not count as going up", async () => {
+    await show();
+    fireEvent.touchMove(scroller());
+    await scrollTo(1500);
+    toEnd();
+    await scrollTo(1480);
+    expect(top).toBe(end());
+  });
+
+  it("a new finger right after the jump is the reader again", async () => {
+    await show();
+    await scrollTo(1000);
+    toEnd();
+    await tick(100);
+    fireEvent.touchMove(scroller());
+    await scrollTo(1800);
+    expect(top).toBe(1800);
+    await grow(100);
+    expect(top).toBe(1800);
+  });
+});
+
 describe("what the browser moves is not the reader", () => {
   it("the field is measured and the answer grows before the scroll event: it goes on following", async () => {
     await show();
