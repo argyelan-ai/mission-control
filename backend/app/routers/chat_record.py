@@ -6,8 +6,9 @@ plan, delete / restore, clear / unclear): admins, the same role the agent chat's
 harness side (omp bridge after ACP ``session/new``, the Claude start
 script) holds an agent token, not a user JWT: ``/agent/me/chats/…`` are the
 pin and resume twins for it, scope ``chat:write`` for the pin, and only the
-calling agent's own chats exist there. The privacy gate of the
-transcript adapters (``transcript_allowed``) runs when an event is WRITTEN
+calling agent's own chats exist there. A chat's place (ADR-121 §5) calls
+them with a place token, which reaches only its own chat and no other route.
+The privacy gate of the transcript adapters (``transcript_allowed``) runs when an event is WRITTEN
 (importer, live sink); what is in the record stays readable here. While ``CHAT_RECORD_ENABLED`` is off every route
 answers 404 ``{"reason": "chat_record_disabled"}`` — the record does not exist
 for the product until the flag is on. The two lists (``GET /chats``,
@@ -27,11 +28,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.auth import Role, require_agent, require_role
+from app.auth import Role, require_role
 from app.config import settings
 from app.models.chat_record import Chat
 from app.database import get_session, release_session
-from app.scopes import Scope, require_any_scope
+from app.scopes import Scope, require_agent_or_place
 from app.services import (
     chat_journals,
     chat_record,
@@ -818,13 +819,21 @@ async def get_record_chat_resume(
 # ── Harness side (agent token) ───────────────────────────────────────────
 
 
-async def _own_chat(session: AsyncSession, agent, chat_id: uuid.UUID):
+async def _own_chat(session: AsyncSession, caller, chat_id: uuid.UUID):
     """A chat on the calling agent's harness — any other chat is 404, so an
-    agent cannot probe or move another agent's record."""
+    agent cannot probe or move another agent's record. A place token
+    (ADR-121 §5) owns only the one chat whose ``place_id`` is its place,
+    whatever the path says; the agent rule does not apply to it. Deleted
+    chats are gone for both, archived ones stay, as for agents before."""
+    from app.models.chat_place import ChatPlace
     from app.models.chat_record import Chat
 
     chat = await session.get(Chat, chat_id)
-    if chat is None or chat.legacy_agent_id != agent.id or chat.deleted_at is not None:
+    if isinstance(caller, ChatPlace):
+        owner_ok = chat is not None and chat.place_id == caller.id
+    else:
+        owner_ok = chat is not None and chat.legacy_agent_id == caller.id
+    if not owner_ok or chat.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Chat not found")
     return chat
 
@@ -833,7 +842,7 @@ async def _own_chat(session: AsyncSession, agent, chat_id: uuid.UUID):
 async def agent_pin_chat_session(
     chat_id: uuid.UUID,
     body: PinBody,
-    agent=Depends(require_any_scope(Scope.CHAT_WRITE, Scope.CHAT_SESSION)),
+    agent=Depends(require_agent_or_place(Scope.CHAT_WRITE, Scope.CHAT_SESSION)),
     session: AsyncSession = Depends(get_session),
 ):
     """The harness reports the native session it opened for this chat (omp:
@@ -851,7 +860,7 @@ async def agent_pin_chat_session(
 @router.get("/agent/me/chats/{chat_id}/resume")
 async def agent_chat_resume(
     chat_id: uuid.UUID,
-    agent=Depends(require_agent),
+    agent=Depends(require_agent_or_place()),
     session: AsyncSession = Depends(get_session),
 ):
     """How the harness puts this chat's own session in front of the model
@@ -866,7 +875,7 @@ async def agent_report_switch_result(
     chat_id: uuid.UUID,
     event_id: uuid.UUID,
     body: SwitchResultBody,
-    agent=Depends(require_any_scope(Scope.CHAT_WRITE, Scope.CHAT_SESSION)),
+    agent=Depends(require_agent_or_place(Scope.CHAT_WRITE, Scope.CHAT_SESSION)),
     session: AsyncSession = Depends(get_session),
 ):
     """The harness side reports how a restart ended: ``done`` once the new

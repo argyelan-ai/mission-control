@@ -7,9 +7,11 @@ its TOOLS.md.
 """
 from enum import StrEnum
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Security, status
+from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.auth import require_agent, require_user_or_agent
+from app.auth import _authenticate_agent, bearer_scheme, require_agent, require_user_or_agent
+from app.database import get_session
 
 
 class Scope(StrEnum):
@@ -309,14 +311,52 @@ def require_any_scope(*scopes: Scope):
     ADR-110 §4: the two own-chat routes accept ``chat:write`` or the narrow
     ``chat:session``."""
     async def _check(agent=Depends(require_agent)):
-        effective = get_agent_effective_scopes(agent)
-        if not any(s.value in effective for s in scopes):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Missing scopes: one of {', '.join(s.value for s in scopes)}",
-            )
+        _check_any_scope(agent, scopes)
         return agent
     _check.scope_options = tuple(frozenset({s.value}) for s in scopes)
+    return _check
+
+
+def _check_any_scope(agent, scopes: tuple[Scope, ...]) -> None:
+    effective = get_agent_effective_scopes(agent)
+    if not any(s.value in effective for s in scopes):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Missing scopes: one of {', '.join(s.value for s in scopes)}",
+        )
+
+
+def require_agent_or_place(*scopes: Scope):
+    """ADR-121 §5: the harness routes of a chat take an agent token (with
+    one of ``scopes``, if any are named — the same check as
+    :func:`require_any_scope`) or a place token, answered with its
+    ``ChatPlace`` row. The route's place check (``chat_record._own_chat``)
+    keeps a place to its own chat.
+
+    The only dependency that accepts a place token. Every other agent
+    dependency resolves through ``auth._resolve_agent_from_token``, which
+    refuses one; the routes carrying this one are exactly
+    ``sealed_routes.PLACE_TOKEN_ROUTES``."""
+    from app.services import place_tokens
+
+    async def _check(
+        credentials=Security(bearer_scheme),
+        session: AsyncSession = Depends(get_session),
+    ):
+        raw = credentials.credentials if credentials else None
+        if place_tokens.is_place_token(raw):
+            place = await place_tokens.resolve(session, raw)
+            if place is None:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid place token")
+            return place
+        agent = await _authenticate_agent(session, credentials)
+        if scopes:
+            _check_any_scope(agent, scopes)
+        return agent
+    _check.accepts_agent_tokens = True
+    _check.accepts_place_tokens = True
+    if scopes:
+        _check.scope_options = tuple(frozenset({s.value}) for s in scopes)
     return _check
 
 
