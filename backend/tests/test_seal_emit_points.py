@@ -364,6 +364,7 @@ def test_live_step_of_an_open_file(tmp_path, sealed):
 #: "non-emitting: …": the site never parses or emits text.
 ADAPTER_FOR_SITES: dict[tuple[str, str], str] = {
     ("services/chat_journals.py", "_journals_of"): "finds journals; each line passes seal_event in _source",
+    ("services/chat_journals.py", "_source"): "non-emitting: only the folder the journal must lie in; each line passes seal_event in prepare",
     ("services/chat_journals.py", "old_copies"): "non-emitting: finds today's copies; the import reads and seals them",
     ("services/chat_journals.py", "_keys_of"): "snapshot; reads keys only, no text leaves it",
     ("services/chat_journals.py", "writes_one"): "non-emitting: whether the harness has journals; of the program's answer only yes or no is used",
