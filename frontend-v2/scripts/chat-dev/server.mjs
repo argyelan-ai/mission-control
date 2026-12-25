@@ -13,6 +13,9 @@
  * The browser talks to it directly: Next's development proxy keeps a stream
  * open towards the browser after the server behind it has gone.
  *
+ * Dictation with ElevenLabs goes to `scripts/chat-dev/fake-elevenlabs.mjs`
+ * (`--eleven http://127.0.0.1:8098`), never to ElevenLabs.
+ *
  * Chats: `weather-running`, `weather-done`, `playground` (a made-up agent
  * answers; see `play`), `empty`, `long`, and every recorded conversation as
  * `rec-<name>`. `POST /__dev/<what>` causes trouble on purpose (see `dev`).
@@ -26,6 +29,9 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const arg = (name, fallback) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
 const PORT = Number(arg("--port", 8099));
+/** The ElevenLabs stand-in (scripts/chat-dev/fake-elevenlabs.mjs) and the key it wants. */
+const ELEVEN = arg("--eleven", "http://127.0.0.1:8098");
+const ELEVEN_KEY = arg("--eleven-key", "fake-key");
 const TEXTS = JSON.parse(readFileSync(arg("--texts", join(HERE, "texts.json")), "utf8"));
 const RECORDED = join(HERE, "../../src/lib/chatCore/__fixtures__/recorded");
 const PING_MS = 15_000;
@@ -367,6 +373,7 @@ async function next(chat) {
 // ── chats to look at ──────────────────────────────────────────────────────
 
 const chats = new Map();
+let created = 0;
 const add = (id, title) => {
   const c = new Chat(id, title);
   chats.set(id, c);
@@ -446,32 +453,115 @@ function reset() {
 /** `down`: no answer at all. `faults`: what the next matching requests get. */
 const trouble = { down: false, faults: [], delay: 0 };
 
-/** Dictation (ADR-120): the three routes of the real backend, with answers that
+/** Dictation (ADR-120): the routes of the real backend, with answers that
  *  can be set through `__dev/speech`. `proxy`: the base address of a real speech
- *  service (…/v1); the recording then goes there for real. */
-const SPEECH_START = { available: true, fail: 0, text: "Also bitte prüf noch äh den Healthcheck", empty: false, clean: "Bitte prüf den Healthcheck.", cleanStatus: "cleaned", cleanReason: null, delay: 0, max: 600, proxy: null }; // lang-de-ok
+ *  service (…/v1); the recording then goes there for real. `elevenKey: false`:
+ *  no ElevenLabs key is stored. ElevenLabs itself is the stand-in at `ELEVEN`. */
+const SPEECH_START = { available: true, fail: 0, text: "Also bitte prüf noch äh den Healthcheck", empty: false, clean: "Bitte prüf den Healthcheck.", cleanStatus: "cleaned", cleanReason: null, delay: 0, max: 600, proxy: null, tts: null, ttsDelay: 0, ttsProxy: null, ttsSeconds: 6, elevenKey: true }; // lang-de-ok
 const speech = { ...SPEECH_START, calls: [] };
 async function dictation(req, res, path, url, raw) {
   const last = path[4] ?? "";
   if (speech.delay) await sleep(speech.delay);
-  if (req.method === "GET" && last === "status") return json(res, 200, { available: speech.available, provider: "local", max_seconds: speech.max });
+  const provider = url.searchParams.get("provider") || "local";
+  if (req.method === "GET" && last === "providers") return json(res, 200, { default: "local", providers: [{ name: "elevenlabs", where: "cloud", live: true }, { name: "local", where: "home", live: false }] });
+  if (req.method === "GET" && last === "status") {
+    if (provider === "elevenlabs") return json(res, 200, { available: speech.elevenKey, provider, max_seconds: speech.max, live: true, where: "cloud", ...(speech.elevenKey ? {} : { reason: "key_missing" }) });
+    if (provider !== "local") return json(res, 200, { available: false, provider, max_seconds: speech.max, reason: "provider_unknown" });
+    return json(res, 200, { available: speech.available, provider: "local", max_seconds: speech.max, live: false, where: "home" });
+  }
+  if (req.method === "POST" && last === "live-token") {
+    // Like the backend: the key goes to ElevenLabs (here: its stand-in), the browser gets a token.
+    if (provider !== "elevenlabs") return json(res, 409, { detail: { reason: "not_live" } });
+    if (!speech.elevenKey) return json(res, 503, { detail: { reason: "key_missing" } });
+    const r = await fetch(`${ELEVEN}/v1/single-use-token/realtime_scribe?max_session_duration_seconds=${speech.max}`, { method: "POST", headers: { "xi-api-key": ELEVEN_KEY } }).catch(() => null);
+    if (!r) return json(res, 503, { detail: { reason: "service_unreachable" } });
+    const refused = { 401: [502, "key_refused"], 403: [502, "key_refused"], 402: [429, "quota_used_up"], 429: [429, "service_busy"] }[r.status];
+    if (refused) return json(res, refused[0], { detail: { reason: refused[1] } });
+    if (!r.ok) return json(res, 503, { detail: { reason: "service_unreachable" } });
+    const { token } = await r.json();
+    return json(res, 200, { provider, token, url: `${ELEVEN.replace(/^http/, "ws")}/v1/speech-to-text/realtime`, model_id: "scribe_v3_live", expires_in_s: 900, max_seconds: speech.max });
+  }
   if (req.method === "POST" && last === "cleanup") {
     const body = JSON.parse(raw.toString("utf8") || "{}");
     speech.calls.push({ what: "cleanup", language: body.language, chars: String(body.text ?? "").length });
     return json(res, 200, speech.cleanStatus === "cleaned" ? { text: speech.clean, status: "cleaned", reason: null } : { text: body.text, status: speech.cleanStatus, reason: speech.cleanReason });
   }
   if (req.method === "POST" && last === "") {
-    speech.calls.push({ what: "transcribe", duration_ms: Number(url.searchParams.get("duration_ms")), language: url.searchParams.get("language"), bytes: raw.length, type: String(req.headers["content-type"]).split(";")[0] });
+    const call = { what: "transcribe", at: Date.now(), interim: url.searchParams.get("interim") === "true", duration_ms: Number(url.searchParams.get("duration_ms")), language: url.searchParams.get("language"), bytes: raw.length, type: String(req.headers["content-type"]).split(";")[0] };
+    speech.calls.push(call);
     if (speech.fail > 0) {
       speech.fail--;
       return json(res, 502, { detail: { reason: "transcription_failed" } });
     }
+    if (provider === "elevenlabs") {
+      const form = await new Response(raw, { headers: { "content-type": req.headers["content-type"] } }).formData();
+      const out = new FormData();
+      out.append("model_id", "scribe_v3");
+      out.append("file", form.get("file"), "dictation.webm");
+      if (url.searchParams.get("language")) out.append("language_code", url.searchParams.get("language"));
+      const r = await fetch(`${ELEVEN}/v1/speech-to-text`, { method: "POST", headers: { "xi-api-key": ELEVEN_KEY }, body: out }).catch(() => null);
+      if (!r?.ok) return json(res, 503, { detail: { reason: "service_unreachable" } });
+      return json(res, 200, { text: String((await r.json()).text ?? "").trim(), provider });
+    }
     if (speech.proxy) {
-      const r = await fetch(`${speech.proxy}/audio/transcriptions`, { method: "POST", headers: { "content-type": req.headers["content-type"] }, body: raw });
+      // Like the real backend: the file, the model field and the language as a field.
+      const form = await new Response(raw, { headers: { "content-type": req.headers["content-type"] } }).formData();
+      const file = form.get("file");
+      const out = new FormData();
+      out.append("file", file, file.name);
+      out.append("model", "");
+      if (url.searchParams.get("language")) out.append("language", url.searchParams.get("language"));
+      const r = await fetch(`${speech.proxy}/audio/transcriptions`, { method: "POST", body: out });
       const said = await r.json().catch(() => ({}));
+      call.ms = Date.now() - call.at;
+      call.text = String(said.text ?? "").trim();
       return json(res, r.ok ? 200 : 502, r.ok ? { text: String(said.text ?? "").trim(), provider: "local" } : { detail: { reason: "transcription_failed" } });
     }
     return json(res, 200, speech.empty ? { text: "", provider: "local", empty: true } : { text: speech.text, provider: "local" });
+  }
+  return json(res, 404, {});
+}
+
+/** Reading aloud (ADR-120): the two routes of the real backend. `__dev/speech`
+ *  sets `tts` (a reason code the service refuses with, e.g. `service_off`),
+ *  `ttsDelay` (ms) and `ttsSeconds` (length of the tone it makes); `ttsProxy`
+ *  is the base address of a real speech service (…/v1): the text then goes
+ *  there for real. Unlike the real route this stand-in does not clean the text. */
+const TTS_STATUS = { service_off: 503, service_slow: 503, provider_unknown: 503, speech_failed: 502, too_long: 413, nothing_to_say: 422 };
+/** A quiet tone of a few seconds as a wav file: enough to hear that something plays. */
+function tone(seconds) {
+  const rate = 8000;
+  const n = Math.round(seconds * rate);
+  const buf = Buffer.alloc(44 + n);
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + n, 4);
+  buf.write("WAVEfmt ", 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate, 28);
+  buf.writeUInt16LE(1, 32);
+  buf.writeUInt16LE(8, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(n, 40);
+  for (let i = 0; i < n; i++) buf[44 + i] = 128 + Math.round(6 * Math.sin((2 * Math.PI * 220 * i) / rate));
+  return buf;
+}
+async function reading(req, res, path, raw) {
+  const last = path[4] ?? "";
+  if (speech.ttsDelay) await sleep(speech.ttsDelay);
+  if (req.method === "GET" && last === "status") return json(res, 200, { available: !speech.tts, provider: "local", max_chars: 6000 });
+  if (req.method === "POST" && last === "") {
+    const body = JSON.parse(raw.toString("utf8") || "{}");
+    speech.calls.push({ what: "speech", language: body.language, chars: String(body.text ?? "").length, text: body.text });
+    if (speech.tts) return json(res, TTS_STATUS[speech.tts] ?? 502, { detail: { reason: speech.tts } });
+    if (speech.ttsProxy) {
+      const r = await fetch(`${speech.ttsProxy}/audio/speech`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: body.text }) }).catch(() => null);
+      if (!r?.ok) return json(res, 503, { detail: { reason: "service_off" } });
+      return res.writeHead(200, { "content-type": "audio/wav", "cache-control": "no-store" }).end(Buffer.from(await r.arrayBuffer()));
+    }
+    return res.writeHead(200, { "content-type": "audio/wav", "cache-control": "no-store" }).end(tone(speech.ttsSeconds));
   }
   return json(res, 404, {});
 }
@@ -484,7 +574,7 @@ const dev = {
     Object.assign(speech, SPEECH_START, { calls: [] });
     reset();
   },
-  /** What the dictation routes answer from now on (see `speech`). */
+  /** What the dictation and reading-aloud routes answer from now on (see `speech`). */
   speech: (set) => (Object.assign(speech, set), speech),
   /** Nobody answers, and every open connection breaks. */
   down: ({ on }) => {
@@ -492,6 +582,8 @@ const dev = {
     if (on) for (const c of chats.values()) for (const s of [...c.streams]) s.cut();
   },
   files: () => ({}),
+  /** How many chats `POST /chat-record/chats` made since the start. */
+  created: () => ({ created }),
   rename: ({ chat, title }) => chats.get(chat).setState({ title }),
   /** Three other chats of the agent work: there is no place for one more. */
   fill: () => ((trouble.full = true), { count: 3, called: [TEXTS.title, "A very long title"] }),
@@ -782,7 +874,38 @@ const server = createServer(async (req, res) => {
   if (trouble.down) return req.socket.destroy();
   if (url.pathname === "/api/v1/auth/stream-ticket") return json(res, 200, { ticket: randomUUID(), expires_in: 60 });
   if (path.slice(0, 4).join("/") === "api/v1/chat/dictation") return dictation(req, res, path, url, raw);
+  if (path.slice(0, 4).join("/") === "api/v1/chat/speech") return reading(req, res, path, raw);
   if (url.pathname === "/api/v1/chat-dev/chats") return json(res, 200, [...chats.keys()]);
+  // A chat that is not made yet asks the agent (`/chat-record/new-chat/{agent}/…`):
+  // here the agent is the chat "empty", which has not begun. Its files go with
+  // the chat that is made, as the real server keeps them by agent.
+  if (path.slice(0, 4).join("/") === "api/v1/chat-record/new-chat") {
+    const [, , , , , what, ...more] = path;
+    const empty = chats.get("empty");
+    if (trouble.delay) await sleep(trouble.delay);
+    if (what === "state") return json(res, 200, { ...empty.state, rev: 1 });
+    const [status, body] = await command(req, empty, [what, ...more], raw);
+    return json(res, status, status >= 400 ? { detail: body } : body);
+  }
+  // `POST /chat-record/chats`: makes a chat ("created" counts how many).
+  if (url.pathname === "/api/v1/chat-record/chats" && req.method === "POST") {
+    if (trouble.delay) await sleep(trouble.delay);
+    const fault = trouble.faults.find((f) => f.times > 0 && f.match === "create");
+    if (fault) {
+      fault.times--;
+      return json(res, fault.status, { detail: { reason: fault.reason } });
+    }
+    const asked = JSON.parse(raw.toString() || "{}").id;
+    // The same id again is the chat that exists, as the real server does it.
+    if (asked && chats.has(asked)) return json(res, 201, { id: asked, title: null, legacyAgentId: "a1", core: true });
+    created++;
+    const id = asked ?? `made-${randomUUID().slice(0, 8)}`;
+    const c = new Chat(id, null);
+    const empty = chats.get("empty");
+    for (const [k, f] of empty.files) (c.files.set(k, f), c.bytes.set(k, empty.bytes.get(k)));
+    chats.set(id, c);
+    return json(res, 201, { id, title: null, legacyAgentId: "a1", core: true });
+  }
   if (path.slice(0, 4).join("/") !== "api/v1/chat-record/chats") return json(res, 404, {});
   if (trouble.delay) await sleep(trouble.delay);
   const [, , , , chatId, ...rest] = path;

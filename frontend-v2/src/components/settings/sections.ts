@@ -25,7 +25,6 @@ import {
   Info,
   DollarSign,
   MessageSquare,
-  MessagesSquare,
   Send,
   BrainCircuit,
   Bot,
@@ -66,8 +65,7 @@ export const SECTIONS: SettingsSection[] = [
   { id: "security", labelKey: "sections.security", icon: Shield, group: "account" },
   { id: "appearance", labelKey: "sections.appearance", icon: Palette, group: "account" },
   { id: "language", labelKey: "sections.language", icon: Languages, group: "account" },
-  // One person's preview of the new chat view (hooks/useChatViewPreview.ts).
-  { id: "chat-view", labelKey: "sections.chatView", icon: MessagesSquare, group: "account", adminOnly: true },
+  { id: "speech", labelKey: "sections.speech", icon: Mic, group: "account" },
   { id: "shortcuts", labelKey: "sections.shortcuts", icon: Keyboard, group: "account" },
   { id: "autonomy", labelKey: "sections.autonomy", icon: SlidersHorizontal, group: "fleet", adminOnly: true },
   { id: "intelligence", labelKey: "sections.intelligence", icon: Zap, group: "fleet", adminOnly: true },

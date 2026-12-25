@@ -11,6 +11,7 @@ import type { Agent } from "@/lib/types";
 // the last-viewed agent from localStorage, with ?agent=<id> (from the
 // Agents list "open session" button) taking precedence.
 const nav = vi.hoisted(() => ({
+  pathname: "/sessions",
   searchParamsString: "",
   replaced: [] as string[],
   pushed: [] as string[],
@@ -39,11 +40,13 @@ const core = vi.hoisted(() => ({ send: vi.fn((_c: string, _t: string) => Promise
 vi.mock("@/lib/coreChatStart", () => ({ sendIntoCoreChat: (c: string, t: string, _f?: unknown, sig?: AbortSignal) => (core.signals.push(sig), core.send(c, t)), forgetCoreSend: (c: string, t: string) => core.forget(c, t) }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(nav.searchParamsString),
-  usePathname: () => "/sessions",
+  usePathname: () => nav.pathname,
   // Like Next: replace()/push() change what useSearchParams reports.
   useRouter: () => ({
-    replace: (url: string) => { nav.replaced.push(url); nav.searchParamsString = url.split("?")[1] ?? ""; },
-    push: (url: string) => { nav.pushed.push(url); nav.searchParamsString = url.split("?")[1] ?? ""; },
+    // An address of another page (`/chat…`) leaves this page: Next unmounts
+    // it, so what the page reads must not change here.
+    replace: (url: string) => { nav.replaced.push(url); if (!url.startsWith("/chat")) nav.searchParamsString = url.split("?")[1] ?? ""; },
+    push: (url: string) => { nav.pushed.push(url); if (!url.startsWith("/chat")) nav.searchParamsString = url.split("?")[1] ?? ""; },
     back: () => { nav.backs += 1; },
   }),
 }));
@@ -53,7 +56,7 @@ vi.mock("next/navigation", () => ({
 // keeps this test focused on SessionsPage's own logic instead of AppShell's
 // auth/localStorage/SSE dependency chain.
 vi.mock("@/components/layout/AppShell", () => ({
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  default: ({ children, bleed }: { children: React.ReactNode; bleed?: boolean }) => <div data-bleed={bleed ? "true" : undefined}>{children}</div>,
 }));
 
 // useTerminalRemountSignal opens a real EventSource per selected agent —
@@ -103,6 +106,17 @@ vi.mock("@/components/chat/TerminalPanel", async () => {
 // `centerView`/`onCenterViewChange` for the page-level tests below, which
 // only care that sessions/page.tsx computes and wires those props/persists
 // them correctly — not how ChatView renders once it has them.
+// The new chat view: this page only has to hand it the right agent, the lead
+// (chip) and the way to open the made chat. How it looks is its own tests'.
+vi.mock("@/components/conversation/ConversationView", () => ({
+  ConversationView: ({ chatId, lead, onOpenChat, onBack, draft }: { chatId: string; lead?: unknown; onOpenChat?: (id: string) => void; onBack?: () => void; draft?: { lead?: React.ReactNode } }) => (
+    <section data-testid="new-view" data-chat={chatId}>
+      {draft?.lead}
+      <button onClick={() => onOpenChat?.("chat-7")}>Made</button>
+      <button onClick={() => onBack?.()}>Back</button>
+    </section>
+  ),
+}));
 vi.mock("@/components/chat/ChatView", () => ({
   ChatView: ({
     agent,
@@ -322,10 +336,19 @@ function mkAgent(
 
 // Returns the QueryClient alongside the render result so a test can force a
 // refetch deterministically instead of waiting out `refetchInterval`.
+/** The record's list has answered: an address that names a chat waits for it. */
+let lastQc: QueryClient | null = null;
+async function listAnswered() {
+  await waitFor(() => expect(lastQc?.getQueryState(RECORD_CHATS_QUERY_KEY)?.status).toBe("success"));
+  // and the page has taken the address (its effect runs after the answer)
+  await new Promise((r) => setTimeout(r, 20));
+}
+
 function renderPage() {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  lastQc = qc;
   return {
     ...render(
       <QueryClientProvider client={qc}>
@@ -1169,7 +1192,7 @@ describe("SessionsPage — islands sit a step above the page ground", () => {
 
     // Operator finding 2026-08-18: the page background must not paint an opaque
     // surface of its own. When it did (bgDeep), it painted over the app background including the
-    // AmbientBackground gradient and stood as hard black around the islands.
+    // old ambient gradient and stood as hard black around the islands.
     // The background stays transparent, the island keeps its tone step.
     const ground = chat.parentElement?.parentElement as HTMLElement;
     expect(ground.style.background).toBe("");
@@ -1211,6 +1234,8 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
       mkAgent({ id: "agent-2", name: "Agent Two", can_start_chat: true }),
     ]);
     vi.spyOn(api.agents, "listHostSessions").mockResolvedValue([]);
+    // The record answers (no chat of the core): a link to a chat opens it as today.
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [], enabled: true });
   });
 
   afterEach(() => {
@@ -1228,6 +1253,7 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     await screen.findAllByText("Agent One");
 
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
     expect(isHidden(list())).toBe(true);
   });
 
@@ -1285,6 +1311,7 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     await screen.findAllByText("Agent Two");
 
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
     expect(isHidden(list())).toBe(true);
   });
 
@@ -1302,6 +1329,7 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
       </QueryClientProvider>,
     );
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
     expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem("mc-recent-chats") ?? "[]")[0]).toMatchObject({ kind: "agent", id: "agent-2" });
   });
@@ -1326,6 +1354,7 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     nav.searchParamsString = "agent=agent-2";
     renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
 
     await user.click(screen.getByRole("button", { name: "Stub Back" }));
     expect(isHidden(list())).toBe(false);
@@ -1341,6 +1370,7 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     nav.searchParamsString = "agent=agent-2";
     const view = renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
 
     await user.click(screen.getByRole("button", { name: "Stub Back" }));
     expect(isHidden(chat())).toBe(true);
@@ -1358,6 +1388,7 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     nav.searchParamsString = "agent=agent-2"; // the chip to the same chat
     rerender();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
   });
 
   it("opening a chat from the list remembers it for the Chats tab", async () => {
@@ -1376,6 +1407,7 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     await screen.findAllByText("Agent Two");
 
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
     expect(isHidden(list())).toBe(true);
     expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument();
   });
@@ -1426,6 +1458,7 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "group", id: "g-1" }]));
     renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
     expect(isHidden(list())).toBe(true);
     // the group itself is on screen, after its answer has landed
     expect(await screen.findByTestId("group-chat-view")).toBeInTheDocument();
@@ -1696,34 +1729,6 @@ describe("SessionsPage — New chat draft", () => {
     expect(delivered).toEqual(["Sag PONG", "Zweite Zeile"]);
   }, 10_000);
 
-  it("while the record has not answered yet, the chip claims nothing and a send waits for it", async () => {
-    const user = userEvent.setup();
-    localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "agent-2" }]));
-    let answer: (v: unknown) => void = () => {};
-    vi.spyOn(api.chatRecord, "listChats").mockImplementation(
-      () => new Promise((resolve) => { answer = resolve; }) as never,
-    );
-    const create = vi.spyOn(api.chatRecord, "createChat");
-    const sendText = vi.spyOn(api.chat, "sendText").mockResolvedValue(undefined as never);
-    renderPage();
-    const chip = await chipButton();
-    expect(chip).toHaveTextContent("Nova");
-    expect(chip).not.toHaveTextContent("With Nova");
-    expect(chip).not.toHaveTextContent("New chats are off");
-
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(create).not.toHaveBeenCalled();
-    expect(sendText).not.toHaveBeenCalled();
-
-    // The record says it is off: the line goes quietly into the own chat.
-    answer({ chats: [], enabled: false });
-    await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=agent-2"]));
-    expect(sendText).toHaveBeenCalledWith("agent-2", "Sag PONG");
-    expect(create).not.toHaveBeenCalled();
-    expect(latestToast()).toBeNull();
-  });
-
   it("leaving the page while the chat is made: the late answer does not navigate", async () => {
     const user = userEvent.setup();
     localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "agent-2" }]));
@@ -1742,9 +1747,9 @@ describe("SessionsPage — New chat draft", () => {
   });
 });
 
-// ── The new chat view (preview): its door and where "New chat" begins ────────
+// ── One chat view (the chat core runs): its door and where "New chat" begins ────────
 
-describe("SessionsPage — the new chat view's door (preview)", () => {
+describe("SessionsPage — one chat view (the chat core runs)", () => {
   const latestToast = () => {
     const all = useNotificationStore.getState().notifications;
     return all.length ? all[all.length - 1] : null;
@@ -1755,9 +1760,8 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     legacyAgentId: "agent-2", agentDefault: false, archived: false,
     lastActivityAt: null, createdAt: null, core: false, ...over,
   });
-  let preview: unknown = null;
-
   beforeEach(() => {
+    nav.pathname = "/sessions";
     nav.searchParamsString = "";
     nav.replaced = [];
     nav.pushed = [];
@@ -1768,22 +1772,21 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     core.forget.mockReset();
     core.signals = [];
     core.send.mockResolvedValue(undefined);
-    preview = null;
     installLocalStorageShim();
     localStorage.setItem("mc-recent-chats", JSON.stringify([{ kind: "agent", id: "agent-2" }]));
     useNotificationStore.setState({ notifications: [] });
     useAppStore.setState({ currentUser: { id: "u1", email: "op@example.test", role: "admin" } as never });
     vi.spyOn(api.agents, "listDockerSessions").mockResolvedValue([
-      mkAgent({ id: "agent-2", name: "Nova", harness: "omp", headless_chat: true, can_start_chat: true, container_state: "running" } as never),
+      mkAgent({ id: "agent-2", name: "Nova", harness: "omp", headless_chat: true, can_start_chat: true, can_start_core_chat: true, container_state: "running" } as never),
     ]);
     vi.spyOn(api.agents, "listHostSessions").mockResolvedValue([
       mkAgent({ id: "host-1", name: "Boss", agent_runtime: "host", slug: "boss", last_seen_at: RECENT }),
     ]);
-    vi.spyOn(api.settings, "get").mockImplementation(async (key: string) => ({ key, value: key === "chat.view" ? preview : null }));
     vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [], enabled: true, coreOn: true });
   });
 
   afterEach(() => {
+    nav.pathname = "/sessions";
     useAppStore.setState({ currentUser: null });
     vi.restoreAllMocks();
   });
@@ -1804,8 +1807,7 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9&msg=e-1", "/chat?id=d-2&enter=1"]));
   });
 
-  it("preview on: a core chat's address never shows today's view first (it would drop `&chat=` as missing); it says it is opening", async () => {
-    preview = { preview: true };
+  it("a core chat's address never shows today's view first (it would drop `&chat=` as missing); it says it is opening", async () => {
     let answer: (v: unknown) => void = () => {};
     vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise((r) => { answer = r; }) as never);
     nav.searchParamsString = "agent=agent-2&chat=c-9";
@@ -1818,19 +1820,7 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(screen.queryByText("Chat: Nova")).toBeNull();
   });
 
-  it("preview off and no chat of the core known yet: the address opens today's view AT ONCE, as before; the door moves it only if the list says so later", async () => {
-    let answer: (v: unknown) => void = () => {};
-    vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise((r) => { answer = r; }) as never);
-    nav.searchParamsString = "agent=agent-2&chat=c-9";
-    renderPage();
-    expect(await screen.findByText("Chat: Nova", undefined, { timeout: 500 })).toBeInTheDocument();
-    expect(screen.queryByTestId("door-wait")).toBeNull();
-    answer({ chats: [rec({ core: true })], enabled: true, coreOn: true });
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9"]));
-  });
-
   it("a list that never answers holds the chat at most a moment (2 s), then it opens as today", async () => {
-    preview = { preview: true };
     vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise(() => {}) as never);
     nav.searchParamsString = "agent=agent-2&chat=c-9";
     renderPage();
@@ -1840,15 +1830,175 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(nav.replaced.some((u) => u.startsWith("/chat"))).toBe(false);
   });
 
-  it("the last chat restored on a bare /sessions goes through the door too", async () => {
+  it("with the core running, a /sessions naming no chat restores no last chat: it is the list's", async () => {
     vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({
       chats: [rec({ id: "d-2", agentDefault: true, core: true })],
       enabled: true,
       coreOn: true,
     });
     renderPage();
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=d-2"]));
+    await waitFor(() => expect(nav.replaced).toEqual(["/chats"]));
     expect(screen.queryByText("Chat: Nova")).toBeNull();
+  });
+
+  // ── The start page, the list and "Older chats" ─────────────────────────────
+  it("a /sessions naming no chat opens the chat list, like every start — never a chat (ADR-102, amended 24.12.2026)", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({
+      chats: [
+        rec({ id: "c-old", core: true, lastActivityAt: "2026-12-20T10:00:00Z" }),
+        rec({ id: "c-new", core: true, lastActivityAt: "2026-12-23T10:00:00Z" }),
+        rec({ id: "c-today", core: false, lastActivityAt: "2026-12-24T10:00:00Z" }),
+      ],
+      enabled: true,
+      coreOn: true,
+    });
+    renderPage(); // the last chat remembered is agent-2 (an old chat)
+    await waitFor(() => expect(nav.replaced).toEqual(["/chats"]));
+    expect(screen.queryByText("Chat: Nova")).toBeNull();
+  });
+
+  it("with no chat of the core yet it is the list too (the list says how to begin)", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ core: false })], enabled: true, coreOn: true });
+    renderPage();
+    await waitFor(() => expect(nav.replaced).toEqual(["/chats"]));
+  });
+
+  it("the replaced start page is no page behind the next one: back must not step into nothing", async () => {
+    const { cameFromChatList, noteRoute } = await import("@/lib/chatHistory");
+    noteRoute("/home");
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ id: "c-new", core: true })], enabled: true, coreOn: true });
+    renderPage();
+    await waitFor(() => expect(nav.replaced).toEqual(["/chats"]));
+    noteRoute("/chat?id=c-new"); // a chat opened next notes itself
+    expect(cameFromChatList()).toBe(false);
+  });
+
+  it("after the draft, a /sessions naming nothing opens the list again, never an empty page", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [], enabled: true, coreOn: true });
+    const view = renderPage();
+    await waitFor(() => expect(nav.replaced).toEqual(["/chats"]));
+    const rerender = () =>
+      view.rerender(
+        <QueryClientProvider client={view.qc}>
+          <SessionsPage />
+        </QueryClientProvider>,
+      );
+    nav.searchParamsString = "new=1";
+    rerender(); // the draft
+    nav.searchParamsString = "";
+    rerender();
+    await waitFor(() => expect(nav.replaced).toEqual(["/chats", "/chats"]));
+  });
+
+  it("every fixed agent archived (no agent listed): a /sessions naming nothing still opens the list", async () => {
+    vi.spyOn(api.agents, "listDockerSessions").mockResolvedValue([]);
+    vi.spyOn(api.agents, "listHostSessions").mockResolvedValue([]);
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ id: "c-new", core: true })], enabled: true, coreOn: true });
+    renderPage();
+    await waitFor(() => expect(nav.replaced).toEqual(["/chats"]));
+  });
+
+  it("the core not running: a bare /sessions opens the last chat as before", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ core: true })], enabled: true, coreOn: false });
+    renderPage();
+    expect(await screen.findByText("Chat: Nova")).toBeInTheDocument();
+    expect(nav.replaced.some((u) => u.startsWith("/chat") || u.includes("new=1"))).toBe(false);
+  });
+
+  it("a link to an old chat still opens it, with the core running", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ id: "c-new", core: true })], enabled: true, coreOn: true });
+    nav.searchParamsString = "agent=agent-2";
+    renderPage();
+    expect(await screen.findByText("Chat: Nova")).toBeInTheDocument();
+    expect(nav.replaced.some((u) => u.startsWith("/chat"))).toBe(false);
+  });
+
+  it("the full list of the phone is the list of the core's chats, and the old list stays off it", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ id: "c-new", core: true, title: "Core one" })], enabled: true, coreOn: true });
+    nav.searchParamsString = "all=1";
+    renderPage();
+    expect(await screen.findByTestId("core-chat-list")).toBeInTheDocument();
+    expect(screen.getByTestId("all-chats-title")).toHaveTextContent("All chats");
+    expect(screen.getByTestId("session-list-mobile").querySelector('[data-testid="agent-list"], [data-testid="session-sidebar"]')).toBeNull();
+  });
+
+  it("Older chats shows the old list (agents, groups, heads) with the core running, under its own title", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ id: "c-new", core: true })], enabled: true, coreOn: true });
+    nav.pathname = "/older-chats";
+    renderPage();
+    expect(await screen.findByTestId("all-chats-title")).toHaveTextContent("Older chats");
+    expect(screen.queryByTestId("core-chat-list")).toBeNull();
+    await waitFor(() => expect(screen.getAllByText("Nova").length).toBeGreaterThan(0));
+    expect(nav.replaced).toEqual([]);
+  });
+
+  it("before the record has answered, the full list shows no old list that is swapped a moment later", async () => {
+    nav.searchParamsString = "all=1";
+    vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    expect(await screen.findByTestId("chat-list-pending")).toBeInTheDocument();
+    expect(screen.queryByTestId("core-chat-list")).toBeNull();
+    expect(within(screen.getByTestId("session-list-mobile")).queryAllByText("Nova")).toEqual([]);
+  });
+
+  it("the core runs and one agent can hold its chats: New chat is the new view itself, with no agent to choose and nothing made", async () => {
+    nav.searchParamsString = "new=1";
+    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7" } as never);
+    renderPage();
+    const view = await screen.findByTestId("new-view");
+    expect(view.getAttribute("data-chat")).toBe("new-agent-2");
+    // The frame of /chat: the shell edge to edge, not the sessions page's padded one.
+    expect(view.closest("[data-bleed]")).not.toBeNull();
+    expect(screen.queryByTestId("chat-column")).toBeNull();
+    expect(screen.queryByTestId("agent-chip-button")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Draft Send" })).toBeNull();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("two agents can hold chats of the core: the chip stands in the new view, and picking one changes the chat it makes", async () => {
+    nav.searchParamsString = "new=1";
+    vi.spyOn(api.agents, "listDockerSessions").mockResolvedValue([
+      mkAgent({ id: "agent-2", name: "Nova", harness: "omp", headless_chat: true, can_start_chat: true, can_start_core_chat: true, container_state: "running" } as never),
+      mkAgent({ id: "agent-3", name: "Orion", harness: "omp", headless_chat: true, can_start_chat: true, can_start_core_chat: true, container_state: "running" } as never),
+    ]);
+    renderPage();
+    const view = await screen.findByTestId("new-view");
+    expect(view.getAttribute("data-chat")).toBe("new-agent-2");
+    await userEvent.setup().click(await screen.findByTestId("agent-chip-button"));
+    const rows = within(await screen.findByTestId("agent-chip-menu")).getAllByTestId("agent-chip-row");
+    await userEvent.setup().click(rows.find((r) => r.getAttribute("data-agent") === "agent-3")!);
+    await waitFor(() => expect(screen.getByTestId("new-view").getAttribute("data-chat")).toBe("new-agent-3"));
+  });
+
+  it("the made chat opens in the address of the new view, replacing the draft, so back leads to the list", async () => {
+    nav.searchParamsString = "new=1";
+    renderPage();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Made" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
+    expect(nav.pushed).toEqual([]);
+  });
+
+  it("the core's answer is not known yet: nothing of today's draft shows first", async () => {
+    nav.searchParamsString = "new=1";
+    vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    expect(await screen.findByTestId("new-chat-frame")).toBeInTheDocument();
+    expect(screen.queryByTestId("agent-chip-button")).toBeNull();
+    expect(screen.queryByTestId("new-view")).toBeNull();
+  });
+
+  it("no agent can hold a chat of the core: New chat is today's way, all agents as before", async () => {
+    nav.searchParamsString = "new=1";
+    vi.spyOn(api.agents, "listDockerSessions").mockResolvedValue([
+      mkAgent({ id: "agent-9", name: "Claudia", can_start_chat: true, can_start_core_chat: false, container_state: "running" } as never),
+    ]);
+    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7" } as never);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByTestId("agent-chip-button");
+    await user.click(screen.getByRole("button", { name: "Draft Send" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=agent-9&chat=chat-7"]));
+    expect(create.mock.calls).toEqual([["agent-9"]]);
   });
 
   it("a chat outside the core opens where it did, also when the list cannot be read", async () => {
@@ -1864,8 +2014,7 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(nav.replaced.some((u) => u.startsWith("/chat"))).toBe(false);
   });
 
-  it("preview on, the list fails (503) for an address with a further chat: the address stays, no chat opens, it says so and offers to try again", async () => {
-    preview = { preview: true };
+  it("the list fails (503) for an address with a further chat: the address stays, no chat opens, it says so and offers to try again", async () => {
     const list = vi.spyOn(api.chatRecord, "listChats").mockRejectedValue(new Error("API 503: down"));
     nav.searchParamsString = "agent=agent-2&chat=c-9";
     const user = userEvent.setup();
@@ -1879,20 +2028,8 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9"]));
   });
 
-  it.each([
-    ["the list fails (503)", () => Promise.reject(new Error("API 503: down"))],
-    ["the list never answers", () => new Promise(() => {})],
-  ])("preview off, %s: the address opens the chat at once, as before", async (_name, answer) => {
-    vi.spyOn(api.chatRecord, "listChats").mockImplementation(answer as never);
-    nav.searchParamsString = "agent=agent-2&chat=c-9";
-    renderPage();
-    expect(await screen.findByText("Chat: Nova")).toBeInTheDocument();
-    expect(screen.queryByTestId("door-failed")).toBeNull();
-    expect(screen.queryByTestId("door-wait")).toBeNull();
-    expect(nav.replaced.some((u) => u.startsWith("/chat"))).toBe(false);
-  });
-
-  it("preview off: the draft has no view choice and makes today's chat exactly as before", async () => {
+  it("the core is not running (coreOn false): the draft makes today's chat exactly as before", async () => {
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [], enabled: true, coreOn: false });
     nav.searchParamsString = "new=1";
     const user = userEvent.setup();
     const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7" } as never);
@@ -1905,81 +2042,7 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(core.send).not.toHaveBeenCalled();
   });
 
-  it("preview on: the draft begins a chat in the core by default — made with core:true, first line through the core, opened in the new view", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    const calls: string[] = [];
-    const create = vi.spyOn(api.chatRecord, "createChat").mockImplementation(async (id: string, options?: { core?: boolean }) => {
-      calls.push(`create:${id}:${options?.core === true}`);
-      return { id: "chat-7", core: true } as never;
-    });
-    core.send.mockImplementation(async (chatId: string, text: string) => void calls.push(`core:${chatId}:${text}`));
-    renderPage();
-    const choice = await screen.findByTestId("draft-view-choice");
-    expect(within(choice).getByRole("radio", { name: "New view" })).toHaveAttribute("aria-checked", "true");
-    expect(within(choice).getByRole("radio", { name: "Today's view" })).toHaveAttribute("aria-checked", "false");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
-    expect(calls).toEqual(["create:agent-2:true", "core:chat-7:Sag PONG"]);
-    expect(record.sendToChat).not.toHaveBeenCalled();
-    expect(create).toHaveBeenCalledTimes(1);
-  });
-
-  it("preview on: the made chat goes into the list at once, so /chat shows it without waiting for the list", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", title: "New chat", legacyAgentId: "agent-2", core: true } as never);
-    const { qc } = renderPage();
-    let cached: { chats: { id: string; core?: boolean; legacyAgentId?: string | null }[] } | undefined;
-    core.send.mockImplementation(async () => void (cached = qc.getQueryData(["chat-record", "chats"])));
-    await screen.findByTestId("draft-view-choice");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
-    expect(cached?.chats.find((c) => c.id === "chat-7")).toMatchObject({ core: true, legacyAgentId: "agent-2" });
-  });
-
-  it("preview on: an empty core chat of the agent in the list (another tab's, still uploading) is never taken; the draft makes its own", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ id: "other-1", core: true })], enabled: true, coreOn: true });
-    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
-    renderPage();
-    await screen.findByTestId("draft-view-choice");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(core.send).toHaveBeenCalledWith("chat-7", "Sag PONG");
-    expect(core.send).not.toHaveBeenCalledWith("other-1", expect.anything());
-  });
-
-  it("preview on, the choice on screen, the setting does not answer in time: nothing is sent, the line above the field says so", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    let reads = 0;
-    vi.spyOn(api.settings, "get").mockImplementation(async (key: string) => {
-      if (key !== "chat.view") return { key, value: null } as never;
-      reads += 1;
-      // The first read shows the choice; the fresh one at the send is silent.
-      if (reads > 1) await new Promise(() => {});
-      return { key, value: { preview: true } } as never;
-    });
-    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7" } as never);
-    renderPage();
-    await screen.findByTestId("draft-view-choice");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(record.draftRejected).toBe(1), { timeout: 4000 });
-    expect(screen.getByTestId("draft-refusal")).toHaveTextContent("It couldn't be checked that the new view is on, so nothing was sent.");
-    expect(create).not.toHaveBeenCalled();
-    expect(record.sendToChat).not.toHaveBeenCalled();
-    expect(nav.replaced).toEqual([]);
-  });
-
-  it("preview on, today's chat open from its address: a failed RE-read of the list keeps it open (no notice over it)", async () => {
-    preview = { preview: true };
+  it("today's chat open from its address: a failed RE-read of the list keeps it open (no notice over it)", async () => {
     const list = vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({})], enabled: true, coreOn: true });
     nav.searchParamsString = "agent=agent-2&chat=c-9";
     const { qc } = renderPage();
@@ -1994,120 +2057,6 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     expect(screen.getByText("Chat: Nova")).toBeInTheDocument();
   });
 
-  it("sent before the setting and the list have answered: the send waits for both (bounded), then begins it in the core", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    // A slow server: every request waits until it is ready, then all answer.
-    let settingReady: () => void = () => {};
-    const setting = new Promise<void>((r) => { settingReady = r; });
-    vi.spyOn(api.settings, "get").mockImplementation(async (key: string) => {
-      if (key !== "chat.view") return { key, value: null } as never;
-      await setting;
-      return { key, value: { preview: true } } as never;
-    });
-    let listReady: () => void = () => {};
-    const list = new Promise<void>((r) => { listReady = r; });
-    vi.spyOn(api.chatRecord, "listChats").mockImplementation(async () => {
-      await list;
-      return { chats: [], enabled: true, coreOn: true } as never;
-    });
-    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
-    renderPage();
-    await screen.findByTestId("agent-chip-button");
-    expect(screen.queryByTestId("draft-view-choice")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    settingReady();
-    listReady();
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
-    expect(create.mock.calls).toEqual([["agent-2", { core: true }]]);
-  });
-
-  it("each fresh draft begins with the new view, also after today's was chosen in the last one", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    const page = renderPage();
-    const choice = await screen.findByTestId("draft-view-choice");
-    await user.click(within(choice).getByRole("radio", { name: "Today's view" }));
-    nav.searchParamsString = "agent=agent-2";
-    page.rerender(<QueryClientProvider client={page.qc}><SessionsPage /></QueryClientProvider>);
-    await waitFor(() => expect(screen.queryByTestId("draft-view-choice")).toBeNull());
-    nav.searchParamsString = "new=1";
-    page.rerender(<QueryClientProvider client={page.qc}><SessionsPage /></QueryClientProvider>);
-    const again = await screen.findByTestId("draft-view-choice");
-    expect(within(again).getByRole("radio", { name: "New view" })).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("a first line that hangs: after the creation's own limit the text comes back, and the next send is not held", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      preview = { preview: true };
-      nav.searchParamsString = "new=1";
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
-      core.send.mockImplementationOnce(() => new Promise(() => {}));
-      renderPage();
-      await screen.findByTestId("draft-view-choice");
-      await user.click(screen.getByRole("button", { name: "Draft Send" }));
-      await vi.advanceTimersByTimeAsync(15_500);
-      await waitFor(() => expect(record.draftRejected).toBe(1));
-      expect(latestToast()?.message).toBe("Couldn't start a new chat — your message is back in the input.");
-      expect(latestToast()?.dismissed).toBe(false);
-      // Aborted at the limit, and its message id kept (not forgotten): a late
-      // success the server stored is known as the same message on the repeat.
-      expect(core.signals[0]?.aborted).toBe(true);
-      expect(core.forget).not.toHaveBeenCalled();
-      await user.click(screen.getByRole("button", { name: "Draft Send" }));
-      await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
-      expect(core.forget).toHaveBeenCalledWith("chat-7", "Sag PONG");
-      // The repeat went through: the failure toast no longer stands over the new chat.
-      expect(latestToast()?.dismissed).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("a retry after a failed first line, the preview switched off meanwhile (another tab): the same core chat again, never a second chat in today's view", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
-    core.send.mockRejectedValueOnce(new Error("refused: 503 agent_unreachable"));
-    renderPage();
-    await screen.findByTestId("draft-view-choice");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(record.draftRejected).toBe(1));
-    preview = null; // turned off in another tab: the fresh read at the send says so
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(create).toHaveBeenCalledWith("agent-2", { core: true });
-    expect(record.sendToChat).not.toHaveBeenCalled();
-    expect(core.send).toHaveBeenCalledTimes(2);
-  });
-
-  it("a send that answers after the person left its draft and opened a new one: it never pulls them out of the new draft", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    let answer: (v: unknown) => void = () => {};
-    vi.spyOn(api.chatRecord, "createChat").mockImplementation(() => new Promise((r) => { answer = r; }) as never);
-    const page = renderPage();
-    await screen.findByTestId("draft-view-choice");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    nav.searchParamsString = "all=1";
-    page.rerender(<QueryClientProvider client={page.qc}><SessionsPage /></QueryClientProvider>);
-    nav.searchParamsString = "new=1";
-    page.rerender(<QueryClientProvider client={page.qc}><SessionsPage /></QueryClientProvider>);
-    await screen.findByTestId("chat-view-draft");
-    answer({ id: "chat-7", core: true });
-    await waitFor(() => expect(core.send).toHaveBeenCalledWith("chat-7", "Sag PONG"));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(nav.replaced).toEqual([]);
-    expect(screen.getByTestId("chat-view-draft")).toBeInTheDocument();
-  });
-
   it("a core chat's address typed or bookmarked: the door carries the entry marker, so the phone puts the list beneath the chat", async () => {
     vi.spyOn(chatHistory, "takeDirectLoad").mockReturnValue(true);
     vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ core: true })], enabled: true, coreOn: true });
@@ -2116,108 +2065,50 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9&enter=1"]));
   });
 
-  it("the record's list never answers and a line is sent: after the limit the text comes back, nothing is sent (it never hangs)", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      nav.searchParamsString = "new=1";
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise(() => {}) as never);
-      const create = vi.spyOn(api.chatRecord, "createChat");
-      const plain = vi.spyOn(api.chat, "sendText");
-      renderPage();
-      await screen.findByTestId("chat-view-draft");
-      await user.click(screen.getByRole("button", { name: "Draft Send" }));
-      await vi.advanceTimersByTimeAsync(15_500);
-      await waitFor(() => expect(record.draftRejected).toBe(1));
-      expect(latestToast()?.message).toBe("Couldn't start a new chat — your message is back in the input.");
-      expect(create).not.toHaveBeenCalled();
-      expect(plain).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("a creation that hangs past the limit: the text comes back, and the next send waits for that same creation (never a second chat)", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      preview = { preview: true };
-      nav.searchParamsString = "new=1";
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      let answer: (v: unknown) => void = () => {};
-      const create = vi.spyOn(api.chatRecord, "createChat").mockImplementation(() => new Promise((r) => { answer = r; }) as never);
-      renderPage();
-      await screen.findByTestId("draft-view-choice");
-      await user.click(screen.getByRole("button", { name: "Draft Send" }));
-      await vi.advanceTimersByTimeAsync(15_500);
-      await waitFor(() => expect(record.draftRejected).toBe(1));
-      await user.click(screen.getByRole("button", { name: "Draft Send" }));
-      answer({ id: "chat-7", core: true });
-      await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
-      expect(create).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("the send of the first line refused as unreachable (a 503 from the core's transport): the line above the field says why", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
-    core.send.mockRejectedValueOnce(new Unreachable("HTTP 503", {}, { reason: "agent_unreachable" }));
-    renderPage();
-    await screen.findByTestId("draft-view-choice");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(record.draftRejected).toBe(1));
-    expect(screen.getByTestId("draft-refusal")).toHaveTextContent("The agent didn't answer, so the chat couldn't begin.");
-    expect(latestToast()).toBeNull();
-  });
-
-  it("the same refusal as the transport's Refused (reason in `.reason`): the line says why", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
-    core.send.mockRejectedValueOnce(Object.assign(new Refused(409, "no_journal"), { message: "refused" }));
-    renderPage();
-    await screen.findByTestId("draft-view-choice");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(record.draftRejected).toBe(1));
-    expect(screen.getByTestId("draft-refusal")).toHaveTextContent("This agent keeps no journal");
-  });
-
-  it("an admin's setting not read yet, an address naming a further chat: the door waits for the list (no today's view first)", async () => {
-    let settingAnswer: (v: unknown) => void = () => {};
-    vi.spyOn(api.settings, "get").mockImplementation((key: string) =>
-      key === "chat.view" ? (new Promise((r) => { settingAnswer = r; }) as never) : (Promise.resolve({ key, value: null }) as never),
-    );
-    let listAnswer: (v: unknown) => void = () => {};
-    vi.spyOn(api.chatRecord, "listChats").mockImplementation(() => new Promise((r) => { listAnswer = r; }) as never);
+  it("the door leaves no history entry, so it is no page behind the chat it leads to (else back left the app)", async () => {
+    chatHistory.forgetRoutes();
+    vi.spyOn(chatHistory, "takeDirectLoad").mockReturnValue(true);
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ core: true })], enabled: true, coreOn: true });
     nav.searchParamsString = "agent=agent-2&chat=c-9";
     renderPage();
-    expect(await screen.findByTestId("door-wait")).toBeInTheDocument();
-    expect(screen.queryByText("Chat: Nova")).toBeNull();
-    listAnswer({ chats: [rec({ core: true })], enabled: true, coreOn: true });
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9"]));
-    settingAnswer({ key: "chat.view", value: { preview: true } });
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=c-9&enter=1"]));
+    expect(chatHistory.appPageBehind("/chat?id=c-9&enter=1")).toBe(false);
   });
 
-  it("preview on, today's view picked: today's chat, made as before", async () => {
-    preview = { preview: true };
+  it.each([
+    ["nothing of the app behind: the chat list takes its place", null, 0, ["/chats"]],
+    ["a page of the app behind: back goes there", "/runtimes", 1, []],
+  ])("back from an empty new chat leaves it — %s", async (_name, before, backs, replaced) => {
+    chatHistory.forgetRoutes();
+    if (before) chatHistory.noteRoute(before);
+    nav.backs = 0;
     nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-8" } as never);
     renderPage();
-    await user.click(within(await screen.findByTestId("draft-view-choice")).getByRole("radio", { name: "Today's view" }));
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=agent-2&chat=chat-8"]));
-    expect(create.mock.calls).toEqual([["agent-2"]]);
-    expect(record.sendToChat).toHaveBeenCalledWith("agent-2", "chat-8", "Sag PONG");
-    expect(core.send).not.toHaveBeenCalled();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Back" }));
+    expect(nav.backs).toBe(backs);
+    expect(nav.replaced).toEqual(replaced);
   });
 
-  it("preview on but the core is not on (coreOn false): no choice, today's chat", async () => {
-    preview = { preview: true };
+  it("the draft leaves no history entry when its chat is made: it is no page behind that chat", async () => {
+    chatHistory.forgetRoutes();
+    nav.searchParamsString = "new=1";
+    renderPage();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Made" }));
+    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
+    expect(chatHistory.appPageBehind("/chat?id=chat-7")).toBe(false);
+  });
+
+  it("Older chats opened straight on the phone stands on the chat list, like every page", async () => {
+    vi.spyOn(chatHistory, "takeDirectLoad").mockReturnValue(true);
+    vi.spyOn(chatHistory, "isPhoneViewport").mockReturnValue(true);
+    const stand = vi.spyOn(chatHistory, "standOnList").mockImplementation(() => {});
+    vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [rec({ id: "c-new", core: true })], enabled: true, coreOn: true });
+    nav.pathname = "/older-chats";
+    renderPage();
+    await waitFor(() => expect(stand).toHaveBeenCalledWith("/older-chats"));
+  });
+
+  it("the core is not on (coreOn false): today's chat, nothing else is offered or changed", async () => {
     vi.spyOn(api.chatRecord, "listChats").mockResolvedValue({ chats: [], enabled: true, coreOn: false });
     nav.searchParamsString = "new=1";
     const user = userEvent.setup();
@@ -2226,58 +2117,9 @@ describe("SessionsPage — the new chat view's door (preview)", () => {
     await screen.findByTestId("agent-chip-button");
     await user.click(screen.getByRole("button", { name: "Draft Send" }));
     await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=agent-2&chat=chat-7"]));
-    expect(screen.queryByTestId("draft-view-choice")).toBeNull();
     expect(create.mock.calls).toEqual([["agent-2"]]);
   });
 
-  it("the core switched off between the look and the send: the text comes back and a line above the field says why", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    vi.spyOn(api.chatRecord, "createChat").mockRejectedValue(new Error('API 409: {"detail":{"reason":"core_is_not_on"}}'));
-    renderPage();
-    await screen.findByTestId("draft-view-choice");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(record.draftRejected).toBe(1));
-    expect(screen.getByTestId("draft-refusal")).toHaveTextContent("The new chat view is switched off on the server — your message is back in the input.");
-    expect(latestToast()).toBeNull();
-    expect(nav.replaced).toEqual([]);
-    expect(core.send).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["no_journal", 409, "This agent keeps no journal, so its chat can't begin in the new view. Choose Today's view — your message is back in the input."],
-    ["agent_unreachable", 503, "The agent didn't answer, so the chat couldn't begin. Try again in a moment — your message is back in the input."],
-  ])("the core refuses to begin it (%s): the text comes back and a line above the field says why in words", async (reason, status, words) => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    vi.spyOn(api.chatRecord, "createChat").mockRejectedValue(new Error(`API ${status}: {"detail":{"reason":"${reason}"}}`));
-    renderPage();
-    await screen.findByTestId("draft-view-choice");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(record.draftRejected).toBe(1));
-    expect(screen.getByTestId("draft-refusal")).toHaveTextContent(words);
-    expect(latestToast()).toBeNull();
-    expect(nav.replaced).toEqual([]);
-  });
-
-  it("the first line refused by the core: text back, and the retry reuses the chat made", async () => {
-    preview = { preview: true };
-    nav.searchParamsString = "new=1";
-    const user = userEvent.setup();
-    const create = vi.spyOn(api.chatRecord, "createChat").mockResolvedValue({ id: "chat-7", core: true } as never);
-    core.send.mockRejectedValueOnce(new Error("refused: 503 agent_unreachable"));
-    renderPage();
-    await screen.findByTestId("draft-view-choice");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(record.draftRejected).toBe(1));
-    expect(screen.getByTestId("draft-refusal")).toHaveTextContent("The agent didn't answer, so the chat couldn't begin. Try again in a moment — your message is back in the input.");
-    await user.click(screen.getByRole("button", { name: "Draft Send" }));
-    await waitFor(() => expect(screen.queryByTestId("draft-refusal")).toBeNull());
-    await waitFor(() => expect(nav.replaced).toEqual(["/chat?id=chat-7"]));
-    expect(create).toHaveBeenCalledTimes(1);
-  });
 });
 
 // ── Heads in Chats (heads-sichtbar PR 2) ────────────────────────────────────
@@ -2426,6 +2268,7 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
   let phone = true;
 
   beforeEach(() => {
+    chatHistory.forgetRoutes(); // each case starts as a fresh document
     phone = true;
     useChatDrawerStore.getState().reset();
     nav.searchParamsString = "";
@@ -2467,31 +2310,37 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     rerenderWith(view);
   };
 
-  it("a link from elsewhere (enter=1) turns its one entry into list + chat", async () => {
+  it("a link from elsewhere (enter=1) turns its one entry into list + chat, without a navigation", async () => {
     nav.searchParamsString = "agent=agent-2&enter=1";
-    const view = renderPage();
-    await waitFor(() => expect(nav.replaced).toEqual(["/sessions"]));
-    // Whether the push already happened depends on render timing (shell
-    // review A6: flaky in a full run) — what matters is that nothing but the
-    // chat is ever pushed.
-    expect(nav.pushed.filter((u) => u !== "/sessions?agent=agent-2")).toEqual([]);
-    // The chat stays on screen while the list entry goes in underneath.
+    window.history.replaceState({ __NA: true }, "", "/sessions?agent=agent-2&enter=1");
+    const before = window.history.length;
+    renderPage();
+    // The list written beneath (lib/chatHistory.ts standOnList), the chat on
+    // top without the marker — the router never shows a list in between.
+    await waitFor(() => expect(window.history.length).toBe(before + 1));
+    expect(window.location.pathname + window.location.search).toBe("/sessions?agent=agent-2");
+    expect(nav.replaced).toEqual([]);
+    expect(nav.pushed).toEqual([]);
     expect(isHidden(chat())).toBe(false);
-
-    rerenderWith(view); // Next now reports the list URL
-    await waitFor(() => expect(nav.pushed).toEqual(["/sessions?agent=agent-2"]));
-    expect(isHidden(chat())).toBe(false);
-
-    rerenderWith(view); // … and then the chat's own URL
-    expect(nav.replaced).toEqual(["/sessions"]);
-    expect(nav.pushed).toEqual(["/sessions?agent=agent-2"]);
     expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument();
+  });
+
+  it("a link from inside the app (enter=1, a page of the app behind) puts no list beneath — back returns where the person came from", async () => {
+    chatHistory.noteRoute("/runtimes");
+    nav.searchParamsString = "agent=agent-2&enter=1";
+    window.history.replaceState({ __NA: true }, "", "/sessions?agent=agent-2&enter=1");
+    const before = window.history.length;
+    renderPage();
+    await waitFor(() => expect(nav.replaced).toEqual(["/sessions?agent=agent-2"]));
+    expect(window.history.length).toBe(before);
+    expect(nav.pushed).toEqual([]);
   });
 
   it("a chat the browser returns to (no marker) is left alone — no doubled list", async () => {
     nav.searchParamsString = "agent=agent-2";
     renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
     expect(nav.replaced).toEqual([]);
     expect(nav.pushed).toEqual([]);
   });
@@ -2502,6 +2351,7 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     nav.searchParamsString = "agent=agent-2&enter=1";
     rerenderWith(view);
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
     expect(nav.replaced).toEqual(["/sessions?agent=agent-2"]);
     expect(nav.pushed).toEqual([]);
   });
@@ -2510,11 +2360,11 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
   // URL the page writes on the way keeps the chat — ChatView reads it there.
   it("a link to a further chat (enter=1) keeps ?chat= through list + chat", async () => {
     nav.searchParamsString = "agent=agent-2&enter=1&chat=c-2";
-    const view = renderPage();
-    await waitFor(() => expect(nav.replaced).toEqual(["/sessions"]));
-    rerenderWith(view);
-    await waitFor(() => expect(nav.pushed).toEqual(["/sessions?agent=agent-2&chat=c-2"]));
-    rerenderWith(view);
+    window.history.replaceState({ __NA: true }, "", "/sessions?agent=agent-2&enter=1&chat=c-2");
+    const before = window.history.length;
+    renderPage();
+    await waitFor(() => expect(window.history.length).toBe(before + 1));
+    expect(window.location.pathname + window.location.search).toBe("/sessions?agent=agent-2&chat=c-2");
     expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument();
   });
 
@@ -2571,53 +2421,39 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     expect(isHidden(chat())).toBe(false);
   });
 
+  it("a chat opened from Older chats on the phone goes on top of that list, so back returns to it", async () => {
+    const user = userEvent.setup();
+    nav.pathname = "/older-chats";
+    renderPage();
+    await user.click(await within(list()).findByRole("option", { name: /Agent Two/ }));
+    expect(nav.pushed).toEqual(["/sessions?agent=agent-2"]);
+    expect(nav.replaced).toEqual([]);
+    nav.pathname = "/sessions";
+  });
+
   it("the header's back chevron goes back in history, like the swipe", async () => {
     const user = userEvent.setup();
     nav.searchParamsString = "agent=agent-2";
     renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
     await user.click(screen.getByRole("button", { name: "Stub Back" }));
     expect(nav.backs).toBe(1);
     expect(nav.replaced).toEqual([]);
   });
 
-  // Operator report 15.12.2026: the edge swipe (the browser's back) brought
-  // back the old full-screen list. The list entry behind a chat is now the
-  // chat drawer — the same one the header's sidebar icon opens — over the
-  // chat, which stays on screen.
-  it("when back takes the chat out of the URL, the chat drawer opens over the chat — not the old list", async () => {
+  // Operator reports 15.12. and 24.12.2026: the edge swipe (the browser's
+  // back) brought back the old full-screen list, then a sheet over the chat.
+  // On the phone the page beneath an older chat is the new chats list.
+  it("when back takes the chat out of the URL on the phone, the new chats list opens — not the old list, no drawer", async () => {
     nav.searchParamsString = "agent=agent-2";
     const view = renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
-    expect(useChatDrawerStore.getState().open).toBe(false);
+    await listAnswered();
 
     historyStepTo(view, ""); // the browser went back to the list entry
-    await waitFor(() => expect(useChatDrawerStore.getState().open).toBe(true));
-    expect(useChatDrawerStore.getState().returnTo).toBe("/sessions?agent=agent-2");
-    expect(isHidden(list())).toBe(true);
-    expect(isHidden(chat())).toBe(false);
-  });
-
-  it("back from a further chat remembers that chat (with ?chat=) for the way forward", async () => {
-    nav.searchParamsString = "agent=agent-2&chat=c-2";
-    const view = renderPage();
-    await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
-    historyStepTo(view, "");
-    await waitFor(() => expect(useChatDrawerStore.getState().returnTo).toBe("/sessions?agent=agent-2&chat=c-2"));
-  });
-
-  it("a chat named in the URL again (pick, forward, drawer dismissed) closes the drawer that stood in for the list", async () => {
-    nav.searchParamsString = "agent=agent-2";
-    const view = renderPage();
-    await waitFor(() => expect(isHidden(chat())).toBe(false));
-    historyStepTo(view, "");
-    await waitFor(() => expect(useChatDrawerStore.getState().open).toBe(true));
-
-    nav.searchParamsString = "agent=agent-1";
-    rerenderWith(view);
-    await waitFor(() => expect(screen.getByText("Chat: Agent One")).toBeInTheDocument());
+    await waitFor(() => expect(nav.replaced).toContain("/chats"));
     expect(useChatDrawerStore.getState().open).toBe(false);
-    expect(useChatDrawerStore.getState().returnTo).toBeNull();
   });
 
   // Operator report 17.12.2026 ("the side panel gets stuck half-way, you
@@ -2652,23 +2488,20 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     expect(useChatDrawerStore.getState().open).toBe(false);
   });
 
-  it("a history step consumed once: a later push without a chat does not open the drawer", async () => {
+  it("a history step consumed once: back to the chats list, then a later push without a chat replaces nothing", async () => {
     nav.searchParamsString = "agent=agent-2";
     const view = renderPage();
     await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
     historyStepTo(view, "");
-    await waitFor(() => expect(useChatDrawerStore.getState().open).toBe(true));
-    // Dismiss: forward to the chat (a push), then the icon, then "+".
-    const back = useChatDrawerStore.getState().dismiss();
-    nav.searchParamsString = (back ?? "").split("?")[1] ?? "";
+    await waitFor(() => expect(nav.replaced.filter((u) => u === "/chats")).toHaveLength(1));
+    nav.searchParamsString = "agent=agent-2";
     rerenderWith(view);
     await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
-    useChatDrawerStore.getState().setOpen(true);
-    useChatDrawerStore.getState().setOpen(false);
     nav.searchParamsString = "new=1";
     rerenderWith(view);
     await screen.findByTestId("chat-view-draft");
     await new Promise((r) => setTimeout(r, 20));
+    expect(nav.replaced.filter((u) => u === "/chats")).toHaveLength(1);
     expect(useChatDrawerStore.getState().open).toBe(false);
   });
 
@@ -2676,7 +2509,7 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
   // registered before the page's, and React renders the traversal
   // synchronously inside it — the page's effect sees the list URL while the
   // popstate is still being dispatched, before the page's listener ran.
-  it("back rendered synchronously inside the router's popstate listener still opens the drawer — and counts once", async () => {
+  it("back rendered synchronously inside the router's popstate listener still goes to the chats list — once", async () => {
     let view: ReturnType<typeof renderPage> | null = null;
     let target = "";
     const routerOnPop = () => {
@@ -2690,23 +2523,10 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
       await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
       target = "";
       window.dispatchEvent(new PopStateEvent("popstate"));
-      await waitFor(() => expect(useChatDrawerStore.getState().open).toBe(true));
-      expect(useChatDrawerStore.getState().returnTo).toBe("/sessions?agent=agent-2");
+      await waitFor(() => expect(nav.replaced.filter((u) => u === "/chats")).toHaveLength(1));
     } finally {
       window.removeEventListener("popstate", routerOnPop);
     }
-    // Dismissed → forward to the chat (a push); then the icon and "+": the
-    // same popstate must not count again as a step.
-    const back = useChatDrawerStore.getState().dismiss();
-    nav.searchParamsString = (back ?? "").split("?")[1] ?? "";
-    rerenderWith(view!);
-    await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
-    useChatDrawerStore.getState().setOpen(true);
-    useChatDrawerStore.getState().setOpen(false);
-    nav.searchParamsString = "new=1";
-    rerenderWith(view!);
-    await screen.findByTestId("chat-view-draft");
-    await new Promise((r) => setTimeout(r, 20));
     expect(useChatDrawerStore.getState().open).toBe(false);
   });
 
@@ -2750,6 +2570,7 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     const user = userEvent.setup();
     renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    await listAnswered();
     expect(screen.getByTestId("chat-view-stub")).toHaveAttribute("data-voice-on-screen", "true");
 
     await user.click(screen.getByRole("button", { name: "Stub Back" }));

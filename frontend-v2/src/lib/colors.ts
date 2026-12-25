@@ -86,6 +86,7 @@ export const C = {
   accentHover: v("accent-light"),
   accentDeep: v("accent-deep"),
   onAccent: v("on-accent"), // text on accent surface
+  dataClay: v("data-clay"), // the one chromatic category colour (charts, type maps) — never an action
   onStatus: v("on-status"), // text on full status surface (dark = textPrimary)
 
   // Status — die EINZIGEN bunten Tokens
@@ -134,7 +135,7 @@ export const LANE: Record<string, string> = {
   in_progress: C.info,     // status-info
   review: C.warning,       // status-warning
   // user_test = waiting on the operator → brightest neutral, not a hue. Not the
-  // accent: clay sits next to the error red (dE ≈ 18) and would read as
+  // data clay sits next to the error red (dE ≈ 18) and would read as
   // "blocked". Guarded by palette.categories.test.
   user_test: C.textPrimary,
   waiting: C.info,         // status-info — answer-wait, same info family as in_progress

@@ -885,13 +885,17 @@ export class ChatSession {
   }
 
   /** The server has said what it knows of a message. */
-  private async settle(messageId: string, known: { delivery: { state: string } | null } | null) {
+  private async settle(messageId: string, known: { delivery: { state: string } | null; newChat?: { id: string } } | null) {
     this.asking.delete(messageId);
     const item = this.itemOf(messageId);
     if (!item) return;
     if (!known) return this.setItem(messageId, { phase: "failed", reason: "no_connection", unsure: false });
     if (known.delivery?.state === "withdrawn") return this.setItem(messageId, { phase: "failed", reason: "message_withdrawn", unsure: false });
     if (known.delivery?.state === "dismissed") return this.forget(messageId);
+    if (known.newChat) {
+      this.forget(messageId);
+      return this.set({ newChat: known.newChat.id });
+    }
     this.accepted(messageId);
     if (known.delivery?.state !== "ended") return;
     // Its turn is over, so its entry is there. Only what was seen lets this copy

@@ -239,6 +239,16 @@ class Settings(BaseSettings):
     # Hard limits per recording, checked before the provider is asked.
     dictation_max_bytes: int = 12 * 1024 * 1024
     dictation_max_seconds: int = 600
+    # ElevenLabs as a dictation provider (chosen per device in Settings, never
+    # a fall-back). The key is the secret "elevenlabs_api_key" and stays in
+    # the backend: the browser gets a single-use token and streams to the
+    # realtime address below. Both addresses are settings so a test or a
+    # region (EU/US residency) can point elsewhere.
+    elevenlabs_api_base: str = "https://api.elevenlabs.io"
+    elevenlabs_realtime_url: str = "wss://api.elevenlabs.io/v1/speech-to-text/realtime"
+    # Single-use tokens one person may ask for per minute (one per dictation,
+    # one more after a lost connection).
+    dictation_live_tokens_per_minute: int = 10
     # Smoothing of the dictated text by the local model (ADR-120). A hard
     # off-switch for the whole install; the user's own switch lives in Settings.
     dictation_cleanup_enabled: bool = True
@@ -246,6 +256,20 @@ class Settings(BaseSettings):
     dictation_cleanup_timeout_s: float = 4.0
     dictation_cleanup_timeout_long_s: float = 6.0
     dictation_cleanup_max_chars: int = 4000
+    # Reading an answer aloud in the chat (ADR-120). Local speech service
+    # (scripts/tts-server on the host), OpenAI-shaped, e.g.
+    # http://host.docker.internal:<TTS_PORT>/v1. Empty = reading aloud is off; it
+    # never falls back to another voice or to a cloud service.
+    tts_base_url: str = ""
+    # One entry of the provider register in services/speech. A name that is not
+    # registered is refused, never replaced.
+    speech_provider: str = "local"
+    # Longest text that is SPOKEN (after code, tables and markup are left out),
+    # and the longest Markdown source taken in at all.
+    speech_max_chars: int = 6000
+    speech_max_input_chars: int = 60000
+    # Seconds the service gets to make the audio (about 0.02 s per second of speech).
+    speech_timeout_s: int = 60
     # Jarvis agent PBKDF2 token — the brain runs tool calls through the
     # agent-scoped API path (no auth bypass), the same token as the
     # voice_worker. Empty → inbound stays inactive.

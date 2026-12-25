@@ -676,7 +676,7 @@ export function TaskFormFields({
     });
     const sectionHead = (label: string) => (
       <div className="flex items-center gap-2.5">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: C.textMuted }}>{label}</span>
+        <span className="label-sys">{label}</span>
         <div className="flex-1 h-px" style={{ background: C.borderSubtle }} />
       </div>
     );
@@ -901,7 +901,7 @@ export function TaskFormFields({
             {/* Erweitert (progressive disclosure replaces the Schnell/Strukturiert toggle) */}
             <div className="flex flex-col gap-3" style={{ borderTop: `1px solid ${C.borderSubtle}`, paddingTop: "14px" }}>
               <button type="button" onClick={() => setAdvancedExpanded((v) => !v)} aria-expanded={advancedExpanded} aria-controls={`${fieldId}-advanced`}
-                className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] transition-colors cursor-pointer self-start" style={{ color: advancedExpanded ? C.accent : C.textMuted }}>
+                className="flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer self-start" style={{ color: advancedExpanded ? C.accent : C.textMuted }}>
                 {advancedExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 <Settings2 size={11} />{t("advanced")}
                 {!advancedExpanded && (<span className="normal-case tracking-normal font-normal" style={{ color: C.textMuted }}>{t("advancedSummary")}</span>)}

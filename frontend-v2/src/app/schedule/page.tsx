@@ -560,7 +560,7 @@ export default function SchedulePage() {
               pushed the heading 28px past the shared left edge. */}
           <div>
             <h1
-              className="display text-xl font-semibold"
+              className="hidden md:block display tracking-tight text-title font-semibold"
               style={{ color: C.textPrimary }}
             >
               {t("title")}

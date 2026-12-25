@@ -108,8 +108,9 @@ With `on` a new chat can **begin** in the core (`"core": true` when it is create
 1. Have a backup of the database, and `shadow` running with clean nights (`python -m app.services.chat_compare --days 7`).
 2. The omp agents' image has to be the one of this version, and `OMP_ACP_CHAT_JOURNAL=1` (see "Switch it on", 1 to 4).
 3. In `.env`: `CHAT_CORE_MODE=on`. Make `backend` and `mc-worker` anew, both. The worker's log says `mode=on`.
-4. Each person switches the new view on for himself: "New chat view (preview)", kept as `chat.view` in his settings.
-5. Begin a chat there. `409 no_journal` means that this agent's program writes none: go back to 2. No chat was made.
+4. Nothing to switch per person: with `on`, "New chat" begins a chat of the core, and the chat list shows only the core's chats. What was before
+   (an agent's one endless chat, groups, head runs) is under More › "Older chats" and works as it did. The stored setting `chat.view` is no longer read.
+5. Begin a chat with "New chat" (only agents whose program writes a journal are offered). `409 no_journal` means that this agent's program writes none: go back to 2. No chat was made.
 6. Look at: the answer comes in while it is written; `SELECT title, core_since FROM chats WHERE core_since IS NOT NULL;` names the
    core's chats; the nightly comparison goes on for all others and says how many live in the new record alone.
 7. **The way back, for one chat:** `handover back <chat id>` (below). It is then a chat of today's view, whole.

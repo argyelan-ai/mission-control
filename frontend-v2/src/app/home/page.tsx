@@ -120,7 +120,7 @@ function HomePage() {
         </div>
         <div className="flex items-center justify-between gap-3">
           <h1
-            className="display text-[22px] sm:text-[34px] font-semibold leading-[1.05] truncate"
+            className="display text-title sm:text-[34px] font-semibold leading-[1.05] truncate"
             style={{ color: C.textPrimary }}
           >
             {greeting}, {displayName}

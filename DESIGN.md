@@ -1,18 +1,19 @@
 ---
 name: Mission Control
-description: Calm, dark operations console for an AI agent fleet — warm neutral tones (slightly yellowish instead of gray), a single, sparingly used accent in Clay (terracotta) for primary actions, brand and focus; selection stays neutral; otherwise color means status. Round surfaces on an angular grid, mono instrument voice.
+description: Calm, dark operations console for an AI agent fleet — warm neutral tones (slightly yellowish instead of gray), a single, sparingly used accent in bone for primary actions, brand and focus; selection stays neutral; otherwise color means status. Round surfaces on an angular grid, mono instrument voice.
 colors:
-  accent: "#DF8B70"
-  accent-hover: "#E59A82"
-  accent-deep: "#C6613F"
+  accent: "#EBE8DE"
+  accent-hover: "#F9F7EF"
+  accent-deep: "#C1BEB2"
   accent-subtle: "color-mix(overlay 8%) — neutral selection veil"
   border-accent: "color-mix(accent 40%)"
-  on-accent: "#141413"
-  bg-deep: "#262624"
-  bg-base: "#1F1E1D"
-  bg-surface: "#30302E"
-  bg-elevated: "#30302E"
-  bg-hover: "#383835"
+  on-accent: "#131311"
+  data-clay: "#DF8B70"
+  bg-deep: "#131311"
+  bg-base: "#191917"
+  bg-surface: "#131311"
+  bg-elevated: "#2A2A28"
+  bg-hover: "#32322F"
   text-primary: "#FAF9F5"
   text-secondary: "#C2C0B6"
   text-muted: "#B0AEA5"
@@ -26,14 +27,14 @@ colors:
   status-error: "#FE8484"
   status-info: "#77ADE3"
   status-offline: "#4A4944"
-  chart-cpu: "#DF8B70"
+  chart-cpu: "{colors.data-clay}"
   chart-ram: "#B0AEA5"
   chart-disk: "#A3A199"
 typography:
   display:
-    fontFamily: "Clash Display, General Sans, sans-serif"
-    letterSpacing: "-0.02em"
-    note: "Page titles, wordmark, KPI values — weight 500–600"
+    fontFamily: "General Sans, ui-sans-serif, sans-serif"
+    letterSpacing: "-0.01em"
+    note: "Page titles, wordmark, KPI values — weight 600"
   title:
     fontFamily: "General Sans, ui-sans-serif, sans-serif"
     fontSize: "16px"
@@ -44,13 +45,12 @@ typography:
     fontWeight: 400
     lineHeight: 1.6
   label:
-    fontFamily: "JetBrains Mono, ui-monospace, monospace"
-    fontSize: "10px"
+    fontFamily: "General Sans, ui-sans-serif, sans-serif"
+    fontSize: "12px"
     fontWeight: 500
-    letterSpacing: "+0.14em"
-    note: "label-sys — uppercase micro-labels, the instrument voice"
+    note: "label-sys — the template's small heading, normal case (24.12.2026)"
   mono:
-    fontFamily: "JetBrains Mono, ui-monospace, monospace"
+    fontFamily: "Geist Mono, ui-monospace, monospace"
     fontSize: "12px"
     fontWeight: 400
 rounded:
@@ -110,21 +110,21 @@ components:
 
 **Creative North Star: "The Control Room — Signal"**
 
-Mission Control is the calm, dark instrument room from which the operator monitors and steers their AI agent fleet. **v5 (operator decision 2026-11-28): warm neutral palette.** Surfaces and text are slightly yellowish-warm instead of pure gray — calmer for the eyes, text easy to read. There is **one** accent: Clay (terracotta, #DF8B70 dark / #A44E31 light), used sparingly: primary actions, brand, focus and measurement marks; selection stays neutral. Everything else that is colorful means status. Base tones are never bluish, the shape language is round for everything you touch and angular only for dense data, and a mono instrument voice (JetBrains Mono) marks every view as a precision device. References: Bloomberg Terminal (density + seriousness), Linear.app (precision + reduction), Stripe Dashboard (clarity). The old "Achromatic" doctrine in the header of `colors.ts` is replaced by v5: one accent (Clay), otherwise color = status.
+Mission Control is the calm, dark instrument room from which the operator monitors and steers their AI agent fleet. **v5 (operator decision 2026-11-28): warm neutral palette.** Surfaces and text are slightly yellowish-warm instead of pure gray — calmer for the eyes, text easy to read. There is **one** accent: bone (#EBE8DE dark / ink #1B1916 light, the template's `--ui-primary`, operator decision 2026-12-24 — Clay is retired), used sparingly: primary actions, brand, focus and measurement marks; selection stays neutral. Everything else that is colorful means status. Base tones are never bluish, the shape language is round for everything you touch and angular only for dense data, and one quiet family (General Sans, Geist Mono for data) marks every view. References: Bloomberg Terminal (density + seriousness), Linear.app (precision + reduction), Stripe Dashboard (clarity). The old "Achromatic" doctrine in the header of `colors.ts` is replaced by v5: one accent (bone), otherwise color = status.
 
-**Dark = default, light = option (ADR-087).** Dark stays the default and the character. A light mode exists as a per-browser option (Settings → Appearance, switch in the user menu, dark · light · system) and follows the same rules: warm paper background (#FAF9F5) with white cards instead of dark surfaces, Clay darkened (#A44E31) as the one accent, status tones darkened to AA. Terminal and syntax-colored code stay dark in both modes. The color values of both modes live only in `styles/globals.css` (`:root` = dark, `:root[data-theme="light"]` = light); `colors.ts` holds the `var()` names.
+**Dark = default, light = option (ADR-087).** Dark stays the default and the character. A light mode exists as a per-browser option (Settings → Appearance, switch in the user menu, dark · light · system) and follows the same rules: warm paper background (#FAF9F5) with white cards instead of dark surfaces, ink (#1B1916) as the one accent — bone and ink swap places, status tones darkened to AA. Terminal and syntax-colored code stay dark in both modes. The color values of both modes live only in `styles/globals.css` (`:root` = dark, `:root[data-theme="light"]` = light); `colors.ts` holds the `var()` names.
 
 This system explicitly rejects: the generic AI-tool purple, color gradients, neon glow, glassmorphism/`backdrop-blur` as decoration, colored shadows and SaaS marketing aesthetics.
 
 **v3 is withdrawn.** Until July 2026 the accent was an electric argyelan cyan (#00E5FF) on blue-tinted off-blacks (the "argyelan Edition" system). That look is fully replaced: **every remaining cyan, teal or purple value in the code is a regression** (exceptions are documented explicitly — see "Do's and Don'ts"). The only color source is `frontend-v2/src/lib/colors.ts`; `styles/globals.css` mirrors the same values as CSS custom properties.
 
 **Key Characteristics:**
-- Warm layering: page #262624, sidebar/inlet #1F1E1D, card #30302E; states (selected, hover) sink toward #141413/#000 — depth through surface tone, never through shadows
-- One accent, Clay (#DF8B70): ≤10% of any surface; text on it dark (#141413), light white on #A44E31
+- Warm layering: page #131311 (the template's near-black, 24.12.2026), sidebar/inlet #191917, raised #2A2A28; states (selected, hover) sink toward #141413/#000 — depth through surface tone, never through shadows
+- One accent, bone (#EBE8DE): ≤10% of any surface; text on it ink (#131311); in light paper (#F7F6F1) on ink
 - Otherwise color = status: four status tones (green/ochre/red/blue); error beats warning through chroma, not lightness
 - A normal flow is not a warning case: "Waiting for the model" shows neutral (gray) at the start and turns ochre only when it takes longer than the grace period (`WAITING_MODEL_GRACE_MS`, 20 s from delivery).
 - Round radii (6–28px) for things you touch, 4px in the grid; 1px lines, corner ticks as position marks
-- JetBrains Mono as signature: micro-labels (`.label-sys`), IDs, stats, data stream — Clash Display for titles/wordmark, General Sans for UI text
+- One family (24.12.2026): General Sans for all text, titles and the wordmark; Geist Mono for IDs, code, terminals and number columns
 - Calm motion: short fades/slides with ease-out, no bounce, no glow
 
 ## Style A — the target for new chat screens
@@ -144,7 +144,7 @@ This system explicitly rejects: the generic AI-tool purple, color gradients, neo
 
 **When the old set goes.** Screens move over as a whole, never half: one file uses one set (ratchet rule `style-a-mixed`, allowed: 0). When the last screen has moved, the old set (the colour tokens in `globals.css`, `lib/colors.ts`, the old shared components, the Radix, Lucide and font files nobody uses any more) is deleted, `.ui-scope` moves to `<body>`, and this section replaces the ones it overrides. Until then: do not add tokens to the old set for new work.
 
-**What applies.** For Style A screens this section replaces *Colors*, *Typography*, *Shapes*, *Components* and the frontmatter values. **Composition (K1–K14)**, the Portal rule, the Flat rule and the Alpha idea (no text dimmed through `opacity`) stay in force. Where K13 says Clay, JetBrains Mono and Clash Display, read bone, Geist Mono and Geist.
+**What applies.** For Style A screens this section replaces *Colors*, *Typography*, *Shapes*, *Components* and the frontmatter values. **Composition (K1–K14)**, the Portal rule, the Flat rule and the Alpha idea (no text dimmed through `opacity`) stay in force. The old pages take the same bone through the same tokens.
 
 ### Colors
 - **Ground:** warm near-black, one step per layer: `sidebar` → `background` (page) → `card` → `popover` → `secondary` → `muted` (hover, selected, tracks). Light: warm paper, cards lighter than the page.
@@ -155,7 +155,7 @@ This system explicitly rejects: the generic AI-tool purple, color gradients, neo
 - **Light is derived** from the same roles and is not accepted by the operator yet; no screen ships it before the operator has seen it.
 
 ### Type, shape, spacing
-- **Geist** for everything, **Geist Mono** only for machine values (path, command, branch). Sizes: `text-xs` 11.25 · `text-sm` 13.125 (controls, lists) · `text-base` 15 (reading) · `text-lg` · `text-xl` · `text-2xl`. Weights 400, 500, 600. Sentence case, no capitals as decoration.
+- **General Sans** for everything, **Geist Mono** only for machine values (path, command, branch). Sizes: `text-xs` 11.25 · `text-sm` 13.125 (controls, lists) · `text-base` 15 (reading) · `text-lg` · `text-xl` · `text-2xl`. Weights 400, 500, 600. Sentence case, no capitals as decoration.
 - **Corners:** control `rounded-md` 9.6 · row and card `rounded-lg` 12 · dialog and popover `rounded-xl` 16.8 · sheet `rounded-2xl` 21.6 px.
 - **Lines:** `hairline`, `hairline-t`, `hairline-b` (half a pixel on sharp screens). Surfaces are separated by a line and a tone, no shadow.
 - **Spacing:** 2 · 4 · 6 · 8 · 10 · 12 · 14 · 16 · 20 · 24 · 32 · 48 · 64 px. The half steps belong to this scale; other values are red in the ratchet (`style-a-offscale`).
@@ -177,48 +177,47 @@ A missing building block is added there and shown on `/ui-kit`, not built inside
 
 ## Colors
 
-A calm, warm-dark architecture: four text levels on three surface tones, one Clay accent, four status tones. Values live only in `styles/globals.css`; the ratios below are recomputed by `theme.contrast.test` and `palette.warm.test`.
+A calm, warm-dark architecture: four text levels on three surface tones, one bone accent, four status tones. Values live only in `styles/globals.css`; the ratios below are recomputed by `theme.contrast.test` and `palette.warm.test`.
 
-### Primary (Clay)
-- **Clay accent** (dark #DF8B70, light #A44E31): the only accent, **used sparingly**: primary/send action, brand (wordmark), focus ring, measurement marks. The starting tone is Clay #D97757; dark is raised in the same hue to L 65.6% so that it reaches AA as text on every surface including the raised hover (4.52, lowest value), light is darkened (same hue). Hover step #E59A82 (dark, lighter) / #8F4329 (light, darker). Depth = always the darker step: dark #C6613F, light #7F3A24 (8.29 on white). `border-accent` (40% Clay) for emphasized borders.
-- **Selection is neutral:** despite its name, `accent-subtle` is **not** a Clay tint but a neutral veil made of `overlay` (dark 8%, light 6%) — selected row, active tab, active chip. This keeps Clay rare and the surface calm; selection is carried by veil + text/bar.
-- **Reading text stays neutral:** code in chat messages (inline code and code blocks, `MarkdownContent`) is set in `text-primary`, inline code on the neutral `accent-subtle` veil. Code is content, not a signal; in a code-heavy answer Clay would dominate the surface. In reading text only links and the h1 level carry Clay.
-- **On-Accent** (dark #141413, 7.08:1; light #FFFFFF, 5.66:1): text/icons on Clay surfaces. In dark never white on Clay.
+### Primary (bone)
+- **Bone accent** (dark #EBE8DE, light ink #1B1916; = `--ui-primary` of Style A, guarded by `palette.warm.test`): the only accent, **used sparingly**: primary/send action, brand (wordmark), focus ring. Hover #F9F7EF (dark) / #3A3631 (light); depth #C1BEB2 / #000000. `border-accent` (40% bone) for emphasized borders. Amber (`status-warning`) is the only colour for "needs you", red only for errors.
+- **Data clay** (`data-clay`, dark #DF8B70 / light #A44E31): the former accent survives only as the one chromatic category colour in charts and type maps (CPU series, runtime type `openai_compatible`, vault `deliverable`). Never an action, brand mark or focus.
+- **Selection is neutral:** despite its name, `accent-subtle` is **not** an accent tint but a neutral veil made of `overlay` (dark 8%, light 6%) — selected row, active tab, active chip. This keeps the accent rare and the surface calm; selection is carried by veil + text/bar.
+- **Reading text stays neutral:** code in chat messages (inline code and code blocks, `MarkdownContent`) is set in `text-primary`, inline code on the neutral `accent-subtle` veil. Code is content, not a signal; in a code-heavy answer the accent would dominate the surface. In reading text only links and the h1 level carry the accent.
+- **On-Accent** (dark #131311 on bone, light #F7F6F1 on ink): text/icons on the accent.
 
 ### Neutral
-- **Warm layering, dark:** bg-base #1F1E1D (sidebar, chat drawer = `p2-pan`, inlet, code) · bg-deep #262624 (page) · bg-surface = bg-elevated #30302E (cards, input island, dialogs, bubbles) · bg-hover #383835 (hover/pressed/chip surface). Every step lifts, none sinks: many controls use bg-hover as their **resting surface**, and a near-black surface under the page read as a hole. Never bluish.
+- **Warm layering, dark (24.12.2026: the ground of the whole app is the template's near-black, `--ui-background`):** bg-deep = bg-surface #131311 (page, cards) · bg-base #191917 (sidebar, chat drawer = `p2-pan`, inlet, code) · bubble #20201E · bg-elevated #2A2A28 (input island, dialogs) · bg-hover #32322F (hover/pressed/chip surface). Every step lifts, none sinks: many controls use bg-hover as their **resting surface**, and a near-black surface under the page read as a hole. Never bluish.
 - **Warm layering, light:** #FAF9F5 (page) · #F5F4ED (sidebar/inlet) · #FFFFFF (cards, elevated) · #E8E6DC (hover).
 - **Text ladder** (dark #FAF9F5 / #C2C0B6 / #B0AEA5 / #A3A199; light #141413 / #3D3D3A / #55544F / #686762): primary for content, secondary for descriptions, muted for meta/placeholders (its own middle step between secondary and dim — the reference has three tones, MC needs the fourth step for `p2-dim`, the inbox lane and labels), dim for decoration and inactive icons. Contrast on the page: dark 14.39 / 8.31 / 6.82 / 5.86, light 17.50 / 10.34 / 7.20 / 5.38. Compared with the reference (#9C9A92 / #73726C), dim is shifted in the same hue so that it stays AA on hover too — **all ≥4.5:1 on all five surfaces including bg-hover** (`theme.contrast.test`). text-dim is still not a body-text tone (K6); it is only AA because in practice it carries small meta texts. **Never dim text through `opacity`** — that is what muted/dim are for (half opacity fell below AA in both modes).
 - **Warm borders** (dark base #DEDCD1, light #1F1E1D, each with alpha 0.08 / 0.15 / 0.22): subtle → default → active; 0.15 is the normal line. Borders structure, they do not decorate.
 
 ### Status & Lanes
-- **Online green** (#66BD31 / light #2A6911), **warning ochre** (#CCA463 / light #6F5119), **error red** (#FE8484 / light #A82F2F), **info blue** (#77ADE3 / light #185DA1), **offline gray** (#4A4944 / light #D1CFC5): no glow. Shifted minimally in lightness from the warm reference palette (success/danger/info) so that every tone reaches ≥4.5:1 as text on all five surfaces and on its own 12% tint over surface/elevated (chips). Status tints behind status text at most ~10–12%. "busy"/"in progress" is an info state (blue), not an accent. The waiting-for-operator state (`user_test`) carries the lightest neutral tone (text-primary), **not** Clay. Clay and error red are close (15° vs. 0°, dE ≈ 18): in category cards (lanes, runtime types, vault nodes, context segments) the accent appears at most once and never on a state that has to stand out from "blocked/failed" (`palette.categories.test`). Never show an error through color alone, always with icon/text. Lane assignment only through the `LANE` map in `colors.ts`.
+- **Online green** (#66BD31 / light #2A6911), **warning ochre** (#CCA463 / light #6F5119), **error red** (#FE8484 / light #A82F2F), **info blue** (#77ADE3 / light #185DA1), **offline gray** (#4A4944 / light #D1CFC5): no glow. Shifted minimally in lightness from the warm reference palette (success/danger/info) so that every tone reaches ≥4.5:1 as text on all five surfaces and on its own 12% tint over surface/elevated (chips). Status tints behind status text at most ~10–12%. "busy"/"in progress" is an info state (blue), not an accent. The waiting-for-operator state (`user_test`) carries the lightest neutral tone (text-primary), **not** a hue. Data clay and error red are close (15° vs. 0°, dE ≈ 18): in category cards (lanes, runtime types, vault nodes, context segments) data clay appears at most once and never on a state that has to stand out from "blocked/failed" (`palette.categories.test`). Never show an error through color alone, always with icon/text. Lane assignment only through the `LANE` map in `colors.ts`.
 - **Error before warning through chroma:** red (chroma .215) beats ochre (.095) through saturation, not lightness — both stay equally light.
 - **Status text step:** for body text on cards the `STATUS_TEXT` map applies. In dark all four tones are AA themselves (`status-warning-text` = `status-warning`); in light the text steps are a touch deeper.
 - **On-Status** (#161616 dark, #FFFFFF light): text on a full status surface (danger button) — ≥4.5:1 on every status tone.
-- **Chart tones**: CPU = accent (Clay), RAM = text-muted, Disk = text-dim.
+- **Chart tones**: CPU = data clay, RAM = text-muted, Disk = text-dim.
 
 ### Named Rules
-**The One-Voice rule.** There is exactly one accent: Clay. It covers ≤10% of any surface. Introducing a second accent is forbidden.
-**The Color-Means-Status rule.** Apart from the Clay accent, everything colorful must mean something (the four status tones) — no decorative color, no "just for the look".
+**The One-Voice rule.** There is exactly one accent: bone. It covers ≤10% of any surface. Introducing a second accent is forbidden.
+**The Color-Means-Status rule.** Apart from the bone accent, everything colorful must mean something (the four status tones) — no decorative color, no "just for the look".
 **The Vocabulary rule.** Colors come exclusively from `colors.ts` (`C`, `STATUS`, `LANE`, `STATUS_TEXT`, `P2`). Local palettes and inline hex in components are regressions and get removed.
 **The Zero-Purple rule.** No purple/violet in any form — not even "just for this one card".
 **The Alpha rule (ADR-087).** Translucent color only through `alpha(C.x, 0.13)` — never `${C.x}22` or `C.x + "22"`: with CSS variables that silently yields invalid CSS. The test `no-hex-alpha-concat` guards this, `no-raw-colors` guards against raw hex/rgba/Tailwind palette classes.
 
 ## Typography
 
-**Display Font:** Clash Display (page titles, wordmark, KPI values) — self-hosted (`public/fonts/`, weights 400/500/600/700), via `.display` and `--font-display`.
-**Body Font:** General Sans (UI text) — self-hosted (400/500/600), `--font-sans`, app-wide default on `<body>`.
-**Mono Font:** JetBrains Mono (micro-labels, IDs, terminals, logs, number columns) — self-hosted (400/700), `--font-mono`, the signature voice. Symbols Nerd Font Mono adds terminal glyphs.
+**One family (operator 24.12.2026, the accepted template):** General Sans for every text and title where the installation brings its files (its licence forbids them in this repository, see `frontend-v2/public/fonts/LICENSE-NOTES.md`), else Geist (`--font-sans`, `--font-display`, `--font-wordmark` all point at it), Geist Mono for code, IDs, terminals and number columns (`--font-mono`). Self-hosted files in `public/fonts/` (General Sans 400/500/600, Geist Mono variable); Symbols Nerd Font Mono only after Geist Mono for terminal icons. No other face (`oneFontFamily.test`).
 
 **Character:** An engineer's voice: a distinctive display face for moments, neutral sans for work, mono for everything an instrument would announce. Hierarchy comes from size + weight (400/500/600), not from color changes.
 
 ### Hierarchy
-- **Display** (Clash Display, 500–600, -0.02em): page titles (one per page), large KPI values (30px, `.display`), wordmark.
+- **Display** (General Sans, 600, -0.01em): page titles (one per page), large KPI values (30px, `.display`), wordmark.
 - **Title** (General Sans, 600, 16px): section and modal/card titles (`h2`).
 - **Body** (General Sans, 400, 14px, lh 1.6): content, descriptions, comments. UI detail text is often 11–13px (new text never below 11 px, see K5).
-- **Label-sys** (JetBrains Mono, 500, 10px, uppercase, +0.14em, text-muted): section marks, form labels, meta lines. Utility `.label-sys` (+ variants `--accent`, `--dim`). *Never in the header area (K7), at most one per region (K13); demoting it outside the header is still open.*
-- **Mono** (JetBrains Mono, 400, 12px): task IDs, branch names, terminal content, unit suffixes on number fields, metrics.
+- **Label-sys** (General Sans, 500, 12px, normal case, text-muted — the template's small heading; the wide-spaced capital mono labels are gone, 24.12.2026): section marks, form labels, meta lines. Utility `.label-sys` (+ variants `--accent`, `--dim`). *Never in the header area (K7), at most one per region (K13); demoting it outside the header is still open.*
+- **Mono** (Geist Mono, 400, 12px): task IDs, branch names, terminal content, unit suffixes on number fields, metrics.
 
 ### Named Rules
 **The Density rule.** Control-room density is intended: 11–14px UI text is standard, but every step below 13px needs high contrast and weight 500 or better. *Density means a lot of content per screen, not many styles: it applies to tables and lists, not to header areas (K4–K7).*
@@ -253,7 +252,7 @@ Color and shape are governed by the rest of this file. This section governs **ho
 | **K10** | **One term per thing.** A state has exactly one word in a language, and it comes from i18n (no "Blocked" next to "Blockiert"). One language per view. Times in fixed forms: "42 min ago", "for 5 days". Per header area exactly one time value — the one that belongs to the state; the age of the object goes into the properties. No internal jargon in the state sentence. |
 | **K11** | **Button ranking.** Three levels: *Primary* = accent surface, at most 1× per screen · *Secondary* = text without a border · *Link*. Back and ⋯ are icon buttons without a box. Finger targets ≥ 44 px. A status dot only indicates; changing goes through ⋯ or the properties. |
 | **K12** | **Fixed order on detail pages.** Context → title → state sentence → next step → content → properties → activity. On detail pages the context bar (‹ list · ⋯) replaces the wordmark of the app bar; a bar that follows while scrolling *replaces* it, it never comes as a third bar (without jumping, `prefers-reduced-motion` respected). The state sentence is 1 line with at most 1 separator `·`. Properties: on the phone a calm list (field name left in `meta`, value right), from 1024 px a right column. Tabs are a tab bar in sentence case, not a select in capitals. |
-| **K13** | **The signature stays.** Calm does not mean arbitrary: Clay is the only accent; mono appears only for machine values, but there carefully (tabular figures, copy icon); Clash Display only for page titles; below the header one section mark (`label-sys`) per region is allowed. A draft that looks like any random SaaS page has failed. |
+| **K13** | **The signature stays.** Calm does not mean arbitrary: bone is the only accent; mono appears only for machine values, but there carefully (tabular figures, copy icon), in Geist Mono; titles in General Sans 600; below the header one section mark (`label-sys`) per region is allowed. A draft that looks like any random SaaS page has failed. |
 | **K14** | **Numbers are a floor, not a goal — structure needs the operator's eye.** Green measurements only mean "not failed". Whoever sets everything to one size to satisfy K5 has violated the rule. Changes to **structure** (new block, new page, rebuilding a header area) are merged only after the operator has seen the phone picture (390 px, before/after). No agent changes this section silently; new rules are proposed with an ID. |
 
 **Proposed (Spec A "Task steps in the chat"; they apply only once the operator has seen the pictures — until then a proposal, K14):**
@@ -314,7 +313,7 @@ while the docs prescribed "angular" and practice had long been rounding.
 - **Corner ticks** (`.corner-ticks`): 10px corner marks (top-left + bottom-right) in `border-accent` on hero-like/active panels. They follow the radius of their carrier (`border-radius: inherit` per corner) — otherwise the sharp angle would float next to the round edge. Signature detail — sparingly, max 1–2 per view.
 - **Accent edge:** 2px `accent` stripe at the top of modals/sheets — the "housing mark" of overlays.
 - **Status dot:** small dot (round; in the dense grid `dense`) in STATUS color, always with a text label — color never carries alone.
-- **Mono data stream:** StatusBar as an instrument line in JetBrains Mono uppercase.
+- **Mono data stream:** StatusBar as a quiet line in Geist Mono.
 
 ## Components
 
@@ -322,7 +321,7 @@ Tools, not jewelry: restrained at rest, unambiguous when active.
 
 ### Buttons
 - **Shape:** `rounded-md` (10px); true pills `rounded-full`
-- **Primary:** Clay surface (`accent`) with `on-accent` text (dark #141413, light white); hover = `accent-hover`. No gradient.
+- **Primary:** bone surface (`accent`) with `on-accent` text (dark #131311 on bone, light paper on ink); hover = `accent-hover`. No gradient.
 - **Ghost / secondary:** transparent, 1px border (`border-active`), text secondary; hover → bg-hover + text primary.
 - **Focus:** global 2px accent ring with 2px offset (`:focus-visible`).
 - **Destructive:** error red (status-error) only for final actions, otherwise ghost with red text.
@@ -353,14 +352,14 @@ Tools, not jewelry: restrained at rest, unambiguous when active.
 - **Lane header & priority marker:** colors only from `LANE`; priority critical=red, high=ochre, medium=neutral/accent, low=text-muted.
 
 ### Navigation
-- **Sidebar (desktop):** P2-bg, entries ~13px, group marks via `.label-sys`; active = accent-subtle surface + light accent text/bar; inactive text-secondary, hover bg-hover. Wordmark in Clash Display.
+- **Sidebar (desktop):** P2-bg, entries ~13px, group marks via `.label-sys`; active = accent-subtle surface + light accent text/bar; inactive text-secondary, hover bg-hover. Wordmark in General Sans 600.
 - **Mobile:** no bottom bar (operator decision 2026-12-04). The only menu is the drawer behind the sidebar icon at the top left (app bar and chat header): New chat · Search, Chat · Models · Knowledge · More (the same rows as the desktop column, `MainNavRows`) · Settings, below them the chats. The rows are the user's layout (Settings › Navigation, ADR-107: at most six, default Chat · Models · Knowledge; More is drawn only when something stands under it); a page has one name on every menu surface. What waits for you shows as a number on the chat row and as a dot on the drawer button. The page itself keeps the home bar clear (`main-content-pb-safe`, in the chat the composer). The app bar carries drawer button + wordmark/title + voice — on detail pages it becomes the context bar (K12).
 
 ## Do's and Don'ts
 
 ### Do:
 - **Do** take every color from `colors.ts` (`C`, `STATUS`, `LANE`, `STATUS_TEXT`, `P2`) — new meaning ⇒ new token, only then use it.
-- **Do** use color other than the Clay accent exclusively for status; structure is carried by surface.
+- **Do** use color other than the bone accent exclusively for status; structure is carried by surface.
 - **Do** solve depth through surface tone (card = one step lighter than the page; hover/selection sink).
 - **Do** check contrast: body/labels ≥4.5:1; on accent surfaces always `on-accent` text, on full status surfaces `on-status`; text-dim only for decoration/meta.
 - **Do** make every interactive state visible through surface+border: hover, focus ring, active chips — never through a glow.
@@ -368,7 +367,7 @@ Tools, not jewelry: restrained at rest, unambiguous when active.
 - **Do** keep touch targets ≥44px and safe areas on iPhone.
 
 ### Don't:
-- **Don't** introduce a second accent — the one accent is Clay. Cyan/teal (#00E5FF, #0FA3A3) are v3 regressions.
+- **Don't** introduce a second accent — the one accent is bone; clay lives on only as `data-clay` in charts. Cyan/teal (#00E5FF, #0FA3A3) are v3 regressions.
 - **Don't** use purple/violet in any form — the central anti-reference.
 - **Don't** use neon glow, colored shadows, accent `box-shadow` halos, `backdrop-blur` as decoration.
 - **Don't** use gradient text (`background-clip: text`) or color gradients as an accent.

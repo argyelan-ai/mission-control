@@ -18,6 +18,7 @@ import logging
 import uuid
 from typing import Any
 
+from sqlalchemy import func, or_
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -97,14 +98,30 @@ async def _step(file: live.OpenFile, open_turns: set[str], gate: asyncio.Semapho
     return step_of(found.parts, open_turns) if found is not None else None
 
 
+def _since(doc: dict[str, Any]) -> str | None:
+    times = [r.get("at") for r in doc.get("requests") or [] if isinstance(r, dict) and r.get("at")]
+    return min(times) if times else None
+
+
 async def overview(session: AsyncSession, user: Any) -> list[dict[str, Any]]:
     """The chats of ``user`` that work or wait, each with its step. Empty
     unless the chat core is on."""
     if not chat_record.enabled() or settings.chat_core_mode != "on":
         return []
+    # A chat without an open turn and without a helper can neither work nor
+    # wait (``state.document``): the database leaves it out, so the state of
+    # up to MAX_CHATS quiet chats is not loaded every couple of seconds. The
+    # two lists are compared as text ("[]"), which both databases give for
+    # an element of a JSON column.
+    quiet = "[]"
     q = (
         select(Chat.id, Chat.legacy_agent_id, Chat.agent_default, Chat.state)
         .where(Chat.archived_at.is_(None))
+        .where(Chat.state.is_not(None))
+        .where(or_(
+            func.coalesce(Chat.state["turns"].as_string(), quiet) != quiet,
+            func.coalesce(Chat.state["helpers"].as_string(), quiet) != quiet,
+        ))
         .order_by(Chat.last_activity_at.desc().nulls_last(), Chat.created_at.desc())
         .limit(MAX_CHATS)
     )
@@ -126,7 +143,9 @@ async def overview(session: AsyncSession, user: Any) -> list[dict[str, Any]]:
         if doc["working"] != "yes" and not waiting:
             continue
         row = {"chatId": str(chat_id), "agentId": str(agent_id) if agent_id else None, "main": bool(main),
-               "working": doc["working"] == "yes", "waiting": waiting, "step": None}
+               "working": doc["working"] == "yes", "waiting": waiting, "step": None,
+               # Since when it waits: the oldest open question's time (None = it works).
+               "waitingSince": _since(doc) if waiting else None}
         listed.append(row)
         turns = {t["id"] for t in doc["turn"]["turns"]}
         native = held.get("session")

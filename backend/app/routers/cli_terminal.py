@@ -712,6 +712,7 @@ class SessionAgentRow(BaseModel):
     headless_chat: bool = False
     tasks_in_own_session: bool = False
     can_start_chat: bool = False  # "New chat" gates on it (Agent.can_start_chat)
+    can_start_core_chat: bool = False  # a chat of the chat core can begin (Agent.can_start_core_chat)
     chat_mode: Literal["many", "fresh", "one"] = "one"  # many / fresh / one (Agent.chat_mode, ADR-106)
     sealed: bool = False  # a sealed place (ADR-110): the chat shows its seal, offers no switch
 
@@ -745,6 +746,7 @@ class SessionAgentRow(BaseModel):
             headless_chat=agent.headless_chat,
             tasks_in_own_session=agent.tasks_in_own_session,
             can_start_chat=agent.can_start_chat,
+            can_start_core_chat=agent.can_start_core_chat,
             chat_mode=agent.chat_mode,
             sealed=bool(getattr(agent, "sealed", False)),
         )

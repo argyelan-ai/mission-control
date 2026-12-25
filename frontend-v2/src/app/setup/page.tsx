@@ -12,7 +12,6 @@ import { motion } from "framer-motion";
 import { Check, ExternalLink, Loader2, Rocket } from "lucide-react";
 import { AUTH_TOKEN_KEY, api } from "@/lib/api";
 import { markWizardDone } from "@/lib/firstRun";
-import { AmbientBackground } from "@/components/layout/AmbientBackground";
 import { C, alpha } from "@/lib/colors";
 import { CheckReason } from "@/components/shared/CheckStatus";
 import { isValueRejected } from "@/lib/checkReason";
@@ -270,7 +269,6 @@ export default function SetupWizardPage() {
       className="min-h-dvh flex items-center justify-center relative"
       style={{ backgroundColor: "var(--color-bg-deep)" }}
     >
-      <AmbientBackground />
 
       <motion.div
         initial={{ opacity: 0, y: 16 }}

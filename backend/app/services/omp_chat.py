@@ -96,6 +96,7 @@ import stat
 import time
 import uuid
 from datetime import datetime, timezone
+from glob import escape as glob_escape
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from typing import Any
@@ -162,6 +163,15 @@ def journal_files(root: Path) -> list[Path]:
     """The chat journals under a sessions root, one per native session
     (``docs/specs/chat-journal.md``, "Files")."""
     return sorted(root.glob(f"*/{_MC_SINK_DIRNAME}/journal/*.jsonl"))
+
+
+def journal_file(root: Path, native_session_id: str) -> Path | None:
+    """The journal of one native session, found by its name: the same files as
+    :func:`journal_files`, without listing all of them. ``None`` if it is not
+    there."""
+    for path in root.glob(f"*/{_MC_SINK_DIRNAME}/journal/{glob_escape(native_session_id)}.jsonl"):
+        return path
+    return None
 
 
 #: Subdirectory in the sessions root where the omp-bridge ACP driver puts the

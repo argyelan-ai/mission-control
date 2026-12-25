@@ -465,13 +465,24 @@ async def open_files_for(db: AsyncSession, wanted: list[tuple[uuid.UUID, uuid.UU
             if agent_id not in agents:
                 continue
             try:
-                sources = {s.native_session_id: s for s in _journals_of(agents[agent_id])}
+                agent = agents[agent_id]
+                adapter = adapter_for(agent)
+                root = adapter.resolve_transcript_dir(agent) if adapter.journal_file is not None else None
+                if root is None:
+                    continue
             except Exception:  # noqa: BLE001 — one agent never hides the others
                 logger.warning("open files of agent %s: not found", agent_id, exc_info=True)
                 continue
             for chat_id, native in chats:
-                if (source := sources.get(native)) is not None:
-                    found[chat_id] = OpenFile(source.path.with_name(f"{native}.open.json"), source.prepare)
+                try:
+                    if not re.fullmatch(chat_record.NATIVE_ID_PATTERN, native):
+                        continue
+                    path = adapter.journal_file(root, native)
+                    if path is None or not adapter.transcript_allowed(agent, path):
+                        continue
+                    found[chat_id] = OpenFile(path.with_name(f"{native}.open.json"), _source(agent, path).prepare)
+                except Exception:  # noqa: BLE001 — one chat never hides the others
+                    logger.warning("open file of chat %s: not found", chat_id, exc_info=True)
         return found
 
     return await asyncio.to_thread(look)

@@ -140,7 +140,7 @@ beforeEach(() => {
 
 import { fireEvent } from "@testing-library/react";
 import { useChatDrawerStore } from "@/lib/chatDrawerStore";
-import { closeVerdict, EDGE_ZONE_PX, openVerdict, SWIPE_DISTANCE_PX } from "@/lib/drawerGesture";
+import { closeVerdict, EDGE_ZONE_PX, openVerdict, sheetCloseVerdict, SWIPE_DISTANCE_PX } from "@/lib/drawerGesture";
 
 let phone = true;
 beforeEach(() => {
@@ -201,6 +201,13 @@ describe("drawer gesture decisions (lib/drawerGesture)", () => {
     expect(openVerdict({ x: 8, y: 400 }, { x: 14, y: 300 })).toBe("none");
     expect(openVerdict({ x: 8, y: 400 }, { x: 80, y: 340 })).toBe("none");
   });
+  it("the sheet closes on a swipe down, not on a swipe up or sideways", () => {
+    expect(sheetCloseVerdict({ x: 200, y: 20 }, { x: 205, y: 20 + SWIPE_DISTANCE_PX })).toBe("close");
+    expect(sheetCloseVerdict({ x: 200, y: 20 }, { x: 200, y: 30 })).toBe("pending");
+    expect(sheetCloseVerdict({ x: 200, y: 200 }, { x: 200, y: 200 - SWIPE_DISTANCE_PX })).not.toBe("close");
+    expect(sheetCloseVerdict({ x: 60, y: 20 }, { x: 300, y: 40 })).toBe("none");
+  });
+
   it("closes on a sideways swipe to the left, not on a scroll or a swipe to the right", () => {
     expect(closeVerdict({ x: 300, y: 400 }, { x: 300 - SWIPE_DISTANCE_PX, y: 405 })).toBe("close");
     expect(closeVerdict({ x: 300, y: 400 }, { x: 295, y: 250 })).toBe("none");
@@ -264,19 +271,20 @@ describe("edge swipe → the page's own drawer", () => {
 });
 
 describe("swipe to close, and the drawer that stands in for the list", () => {
-  it("a swipe to the left on the open drawer closes it", async () => {
+  it("a swipe down on the open sheet's head closes it", async () => {
     shell();
     await userEvent.click(screen.getByTestId("drawer-button"));
-    const drawer = screen.getByTestId("chat-drawer");
-    swipe(drawer, 300, 500, 60);
+    swipe(screen.getByTestId("nav-sheet-head"), 200, 20, 200, 200);
     await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("scrolling the chat list inside the drawer keeps it open", async () => {
+  it("scrolling the pages inside the sheet, or swiping sideways on its head, keeps it open", async () => {
     shell();
     await userEvent.click(screen.getByTestId("drawer-button"));
     swipe(screen.getByTestId("chat-drawer"), 200, 700, 190, 300);
+    swipe(screen.getByTestId("chat-drawer"), 200, 300, 190, 700);
+    swipe(screen.getByTestId("nav-sheet-head"), 60, 20, 300, 40);
     expect(screen.getByTestId("chat-drawer")).toBeInTheDocument();
   });
 
@@ -284,15 +292,16 @@ describe("swipe to close, and the drawer that stands in for the list", () => {
     shell();
     act(() => useChatDrawerStore.getState().openForBack("/sessions?agent=a2"));
     expect(await screen.findByTestId("chat-drawer")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Close chats" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close menu" }));
     await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
     expect(router.push).toHaveBeenCalledWith("/sessions?agent=a2", { scroll: false });
   });
 
-  it("the same by swipe to the left and by Esc", async () => {
+  it("the same by swipe down and by Esc", async () => {
     shell();
     act(() => useChatDrawerStore.getState().openForBack("/sessions?agent=a2"));
-    swipe(await screen.findByTestId("chat-drawer"), 300, 500, 60);
+    await screen.findByTestId("chat-drawer");
+    swipe(screen.getByTestId("nav-sheet-head"), 200, 20, 200, 200);
     await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
     act(() => useChatDrawerStore.getState().openForBack("/sessions?agent=a3"));
     await screen.findByTestId("chat-drawer");
@@ -304,7 +313,7 @@ describe("swipe to close, and the drawer that stands in for the list", () => {
     shell();
     act(() => useChatDrawerStore.getState().openForBack("/sessions?agent=a2"));
     const drawer = await screen.findByTestId("chat-drawer");
-    await userEvent.click(await within(drawer).findByText("Recipe rework"));
+    await userEvent.click(within(drawer).getByText("Models"));
     await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
     expect(router.push).not.toHaveBeenCalled();
     expect(useChatDrawerStore.getState().returnTo).toBeNull();
@@ -340,17 +349,17 @@ describe("open again, and again — always fully open, never half", () => {
     for (let i = 0; i < 3; i++) {
       await userEvent.click(screen.getByTestId("drawer-button"));
       await fullyOpen();
-      await userEvent.click(screen.getByRole("button", { name: "Close chats" }));
+      await userEvent.click(screen.getByRole("button", { name: "Close menu" }));
       await closed();
     }
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("edge swipe → swipe left → edge swipe → icon: fully open each time", async () => {
+  it("edge swipe → swipe down → edge swipe → icon: fully open each time", async () => {
     shell();
     swipe(screen.getByTestId("message"), 6, 400, 220);
     await fullyOpen();
-    swipe(screen.getByTestId("chat-drawer"), 300, 500, 60);
+    swipe(screen.getByTestId("nav-sheet-head"), 200, 20, 200, 200);
     await closed();
     swipe(screen.getByTestId("message"), 6, 400, 220);
     await fullyOpen();
@@ -364,25 +373,11 @@ describe("open again, and again — always fully open, never half", () => {
     shell();
     act(() => useChatDrawerStore.getState().openForBack("/sessions?agent=a2"));
     await fullyOpen();
-    await userEvent.click(screen.getByRole("button", { name: "Close chats" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close menu" }));
     await closed();
     await userEvent.click(screen.getByTestId("drawer-button"));
     await fullyOpen();
     expect(useChatDrawerStore.getState().returnTo).toBeNull();
-  });
-
-  it("'+ new chat' in the drawer closes it as a pick: it goes to the draft, never back to the old chat", async () => {
-    shell();
-    act(() => useChatDrawerStore.getState().openForBack("/sessions?agent=a2"));
-    const drawer = await screen.findByTestId("chat-drawer");
-    // The "+" moves onto the first section label once the chats are in.
-    await waitFor(() => expect(within(drawer).getAllByTestId("chat-list-row")).toHaveLength(3));
-    const plus = within(drawer).getByTestId("chat-list-plus");
-    expect(plus).toHaveAttribute("href", "/sessions?new=1");
-    await userEvent.click(plus);
-    await closed();
-    expect(router.push).not.toHaveBeenCalled();
-    expect(useChatDrawerStore.getState()).toMatchObject({ open: false, returnTo: null });
   });
 });
 
@@ -415,12 +410,12 @@ describe("a gesture the browser takes over settles — nothing half-done", () =>
   it("a swipe-to-close the browser cancels leaves the drawer open (not half-closed)", async () => {
     shell();
     await userEvent.click(screen.getByTestId("drawer-button"));
-    const drawer = screen.getByTestId("chat-drawer");
-    const at = (x: number, y: number) => [{ clientX: x, clientY: y, identifier: 1, target: drawer }];
-    fireEvent.touchStart(drawer, { touches: at(300, 500), changedTouches: at(300, 500) });
-    fireEvent.touchMove(drawer, { touches: at(280, 500), changedTouches: at(280, 500) });
-    fireEvent.touchCancel(drawer, { touches: [], changedTouches: at(280, 500) });
-    fireEvent.touchMove(drawer, { touches: at(60, 500), changedTouches: at(60, 500) });
+    const head = screen.getByTestId("nav-sheet-head");
+    const at = (x: number, y: number) => [{ clientX: x, clientY: y, identifier: 1, target: head }];
+    fireEvent.touchStart(head, { touches: at(200, 20), changedTouches: at(200, 20) });
+    fireEvent.touchMove(head, { touches: at(200, 40), changedTouches: at(200, 40) });
+    fireEvent.touchCancel(head, { touches: [], changedTouches: at(200, 40) });
+    fireEvent.touchMove(head, { touches: at(200, 240), changedTouches: at(200, 240) });
     expect(screen.getByTestId("chat-drawer")).toBeInTheDocument();
     expect(useChatDrawerStore.getState().open).toBe(true);
   });

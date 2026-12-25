@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+const older = vi.hoisted(() => ({ count: 3 }));
+vi.mock("@/components/layout/useChatList", () => ({ useChatList: () => ({ olderCount: older.count }) }));
+const badges = vi.hoisted(() => ({ waiting: 1, olderWaiting: 0, inbox: 0 }));
+vi.mock("@/components/layout/useNavBadges", () => ({ useNavBadges: () => badges }));
 vi.mock("@/components/layout/AppShell", () => ({
   default: ({ children, mobileTitle }: { children: React.ReactNode; mobileTitle?: string }) => (
     <div data-mobile-title={mobileTitle}>{children}</div>
@@ -36,12 +40,31 @@ function renderPage() {
 }
 
 afterEach(() => {
+  older.count = 3;
   settings.value = null;
   useAppStore.setState({ currentUser: null });
   localStorage.clear();
 });
 
 describe("MorePage", () => {
+  it("Inbox carries its own number here; the Chats number does not show up", () => {
+    badges.inbox = 2;
+    renderPage();
+    const inbox = screen.getAllByRole("link", { name: /Inbox/ })[0];
+    expect(within(inbox).getByTestId("link-list-count")).toHaveTextContent("2");
+    expect(screen.queryByText("1")).toBeNull();
+    badges.inbox = 0;
+  });
+
+  it("lists Older chats only while there are older chats, like the menus", async () => {
+    renderPage();
+    expect(screen.getAllByRole("link", { name: /Older chats/ }).length).toBeGreaterThan(0);
+    document.body.innerHTML = "";
+    older.count = 0;
+    renderPage();
+    expect(screen.queryByRole("link", { name: /Older chats/ })).toBeNull();
+  });
+
   it("is titled More, not Settings", () => {
     renderPage();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("More");

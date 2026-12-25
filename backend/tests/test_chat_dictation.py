@@ -223,7 +223,7 @@ async def test_status_is_available_when_the_service_answers(auth_client, service
     svc = service(httpx.Response(200, json={"ok": True}))
     r = await auth_client.get(URL + "/status")
     assert r.status_code == 200
-    assert r.json() == {"available": True, "provider": "local", "max_seconds": settings.dictation_max_seconds}
+    assert r.json() == {"available": True, "provider": "local", "max_seconds": settings.dictation_max_seconds, "live": False, "where": "home"}
     assert str(svc.requests[0].url) == "http://stt.local.test:8585/health"
 
 
@@ -231,7 +231,7 @@ async def test_status_is_unavailable_when_the_service_is_off(auth_client, servic
     service(httpx.ConnectError("refused"))
     r = await auth_client.get(URL + "/status")
     assert r.status_code == 200
-    assert r.json() == {"available": False, "provider": "local", "max_seconds": settings.dictation_max_seconds}
+    assert r.json() == {"available": False, "provider": "local", "max_seconds": settings.dictation_max_seconds, "live": False, "where": "home"}
 
 
 # ── THE rule: no other address, whatever else is configured ───────────────
@@ -273,4 +273,4 @@ async def test_service_off_contacts_no_other_address(auth_client, monkeypatch):
 
 
 def test_the_registry_knows_only_what_is_registered():
-    assert dictation.registered() == ["local"]
+    assert dictation.registered() == ["elevenlabs", "local"]

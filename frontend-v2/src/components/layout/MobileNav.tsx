@@ -2,20 +2,19 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import Link from "next/link";
-import { NavVoiceButton } from "@/components/voice/live/NavVoiceButton";
-import { DrawerButton } from "./ChatDrawer";
+import { PhoneHead } from "./PhoneHead";
 import { useTranslations } from "next-intl";
-import { C, P2 } from "@/lib/colors";
+import { useNavLayout } from "@/hooks/useNavLayout";
+import { useLabel } from "@/extensionPoints/useLabel";
+import { pageTitleFor } from "@/lib/navSheet";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
-import { BRAND, wordmarkParts } from "@/lib/brand";
+import { BRAND, brandName } from "@/lib/brand";
 import { useChatDrawerStore } from "@/lib/chatDrawerStore";
 import { useEdgeSwipeToOpen } from "@/hooks/useDrawerSwipe";
 
 // Wordmark — one rule for the desktop column and the phone app bar
 // (lib/brand.ts: a domain ending like ".ai" is dropped).
-const { main: BRAND_MAIN, accent: BRAND_ACCENT } = wordmarkParts(BRAND);
 
 /* ────────────────────────────────────────────────────────────────
    Shared state of the phone navigation.
@@ -131,11 +130,10 @@ export function useMobileNav(): MobileNavState {
 }
 
 /**
- * MobileNav — the phone's top app bar on every page but the chat. Left: the
- * chat drawer's sidebar icon, then either the page title (pages of the three
- * tabs — the bar then reads like the chat header: icon · title · action) or
- * the wordmark (→ the last chat). Right: the page's action, else voice.
- * Stays `fixed` (an overlay-like bar above the scrolling content).
+ * MobileNav — the phone's head on every page but the chat and the chats
+ * list (they draw the same PhoneHead themselves): the menu button, the
+ * page's title (its own, else its name in the menu register), the page's
+ * action. Stays `fixed` above the scrolling content.
  */
 export default function MobileNav({
   showBar = true,
@@ -150,57 +148,26 @@ export default function MobileNav({
   /** The page's one action in the bar (K4: at most one next to the icon). */
   action?: React.ReactNode;
 } = {}) {
-  const t = useTranslations("cockpit");
+  const pathname = usePathname() ?? "/";
+  const label = useLabel();
+  const tc = useTranslations("cockpit");
+  const { layout } = useNavLayout();
   if (!showBar) return null;
+  // The page's own title, else its name in the menu register, else the
+  // wordmark — one head for every page (template 24.12.2026).
+  const pages = [...layout.main, ...layout.more, ...layout.off];
+  // Settings and More are chrome rows, not register pages: named here.
+  const chrome = pathname === "/settings" || pathname.startsWith("/settings/") ? tc("settings") : pathname === "/more" ? tc("more") : null;
+  const shown = title ?? pageTitleFor(pathname, pages, (p) => label(p.label)) ?? chrome ?? brandName(BRAND);
   return (
-    <>
-      {/* pt-island keeps content below the Dynamic Island; opaque instead of
-          backdrop-blur (no iOS jank). */}
-      <header
-        data-testid="mobile-app-bar"
-        className="fixed top-0 left-0 right-0 z-40 flex items-end justify-between px-4 md:hidden pt-island"
-        style={{
-          paddingBottom: "0.5rem",
-          minHeight: "calc(env(safe-area-inset-top) + 3.5rem)",
-          backgroundColor: "var(--color-p2-pan)",
-          borderBottom: "1px solid var(--color-p2-line2)",
-        }}
-      >
-        <div className="flex items-center -ml-3 min-w-0">
-          <DrawerButton />
-          {title ? (
-            <h1
-              data-testid="mobile-app-bar-title"
-              className="text-base leading-tight font-semibold truncate"
-              style={{ color: C.textPrimary }}
-            >
-              {title}
-            </h1>
-          ) : (
-            <Link
-              href="/"
-              className="flex items-center h-11 cursor-pointer"
-              aria-label={t("openLastChat")}
-              style={{
-                color: "var(--color-p2-txt)",
-                fontFamily: "var(--font-p2-display)",
-                fontWeight: 700,
-                fontSize: "15px",
-                letterSpacing: "0.02em",
-              }}
-            >
-              {BRAND_MAIN}
-              {BRAND_ACCENT && <span style={{ color: P2.amb }}>{BRAND_ACCENT}</span>}
-            </Link>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {/* The page's action, else the lead agent's live voice (voice PR 5;
-              Jarvis when that is off). */}
-          {action ?? <NavVoiceButton size={40} variant="header" />}
-        </div>
-      </header>
-    </>
+    // Fixed above the scrolling content; opaque (no iOS blur jank), the
+    // page's own surface, no line under it.
+    <div
+      data-testid="mobile-app-bar"
+      className="fixed top-0 left-0 right-0 z-40 md:hidden"
+      style={{ backgroundColor: "var(--color-p2-bg)" }}
+    >
+      <PhoneHead testId="mobile-app-bar-head" title={<span data-testid="mobile-app-bar-title">{shown}</span>} actions={action ?? null} />
+    </div>
   );
 }

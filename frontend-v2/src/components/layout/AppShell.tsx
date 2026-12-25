@@ -8,7 +8,7 @@ import { C } from "@/lib/colors";
 import { useBoardsBootstrap } from "@/lib/boards";
 import { api, getToken, getStoredUser, setStoredUser } from "@/lib/api";
 import { SETUP_PATH, shouldRedirectToSetup } from "@/lib/firstRun";
-import { AmbientBackground } from "./AmbientBackground";
+import { StatusEdge } from "./StatusEdge";
 import MobileNav, { MobileNavProvider } from "./MobileNav";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatSidebar } from "./ChatSidebar";
@@ -18,6 +18,8 @@ import { VoiceProvider, VoiceOverlay } from "@/components/voice/VoiceWidget";
 import { FloatingVoiceCall } from "@/components/voice/live/VoiceLiveCall";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { noteRoute } from "@/lib/chatHistory";
+import { useAppPlace } from "./useAppPlace";
+import { loginHref } from "@/lib/loginReturn";
 
 // Refresh the signed-in user from the server once per page load. The stored
 // copy only exists after a form login and goes stale when the role or name
@@ -91,13 +93,17 @@ export default function AppShell({
   useEffect(() => {
     if (pathname && pathname !== "/sessions" && pathname !== "/chat") noteRoute(pathname);
   }, [pathname]);
+  // Remembered for the next start; a page loaded straight stands on the list.
+  useAppPlace(pathname);
   useBoardsBootstrap(authorized);
 
   // Auth guard
   useEffect(() => {
     const token = getToken();
     if (!token) {
-      router.replace("/login");
+      // With the way back: after signing in the person lands on the page
+      // they asked for, not on the start (lib/loginReturn.ts).
+      router.replace(loginHref());
       return;
     }
 
@@ -171,7 +177,8 @@ export default function AppShell({
         </a>
       )}
 
-      <AmbientBackground />
+
+      <StatusEdge />
 
       {/* Phone: top app bar (wordmark + voice) */}
       {!mobileChromeless && <MobileNav showBar={!mobileHideAppBar} title={mobileTitle} action={mobileAction} />}
@@ -185,7 +192,11 @@ export default function AppShell({
           More and the user (components/layout/ChatSidebar.tsx). The Shell v4
           page tree (Sidebar.tsx) left the shell; its pages sit in
           Settings › More. */}
-      <div className="hidden md:flex h-full relative z-10 p-2 pr-0 pt-safe pb-safe">
+      <div
+        className="hidden md:flex h-full relative z-10"
+        // Only a real safe area (iPad in landscape), no 8 px band on a desktop.
+        style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
         <ChatSidebar />
       </div>
 

@@ -251,6 +251,9 @@ class TranscriptAdapter:
     #: whose adapter writes them. ``None``: this harness has none, and the
     #: chat core leaves its chats to the writers there are.
     journal_files: Callable[[Path], list[Path]] | None = None
+    #: The journal of ONE native session under a transcript folder, found by
+    #: its name (no listing of all journals); ``None`` when there is none.
+    journal_file: Callable[[Path, str], Path | None] | None = None
 
     #: For the comparison before the switch (``chat_compare``), and gone with
     #: it: what the harness ITSELF wrote about a session, read by code that no
@@ -353,6 +356,7 @@ def _omp_adapter(harness: str = OMP) -> TranscriptAdapter:
             (lambda: omp_chat.chat_runs_over_acp(harness)) if harness == OMP else (lambda: False)
         ),
         journal_files=omp_chat.journal_files,
+        journal_file=omp_chat.journal_file,
         own_record=omp_own_record.own_record,
         todays_state=omp_own_record.todays_state,
     )

@@ -48,12 +48,12 @@ const nav = (catalog: unknown) => (catalog as { nav: Record<string, string> }).n
 const labelIn = (catalog: unknown) => (p: NavPageEntry) => nav(catalog)[p.label.key.replace(/^nav\./, "")] ?? p.label.fallback;
 
 describe("resolveLayout — the default", () => {
-  it("is Chat · Models · Knowledge in main, the eleven others in More, nothing off", () => {
+  it("is Chat · Models · Knowledge in main, the twelve others in More, nothing off", () => {
     for (const stored of [undefined, null, DEFAULT_LAYOUT, { v: 2, main: ["files"] }, "junk"]) {
       const l = resolveLayout(stored);
       expect(ids(l.main)).toEqual(["chat", "models", "knowledge"]);
       expect(ids(l.more).sort()).toEqual(
-        ["agents", "bench", "files", "home", "inbox", "insights", "memory", "repos", "schedule", "skills", "tasks"],
+        ["agents", "bench", "files", "home", "inbox", "insights", "memory", "older-chats", "repos", "schedule", "skills", "tasks"],
       );
       expect(l.off).toEqual([]);
     }
@@ -107,7 +107,8 @@ describe("morePages under the default equals the old sheetPages", () => {
     const { usedMost, others } = morePages(resolveLayout(undefined), labelOf);
     // Frozen output of the old sheetPages: ranked pages, then the rest alphabetical.
     expect(ids(usedMost)).toEqual(["agents", "insights"]);
-    const oldOthers = ["home", "tasks", "inbox", "files", "bench", "repos", "schedule"]
+    // + "older-chats": the one place for the chats before the chat core.
+    const oldOthers = ["home", "tasks", "inbox", "files", "bench", "repos", "schedule", "older-chats"]
       .map((id) => navPages.get(id)!)
       .sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
     expect(ids(others)).toEqual(ids(oldOthers));

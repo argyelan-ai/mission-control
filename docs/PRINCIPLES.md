@@ -30,7 +30,8 @@ of ADR-085).
 The ten principles (ADR-102 §1). Parts not built yet name the ROADMAP stage
 that builds them.
 
-1. **Chat first, as simple as Claude.** MC opens in the last chat. Few
+1. **Chat first, as simple as Claude.** MC opens on the chat list, or on the
+   page left less than 30 minutes ago (ADR-102, amended 2026-12-24). Few
    menus: chat, models, knowledge (stages 1–2) by default; the user composes
    the menu in Settings (ADR-107).
 2. **Chats instead of fixed agents.** No named, long-running agents. Every

@@ -818,6 +818,9 @@ export interface Agent {
   // own routing rule): a new further chat of this agent could run. "New
   // chat" gates on this, never on a harness name. Absent on older backends = no.
   can_start_chat?: boolean;
+  /** Derived by the backend: a chat of the chat core can begin with this agent.
+   *  The "New chat" picker offers only these while the core runs. */
+  can_start_core_chat?: boolean;
   /** ADR-106: what "+ New" does for this agent — several chats, start fresh, or one chat. */
   chat_mode?: "many" | "fresh" | "one";
   // Split language fields (Migration 0201) — two audiences, two settings.
@@ -858,6 +861,7 @@ export const SESSION_AGENT_KEYS = [
   "headless_chat",
   "tasks_in_own_session",
   "can_start_chat",
+  "can_start_core_chat",
   "chat_mode",
   "sealed",
 ] as const;

@@ -16,6 +16,10 @@
         <!-- ffmpeg (Homebrew) + system tools; launchd's default PATH has neither. -->
         <key>PATH</key>
         <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>STT_ENGINE</key>
+        <string>__ENGINE__</string>
+        <key>STT_LANGUAGES</key>
+        <string>__LANGUAGES__</string>
     </dict>
     <key>RunAtLoad</key>
     <true/>

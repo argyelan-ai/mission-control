@@ -24,9 +24,10 @@ import { CommandMenu, useCommands } from "./CommandMenu";
 import { FileMention, useMentionFiles } from "./FileMention";
 import { commandText, enterCompletes, findSlashToken, insertCommand, searchCommands, type SlashToken } from "./slashCommand";
 import { LineButton } from "./LineButton";
-import { DictationActions, DictationAnnounce, DictationLine, DictationRow, MicButton } from "./DictationBar";
+import { DictationActions, DictationAnnounce, DictationLine, DictationRow, LiveMirror, MicButton, useLiveOn } from "./DictationBar";
 import { browserPlatform } from "./dictationPlatform";
 import { useDictation } from "./useDictation";
+import { useSpeechPrefs } from "@/lib/speechPrefs";
 import { Model } from "./ModelRow";
 import type { Draft } from "./useDraft";
 import { LocalPicture, isPicture } from "./Picture";
@@ -43,7 +44,7 @@ const MAX_SHARE = 0.35;
 const ESC_AGAIN_MS = 3_000;
 /** Every part of the column stands by itself: which one gives way is decided
  *  among all of them, up to the header (`ConversationView`). */
-const ROW = "mx-auto w-full max-w-[728px] px-2 md:px-6";
+const ROW = "mx-auto w-full max-w-[728px] px-4 md:px-6";
 /** What closes with Esc before Stop is meant. */
 const OPEN = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-esc-open]";
 
@@ -300,6 +301,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     else if (!draft.text.trim()) setAim(ask && free ? { key: ask.key, fingerprint: ask.request.fingerprint ?? null, sure: true } : null);
     draft.setText(next);
   };
+  const speech = useSpeechPrefs();
   const dict = useDictation({
     scope: session,
     text: draft.text,
@@ -307,10 +309,14 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
       caretAtRef.current = caret;
       type(next);
     },
+    onLeave: draft.store,
     caret: () => field.current?.selectionStart ?? null,
     platform: browserPlatform,
-    language: null,
+    language: speech.language === "auto" ? null : speech.language,
+    smooth: speech.smooth,
+    provider: speech.recogniser,
   });
+  const liveOn = useLiveOn(dict);
   const dictating = dict.state.kind === "recording" || dict.state.kind === "writing" || dict.state.kind === "kept";
   const {
     files: mentionFiles,
@@ -438,7 +444,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
     frame.style.minHeight = "";
     setAbove(el.scrollTop > 2);
-  }, [draft.text, inSight]);
+  }, [draft.text, inSight, liveOn]);
 
   const answer = async () => {
     if (!ready || !ask || !free) return;
@@ -616,15 +622,17 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
       <Status quiet={quiet} onOpen={session.openNow} chat={chat} text={textFor} gone={gone} canAnswer={!!free} asks={!!ask} elsewhere={ask || !open.length ? null : open.every((w) => isDecidable(w.request)) ? (something ? "waitsAllow" : null) : "waitsPermission"} onAnswer={() => void answer()} onSkip={ready ? () => void skip() : null} skipStops={!!ask?.request.plan_approval} stopHere={canStop && !showStop} escAgain={escAsked && canStop} onStop={() => void stop()} />
       <DictationLine dict={dict} row={ROW} />
       <div className={cn(ROW, "shrink-0 pb-safe md:mb-3")}>
-      <div data-composer className="@container relative z-20 ui-focus-within rounded-xl hairline bg-ui-card">
+      <div data-composer className="@container relative z-20 ui-focus-within rounded-xl max-md:rounded-3xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />
         {mentionVisible ? (
           <FileMention id={mentionListId} files={mentionFiles} status={mentionStatus} truncated={mentionTruncated} active={mentionHighlight} onHover={setMentionIndex} onSelect={selectMention} />
         ) : commandVisible && command ? (
           <CommandMenu id={commandListId} commands={commandShown} status={commandStatus} reported={commands.length > 0} active={commandHighlight} onHover={setCommandIndex} onSelect={selectCommand} />
         ) : null}
+        {liveOn ? <LiveMirror dict={dict} maxRows={MAX_ROWS} className="block w-full px-4 pt-3.5 pb-2 text-base leading-normal text-ui-foreground" /> : null}
         <textarea
           ref={field}
+          hidden={liveOn}
           rows={1}
           value={draft.text}
           onChange={(e) => {

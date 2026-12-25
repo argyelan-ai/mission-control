@@ -55,7 +55,8 @@
       "reply": "Antworten",
       "more": "Mehr"
     },
-    "knowledge": "Wissen"
+    "knowledge": "Wissen",
+    "olderChats": "Ältere Chats"
   },
   "settingsProfile": {
     "email": "E-Mail",
@@ -2560,7 +2561,7 @@
       "more": "Mehr",
       "navigation": "Navigation",
       "jarvis": "Jarvis",
-      "chatView": "Chat-Ansicht"
+      "speech": "Diktieren"
     },
     "security": {
       "title": "Sicherheit",
@@ -3067,7 +3068,8 @@
     "phoneAccount": {
       "label": "Konto und Board",
       "board": "Board",
-      "chooseBoard": "Board wählen"
+      "chooseBoard": "Board wählen",
+      "system": "System"
     },
     "phoneList": {
       "label": "Einstellungsbereiche",
@@ -4889,6 +4891,7 @@
     "ollama_api_key": "Für die Ollama-Cloud-Flatrate (ollama.com)",
     "openrouter_api_key": "Multi-Provider-Gateway (Claude, GPT-4, Llama, Mistral, ...)",
     "anthropic_api_key": "Für Claude (Sonnet/Opus/Haiku) direkt über die Anthropic-API",
+    "elevenlabs_api_key": "Für das Diktieren im Chat mit ElevenLabs (Cloud)",
     "discord_bot_token": "Für die Discord-Integration mit Kanälen pro Agent",
     "openclaw_token": "Auth-Token für das OpenClaw-Gateway (Legacy)",
     "github_token": "Für den Git-Ablauf der Agenten (Repos, Branches, PRs) — auch unter Einstellungen → GitHub setzbar",
@@ -6092,14 +6095,19 @@
     "chatWaiting": "{count} warten auf dich",
     "mainNav": "Hauptnavigation",
     "openChats": "Chats öffnen",
+    "openMenu": "Menü öffnen",
+    "menu": "Menü",
+    "closeMenu": "Menü schliessen",
+    "chatsPickOne": "Wähle links einen Chat oder starte einen neuen.",
     "closeChats": "Chats schliessen",
     "chatList": "Chats",
     "newChat": "Neuer Chat",
     "talkToJarvis": "Mit Jarvis sprechen",
     "allChats": "Alle Chats",
     "furtherChat": "{name} · Chat {n}",
-    "sectionWaiting": "Wartet auf dich",
+    "sectionWaiting": "Braucht dich",
     "sectionToday": "Heute",
+    "sectionYesterday": "Gestern",
     "sectionEarlier": "Früher",
     "emptyChats": "Noch keine Chats",
     "stateWaiting": "wartet auf dich",
@@ -6139,7 +6147,7 @@
       "boxTps": "Tempo der ganzen Box, live gemessen",
       "lastTps": "Zuletzt gemessenes Tempo dieser Box"
     },
-    "openLastChat": "Deinen letzten Chat öffnen",
+    "openChatList": "Chat-Liste öffnen",
     "switch": {
       "open": "Modell oder Harness wechseln",
       "pickerTitle": "Wechseln",
@@ -6242,7 +6250,19 @@
     "chatRowSameAsAgent": "Wähle einen anderen Namen als den des Agenten",
     "chatRowFailed": "Das ging nicht — bitte nochmal.",
     "chatRowSectionPinned": "Angeheftet",
-    "chatRowClose": "Schliessen"
+    "chatRowClose": "Schliessen",
+    "olderChats": "Ältere Chats",
+    "needsYou": "Agent braucht dich",
+    "needsYouFor": "Agent braucht dich · {n} Min",
+    "jobs": "Jobs",
+    "jobRunning": "läuft",
+    "jobDone": "fertig",
+    "jobDoneAt": "fertig · {time}",
+    "jobFailed": "fehlgeschlagen",
+    "jobFailedAt": "fehlgeschlagen · {time}",
+    "jobPlanned": "geplant",
+    "jobPlannedAt": "nächster Lauf · {time}",
+    "modelsRunning": "{n} laufen"
   },
   "taskForm": {
     "template": "Vorlage:",
@@ -6752,7 +6772,13 @@
       "copy": "Kopieren",
       "copied": "Kopiert",
       "copyFailed": "Kopieren ist hier nicht möglich",
-      "quote": "In der Antwort zitieren"
+      "quote": "In der Antwort zitieren",
+      "read": "Vorlesen",
+      "readStop": "Vorlesen stoppen",
+      "readOff": "Vorlesen ist gerade aus",
+      "readFailed": "Vorlesen hat nicht geklappt",
+      "readTooLong": "Zu lang zum Vorlesen",
+      "readProgress": "Fortschritt des Vorlesens"
     },
     "away": "Während du weg warst · {count, plural, one {# neuer Eintrag} other {# neue Einträge}}",
     "turn": {
@@ -6952,6 +6978,8 @@
       "bad_request": "die Anfrage wurde nicht verstanden",
       "empty": "es gibt nichts zu senden",
       "bad_text": "der Text enthält Zeichen, die sich nicht senden lassen",
+      "core_is_not_on": "Neue Chats können gerade nicht beginnen: Der Chat-Kern ist auf dem Server ausgeschaltet.",
+      "no_journal": "Dieser Agent führt kein Journal, darum kann sein Chat hier nicht beginnen.",
       "agent_unreachable": "der Agent antwortet nicht",
       "not_stored": "die Nachricht konnte nicht gespeichert werden",
       "stop_unknown": "niemand kann sagen, ob der Stopp angekommen ist"
@@ -7040,7 +7068,25 @@
       "insecure": "Das Mikrofon geht nur mit HTTPS. Öffne die Adresse mit https://",
       "unsupported": "Dieser Browser kann nicht aufnehmen.",
       "noMic": "Es konnte kein Mikrofon benutzt werden.",
-      "limit": "Schon 5 Minuten. Bei {minutes} Minuten wird die Aufnahme automatisch geschrieben."
+      "limit": "Schon 5 Minuten. Bei {minutes} Minuten wird die Aufnahme automatisch geschrieben.",
+      "recogniser": {
+        "elevenlabs": "ElevenLabs"
+      },
+      "keep": "Behalten",
+      "again": "Neu erkennen",
+      "keyMissing": "Für {name} ist kein Schlüssel hinterlegt. Trag ihn unter Einstellungen › API-Keys ein.",
+      "keyRefused": "{name} hat den Schlüssel abgelehnt. Prüf ihn unter Einstellungen › API-Keys.",
+      "quota": "Dein Guthaben bei {name} ist aufgebraucht.",
+      "unreachable": "{name} ist gerade nicht erreichbar. Versuch es gleich nochmal.",
+      "busy": "{name} ist gerade ausgelastet. Versuch es gleich nochmal.",
+      "pause": "Nach {seconds} Sekunden Stille beendet. Der Text steht im Feld.",
+      "lost": "Die Verbindung zu {name} ist abgebrochen. Was erkannt wurde, steht im Feld, und die Aufnahme ist noch da.",
+      "lostKey": "{name} hat den Schlüssel abgelehnt. Was erkannt wurde, steht im Feld.",
+      "lostQuota": "Dein Guthaben bei {name} ist aufgebraucht. Was erkannt wurde, steht im Feld.",
+      "lostBusy": "{name} ist gerade ausgelastet. Was erkannt wurde, steht im Feld.",
+      "lostLimit": "Die längste Diktierzeit ist erreicht. Was erkannt wurde, steht im Feld.",
+      "lostUnconfirmed": "{name} hat die letzten Wörter nicht mehr bestätigt. Was erkannt wurde, steht im Feld, und die Aufnahme ist noch da.",
+      "interruptedLive": "Aufnahme unterbrochen. Was erkannt wurde, steht im Feld."
     },
     "todo": {
       "progress": "{done} von {total} erledigt",
@@ -7207,26 +7253,52 @@
     "again": "Neu laden",
     "home": "Zur Startseite"
   },
+  "speech": {
+    "title": "Diktieren",
+    "lead": "Im Chat sprechen statt tippen. Du wählst, wer deine Stimme in Text umwandelt.",
+    "dictation": "Spracherkennung",
+    "state": {
+      "running": "läuft",
+      "off": "aus",
+      "unreachable": "nicht erreichbar"
+    },
+    "spokenLanguage": "Gesprochene Sprache",
+    "language": {
+      "auto": "Automatisch",
+      "de": "Deutsch",
+      "en": "Englisch"
+    },
+    "smooth": "Diktat glätten",
+    "smoothHint": "Entfernt Versprecher und Neuansätze. Das Original bleibt einen Tipp entfernt.",
+    "smoothGermanOnly": "Das Glätten gibt es nur für Deutsch. Englisches Diktat bleibt, wie du es gesagt hast.",
+    "recogniser": {
+      "local": {
+        "title": "Bei dir zu Hause",
+        "hint": "Läuft auf dem Computer, auf dem Argyelan läuft. Dein Ton bleibt im Haus."
+      },
+      "elevenlabs": {
+        "title": "ElevenLabs (Cloud)",
+        "hint": "Der Text erscheint schon beim Sprechen. Dein Ton geht an ElevenLabs, sonst nichts. Abgerechnet wird pro Sekunde, solange das Mikrofon an ist, auch Pausen."
+      },
+      "homeHint": "Läuft auf deinem eigenen Computer.",
+      "cloudHint": "Dein Ton geht an diesen Dienst im Internet."
+    },
+    "reason": {
+      "key_missing": "Für ElevenLabs ist noch kein Schlüssel hinterlegt. Trag ihn unter Einstellungen › API-Keys ein.",
+      "provider_unknown": "Diese Spracherkennung ist auf dem Server nicht eingerichtet."
+    }
+  },
   "chatView": {
-    "sectionTitle": "Chat-Ansicht",
-    "sectionDescription": "Wo neue Chats beginnen.",
-    "previewLabel": "Neue Chat-Ansicht (Vorschau)",
-    "previewHint": "Neue Chats beginnen in der neuen Ansicht.",
-    "saveFailed": "Die Einstellung zur Chat-Ansicht ließ sich nicht speichern.",
-    "draftChoice": "Ansicht des neuen Chats",
-    "draftNew": "Neue Ansicht",
-    "draftToday": "Heutige Ansicht",
-    "coreOff": "Die neue Chat-Ansicht ist auf dem Server ausgeschaltet — deine Nachricht steht wieder im Eingabefeld.",
+    "coreOff": "Neue Chats können gerade nicht beginnen: Der Chat-Kern ist auf dem Server ausgeschaltet — deine Nachricht steht wieder im Eingabefeld.",
     "loading": "Chat wird geöffnet …",
     "listFailed": "Dieser Chat lässt sich gerade nicht öffnen: Die Chat-Liste kann nicht gelesen werden.",
     "tryAgain": "Nochmals versuchen",
     "notFound": "Diesen Chat gibt es hier nicht. Vielleicht wurde er gelöscht.",
     "noPlace": "Dieser Chat lässt sich hier nicht öffnen.",
     "toList": "Alle Chats",
-    "paused": "Die neue Chat-Ansicht ist gerade ausgeschaltet. Du kannst hier lesen; senden geht wieder, sobald sie läuft. Dein Text bleibt.",
-    "noJournal": "Dieser Agent führt kein Journal, darum kann sein Chat nicht in der neuen Ansicht beginnen. Wähle „Heutige Ansicht“ — deine Nachricht steht wieder im Eingabefeld.",
+    "paused": "Der Chat-Kern ist gerade ausgeschaltet. Du kannst hier lesen; senden geht wieder, sobald er läuft. Dein Text bleibt.",
+    "noJournal": "Dieser Agent führt kein Journal, darum kann sein Chat hier nicht beginnen — deine Nachricht steht wieder im Eingabefeld.",
     "agentUnreachable": "Der Agent hat nicht geantwortet, darum konnte der Chat nicht beginnen. Versuch es gleich nochmal — deine Nachricht steht wieder im Eingabefeld.",
-    "viewUnchecked": "Ob die neue Ansicht an ist, liess sich nicht prüfen, darum wurde nichts gesendet. Versuch es gleich nochmal — deine Nachricht steht wieder im Eingabefeld.",
-    "readFailed": "Deine Einstellung konnte nicht gelesen werden."
+    "coreUnchecked": "Ob neue Chats beginnen können, liess sich nicht prüfen, darum wurde nichts gesendet. Versuch es gleich nochmal — deine Nachricht steht wieder im Eingabefeld."
   }
 }

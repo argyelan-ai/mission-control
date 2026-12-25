@@ -29,7 +29,7 @@ export const RUNTIME_TYPE_COLOR: Record<string, string> = {
   lmstudio: C.info,          // status-info — local API, info-blue
   vllm_docker: C.online,     // status-online — running container, online-green
   unsloth: C.warning,        // status-warning — fine-tune, warm-amber
-  openai_compatible: C.accent, // clay — the one accent use in this map
+  openai_compatible: C.dataClay, // data clay — the one chromatic category in this map
   cloud: C.textDim,          // text-dim — external, neutral
   // Phase 24 (Hermes) — brightest neutral: a second clay step would sit too
   // close to openai_compatible (palette.categories.test keeps all pairs apart).

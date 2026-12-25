@@ -365,6 +365,8 @@ describe("the texts in German", () => {
     write("@nf");
     await tick(150);
     expect(screen.getByText("Dieser Chat hat keinen Ordner.")).toBeInTheDocument(); // lang-de-ok
+    await tick(5_000); // the time limit does not write over the reason
+    expect(screen.getByText("Dieser Chat hat keinen Ordner.")).toBeInTheDocument(); // lang-de-ok
 
     write("@err");
     await tick(150);

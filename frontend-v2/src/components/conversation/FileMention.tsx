@@ -62,7 +62,11 @@ export function useMentionFiles(session: ChatSession, query: string | null) {
           setAnsweredQuery(query);
           setStatus("ready");
         },
-        (err: unknown) => failed(err instanceof Refused && err.reason === "no_workspace" ? "no_folder" : "error"),
+        (err: unknown) => {
+          // The reason given stays: the time limit must not write over it.
+          if (seq.current === mine) clearTimeout(limit);
+          failed(err instanceof Refused && err.reason === "no_workspace" ? "no_folder" : "error");
+        },
       );
     }, FILE_SEARCH_DEBOUNCE_MS);
     return () => {

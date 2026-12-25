@@ -494,3 +494,177 @@ async def test_live_recorder_does_not_query_deleted_state_per_event(host_home, f
     rec.close()
     assert "after the delete" not in await _chat_texts(second.id)
     assert len(lookups) == 1
+
+
+async def test_default_chat_without_an_agent_can_be_deleted(host_home, flag_on, make_agent):
+    """After its agent is gone a default chat has no owner: nothing routes
+    into it any more, so it must not stay in the list undeletable."""
+    agent, _second = await _second_chat_with_history(host_home, make_agent)
+    default = await _default_chat(agent)
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        chat = (await s.exec(select(Chat).where(Chat.id == default.id))).one()
+        chat.legacy_agent_id = None  # what the agent's deletion does to the column
+        s.add(chat)
+        await s.commit()
+        await chat_record.delete_chat(s, chat)
+        await s.commit()
+    row = await _chat(default.id)
+    assert row.deleted_at is not None and row.archived_at is not None
+
+
+async def test_deleting_an_agent_puts_its_chats_into_the_normal_deletion(
+    host_home, flag_on, make_agent, auth_client
+):
+    """Every chat of the agent, the default one included, is soft-deleted
+    (restorable for 30 days) instead of staying behind ownerless."""
+    from unittest.mock import patch
+
+    agent, second = await _second_chat_with_history(host_home, make_agent)
+    default = await _default_chat(agent)
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        row = await s.get(type(agent), agent.id)
+        row.archived_at = utcnow()
+        s.add(row)
+        await s.commit()
+    with patch("app.services.docker_agent_sync.remove_docker_agent_container", return_value={"ok": "true"}):
+        resp = await auth_client.delete(f"/api/v1/agents/{agent.id}")
+    assert resp.status_code == 204, resp.text
+    for chat_id in (default.id, second.id):
+        row = await _chat(chat_id)
+        assert row.deleted_at is not None, "chat stayed in the list"
+        assert row.legacy_agent_id is None
+
+
+async def test_the_purge_takes_the_pictures_of_a_deleted_agent_after_the_30_days(tmp_path, monkeypatch):
+    """Deleting an agent only marks its picture folder; the restorable chats
+    keep their pictures, and the purge of the 30 days removes the folder."""
+    from app.services import chat_media
+
+    root = tmp_path / "chat-media"
+    monkeypatch.setattr(chat_media.settings, "chat_media_root", root)
+    agent_key = str(uuid.uuid4())
+    (root / agent_key).mkdir(parents=True)
+    (root / agent_key / "a.png").write_bytes(b"x")
+    chat_media.mark_agent_deleted(agent_key)
+
+    async with AsyncSession(test_engine) as s:
+        await chat_record.purge_expired(s, now=utcnow() + timedelta(days=29))
+    assert (root / agent_key).is_dir()
+    async with AsyncSession(test_engine) as s:
+        await chat_record.purge_expired(s, now=utcnow() + timedelta(days=31))
+    assert not (root / agent_key).exists()
+
+
+async def test_the_purge_uses_its_own_days_for_the_pictures_too(tmp_path, monkeypatch):
+    """`purge_expired(days=N)` is one retention for the chats and the pictures."""
+    from datetime import datetime, timezone
+
+    from app.services import chat_media
+
+    root = tmp_path / "chat-media"
+    monkeypatch.setattr(chat_media.settings, "chat_media_root", root)
+    agent_key = str(uuid.uuid4())
+    (root / agent_key).mkdir(parents=True)
+    chat_media.mark_agent_deleted(agent_key, now=datetime.now(timezone.utc) - timedelta(days=10))
+
+    async with AsyncSession(test_engine) as s:
+        await chat_record.purge_expired(s, days=5)
+    assert not (root / agent_key).exists()
+
+
+async def test_a_failed_agent_delete_leaves_no_deleted_mark(host_home, flag_on, auth_client, make_agent, tmp_path, monkeypatch):
+    """The mark is written only once the agent is really gone."""
+    from unittest.mock import patch
+
+    from app.services import chat_media
+
+    root = tmp_path / "chat-media"
+    monkeypatch.setattr(chat_media.settings, "chat_media_root", root)
+    agent = await make_agent(archived_at=utcnow())
+    (root / str(agent.id)).mkdir(parents=True)
+    with patch("app.services.secrets_helper.delete_agent_token_secret", side_effect=RuntimeError("boom")):
+        try:
+            await auth_client.delete(f"/api/v1/agents/{agent.id}")
+        except Exception:  # noqa: BLE001 — the failure may surface in the client
+            pass
+    assert (root / str(agent.id)).is_dir()
+    assert not (root / str(agent.id) / chat_media._DELETED_MARK).exists()
+
+
+async def test_a_deleted_agent_gets_the_mark_after_the_commit(host_home, flag_on, auth_client, make_agent, tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    from app.services import chat_media
+
+    root = tmp_path / "chat-media"
+    monkeypatch.setattr(chat_media.settings, "chat_media_root", root)
+    agent = await make_agent(archived_at=utcnow())
+    (root / str(agent.id)).mkdir(parents=True)
+    with patch("app.services.docker_agent_sync.remove_docker_agent_container", return_value={"ok": "true"}):
+        resp = await auth_client.delete(f"/api/v1/agents/{agent.id}")
+    assert resp.status_code == 204, resp.text
+    assert (root / str(agent.id) / chat_media._DELETED_MARK).is_file()
+
+
+async def test_the_purge_marks_pictures_of_an_agent_that_is_gone_without_a_mark(tmp_path, monkeypatch, make_agent):
+    """A crash between the delete's commit and its mark must not keep the
+    pictures forever: the purge finds a folder whose agent no longer exists,
+    marks it, and the 30 days then run."""
+    from app.services import chat_media
+
+    root = tmp_path / "chat-media"
+    monkeypatch.setattr(chat_media.settings, "chat_media_root", root)
+    gone = str(uuid.uuid4())
+    alive = await make_agent()
+    for key in (gone, str(alive.id)):
+        (root / key).mkdir(parents=True)
+    async with AsyncSession(test_engine) as s:
+        await chat_record.purge_expired(s, now=utcnow())
+    assert (root / gone / chat_media._DELETED_MARK).is_file()
+    assert not (root / str(alive.id) / chat_media._DELETED_MARK).exists()
+    async with AsyncSession(test_engine) as s:
+        await chat_record.purge_expired(s, now=utcnow() + timedelta(days=31))
+    assert not (root / gone).exists()
+    assert (root / str(alive.id)).is_dir()
+
+
+async def test_pictures_that_appear_during_the_purge_are_never_marked(tmp_path, monkeypatch):
+    """A new agent's first picture lands while the purge asks which agents
+    exist: nobody looked that agent up, so it must not count as gone."""
+    from app.services import chat_media
+
+    root = tmp_path / "chat-media"
+    monkeypatch.setattr(chat_media.settings, "chat_media_root", root)
+    (root / str(uuid.uuid4())).mkdir(parents=True)
+    newcomer = root / str(uuid.uuid4())
+    async with AsyncSession(test_engine) as s:
+        ask = s.execute
+
+        async def execute(stmt, *args, **kwargs):
+            found = await ask(stmt, *args, **kwargs)
+            if "agents.id IN" in str(stmt):
+                newcomer.mkdir()
+            return found
+
+        monkeypatch.setattr(s, "execute", execute)
+        await chat_record.purge_expired(s, now=utcnow())
+    assert newcomer.is_dir()
+    assert not (newcomer / chat_media._DELETED_MARK).exists()
+
+
+async def test_the_purge_never_takes_the_pictures_of_a_living_agent(tmp_path, monkeypatch, make_agent):
+    """An old wrong mark (a delete that failed after it) is cleared, however old."""
+    from datetime import datetime, timezone
+
+    from app.services import chat_media
+
+    root = tmp_path / "chat-media"
+    monkeypatch.setattr(chat_media.settings, "chat_media_root", root)
+    agent = await make_agent()
+    folder = root / str(agent.id)
+    folder.mkdir(parents=True)
+    chat_media.mark_agent_deleted(str(agent.id), now=datetime.now(timezone.utc) - timedelta(days=90))
+    async with AsyncSession(test_engine) as s:
+        await chat_record.purge_expired(s, now=utcnow())
+    assert folder.is_dir()
+    assert not (folder / chat_media._DELETED_MARK).exists()

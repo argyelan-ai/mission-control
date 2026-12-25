@@ -5,7 +5,8 @@ import de from "../../../messages/de.json";
 import { SessionExpiredError, request, requestText, setSessionExpiredText } from "@/lib/api";
 import { LocaleSync } from "@/i18n/LocaleSync";
 
-vi.mock("@/lib/locale", () => ({ syncLocaleOnLoad: vi.fn() }));
+vi.mock("@/lib/locale", () => ({ syncLocaleOnLoad: vi.fn(), reveal: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 // A 401 sends the browser to /login and throws. Whatever catch block caught
 // it shows err.message — it used to be hardcoded German ("Session

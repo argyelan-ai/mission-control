@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { CHAT_ENTRY_PARAM, chatEntryHref, chatUrl, isPhoneViewport, whenAt } from "../chatHistory";
+import { CHAT_ENTRY_PARAM, chatEntryHref, chatUrl, isPhoneViewport } from "../chatHistory";
 
 describe("chatHistory — chat URLs", () => {
   it("a chat's own URL names one chat, encoded", () => {
@@ -34,7 +34,23 @@ describe("chatHistory — phone viewport", () => {
 });
 
 describe("chatHistory — direct load", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sessionStorage.clear();
+  });
+
+  it("is false when this tab already held the app: the page before is the app's (back goes there)", async () => {
+    vi.resetModules();
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+      { type: "navigate", name: window.location.href } as unknown as PerformanceEntry,
+    ]);
+    const first = await import("../chatHistory");
+    expect(first.takeDirectLoad()).toBe(true);
+    // A second document in the same tab (an address typed while in the app).
+    vi.resetModules();
+    const second = await import("../chatHistory");
+    expect(second.takeDirectLoad()).toBe(false);
+  });
 
   it("is true once, for a document loaded straight at the current URL", async () => {
     vi.resetModules();
@@ -67,33 +83,3 @@ describe("chatHistory — direct load", () => {
   });
 });
 
-describe("chatHistory — whenAt", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    window.history.replaceState(null, "", "/");
-  });
-
-  it("runs once the address shows the path", () => {
-    vi.useFakeTimers();
-    window.history.replaceState(null, "", "/chat");
-    const then = vi.fn();
-    whenAt("/sessions", then);
-    vi.advanceTimersByTime(60);
-    expect(then).not.toHaveBeenCalled();
-    window.history.replaceState(null, "", "/sessions");
-    vi.advanceTimersByTime(60);
-    expect(then).toHaveBeenCalledTimes(1);
-  });
-
-  it("the person went elsewhere first: nothing runs, also when they reach the path later", () => {
-    vi.useFakeTimers();
-    window.history.replaceState(null, "", "/chat");
-    const then = vi.fn();
-    whenAt("/sessions", then);
-    window.history.replaceState(null, "", "/settings");
-    vi.advanceTimersByTime(60);
-    window.history.replaceState(null, "", "/sessions");
-    vi.advanceTimersByTime(6000);
-    expect(then).not.toHaveBeenCalled();
-  });
-});

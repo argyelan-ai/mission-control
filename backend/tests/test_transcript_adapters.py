@@ -117,7 +117,7 @@ def test_every_adapter_offers_the_full_contract():
                 # Both or neither: the task block and the task steps ask the
                 # same question of the harness.
                 assert (a.find_task_session is None) == (a.find_task_sessions is None), harness
-            elif field.name == "journal_files":
+            elif field.name in ("journal_files", "journal_file"):
                 # Optional (ADR-117 §6): only a harness whose adapter writes
                 # chat journals; ``None`` = the chat core leaves it alone.
                 assert value is None or callable(value), (harness, field.name)

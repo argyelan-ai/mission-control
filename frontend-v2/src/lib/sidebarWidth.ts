@@ -12,8 +12,8 @@
 export const SIDEBAR_MIN = 224;
 /** Wider than this is just empty row space. */
 export const SIDEBAR_MAX = 400;
-/** First width and the double-click reset — the old fixed `w-64`. */
-export const SIDEBAR_DEFAULT = 256;
+/** First width and the double-click reset — the template column (24.12.2026). */
+export const SIDEBAR_DEFAULT = 300;
 /** One arrow-key step (same as the side panel). */
 export const SIDEBAR_STEP = 16;
 /** The page beside the column keeps at least this much of the viewport. */

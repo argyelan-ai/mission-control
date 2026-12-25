@@ -1,7 +1,8 @@
 
-/* ── Brand fonts (bundled, public/fonts/) ────────────────────────────────────
-   v3 „Leitstand — argyelan Edition": Clash Display (Headlines/Wordmark) +
-   General Sans (UI-Body). Self-hosted via Fontshare (SIL OFL). */
+/* ── Fonts (bundled, public/fonts/) ──────────────────────────────────────────
+   General Sans for all text and titles where the installation brings the
+   files (lib/privateFont.ts), else Geist; Geist Mono
+   (ui-foundation.css) for code and numbers. No other text face. */
 @font-face {
   font-family: "Geist";
   src: url("/fonts/Geist-Variable.woff2") format("woff2");
@@ -9,74 +10,10 @@
   font-style: normal;
   font-display: swap;
 }
-@font-face {
-  font-family: "Clash Display";
-  src: url("/fonts/ClashDisplay-400.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Clash Display";
-  src: url("/fonts/ClashDisplay-500.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Clash Display";
-  src: url("/fonts/ClashDisplay-600.woff2") format("woff2");
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Clash Display";
-  src: url("/fonts/ClashDisplay-700.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "General Sans";
-  src: url("/fonts/GeneralSans-400.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "General Sans";
-  src: url("/fonts/GeneralSans-500.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "General Sans";
-  src: url("/fonts/GeneralSans-600.woff2") format("woff2");
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
-}
 
-/* ── Terminal fonts (bundled, public/fonts/) ─────────────────────────────────
-   JetBrains Mono + Symbols Nerd Font Mono: agent TUIs (Claude Code, omp)
-   draw logos/status lines with block elements and Nerd-Font icons — without
-   bundled fonts the browser falls back to a system mono lacking those glyphs. */
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("/fonts/JetBrainsMono-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("/fonts/JetBrainsMono-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
+/* ── Terminal symbols (bundled, public/fonts/) ───────────────────────────────
+   Symbols Nerd Font Mono after Geist Mono: agent TUIs (Claude Code, omp) draw
+   status lines with Nerd-Font icons the text font does not have. */
 @font-face {
   font-family: "Symbols Nerd Font Mono";
   src: url("/fonts/SymbolsNerdFontMono-Regular.ttf") format("truetype");
@@ -85,22 +22,6 @@
   font-display: swap;
 }
 
-/* ── Display font for P2 „PHOSPHOR+" (ui-redesign-v3) — Space Mono (SIL OFL),
-   latin subset, ~10 KB per weight. Titles/legends/section headers. */
-@font-face {
-  font-family: "Space Mono";
-  src: url("/fonts/SpaceMono-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Space Mono";
-  src: url("/fonts/SpaceMono-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
 
 @import "tailwindcss";
 /* Style A (new chat screens, scoped to .ui-scope) — the target set, see DESIGN.md. */
@@ -117,8 +38,9 @@
    Dark is the default. A light mode exists as a per-browser option
    (ADR-087): :root[data-theme="light"] overrides the same tokens.
    Warm, slightly yellowish neutrals instead of pure greys — calm on the
-   eyes, text easy to read. ONE accent: clay (terracotta) for primary actions,
-   focus and selection; otherwise colour means status.
+   eyes, text easy to read. ONE accent: bone (the template's --ui-primary) for primary
+   actions, focus and selection; otherwise colour means status — amber for
+   "needs you", red for errors.
    The colour values live ONLY here (:root = dark, [data-theme="light"]
    = light); src/lib/colors.ts only holds the var() names.
    ============================================================ */
@@ -127,12 +49,13 @@
   /* Colour tokens do NOT live here: Tailwind v4 drops @theme variables it does
      not see used in CSS, and they must switch with the theme. They are in the
      plain :root block below (dark = default) and :root[data-theme="light"]. */
-  --font-p2-display: "Space Mono", "JetBrains Mono", monospace;
-  --font-p2-mono: "JetBrains Mono", "Symbols Nerd Font Mono", monospace;
+  /* Old names kept as aliases so nothing that still uses them falls back. */
+  --font-p2-display: "General Sans", "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-p2-mono: "Geist Mono", "Symbols Nerd Font Mono", ui-monospace, monospace;
 
   /* ---- Brand fonts ---- */
-  --font-sans: "General Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Clash Display", "General Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "General Sans", "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "General Sans", "Geist", ui-sans-serif, system-ui, sans-serif;
 
   /* ---- Typography scale ---- */
   --text-xs: 12px;
@@ -141,6 +64,8 @@
   --text-lg: 18px;
   --text-xl: 20px;
   --text-2xl: 32px;
+  /* Page title, as in the accepted template (24.12.2026): 22px semibold. */
+  --text-title: 22px;
   --text-3xl: 40px;
 
   /* ---- Font weights ----
@@ -155,7 +80,7 @@
   --font-weight-body: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
-  --font-weight-bold: 700;
+  --font-weight-bold: 600;
 
   /* ---- Easing (Task-Spezifikation) ---- */
   --ease-spring: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -280,12 +205,14 @@
      LIFTS one more step (≈ a 8–10 % light veil, like the reference): many
      controls use bg-hover as their RESTING fill, and a sunken near-black
      fill read as a hole under the page. */
-  --color-bg-deep: #191919;     /* page = the chat ground (reference: text straight on it) */
-  --color-bg-base: #1f1f1f;     /* sidebar, drawer, inset, code */
-  --color-bg-surface: #191919;  /* cards, islands: same ground, a line separates (operator 01.12.: no lifted chat box) */
-  --color-bg-elevated: #303030; /* composer, dialogs, popovers */
-  --color-bg-bubble: #262626;   /* the operator's own message: filled, no line */
-  --color-bg-hover: #383838;    /* hover / pressed / chip fill — one step above the composer */
+  /* The ground of the whole app = the template's near-black (--ui-background,
+     24.12.2026); every raised surface keeps its old step above it. */
+  --color-bg-deep: #131311;     /* page = the chat ground (reference: text straight on it) */
+  --color-bg-base: #191917;     /* sidebar, drawer, inset, code */
+  --color-bg-surface: #131311;  /* cards, islands: same ground, a line separates (operator 01.12.: no lifted chat box) */
+  --color-bg-elevated: #2a2a28; /* composer, dialogs, popovers */
+  --color-bg-bubble: #20201e;   /* the operator's own message: filled, no line */
+  --color-bg-hover: #32322f;    /* hover / pressed / chip fill — one step above the composer */
   --color-bg-dark: var(--color-bg-deep);
 
   /* ---- Text (all ≥4.5:1 on ALL five surfaces incl. bg-hover) ----
@@ -305,16 +232,16 @@
   --color-border-strong: rgba(255, 255, 255, 0.22);
   --color-border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent);
 
-  /* ---- Accent — clay. Brand colour, used sparingly: primary/send action,
-     brand mark, focus. #d97757 lifted (same hue, L 59.6 → 65.6 %) so it stays
-     AA as TEXT on every ground incl. the lifted hover (4.52, lowest). ---- */
-  --color-accent: #df8b70;
-  --color-accent-light: #e59a82;
-  --color-accent-deep: #c6613f;
+  /* ---- Accent — the template's bone (24.12.2026, = --ui-primary): primary
+     action, brand mark, focus. Clay is gone; colour means state only —
+     amber (status-warning) for "needs you", red for errors. ---- */
+  --color-accent: #ebe8de;
+  --color-accent-light: #f9f7ef;
+  --color-accent-deep: #c1beb2;
   /* Selection / active chip: a NEUTRAL veil (the reference keeps selection
-     neutral; clay stays for actions). Name kept for the existing consumers. */
+     neutral). Name kept for the existing consumers. */
   --color-accent-subtle: color-mix(in srgb, var(--color-overlay) 8%, transparent);
-  --color-on-accent: #141413; /* ink on clay — white would be 3.1:1 */
+  --color-on-accent: #131311; /* ink on bone */
   --color-on-status: #161616; /* Text on a full status surface (danger button) — ≥7:1 on every status tone; light on the lifted red would be 2.1:1 */
 
   /* ---- Status — the ONLY coloured tokens ----
@@ -343,8 +270,13 @@
   --color-border-warning: color-mix(in srgb, var(--color-status-warning) 38%, transparent);
   --color-border-error: color-mix(in srgb, var(--color-status-error) 38%, transparent);
 
+  /* ---- Data series: the one chromatic category colour for charts and type
+     maps (the former clay). Never an action, a brand mark or a focus ring —
+     those take the bone accent. ---- */
+  --color-data-clay: #df8b70;
+
   /* ---- Charts: resource series differ by lightness, not hue ---- */
-  --color-chart-cpu: var(--color-accent);
+  --color-chart-cpu: var(--color-data-clay);
   --color-chart-ram: var(--color-text-muted);
   --color-chart-disk: var(--color-text-dim);
 
@@ -395,16 +327,16 @@
   --color-p2-wrn: var(--color-status-warning);
   --color-p2-err: var(--color-status-error);
 
-  /* Mono font alias (JetBrains Mono, bundled) */
-  --font-mono: "JetBrains Mono", "Symbols Nerd Font Mono", ui-monospace, SFMono-Regular, monospace;
-  /* Wordmark/Display alias (ersetzt --font-wordmark aus layout.tsx) */
-  --font-wordmark: "Clash Display", "General Sans", ui-sans-serif, system-ui, sans-serif;
+  /* Mono: Geist Mono, then the terminal symbols */
+  --font-mono: "Geist Mono", "Symbols Nerd Font Mono", ui-monospace, SFMono-Regular, monospace;
+  /* Wordmark: the same General Sans as every title */
+  --font-wordmark: "General Sans", "Geist", ui-sans-serif, system-ui, sans-serif;
 }
 
 /* ============================================================
    Light mode — OPTION, not default (ADR-087)
    Dark stays the default. Light = warm paper ground, white cards,
-   clay (darkened) as the one accent; status tones
+   ink as the one accent (bone and ink swap places); status tones
    darkened so they reach AA (≥4.5:1) on EVERY surface
    (theme.contrast.test recomputes this from these values).
    Only base tokens are here — aliases (P2, status short names,
@@ -416,8 +348,8 @@
   color-scheme: light;
 
   /* ---- Backgrounds: warm paper page, white cards, tinted state layers ---- */
-  --color-bg-deep: #faf9f5;
-  --color-bg-base: #f5f4ed;
+  --color-bg-deep: #f7f6f1;     /* = the template's --ui-background (light) */
+  --color-bg-base: #f2f0ea;
   --color-bg-surface: #ffffff;
   --color-bg-elevated: #ffffff;
   --color-bg-hover: #e8e6dc;
@@ -439,13 +371,13 @@
   --color-border: rgba(31, 30, 29, 0.15);
   --color-border-strong: rgba(31, 30, 29, 0.22);
 
-  /* ---- Accent: clay, darkened (#c6613f → #a44e31, same hue) so it is AA as
-     text on every light surface incl. hover; white on it 5.66 ---- */
-  --color-accent: #a44e31;
-  --color-accent-light: #8f4329; /* hover = darker */
-  --color-accent-deep: #7f3a24;  /* the deeper step stays deeper than the accent; 8.29 on white */
+  /* ---- Accent, light: bone and ink swap places (= --ui-primary light) ---- */
+  --color-accent: #1b1916;
+  --color-accent-light: #3a3631; /* hover: one step lighter, still AA on paper */
+  --color-accent-deep: #000000;
   --color-accent-subtle: color-mix(in srgb, var(--color-overlay) 6%, transparent);
-  --color-on-accent: #ffffff;
+  --color-on-accent: #f7f6f1;
+  --color-data-clay: #a44e31; /* data series only, AA as text on paper */
   --color-on-status: #ffffff; /* ink on dark red would be 2.2:1 */
 
   /* ---- Status (min. contrast across all 5 surfaces) ---- */
@@ -641,14 +573,15 @@ body {
    v3 Signatur-Utilities — „Leitstand · argyelan Edition"
    ============================================================ */
 
-/* ── Mono micro label: the "instrument" voice. Uppercase, wide tracking,
-   JetBrains Mono. For section headers, card labels, meta lines. */
+/* ── Small label: section headers, card labels, meta lines. The template's
+   small heading (24.12.2026): General Sans 12px medium, muted, normal case — no
+   wide-spaced capital mono any more. */
 .label-sys {
-  font-family: var(--font-mono);
-  font-size: 10px;
+  font-family: var(--font-sans);
+  font-size: 12px;
   font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
+  text-transform: none;
+  letter-spacing: 0;
   color: var(--color-text-muted);
 }
 .label-sys--accent { color: var(--color-accent); }
@@ -686,10 +619,10 @@ body {
   border-bottom-right-radius: inherit;
 }
 
-/* ── Display-Headline (Clash Display), enger Tracking */
+/* ── Page titles: General Sans, slightly tight (the template's heads) */
 .display {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 /* ── Unfold: expand/collapse via grid 0fr→1fr (Unfold.tsx). 240 ms, ease-out
@@ -1044,7 +977,7 @@ body {
 
 /* safe-area-inset-top covers the Dynamic Island automatically (~59pt).
    pt-island adds an extra 12px of spacing so buttons do not stick to the island. */
-.pt-safe   { padding-top: max(env(safe-area-inset-top), 0.5rem); }
+.pt-safe   { padding-top: max(env(safe-area-inset-top), var(--edge-min, 0.5rem)); }
 .pt-island { padding-top: calc(env(safe-area-inset-top) + 0.75rem); }
 .pb-safe   { padding-bottom: max(env(safe-area-inset-bottom), 0.5rem); }
 .pl-safe   { padding-left: env(safe-area-inset-left); }
@@ -1064,7 +997,32 @@ body {
    - a fixed layer with a gap to every edge (dialog): `p-edge`
    - a sheet that grows from the bottom: `max-height` from `--sheet-top-gap`
      so its top never reaches under the island */
-.h-inset-top { height: env(safe-area-inset-top, 0px); flex-shrink: 0; }
+/* iOS 26+ draws a "scroll edge" blur over the top of an installed web app
+   (seen on the phone 2026-12-24: the head of /chats was smeared). No meta tag
+   turns it off. WebKit leaves it out when it finds, 4 px below the middle of
+   the top edge, a fixed or sticky box over at least 90 % of the width, more
+   than 10 px tall, with a solid background-color and no backdrop-filter. It
+   must be hit by the hit test: no pointer-events: none here. Below dialogs
+   and sheets (z-40 and up), above the page. */
+.status-edge {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  height: max(env(safe-area-inset-top, 0px), var(--edge-min, 0px));
+  background-color: var(--color-p2-bg);
+}
+body:has([data-conversation]) .status-edge,
+body:has([data-chats-page]) .status-edge { background-color: var(--ui-background); }
+@media (min-width: 768px) { .status-edge { display: none; } }
+/* Installed the new way (status bar style "default") the page begins below the
+   status bar and the inset is 0: the strip must still be more than 10 px tall
+   for WebKit, and nothing of the page may stand under it. */
+@media (max-width: 767px) and (display-mode: standalone) {
+  :root { --edge-min: 12px; }
+}
+.h-inset-top { height: max(env(safe-area-inset-top, 0px), var(--edge-min, 0px)); flex-shrink: 0; }
 .p-edge {
   padding:
     max(1rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))
@@ -1368,6 +1326,12 @@ option {
    address bar. Hence the case distinction via display-mode
    instead of a blanket replacement.
 
+   Since 24.12.2026 an app is installed with the status bar style "default":
+   the page begins BELOW the status bar (inset-top 0) and `lvh` counts that bar
+   in, so the shell would hang over the bottom. `dvh + inset-top` is right for
+   both: 793 + 59 = 852 the old way, the window as it is the new way; never
+   more than `lvh`.
+
    No JavaScript: window.innerHeight returns exactly the wrong value on iOS
    (793), a JS measurement would only faithfully adopt the error. */
 .app-shell-height {
@@ -1376,7 +1340,7 @@ option {
 
 @media all and (display-mode: standalone) {
   .app-shell-height {
-    height: 100lvh;
+    height: min(100lvh, 100dvh + env(safe-area-inset-top, 0px));
   }
 }
 
@@ -1407,7 +1371,7 @@ option {
    (see the reasoning above), the inset must be subtracted from it likewise. */
 @media (max-width: 767px) and (display-mode: standalone) {
   .app-shell-height {
-    height: calc(100lvh - var(--keyboard-inset, 0px));
+    height: calc(min(100lvh, 100dvh + env(safe-area-inset-top, 0px)) - var(--keyboard-inset, 0px));
   }
 }
 

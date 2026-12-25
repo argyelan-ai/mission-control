@@ -55,7 +55,8 @@
       "reply": "Reply",
       "more": "More"
     },
-    "knowledge": "Knowledge"
+    "knowledge": "Knowledge",
+    "olderChats": "Older chats"
   },
   "settingsProfile": {
     "email": "Email",
@@ -2560,7 +2561,7 @@
       "more": "More",
       "navigation": "Navigation",
       "jarvis": "Jarvis",
-      "chatView": "Chat view"
+      "speech": "Dictation"
     },
     "security": {
       "title": "Security",
@@ -3067,7 +3068,8 @@
     "phoneAccount": {
       "label": "Account and board",
       "board": "Board",
-      "chooseBoard": "Choose board"
+      "chooseBoard": "Choose board",
+      "system": "System"
     },
     "phoneList": {
       "label": "Settings sections",
@@ -4889,6 +4891,7 @@
     "ollama_api_key": "For the Ollama Cloud flat rate (ollama.com)",
     "openrouter_api_key": "Multi-provider gateway (Claude, GPT-4, Llama, Mistral, ...)",
     "anthropic_api_key": "For Claude (Sonnet/Opus/Haiku) directly via the Anthropic API",
+    "elevenlabs_api_key": "For dictation in the chat with ElevenLabs (Cloud)",
     "discord_bot_token": "For the per-agent Discord channels integration",
     "openclaw_token": "Auth token for the OpenClaw gateway (legacy)",
     "github_token": "For the agent git workflow (repos, branches, PRs) — can also be set via Settings → GitHub",
@@ -6092,14 +6095,19 @@
     "chatWaiting": "{count} waiting for you",
     "mainNav": "Main navigation",
     "openChats": "Open chats",
+    "openMenu": "Open menu",
+    "menu": "Menu",
+    "closeMenu": "Close menu",
+    "chatsPickOne": "Pick a chat in the list on the left, or start a new one.",
     "closeChats": "Close chats",
     "chatList": "Chats",
     "newChat": "New chat",
     "talkToJarvis": "Talk to Jarvis",
     "allChats": "All chats",
     "furtherChat": "{name} · chat {n}",
-    "sectionWaiting": "Waiting for you",
+    "sectionWaiting": "Needs you",
     "sectionToday": "Today",
+    "sectionYesterday": "Yesterday",
     "sectionEarlier": "Earlier",
     "emptyChats": "No chats yet",
     "stateWaiting": "waits for you",
@@ -6139,7 +6147,7 @@
       "boxTps": "Speed of the whole box, measured live",
       "lastTps": "Last speed this box measured"
     },
-    "openLastChat": "Open your last chat",
+    "openChatList": "Open the chat list",
     "switch": {
       "open": "Switch model or harness",
       "pickerTitle": "Switch",
@@ -6242,7 +6250,19 @@
     "chatRowSameAsAgent": "Pick a name other than the agent's",
     "chatRowFailed": "That didn't work — please try again.",
     "chatRowSectionPinned": "Pinned",
-    "chatRowClose": "Close"
+    "chatRowClose": "Close",
+    "olderChats": "Older chats",
+    "needsYou": "Agent needs you",
+    "needsYouFor": "Agent needs you · {n} min",
+    "jobs": "Jobs",
+    "jobRunning": "running",
+    "jobDone": "done",
+    "jobDoneAt": "done · {time}",
+    "jobFailed": "failed",
+    "jobFailedAt": "failed · {time}",
+    "jobPlanned": "planned",
+    "jobPlannedAt": "next · {time}",
+    "modelsRunning": "{n} running"
   },
   "taskForm": {
     "template": "Template:",
@@ -6752,7 +6772,13 @@
       "copy": "Copy",
       "copied": "Copied",
       "copyFailed": "Copying is not possible here",
-      "quote": "Quote in reply"
+      "quote": "Quote in reply",
+      "read": "Read aloud",
+      "readStop": "Stop reading",
+      "readOff": "Reading aloud is off right now",
+      "readFailed": "Could not read aloud",
+      "readTooLong": "Too long to read aloud",
+      "readProgress": "Reading progress"
     },
     "away": "While you were away · {count, plural, one {# new entry} other {# new entries}}",
     "turn": {
@@ -6952,6 +6978,8 @@
       "bad_request": "the request was not understood",
       "empty": "there is nothing to send",
       "bad_text": "the text contains characters that cannot be sent",
+      "core_is_not_on": "New chats can't begin right now: the chat core is switched off on the server.",
+      "no_journal": "This agent keeps no journal, so its chat can't begin here.",
       "agent_unreachable": "the agent does not respond",
       "not_stored": "the message could not be stored",
       "stop_unknown": "nobody can say whether the stop arrived"
@@ -7040,7 +7068,25 @@
       "insecure": "The microphone only works with HTTPS. Open the address with https://",
       "unsupported": "This browser cannot record.",
       "noMic": "No microphone could be used.",
-      "limit": "Already 5 minutes. At {minutes} minutes the recording is written automatically."
+      "limit": "Already 5 minutes. At {minutes} minutes the recording is written automatically.",
+      "recogniser": {
+        "elevenlabs": "ElevenLabs"
+      },
+      "keep": "Keep",
+      "again": "Recognise again",
+      "keyMissing": "No key for {name} is stored. Add it under Settings › API Keys.",
+      "keyRefused": "{name} refused the key. Check it under Settings › API Keys.",
+      "quota": "Your {name} credit is used up.",
+      "unreachable": "{name} cannot be reached right now. Try again in a moment.",
+      "busy": "{name} is busy right now. Try again in a moment.",
+      "pause": "Stopped after {seconds} seconds of silence. The text is in the field.",
+      "lost": "The connection to {name} was lost. What was recognised is in the field, and the recording is kept.",
+      "lostKey": "{name} refused the key. What was recognised is in the field.",
+      "lostQuota": "Your {name} credit is used up. What was recognised is in the field.",
+      "lostBusy": "{name} is busy right now. What was recognised is in the field.",
+      "lostLimit": "The longest dictation time is reached. What was recognised is in the field.",
+      "lostUnconfirmed": "{name} did not confirm the last words. What was recognised is in the field, and the recording is kept.",
+      "interruptedLive": "Recording interrupted. What was recognised is in the field."
     },
     "todo": {
       "progress": "{done} of {total} done",
@@ -7207,26 +7253,52 @@
     "again": "Load again",
     "home": "Go to home"
   },
+  "speech": {
+    "title": "Dictation",
+    "lead": "Speak instead of typing in the chat. You choose who turns your voice into text.",
+    "dictation": "Speech recognition",
+    "state": {
+      "running": "running",
+      "off": "off",
+      "unreachable": "not reachable"
+    },
+    "spokenLanguage": "Spoken language",
+    "language": {
+      "auto": "Automatic",
+      "de": "German",
+      "en": "English"
+    },
+    "smooth": "Smooth dictation",
+    "smoothHint": "Removes slips and restarts. The original stays one tap away.",
+    "smoothGermanOnly": "Smoothing works for German only. English dictation stays as you said it.",
+    "recogniser": {
+      "local": {
+        "title": "At home",
+        "hint": "Runs on the computer Argyelan runs on. Your voice stays in the house."
+      },
+      "elevenlabs": {
+        "title": "ElevenLabs (Cloud)",
+        "hint": "Text appears while you speak. Your voice goes to ElevenLabs, nothing else. It is billed per second while the microphone is on, pauses included."
+      },
+      "homeHint": "Runs on your own computer.",
+      "cloudHint": "Your voice goes to this service on the internet."
+    },
+    "reason": {
+      "key_missing": "No ElevenLabs key is stored yet. Add it under Settings › API Keys.",
+      "provider_unknown": "This recogniser is not set up on the server."
+    }
+  },
   "chatView": {
-    "sectionTitle": "Chat view",
-    "sectionDescription": "Where new chats begin.",
-    "previewLabel": "New chat view (preview)",
-    "previewHint": "New chats begin in the new view.",
-    "saveFailed": "Couldn't save the chat view setting.",
-    "draftChoice": "View of the new chat",
-    "draftNew": "New view",
-    "draftToday": "Today's view",
-    "coreOff": "The new chat view is switched off on the server — your message is back in the input.",
+    "coreOff": "New chats can't begin right now: the chat core is switched off on the server — your message is back in the input.",
     "loading": "Opening the chat…",
     "listFailed": "This chat can't be opened right now: the chat list can't be read.",
     "tryAgain": "Try again",
     "notFound": "This chat isn't here. It may have been deleted.",
     "noPlace": "This chat can't be opened here.",
     "toList": "All chats",
-    "paused": "The new chat view is switched off right now. You can read here; sending works again as soon as it's back on. Your text stays.",
-    "noJournal": "This agent keeps no journal, so its chat can't begin in the new view. Choose Today's view — your message is back in the input.",
+    "paused": "The chat core is switched off right now. You can read here; sending works again as soon as it's back on. Your text stays.",
+    "noJournal": "This agent keeps no journal, so its chat can't begin here — your message is back in the input.",
     "agentUnreachable": "The agent didn't answer, so the chat couldn't begin. Try again in a moment — your message is back in the input.",
-    "viewUnchecked": "It couldn't be checked that the new view is on, so nothing was sent. Try again in a moment — your message is back in the input.",
-    "readFailed": "Your setting couldn't be read."
+    "coreUnchecked": "It couldn't be checked that new chats can begin, so nothing was sent. Try again in a moment — your message is back in the input."
   }
 }

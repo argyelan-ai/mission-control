@@ -41,7 +41,8 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   useEffect(() => () => uploads.current.forEach((u) => u.abort()), []);
 
   // Stored as it changes, with the ids of what is uploaded already.
-  useEffect(() => session.saveDraft({ text, aim, files: files.flatMap((f) => (f.sent ? [f.sent] : [])) }), [session, text, aim, files]);
+  const store = useCallback((words: string) => session.saveDraft({ text: words, aim, files: files.flatMap((f) => (f.sent ? [f.sent] : [])) }), [session, aim, files]);
+  useEffect(() => store(text), [store, text]);
 
   const upload = useCallback((key: string, file: File) => {
     const patch = (p: Partial<DraftFile>) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, ...p } : f)));
@@ -135,6 +136,8 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
 
   const ready = files.filter((f) => f.sent).map((f) => f.sent!);
   return {
+    /** Straight to the storage: this field is going away. */
+    store,
     text,
     setText,
     aim,

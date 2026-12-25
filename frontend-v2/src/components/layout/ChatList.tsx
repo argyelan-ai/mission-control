@@ -5,18 +5,20 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MoreHorizontal, Plus, SquarePen } from "lucide-react";
+import { Hand, MoreHorizontal, Plus, SquarePen } from "lucide-react";
 import { api, type RecordChat } from "@/lib/api";
-import { C } from "@/lib/colors";
+import { CHATS_HREF } from "@/lib/appStart";
+import { CORE_VIEW_PATH } from "@/lib/chatDoor";
 import { chatEntryHref } from "@/lib/chatHistory";
-import { chatRowTime, type ChatListEntry, type ChatListSections, type ChatListState } from "@/lib/chatList";
+import { ModelTile } from "@/components/shared/ModelTile";
+import { chatRowTime, liftWaiting, rowMeta, splitYesterday, waitedMinutes, type ChatListEntry, type ChatListSections, type ChatListState } from "@/lib/chatList";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useNotificationStore } from "@/lib/store";
 import { ConfirmDialog, PromptDialog } from "@/components/shared/ConfirmDialog";
 import { useRecentChats } from "@/hooks/useRecentChats";
 import { activeChatKey, useChatList, useOpenChat } from "./useChatList";
 import { ChatLiveLine } from "./ChatLiveLine";
-import { useLiveSteps } from "./useLiveSteps";
+import { useLiveSteps, useLiveWaiting } from "./useLiveSteps";
 import type { LiveLine } from "@/lib/liveStep";
 import {
   ChatRowMenu,
@@ -34,33 +36,18 @@ import {
 import { ALL_CHATS_HREF, NEW_CHAT_HREF } from "@/lib/chatLinks";
 export { ALL_CHATS_HREF, NEW_CHAT_HREF };
 
-/** Row dot per chat state. "Waiting for you" uses the brightest neutral — the
- *  same tone as the user_test lane — not the clay accent, which sits next to
- *  the error red (palette.categories.test). Working = info blue. */
-export const CHAT_STATE_COLOR = { waiting: C.textPrimary, working: C.info } as const;
-
 /** One muted dot for state, nothing at all for a quiet chat; a hollow grey
  *  ring for an agent whose session is not running (user test 21.11.2026). */
+/** A hollow ring for an agent whose session is not running; the row says
+ *  working / needs you in words (template 24.12.2026). */
 function StateDot({ state, label }: { state: ChatListState; label: string }) {
-  if (state === "idle") return <span aria-hidden className="w-1.5 shrink-0" />;
-  if (state === "off") {
-    return (
-      <span
-        role="img"
-        aria-label={label}
-        data-state={state}
-        className="w-1.5 h-1.5 rounded-full shrink-0"
-        style={{ border: `1px solid ${C.textDim}` }}
-      />
-    );
-  }
+  if (state !== "off") return null;
   return (
     <span
       role="img"
       aria-label={label}
       data-state={state}
-      className="w-1.5 h-1.5 rounded-full shrink-0"
-      style={{ background: CHAT_STATE_COLOR[state === "waiting" ? "waiting" : "working"] }}
+      className="w-1.5 h-1.5 rounded-full shrink-0 border border-ui-dim"
     />
   );
 }
@@ -84,8 +71,8 @@ export type ChatListView = ChatListSections & { pinned: ChatListEntry[]; menus: 
  * Puts the record's own facts on the rows: a pinned chat moves into the
  * "Pinned" section on top (a chat waiting for the operator stays in
  * "Waiting for you" — attention first), and every row the operator can act
- * on gets its menu: further chats (all actions), the agent row through its
- * default chat (pin and clear history — never rename or delete: its record
+ * on gets its menu: further chats (all actions), an agent's own chat — the
+ * agent row, or its row among the chats of the core — through its default chat (pin and clear history — never rename or delete: its record
  * title is the agent's name frozen at creation, so the row keeps showing
  * `agent.name`),
  * groups (rename, archive). Heads get none. Without the record (flag
@@ -114,7 +101,7 @@ export function applyRecordFacts(
     }
     const rec = recordOf(e);
     if (!rec || !canWriteRecord || e.kind !== "agent") return e;
-    if (e.chatId) {
+    if (e.chatId && !rec.agentDefault) {
       menus.set(e.key, { kind: "further", targetId: rec.id, pinned: rec.pinned });
       return e;
     }
@@ -162,6 +149,8 @@ const Row = memo(function Row({
   const [open, setOpen] = useState<null | "menu" | "sheet">(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const label = entry.ordinal ? t("furtherChat", { name: entry.title, n: entry.ordinal }) : entry.title;
+  const meta = rowMeta(entry);
+  const waited = waitedMinutes(entry.waitingSince);
   // A row with a live line works: its state label says so (the line itself is hidden from screen readers).
   const state = live && entry.state !== "waiting" ? "working" : entry.state;
   const close = useCallback(() => setOpen(null), []);
@@ -187,7 +176,7 @@ const Row = memo(function Row({
             : undefined
         }
         {...(menu ? longPress : {})}
-        className={`flex items-center gap-2.5 min-h-11 px-3 rounded-lg transition-colors hover:bg-[var(--color-bg-hover)] select-none [-webkit-touch-callout:none] ${
+        className={`flex items-center gap-3 min-h-[50px] touch:min-h-[60px] px-2 rounded-lg transition-colors hover:bg-ui-muted/70 select-none [-webkit-touch-callout:none] ${
           // The "…" sits over the time; a row without a time makes room
           // for it while it shows. On touch devices (no hover) the "…" shows
           // on every row, so the row always makes room and the time stays
@@ -198,27 +187,38 @@ const Row = memo(function Row({
               }`
             : ""
         }`}
-        style={active ? { background: C.accentSubtle } : undefined}
+        style={active ? { background: "var(--ui-muted)" } : undefined}
       >
-        <StateDot
-          state={state}
-          label={t(state === "waiting" ? "stateWaiting" : state === "off" ? "stateOff" : "stateWorking")}
-        />
+        <ModelTile model={entry.model} />
         <span className="flex-1 min-w-0 flex flex-col">
-          <span
-            className="truncate text-sm"
-            style={{ color: active ? C.textPrimary : C.textSecondary, fontWeight: active ? 500 : 400 }}
-          >
-            {label}
-          </span>
-          <ChatLiveLine line={live} />
+          <span className="truncate text-sm text-ui-foreground">{label}</span>
+          {state === "waiting" ? (
+            <span className="mt-px flex items-center gap-1.5 truncate text-xs text-ui-foreground/85" data-testid="chat-row-needs" data-state="waiting">
+              <Hand aria-hidden size={12} strokeWidth={1.75} className="shrink-0 text-ui-warn" />
+              <span className="truncate">{waited ? t("needsYouFor", { n: waited }) : t("needsYou")}</span>
+            </span>
+          ) : live ? (
+            <ChatLiveLine line={live} />
+          ) : meta ? (
+            <span className="mt-px truncate text-xs text-ui-muted-foreground" data-testid="chat-row-meta">
+              {meta}
+            </span>
+          ) : null}
         </span>
-        {time && (
+        {state === "off" && <StateDot state="off" label={t("stateOff")} />}
+        {state === "working" ? (
+          <span className="shrink-0 flex items-center gap-1.5 text-xs text-ui-muted-foreground" data-testid="chat-row-working" data-state="working">
+            <span aria-hidden className="relative inline-flex size-1.5 shrink-0">
+              <span className="absolute inset-0 rounded-full bg-ui-primary animate-ping opacity-60 motion-reduce:animate-none" />
+              <span className="relative size-full rounded-full bg-ui-primary" />
+            </span>
+            {t("stateWorking")}
+          </span>
+        ) : time && (
           <span
-            className={`shrink-0 text-xs tabular-nums ${menu ? "md:group-hover:invisible md:group-focus-within:invisible" : ""} ${
+            className={`shrink-0 text-xs tabular-nums text-ui-dim ${menu ? "md:group-hover:invisible md:group-focus-within:invisible" : ""} ${
               menu && (active || open) ? "invisible [@media(hover:none)]:visible" : ""
             }`}
-            style={{ color: C.textMuted }}
           >
             {time}
           </span>
@@ -239,7 +239,7 @@ const Row = memo(function Row({
             aria-expanded={open !== null}
             aria-label={t("chatRowMenu", { name: label })}
             onClick={() => setOpen((o) => (o ? null : prefersSheet() ? "sheet" : "menu"))}
-            className={`absolute inset-y-0 right-0 flex items-center justify-center w-12 rounded-lg cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)] focus-visible:opacity-100 ${
+            className={`absolute inset-y-0 right-0 flex items-center justify-center w-12 rounded-lg cursor-pointer transition-colors hover:bg-ui-muted focus-visible:opacity-100 ${
               active || open
                 ? "opacity-100"
                 : // Hidden = not tappable either: on the phone a tap on the
@@ -248,7 +248,7 @@ const Row = memo(function Row({
                   // and the row leaves room for it.
                   "opacity-0 pointer-events-none [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto md:group-hover:opacity-100 md:group-hover:pointer-events-auto md:group-focus-within:opacity-100 md:group-focus-within:pointer-events-auto"
             }`}
-            style={{ color: open ? C.textPrimary : C.textMuted }}
+            style={{ color: open ? "var(--ui-foreground)" : "var(--ui-muted-foreground)" }}
           >
             <MoreHorizontal size={16} aria-hidden />
           </button>
@@ -278,8 +278,11 @@ function Section({
   onAction,
   live,
   action = null,
+  count = false,
 }: {
   label: string;
+  /** Show how many rows the section has beside its label ("Waiting for you"). */
+  count?: boolean;
   live: ReadonlyMap<string, LiveLine>;
   /** Stands at the right end of the section label (the drawer's "+"). */
   action?: ReactNode;
@@ -291,13 +294,23 @@ function Section({
   onAction: (entry: ChatListEntry, spec: RowMenuSpec, action: RowAction) => void;
 }) {
   if (entries.length === 0) return null;
+  // Sentence case in the list's own type (template 24.12.2026), not a mono
+  // mark; "Waiting for you" carries its number beside it.
   const heading = (
-    <h3 className="label-sys px-3 pt-2 pb-1" style={{ color: C.textMuted }}>
+    <h3 className="flex items-center gap-2 px-2 pt-4 touch:pt-5 pb-1 text-xs font-medium text-ui-muted-foreground">
       {label}
+      {count && (
+        <span
+          data-testid="chat-section-count"
+          className="rounded-[5px] bg-ui-warn/15 px-1.5 text-ui-warn tabular-nums"
+        >
+          {entries.length}
+        </span>
+      )}
     </h3>
   );
   return (
-    <section data-testid={testId} aria-label={label} className="flex flex-col gap-1">
+    <section data-testid={testId} aria-label={label} className="flex flex-col">
       {action ? (
         <div className="flex items-center justify-between">
           {heading}
@@ -334,7 +347,7 @@ const RECORD_KEY = ["chat-record", "chats"] as const;
 const TITLE_MAX = 200;
 
 /** The row actions: menu choice → API, with the list updated at once. */
-function useRowActions(activeKey: string | null) {
+export function useRowActions(activeKey: string | null) {
   const t = useTranslations("cockpit");
   const qc = useQueryClient();
   const router = useRouter();
@@ -362,12 +375,13 @@ function useRowActions(activeKey: string | null) {
     },
     [qc],
   );
-  /** A removed row that was open: go to the agent's own chat instead.
+  /** A removed row that was open: go to the chat list, from an old chat to
+   *  its agent's own one.
    *  Returns the undo's way back: into the chat again once it is restored. */
   const leaveIfOpen = useCallback(
     (entry: ChatListEntry): (() => void) => {
       if (entry.key !== activeKey || entry.kind !== "agent") return () => {};
-      router.replace(chatEntryHref("agent", entry.id));
+      router.replace(entry.href.startsWith(`${CORE_VIEW_PATH}?`) ? CHATS_HREF : chatEntryHref("agent", entry.id));
       return () => router.replace(entry.href);
     },
     [activeKey, router],
@@ -543,47 +557,6 @@ function useRowActions(activeKey: string | null) {
   return { run, dialogs };
 }
 
-/** "New chat" — the first row of the drawer and of the desktop column. It
- *  sits above the menu (operator request 29.11.2026, like a desktop chat
- *  app), so it is no longer part of the scrolling list. */
-export function NewChatLink({ onNavigate, className = "" }: { onNavigate?: () => void; className?: string }) {
-  const t = useTranslations("cockpit");
-  return (
-    <Link
-      href={NEW_CHAT_HREF}
-      onClick={onNavigate}
-      data-testid="chat-list-new"
-      className={`flex items-center gap-2.5 min-h-11 px-3 rounded-lg text-sm transition-colors hover:bg-[var(--color-bg-hover)] ${className}`}
-      style={{ color: C.textPrimary, border: `1px solid ${C.borderActive}`, fontWeight: 500 }}
-    >
-      <SquarePen size={16} aria-hidden />
-      {t("newChat")}
-    </Link>
-  );
-}
-
-/**
- * NewChatPlus — the phone drawer's "+" (variant A, 2026-12-08): goes where
- * NewChatLink goes (the picker). It stands at the right end of the chat
- * list's first section label ("TODAY ……… +"), so the drawer needs no "New
- * chat" button and no header row of its own.
- */
-export function NewChatPlus({ onNavigate }: { onNavigate?: () => void }) {
-  const t = useTranslations("cockpit");
-  return (
-    <Link
-      href={NEW_CHAT_HREF}
-      onClick={onNavigate}
-      aria-label={t("newChat")}
-      data-testid="chat-list-plus"
-      className="flex items-center justify-center w-11 h-11 shrink-0 rounded-lg transition-colors hover:bg-[var(--color-bg-hover)]"
-      style={{ color: C.textSecondary }}
-    >
-      <Plus size={20} strokeWidth={1.75} aria-hidden />
-    </Link>
-  );
-}
-
 /** `headerAction` (phone drawer: the "+") stands at the right end of the
  *  first section label; with no chats at all it gets a "Chats" row of its own. */
 export function ChatList({ onNavigate, headerAction = null }: { onNavigate?: () => void; headerAction?: ReactNode }) {
@@ -600,13 +573,20 @@ export function ChatList({ onNavigate, headerAction = null }: { onNavigate?: () 
     refetchInterval: false,
   });
   const isAdmin = useIsAdmin();
-  const { waiting, pinned, today, earlier, menus } = useMemo(
+  const facts = useMemo(
     () =>
       applyRecordFacts(sections, Array.isArray(record?.chats) ? record.chats : [], {
         canWriteRecord: isAdmin,
       }),
     [sections, record, isAdmin],
   );
+  // A chat of the core that asks the operator something stands in "Needs you".
+  const baseEntries = useMemo(
+    () => [...facts.waiting, ...facts.pinned, ...facts.today, ...facts.earlier],
+    [facts],
+  );
+  const asking = useLiveWaiting(baseEntries);
+  const { waiting, pinned, today, earlier, menus } = useMemo(() => liftWaiting(facts, asking), [facts, asking]);
   const recent = useRecentChats();
   const openChat = useOpenChat();
   // The open chat is the one the sessions page remembered last (it writes
@@ -626,19 +606,22 @@ export function ChatList({ onNavigate, headerAction = null }: { onNavigate?: () 
   }, [run]);
   const onAction = useCallback<typeof run>((...args) => runRef.current(...args), []);
   const sectionProps = { activeKey, onNavigate, menus, onAction, live };
+  // Today · Yesterday · Earlier, as the template groups (24.12.2026).
+  const byDay = useMemo(() => splitYesterday(earlier), [earlier]);
   const groups = [
-    { label: t("sectionWaiting"), entries: waiting, testId: "chat-section-waiting" },
+    { label: t("sectionWaiting"), entries: waiting, testId: "chat-section-waiting", count: true },
     { label: t("chatRowSectionPinned"), entries: pinned, testId: "chat-section-pinned" },
     { label: t("sectionToday"), entries: today, testId: "chat-section-today" },
-    { label: t("sectionEarlier"), entries: earlier, testId: "chat-section-earlier" },
+    { label: t("sectionYesterday"), entries: byDay.yesterday, testId: "chat-section-yesterday" },
+    { label: t("sectionEarlier"), entries: byDay.older, testId: "chat-section-earlier" },
   ];
   const first = groups.findIndex((g) => g.entries.length > 0);
 
   return (
-    <div className="flex flex-col gap-3 min-h-0" data-testid="chat-list">
+    <div className="ui-scope flex flex-col min-h-0 font-sans" data-testid="chat-list">
       {headerAction && first === -1 && (
         <div className="flex items-center justify-between" data-testid="chat-list-head">
-          <h3 className="label-sys px-3 pt-2 pb-1" style={{ color: C.textMuted }}>
+          <h3 className="px-2 pt-4 pb-1 text-xs font-medium text-ui-muted-foreground">
             {t("chatList")}
           </h3>
           {headerAction}
@@ -648,7 +631,7 @@ export function ChatList({ onNavigate, headerAction = null }: { onNavigate?: () 
         <Section key={g.testId} {...g} {...sectionProps} action={i === first ? headerAction : null} />
       ))}
       {empty && (
-        <p className="px-3 text-sm" style={{ color: C.textMuted }}>
+        <p className="px-2 pt-4 text-sm text-ui-muted-foreground">
           {t("emptyChats")}
         </p>
       )}

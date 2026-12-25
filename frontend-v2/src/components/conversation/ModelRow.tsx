@@ -22,7 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/foundation/Button";
 import { EffortSlider } from "@/components/foundation/EffortSlider";
-import { Popover } from "@/components/foundation/Overlay";
+import { Popover, usePhone } from "@/components/foundation/Overlay";
 import { Ring, Spinner } from "@/components/foundation/Indicators";
 import { shortModelName } from "@/lib/modelName";
 import { HarnessIcon } from "@/components/shared/HarnessIcon";
@@ -43,6 +43,8 @@ export function Model({ session, chat }: { session: ChatSession; chat: ChatSnaps
   // Before the first message there is no state to confirm: it says what it will run.
   const model = state?.model?.confirmed ?? (state?.settingsFrom === "agent" ? state.model?.requested : null);
   const name = shortModelName(model);
+  // On the phone the ring stands in the header (ConversationView), once.
+  const phone = usePhone();
   return (
     <>
       {model ? (
@@ -52,7 +54,7 @@ export function Model({ session, chat }: { session: ChatSession; chat: ChatSnaps
         </span>
       ) : null}
       {model ? <Effort session={session} chat={chat} /> : null}
-      <Context state={state} />
+      {phone ? null : <Context state={state} />}
     </>
   );
 }
@@ -174,7 +176,13 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
   );
 }
 
-function Context({ state }: { state: ChatStateDoc | null | undefined }) {
+/** Whether the program has said anything about the context window. */
+export function hasContext(state: ChatStateDoc | null | undefined): boolean {
+  return state?.context?.usedPct != null || state?.context?.used != null;
+}
+
+/** The ring and its sheet. `header`: the round 44 px button of the phone header. */
+export function Context({ state, header = false }: { state: ChatStateDoc | null | undefined; header?: boolean }) {
   const t = useTranslations("conversation");
   const locale = useLocale();
   const context = state?.context;
@@ -196,7 +204,7 @@ function Context({ state }: { state: ChatStateDoc | null | undefined }) {
     <Popover
       title={t("context.title")}
       trigger={
-        <Button variant="ghost" size="sm" aria-label={`${t("context.aria")}: ${said}`} title={said} className="shrink-0 gap-1.5 text-xs text-ui-muted-foreground tabular-nums touch:min-w-11 @max-xs:hidden">
+        <Button variant="ghost" size="sm" aria-label={`${t("context.aria")}: ${said}`} title={said} className={cn("shrink-0 gap-1.5 text-xs text-ui-muted-foreground tabular-nums touch:min-w-11", header ? "size-11 rounded-full" : "@max-xs:hidden")}>
           {pct != null ? <Ring pct={pct} /> : null}
           <span className="max-md:sr-only">{pct != null ? `${Math.round(pct)} %` : number.format(used ?? 0)}</span>
         </Button>

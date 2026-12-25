@@ -100,3 +100,26 @@ describe("defaultNewChatAgent", () => {
     expect(defaultNewChatAgent({ canStart: [], onlyOne: [] }, ["a"])).toBeNull();
   });
 });
+
+describe("newChatChoices — the core runs (one chat view)", () => {
+  const omp = agent({ id: "omp", can_start_chat: true, can_start_core_chat: true });
+  const claude = agent({ id: "claude", can_start_chat: true, can_start_core_chat: false });
+  const hermes = agent({ id: "hermes", agent_runtime: "host", container_state: undefined, can_start_chat: false, can_start_core_chat: false });
+
+  it("offers only agents whose chats the core can hold, the server's word; the others are left out", () => {
+    const c = newChatChoices([claude, omp, hermes], { newChatsOn: true, core: true }, NOW);
+    expect(c.canStart.map((a) => a.id)).toEqual(["omp"]);
+    expect(c.onlyOne).toEqual([]);
+  });
+
+  it("with no such agent nothing is offered here — the caller falls back to today's way", () => {
+    const c = newChatChoices([claude, hermes], { newChatsOn: true, core: true }, NOW);
+    expect(c.canStart).toEqual([]);
+  });
+
+  it("without the core the choices are as before", () => {
+    const c = newChatChoices([claude, omp, hermes], { newChatsOn: true }, NOW);
+    expect(c.canStart.map((a) => a.id)).toEqual(["claude", "omp"]);
+    expect(c.onlyOne.map((a) => a.id)).toEqual(["hermes"]);
+  });
+});

@@ -346,6 +346,15 @@ class Agent(SQLModel, table=True):
 
         return can_start_chat(self)
 
+    # One chat view: can a chat of the chat core begin with this agent? The
+    # picker of "New chat" offers only these (acp_chat_chats.can_start_core_chat).
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def can_start_core_chat(self) -> bool:
+        from app.services.acp_chat_chats import can_start_core_chat
+
+        return can_start_core_chat(self)
+
     # ADR-106: what "+ New" means for this agent (``many`` / ``fresh`` /
     # ``one``), from the harness registry in ``acp_chat_chats``.
     @computed_field  # type: ignore[prop-decorator]

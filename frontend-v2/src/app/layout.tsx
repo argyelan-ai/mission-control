@@ -6,6 +6,7 @@ import { Providers } from "./providers";
 import { THEME_COLOR, THEME_INIT_SCRIPT } from "@/lib/themeScript";
 import { LOCALE_INIT_SCRIPT } from "@/lib/localeScript";
 import { SCROLLBAR_INIT_SCRIPT } from "@/lib/scrollbarScript";
+import { privateFont } from "@/lib/privateFont";
 import { LocaleSync } from "@/i18n/LocaleSync";
 
 export const metadata: Metadata = {
@@ -14,7 +15,10 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
+    // Not "black-translucent": with it iOS 26+ always blurs the status bar and
+    // the head of the page (styles: .status-edge). iOS reads this when the
+    // icon is added; an app installed before keeps the old way.
+    statusBarStyle: "default",
     title: process.env.NEXT_PUBLIC_BRAND || "Argyelan",
   },
 };
@@ -37,6 +41,7 @@ export default async function RootLayout({
   // hardcoded lang="de" predates i18n and was wrong for the English UI.
   const locale = await getLocale();
   const messages = await getMessages();
+  const textFont = privateFont();
   return (
     <html
       lang={locale}
@@ -55,9 +60,12 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: SCROLLBAR_INIT_SCRIPT }} />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <link rel="icon" href="/favicon.ico" sizes="any" />
-        {/* Preload the two critical self-hosted fonts (first paint: UI sans + display) */}
-        <link rel="preload" href="/fonts/GeneralSans-400.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="preload" href="/fonts/ClashDisplay-600.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        {/* Preload the text font of the first paint: General Sans where this
+            installation brings its files, else Geist (lib/privateFont.ts). */}
+        {textFont.preload.map((href) => (
+          <link key={href} rel="preload" href={href} as="font" type="font/woff2" crossOrigin="anonymous" />
+        ))}
+        {textFont.css ? <style dangerouslySetInnerHTML={{ __html: textFont.css }} /> : null}
       </head>
       <body className="font-sans antialiased bg-[var(--color-bg-deep)] text-[var(--color-text-primary)] min-h-[100dvh] overflow-x-hidden">
         <NextIntlClientProvider locale={locale} messages={messages}>

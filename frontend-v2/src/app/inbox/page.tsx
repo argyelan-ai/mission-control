@@ -201,7 +201,7 @@ function InboxView() {
           line + pill left (K2/K3, K7): the "For you" tab carries that number
           now, exactly once. */}
       <div className="flex flex-col gap-3">
-        <h1 className="display text-2xl font-semibold text-[var(--color-text-primary)]">
+        <h1 className="hidden md:block display tracking-tight text-title font-semibold text-[var(--color-text-primary)]">
           {t("title")}
         </h1>
         <InboxTabs

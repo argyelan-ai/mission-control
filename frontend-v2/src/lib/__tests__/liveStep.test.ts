@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STEP_KIND } from "@/lib/chatCore/steps";
-import { LIVE_BUSY_MS, LIVE_KINDS, LIVE_QUIET_MS, iconKindOf, joinLive, liveMs, sameLine, stabilise, targetText, type LiveChat } from "@/lib/liveStep";
+import { LIVE_BUSY_MS, LIVE_KINDS, LIVE_QUIET_MS, iconKindOf, joinLive, waitingOf, liveMs, sameLine, stabilise, targetText, type LiveChat } from "@/lib/liveStep";
 
 const chat = (over: Partial<LiveChat> = {}): LiveChat => ({
   chatId: "c1", agentId: "a1", main: true, working: true, waiting: false, step: { kind: "read", target: "prices.csv" }, ...over,
@@ -94,5 +94,20 @@ describe("stabilise", () => {
     expect(sameLine({ step: null }, { step: { kind: "read", target: null } })).toBe(false);
     expect(sameLine({ step: { kind: "read", target: "a" } }, { step: { kind: "read", target: "b" } })).toBe(false);
     expect(sameLine(undefined, { step: null })).toBe(false);
+  });
+});
+
+describe("an agent's own chat that carries its chat id (chat core rows)", () => {
+  const own = row({ key: "chat:c1", chatId: "c1" });
+  it("is joined for its waiting state", () => {
+    const w = waitingOf([own], [chat({ working: false, waiting: true, waitingSince: "2026-12-24T10:00:00Z" })]);
+    expect(w.get("chat:c1")).toBe("2026-12-24T10:00:00Z");
+  });
+  it("is joined for its live line", () => {
+    expect(joinLive([own], [chat()]).get("chat:c1")).toEqual({ step: { kind: "read", target: "prices.csv" } });
+  });
+  it("a further chat is not given the state of the agent's own chat", () => {
+    const w = waitingOf([row({ key: "chat:c2", chatId: "c2" })], [chat({ waiting: true })]);
+    expect(w.size).toBe(0);
   });
 });

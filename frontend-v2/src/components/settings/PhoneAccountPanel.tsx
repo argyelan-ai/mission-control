@@ -15,6 +15,7 @@ import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, LogOut } from "lucide-react";
 import { api, signOut } from "@/lib/api";
+import { useSystemHealth } from "./AccountStatus";
 import { useAppStore } from "@/lib/store";
 import { canSwitchBoards } from "@/lib/boards";
 import type { Board } from "@/lib/types";
@@ -46,6 +47,7 @@ export function PhoneAccountPanel() {
   const router = useRouter();
   const { currentUser, activeBoardId, setActiveBoardId } = useAppStore();
   const [boardsOpen, setBoardsOpen] = useState(false);
+  const health = useSystemHealth();
 
   // Same query key as the desktop board picker — shared cache.
   const { data: boardsData } = useQuery<Board[]>({ queryKey: ["boards"], queryFn: api.boards.list });
@@ -87,6 +89,16 @@ export function PhoneAccountPanel() {
           </span>
         </div>
       )}
+
+      {/* The system's health in words (it was a dot on the sidebar avatar). */}
+      <div className="flex items-center gap-4 min-h-12 px-1" data-testid="phone-health" data-tone={health.tone}>
+        <span className="flex-1 text-base" style={{ color: C.textPrimary }}>
+          {t("system")}
+        </span>
+        <span className="text-sm" style={{ color: C.textSecondary }}>
+          {health.words}
+        </span>
+      </div>
 
       {/* Board — the active one; tap to choose another */}
       {activeBoard && (

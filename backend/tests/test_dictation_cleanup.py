@@ -226,8 +226,8 @@ async def test_longer_texts_get_the_longer_limit(model, monkeypatch):
     model(answer="x")
     short = "Das ist ein kurzer Text."  # lang-de-ok
     long_text = " ".join(["Wort"] * 60)
-    await cleanup.clean(short, None)
-    await cleanup.clean(long_text, None)
+    await cleanup.clean(short, "de")
+    await cleanup.clean(long_text, "de")
     assert seen == [4.0, 6.0]
 
 
@@ -256,6 +256,22 @@ async def test_another_language_is_not_cleaned(model):
     out = await cleanup.clean("Please send it tomorrow, no, today.", "en")
     assert (out.status, out.reason) == ("kept_raw", "language_not_supported")
     assert m.calls == []
+
+
+@pytest.mark.parametrize("raw", [
+    "Please send it tomorrow, no, today, and also check the build.",
+    "Kérlek nézd meg a naplót, és küldd el nekem még ma.",  # lang-de-ok
+    "Restart backend",
+])
+async def test_without_a_named_language_only_german_is_cleaned(model, raw):
+    m = model(answer=CLEAN)
+    out = await cleanup.clean(raw, None)
+    assert (out.text, out.status, out.reason) == (raw, "kept_raw", "language_not_supported")
+    assert m.calls == []
+
+
+def test_every_german_fixture_is_seen_as_german():
+    assert [c[0] for c in CASES if not cleanup.looks_german(c[2])] == []
 
 
 async def test_a_text_that_is_too_long_is_not_sent(model):

@@ -67,3 +67,13 @@ export function ownsHorizontalSwipe(target: EventTarget | null): boolean {
   }
   return false;
 }
+
+/** A swipe down on the menu sheet's head closes it (the bottom sheet's
+ *  close, as the left swipe closed the side drawer). */
+export function sheetCloseVerdict(start: Point, now: Point): SwipeVerdict {
+  const dy = now.y - start.y;
+  const dx = Math.abs(now.x - start.x);
+  if (dy >= SWIPE_DISTANCE_PX) return dx <= dy * SWIPE_SLOPE ? "close" : "none";
+  if (dx > SCROLL_LOCK_PX && dx > Math.max(dy, 0)) return "none";
+  return "pending";
+}

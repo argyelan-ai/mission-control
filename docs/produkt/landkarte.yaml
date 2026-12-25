@@ -492,9 +492,12 @@ features:
       - runtime_token_counters
   - id: F-sessions
     name: "Sessions chat"
-    # /chat: one chat in the new chat view (preview, ADR-117); lib/chatDoor.ts
-    # decides which of the two pages opens a chat.
-    ui: {route: [/sessions, /chat]}
+    # /chat: one chat in the chat view of the core (ADR-117); lib/chatDoor.ts
+    # decides which of the two pages opens a chat. /older-chats: the same page
+    # as /sessions, showing the old list (chats before the core). /chats: the
+    # chats list as a page of its own, the page beneath a chat opened from the list or from outside the app on the
+    # phone (a link from inside the app goes back to the page it came from).
+    ui: {route: [/sessions, /chat, /older-chats, /chats]}
     api:
       # Slices of the /api/v1/agents API the Sessions UI calls (ChatView,
       # Composer, DiffPanel, AgentCard; terminal remount signal). The rest of
@@ -546,14 +549,26 @@ features:
   - id: F-chat-dictation
     name: "Dictation in the chat composer"
     # The microphone of the new chat: a recording in, text for the message
-    # field out. Local speech service only; providers are register entries.
+    # field out. Providers are register entries: the local speech service and
+    # ElevenLabs (live text through a single-use token), chosen in Settings.
     # `trial`: the route exists, no screen uses it yet (the microphone follows).
     status: trial
     source: "ADR-120 (speech in the chat; operator decisions 2026-12-24)"
     api:
       - "POST /api/v1/chat/dictation"
       - "GET /api/v1/chat/dictation/status"
+      - "GET /api/v1/chat/dictation/providers"
+      - "POST /api/v1/chat/dictation/live-token"
       - "POST /api/v1/chat/dictation/cleanup"
+  - id: F-chat-read-aloud
+    name: "Read an answer aloud"
+    # The speaker beside copy under a finished answer: the text of the answer
+    # in, audio out. Local speech service only; providers are register entries.
+    status: trial
+    source: "ADR-120 (speech in the chat; operator decisions 2026-12-24)"
+    api:
+      - "POST /api/v1/chat/speech"
+      - "GET /api/v1/chat/speech/status"
   - id: F-agent-browser
     name: "Agent browser sessions"
     # One browser area per agent session or head run in the shared agent

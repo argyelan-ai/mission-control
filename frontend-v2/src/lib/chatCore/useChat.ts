@@ -3,12 +3,28 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ChatSession, type ChatSnapshot } from "./session";
 import { getStoredUser } from "@/lib/api";
+import { createOutbox } from "./outbox";
 import { currentTab } from "./tab";
-import { httpTransport } from "./transport";
+import { httpTransport, type Transport } from "./transport";
 
-/** The open chat `chatId`. Mount it with `key={chatId}`: one session, one chat. */
-export function useChat(chatId: string): { session: ChatSession; chat: ChatSnapshot } {
-  const [session] = useState(() => new ChatSession(chatId, httpTransport(chatId), { userId: getStoredUser()?.id, person: () => getStoredUser()?.id ?? null, tab: currentTab() }));
+/** "New chat", another agent is picked: the typed text goes along to its field.
+ *  Files stay: they were uploaded to the agent they were attached for. */
+export function carryDraftText(from: string, to: string): void {
+  if (from === to) return;
+  const box = (chatId: string) => createOutbox(chatId, window.localStorage, getStoredUser()?.id ?? "", currentTab().name);
+  const [source, target] = [box(from), box(to)];
+  const typed = source.draft();
+  if (!typed.text.trim()) return;
+  const there = target.draft();
+  target.saveDraft({ text: there.text.trim() ? `${there.text}\n\n${typed.text}` : typed.text, files: there.files });
+  source.saveDraft({ text: "", files: typed.files });
+}
+
+/** The open chat `chatId`. Mount it with `key={chatId}`: one session, one chat.
+ *  `transport`: another way to the server for a chat that is not made yet
+ *  (`draftTransport`); `chatId` then only names its place on this device. */
+export function useChat(chatId: string, transport?: () => Transport): { session: ChatSession; chat: ChatSnapshot } {
+  const [session] = useState(() => new ChatSession(chatId, transport ? transport() : httpTransport(chatId), { userId: getStoredUser()?.id, person: () => getStoredUser()?.id ?? null, tab: currentTab() }));
   const chat = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   useEffect(() => {
     session.start();

@@ -81,11 +81,14 @@ describe("no stream URL carries the login token", () => {
   // finding closed. The only allowed `?token=` links are the bench view link
   // and the bench W1 X-Kit download link (a real <a href> so iOS can save
   // the file): both carry a resource-scoped short-lived token minted by an
-  // authenticated POST, never the login JWT.
+  // authenticated POST, never the login JWT. The same holds for the live
+  // dictation socket: ElevenLabs takes its single-use token (15 minutes, one
+  // session) only as the `token` query parameter of its realtime socket.
   const SRC = path.resolve(__dirname, "../..");
   const ALLOWED = new Set([
     path.join("verticals", "bench_studio", "api.ts"),
     path.join("verticals", "bench_studio", "w1", "api.ts"),
+    path.join("components", "conversation", "scribeSession.ts"),
   ]);
 
   function sourceFiles(dir: string): string[] {

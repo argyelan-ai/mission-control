@@ -499,7 +499,7 @@ function MemoryModal({
                     background: "var(--color-bg-surface)",
                     border: `1px solid ${C.border}`,
                     color: "var(--color-text-body)",
-                    fontFamily: "ui-monospace, monospace",
+                    fontFamily: "var(--font-mono)",
                     lineHeight: 1.6,
                     minHeight: 200,
                   }}

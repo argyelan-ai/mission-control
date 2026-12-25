@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import manifest from "../../app/manifest";
 import { THEME_COLOR } from "../themeScript";
@@ -27,16 +29,16 @@ const ratio = (a: string, b: string) => {
 
 describe("warm neutral palette", () => {
   it("dark: page, shell and card tones are the agreed values", () => {
-    expect(col(dark, "--color-bg-deep")).toBe("#191919");
-    expect(col(dark, "--color-p2-bg")).toBe("#191919"); // AppShell paints the page with p2-bg
-    expect(col(dark, "--color-p2-pan")).toBe("#1f1f1f"); // sidebar / chat drawer
-    expect(col(dark, "--color-bg-surface")).toBe("#191919");
+    expect(col(dark, "--color-bg-deep")).toBe("#131311"); // = the template's --ui-background
+    expect(col(dark, "--color-p2-bg")).toBe("#131311"); // AppShell paints the page with p2-bg
+    expect(col(dark, "--color-p2-pan")).toBe("#191917"); // sidebar / chat drawer
+    expect(col(dark, "--color-bg-surface")).toBe("#131311");
     expect(col(dark, "--color-text-primary")).toBe("#efefef");
   });
 
   it("light: page, shell and card tones are the agreed values", () => {
-    expect(col(light, "--color-bg-deep")).toBe("#faf9f5");
-    expect(col(light, "--color-p2-pan")).toBe("#f5f4ed");
+    expect(col(light, "--color-bg-deep")).toBe("#f7f6f1");
+    expect(col(light, "--color-p2-pan")).toBe("#f2f0ea");
     expect(col(light, "--color-bg-surface")).toBe("#ffffff");
     expect(col(light, "--color-text-primary")).toBe("#141413");
   });
@@ -49,14 +51,23 @@ describe("warm neutral palette", () => {
     expect(m.background_color?.toLowerCase()).toBe(col(dark, "--color-bg-deep"));
   });
 
-  it("the accent is clay in both modes (hue ~15°), never cyan", () => {
+  it("the accent is the template's bone in both modes (24.12.2026), the same as --ui-primary — never clay, never cyan", () => {
+    const ui = readFileSync(join(__dirname, "../../styles/ui-foundation.css"), "utf8");
+    const uiPrimary = (block: string) => /--ui-primary:\s*(#[0-9a-f]{6})/i.exec(block)![1].toLowerCase();
+    const [uiDark, uiLight] = ui.split(/\[data-theme="light"\]/);
+    expect(col(dark, "--color-accent")).toBe(uiPrimary(uiDark));
+    expect(col(light, "--color-accent")).toBe(uiPrimary(uiLight));
     for (const vars of [dark, light]) {
       const a = col(vars, "--color-accent");
       const [r, g, b] = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
-      expect(r).toBeGreaterThan(g);
-      expect(g).toBeGreaterThan(b);
-      expect(r - b, `${a} is not chromatic enough to be clay`).toBeGreaterThan(80);
-      expect(a).not.toBe("#00e5ff");
+      expect(r - b, `${a} is coloured`).toBeLessThan(20); // achromatic: no clay, no cyan
+    }
+  });
+
+  it("the accent reads on its own ink and on the page (AA)", () => {
+    for (const vars of [dark, light]) {
+      expect(ratio(col(vars, "--color-on-accent"), col(vars, "--color-accent"))).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(col(vars, "--color-accent"), col(vars, "--color-bg-deep"))).toBeGreaterThanOrEqual(4.5);
     }
   });
 

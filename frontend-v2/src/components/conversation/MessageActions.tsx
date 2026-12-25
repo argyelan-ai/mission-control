@@ -6,13 +6,15 @@
  * keyboard focus or a tap on the message. The newest finished answer is
  * always shown.
  */
-import { useEffect, useRef, useState, type FocusEvent } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { IconCheck, IconCopy, IconQuote } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { selectionInside, useChatQuote } from "@/components/chat/chatQuote";
 import { copyText } from "@/lib/clipboard";
 import { formatClockTime } from "@/lib/clockTime";
+import { ReadAloudButton } from "./ReadAloudButton";
+import type { SpeechPlatform } from "./readAloud";
 import { cn } from "@/lib/utils";
 
 const STROKE = 1.75;
@@ -46,15 +48,20 @@ export interface MessageActionsProps {
   copy?: boolean;
   /** An answer may be quoted into the message field; an operator's own message never. */
   quote?: boolean;
+  /** An answer may be read aloud (the speaker beside copy). */
+  read?: boolean;
+  /** Tests give a fake; the page uses the browser's. */
+  speech?: SpeechPlatform;
 }
 
-export function MessageActions({ text, at, side, shown, copy = true, quote = false }: MessageActionsProps) {
+export function MessageActions({ text, at, side, shown, copy = true, quote = false, read = false, speech }: MessageActionsProps) {
   const t = useTranslations("conversation.actions");
   const locale = useLocale();
   const quoteInto = useChatQuote();
   const picked = useRef<string | null>(null);
   const [state, setState] = useState<"ok" | "failed" | null>(null);
   const [focused, setFocused] = useState(false);
+  const [reading, setReading] = useState(false);
   const timer = useRef<number | null>(null);
   const mounted = useRef(true);
 
@@ -68,7 +75,7 @@ export function MessageActions({ text, at, side, shown, copy = true, quote = fal
 
   const clock = formatClockTime(at, locale);
   const full = clock && at ? fullTime(at, locale) : null;
-  const visible = shown || focused;
+  const visible = shown || focused || reading;
 
   const onCopy = async () => {
     const ok = await copyText(text);
@@ -84,9 +91,24 @@ export function MessageActions({ text, at, side, shown, copy = true, quote = fal
     );
   };
 
+  /** One tab stop for all rows that are not shown: the arrow keys walk from
+   *  row to row, and the row it lands on shows itself (focus). */
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    const all = [...(e.currentTarget.closest("[role='log'], main") ?? document).querySelectorAll<HTMLElement>("[data-testid='message-actions']")];
+    // The next row that has something to focus: a row of only a time is passed.
+    const step = e.key === "ArrowUp" ? -1 : 1;
+    let target: HTMLElement | null | undefined = null;
+    for (let i = all.indexOf(e.currentTarget) + step; !target && all[i]; i += step) target = all[i].querySelector<HTMLElement>("button");
+    if (!target) return;
+    e.preventDefault();
+    target.focus();
+  };
+
   return (
     <div
       data-testid="message-actions"
+      onKeyDown={onKeyDown}
       data-side={side}
       data-shown={visible ? "true" : "false"}
       onFocus={() => setFocused(true)}
@@ -95,7 +117,7 @@ export function MessageActions({ text, at, side, shown, copy = true, quote = fal
         if (!next || !e.currentTarget.contains(next)) setFocused(false);
       }}
       className={cn(
-        "flex h-8 min-h-8 items-center gap-1.5 text-xs text-ui-muted-foreground transition-opacity group-hover/said:opacity-100",
+        "relative flex h-8 min-h-8 items-center gap-1.5 text-xs text-ui-muted-foreground transition-opacity group-hover/said:opacity-100",
         // The sign stands in line with the words, not its button.
         side === "left" ? "-ml-2 justify-start touch:-ml-4" : "justify-end",
         visible ? "opacity-100" : "pointer-events-none opacity-0 group-hover/said:pointer-events-auto",
@@ -107,6 +129,7 @@ export function MessageActions({ text, at, side, shown, copy = true, quote = fal
           size="icon-sm"
           aria-label={t("copy")}
           title={t("copy")}
+          tabIndex={visible ? 0 : -1}
           onClick={() => void onCopy()}
         >
           {state === "ok" ? (
@@ -116,12 +139,14 @@ export function MessageActions({ text, at, side, shown, copy = true, quote = fal
           )}
         </Button>
       ) : null}
+      {read ? <ReadAloudButton text={text} platform={speech} tabIndex={visible ? 0 : -1} onBusy={setReading} /> : null}
       {quote && quoteInto ? (
         <Button
           variant="ghost"
           size="icon-sm"
           aria-label={t("quote")}
           title={t("quote")}
+          tabIndex={visible ? 0 : -1}
           onPointerDown={(e) => {
             picked.current = selectionInside(e.currentTarget.closest("[data-quote-message]"));
           }}

@@ -367,7 +367,7 @@ export function Stage({
               cut fell into the version ("DeepSeek V4.1 Flash 1…"), the one
               part that tells two recipes apart (round-3 t3 NICE-4). */}
           <span
-            className="display font-semibold text-[22px] sm:text-[28px] flex-1 min-w-0 line-clamp-2 break-words leading-tight"
+            className="display font-semibold text-title sm:text-[28px] flex-1 min-w-0 line-clamp-2 break-words leading-tight"
             style={{ color: C.textPrimary }}
             title={runtime.display_name}
             data-testid="stage-title"

@@ -42,7 +42,7 @@ const cardStyle = {
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
     <span
-      className="text-xs font-medium uppercase tracking-widest block mb-1.5"
+      className="text-xs font-medium block mb-1.5"
       style={{ color: "var(--color-text-secondary)" }}
     >
       {children}

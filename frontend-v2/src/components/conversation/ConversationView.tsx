@@ -14,10 +14,13 @@ import { copyText } from "@/lib/clipboard";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { plain } from "@/lib/chatCore/steps";
 import { useChat } from "@/lib/chatCore/useChat";
+import type { Transport } from "@/lib/chatCore/transport";
 import { ALL_CHATS_HREF } from "@/lib/chatLinks";
 import { formatClockTime } from "@/lib/clockTime";
 import { LineButton } from "./LineButton";
 import { Composer } from "./Composer";
+import { Context, hasContext } from "./ModelRow";
+import { usePhone } from "@/components/foundation/Overlay";
 import { Announcer } from "./Announcer";
 import { Guard } from "./Guard";
 import { SignIn } from "./OperatorMessage";
@@ -150,11 +153,15 @@ export interface ConversationViewProps {
   /** What the chat list calls this chat when the chat itself has no title yet
    *  ("Alpha · chat 3"): the header says the same, never "Untitled" beside it. */
   listedAs?: string;
+  /** A chat that is not made yet ("New chat"): its transport, and who it goes
+   *  to when more than one agent could hold it (`lead`, above the field while
+   *  nothing was said). `chatId` only names its place on this device. */
+  draft?: { transport: () => Transport; lead?: ReactNode };
 }
 
-function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs }: ConversationViewProps) {
+function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs, draft: unmade }: ConversationViewProps) {
   const t = useTranslations("conversation");
-  const { session, chat } = useChat(chatId);
+  const { session, chat } = useChat(chatId, unmade?.transport);
   const draft = useDraft(session, chat);
   const quoteInField = useCallback((text: string) => draft.quote(text), [draft.quote]);
   const canQuote = chat.store.loaded && !chat.store.gone && !chat.store.state?.paused && chat.store.state?.canSend !== false;
@@ -166,6 +173,9 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs }:
   }, [newChat, onOpenChat]);
   // Nothing is claimed before the chat is here; an empty one is a new one.
   const title = plain(chat.store.state?.title ?? "") || (chat.store.loaded ? plain(listedAs ?? "") : "") || (!chat.store.loaded ? "" : chat.timeline.items.length || chat.outbox.length ? t("untitled") : t("newChat"));
+  // The context ring: on the phone in the header's pill (one ring, not two); the desktop keeps it in the field row.
+  const phone = usePhone();
+  const ring = phone && hasContext(chat.store.state) ? <Context state={chat.store.state} header /> : null;
   const files = (e: React.DragEvent) => [...e.dataTransfer.types].includes("Files");
 
   // When the room is not enough for all: first the conversation gives way, then
@@ -192,12 +202,16 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs }:
         draft.attach([...e.dataTransfer.files]);
       }}
     >
-      <div aria-hidden className="h-inset-top" />
-      <header className="flex h-13 shrink-0 items-center gap-1 hairline-b px-1 md:h-12 md:pr-3 md:pl-6 [@container_view_(max-height:20rem)]:h-8 [@container_view_(max-height:12rem)]:hidden">
-        {onBack ? <Button variant="ghost" size="icon" aria-label={t("back")} onClick={onBack} className="md:hidden"><IconChevronLeft aria-hidden className="size-5" stroke={STROKE} /></Button> : null}
-        <h1 title={title} className="min-w-0 flex-1 truncate px-1 text-sm font-medium md:px-0">{title || <span className="sr-only">{t(chat.store.gone ? "notAvailable" : chat.loadFailed ? "untitled" : "loading")}</span>}</h1>
-        {actions}
+      {/* Phone, measures of the Claude app: 16 side margin, a row of 44 right under the
+          safe area (or 8 without one), a 44 back circle, a 17 title (text-lg in this scope) 12 after it, no line under
+          it; the thread fades out under the row instead. From md up nothing of this applies. */}
+      <div aria-hidden className="h-inset-top max-md:min-h-2" />
+      <header className="flex h-11 shrink-0 items-center gap-3 px-4 md:h-12 md:gap-1 md:pr-3 md:pl-6 md:hairline-b [@container_view_(max-height:20rem)]:h-8 [@container_view_(max-height:12rem)]:hidden">
+        {onBack ? <Button variant="secondary" size="icon" aria-label={t("back")} onClick={onBack} className="size-11 rounded-full hairline md:hidden"><IconChevronLeft aria-hidden className="size-5" stroke={STROKE} /></Button> : null}
+        <h1 title={title} className="min-w-0 flex-1 truncate text-lg font-semibold md:px-0 md:text-sm md:font-medium">{title || <span className="sr-only">{t(chat.store.gone ? "notAvailable" : chat.loadFailed ? "untitled" : "loading")}</span>}</h1>
+        {ring || actions ? <div className="flex shrink-0 items-center md:contents max-md:h-11 max-md:rounded-full max-md:bg-ui-secondary max-md:px-1 max-md:hairline empty:hidden">{ring}{actions}</div> : null}
       </header>
+      <div aria-hidden className="pointer-events-none relative z-10 -mb-5 h-5 shrink-0 bg-linear-to-b from-ui-background to-transparent md:hidden" />
       <LinkStrip chat={chat} typed={draft.text.trim()} onClose={session.dismissLink} />
       <Incomplete session={session} chat={chat} />
       {notice || chat.store.state?.paused ? <div role="status" data-region="paused" className="shrink-0 hairline-b bg-ui-sidebar px-4 py-2 text-center text-sm text-ui-warn">{notice || t("paused")}</div> : null}
@@ -209,6 +223,7 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs }:
       {chat.timeline.plan ? <Guard of={chat.timeline.plan} instead={<p className="px-4 text-center text-sm text-ui-muted-foreground">{t("broken.part")}</p>}><TodoStrip todo={chat.timeline.plan} /></Guard> : null}
       </div>
       {/* Never seen by this person: nothing can be written there. */}
+      {unmade?.lead && chat.store.loaded && !chat.timeline.items.length && !chat.outbox.length ? <div data-region="lead" className="shrink-0 px-4 pb-1 md:px-6">{unmade.lead}</div> : null}
       {chat.store.gone && !chat.store.loaded ? null : <Composer session={session} chat={chat} quiet={quiet} draft={draft} />}
       {over ? <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ui-foreground/30 bg-ui-background/90 text-sm">{t("composer.drop")}</div> : null}
     </section>

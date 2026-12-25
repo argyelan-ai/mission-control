@@ -34,8 +34,8 @@ beforeEach(() => {
 });
 
 describe("sidebar width limits", () => {
-  it("starts at today's 256 px column and allows 224–400 px", () => {
-    expect(SIDEBAR_DEFAULT).toBe(256);
+  it("starts at the template's 300 px column and allows 224–400 px", () => {
+    expect(SIDEBAR_DEFAULT).toBe(300);
     expect(SIDEBAR_MIN).toBe(224);
     expect(SIDEBAR_MAX).toBe(400);
   });

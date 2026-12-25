@@ -59,6 +59,7 @@ from app.routers import (
     agent_chat,
     agent_chats,
     chat_dictation,
+    chat_speech,
     chat_files,
     agent_comments,
     agent_comms,
@@ -138,6 +139,7 @@ from app.background import (
 )
 from app.routers import vault as vault_router_module
 from app.routers import chat_commands as chat_commands_router_module
+from app.routers import chat_new as chat_new_router_module
 from app.routers import chat_record as chat_record_router_module
 from app.routers import knowledge_root as knowledge_root_router_module
 from app.routers import extensions as extensions_router_module
@@ -587,12 +589,14 @@ app.include_router(browser_sessions.router)  # /api/v1/browser-sessions — one 
 app.include_router(cli_terminal.router)
 app.include_router(agent_chat.router)  # /api/v1/agents/{id}/chat/history|stream — Sessions Chat View (Task A4)
 app.include_router(chat_dictation.router)  # /api/v1/chat/dictation — composer microphone (ADR-120)
+app.include_router(chat_speech.router)  # /api/v1/chat/speech — read an answer aloud (ADR-120)
 app.include_router(chat_files.router)  # /api/v1/agents/{id}/chat/files — composer @ file mention
 app.include_router(consensus.router)
 app.include_router(schedule.router)
 app.include_router(voice.router)
 app.include_router(voice_live.router)
 app.include_router(usage.router)  # /api/v1/usage/page|pages — E0 page-usage beacon
+app.include_router(chat_new_router_module.router)  # /api/v1/chat-record/new-chat/{agent}/… — what a chat that is not made yet can ask
 app.include_router(chat_commands_router_module.router)  # /api/v1/chat-record/chats/{id}/… — commands by chat (ADR-117 §8)
 app.include_router(chat_record_router_module.router)  # /api/v1/chat-record — MC's own chat record (ADR-103), flag CHAT_RECORD_ENABLED
 app.include_router(knowledge_root_router_module.router)  # /api/v1/knowledge-root — knowledge in one place (ADR-104), flag KNOWLEDGE_ROOT_ENABLED

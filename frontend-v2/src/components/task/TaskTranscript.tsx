@@ -67,7 +67,7 @@ function TranscriptMessage({ message }: { message: TranscriptMessageType }) {
         className="whitespace-pre-wrap text-xs leading-relaxed break-words"
         style={{
           color: C.textPrimary,
-          fontFamily: "var(--font-geist-mono, monospace)",
+          fontFamily: "var(--font-mono)",
         }}
       >
         {content.length > 600 && !expanded ? (

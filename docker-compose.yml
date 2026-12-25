@@ -230,6 +230,14 @@ services:
       STT_MODEL: ${STT_MODEL:-}
       # "local" | "cloud" | empty (infer, and log which) — ADR-120.
       STT_PROVIDER: ${STT_PROVIDER:-}
+      # Dictation in the chat (ADR-120); the defaults are those of config.py.
+      DICTATION_PROVIDER: ${DICTATION_PROVIDER:-local}
+      DICTATION_MAX_SECONDS: ${DICTATION_MAX_SECONDS:-600}
+      DICTATION_CLEANUP_ENABLED: ${DICTATION_CLEANUP_ENABLED:-true}
+      # Reading answers aloud (ADR-120, scripts/tts-server), e.g.
+      # http://host.docker.internal:<TTS_PORT>/v1. Empty = off, never a cloud voice.
+      TTS_BASE_URL: ${TTS_BASE_URL:-}
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-local}
       # Agent bootstrap auth (PR #404 Rex review, HIGH): agents fetch their
       # tokens at startup via Bearer INTERNAL_BOOTSTRAP_SECRET
       # (docker/.env.shared via start-all.sh, written by setup.sh into .env).
@@ -594,6 +602,8 @@ services:
       STT_MODEL: ${STT_MODEL:-}
       # "local" | "cloud" | empty (infer, and log which) — ADR-120.
       STT_PROVIDER: ${STT_PROVIDER:-}
+      TTS_BASE_URL: ${TTS_BASE_URL:-}
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-local}
       INTERNAL_BOOTSTRAP_SECRET: ${INTERNAL_BOOTSTRAP_SECRET:-}
       JARVIS_FRONTIER_MODEL: ${JARVIS_FRONTIER_MODEL:-}
       JARVIS_FRONTIER_ENABLED: ${JARVIS_FRONTIER_ENABLED:-false}

@@ -891,6 +891,21 @@ operator decision of the same day: tasks (§14).
 | §3.7, §3.8, §5.4, §12.3, §9 | gates open | closed or narrowed with the measured values | see each place |
 | §14 (new), §12.5 | — | no tasks in the target chat; the `goals` part of ADR-109 is not built; removing tasks belongs to the retirement stage; "a goal in the chat" is a gate | operator decision 2026-12-22, reversing 2026-12-05/07 for the task part |
 
+## Amendment 2 (2026-12-24): the new view is the chat
+
+The trial of the new chat view ended. With `CHAT_CORE_MODE=on` the view of the
+core is the only chat in the lists: "New chat" always begins a chat of the core
+(the picker offers only agents the server marks `can_start_core_chat`: their
+program writes a journal), and the chat list, the sidebar, the phone's list,
+the search and the start page show only the core's chats. The start page opens
+the newest core chat, or an empty "New chat", never an old one. What was before
+(an agent's one endless chat, further chats of today's kind, groups, head runs)
+is one page, More › "Older chats" (`/older-chats`): they open and work as
+before, and what waits there is the number on that row. Links to an old chat
+(notification, typed address, pinned, "last chat") still open it. Nothing is
+deleted. The per-person setting `chat.view` is no longer read. With the core
+not `on` (another installation) everything is as before.
+
 ## References
 
 - ADR-103 (record), ADR-102 principle 2, ADR-106 and ADR-109 §2 (amended by

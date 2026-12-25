@@ -78,7 +78,7 @@ export default function InsightsPage() {
     <AppShell>
       <div className={PAGE_WIDE}>
         <div className="flex items-center justify-between gap-3">
-          <h1 className="display text-2xl font-semibold" style={{ color: C.textPrimary }}>
+          <h1 className="hidden md:block display tracking-tight text-title font-semibold" style={{ color: C.textPrimary }}>
             {t("title")}
           </h1>
           {/* Rendered at once, not after the data: the switch is part of the

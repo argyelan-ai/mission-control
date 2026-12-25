@@ -195,7 +195,7 @@ export default function ReposPage() {
         {/* Header */}
         <div className="flex items-center justify-between gap-3 mb-6">
           <div>
-            <h1 className="display text-xl font-semibold" style={{ color: C.textPrimary }}>
+            <h1 className="hidden md:block display tracking-tight text-title font-semibold" style={{ color: C.textPrimary }}>
               {t("title")}
             </h1>
             <p className="text-[13px] mt-0.5" style={{ color: C.textSecondary }}>

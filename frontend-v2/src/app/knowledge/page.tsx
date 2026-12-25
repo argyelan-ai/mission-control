@@ -37,7 +37,7 @@ export default function KnowledgePage() {
       <div className="max-w-2xl mx-auto w-full flex flex-col gap-6" data-region="knowledge">
         <header>
           {/* Phone: the title stands in the app bar (like the chat header). */}
-          <h1 className="hidden md:block display text-2xl font-semibold" style={{ color: C.textPrimary }}>
+          <h1 className="hidden md:block display tracking-tight text-title font-semibold" style={{ color: C.textPrimary }}>
             {t("title")}
           </h1>
           <p className="text-sm md:mt-1" style={{ color: C.textSecondary }}>

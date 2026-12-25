@@ -65,6 +65,9 @@ vi.mock("@/lib/api", () => ({
       listHostSessions: vi.fn(async () => [{ id: "a1", name: "Lead" }]),
     },
     groups: { list: vi.fn(async () => []) },
+    system: { status: vi.fn(async () => ({ components: { database: { status: "ok" }, redis: { status: "ok" } } })) },
+    schedule: { listJobs: vi.fn(async () => []) },
+    runtimes: { liveStatus: vi.fn(async () => ({ live: {}, watcher_enabled: true, interval: 30 })) },
     heads: { list: vi.fn(async () => ({ runs: [] })), pairs: vi.fn(async () => null) },
     vault: { list: vi.fn(async () => ({ count: 0, items: [] })) },
     skills: { list: vi.fn(async () => ({ skills: [], total: 0 })) },
@@ -114,6 +117,7 @@ import MobileNav, { MobileNavProvider } from "../MobileNav";
 import { ChatDrawer } from "../ChatDrawer";
 import { MorePagesSection } from "@/components/settings/MorePagesSection";
 import KnowledgePage from "@/app/knowledge/page";
+import ChatsPage from "@/app/chats/page";
 import { PhoneAccountPanel } from "@/components/settings/PhoneAccountPanel";
 import { AppearanceSection } from "@/components/settings/AppearanceSection";
 
@@ -144,8 +148,16 @@ async function reachablePhoneRoutes(): Promise<Set<string>> {
   const found = new Set<string>();
   linksIn(document.body).forEach((h) => found.add(h));
   await userEvent.click(screen.getByTestId("drawer-button"));
-  await waitFor(() => expect(screen.getAllByTestId("chat-list-row").length).toBeGreaterThan(0));
   linksIn(screen.getByTestId("chat-drawer")).forEach((h) => found.add(h));
+  cleanup();
+  // The chats list is a page of its own since 24.12.2026 (the sheet's "Chats").
+  wrap(
+    <MobileNavProvider>
+      <ChatsPage />
+    </MobileNavProvider>,
+  );
+  await waitFor(() => expect(screen.getAllByTestId("chat-list-row").length).toBeGreaterThan(0));
+  linksIn(screen.getByTestId("chats-page")).forEach((h) => found.add(h));
   cleanup();
   wrap(<MorePagesSection />);
   linksIn(screen.getByTestId("more-pages")).forEach((h) => found.add(h));
@@ -225,10 +237,11 @@ describe("phone navigation completeness (app bar + drawer + Knowledge + More)", 
     await userEvent.click(screen.getByTestId("drawer-button"));
     const drawer = screen.getByTestId("chat-drawer");
     await waitFor(() =>
-      expect([...drawer.querySelectorAll("a[data-tab]")].map((a) => a.getAttribute("data-tab"))).toEqual([
-        "chat", "agents", "models", "knowledge", "more",
+      expect([...within(drawer).getByTestId("nav-sheet-main").querySelectorAll("a[data-tab]")].map((a) => a.getAttribute("data-tab"))).toEqual([
+        "chat", "agents", "models", "knowledge",
       ]),
     );
+    expect(drawer.querySelector('a[data-tab="insights"]')).toBeNull();
   });
 
   // D20: data and page cannot drift — the pages that say "I am linked on the
@@ -262,26 +275,32 @@ describe("phone navigation completeness (app bar + drawer + Knowledge + More)", 
     expect(document.querySelector("[data-tab]")).toBeNull();
   });
 
-  it("the drawer offers what the dock offered: Chat (→ last chat), Models, Knowledge — plus More and Settings", async () => {
+  it("the sheet offers Chats (→ the chats list), Models, Knowledge, Settings and More (→ every other page)", async () => {
     renderPhoneChrome();
     await userEvent.click(screen.getByTestId("drawer-button"));
     const drawer = screen.getByTestId("chat-drawer");
     const row = (tab: string) => drawer.querySelector(`a[data-tab="${tab}"]`);
-    expect(row("chat")).toHaveAttribute("href", "/sessions?agent=a1");
-    expect(row("chat")).toHaveTextContent("Chat");
+    expect(row("chat")).toHaveAttribute("href", "/chats");
+    expect(row("chat")).toHaveTextContent("Chats");
     expect(row("models")).toHaveAttribute("href", "/runtimes");
     expect(row("knowledge")).toHaveAttribute("href", "/knowledge");
     expect(row("more")).toHaveAttribute("href", "/more");
+    expect(row("agents")).toHaveAttribute("href", "/agents");
+    expect(row("inbox")).toBeNull(); // behind More
     expect(within(drawer).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
   });
 
-  it("the waiting count moved from the dock to the drawer's Chat row", async () => {
+  it("the inbox's number stands on More (Inbox is behind it), never on Chats", async () => {
+    // Lead picture 24.12.2026: Chats said "2" over a list with one quiet chat.
     waiting.count = 3;
     renderPhoneChrome();
     await userEvent.click(screen.getByTestId("drawer-button"));
-    const chatRow = screen.getByTestId("chat-drawer").querySelector('a[data-tab="chat"]') as HTMLElement;
-    expect(within(chatRow).getByTestId("main-nav-badge")).toHaveTextContent("3");
-    expect(within(chatRow).getByLabelText("3 waiting for you")).toBeInTheDocument();
+    const drawer = screen.getByTestId("chat-drawer");
+    const chatRow = drawer.querySelector('a[data-tab="chat"]') as HTMLElement;
+    expect(within(chatRow).queryByTestId("main-nav-badge")).toBeNull();
+    const moreRow = drawer.querySelector('a[data-tab="more"]') as HTMLElement;
+    expect(within(moreRow).getByTestId("main-nav-badge")).toHaveTextContent("3");
+    expect(within(moreRow).getByLabelText("3 waiting for you")).toBeInTheDocument();
   });
 
   it("the drawer button carries a dot while something waits — none when nothing does", () => {
@@ -289,37 +308,39 @@ describe("phone navigation completeness (app bar + drawer + Knowledge + More)", 
     renderPhoneChrome();
     const button = screen.getByTestId("drawer-button");
     expect(within(button).getByTestId("drawer-button-dot")).toBeInTheDocument();
-    expect(button).toHaveAccessibleName("Open chats, 2 waiting for you");
+    // "waiting for you" is the one place amber speaks; never the bone accent
+    expect(within(button).getByTestId("drawer-button-dot").getAttribute("style")).toContain("--color-status-warning");
+    expect(button).toHaveAccessibleName("Open menu, 2 waiting for you");
     cleanup();
     waiting.count = 0;
     renderPhoneChrome();
     expect(screen.queryByTestId("drawer-button-dot")).toBeNull();
-    expect(screen.getByTestId("drawer-button")).toHaveAccessibleName("Open chats");
+    expect(screen.getByTestId("drawer-button")).toHaveAccessibleName("Open menu");
   });
 
-  it("the last chat is one tap away in the drawer, New chat leads to the picker", async () => {
-    renderPhoneChrome();
-    await userEvent.click(screen.getByTestId("drawer-button"));
-    const drawer = screen.getByTestId("chat-drawer");
+  it("the chats list page has every chat one tap away, and New chat leads to the picker", async () => {
+    wrap(
+      <MobileNavProvider>
+        <ChatsPage />
+      </MobileNavProvider>,
+    );
+    const drawer = screen.getByTestId("chats-page");
     await waitFor(() =>
       expect(within(drawer).getByText("Lead").closest("a")).toHaveAttribute("href", "/sessions?agent=a1&enter=1"),
     );
     expect(within(drawer).getByRole("link", { name: "New chat" })).toHaveAttribute("href", "/sessions?new=1");
   });
 
-  // Variant A (operator decision 08.12.2026): with six pinned pages the menu
-  // is two lines of four tiles — 6 pages + More + Settings — not eight rows.
-  it("six pinned pages + More fill two lines of the four-column tile grid, in the stored order", async () => {
+  it("six pinned pages stand at the thumb in the stored order; the ranked rest above, every other page behind More", async () => {
     const main = ["chat", "inbox", "agents", "models", "knowledge", "insights"];
     api.navLayout = { v: 1, main, more: ["memory", "skills"], off: [] };
     renderPhoneChrome();
     await userEvent.click(screen.getByTestId("drawer-button"));
-    const grid = within(screen.getByTestId("chat-drawer")).getByTestId("main-nav-tiles");
-    expect(grid.className).toContain("grid-cols-4");
+    const bottom = within(screen.getByTestId("chat-drawer")).getByTestId("nav-sheet-main");
     await waitFor(() =>
-      expect([...grid.children].map((a) => a.getAttribute("data-tab"))).toEqual([...main, "more"]),
+      expect([...bottom.querySelectorAll("a[data-tab]")].map((a) => a.getAttribute("data-tab"))).toEqual(main),
     );
-    expect(Math.ceil(grid.children.length / 4)).toBe(2);
+    expect(screen.getByTestId("chat-drawer").querySelector('a[data-tab="more"]')).toHaveAttribute("href", "/more");
   });
 
   // K3 (nothing cut off): the drawer tiles are ~77 px wide at 390 px with
@@ -355,10 +376,11 @@ describe("phone navigation completeness (app bar + drawer + Knowledge + More)", 
     expect(voice.toggleButton).toHaveBeenCalledTimes(1);
   });
 
-  it("the app bar keeps the wordmark (→ the last chat via /) and the voice button", () => {
+  it("the head names the page from the menu register, with the menu button and no old wordmark bar", () => {
     renderPhoneChrome();
-    expect(document.querySelector("header a[href='/']")).not.toBeNull();
-    expect(screen.getByTestId("appbar-voice")).toBeInTheDocument();
+    expect(screen.getByTestId("mobile-app-bar-title")).toBeInTheDocument();
+    expect(screen.getByTestId("drawer-button")).toBeInTheDocument();
+    expect(screen.queryByTestId("appbar-voice")).toBeNull();
   });
 
   it("the Settings page carries the phone account panel (board, account, log out)", () => {

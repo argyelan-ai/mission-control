@@ -1,9 +1,13 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useNavBadges } from "@/components/layout/useNavBadges";
+import { navBadgeCount } from "@/lib/navBadges";
+import { badgeLabel } from "@/lib/inbox";
 import { LinkList } from "@/components/cockpit/LinkList";
 import { morePages } from "@/lib/navLayout";
 import { useNavLayout } from "@/hooks/useNavLayout";
+import type { ResolvedNavLayout } from "@/lib/navLayout";
 import { useLabel } from "@/extensionPoints/useLabel";
 import type { NavPageEntry } from "@/extensionPoints/navPages";
 import { C } from "@/lib/colors";
@@ -20,13 +24,18 @@ import { C } from "@/lib/colors";
  * main row (Memory, Skills under Knowledge) is not repeated. Nothing was
  * deleted; this is the way to every one of them without a URL.
  */
-export function MorePagesSection() {
+export function MorePagesSection({ layout: given }: { layout?: ResolvedNavLayout } = {}) {
   const t = useTranslations("cockpit.more_page");
   const label = useLabel();
-  const { layout } = useNavLayout();
+  const { layout: stored } = useNavLayout();
+  // The page may hand over its own (Older chats left out while there are none).
+  const layout = given ?? stored;
   const labelOf = (p: NavPageEntry) => label(p.menu?.label ?? p.label);
   const { usedMost, others } = morePages(layout, labelOf);
-  const toItems = (pages: NavPageEntry[]) => pages.map((p) => ({ href: p.href, icon: p.menu?.icon ?? p.icon, title: labelOf(p) }));
+  // A page's own waiting number (Inbox, Older chats) stands on its row here too.
+  const counts = useNavBadges();
+  const toItems = (pages: NavPageEntry[]) =>
+    pages.map((p) => ({ href: p.href, icon: p.menu?.icon ?? p.icon, title: labelOf(p), count: badgeLabel(navBadgeCount(p.menu?.badge, counts)) }));
   const groups = [
     { id: "used", title: t("usedMost"), items: usedMost },
     { id: "others", title: t("others"), items: others },

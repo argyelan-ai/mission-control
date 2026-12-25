@@ -50,6 +50,7 @@ import { LanguageSection } from "@/components/settings/LanguageSection";
 import { MORE_HREF } from "@/lib/mobileNav";
 import { NightShiftTab } from "@/components/settings/NightShiftTab";
 import { PhoneAccountPanel } from "@/components/settings/PhoneAccountPanel";
+import { AccountStatus } from "@/components/settings/AccountStatus";
 import { BoardsCard } from "@/components/settings/BoardsCard";
 import { PhoneSectionList } from "@/components/settings/PhoneSectionList";
 import { MCUpdateCard, useUpdateCardGate } from "@/components/settings/MCUpdateCard";
@@ -172,7 +173,7 @@ function SectionHeader({ title, description }: { title: string; description: str
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
     <label
-      className="text-xs font-medium uppercase tracking-widest block mb-1.5"
+      className="text-xs font-medium block mb-1.5"
       style={{ color: "var(--color-text-secondary)" }}
     >
       {children}
@@ -2395,10 +2396,17 @@ function SettingsContent() {
         transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
         className={cn("shrink-0 px-4 py-4 md:px-6", openSection && "hidden md:block")}
       >
-        <h1 className="display text-2xl font-semibold" style={{ color: "var(--color-text-primary)" }}>{t("title")}</h1>
-        <p className="text-[13px] mt-1" style={{ color: "var(--color-text-secondary)" }}>
-          {t("subtitle")}
-        </p>
+        <div className="flex items-start justify-between gap-6">
+          <div className="min-w-0">
+            <h1 className="hidden md:block display tracking-tight text-title font-semibold" style={{ color: "var(--color-text-primary)" }}>{t("title")}</h1>
+            <p className="text-[13px] mt-1" style={{ color: "var(--color-text-secondary)" }}>
+              {t("subtitle")}
+            </p>
+          </div>
+          {/* Who is signed in, health, log out — the sidebar foot holds only
+              "Settings" (template 24.12.2026). The phone has PhoneAccountPanel. */}
+          <AccountStatus className="hidden md:flex shrink-0" />
+        </div>
         {/* Messmarke: 1px-Linie mit Akzent-Segment — Header-Trenner */}
         <div className="relative mt-4 h-px" style={{ backgroundColor: C.border }}>
           <div

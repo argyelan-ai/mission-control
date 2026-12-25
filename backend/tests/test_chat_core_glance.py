@@ -141,6 +141,53 @@ async def test_a_chat_that_ended_is_gone_at_the_next_look(growing, client):
     assert (await _ask(client))["chats"] == []
 
 
+def _spy_on_documents(monkeypatch) -> list:
+    asked: list = []
+    real = state.document
+
+    def spy(held, **kw):
+        asked.append(held)
+        return real(held, **kw)
+
+    monkeypatch.setattr(glance.state, "document", spy)
+    return asked
+
+
+async def test_a_quiet_chat_is_filtered_by_the_database_not_read_every_time(growing, client, monkeypatch):
+    """The list asks every couple of seconds: a chat whose state has no open
+    turn and no helper cannot work or wait, so its document is not built."""
+    j, chat = growing
+    j.write(j.line("turn_ended", turn="t1", reason="completed"))
+    await to_end(source(j, chat.id))
+    asked = _spy_on_documents(monkeypatch)
+    assert (await _ask(client))["chats"] == []
+    assert asked == []
+
+
+async def test_a_working_chat_is_still_read(growing, client, monkeypatch):
+    j, _chat = growing
+    _open_state(j, tools=_tool("read", input={"path": "/a/b.txt"}))
+    asked = _spy_on_documents(monkeypatch)
+    assert len((await _ask(client))["chats"]) == 1
+    assert len(asked) == 1
+
+
+async def test_the_open_file_is_found_by_name_without_listing_the_journals(growing, client, monkeypatch):
+    """Asked every couple of seconds: the file of a known session is built
+    from its id; the agent's journals are not listed for it."""
+    from app.services import chat_journals
+
+    j, _chat = growing
+    _open_state(j, tools=_tool("read", input={"path": "/a/b.txt"}))
+
+    def listed(_agent):
+        raise AssertionError("the journals were listed")
+
+    monkeypatch.setattr(chat_journals, "_journals_of", listed)
+    got = await _only(client)
+    assert got["step"] == {"kind": "read", "target": "b.txt"}
+
+
 async def test_a_chat_nobody_has_heard_of_for_too_long_has_no_line(growing, client, monkeypatch):
     j, _chat = growing
     _open_state(j, tools=_tool("read", input={"path": "/a/b.txt"}))
@@ -243,6 +290,26 @@ async def test_the_answer_has_only_what_the_list_needs(growing, client):
     j, _chat = growing
     _open_state(j, tools=_tool("read", input={"path": "/a/b.txt"}))
     got = await _only(client)
-    assert set(got) == {"chatId", "agentId", "main", "working", "waiting", "step"}
+    assert set(got) == {"chatId", "agentId", "main", "working", "waiting", "step", "waitingSince"}
     assert set(got["step"]) == {"kind", "target"}
     assert "b.txt" in json.dumps(got) and "/a/" not in json.dumps(got)
+
+
+async def test_a_waiting_chat_says_since_when_it_waits(growing, client):
+    """The list says "Needs you · 3 min": the time the open question was
+    asked, from the journal — a working chat has none."""
+    from datetime import datetime
+
+    j, _chat = growing
+    j.write(j.line("request_opened", key="req:1", turn="t1", request="question", data={}))
+    await to_end(source(j, _chat.id))
+    got = await _only(client)
+    assert got["waiting"] is True
+    assert datetime.fromisoformat(got["waitingSince"].replace("Z", "+00:00"))
+
+
+async def test_a_working_chat_waits_since_nothing(growing, client):
+    _j, _chat = growing
+    _open_state(_j, tools=_tool("read", input={"path": "/a/b.txt"}))
+    got = await _only(client)
+    assert got["working"] is True and got["waitingSince"] is None
