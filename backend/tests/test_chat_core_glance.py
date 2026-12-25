@@ -308,6 +308,25 @@ async def test_a_waiting_chat_says_since_when_it_waits(growing, client):
     assert datetime.fromisoformat(got["waitingSince"].replace("Z", "+00:00"))
 
 
+async def test_a_chat_being_summarised_says_so_until_the_summary_is_there(growing, client):
+    j, chat = growing
+    j.write(j.say("msg:m1", "/compact keep the plan", turn=None))
+    await to_end(source(j, chat.id))
+    assert (await _only(client))["step"] == {"kind": "compact", "target": None}
+    _open_state(j, tools=_tool("read", input={"path": "/a/b.txt"}))
+    assert (await _only(client))["step"]["kind"] == "compact"
+    j.write(j.line("compaction", turn="t1", key="compaction:1", data={"text": "done"}))
+    await to_end(source(j, chat.id))
+    assert (await _only(client))["step"] == {"kind": "read", "target": "b.txt"}
+
+
+async def test_a_message_that_only_mentions_the_command_is_work_as_ever(growing, client):
+    j, chat = growing
+    j.write(j.say("msg:m1", "please /compact later", turn=None))
+    await to_end(source(j, chat.id))
+    assert (await _only(client))["step"] is None
+
+
 async def test_a_working_chat_waits_since_nothing(growing, client):
     _j, _chat = growing
     _open_state(_j, tools=_tool("read", input={"path": "/a/b.txt"}))

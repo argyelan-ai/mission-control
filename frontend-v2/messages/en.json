@@ -6110,6 +6110,7 @@
     "emptyChats": "No chats yet",
     "stateWaiting": "waits for you",
     "stateWorking": "working",
+    "stateCompacting": "compacting",
     "stateOff": "not started",
     "more": "More",
     "settings": "Settings",
@@ -6829,6 +6830,7 @@
       "agent": "A helper works",
       "think": "Thinks",
       "say": "Writes the answer",
+      "compact": "Compacting",
       "works": "Works"
     },
     "step": {

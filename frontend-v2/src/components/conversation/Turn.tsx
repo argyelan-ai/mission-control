@@ -172,6 +172,9 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
   const kinds = [...new Set(done.map((s) => s.kind))].slice(0, 3);
   const rest = done.length - kinds.length;
   const words = [...new Set(done.flatMap((s) => stepVerb(s) ?? []))].map((v) => t(`verb.${v}`)).join(", ");
+  const calm = !stopping && !stopOpen && !silent && !lost;
+  // The line above the field says it already, with the clock.
+  const saidBelow = running && !!item.compacting && calm && !item.waiting.length && !done.length;
   const newStep = away ? steps.findIndex((s) => s.key === away.firstKey) : -1;
   const newAnswer = away ? item.answers.findIndex((a) => a.key === away.firstKey) : -1;
   // Inside a folded chain the line cannot be seen: it moves above the turn.
@@ -187,7 +190,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
       {turn || steps.length ? (
         <div className="flex flex-col">
           {turn?.trigger === "harness" ? <p className="pb-1 text-xs text-ui-muted-foreground">{t("turn.byItself")}</p> : null}
-          {turn ? (
+          {turn && !saidBelow ? (
             <button
               type="button"
               aria-expanded={done.length ? open : undefined}
@@ -196,7 +199,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
               onClick={(e) => hold(e.currentTarget, () => setChoice(!open))}
               className={cn("-ml-1.5 flex min-h-8 w-fit max-w-full items-center gap-2 rounded-md px-1.5 text-left text-sm touch:min-h-11", done.length > 0 && "hover:bg-ui-muted", item.waiting.length ? "text-ui-warn" : running ? "text-ui-foreground" : "text-ui-muted-foreground")}
             >
-              <HeaderIcon item={item} frozen={frozen} calm={!stopping && !stopOpen && !silent && !lost} />
+              <HeaderIcon item={item} frozen={frozen} calm={calm} />
               <span className="min-w-0">{label}</span>
               <span className="sr-only"> · {at}</span>
               {done.length ? (
@@ -215,7 +218,7 @@ export const Turn = memo(function Turn({ item, frozen, lost, stopping, stopOpen,
                 </>
               ) : null}
             </button>
-          ) : (
+          ) : turn ? null : (
             <p className="pb-1 text-xs text-ui-muted-foreground">{t("earlier")}</p>
           )}
           {done.length ? (

@@ -228,7 +228,11 @@ routes with a chat id.
   or large file (over 512 KiB), or a chat that waits for the person: `step: null`. The view then says "Works".
 - **`kind`:** `read`, `edit`, `delete`, `move`, `search`, `execute`, `fetch`, `other` (the tool kinds of the entry;
   a tool of the sort `think` and a step whose input is still being written are `other`), `agent` (the step started
-  a helper that still runs), `think` (the model is thinking), `say` (the model writes its answer).
+  a helper that still runs), `think` (the model is thinking), `say` (the model writes its answer), `compact` (the
+  open turn began with the command `/compact` and has no summary yet; it wins over every other step). The list then
+  says "compacting" in the place of "working"; no step stands under the title,
+  the row keeps its normal second line. The rule is the one the chat view uses
+  (`timeline.ts`), so both say the same.
 - **`target`:** only for `read`, `edit`, `delete`, `move`: the last part of the path, at most 80 characters, cut with
   `…`. Never a command, a pattern, an address or a whole path. Otherwise `null`.
 - **Without the chat core** (`CHAT_CORE_MODE` `off` or `shadow`) or with the record off: `{"chats":[]}`, never an

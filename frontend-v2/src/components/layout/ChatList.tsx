@@ -154,6 +154,12 @@ const Row = memo(function Row({
   const waited = waitedMinutes(entry.waitingSince);
   // A row with a live line works: its state label says so (the line itself is hidden from screen readers).
   const state = live && entry.state !== "waiting" ? "working" : entry.state;
+  // The right side says "working" or "compacting". The second line adds the step
+  // when there is one to name, and else stays what it is on a quiet row.
+  const compacting = live?.step?.kind === "compact";
+  const step = live?.step && !compacting ? live : undefined;
+  // The "…" may lie over the time, never over the word that says what the chat does.
+  const makesRoom = state === "working" || !time;
   const close = useCallback(() => setOpen(null), []);
   const longPress = useLongPress(() => menu && setOpen("sheet"));
   return (
@@ -178,13 +184,13 @@ const Row = memo(function Row({
         }
         {...(menu ? longPress : {})}
         className={`flex items-center gap-3 min-h-[50px] touch:min-h-[60px] px-2 rounded-lg transition-colors hover:bg-ui-muted/70 select-none [-webkit-touch-callout:none] ${
-          // The "…" sits over the time; a row without a time makes room
+          // The "…" sits over the time; a row that shows no time makes room
           // for it while it shows. On touch devices (no hover) the "…" shows
           // on every row, so the row always makes room and the time stays
           // visible left of it.
           menu
             ? `[@media(hover:none)]:pr-12 ${
-                !time ? (active || open ? "pr-12" : "md:group-hover:pr-12 md:group-focus-within:pr-12") : ""
+                makesRoom ? (active || open ? "pr-12" : "md:group-hover:pr-12 md:group-focus-within:pr-12") : ""
               }`
             : ""
         }`}
@@ -198,8 +204,8 @@ const Row = memo(function Row({
               <Hand aria-hidden size={12} strokeWidth={1.75} className="shrink-0 text-ui-warn" />
               <span className="truncate">{waited ? t("needsYouFor", { n: waited }) : t("needsYou")}</span>
             </span>
-          ) : live ? (
-            <ChatLiveLine line={live} />
+          ) : step ? (
+            <ChatLiveLine line={step} />
           ) : meta ? (
             <span className="mt-px truncate text-xs text-ui-muted-foreground" data-testid="chat-row-meta">
               {meta}
@@ -210,10 +216,10 @@ const Row = memo(function Row({
         {state === "working" ? (
           <span className="shrink-0 flex items-center gap-1.5 text-xs text-ui-muted-foreground" data-testid="chat-row-working" data-state="working">
             <span aria-hidden className="relative inline-flex size-1.5 shrink-0">
-              <span className="absolute inset-0 rounded-full bg-ui-primary animate-ping opacity-60 motion-reduce:animate-none" />
-              <span className="relative size-full rounded-full bg-ui-primary" />
+              <span className={`absolute inset-0 rounded-full ${compacting ? "bg-ui-info" : "bg-ui-primary"} animate-ping opacity-60 motion-reduce:animate-none`} />
+              <span className={`relative size-full rounded-full ${compacting ? "bg-ui-info" : "bg-ui-primary"}`} />
             </span>
-            {t("stateWorking")}
+            {t(compacting ? "stateCompacting" : "stateWorking")}
           </span>
         ) : time && (
           <span

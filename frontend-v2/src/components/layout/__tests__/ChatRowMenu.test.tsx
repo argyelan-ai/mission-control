@@ -214,6 +214,15 @@ describe("chat list row menu", () => {
     }
   });
 
+  it("the '…' never lies over the word that says a chat works; over the time it may", async () => {
+    Object.assign(data.hostAgents[0] as object, { status: "working", current_task_id: "t1" });
+    wrap();
+    await waitFor(() => expect(screen.getAllByTestId("chat-list-row")).toHaveLength(4));
+    expect(within(row("agent:a1")).getByTestId("chat-row-working")).toBeInTheDocument();
+    expect(row("agent:a1").className.split(/\s+/)).toContain("md:group-hover:pr-12");
+    expect(row("agent:a2").className.split(/\s+/)).not.toContain("md:group-hover:pr-12");
+  });
+
   it("a viewer who is no admin gets no record menus (the writes are admin-only)", async () => {
     user.current = { id: "u2", role: "operator" };
     wrap();
