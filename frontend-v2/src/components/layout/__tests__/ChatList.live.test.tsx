@@ -98,11 +98,14 @@ describe("chat list live line", () => {
     expect(within(row).getByText("Recipe rework")).toBe(name);
   });
 
-  it("says Works when it works and no step is known, a command without its words", async () => {
+  it("says working once when no step is known: the second line stays the quiet one", async () => {
     api.live = { chats: [live({ step: null })] };
     wrap();
     await flush();
-    expect(within(rowOf("agent:a1")).getByTestId("chat-live-text")).toHaveTextContent("Works");
+    const row = rowOf("agent:a1");
+    expect(within(row).getByTestId("chat-row-working")).toHaveTextContent(/^working$/);
+    expect(within(row).queryByTestId("chat-live-text")).toBeNull();
+    expect(row.textContent!.match(/working|works/gi)).toHaveLength(1);
   });
 
   it("says compacting in the place of working, once", async () => {
