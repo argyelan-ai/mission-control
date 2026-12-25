@@ -25,7 +25,7 @@ import pytest
 from app.egress_proxy import place_policy as pp
 from app.egress_proxy.binding import PLACEHOLDER_TOKEN
 from app.egress_proxy.places import PlaceGuard, PlaceLimits
-from app.egress_proxy.server import AuditLog, ProxyConfig
+from app.egress_proxy.server import AuditLog, AuditUnavailable, ProxyConfig
 from app.services import address_classify
 from app.services import place_guard_client as client
 from tests.egress_proxy_harness import (
@@ -700,6 +700,29 @@ async def test_a_connection_accepted_just_before_the_removal_is_closed_unserved(
         assert await asyncio.wait_for(read_all(reader, 3), 5) == b""  # no answer at all
         writer.close()
         late.close()
+
+
+async def test_a_lost_audit_line_stops_everything_until_one_goes_through():
+    async with place_world() as w:
+        real, full = w.guard.audit.write_file_only, [True]
+
+        def disk(data: bytes) -> None:
+            if data and full[0]:
+                raise AuditUnavailable()
+            real(data)
+
+        w.guard.audit.write_file_only = disk
+        # The line comes at the end, so the first one is noticed only then.
+        assert (await w.send(http_request("GET", "/model/v1/models", [("host", "x"), PLACEHOLDER]))).status == 200
+        for _ in range(100):
+            if w.guard._audit_lost:
+                break
+            await asyncio.sleep(0.02)
+        dials = len(w.dials)
+        assert (await w.send(connect("example.com:443"))).status == 503
+        assert len(w.dials) == dials
+        full[0] = False
+        assert (await w.send(http_request("GET", "/model/v1/models", [("host", "x"), PLACEHOLDER]))).status == 200
 
 
 async def test_a_hanging_lookup_of_one_place_does_not_block_another():

@@ -180,6 +180,7 @@ class PlaceGuard(Guard):
         self._removing: set[str] = set()
         self._lookups: dict[str, asyncio.Semaphore] = {}
         self._total = 0
+        self._audit_lost = False  # the last line could not be written
         self._control: asyncio.AbstractServer | None = None
         self._control_inode: int | None = None
         self._control_tasks: set[asyncio.Task] = set()
@@ -617,7 +618,10 @@ class PlaceGuard(Guard):
             try:
                 if not self.audit.stdout_ok():
                     raise AuditUnavailable()
-                self.audit.write_file_only(b"")  # the file takes lines
+                self.audit.write_file_only(b"")  # the file can be opened
+                if self._audit_lost:  # a full disk opens files too: one line has to go through
+                    self._write_line(_line({"ts": _now(), "event": "audit_back"}))
+                    self._audit_lost = False
             except AuditUnavailable:
                 oplog(self.log, "audit_unavailable", place=listener.workload.workload)
                 verdict, reason = REFUSE, codes.AUDIT_UNAVAILABLE
@@ -648,6 +652,7 @@ class PlaceGuard(Guard):
                 "seconds": round(time.monotonic() - ex.t0, 3),
             }))
         except Exception:  # noqa: BLE001
+            self._audit_lost = True
             oplog(self.log, "audit_unavailable")
 
     def _write_aggregates(self) -> None:
