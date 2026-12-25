@@ -283,11 +283,15 @@ import app.models.agent_task_comment_cursor  # noqa: F401
 # ── Test engine (SQLite in-memory, StaticPool = all connections share one DB) ──
 
 if POSTGRES_LANE:
-    # NullPool: every AsyncSession gets its OWN connection, so two sessions in
-    # one test really are two transactions (row locks + identity-map traps
-    # only show up that way — a shared pool makes them look harmless).
-    from sqlalchemy.pool import NullPool
-    test_engine = create_async_engine(_PG_TEST_URL, echo=False, poolclass=NullPool)
+    # Sessions open at the same time have a connection each, so two sessions in
+    # one test really are two transactions (row locks + identity-map traps only
+    # show up that way). A connection is used again only after it was given
+    # back, and `setup_db` closes them all after the test (the next one has
+    # another event loop): a test opens about 70 sessions, and a new connection
+    # for each cost 15 ms on the CI runner, most of the lane.
+    # What is set for a whole connection would carry over inside a test: use
+    # SET LOCAL and the xact form of advisory locks, as the app does.
+    test_engine = create_async_engine(_PG_TEST_URL, echo=False, pool_size=10, max_overflow=20)
 else:
     test_engine = create_async_engine(
         "sqlite+aiosqlite://",
@@ -365,6 +369,19 @@ async def _ensure_pristine_schema(conn) -> bool:
     return False
 
 
+async def _empty_used_tables_pg(conn) -> None:
+    """TRUNCATE the tables that hold rows. All 86 every time took 255 ms per
+    test on the CI runner. No table counts by a sequence; RESTART IDENTITY
+    stands for the day one does."""
+    from sqlalchemy import text as _text
+    tables = [t.name for t in SQLModel.metadata.sorted_tables]
+    has_rows = " UNION ALL ".join(f"SELECT '{t}' WHERE EXISTS (SELECT 1 FROM \"{t}\")" for t in tables)
+    used = [r[0] for r in await conn.execute(_text(has_rows))]
+    if used:
+        names = ", ".join(f'"{t}"' for t in used)
+        await conn.execute(_text(f"TRUNCATE TABLE {names} RESTART IDENTITY CASCADE"))
+
+
 @pytest.fixture(autouse=True)
 async def setup_db():
     """Give every test an empty database — without rebuilding the schema.
@@ -386,14 +403,13 @@ async def setup_db():
     something actually changed.
 
     Postgres lane: the schema comes from Alembic (triggers included) and is
-    never dropped; isolation is a TRUNCATE of every model table."""
+    never dropped; isolation is a TRUNCATE of every model table that holds rows."""
     from sqlalchemy.exc import OperationalError
     if POSTGRES_LANE:
-        from sqlalchemy import text as _text
-        names = ", ".join(f'"{t.name}"' for t in SQLModel.metadata.sorted_tables)
         async with test_engine.begin() as conn:
-            await conn.execute(_text(f"TRUNCATE TABLE {names} RESTART IDENTITY CASCADE"))
+            await _empty_used_tables_pg(conn)
         yield
+        await test_engine.dispose()
         return
     async with test_engine.begin() as conn:
         await _ensure_pristine_schema(conn)
