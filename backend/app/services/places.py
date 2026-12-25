@@ -681,7 +681,7 @@ class PlaceManager:
         if row is None:
             return
         try:
-            if row.state in ("on", "paused") and status not in LIVE:
+            if row.state in ("on", "paused"):
                 # The listing is older than the lock: a place that started in
                 # between is on and healthy, not crashed. Look again.
                 doc = await self._inspect(place_id)
@@ -694,6 +694,10 @@ class PlaceManager:
             elif row.state in ("on", "paused") and live:
                 if await self._check(place_id, self._template(place_id, row.github, {}), None):
                     await self._set(place_id, state="failed")
+                elif (status == "paused") != (row.state == "paused"):
+                    # The process died between Docker and the row: the row
+                    # follows, or the quiet clock would never end this place.
+                    await self._set(place_id, state="paused" if status == "paused" else "on")
             elif row.state == "on":
                 await self._after_crash(place_id)
             elif row.state == "paused":  # only a quiet place is paused: no turn to close
@@ -712,6 +716,9 @@ class PlaceManager:
         with a limit, and turn it off either way."""
         try:
             await self._start_locked(place_id, "crashed")
+            # Not "on": if this process dies while it waits, the next look
+            # finds a left start and turns the place off.
+            await self._set(place_id, state="starting")
             deadline = self._mono() + TURN_END_WAIT_S
             while is_busy(await self._daemon(self.name(place_id))) and self._mono() < deadline:
                 await self._sleep(2)

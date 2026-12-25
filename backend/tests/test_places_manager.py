@@ -435,6 +435,38 @@ async def _a_refused_stop(rig, state):
     assert (await manager.ensure_on(pid)).status == "ready", "the next message starts it again"
 
 
+async def test_the_row_follows_a_container_whose_change_was_not_written_down(rig):
+    """The worker died between ``docker pause`` (or ``unpause``) and the row."""
+    manager, docker, daemon, guard, clock, runtime = rig
+    a, b = await _on(manager, runtime, 2)
+    docker.containers[manager.name(a)]["State"]["Status"] = "paused"
+    await manager._set(b, state="paused")
+    await manager.reconcile()
+    assert ((await row(a)).state, (await row(b)).state) == ("paused", "on")
+    clock.forward(places.QUIET_OFF_S + 1)
+    await manager.quiet_tick()
+    assert (await row(a)).state == "off", "the quiet clock ends it again"
+
+
+async def test_a_worker_killed_while_a_crashed_place_closes_its_turn(rig):
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    name, real = manager.name(pid), manager._sleep
+    docker.containers[name]["State"]["Status"] = "exited"
+    daemon.states[name] = {"ok": True, "busy": True}
+
+    async def die(_seconds):
+        raise asyncio.CancelledError
+
+    manager._sleep = die
+    with pytest.raises(asyncio.CancelledError):
+        await manager.reconcile()
+    manager._sleep = real
+    assert docker.status(name) == "running"
+    await manager.reconcile()
+    assert (await row(pid)).state == "off" and docker.status(name) == "exited"
+
+
 async def test_a_place_started_after_the_listing_is_not_taken_for_a_crashed_one(rig):
     manager, docker, daemon, guard, clock, runtime = rig
     (pid,) = await _on(manager, runtime)
