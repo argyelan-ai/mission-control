@@ -63,7 +63,7 @@ def check_network(root: Path) -> None:
 def check_mounts(root: Path) -> None:
     options = [line.split()[5].split(",") for line in (root / "proc/self/mountinfo").read_text().splitlines()
                if line.split()[4] == RUN_DIR]
-    if not options or "ro" not in options[-1]:  # the last one lies on top
+    if not options or any("ro" not in o for o in options):
         raise NotAPlace(E_MOUNTS, "run_mc_not_a_read_only_mount")
     beside = sorted({p.name for p in (root / RUN_DIR[1:]).iterdir()} - {SOCKET_NAME})
     if beside:
@@ -76,7 +76,7 @@ def check_socket(root: Path) -> None:
             s.settimeout(SOCKET_TIMEOUT_S)
             s.connect(str(root / RUN_DIR[1:] / SOCKET_NAME))
             s.sendall(b"GET /health/live HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-            said = s.recv(16)
+            said = s.makefile("rb").readline(64)
     except OSError as exc:
         raise NotAPlace(E_SOCKET, f"socket:{type(exc).__name__}") from exc
     if not said.startswith(b"HTTP/1."):
