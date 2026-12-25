@@ -179,8 +179,10 @@ def test_the_order_and_the_daemons_code(start):
     place = start(daemon='env | sort >> "$HOME/env"; exit 7')
     code, out = place.run()
     assert code == 7, out
-    assert [c.split()[0] + " " + c.split()[-1] for c in place.calls] == [
-        "socat UNIX-CONNECT:/run/mc/egress.sock", "python3 place_check.py", "render-omp-config.sh --no-bootstrap",
+    calls = [c.split()[0] + " " + c.split()[-1] for c in place.calls]
+    assert "socat UNIX-CONNECT:/run/mc/egress.sock" in calls
+    assert [c for c in calls if not c.startswith("socat")] == [
+        "python3 place_check.py", "render-omp-config.sh --no-bootstrap",
         "omp false", "omp 1", "omp true", "python3 --serve"]
     env = (place.tmp / "home/env").read_text().splitlines()
     proxy = "http://127.0.0.1:18080"
@@ -208,19 +210,22 @@ def test_a_secret_or_a_gap_in_the_environment_stops_it_first(start):
 def test_a_failed_check_or_a_dead_forwarder_never_starts_the_daemon(start):
     place = start(checked=18)
     assert place.run()[0] == 18
-    assert len(place.calls) == 2
+    # The forwarder runs beside it and may be stopped before it wrote its line.
+    assert [c for c in place.calls if not c.startswith("socat")] == ["python3 place_check.py"]
     place = start(socat="exit 1")
     (place.tmp / "tcp").write_text("")
     assert place.run()[0] == 20
-    assert len(place.calls) == 1
+    assert not [c for c in place.calls if not c.startswith("socat")]
 
 
 def test_a_forwarder_that_dies_later_takes_the_place_with_it(start):
-    place = start(socat="sleep 2", daemon='trap "echo stopped >> $HOME/said; exit 0" TERM; while :; do sleep 0.1; done')
-    code, out = place.run()
-    assert code == 20 and "forwarder_died" in out
-    time.sleep(0.5)
+    place = start(socat="sleep 2", daemon='trap "sleep 1; echo stopped >> $HOME/said; exit 0" TERM; while :; do sleep 0.1; done')
+    # wait(), not run(): run() reads until the daemon has closed the pipe too,
+    # while the end of PID 1 would kill a daemon still at work.
+    process = place.begin()
+    assert process.wait(timeout=30) == 20
     assert (place.tmp / "home/said").read_text() == "stopped\n"
+    assert "forwarder_died" in process.stdout.read()
 
 
 def test_term_reaches_the_daemon_and_it_may_finish(start):

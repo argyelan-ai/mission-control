@@ -25,6 +25,10 @@ fail() {
     exit "$1"
 }
 
+# PID 1 ignores a signal it has no trap for: without this a stop during the
+# start would wait for the kill.
+trap 'exit 143' TERM INT
+
 # ── 1. The environment: nothing that must not be here, everything needed ────
 # Names only, never a value.
 for name in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
@@ -120,7 +124,13 @@ trap stop TERM INT
 
 while :; do
     if ! alive "$FORWARDER_PID"; then
+        # The end of PID 1 kills everything: give the daemon up to 5 s first.
         kill -TERM "$DAEMON_PID" 2>/dev/null || true
+        tries=0
+        while alive "$DAEMON_PID" && [ "$tries" -lt 50 ]; do
+            tries=$((tries + 1))
+            sleep 0.1
+        done
         fail 20 forwarder_died
     fi
     if ! alive "$DAEMON_PID"; then
