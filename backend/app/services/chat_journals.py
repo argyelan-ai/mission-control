@@ -13,6 +13,7 @@ import asyncio
 import logging
 import os
 import re
+import stat
 import tempfile
 import uuid
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ from app.services.chat_core.journal import Cut, CutUnknown, _parse, parse_ts
 from app.services.chat_core.live import OpenFile
 from app.services.chat_record_import import agent_snapshot, imported_items, is_own_file
 from app.services.neutralise import seal_event
+from app.services.open_below import linked_below, open_below
 from app.services.transcript_adapters import adapter_for
 from app.utils import utcnow
 
@@ -83,7 +85,7 @@ class Whose:
     why: str | None = None
 
 
-async def whose(db: AsyncSession, agent_id: uuid.UUID, path: Path) -> Whose:
+async def whose(db: AsyncSession, agent_id: uuid.UUID, path: Path, *, root: Path | None = None) -> Whose:
     """The chat of a journal. One that names a further chat which MC has not
     bound yet is nobody's for now: in the agent's own chat its beginning would
     stay for good. A name MC cannot expect a binding for counts for nothing.
@@ -97,7 +99,7 @@ async def whose(db: AsyncSession, agent_id: uuid.UUID, path: Path) -> Whose:
         _awaited.pop(key, None)
         return Whose(pinned)
     own = await _bound_chat(db, agent_id, native)
-    first = await asyncio.to_thread(_first_line, path)
+    first = await asyncio.to_thread(_first_line, path, root)
     if first is None or not first.whole:
         if (first := _awaited.get(key, first)) is None:
             return Whose(own)  # whoever reads it says that it is gone
@@ -134,10 +136,10 @@ async def whose(db: AsyncSession, agent_id: uuid.UUID, path: Path) -> Whose:
     return Whose(own, why=why)
 
 
-def _first_line(path: Path) -> _FirstLine | None:
+def _first_line(path: Path, root: Path | None = None) -> _FirstLine | None:
     """Which chat it names, and when it began. ``None``: there is no file."""
     try:
-        with open(path, "rb") as fh:
+        with open_below(root or path.parent, path) as fh:
             raw = fh.readline(1024 * 1024)
             changed = datetime.fromtimestamp(os.fstat(fh.fileno()).st_mtime, timezone.utc)
     except OSError:
@@ -241,9 +243,11 @@ def _source(agent: Any, path: Path) -> Source:
     # Raises for a place whose seal is not known, like every emit point.
     seal_event(agent.sealed, {})
     media = chat_media.context_for(agent, path.parent)
+    adapter = adapter_for(agent)
+    root = adapter.resolve_transcript_dir(agent)
 
     async def bind(db: AsyncSession) -> uuid.UUID | None:
-        found = await whose(db, agent.id, path)
+        found = await whose(db, agent.id, path, root=root)
         return None if found.waits else found.chat
 
     def prepare(line: dict[str, Any]) -> dict[str, Any]:
@@ -254,7 +258,7 @@ def _source(agent: Any, path: Path) -> Source:
         return line
 
     return Source(path=path, native_session_id=path.stem, bind=bind, prepare=prepare, name=f"{agent.id}:{path.stem}",
-                  cut=lambda: _cut(agent, path))
+                  cut=lambda: _cut(agent, path, root), root=root)
 
 
 def _keep_pictures(media: chat_media.MediaContext | None, images: Any) -> list[dict[str, Any]]:
@@ -279,7 +283,9 @@ def _journals_of(agent: Any) -> list[Source]:
     return [
         _source(agent, path)
         for path in adapter.journal_files(root)
-        if re.fullmatch(chat_record.NATIVE_ID_PATTERN, path.stem) and adapter.transcript_allowed(agent, path)
+        if not linked_below(root, path)
+        and re.fullmatch(chat_record.NATIVE_ID_PATTERN, path.stem)
+        and adapter.transcript_allowed(agent, path)
     ]
 
 
@@ -296,7 +302,7 @@ async def open_file_of(chat_id: uuid.UUID, native_session_id: str) -> OpenFile |
         agent = agent_snapshot(row)
     for source in await asyncio.to_thread(_journals_of, agent):
         if source.native_session_id == native_session_id:
-            return OpenFile(source.path.with_name(f"{native_session_id}.open.json"), source.prepare)
+            return OpenFile(source.path.with_name(f"{native_session_id}.open.json"), source.prepare, root=source.root)
     return None
 
 
@@ -334,7 +340,8 @@ def _can_look(agent: Any) -> bool:
     root = adapter.resolve_transcript_dir(agent) if adapter.journal_files is not None else None
     if root is None or not root.exists():
         return True  # it never wrote one
-    folders = [root, *(p for d in ("*", "*/.mc", "*/.mc/journal") for p in root.glob(d) if p.is_dir())]
+    folders = [root, *(p for d in ("*", "*/.mc", "*/.mc/journal") for p in root.glob(d)
+                     if not p.is_symlink() and p.is_dir())]
     return all(os.access(p, os.R_OK | os.X_OK) for p in folders)
 
 
@@ -345,6 +352,7 @@ class OldCopies(dict[str, Path]):
     """Native session id -> today's copy, and who reads it."""
 
     adapter: Any = None
+    root: Path | None = None
 
 
 async def old_copies(agent: Any) -> OldCopies:
@@ -358,9 +366,11 @@ async def old_copies(agent: Any) -> OldCopies:
     def look() -> OldCopies:
         root = adapter.resolve_transcript_dir(agent)
         found = OldCopies({
-            adapter.session_id_for(p): p for p in session_files(adapter, root) if adapter.transcript_allowed(agent, p)
+            adapter.session_id_for(p): p for p in session_files(adapter, root)
+            if not linked_below(root, p) and adapter.transcript_allowed(agent, p)
         } if root is not None else {})
         found.adapter = adapter
+        found.root = root
         return found
 
     return await asyncio.to_thread(look)
@@ -396,16 +406,17 @@ async def cut_of(agent_id: uuid.UUID, native: str) -> Cut:
     raise CutUnknown("its journal is not there")
 
 
-async def _cut(agent: Any, journal: Path) -> Cut:
+async def _cut(agent: Any, journal: Path, root: Path | None = None) -> Cut:
     """What today's copy held when the journal began. The journal's first line
     says how long it was; the events up to there have the keys today's
     writers gave them, because a key only depends on what stands before it."""
     copies = await old_copies(agent)
     copy = copies.get(journal.stem)
+    copy_root = copies.root or (copy.parent if copy is not None else None)
 
     def look() -> Cut:
         try:
-            with open(journal, "rb") as fh:
+            with open_below(root or journal.parent, journal) as fh:
                 first = _parse(fh.readline(1024 * 1024)) or {}
         except OSError as exc:
             raise CutUnknown(f"its journal cannot be read ({type(exc).__name__})") from exc
@@ -423,23 +434,27 @@ async def _cut(agent: Any, journal: Path) -> Cut:
         try:
             if size is None:
                 raise CutUnknown("its journal says that today's copy was not there, and it is")
-            if copy.stat().st_size < size:
+            st = os.lstat(copy)
+            if not stat.S_ISREG(st.st_mode):
+                raise CutUnknown("today's copy is not a regular file")
+            if st.st_size < size:
                 raise CutUnknown("today's copy is shorter than it was when the journal began")
-            now = copy.stat().st_size
-            return Cut(_keys_of(agent, copy, size), _keys_of(agent, copy, now), parse_ts(first.get("at")), now, same)
+            now = st.st_size
+            return Cut(_keys_of(agent, copy, size, copy_root), _keys_of(agent, copy, now, copy_root),
+                       parse_ts(first.get("at")), now, same)
         except OSError as exc:
             raise CutUnknown(f"today's copy cannot be read ({type(exc).__name__})") from exc
 
     return await asyncio.to_thread(look)
 
 
-def _keys_of(agent: Any, copy: Path, size: int | None = None) -> frozenset[str]:
+def _keys_of(agent: Any, copy: Path, size: int | None = None, root: Path | None = None) -> frozenset[str]:
     """The keys the import gives the events of the copy, or of its beginning."""
     if size is None:
-        return frozenset(k for k, _ in imported_items(agent, adapter_for(agent), copy)[0])
+        return frozenset(k for k, _ in imported_items(agent, adapter_for(agent), copy, root=root)[0])
     with tempfile.TemporaryDirectory(prefix="chat-cut-") as folder:
         part = Path(folder) / copy.name
-        with open(copy, "rb") as src, open(part, "wb") as dst:
+        with open_below(root or copy.parent, copy) as src, open(part, "wb") as dst:
             dst.write(src.read(size))
         return _keys_of(agent, part)
 
@@ -478,9 +493,9 @@ async def open_files_for(db: AsyncSession, wanted: list[tuple[uuid.UUID, uuid.UU
                     if not re.fullmatch(chat_record.NATIVE_ID_PATTERN, native):
                         continue
                     path = adapter.journal_file(root, native)
-                    if path is None or not adapter.transcript_allowed(agent, path):
+                    if path is None or linked_below(root, path) or not adapter.transcript_allowed(agent, path):
                         continue
-                    found[chat_id] = OpenFile(path.with_name(f"{native}.open.json"), _source(agent, path).prepare)
+                    found[chat_id] = OpenFile(path.with_name(f"{native}.open.json"), _source(agent, path).prepare, root=root)
                 except Exception:  # noqa: BLE001 — one chat never hides the others
                     logger.warning("open file of chat %s: not found", chat_id, exc_info=True)
         return found

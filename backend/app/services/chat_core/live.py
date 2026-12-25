@@ -19,6 +19,7 @@ from typing import Any
 
 from app.services import chat_record
 from app.services.chat_core.journal import _clean, _key_ok, _said, parse_ts
+from app.services.open_below import open_below
 
 MAX_BYTES = 16 * 1024 * 1024
 _TURN = re.compile(r"\A(?:e|tool):([^:]+):.+\Z", re.S)
@@ -31,6 +32,7 @@ class OpenFile:
 
     path: Path
     prepare: Callable[[dict[str, Any]], dict[str, Any]]
+    root: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,8 @@ def stamp(source: OpenFile) -> tuple[int, int, int] | None:
         st = os.lstat(source.path)
     except OSError:
         return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
     return st.st_ino, st.st_size, st.st_mtime_ns
 
 
@@ -54,10 +58,9 @@ def read(source: OpenFile, max_bytes: int = MAX_BYTES) -> Snapshot | None:
     """The open turns' texts and running steps, oldest first. ``max_bytes``:
     a file larger than that is read as nothing."""
     try:
-        fd = os.open(source.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-        with os.fdopen(fd, "rb") as fh:
+        with open_below(source.root or source.path.parent, source.path) as fh:
             st = os.fstat(fh.fileno())
-            if not stat.S_ISREG(st.st_mode) or st.st_size > max_bytes:
+            if st.st_size > max_bytes:
                 return None
             found = _clean(json.loads(fh.read(max_bytes)))
     except (OSError, ValueError, RecursionError):

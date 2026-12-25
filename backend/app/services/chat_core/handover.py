@@ -38,6 +38,8 @@ import contextlib
 import functools
 import json
 import logging
+import os
+import stat
 import time
 import uuid
 from collections import Counter
@@ -672,7 +674,8 @@ async def give_back_session(db: AsyncSession, row: ChatSession, target: Chat) ->
         files = await chat_journals.old_copies(agent)
         if (path := files.get(row.native_session_id)) is not None:
             rows = [chat_record.prepared_row(k, ev)
-                    for k, ev in chat_record._dedupe(await asyncio.to_thread(lambda: imported_items(agent, files.adapter, path)[0]))]
+                    for k, ev in chat_record._dedupe(await asyncio.to_thread(
+                        lambda: imported_items(agent, files.adapter, path, root=files.root)[0]))]
     # Counted where they come from: the copy's rows whose key does not stand.
     standing = set((await db.execute(select(_entries.c.source_key).where(_entries.c.chat_id == target.id))).scalars())
     should = sum(r["source_key"] not in standing for r in rows)
@@ -921,8 +924,11 @@ async def _read_copy(agent: Any, files: Any, row_id: uuid.UUID, native: str, the
     own_file = is_own_file(files.adapter, path)
 
     def read() -> tuple[int, list[tuple[str, dict[str, Any]]], str | None]:
-        size = path.stat().st_size  # before: what comes meanwhile the next import takes
-        items = imported_items(agent, files.adapter, path)[0]
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"{path.name} is no regular file")
+        size = st.st_size  # before: what comes meanwhile the next import takes
+        items = imported_items(agent, files.adapter, path, root=files.root)[0]
         anew = None
         if then is not None and (size < then["bytes"] or keys_digest(chat_journals._keys_of(agent, path, then["bytes"])) != then["keys"]):
             anew = ("today's copy is gone, and the agent's own file, with other ids, stands for it" if own_file

@@ -102,8 +102,8 @@ def _measured(found: list[Any]) -> dict[str, dict[str, Any] | None]:
     out: dict[str, dict[str, Any] | None] = {}
     for source in found:
         try:
-            whole = whole_bytes(source.path)
-            out[source.name] = {"bytes": whole, "sums": sums_of(source.path, whole)}
+            whole = whole_bytes(source.path, root=source.root)
+            out[source.name] = {"bytes": whole, "sums": sums_of(source.path, whole, root=source.root)}
         except FileNotFoundError:
             pass  # gone since: if one of its name comes, it is new
         except OSError:

@@ -29,6 +29,7 @@ import asyncio
 import hashlib
 import logging
 import os
+import stat
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
@@ -107,6 +108,9 @@ class Source:
     #: What only today's writers have of the session: what its copy held
     #: before the journal began (``handover``). May raise ``CutUnknown``.
     cut: Callable[[], Awaitable[Cut]] = _nothing
+    #: The agent's own folder the journal lies below (chosen by MC, never
+    #: read from the journal). ``None``: only the file's folder is the root.
+    root: Path | None = None
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -229,7 +233,7 @@ async def _old_parts(db: AsyncSession, source: Source, row_id: uuid.UUID, start:
 
 
 def _read(source: Source, start: Position, lines: int, old: Sequence[OldPart] = ()) -> Piece | None:
-    piece = read_piece(source.path, start, session=source.native_session_id, lines=lines, old=old)
+    piece = read_piece(source.path, start, session=source.native_session_id, lines=lines, old=old, root=source.root)
     if piece is None:
         return None
     items = [i if isinstance(i, Gap) else source.prepare(i) for i in piece.items]
@@ -455,7 +459,7 @@ class JournalIngester:
             follow.source = source
         for path in [p for p in self._follows if p not in listed]:
             follow = self._follows.pop(path)
-            if follow.seen is not None and path.parent.is_dir() and not path.exists():
+            if follow.seen is not None and path.parent.is_dir() and not _regular(path):
                 # Its folder is still there: the file itself was taken away.
                 await self._guarded(follow, report_gone(follow.source))
 
@@ -515,12 +519,19 @@ class JournalIngester:
             logger.warning("chat journal %s: not read, trying again", name, exc_info=True)
 
 
+def _regular(path: Path) -> bool:
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
 def _stats(paths: list[Path]) -> list[tuple[int, int] | None]:
     out: list[tuple[int, int] | None] = []
     for path in paths:
         try:
             st = os.lstat(path)
-            out.append((st.st_size, st.st_mtime_ns))
+            out.append((st.st_size, st.st_mtime_ns) if stat.S_ISREG(st.st_mode) else None)
         except OSError:
             out.append(None)
     return out

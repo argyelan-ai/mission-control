@@ -41,7 +41,6 @@ import logging
 import os
 import re
 import shlex
-import stat
 import threading
 import time
 from collections import OrderedDict
@@ -58,6 +57,7 @@ from app.models.agent import Agent
 from app.models.deliverable import TaskDeliverable
 from app.models.task import Task, TaskComment, TaskEvent
 from app.services.chat_run_context import review_run_holds
+from app.services.open_below import _Opened, open_pinned  # noqa: F401 — open_pinned kept here for callers/tests
 from app.services.neutralise import seal_text
 from app.services.chat_task_activity import task_context
 from app.services.transcript_adapters import adapter_for
@@ -532,77 +532,6 @@ class _Attempt:
     count: int
     started_at: str | None
     newest_ts: datetime | None
-
-
-@dataclass
-class _Opened:
-    path: Path
-    st: os.stat_result
-    fh: Any
-
-    def close(self) -> None:
-        try:
-            self.fh.close()
-        except OSError:
-            pass
-
-
-def open_pinned(
-    root: Path, path: Path, identity: tuple[int, int] | None = None, *, binary: bool = False
-) -> _Opened | None:
-    """Open ``path`` (inside ``root``) read-only, or ``None`` — the caller
-    then skips the file, never falls back to a plain ``open()``.
-
-    Spec A S3, two locks:
-
-    * **No symlink anywhere below ``root``.** The path is walked one part at
-      a time with ``O_NOFOLLOW`` relative to the folder opened before it
-      (``dir_fd``). ``O_NOFOLLOW`` alone guards only the LAST part — an
-      agent's sandbox could swap ``.mc/`` or its cwd folder for a symlink
-      after the path was checked, and a plain open would go through it. A
-      path that is not lexically inside ``root`` is refused.
-    * **The file is the one discovery saw.** With ``identity`` (the
-      ``(st_dev, st_ino)`` of discovery's ``lstat``, :class:`TaskFile`) the
-      opened file's ``fstat`` must match it. It is never compared with a
-      fresh ``lstat``: that would run after a swap too and agree with it.
-
-    ``O_NONBLOCK`` on the last open: a FIFO swapped in can never hang the
-    worker thread (it is then refused as "not a regular file")."""
-    try:
-        parts = path.relative_to(root).parts
-    except ValueError:
-        return None
-    if not parts or any(part in ("", ".", "..") for part in parts):
-        return None
-    try:
-        dir_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-    except OSError:
-        return None
-    fd = -1
-    try:
-        for part in parts[:-1]:
-            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
-            os.close(dir_fd)
-            dir_fd = nxt
-        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
-    except OSError:
-        return None
-    finally:
-        os.close(dir_fd)
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or (identity is not None and (st.st_dev, st.st_ino) != identity):
-            os.close(fd)
-            return None
-        os.set_blocking(fd, True)
-        fh = os.fdopen(fd, "rb") if binary else os.fdopen(fd, "r", encoding="utf-8", errors="replace")
-    except OSError:
-        try:
-            os.close(fd)
-        except OSError:
-            pass
-        return None
-    return _Opened(path=path, st=st, fh=fh)
 
 
 def _discover(adapter: Any, tdir: Path, task_id: str, since: float | None) -> list[Any]:

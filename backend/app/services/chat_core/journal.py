@@ -15,7 +15,6 @@ import hashlib
 import json
 import logging
 import os
-import stat
 from collections.abc import Iterable
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
@@ -24,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.chat_core import values
+from app.services.open_below import open_below
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +96,7 @@ class OldPart:
     sums: list[str] | None
     start: int = 0
 
-    def holds(self, path: Path, start: int, data: bytes) -> bool:
+    def holds(self, path: Path, start: int, data: bytes, *, root: Path | None = None) -> bool:
         """Is ``data``, read at ``start``, what stood there then? The blocks
         it lies in are read once more, and have to say the same."""
         end = start + len(data)
@@ -105,7 +105,7 @@ class OldPart:
         if self.sums is None:
             return True
         first, last = start // CHUNK, -(-end // CHUNK)
-        with _open(path) as fh:
+        with _open(path, root) as fh:
             fh.seek(first * CHUNK)
             block = fh.read(min(last * CHUNK, self.bytes) - first * CHUNK)
         at = start - first * CHUNK
@@ -151,29 +151,24 @@ def _sums(data: bytes) -> list[str]:
     return [hashlib.sha256(data[i : i + CHUNK]).hexdigest()[:32] for i in range(0, len(data), CHUNK)]
 
 
-def _open(path: Path) -> Any:
-    """The file lies in the place's folder: no link, no pipe that blocks."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    fh = os.fdopen(fd, "rb")
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
-        fh.close()
-        raise OSError(f"{path.name} is no regular file")
-    return fh
+def _open(path: Path, root: Path | None = None) -> Any:
+    """The file lies in the place's folder: no link on the way, no pipe that blocks."""
+    return open_below(root or path.parent, path)
 
 
-def sums_of(path: Path, size: int) -> list[str]:
+def sums_of(path: Path, size: int, *, root: Path | None = None) -> list[str]:
     """The fingerprints of the first ``size`` bytes (:class:`OldPart`)."""
     out: list[str] = []
-    with _open(path) as fh:
+    with _open(path, root) as fh:
         while size > 0 and (data := fh.read(min(CHUNK, size))):
             out += _sums(data)
             size -= len(data)
     return out
 
 
-def whole_bytes(path: Path) -> int:
+def whole_bytes(path: Path, *, root: Path | None = None) -> int:
     """How far the finished lines of ``path`` reach."""
-    with _open(path) as fh:
+    with _open(path, root) as fh:
         end = fh.seek(0, os.SEEK_END)
         while end > 0:
             begin = max(0, end - PIECE_BYTES)
@@ -187,12 +182,13 @@ def whole_bytes(path: Path) -> int:
 
 def read_piece(
     path: Path, start: Position, *, session: str, lines: int = PIECE_LINES, old: Sequence[OldPart] = (),
+    root: Path | None = None,
 ) -> Piece | None:
     """The next complete lines of ``path``; ``None`` = nothing new. ``session``
     only names the gaps. Bytes behind the last newline are no line yet and stay
     where they are. A piece lies in one of the ``old`` parts or beside them,
     never both. Raises ``OSError`` when the file cannot be read."""
-    with _open(path) as fh:
+    with _open(path, root) as fh:
         info = os.fstat(fh.fileno())
         items: list[dict[str, Any] | Gap] = []
         pos, lost_place = start, None
@@ -257,7 +253,7 @@ def read_piece(
         else:
             items.append(line)
     end = Position(offset + used, n, _tail(before + data[:used]))
-    was_there = not lost_place and any(o.holds(path, offset, data[:used]) for o in old)
+    was_there = not lost_place and any(o.holds(path, offset, data[:used], root=root) for o in old)
     return Piece(start, end, _in_their_place(items), more=bool(edges) or used < len(whole) or len(data) == PIECE_BYTES, old=was_there)
 
 

@@ -172,6 +172,16 @@ async def test_what_was_there_before_the_journal_stays(place):
     assert len(texts) == 2 + len(await entries(chat.id, shadow.shadow_session)), "and nothing of the rest twice"
 
 
+async def test_a_copy_the_journal_says_was_not_there_is_not_guessed_about(place):
+    from app.services import chat_journals
+
+    sides = load("tools")
+    sides["journal"][0]["copy"] = None
+    chat = await place.add(sides)
+    with pytest.raises(chat_journals.CutUnknown, match="was not there, and it is"):
+        await chat_journals.cut_of(place.agent.id, chat.native)
+
+
 # ── Not now ──────────────────────────────────────────────────────────────
 
 
