@@ -12,6 +12,11 @@ network. The **socket proxy** (PR C) is its one caller:
   reading, the guard's own upstream request, streaming, the audit log
 - ``bindings_file``        — the rendered bindings file → the served workloads
 - ``__main__``             — ``python -m app.egress_proxy``, the guard process
+- ``places``               — the place guard (ADR-121 §4), a second service:
+  ``python -m app.egress_proxy.places``; the sealed ``Guard`` plus a control
+  socket, per-place listeners, ``CONNECT`` and plain requests to the internet
+- ``place_policy``         — profile ``place`` (in code), authority, name and
+  address rules, the control list
 
 The core:
 

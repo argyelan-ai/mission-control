@@ -143,7 +143,9 @@ instead of scanning for them and needs no addresses (Alternatives).
 - **Profile `place`.** Internet through `CONNECT` (port 443 only) and plain
   proxy requests (port 80 only), any other port refused: resolve once, check
   **every** address with `address_classify.py`, connect to exactly that
-  address. Private, tailnet, link-local and host addresses are refused, fixed
+  address. Only IPv4 is dialled: a device at home can have a public IPv6
+  address, so no address rule could keep a place away from it. Private,
+  tailnet, link-local and host addresses are refused, fixed
   and never a parameter (ADR-114 §5); a home-network switch later needs its
   own ADR. `mc`: a reviewed list of method + exact path, as in ADR-114, never
   a prefix; the one variable part is a chat id (a UUID, one segment), which
