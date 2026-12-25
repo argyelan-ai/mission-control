@@ -119,9 +119,9 @@ describe("useKeyboardInset — the one listener", () => {
 });
 
 describe("shared windows carry the frame", () => {
-  it("old confirm and prompt dialog: framed layer, bounded window, the middle scrolls", () => {
+  it("confirm and prompt dialog: framed layer, bounded window, the middle scrolls", async () => {
     render(<PromptDialog open title="Snooze" inputLabel="Hours" onConfirm={vi.fn()} onCancel={vi.fn()} />);
-    const dialog = screen.getByRole("dialog", { name: "Snooze" });
+    const dialog = await screen.findByRole("dialog", { name: "Snooze" });
     expect(dialog.parentElement).toHaveClass("keyboard-frame");
     expect(dialog).toHaveClass("max-h-full");
     const field = screen.getByRole("textbox");
@@ -129,16 +129,16 @@ describe("shared windows carry the frame", () => {
     expect(field).toHaveAttribute("autocomplete", "off");
   });
 
-  it("the confirm dialog without a field too", () => {
+  it("the confirm dialog without a field too", async () => {
     render(<ConfirmDialog open title="Delete chat?" onConfirm={vi.fn()} onCancel={vi.fn()} />);
-    expect(screen.getByRole("dialog").parentElement).toHaveClass("keyboard-frame");
+    expect((await screen.findByRole("dialog")).parentElement).toHaveClass("keyboard-frame");
   });
 
-  it("responsive modal: framed layer, window no taller than the frame", () => {
+  it("responsive modal: framed layer, window no taller than the frame", async () => {
     render(<ResponsiveModal open onClose={vi.fn()} aria-label="Create group"><input aria-label="Group" /></ResponsiveModal>);
-    const dialog = screen.getByRole("dialog", { name: "Create group" });
+    const dialog = await screen.findByRole("dialog", { name: "Create group" });
     expect(dialog.parentElement).toHaveClass("keyboard-frame");
-    expect(dialog.className).toContain("max-h-[min(92dvh,100%)]");
+    expect(dialog).toHaveClass("max-h-full");
   });
 
   it("slide-over panel: on the phone it stands on the keyboard", () => {

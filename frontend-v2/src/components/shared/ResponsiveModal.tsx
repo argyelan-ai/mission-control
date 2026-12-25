@@ -1,15 +1,12 @@
 "use client";
 
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { cn } from "@/lib/utils";
-import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
-import { useEscapeKey } from "@/hooks/useEscapeKey";
+import { Dialog, usePhone } from "@/components/foundation/Overlay";
 
-import { C, alpha } from "@/lib/colors";
 interface ResponsiveModalProps {
   open: boolean;
   onClose: () => void;
   children: React.ReactNode;
+  /** Desktop window only (its width, e.g. `sm:max-w-md`); the phone sheet is full width. */
   className?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
@@ -22,9 +19,11 @@ interface ResponsiveModalProps {
 }
 
 /**
- * Mobile-safe modal wrapper.
- * - Mobile (< sm): full-width with 8px side margins, slides up from bottom
- * - Desktop (≥ sm): centered, max-w-[680px], scales in
+ * The shell of the older modals, now the foundation `Dialog` (operator
+ * 2026-12-25: the windows fit the whole picture): a sheet from the bottom on
+ * the phone, a centred window on the desktop, the same surface, edge, shadow
+ * and motion as every other window. The content brings its own heading
+ * (`aria-labelledby`) or is named by `aria-label`, and its own spacing.
  */
 export function ResponsiveModal({
   open,
@@ -35,73 +34,18 @@ export function ResponsiveModal({
   "aria-labelledby": ariaLabelledBy,
   dismissOnOutside = true,
 }: ResponsiveModalProps) {
-  const prefersReducedMotion = useReducedMotion();
-
-  // iOS-safe scroll lock (M4) — fixed-position technique instead of overflow:hidden
-  useBodyScrollLock(open);
-
-  // Esc closes (panel register rule 4) — same pattern as ConfirmDialog.
-  useEscapeKey(onClose, open);
-
+  const phone = usePhone();
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: prefersReducedMotion ? 0 : 0.15 }}
-          className="keyboard-frame fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
-          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-        >
-          {/* Backdrop — it covers the wrapper, so it is the click target for
-              "click outside" (a target===currentTarget check on the wrapper
-              never fired). */}
-          <div
-            data-testid="responsive-modal-backdrop"
-            aria-hidden
-            onClick={dismissOnOutside ? onClose : undefined}
-            className="absolute inset-0"
-            style={{ backgroundColor: alpha(C.scrim, 0.7) }}
-          />
-
-          {/* Panel */}
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-label={ariaLabel}
-            aria-labelledby={ariaLabelledBy}
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 24 }}
-            transition={{ duration: prefersReducedMotion ? 0 : 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className={cn(
-              "relative w-full flex flex-col overflow-hidden",
-              // Mobile: full-width with margins, rounded top, max 92vh
-              // …and never taller than the part above the keyboard (keyboard-frame)
-              "mx-2 rounded-t-md rounded-b-none max-h-[min(92dvh,100%)]",
-              // Desktop: centered, max-width, fully rounded
-              "sm:mx-0 sm:max-w-[680px] sm:rounded-md sm:max-h-[88vh]",
-              className
-            )}
-            style={{
-              backgroundColor: "var(--color-bg-elevated)",
-              border: "1px solid var(--color-border)",
-              boxShadow: `0 4px 24px ${alpha(C.shadow, 0.5)}, 0 1px 2px ${alpha(C.shadow, 0.3)}`,
-            }}
-          >
-            {/* Akzent-Kante oben — Signatur-Markierung */}
-            <div className="h-[2px] w-full shrink-0" style={{ backgroundColor: "var(--color-accent)" }} />
-
-            {/* Top drag indicator on mobile */}
-            <div className="sm:hidden flex justify-center pt-2.5 pb-0 shrink-0">
-              <div className="w-10 h-[3px]" style={{ backgroundColor: "var(--color-border-strong)" }} />
-            </div>
-
-            {children}
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <Dialog
+      title={ariaLabel ?? ""}
+      labelledBy={ariaLabelledBy}
+      bare
+      dismissible={dismissOnOutside}
+      open={open}
+      onOpenChange={(next) => !next && onClose()}
+      className={phone ? undefined : `w-[680px] ${className ?? ""}`}
+    >
+      {children}
+    </Dialog>
   );
 }

@@ -6237,7 +6237,7 @@
     "chatRowClearBusy": "{name} arbeitet gerade – später leeren",
     "chatRowDeleteKicker": "Löschen",
     "chatRowDeleteTitle": "Chat löschen?",
-    "chatRowDeleteBody": "Der Verlauf in MC wird entfernt.",
+    "chatRowDeleteBody": "Der Verlauf wird entfernt. Direkt danach kannst du es rückgängig machen.",
     "chatRowCancel": "Abbrechen",
     "chatRowDeleted": "Chat gelöscht",
     "chatRowArchived": "Chat archiviert",

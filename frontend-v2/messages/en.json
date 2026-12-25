@@ -6237,7 +6237,7 @@
     "chatRowClearBusy": "{name} is working right now – clear it later",
     "chatRowDeleteKicker": "Delete",
     "chatRowDeleteTitle": "Delete chat?",
-    "chatRowDeleteBody": "Its history in MC will be removed.",
+    "chatRowDeleteBody": "Its history will be removed. You can undo this right after.",
     "chatRowCancel": "Cancel",
     "chatRowDeleted": "Chat deleted",
     "chatRowArchived": "Chat archived",

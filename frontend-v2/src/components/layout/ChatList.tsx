@@ -518,7 +518,8 @@ export function useRowActions(activeKey: string | null) {
         body={t("chatRowDeleteBody")}
         confirmLabel={t("chatRowDelete")}
         cancelLabel={t("chatRowCancel")}
-        danger
+        // Both can be undone (toast), so neither is drawn as destructive.
+        danger={false}
         onConfirm={() => void doDelete()}
         onCancel={() => setConfirm(null)}
       />
@@ -529,7 +530,8 @@ export function useRowActions(activeKey: string | null) {
         body={t("chatRowClearBody")}
         confirmLabel={t("chatRowClearConfirm")}
         cancelLabel={t("chatRowCancel")}
-        danger
+        // Both can be undone (toast), so neither is drawn as destructive.
+        danger={false}
         onConfirm={() => void doClear()}
         onCancel={() => setClearing(null)}
       />

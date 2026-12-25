@@ -646,7 +646,8 @@ function NumberInput({
 }) {
   return (
     <span
-      className="flex w-full items-center rounded-md transition-colors"
+      // One ring, on the frame (ui-focus-within), not a second one on the bare field.
+      className="ui-focus-within flex w-full items-center rounded-md transition-colors"
       style={{ background: C.bgDeep, border: `1px solid ${C.border}` }}
     >
       <input

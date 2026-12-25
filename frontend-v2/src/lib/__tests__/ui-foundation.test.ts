@@ -47,6 +47,10 @@ describe.each(THEMES)("Style A contrast, %s", (_name, vars) => {
     for (const s of SURFACES) expect(ratio(col("primary-foreground"), mix(col("primary"), col(s), 0.8)), s).toBeGreaterThanOrEqual(4.5);
   });
 
+  it("the destructive button is readable", () => {
+    expect(ratio(col("primary-foreground"), col("destructive"))).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("the focus ring is ≥ 3:1 on every surface", () => {
     for (const s of SURFACES) expect(ratio(over(col("ring"), col(s)), col(s)), s).toBeGreaterThanOrEqual(3);
   });

@@ -83,6 +83,7 @@ export default function UiKitPage() {
               <Button variant="ghost" size="sm">{t("view")}</Button>
               <Button variant="ghost" size="icon" aria-label={t("search")}><IconSearch stroke={1.75} /></Button>
               <Button variant="ghost" size="icon-sm" aria-label={t("delete")}><IconTrash stroke={1.75} /></Button>
+              <Button variant="destructive" size="sm">{t("delete")}</Button>
               <Button disabled><Spinner />{t("waiting")}</Button>
             </div>
           </Block>

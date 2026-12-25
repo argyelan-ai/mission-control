@@ -244,7 +244,7 @@ describe("chat list row menu", () => {
       fireEvent.click(within(screen.getByRole("menu")).getByText("Delete"));
       const dialog = await screen.findByRole("dialog");
       expect(dialog).toHaveTextContent("Delete chat?");
-      expect(dialog).toHaveTextContent("Its history in MC will be removed.");
+      expect(dialog).toHaveTextContent("Its history will be removed. You can undo this right after.");
       expect(calls.deleteChat).not.toHaveBeenCalled();
       // The record answers without the chat from now on.
       data.recordChats = data.recordChats.filter((c) => c.id !== "c-2");
@@ -412,7 +412,7 @@ describe("chat list row menu", () => {
         vi.advanceTimersByTime(600);
       });
       const sheet = await screen.findByTestId("chat-row-sheet");
-      const scrim = within(sheet).getByRole("button", { name: "Close" });
+      const scrim = within(sheet).getByTestId("chat-row-scrim");
       fireEvent.click(scrim); // ghost click of the lift, no press on the scrim
       // State, not the node (the sheet's exit animation keeps it briefly).
       expect(more("chat:c-2")).toHaveAttribute("aria-expanded", "true");

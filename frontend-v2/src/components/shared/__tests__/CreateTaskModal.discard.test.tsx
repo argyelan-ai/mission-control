@@ -20,7 +20,9 @@ function renderModal() {
   );
 }
 
-const formDialog = () => screen.queryByRole("dialog", { name: "New task" });
+// `hidden`: while "Discard draft?" is open the form behind is hidden from
+// assistive tech (the foundation dialog is modal), yet it must stay mounted.
+const formDialog = () => screen.queryByRole("dialog", { name: "New task", hidden: true });
 const discardDialog = () => screen.queryByRole("dialog", { name: "Discard draft?" });
 
 async function openAndType(title?: string) {
