@@ -9,41 +9,40 @@
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ResponsiveModal } from "../ResponsiveModal";
 
-function backdrop(): HTMLElement {
-  const el = document.querySelector("[data-testid='responsive-modal-backdrop']");
-  if (!el) throw new Error("backdrop not found");
-  return el as HTMLElement;
-}
+// The shell is the foundation Dialog now (operator 2026-12-25); its backdrop
+// is the scrim behind the window.
+const backdrop = () => screen.findByTestId("overlay-backdrop");
 
 describe("ResponsiveModal click outside", () => {
-  it("closes on a backdrop click by default", () => {
+  it("closes on a backdrop click by default", async () => {
     const onClose = vi.fn();
     render(<ResponsiveModal open onClose={onClose} aria-label="demo"><p>body</p></ResponsiveModal>);
-    fireEvent.click(backdrop());
+    await userEvent.click(await backdrop());
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("does not close on a click inside the panel", () => {
+  it("does not close on a click inside the panel", async () => {
     const onClose = vi.fn();
     render(<ResponsiveModal open onClose={onClose} aria-label="demo"><p>body</p></ResponsiveModal>);
-    fireEvent.click(screen.getByText("body"));
+    await userEvent.click(await screen.findByText("body"));
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("keeps a form dialog open on a backdrop click when dismissOnOutside is false", () => {
+  it("keeps a form dialog open on a backdrop click when dismissOnOutside is false", async () => {
     const onClose = vi.fn();
     render(
       <ResponsiveModal open onClose={onClose} aria-label="demo" dismissOnOutside={false}>
         <p>body</p>
       </ResponsiveModal>,
     );
-    fireEvent.click(backdrop());
+    await userEvent.click(await backdrop());
     expect(onClose).not.toHaveBeenCalled();
     // Esc still closes — it is a deliberate key press, not a stray click.
-    fireEvent.keyDown(window, { key: "Escape" });
+    await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

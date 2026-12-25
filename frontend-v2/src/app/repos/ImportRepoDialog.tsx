@@ -95,7 +95,8 @@ export function ImportRepoDialog({ open, onClose }: ImportRepoDialogProps) {
 
       <div className="px-5 pt-3">
         <div
-          className="flex items-center gap-2 px-3 py-2 rounded-lg"
+          // One ring, on the frame (ui-focus-within), not a second one on the bare field.
+          className="ui-focus-within flex items-center gap-2 px-3 py-2 rounded-lg"
           style={{ background: C.bgDeep, border: `1px solid ${C.border}` }}
         >
           <Search size={13} style={{ color: C.textMuted }} />

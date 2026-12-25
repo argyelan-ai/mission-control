@@ -76,6 +76,8 @@ export function SlideOverPanel({
               "fixed z-50 flex flex-col overflow-hidden w-full",
               // Mobile: full-screen from bottom
               "inset-x-0 bottom-0 rounded-t-md max-h-[min(94dvh,calc(100dvh_-_var(--sheet-top-gap)))]",
+              // Stands on the keyboard and shrinks with it (globals.css, phone only)
+              "keyboard-lift",
               // Desktop: right side panel, full height, fixed width via --panel-w
               "md:inset-x-auto md:right-0 md:top-0 md:bottom-0 md:max-h-full md:rounded-none md:w-[var(--panel-w)]",
               className

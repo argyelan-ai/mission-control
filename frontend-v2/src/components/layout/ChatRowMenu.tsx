@@ -4,8 +4,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useTranslations } from "next-intl";
-import { Archive, Eraser, Pencil, Pin, PinOff, Trash2, type LucideIcon } from "lucide-react";
-import { C, STATUS_TEXT, alpha } from "@/lib/colors";
+import { IconArchive, IconEraser, IconPencil, IconPin, IconPinnedOff, IconTrash, IconX, type Icon } from "@tabler/icons-react";
+import { Button } from "@/components/foundation/Button";
+import { OVERLAY_SHEET, OVERLAY_WINDOW } from "@/components/foundation/Overlay";
+import { cn } from "@/lib/utils";
 
 /**
  * The row actions of the chat list (operator 28.11.2026: "I can't delete
@@ -13,9 +15,13 @@ import { C, STATUS_TEXT, alpha } from "@/lib/colors";
  *
  * Desktop: a "…" button on hover / focus of a row opens a small menu next to
  * it. Phone: a long press on a row (or the "…" the open row always shows)
- * opens the same actions as a bottom sheet. Delete is last, in the danger
- * colour; it asks once, then an undo toast offers the chat back for a few
- * seconds (the backend keeps it restorable much longer).
+ * opens the same actions as a bottom sheet. Delete is last; it asks once,
+ * then an undo toast offers the chat back for a few seconds (the backend
+ * keeps it restorable much longer), so it is not drawn as destructive.
+ *
+ * Look: the foundation overlay's sheet and window (operator 2026-12-25). The
+ * shell stays its own: the finger that long-pressed a row lifts over the
+ * scrim, and only a press that started on the scrim may close it.
  *
  * An agent's main chat cannot be deleted; it offers "Clear history" in that
  * place instead (operator 28.11.2026: the chat stays in the list, empty).
@@ -45,13 +51,13 @@ export function rowMenuItems(kind: RowMenuKind, pinned: boolean): RowAction[] {
   return ["rename", pin, "archive", "delete"];
 }
 
-const ICONS: Record<RowAction, LucideIcon> = {
-  rename: Pencil,
-  pin: Pin,
-  unpin: PinOff,
-  archive: Archive,
-  delete: Trash2,
-  clear: Eraser,
+const ICONS: Record<RowAction, Icon> = {
+  rename: IconPencil,
+  pin: IconPin,
+  unpin: IconPinnedOff,
+  archive: IconArchive,
+  delete: IconTrash,
+  clear: IconEraser,
 };
 
 const LABEL_KEYS: Record<RowAction, string> = {
@@ -170,10 +176,9 @@ export function ChatRowMenu({
   if (typeof document === "undefined") return null;
 
   const body = (
-    <div ref={menuRef} role="menu" aria-label={t("chatRowMenu", { name: title })} onKeyDown={onKeyDown} className="flex flex-col py-2">
+    <div ref={menuRef} role="menu" aria-label={t("chatRowMenu", { name: title })} onKeyDown={onKeyDown} className={cn("flex flex-col", sheet ? "px-2 pb-2" : "p-1")}>
       {items.map((action) => {
-        const Icon = ICONS[action];
-        const danger = action === "delete" || action === "clear";
+        const Glyph = ICONS[action];
         return (
           <button
             key={action}
@@ -184,15 +189,12 @@ export function ChatRowMenu({
               onClose();
               onAction(action);
             }}
-            className={`flex items-center gap-3 w-full px-3 text-left cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)] focus-visible:bg-[var(--color-bg-hover)] outline-none ${
-              sheet ? "min-h-12 text-base" : "min-h-10 text-sm"
-            }`}
-            style={{
-              color: danger ? STATUS_TEXT.error : C.textSecondary,
-              borderTop: danger ? `1px solid ${C.border}` : undefined,
-            }}
+            className={cn(
+              "flex w-full items-center gap-3 rounded-lg px-3 text-left text-ui-foreground outline-none transition-colors hover:bg-ui-muted focus-visible:bg-ui-muted",
+              sheet ? "min-h-12 text-base" : "min-h-9 rounded-md text-sm",
+            )}
           >
-            <Icon size={sheet ? 18 : 15} aria-hidden className="shrink-0" />
+            <Glyph size={sheet ? 20 : 16} stroke={1.75} aria-hidden className="shrink-0 text-ui-muted-foreground" />
             <span className="truncate">{t(LABEL_KEYS[action])}</span>
           </button>
         );
@@ -200,14 +202,18 @@ export function ChatRowMenu({
     </div>
   );
 
+  const ease = [0.16, 1, 0.3, 1] as const;
   return createPortal(
     <AnimatePresence>
       {open &&
         (sheet ? (
-          <div key="sheet" className="fixed inset-0 z-[100] flex items-end" data-testid="chat-row-sheet">
+          <div key="sheet" className="ui-scope fixed inset-0 z-[100] flex items-end" data-testid="chat-row-sheet">
             <motion.button
               type="button"
-              aria-label={t("chatRowClose")}
+              // The close button in the head is the one screen readers get.
+              aria-hidden
+              tabIndex={-1}
+              data-testid="chat-row-scrim"
               // The finger that long-pressed the row lifts over this scrim
               // and the browser sends it a click: close only on a press that
               // started here.
@@ -218,26 +224,27 @@ export function ChatRowMenu({
                 if (scrimPressed.current) close();
                 scrimPressed.current = false;
               }}
-              className="absolute inset-0 cursor-pointer"
-              style={{ background: alpha(C.scrim, 0.6) }}
+              className="absolute inset-0 cursor-pointer bg-ui-scrim"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: reduce ? 0 : 0.15 }}
+              transition={{ duration: reduce ? 0 : 0.2 }}
             />
             <motion.div
-              className="relative w-full rounded-t-2xl overflow-hidden pb-safe-bottom"
-              style={{ background: C.bgElevated, borderTop: `1px solid ${C.borderActive}`, boxShadow: "var(--shadow-elevated)" }}
+              className={cn(OVERLAY_SHEET, "relative w-full px-safe pb-safe")}
               initial={{ y: "100%" }}
               animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={{ duration: reduce ? 0 : 0.22, ease: [0.16, 1, 0.3, 1] }}
+              exit={{ y: "100%", transition: { duration: reduce ? 0 : 0.2, ease: [0.32, 0, 0.67, 0] } }}
+              transition={{ duration: reduce ? 0 : 0.3, ease }}
             >
-              <div aria-hidden className="mx-auto mt-2 h-1 w-12 rounded-full" style={{ background: C.borderActive }} />
-              <p className="px-4 pt-3 pb-1 text-sm truncate font-medium" style={{ color: C.textPrimary }}>
-                {title}
-              </p>
-              <div className="px-1 pb-2">{body}</div>
+              <div aria-hidden className="mx-auto mt-2 mb-1 h-1 w-9 rounded-full bg-ui-muted-foreground/35" />
+              <div className="flex h-12 items-center pr-1 pl-5">
+                <p className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</p>
+                <Button variant="ghost" size="icon" aria-label={t("chatRowClose")} onClick={close}>
+                  <IconX stroke={1.75} />
+                </Button>
+              </div>
+              {body}
             </motion.div>
           </div>
         ) : (
@@ -245,12 +252,12 @@ export function ChatRowMenu({
             <motion.div
               key="menu"
               data-testid="chat-row-menu"
-              className="fixed z-[100] rounded-lg shadow-lg"
-              style={{ top: pos.top, left: pos.left, width: MENU_WIDTH, background: C.bgElevated, border: `1px solid ${C.borderActive}` }}
-              initial={{ opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, transition: { duration: 0.1 } }}
-              transition={{ duration: reduce ? 0 : 0.12 }}
+              className={cn(OVERLAY_WINDOW, "fixed z-[100]")}
+              style={{ top: pos.top, left: pos.left, width: MENU_WIDTH }}
+              initial={{ opacity: 0, y: -4, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.98, transition: { duration: reduce ? 0 : 0.12 } }}
+              transition={{ duration: reduce ? 0 : 0.18, ease }}
             >
               {body}
             </motion.div>
@@ -409,14 +416,13 @@ export function ChatUndoToast() {
           <motion.div
             key={toast.id}
             data-testid="chat-undo-toast"
-            className="pointer-events-auto flex items-center gap-3 min-h-12 pl-4 pr-2 rounded-lg w-full max-w-sm"
-            style={{ background: C.bgElevated, border: `1px solid ${C.borderActive}`, boxShadow: "var(--shadow-elevated)" }}
+            className={cn(OVERLAY_WINDOW, "pointer-events-auto flex min-h-12 w-full max-w-sm items-center gap-3 pr-2 pl-4")}
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8, transition: { duration: 0.12 } }}
             transition={{ duration: reduce ? 0 : 0.18 }}
           >
-            <span className="flex-1 min-w-0 truncate text-sm" style={{ color: C.textPrimary }}>
+            <span className="min-w-0 flex-1 truncate text-sm text-ui-foreground">
               {toast.message}
             </span>
             <button
@@ -426,8 +432,7 @@ export function ChatUndoToast() {
                 dismissUndoToast(toast.id);
                 toast.undo();
               }}
-              className="shrink-0 min-h-10 px-3 rounded-md text-sm font-medium cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
-              style={{ color: C.accent }}
+              className="min-h-10 shrink-0 rounded-md px-3 text-sm font-semibold text-ui-foreground transition-colors hover:bg-ui-muted"
             >
               {t("chatRowUndo")}
             </button>

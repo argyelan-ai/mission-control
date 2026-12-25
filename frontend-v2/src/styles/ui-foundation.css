@@ -75,6 +75,14 @@
   --ui-ring: #ebe9e473;
   --ui-scrim: #0000008c;
 
+  /* Depth of what lies above the page (style "Lebendig", operator 2026-12-25):
+     a 1 px light upper edge (material, not glow) and a soft deep shadow.
+     Only windows, sheets and menus use them (.ui-lift-*), nothing in the flow. */
+  --ui-edge: inset 0 1px 0 0 #ffffff16;
+  --ui-lift-sheet: 0 -20px 50px -14px #000000cc;
+  --ui-lift-dialog: 0 28px 64px -16px #000000d9, 0 2px 6px #00000080;
+  --ui-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
   /* Effort slider only (operator decision 2026-12-22): grey → lavender → violet. */
   --ui-effort-low: #a9a6a0;
   --ui-effort-medium: #bdb4dc;
@@ -122,6 +130,9 @@
   --ui-input: #1b191633;
   --ui-ring: #1b191699;
   --ui-scrim: #1b191666;
+  --ui-edge: inset 0 1px 0 0 #ffffffb3;
+  --ui-lift-sheet: 0 -12px 36px -14px #1b191640;
+  --ui-lift-dialog: 0 20px 48px -16px #1b191659, 0 2px 6px #1b191626;
   --ui-effort-ink: #000000;
   --ui-effort-ink-share: 45%;
 }
@@ -186,6 +197,10 @@
   background-color: color-mix(in srgb, var(--ui-foreground) 22%, transparent);
   color: var(--ui-foreground);
 }
+
+/* ---- Depth: windows, sheets and menus only ---- */
+.ui-lift-sheet { box-shadow: var(--ui-edge), var(--ui-lift-sheet); }
+.ui-lift-dialog { box-shadow: var(--ui-edge), var(--ui-lift-dialog); }
 
 /* ---- Motion ---- */
 @keyframes ui-spin { to { transform: rotate(360deg); } }

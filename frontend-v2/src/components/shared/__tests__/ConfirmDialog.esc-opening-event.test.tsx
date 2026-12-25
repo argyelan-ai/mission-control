@@ -78,14 +78,14 @@ describe("ConfirmDialog — Esc that opens it", () => {
     }
     render(<Plain />);
     expect(dialog()).not.toBeNull();
-    fireEvent.keyDown(window, { key: "Escape" });
+    // A real Esc starts at the focused element and bubbles up.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     // The behaviour under test: the Esc cancels, at once and exactly once.
     // No timer involved, so CPU load on a busy CI runner cannot flake it.
     expect(onCancel).toHaveBeenCalledTimes(1);
-    // The dialog then leaves through framer-motion's exit spring (~560 ms
-    // unloaded). The default 1000 ms waitFor flaked at ~1650 ms under load
-    // (one vitest worker per vCPU); 5000 ms keeps the unmount check without
-    // racing the animation.
+    // The dialog then leaves through its exit transition. The default 1000 ms
+    // waitFor flaked under load (one vitest worker per vCPU); 5000 ms keeps
+    // the unmount check without racing the animation.
     await waitFor(() => expect(dialog()).toBeNull(), { timeout: 5000 });
   });
 });

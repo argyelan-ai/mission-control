@@ -7,7 +7,7 @@
  * their own tests.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GroupDetail, GroupMessage, GroupRoundInfo } from "@/lib/groupTypes";
 import { EMPTY_GROUP_STREAM_STATE } from "@/lib/groupTypes";
@@ -152,7 +152,8 @@ describe("GroupChatView", () => {
     expect(
       screen.getByText("The assignment gets closed. Transcript and result stay readable."),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole("button", { name: "Stop" })[1]);
+    // The question is a modal window now: the page behind is hidden from it.
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(stopMock).toHaveBeenCalledWith("g1"));
   });
 

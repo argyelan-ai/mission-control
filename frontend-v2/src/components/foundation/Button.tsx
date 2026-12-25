@@ -22,6 +22,8 @@ const buttonVariants = cva(
         primary: "bg-ui-primary text-ui-primary-foreground hover:bg-ui-primary/80",
         secondary: "bg-ui-secondary text-ui-foreground hover:bg-ui-muted aria-expanded:bg-ui-muted",
         outline: "hairline bg-ui-background font-medium text-ui-foreground hover:bg-ui-muted aria-expanded:bg-ui-muted",
+        // Only for what destroys something for good (DESIGN.md K6: red once).
+        destructive: "bg-ui-destructive text-ui-primary-foreground hover:bg-ui-destructive/85",
         ghost: "font-medium text-ui-muted-foreground hover:bg-ui-muted hover:text-ui-foreground aria-expanded:bg-ui-muted aria-expanded:text-ui-foreground aria-pressed:bg-ui-muted aria-pressed:text-ui-foreground",
       },
       size: {

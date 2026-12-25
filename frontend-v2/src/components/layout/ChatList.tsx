@@ -14,7 +14,8 @@ import { ModelTile } from "@/components/shared/ModelTile";
 import { chatRowTime, liftWaiting, rowMeta, splitYesterday, waitedMinutes, type ChatListEntry, type ChatListSections, type ChatListState } from "@/lib/chatList";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useNotificationStore } from "@/lib/store";
-import { ConfirmDialog, PromptDialog } from "@/components/shared/ConfirmDialog";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { RenameChatDialog } from "./RenameChatDialog";
 import { useRecentChats } from "@/hooks/useRecentChats";
 import { activeChatKey, useChatList, useOpenChat } from "./useChatList";
 import { ChatLiveLine } from "./ChatLiveLine";
@@ -517,7 +518,8 @@ export function useRowActions(activeKey: string | null) {
         body={t("chatRowDeleteBody")}
         confirmLabel={t("chatRowDelete")}
         cancelLabel={t("chatRowCancel")}
-        danger
+        // Both can be undone (toast), so neither is drawn as destructive.
+        danger={false}
         onConfirm={() => void doDelete()}
         onCancel={() => setConfirm(null)}
       />
@@ -528,20 +530,15 @@ export function useRowActions(activeKey: string | null) {
         body={t("chatRowClearBody")}
         confirmLabel={t("chatRowClearConfirm")}
         cancelLabel={t("chatRowCancel")}
-        danger
+        // Both can be undone (toast), so neither is drawn as destructive.
+        danger={false}
         onConfirm={() => void doClear()}
         onCancel={() => setClearing(null)}
       />
-      <PromptDialog
+      <RenameChatDialog
         open={rename !== null}
-        kicker={t("chatRowRenameKicker")}
-        title={t("chatRowRenameTitle")}
-        inputLabel={t("chatRowRenameLabel")}
-        defaultValue={renameUnnamed ? "" : (rename?.entry.title ?? "")}
+        value={renameUnnamed ? "" : (rename?.entry.title ?? "")}
         placeholder={renameUnnamed ? t("furtherChat", { name: rename.entry.title, n: rename.entry.ordinal! }) : undefined}
-        confirmLabel={t("chatRowRenameSave")}
-        cancelLabel={t("chatRowCancel")}
-        danger={false}
         validate={(v) =>
           v.trim().length > TITLE_MAX
             ? t("chatRowTooLong", { max: TITLE_MAX })
@@ -549,8 +546,8 @@ export function useRowActions(activeKey: string | null) {
               ? t("chatRowSameAsAgent")
               : null
         }
-        onConfirm={(v) => void doRename(v)}
-        onCancel={() => setRename(null)}
+        onSave={(v) => void doRename(v)}
+        onClose={() => setRename(null)}
       />
     </>
   );

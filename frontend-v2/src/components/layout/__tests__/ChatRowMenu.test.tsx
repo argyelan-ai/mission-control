@@ -244,7 +244,7 @@ describe("chat list row menu", () => {
       fireEvent.click(within(screen.getByRole("menu")).getByText("Delete"));
       const dialog = await screen.findByRole("dialog");
       expect(dialog).toHaveTextContent("Delete chat?");
-      expect(dialog).toHaveTextContent("Its history in MC will be removed.");
+      expect(dialog).toHaveTextContent("Its history will be removed. You can undo this right after.");
       expect(calls.deleteChat).not.toHaveBeenCalled();
       // The record answers without the chat from now on.
       data.recordChats = data.recordChats.filter((c) => c.id !== "c-2");
@@ -412,7 +412,7 @@ describe("chat list row menu", () => {
         vi.advanceTimersByTime(600);
       });
       const sheet = await screen.findByTestId("chat-row-sheet");
-      const scrim = within(sheet).getByRole("button", { name: "Close" });
+      const scrim = within(sheet).getByTestId("chat-row-scrim");
       fireEvent.click(scrim); // ghost click of the lift, no press on the scrim
       // State, not the node (the sheet's exit animation keeps it briefly).
       expect(more("chat:c-2")).toHaveAttribute("aria-expanded", "true");
@@ -495,6 +495,65 @@ describe("critic findings 28.11.2026", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("Pick a name other than the agent's");
   });
 
+});
+
+// Operator finding 25.12.2026 (installed app, iPhone): the old centred window
+// sat under the keyboard, showed two headings ("Rename" / "Rename chat") and
+// iOS offered to fill in a contact because the field looked like a person's name.
+describe("rename window", () => {
+  async function openRename(key: string) {
+    await waitFor(() => expect(more(key)).toBeTruthy());
+    await userEvent.click(more(key)!);
+    await userEvent.click(within(screen.getByRole("menu")).getByText("Rename"));
+    const dialog = await screen.findByRole("dialog", { name: "Rename chat" });
+    return { dialog, field: within(dialog).getByRole("textbox") as HTMLInputElement };
+  }
+
+  beforeEach(() => {
+    data.recordChats = data.recordChats.map((c) => (c.id === "c-2" ? { ...c, title: "Release notes" } : c));
+  });
+
+  it("one title, the current name selected, and nothing that looks like a person's name to the browser", async () => {
+    wrap();
+    const { dialog, field } = await openRename("chat:c-2");
+    expect(dialog).toHaveClass("ui-scope");
+    expect(within(dialog).queryByText("Rename")).toBeNull();
+    expect(within(dialog).getAllByText("Rename chat")).toHaveLength(1);
+    expect(field.value).toBe("Release notes");
+    await waitFor(() => expect(field).toHaveFocus());
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, "Release notes".length]);
+    expect(field).toHaveAttribute("autocomplete", "off");
+    const said = [field.name, field.id, field.getAttribute("aria-label") ?? "", ...Array.from(field.labels ?? []).map((l) => l.textContent ?? "")].join(" ");
+    expect(said).not.toMatch(/name|title/i);
+  });
+
+  it("Enter saves the new name", async () => {
+    wrap();
+    const { field } = await openRename("chat:c-2");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Release plan{Enter}");
+    await waitFor(() => expect(calls.updateChat).toHaveBeenCalledWith("c-2", { title: "Release plan" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("Cancel closes without saving", async () => {
+    wrap();
+    const { dialog } = await openRename("chat:c-2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.updateChat).not.toHaveBeenCalled();
+  });
+
+  it("phone: a sheet from the bottom, not the centred window", async () => {
+    setPhone(true);
+    wrap();
+    const { dialog, field } = await openRename("chat:c-2");
+    expect(dialog.className).toContain("rounded-t-2xl");
+    expect(field.value).toBe("Release notes");
+  });
+});
+
+describe("critic findings 28.11.2026, continued", () => {
   it("deleting the open chat of the core goes to the chat list, not into an older chat of its agent", async () => {
     const { setOpenChat } = await import("../useChatList");
     nav.pathname = "/chat";
