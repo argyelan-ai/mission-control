@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
-import { CHAT_ENTRY_PARAM, chatEntryHref, chatUrl, isPhoneViewport } from "../chatHistory";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { CHAT_ENTRY_PARAM, chatEntryHref, chatUrl, forgetRoutes, hopTo, isPhoneViewport, noteRoute } from "../chatHistory";
 
 describe("chatHistory — chat URLs", () => {
   it("a chat's own URL names one chat, encoded", () => {
@@ -30,6 +30,63 @@ describe("chatHistory — phone viewport", () => {
 
   it("without matchMedia it is not a phone (desktop behaviour is the safe default)", () => {
     expect(isPhoneViewport()).toBe(false);
+  });
+});
+
+describe("chatHistory — hopTo", () => {
+  const router = { push: vi.fn(), replace: vi.fn(), back: vi.fn() };
+  const phone = (on: boolean) => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: () => ({ matches: on, addEventListener: () => {}, removeEventListener: () => {} }),
+    });
+  };
+
+  beforeEach(() => {
+    router.push.mockClear();
+    router.replace.mockClear();
+    router.back.mockClear();
+    forgetRoutes();
+    window.history.replaceState(null, "", "/runtimes");
+  });
+
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia;
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("on the phone a step to another page replaces it", () => {
+    phone(true);
+    hopTo(router, "/bench");
+    expect(router.replace).toHaveBeenCalledWith("/bench");
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
+  });
+
+  it("on the phone a step to the overview goes back to it", () => {
+    phone(true);
+    noteRoute("/chats");
+    noteRoute("/runtimes");
+    hopTo(router, "/chats");
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("on the phone a chat is pushed", () => {
+    phone(true);
+    hopTo(router, "/chat?id=c1");
+    expect(router.push).toHaveBeenCalledWith("/chat?id=c1");
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
+  });
+
+  it("on the desktop everything is pushed", () => {
+    phone(false);
+    hopTo(router, "/bench");
+    expect(router.push).toHaveBeenCalledWith("/bench");
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
   });
 });
 

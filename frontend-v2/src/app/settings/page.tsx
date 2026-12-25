@@ -48,6 +48,7 @@ import { ClaudeAccountTab } from "@/components/settings/ClaudeAccountTab";
 import { AppearanceSection } from "@/components/settings/AppearanceSection";
 import { LanguageSection } from "@/components/settings/LanguageSection";
 import { MORE_HREF } from "@/lib/mobileNav";
+import { hopTo } from "@/lib/chatHistory";
 import { NightShiftTab } from "@/components/settings/NightShiftTab";
 import { PhoneAccountPanel } from "@/components/settings/PhoneAccountPanel";
 import { AccountStatus } from "@/components/settings/AccountStatus";
@@ -2342,7 +2343,7 @@ function SettingsContent() {
   const selectSection = (id: string) => {
     // More is its own page now (/more) — a real step forward, not a section.
     if (id === MORE_SECTION) {
-      router.push(MORE_HREF);
+      hopTo(router, MORE_HREF);
       return;
     }
     router.replace(sectionHref(id), { scroll: false });

@@ -7,12 +7,14 @@
  * second page on it, and the back arrow pops instead of pushing a copy.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, renderHook, screen } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), back: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("../useNavBadges", () => ({ useNavBadges: () => ({ waiting: 0, olderWaiting: 0, inbox: 0 }) }));
+vi.mock("@/hooks/useNavLayout", () => ({ useNavLayout: () => ({ layout: { main: [], more: [], off: [] } }) }));
 
 import { usePageHops } from "../usePageHops";
 import { BackToOverview } from "../BackToOverview";
@@ -154,5 +156,49 @@ describe("usePageHops — links on the phone", () => {
     phone(false);
     await userEvent.click(page("/runtimes", "/bench"));
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("leaves a click with a modifier key to the browser", () => {
+    const link = page("/runtimes", "/bench");
+    const seen: boolean[] = [];
+    const swallow = (e: Event) => {
+      seen.push((e as MouseEvent).defaultPrevented);
+      e.preventDefault();
+    };
+    document.addEventListener("click", swallow);
+    try {
+      fireEvent.click(link, { metaKey: true });
+      fireEvent.click(link, { ctrlKey: true });
+      fireEvent.click(link, { shiftKey: true });
+    } finally {
+      document.removeEventListener("click", swallow);
+    }
+    expect(seen).toEqual([false, false, false]);
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
+  });
+
+  it("leaves a link with target=_blank or download to the browser", () => {
+    const link = page("/runtimes", "/bench");
+    const seen: boolean[] = [];
+    const swallow = (e: Event) => {
+      seen.push((e as MouseEvent).defaultPrevented);
+      e.preventDefault();
+    };
+    document.addEventListener("click", swallow);
+    try {
+      link.setAttribute("target", "_blank");
+      fireEvent.click(link);
+      link.removeAttribute("target");
+      link.setAttribute("download", "");
+      fireEvent.click(link);
+    } finally {
+      document.removeEventListener("click", swallow);
+    }
+    expect(seen).toEqual([false, false]);
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
   });
 });

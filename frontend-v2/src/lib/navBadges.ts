@@ -33,3 +33,11 @@ export function navBadgeCount(kind: NavBadgeKind | undefined, counts: NavBadgeCo
 export function behindMoreCount(pages: readonly { menu?: { badge?: NavBadgeKind } }[], counts: NavBadgeCounts): number {
   return pages.reduce((n, p) => n + navBadgeCount(p.menu?.badge, counts), 0);
 }
+
+type Badged = { menu?: { badge?: NavBadgeKind } };
+
+/** The dot on the back arrow: the sum of the numbers the overview draws, so a
+ *  page the user switched off never lights it. */
+export function menuDotCount(layout: { main: readonly Badged[]; more: readonly Badged[] }, counts: NavBadgeCounts): number {
+  return behindMoreCount([...layout.main, ...layout.more], counts);
+}

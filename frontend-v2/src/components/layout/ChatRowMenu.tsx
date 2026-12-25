@@ -63,7 +63,7 @@ const LABEL_KEYS: Record<RowAction, string> = {
   clear: "chatRowClear",
 };
 
-/** Phone layout: the menu comes up as a sheet (the drawer is phone-only). */
+/** Phone layout: the menu comes up as a sheet (the overview is phone-only). */
 export function prefersSheet(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
   return window.matchMedia("(max-width: 767px)").matches;
@@ -122,7 +122,7 @@ export function ChatRowMenu({
       onClose();
     };
     // Esc closes wherever focus is (before the first item took it, too) —
-    // caught first so the drawer around the list stays open.
+    // caught first so nothing around the list closes on the same Escape.
     const onEsc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -155,7 +155,7 @@ export function ChatRowMenu({
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = list.length - 1;
     else if (e.key === "Tab") {
-      // The drawer's Tab trap must not pull focus out of a closing menu.
+      // A Tab trap around the list must not pull focus out of a closing menu.
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -366,10 +366,10 @@ function useUndoToastState(): UndoToast | null {
 }
 
 /**
- * The chat list sits twice in the shell (desktop column, phone drawer); the
- * drawer unmounts on close. The toast is drawn by the first list mounted —
- * the column, which stays mounted (CSS-hidden on the phone) — so closing the
- * drawer never takes an open undo with it.
+ * The chat list sits twice in the shell (desktop column, phone overview); the
+ * overview unmounts on leave. The toast is drawn by the first list mounted —
+ * the column, which stays mounted (CSS-hidden on the phone) — so leaving the
+ * overview never takes an open undo with it.
  */
 const hosts: symbol[] = [];
 

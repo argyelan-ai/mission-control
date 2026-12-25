@@ -263,7 +263,7 @@ function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-/** Split into the drawer's three sections; order inside each stays newest first. */
+/** Split into the overview's three sections; order inside each stays newest first. */
 export function sectionChats(entries: ChatListEntry[], now: Date = new Date()): ChatListSections {
   const out: ChatListSections = { waiting: [], today: [], earlier: [] };
   for (const e of entries) {
