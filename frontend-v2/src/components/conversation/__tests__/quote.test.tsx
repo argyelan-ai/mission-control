@@ -387,8 +387,25 @@ describe("the quote card in the field", () => {
   });
 });
 
+it("removing a quote with mouse or keyboard gives the focus to the field", async () => {
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("pointer: fine"), addEventListener() {}, removeEventListener() {} }));
+  await writeAnswer("Some answer");
+  await show();
+  await clickQuote(quoteButton(turnSections()[0]));
+  act(() => removeButtons()[0].focus());
+  fireEvent.click(removeButtons()[0]);
+  await tick();
+  expect(field()).toHaveFocus();
+});
+
 describe("a sent message with a quote", () => {
   const bubble = () => document.querySelector<HTMLElement>("article[data-message]")!;
+
+  it("a message cut inside its quote says there that there was more", async () => {
+    server.state = state(1, { queue: [{ messageId: "q", origin: "operator", state: "queued", text: "> First\n> sec", chars: 900 }] });
+    await show();
+    expect(bubble().querySelector("blockquote")).toHaveTextContent("First sec …");
+  });
 
   it("shows the quote as a quote above the operator's own words, without '>' characters", async () => {
     server.write("m", said("> First\n> second\n\nmy reply", "x"));

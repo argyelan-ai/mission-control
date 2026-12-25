@@ -1428,6 +1428,18 @@ it("another open tab's draft is offered, taken with its files, and does not stan
   expect(window.localStorage.getItem("chat.draft..c.other")).toBeNull();
 });
 
+it("another tab's draft that is only a quote is offered with its words, not as files", async () => {
+  window.localStorage.setItem("chat.draft..c.other", JSON.stringify({ text: "", files: [], quotes: ["the quoted words"], at: 5 }));
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { locks: { request: async (_: string, __: object, free: (lock: object) => unknown) => void free({}), query: async () => ({ held: [{ name: "chat.tab.other" }] }) } }));
+  vi.resetModules();
+  const { ConversationView: Fresh } = await import("../ConversationView");
+  render(<NextIntlClientProvider locale="en" messages={en}><Fresh chatId="c" /></NextIntlClientProvider>);
+  await tick();
+  const offer = document.querySelector("[data-region=other-draft]")!;
+  expect(offer).toHaveTextContent("the quoted words");
+  expect(offer).not.toHaveTextContent(en.conversation.draft.otherFiles);
+});
+
 describe("a permission", () => {
   const P = en.chat.permission;
   const LONG = `echo ${"harmless ".repeat(60)}; rm -rf /`;

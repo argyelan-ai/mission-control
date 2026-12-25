@@ -51,7 +51,8 @@ function Bubble({ text: sent, cut, attachments, tone, className }: { text: strin
           </ul>
         </PictureGroup>
       ) : null}
-      {quotes.map((quote, at) => <SentQuote key={at} text={quote} />)}
+      {/* Cut inside its quote: then the quote says that there was more. */}
+      {quotes.map((quote, at) => <SentQuote key={at} text={cut && !text && at === quotes.length - 1 ? `${quote} …` : quote} />)}
       {text ? (
         <Clamp more={t("more")} less={t("less")}>
           <p className="whitespace-pre-wrap wrap-anywhere">{text}{cut ? " …" : ""}</p>

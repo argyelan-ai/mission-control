@@ -240,9 +240,11 @@ function OtherDraft({ draft }: { draft: Draft }) {
   const close = useTranslations("common");
   const { other } = draft;
   if (!other) return null;
+  // Nothing typed yet: the quote says what it is.
+  const words = other.text.trim() || other.quotes?.[0]?.trim() || "";
   return (
     <div role="status" data-region="other-draft" className="flex shrink-0 items-center gap-2 px-2 text-xs text-ui-muted-foreground md:px-1">
-      <span className="line-clamp-2 min-w-0 flex-1">{other.text.trim() ? t("draft.other", { text: other.text.trim().slice(0, 120) }) : t("draft.otherFiles")}</span>
+      <span className="line-clamp-2 min-w-0 flex-1">{words ? t("draft.other", { text: words.slice(0, 120) }) : t("draft.otherFiles")}</span>
       <LineButton onClick={draft.takeOther}>{t("draft.take")}</LineButton>
       <Button variant="ghost" size="icon-sm" aria-label={close("close")} onClick={draft.dismissOther}><IconX aria-hidden stroke={STROKE} /></Button>
     </div>

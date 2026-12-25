@@ -18,7 +18,7 @@ export function carryDraftText(from: string, to: string): void {
   if (!typed.text.trim() && !quotes.length) return;
   const there = target.draft();
   const text = !typed.text.trim() ? there.text : there.text.trim() ? `${there.text}\n\n${typed.text}` : typed.text;
-  target.saveDraft({ text, files: there.files, quotes: [...(there.quotes ?? []), ...quotes] });
+  target.saveDraft({ text, files: there.files, quotes: [...new Set([...(there.quotes ?? []), ...quotes])] });
   source.saveDraft({ text: "", files: typed.files });
 }
 
