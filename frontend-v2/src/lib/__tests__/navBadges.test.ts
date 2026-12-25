@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { liftWaiting } from "@/lib/chatList";
-import { behindMoreCount, menuDotCount, navBadgeCount, needsYouCount, type NavBadgeCounts } from "@/lib/navBadges";
+import { behindMoreCount, navBadgeCount, needsYouCount, type NavBadgeCounts } from "@/lib/navBadges";
 
 const row = (key: string) => ({ key });
 
@@ -61,13 +61,5 @@ describe("one count for the badge, the Needs you group and the menu dot", () => 
   it("the badge is the length of the group the list draws", () => {
     expect(needsYouCount(view, live)).toBe(liftWaiting(view, live).waiting.length);
     expect(needsYouCount(view, live)).toBe(3);
-  });
-
-  it("the dot adds up only the numbers of pages the menu lists", () => {
-    const counts: NavBadgeCounts = { waiting: 3, olderWaiting: 2, inbox: 1 };
-    const page = (badge?: "waiting" | "olderWaiting" | "inbox") => ({ menu: badge ? { badge } : undefined });
-    expect(menuDotCount({ main: [page("waiting")], more: [page("inbox"), page("olderWaiting")] }, counts)).toBe(6);
-    // "Older chats" switched off: its 2 are drawn nowhere, so they do not light the dot
-    expect(menuDotCount({ main: [page("waiting")], more: [page("inbox")] }, counts)).toBe(4);
   });
 });

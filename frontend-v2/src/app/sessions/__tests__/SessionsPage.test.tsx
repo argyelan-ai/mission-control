@@ -254,7 +254,6 @@ vi.mock("@/components/chat/ChatView", () => ({
 }));
 
 import SessionsPage from "../page";
-import { useChatDrawerStore } from "@/lib/chatDrawerStore";
 import { C } from "@/lib/colors";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
 import { Refused, Unreachable } from "@/lib/chatCore/transport";
@@ -1441,7 +1440,7 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument();
   });
 
-  it("with nothing remembered, the chat it opens becomes the last chat (the drawer marks it)", async () => {
+  it("with nothing remembered, the chat it opens becomes the last chat (the list marks it)", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText("Chat: Agent One")).toBeInTheDocument());
     expect(JSON.parse(localStorage.getItem("mc-recent-chats") ?? "[]")[0]).toMatchObject({ kind: "agent", id: "agent-1" });
@@ -1466,7 +1465,7 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     expect(isHidden(list())).toBe(true);
   });
 
-  // "New chat" (drawer, desktop column) = ?new=1: an empty draft in the chat
+  // "New chat" (overview, desktop column) = ?new=1: an empty draft in the chat
   // column — no picker list over it, on the phone and on the desktop alike.
   it("?new=1 opens the empty draft, not the old agent list", async () => {
     nav.searchParamsString = "new=1";
@@ -2270,7 +2269,6 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
   beforeEach(() => {
     chatHistory.forgetRoutes(); // each case starts as a fresh document
     phone = true;
-    useChatDrawerStore.getState().reset();
     nav.searchParamsString = "";
     nav.replaced = [];
     nav.pushed = [];
@@ -2445,7 +2443,7 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
   // Operator reports 15.12. and 24.12.2026: the edge swipe (the browser's
   // back) brought back the old full-screen list, then a sheet over the chat.
   // On the phone the page beneath an older chat is the new chats list.
-  it("when back takes the chat out of the URL on the phone, the new chats list opens — not the old list, no drawer", async () => {
+  it("when back takes the chat out of the URL on the phone, the new chats list opens — not the old list", async () => {
     nav.searchParamsString = "agent=agent-2";
     const view = renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
@@ -2453,31 +2451,25 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
 
     historyStepTo(view, ""); // the browser went back to the list entry
     await waitFor(() => expect(nav.replaced).toContain("/chats"));
-    expect(useChatDrawerStore.getState().open).toBe(false);
   });
 
-  // Operator report 17.12.2026 ("the side panel gets stuck half-way, you
-  // can't create new chats"): "+ new chat" in the drawer, opened over a
-  // chat, pushes `?new=1` — the URL loses the chat without any step back.
-  // The drawer sprang open again over the draft (mid-exit), and dismissing
-  // it went forward to the OLD chat. Only a history step is "back".
-  it("'+ new chat' from a chat (a push, not back) opens the draft — the drawer stays shut", async () => {
+  // Operator report 17.12.2026 ("you can't create new chats"): "+ new chat"
+  // pushes `?new=1` — the URL loses the chat without any step back. Only a
+  // history step is "back"; a push opens what it pushed.
+  it("'+ new chat' from a chat (a push, not back) opens the draft — no list over it", async () => {
     nav.searchParamsString = "agent=agent-2";
     const view = renderPage();
     await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
-    useChatDrawerStore.getState().setOpen(true); // the sidebar icon
-    useChatDrawerStore.getState().setOpen(false); // the "+" closes it (a pick) …
-    nav.searchParamsString = "new=1"; // … and pushes ?new=1
+    nav.searchParamsString = "new=1"; // "+ new chat" pushes ?new=1
     rerenderWith(view);
     await screen.findByTestId("chat-view-draft");
     // Give a wrongly-reopening effect its chance before asserting.
     await new Promise((r) => setTimeout(r, 20));
-    expect(useChatDrawerStore.getState().open).toBe(false);
-    expect(useChatDrawerStore.getState().returnTo).toBeNull();
+    expect(nav.replaced).not.toContain("/chats");
     expect(isHidden(chat())).toBe(false);
   });
 
-  it("'all chats' from a chat (a push) shows the full list, no drawer over it", async () => {
+  it("'all chats' from a chat (a push) shows the full list", async () => {
     nav.searchParamsString = "agent=agent-2";
     const view = renderPage();
     await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
@@ -2485,7 +2477,7 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     rerenderWith(view);
     await screen.findByTestId("all-chats-title");
     await new Promise((r) => setTimeout(r, 20));
-    expect(useChatDrawerStore.getState().open).toBe(false);
+    expect(nav.replaced).not.toContain("/chats");
   });
 
   it("a history step consumed once: back to the chats list, then a later push without a chat replaces nothing", async () => {
@@ -2502,7 +2494,6 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     await screen.findByTestId("chat-view-draft");
     await new Promise((r) => setTimeout(r, 20));
     expect(nav.replaced.filter((u) => u === "/chats")).toHaveLength(1);
-    expect(useChatDrawerStore.getState().open).toBe(false);
   });
 
   // Live order in Chrome (17.12.2026 run): Next's own popstate listener is
@@ -2527,10 +2518,9 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     } finally {
       window.removeEventListener("popstate", routerOnPop);
     }
-    expect(useChatDrawerStore.getState().open).toBe(false);
   });
 
-  it("forward into a chat rendered inside the router's popstate leaves no stale step: '+' then opens the draft, no drawer", async () => {
+  it("forward into a chat rendered inside the router's popstate leaves no stale step: '+' then opens the draft", async () => {
     let view: ReturnType<typeof renderPage> | null = null;
     const routerOnPop = () => {
       nav.searchParamsString = "agent=agent-2";
@@ -2545,21 +2535,21 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     } finally {
       window.removeEventListener("popstate", routerOnPop);
     }
-    nav.searchParamsString = "new=1"; // the drawer's "+": a push
+    nav.searchParamsString = "new=1"; // "+": a push
     rerenderWith(view!);
     await screen.findByTestId("chat-view-draft");
     await new Promise((r) => setTimeout(r, 20));
-    expect(useChatDrawerStore.getState().open).toBe(false);
+    expect(nav.replaced).not.toContain("/chats");
   });
 
-  it("on the desktop back still shows the list (no drawer there)", async () => {
+  it("on the desktop back still shows the list", async () => {
     phone = false;
     nav.searchParamsString = "agent=agent-2";
     const view = renderPage();
     await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
     historyStepTo(view, "");
     await waitFor(() => expect(isHidden(list())).toBe(false));
-    expect(useChatDrawerStore.getState().open).toBe(false);
+    expect(nav.replaced).not.toContain("/chats");
   });
 
   // Live voice (live finding 13.10.2026): back on the list the last chat

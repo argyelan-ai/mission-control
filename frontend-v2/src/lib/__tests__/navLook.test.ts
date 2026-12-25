@@ -1,29 +1,15 @@
-/** The template's small facts (24.12.2026): sheet top, page titles, the
+/** The template's small facts (24.12.2026): page titles, the
  *  wordmark, "2 running", the jobs block. */
 import { describe, expect, it } from "vitest";
 import { Bot } from "lucide-react";
 import type { NavPageEntry } from "@/extensionPoints/navPages";
-import { pageTitleFor, sheetSplit } from "@/lib/navSheet";
+import { pageTitleFor } from "@/lib/navSheet";
 import { brandName } from "@/lib/brand";
 import { runningModels } from "@/lib/runningModels";
 import { jobRows } from "@/lib/navJobs";
 
 const p = (id: string, extra: Partial<NavPageEntry> = {}): NavPageEntry => ({
   id, href: `/${id}`, label: { key: `nav.${id}`, fallback: id }, icon: Bot, order: 0, defaultPlacement: "more", buildingBlock: "core", ...extra,
-});
-
-describe("sheet top and More", () => {
-  it("shows the ranked pages in rank order and puts every other one behind More", () => {
-    const rare = [p("bench"), p("files", { sheetRank: 4 }), p("agents", { sheetRank: 1 }), p("inbox"), p("skills", { sheetRank: 3 })];
-    const { top, behindMore } = sheetSplit(rare);
-    expect(top.map((e) => e.id)).toEqual(["agents", "skills", "files"]);
-    expect(behindMore.map((e) => e.id)).toEqual(["bench", "inbox"]);
-  });
-  it("a ranked page linked on a landing still stands on top", () => {
-    const skills = p("skills", { sheetRank: 3, landing: "knowledge" });
-    const { top } = sheetSplit([p("bench")], [p("bench"), skills]);
-    expect(top.map((e) => e.id)).toEqual(["skills"]);
-  });
 });
 
 describe("page title", () => {

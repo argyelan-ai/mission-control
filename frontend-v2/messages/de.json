@@ -6094,15 +6094,11 @@
     "tabKnowledge": "Wissen",
     "chatWaiting": "{count} warten auf dich",
     "mainNav": "Hauptnavigation",
-    "openChats": "Chats öffnen",
-    "openMenu": "Menü öffnen",
-    "menu": "Menü",
-    "closeMenu": "Menü schliessen",
+    "backToOverview": "Zurück zur Übersicht",
+    "talkToJarvis": "Mit Jarvis sprechen",
     "chatsPickOne": "Wähle links einen Chat oder starte einen neuen.",
-    "closeChats": "Chats schliessen",
     "chatList": "Chats",
     "newChat": "Neuer Chat",
-    "talkToJarvis": "Mit Jarvis sprechen",
     "allChats": "Alle Chats",
     "furtherChat": "{name} · Chat {n}",
     "sectionWaiting": "Braucht dich",
@@ -6262,7 +6258,7 @@
     "jobFailedAt": "fehlgeschlagen · {time}",
     "jobPlanned": "geplant",
     "jobPlannedAt": "nächster Lauf · {time}",
-    "modelsRunning": "{n} laufen"
+    "modelsRunning": "{n, plural, one {# läuft} other {# laufen}}"
   },
   "taskForm": {
     "template": "Vorlage:",
@@ -6733,7 +6729,6 @@
     "colours": "Farben"
   },
   "conversation": {
-    "back": "Zurück zur Liste",
     "untitled": "Chat",
     "loadFailed": "Der Chat konnte nicht geladen werden. Es wird von selbst weiter versucht.",
     "retryNow": "Jetzt versuchen",

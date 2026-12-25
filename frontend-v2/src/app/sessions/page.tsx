@@ -51,7 +51,6 @@ import { PanelResizeHandle } from "@/components/chat/PanelResizeHandle";
 import { useComposerInset } from "@/components/chat/useComposerInset";
 import { clampPanelWidth, defaultPanelWidth, loadPanelWidth, panelOverlays, savePanelWidth } from "@/lib/panelWidth";
 import { loadRecentChats, rememberChat } from "@/lib/recentChats";
-import { useChatDrawerStore } from "@/lib/chatDrawerStore";
 import { CHATS_HREF, CHAT_ENTRY_PARAM, appPageBehind, chatUrl, dropRoute, isPhoneViewport, noteRoute, standOnList, takeDirectLoad, usePhoneViewport, type ChatKind } from "@/lib/chatHistory";
 import { useHeadRuns } from "@/components/heads/useHeadRuns";
 import { useBoundTasks } from "./useBoundTasks";
@@ -251,7 +250,7 @@ function SessionsPageContent() {
   const router = useRouter();
   const pathname = usePathname() ?? "/sessions";
   const { activeBoardId } = useAppStore();
-  // "New chat" (drawer and desktop column) opens an empty draft (P4).
+  // "New chat" (the overview and desktop column) opens an empty draft (P4).
   const drafting = searchParams.get("new") === "1" || searchParams.get("pick") === "1";
   // "All chats" (the quiet link under the shell's chat list): the full list
   // — agents by project, head runs with their archive, groups and the group
@@ -638,7 +637,7 @@ function SessionsPageContent() {
     if (paramAgent) { setSelected(paramAgent); setMobileView("chat"); return; }
 
     // ONE source for "the last chat": lib/recentChats (written on every
-    // pick, drawer link and deep link). The old per-kind keys only fill in
+    // pick, list link and deep link). The old per-kind keys only fill in
     // for a device that has no recent list yet. Two competing keys opened
     // the wrong chat (shell review A1, operator pictures 18.11.2026).
     const last = loadRecentChats()[0];
@@ -654,7 +653,7 @@ function SessionsPageContent() {
     if (fallbackDoor) { router.replace(fallbackDoor, { scroll: false }); return; }
     setSelected(fallback);
     if (open) setMobileView("chat");
-    // The chat on screen is the last chat from now on — the drawer marks it.
+    // The chat on screen is the last chat from now on — the list marks it.
     if (!last || last.kind === "agent") rememberChat({ kind: "agent", id: fallback.id });
   }, [agents, selected, searchParams, doorList, doorListPending, drafting, allChats, router]);
 
@@ -691,15 +690,13 @@ function SessionsPageContent() {
   const arrival = useRef<"pending" | "insert" | "none">("pending");
   // The chat the URL named last — when it leaves the URL, back went to the list.
   const lastChatKey = useRef<string | null>(null);
-  // Its URL — where dismissing the drawer that back opened returns to.
-  const lastChatUrl = useRef<string | null>(null);
   // Did the browser step through history (back/forward, Safari's edge
   // swipe, the header chevron's router.back) to the URL now on screen? Only
   // such a step is "back went to the list". A push that drops the chat from
   // the URL — "+ new chat" (`?new=1`), "all chats" (`?all=1`) — is a pick,
-  // not back: it must not open the drawer again (operator report
-  // 17.12.2026: the drawer sprang back over a new chat and dismissing it
-  // returned to the old chat, so no new chat could be made).
+  // not back: it must not turn into the chats list (operator report
+  // 17.12.2026: back's list sprang over a new chat, so no new chat could be
+  // made).
   const historyStep = useRef(false);
   const seenSearch = useRef<string | null>(null);
   // The popstate the effect below already took as a step (see there) — the
@@ -799,13 +796,10 @@ function SessionsPageContent() {
         }
       }
       lastChatKey.current = null;
-      lastChatUrl.current = null;
       return;
     }
     if (key === handledParam.current) return;
     let url: string;
-    // The chat's own URL, without a search hit's jump (`&msg=…`).
-    let plainUrl: string | null = null;
     if (agentParam) {
       const agent = agents.find((a) => a.id === agentParam);
       if (!agent) return; // list not loaded yet — try again on the next render
@@ -817,8 +811,8 @@ function SessionsPageContent() {
       setMobileView("chat");
       rememberChat({ kind: "agent", id: agent.id });
       // A search hit's message (`&msg=…`) rides along: ChatView jumps to it.
-      plainUrl = chatParam ? furtherChatHref(agent.id, chatParam) : chatUrl("agent", agent.id);
-      url = carryJumpParams(plainUrl, searchParams);
+      // The chat's own URL, plus a search hit's jump (`&msg=…`).
+      url = carryJumpParams(chatParam ? furtherChatHref(agent.id, chatParam) : chatUrl("agent", agent.id), searchParams);
     } else if (groupParam) {
       if (!groups.some((g) => g.id === groupParam)) return;
       handledParam.current = key;
@@ -841,10 +835,6 @@ function SessionsPageContent() {
       url = chatUrl("head", headParam as string);
     }
     lastChatKey.current = key;
-    lastChatUrl.current = plainUrl ?? url;
-    // The URL names a chat again (a pick, forward, the drawer dismissed):
-    // the drawer no longer stands in for the list.
-    if (useChatDrawerStore.getState().returnTo) useChatDrawerStore.getState().setOpen(false);
     const insert = arrival.current === "insert";
     arrival.current = "none";
     if (insert && isPhoneViewport()) {
@@ -1362,7 +1352,7 @@ function SessionsPageContent() {
               <div className="flex-1 min-h-0" data-testid="chat-list-pending" aria-busy="true" />
             ) : coreOn && !olderList ? (
               // The chat core runs: the list is the chats of the core (the
-              // same list as the shell's column and the drawer). What was
+              // same list as the shell's column and the overview). What was
               // before lives under "Older chats".
               <div className="flex-1 min-h-0 overflow-y-auto px-2 py-2" data-testid="core-chat-list">
                 <ChatList />

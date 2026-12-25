@@ -1,8 +1,9 @@
 /**
  * Extension point `nav.page` — a page with a menu entry (ADR-107). One
- * registry feeds every menu surface: the main rows (desktop column and phone
- * drawer, `MainNavRows`), the More page (`MorePagesSection`), the pages group
- * in Cmd-K (`CommandPalette`) and `NAV_ITEMS` in lib/nav.ts.
+ * registry feeds every menu surface: the main rows (desktop column,
+ * `MainNavRows`; on the phone the overview's ways and its More), the
+ * More page (`MorePagesSection`), the pages group in Cmd-K (`CommandPalette`)
+ * and `NAV_ITEMS` in lib/nav.ts.
  *
  * A new page is one `navPages.register({...})` call plus its two i18n keys.
  * Not entries: Settings (chrome, `CHROME_ITEMS`), the frozen pages
@@ -40,7 +41,9 @@ export type NavPlacement = "main" | "more" | "off";
 export interface NavPageEntry extends EntryBase {
   /** An existing app route. */
   href: string;
-  defaultPlacement: "main" | "more";
+  /** Where the page stands until the user places it (Settings › Navigation).
+   *  "off": in no menu by default — the route and Cmd-K still reach it. */
+  defaultPlacement: NavPlacement;
   /** May be moved, never placed in "more" or "off" (Chat). */
   required?: boolean;
   /** May be "main" or "more", never "off" (Inbox: the approvals live there). */
@@ -53,8 +56,8 @@ export interface NavPageEntry extends EntryBase {
   landing?: string;
   /** Place in More's "Used most" group (from measured page views, #692), 1 = first. */
   phoneRank?: number;
-  /** Place in the phone menu sheet's top part (template 24.12.2026), 1 = first;
-   *  a page in More without one is reached through the sheet's "More" row. */
+  /** Place at the top of what the phone overview's More unfolds
+   *  (lib/navSheet.ts `moreFold`), 1 = first; the other pages of More follow. */
   sheetRank?: number;
   /** Extra search words for Cmd-K, any language. */
   keywords?: readonly string[];
@@ -173,6 +176,9 @@ page({
 });
 // Benchmark Studio vertical — strippable: with the flag off the building
 // block is disabled and this entry is skipped (no dead link anywhere).
+// In no menu by default (operator decision 25.12.2026): a tool for
+// measuring runtimes, not a daily way; Cmd-K, the direct link and a
+// runtime's bench card reach it, and Settings › Navigation can place it.
 page({
   id: "bench",
   buildingBlock: "bench-studio",
@@ -180,7 +186,7 @@ page({
   label: { key: "nav.bench", fallback: "Benchmark" },
   icon: FlaskConical,
   order: 130,
-  defaultPlacement: "more",
+  defaultPlacement: "off",
 });
 page({
   id: "schedule",

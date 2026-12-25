@@ -1,9 +1,9 @@
 /**
  * The chat list of the new shell (ADR-102 "chat first", operator decision
- * 2026-11-18: variant C with the drawer from variant A).
+ * 2026-11-18: variant C).
  *
- * One list feeds both places it shows: the phone drawer (sidebar icon in the
- * chat header) and the always-visible left column on the desktop. Sections:
+ * One list feeds both places it shows: the phone's overview (`/chats`) and
+ * the always-visible left column on the desktop. Sections:
  *
  *   Waiting for you — a chat with an open approval, a group waiting at its
  *                     gate, a head that stopped with a question

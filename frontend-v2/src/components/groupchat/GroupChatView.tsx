@@ -31,8 +31,8 @@ import { GroupStatusLine } from "@/components/groupchat/GroupStatusLine";
 import { RoundDivider } from "@/components/groupchat/RoundDivider";
 import { FinishGroupDialog } from "@/components/groupchat/FinishGroupDialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { DrawerButton } from "@/components/layout/ChatDrawer";
-import { useMobileNavOptional } from "@/components/layout/MobileNav";
+import { BackToOverview } from "@/components/layout/BackToOverview";
+import { useInShell } from "@/components/layout/MobileNav";
 import { chatPanels, GROUP_RESULT_PANEL, type PanelId } from "@/extensionPoints/chatPanels";
 import { HeaderPanelButtons } from "@/components/chat/PanelButtons";
 import { useLabel } from "@/extensionPoints/useLabel";
@@ -66,10 +66,9 @@ export function GroupChatView({
   // (trigger "host", ADR-099 §1): its label and icon come from the registry.
   const labelOf = useLabel();
   const resultPanel = chatPanels.get(GROUP_RESULT_PANEL);
-  // Inside the shell the drawer icon replaces the back chevron on the phone,
-  // the same as in an agent chat (shell review A3). On its own (tests, no
-  // shell) the chevron stays.
-  const inShell = !!useMobileNavOptional();
+  // Inside the shell the back arrow to the overview stands on the phone, the
+  // same as in an agent chat. On its own (tests, no shell) the chevron stays.
+  const inShell = useInShell();
   const stream = useGroupStream(group.id);
   const [rounds, setRounds] = useState<GroupRoundInfo[]>([]);
   const [busy, setBusy] = useState(false);
@@ -245,7 +244,7 @@ export function GroupChatView({
         className="shrink-0 flex items-center gap-2 px-3 py-2 pt-safe-top md:pt-2 border-b bg-[var(--color-bg-surface)]"
         style={{ borderColor: C.border }}
       >
-        {inShell ? <DrawerButton className="md:hidden -m-1" /> : onBack && (
+        {inShell ? <BackToOverview onBack={onBack} className="md:hidden -m-1" /> : onBack && (
           <button
             type="button"
             onClick={onBack}

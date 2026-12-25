@@ -1,137 +1,36 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { createContext, useContext } from "react";
+import { usePathname } from "next/navigation";
 import { PhoneHead } from "./PhoneHead";
 import { useTranslations } from "next-intl";
 import { useNavLayout } from "@/hooks/useNavLayout";
 import { useLabel } from "@/extensionPoints/useLabel";
 import { pageTitleFor } from "@/lib/navSheet";
-import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
-import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { BRAND, brandName } from "@/lib/brand";
-import { useChatDrawerStore } from "@/lib/chatDrawerStore";
-import { useEdgeSwipeToOpen } from "@/hooks/useDrawerSwipe";
 
 // Wordmark — one rule for the desktop column and the phone app bar
 // (lib/brand.ts: a domain ending like ".ai" is dropped).
 
-/* ────────────────────────────────────────────────────────────────
-   Shared state of the phone navigation.
-
-   Since 2026-11-18 (operator decision, variant C + menu from A) the
-   chat drawer (ChatDrawer.tsx) is the phone menu: chats, below them models ·
-   knowledge · settings. The ⊕ sheet (QuickSheet.tsx) no longer hooks into the shell;
-   its state stays here until it is removed with evidence.
-   ──────────────────────────────────────────────────────────────── */
-export type QuickLevel = "root" | "pages";
-
-type MobileNavState = {
-  /** The ⊕ menu sheet (components/layout/QuickSheet.tsx). */
-  quickOpen: boolean;
-  setQuickOpen: (v: boolean) => void;
-  /** Which level of the sheet shows. Every open starts at "root". */
-  quickLevel: QuickLevel;
-  setQuickLevel: (v: QuickLevel) => void;
-  /** The chat drawer (components/layout/ChatDrawer.tsx), opened by the
-   *  sidebar icon in the chat header and in the app bar. */
-  drawerOpen: boolean;
-  setDrawerOpen: (v: boolean) => void;
-  /** Close the drawer without a pick (scrim, Esc, swipe to the left). Where
-   *  the drawer stood in for the chats list behind a chat (the phone's back
-   *  swipe), this goes forward to that chat again. */
-  dismissDrawer: () => void;
-};
-
-const MobileNavContext = createContext<MobileNavState | null>(null);
+/* The phone has no menu of its own any more (operator picture 25.12.2026,
+   `eine-uebersicht`): the overview (`/chats`) is where every page starts and
+   every back arrow leads. What is left here only tells a part whether it
+   stands inside the shell. */
+const InShellContext = createContext(false);
 
 export function MobileNavProvider({ children }: { children: React.ReactNode }) {
-  const [quickOpen, setQuickOpenRaw] = useState(false);
-  const [quickLevel, setQuickLevel] = useState<QuickLevel>("root");
-  // The drawer's state lives in lib/chatDrawerStore.ts — one source the
-  // sessions page can reach too (it renders this shell itself).
-  const drawerOpen = useChatDrawerStore((s) => s.open);
-  const setDrawerOpen = useChatDrawerStore((s) => s.setOpen);
-  const pathname = usePathname();
-  const router = useRouter();
-
-  const dismissDrawer = useCallback(() => {
-    const returnTo = useChatDrawerStore.getState().dismiss();
-    if (returnTo) router.push(returnTo, { scroll: false });
-  }, [router]);
-
-  // Every shell starts and leaves with the drawer closed (the store
-  // outlives it).
-  useEffect(() => {
-    useChatDrawerStore.getState().reset();
-    return () => useChatDrawerStore.getState().reset();
-  }, []);
-
-  // A swipe from the left edge opens the drawer — where the page shows its
-  // sidebar icon (lib/drawerGesture.ts).
-  useEdgeSwipeToOpen();
-
-  // Opening always lands on level 1; closing forgets level 2.
-  const setQuickOpen = useCallback((v: boolean) => {
-    setQuickOpenRaw(v);
-    if (!v) setQuickLevel("root");
-  }, []);
-
-  // Close on route change
-  useEffect(() => {
-    setQuickOpenRaw(false);
-    setQuickLevel("root");
-    setDrawerOpen(false);
-  }, [pathname, setDrawerOpen]);
-
-  // Prevent body scroll while the sheet is up — iOS-fest via Fixed-Position-Technik (MOBILE-SPEC M4)
-  // The drawer exists only below md. Widening the window with it open would
-  // leave an invisible drawer holding the scroll lock (shell review A4).
-  useEffect(() => {
-    if (!drawerOpen || typeof window === "undefined" || !window.matchMedia) return;
-    const mq = window.matchMedia("(min-width: 768px)");
-    const onChange = () => {
-      if (mq.matches) setDrawerOpen(false);
-    };
-    onChange();
-    mq.addEventListener?.("change", onChange);
-    return () => mq.removeEventListener?.("change", onChange);
-  }, [drawerOpen, setDrawerOpen]);
-
-  useBodyScrollLock(quickOpen || drawerOpen);
-  useEscapeKey(dismissDrawer, drawerOpen);
-
-  // Esc = one step back: level 2 → level 1, level 1 → closed (panel register rule 4).
-  useEscapeKey(() => {
-    if (quickLevel === "pages") setQuickLevel("root");
-    else setQuickOpen(false);
-  }, quickOpen);
-
-  const value = useMemo(
-    () => ({ quickOpen, setQuickOpen, quickLevel, setQuickLevel, drawerOpen, setDrawerOpen, dismissDrawer }),
-    [quickOpen, setQuickOpen, quickLevel, drawerOpen, setDrawerOpen, dismissDrawer],
-  );
-
-  return <MobileNavContext.Provider value={value}>{children}</MobileNavContext.Provider>;
+  return <InShellContext.Provider value={true}>{children}</InShellContext.Provider>;
 }
 
-/** Same state, or null outside the shell (a component rendered on its own,
- *  e.g. in a test) — for parts that simply step aside there. */
-export function useMobileNavOptional(): MobileNavState | null {
-  return useContext(MobileNavContext);
-}
-
-export function useMobileNav(): MobileNavState {
-  const ctx = useContext(MobileNavContext);
-  if (!ctx) {
-    throw new Error("useMobileNav must be used inside <MobileNavProvider>");
-  }
-  return ctx;
+/** True inside the shell; false for a component rendered on its own (a test),
+ *  for parts that step aside there. */
+export function useInShell(): boolean {
+  return useContext(InShellContext);
 }
 
 /**
  * MobileNav — the phone's head on every page but the chat and the chats
- * list (they draw the same PhoneHead themselves): the menu button, the
+ * list (they draw the same PhoneHead themselves): the back arrow, the
  * page's title (its own, else its name in the menu register), the page's
  * action. Stays `fixed` above the scrolling content.
  */

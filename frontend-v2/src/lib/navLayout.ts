@@ -6,7 +6,8 @@
  * Navigation, user setting `nav.layout` (hooks/useNavLayout.ts) — into main
  * rows / More / off. Nothing stored (or anything unreadable) gives the
  * default: the pages with `defaultPlacement: "main"` (Chat · Models ·
- * Knowledge) in main, all others on More.
+ * Knowledge) in main, those with "off" in no menu (Benchmark), all others
+ * on More.
  *
  * The mutators (`setPlacement`, `moveInMain`, `reorderMain`) take whatever is
  * stored, repair it through `resolveLayout` first and return a complete,
@@ -58,7 +59,7 @@ export function resolveLayout(stored: unknown, pages: readonly NavPageEntry[] = 
   for (const p of pages) {
     if (seen.has(p.id)) continue;
     if (p.required) main.unshift(p);
-    else (p.defaultPlacement === "main" ? main : more).push(p);
+    else (p.defaultPlacement === "main" ? main : p.defaultPlacement === "off" ? off : more).push(p);
   }
 
   const misplaced = [...more, ...off].filter((p) => p.required);
@@ -120,9 +121,7 @@ export type MorePages = { usedMost: NavPageEntry[]; others: NavPageEntry[] };
 /**
  * The More page (/more): the pages placed in More, minus those linked on
  * the landing of a page that is in main (Memory and Skills on Knowledge are
- * not offered a second time). Benchmark lights the Models row but has no
- * `landing`: Models links to it only from a runtime's bench card, which is
- * not always shown — More is its one sure way in on the phone.
+ * not offered a second time).
  *
  * "Used most" = pages with a `phoneRank`, in rank order; "Others" = the
  * rest, alphabetical by `labelOf` (the caller passes the translated label).

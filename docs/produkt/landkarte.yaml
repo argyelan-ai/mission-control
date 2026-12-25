@@ -201,7 +201,7 @@ features:
     api:
       # Mobile nav V2: reviews ready to decide + open approvals + open head
       # questions, counted once in frontend-v2/src/lib/inbox.ts (page and
-      # Chat-row badge in the desktop column and phone drawer). Review tasks and comments come from F-tasks'
+      # Inbox badge in the desktop column and the phone overview's More). Review tasks and comments come from F-tasks'
       # task routes, head runs from the head launcher's "* /api/v1/heads".
       # Open approvals list and resolve (inbox page, Chat-row badge,
       # useApprovalStream live reload; the task detail resolves too).

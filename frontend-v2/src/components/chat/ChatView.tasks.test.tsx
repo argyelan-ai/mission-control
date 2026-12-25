@@ -43,7 +43,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 vi.mock("@/hooks/useIsAdmin", () => ({ useIsAdmin: () => true }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ back: vi.fn(), replace: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/components/voice/VoiceWidget", () => ({ VoiceButton: () => <button type="button">mic</button> }));
 // The live voice dock: only its `onForwarded` matters here (M1 for voice).
 vi.mock("@/components/voice/live/VoiceLive", () => ({

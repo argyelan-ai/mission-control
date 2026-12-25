@@ -47,13 +47,14 @@ beforeEach(() => {
 });
 
 describe("Settings › Navigation", () => {
-  it("default: Chat · Models · Knowledge in the navigation, Memory and Skills on the Knowledge page, the rest under More", async () => {
+  it("default: Chat · Models · Knowledge in the navigation, Memory and Skills on the Knowledge page, Benchmark hidden, the rest under More", async () => {
     renderSection();
     await waitFor(() => expect(api.get).toHaveBeenCalled());
     expect(rowsOf("main")).toEqual(["chat", "models", "knowledge"]);
     expect(rowsOf("landing-knowledge").sort()).toEqual(["memory", "skills"]);
     expect(rowsOf("more")).toContain("agents");
-    expect(screen.queryByTestId("nav-group-off")).toBeNull();
+    // In no menu by default (operator decision 25.12.2026), but placeable here.
+    expect(rowsOf("off")).toEqual(["bench"]);
     expect(screen.getByRole("heading", { name: "On the Knowledge page" })).toBeInTheDocument();
     // One name per page (D18): the menu name.
     expect(within(screen.getByTestId("nav-row-models")).getByText("Models")).toBeInTheDocument();
@@ -89,7 +90,7 @@ describe("Settings › Navigation", () => {
     expect(api.set.mock.calls[0][0]).toBe("nav.layout");
     expect(lastSaved().main).toEqual(["chat", "models", "knowledge", "agents"]);
     fireEvent.change(screen.getByTestId("nav-place-insights"), { target: { value: "off" } });
-    await waitFor(() => expect(rowsOf("off")).toEqual(["insights"]));
+    await waitFor(() => expect(rowsOf("off")).toEqual(["bench", "insights"]));
   });
 
   it(`when ${MAIN_MAX} entries stand in the navigation, 'Navigation' is disabled elsewhere and one line says why`, async () => {
@@ -129,6 +130,6 @@ describe("Settings › Navigation", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(lastSaved()).toEqual(DEFAULT_LAYOUT));
     await waitFor(() => expect(rowsOf("main")).toEqual(["chat", "models", "knowledge"]));
-    expect(screen.queryByTestId("nav-group-off")).toBeNull();
+    expect(rowsOf("off")).toEqual(["bench"]);
   });
 });

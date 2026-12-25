@@ -31,9 +31,9 @@ export const SIDEBAR_ROW =
 
 /**
  * ChatSidebar — the desktop's one column (operator decision 2026-11-18,
- * variant C + A on the desktop): the same chat list as the phone drawer,
- * always visible. On top New chat and search, then Chat · Models · Knowledge
- * and More (every other page, MainNavRows — the phone drawer shows the same
+ * variant C + A on the desktop): the same chat list as the phone's overview
+ * (`/chats`), always visible. On top New chat and search, then Chat · Models · Knowledge
+ * and More (every other page, MainNavRows — the phone's overview shows the same
  * rows) — above the list since 29.11.2026, like a desktop chat app; only the
  * list scrolls. Settings sits in the last row with
  * the user. Replaces the page tree of Shell v4 in the shell; that sidebar

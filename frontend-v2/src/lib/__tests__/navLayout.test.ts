@@ -48,14 +48,15 @@ const nav = (catalog: unknown) => (catalog as { nav: Record<string, string> }).n
 const labelIn = (catalog: unknown) => (p: NavPageEntry) => nav(catalog)[p.label.key.replace(/^nav\./, "")] ?? p.label.fallback;
 
 describe("resolveLayout — the default", () => {
-  it("is Chat · Models · Knowledge in main, the twelve others in More, nothing off", () => {
+  it("is Chat · Models · Knowledge in main, Benchmark off, the eleven others in More", () => {
     for (const stored of [undefined, null, DEFAULT_LAYOUT, { v: 2, main: ["files"] }, "junk"]) {
       const l = resolveLayout(stored);
       expect(ids(l.main)).toEqual(["chat", "models", "knowledge"]);
       expect(ids(l.more).sort()).toEqual(
-        ["agents", "bench", "files", "home", "inbox", "insights", "memory", "older-chats", "repos", "schedule", "skills", "tasks"],
+        ["agents", "files", "home", "inbox", "insights", "memory", "older-chats", "repos", "schedule", "skills", "tasks"],
       );
-      expect(l.off).toEqual([]);
+      // In no menu by default (operator decision 25.12.2026); Cmd-K still finds it.
+      expect(ids(l.off)).toEqual(["bench"]);
     }
   });
 });
@@ -65,14 +66,15 @@ describe("resolveLayout — a stored layout is repaired, never trusted", () => {
     const l = resolveLayout({ v: 1, main: ["chat", "files", "ghost", "files"], more: ["models"], off: ["tasks"] });
     expect(ids(l.main)).toEqual(["chat", "files", "knowledge"]);
     expect(ids(l.more)).toContain("models");
-    expect(ids(l.off)).toEqual(["tasks"]);
+    expect(ids(l.off)).toEqual(["tasks", "bench"]);
   });
 
   it("puts a required page back into main and an unhideable one into More", () => {
     const l = resolveLayout({ v: 1, main: ["models"], more: [], off: ["chat", "inbox"] });
     expect(ids(l.main)[0]).toBe("chat");
     expect(ids(l.more)).toContain("inbox");
-    expect(ids(l.off)).toEqual([]);
+    expect(ids(l.off)).not.toContain("inbox");
+    expect(ids(l.off)).not.toContain("chat");
   });
 
   it(`caps main at ${MAIN_MAX}; the surplus goes to More`, () => {
@@ -107,8 +109,9 @@ describe("morePages under the default equals the old sheetPages", () => {
     const { usedMost, others } = morePages(resolveLayout(undefined), labelOf);
     // Frozen output of the old sheetPages: ranked pages, then the rest alphabetical.
     expect(ids(usedMost)).toEqual(["agents", "insights"]);
-    // + "older-chats": the one place for the chats before the chat core.
-    const oldOthers = ["home", "tasks", "inbox", "files", "bench", "repos", "schedule", "older-chats"]
+    // + "older-chats": the one place for the chats before the chat core;
+    // - "bench": in no menu by default since 25.12.2026.
+    const oldOthers = ["home", "tasks", "inbox", "files", "repos", "schedule", "older-chats"]
       .map((id) => navPages.get(id)!)
       .sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
     expect(ids(others)).toEqual(ids(oldOthers));
@@ -174,7 +177,7 @@ describe("the mutators keep the rules", () => {
   });
 
   it("setPlacement refuses off for Inbox, but moves it to main and back", () => {
-    expect(setPlacement(empty, "inbox", "off").off).toEqual([]);
+    expect(setPlacement(empty, "inbox", "off").off).not.toContain("inbox");
     const inMain = setPlacement(empty, "inbox", "main");
     expect(inMain.main).toContain("inbox");
     expect(setPlacement(inMain, "inbox", "more").more).toContain("inbox");

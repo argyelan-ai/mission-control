@@ -65,7 +65,7 @@
         }
       ],
       "example": "A device status page with temperature and fans",
-      "note": "Built in PR C1: one registry feeds the main rows (desktop column and phone drawer, through `resolveLayout`), the More page (`morePages`) and the pages group in Cmd-K. Settings stays a chrome item (`CHROME_ITEMS`), the frozen pages stay `FROZEN_ITEMS`. Since PR C2 the legacy sidebar, its `NAV_TREE` grouping and the pinned-routes store are gone: a new page is one `register()` call. Open to extensions (ADR-112 §3): one page per extension, served at `/ext/<id>` in a sandboxed frame.",
+      "note": "Built in PR C1: one registry feeds the main rows (desktop column and the phone's overview, its More unfolding the rest, `moreFold`, through `resolveLayout`), the More page (`morePages`) and the pages group in Cmd-K. Settings stays a chrome item (`CHROME_ITEMS`), the frozen pages stay `FROZEN_ITEMS`. Since PR C2 the legacy sidebar, its `NAV_TREE` grouping and the pinned-routes store are gone: a new page is one `register()` call. Open to extensions (ADR-112 §3): one page per extension, served at `/ext/<id>` in a sandboxed frame.",
       "registry": "frontend-v2/src/extensionPoints/navPages.ts",
       "built_in": "PR C1",
       "open_to_extensions": true
@@ -90,16 +90,16 @@
       ],
       "example": "Pages outside the main navigation land here",
       "registry": "frontend-v2/src/extensionPoints/navPages.ts",
-      "note": "Derived from `nav.page` (`morePages`): the pages the user placed under More (default: every page outside Chat · Models · Knowledge), minus those linked on the landing of a main row. Empty → no More row, no Settings entry, and `/more` shows one line with a link to Settings › Navigation."
+      "note": "Derived from `nav.page` (`morePages`): the pages the user placed under More (default: every page outside Chat · Models · Knowledge, except Benchmark, which is in no menu by default and reached through Cmd-K, its address and a runtime's bench card), minus those linked on the landing of a main row. Empty → no More row, no Settings entry, and `/more` shows one line with a link to Settings › Navigation."
     },
     {
       "id": "nav.main",
       "group": "shell",
-      "title": "Rows of the main navigation (desktop column and phone drawer)",
+      "title": "Rows of the main navigation (desktop column and the phone's overview)",
       "kind": "ui",
       "status": "registry",
       "prio": "P1",
-      "phone": "yes, the drawer is the phone's only menu",
+      "phone": "yes, as rows on the overview (`/chats`) above the chats",
       "where": [
         {
           "path": "frontend-v2/src/lib/navLayout.ts",
@@ -116,10 +116,14 @@
         {
           "path": "frontend-v2/src/components/layout/MainNavRows.tsx",
           "symbol": "useNavLayout"
+        },
+        {
+          "path": "frontend-v2/src/lib/navSheet.ts",
+          "symbol": "moreFold"
         }
       ],
       "example": "Default Chat · Models · Knowledge; the user composes their own",
-      "note": "Built in PR C2: each user places every `nav.page` entry in Settings › Navigation — in the navigation (at most six rows, ordered), under More, or hidden. Stored per user in `user_settings` under `nav.layout` (`{v:1, main, more, off}`) through `GET/PUT /api/v1/settings/{key}`; repaired by `resolveLayout` on read. One order for the desktop column and the phone drawer. Chat is required, Inbox cannot be hidden, Cmd-K finds every page.",
+      "note": "Built in PR C2: each user places every `nav.page` entry in Settings › Navigation — in the navigation (at most six rows, ordered), under More, or hidden. Stored per user in `user_settings` under `nav.layout` (`{v:1, main, more, off}`) through `GET/PUT /api/v1/settings/{key}`; repaired by `resolveLayout` on read. One order for the desktop column and the phone overview (`/chats`): every main page after Chat as a row, then More, which unfolds the pages of More in place (`moreFold`, lib/navSheet.ts). Chat is required, Inbox cannot be hidden, Cmd-K finds every page.",
       "registry": "frontend-v2/src/lib/navLayout.ts",
       "built_in": "PR C2"
     },

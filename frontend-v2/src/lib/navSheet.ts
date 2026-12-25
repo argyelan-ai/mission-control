@@ -1,9 +1,16 @@
 /**
- * The phone menu sheet (operator template 24.12.2026): every page of the
- * `nav.page` register in one sheet, read through the user's layout — the
- * rarer pages on top, the main pages below at the thumb. No list of its
- * own: what More would list is what the top shows (`morePages`), what is in
- * main is what the bottom shows.
+ * The phone's overview (`/chats`, operator picture 25.12.2026
+ * `navigation/eine-uebersicht/2.png`): above the chats stand the ways — the
+ * user's main pages after Chat as rows (the overview IS the chats), then
+ * More, which unfolds the remaining pages in place. Every page comes from the
+ * `nav.page` register through the user's layout; there is no list of its own
+ * here. The rows are drawn by `MainNavRows` (`phone`), the same part as the
+ * desktop column.
+ *
+ * What More unfolds, in this order: the pages of More ranked for it
+ * (`sheetRank`, also one linked on a main page's landing — Skills on
+ * Knowledge), then every other page of the More page (`morePages`: used most,
+ * then by name). Settings and Jarvis stand fixed at the overview's bottom.
  */
 import type { NavPageEntry } from "@/extensionPoints/navPages";
 import { morePages, type ResolvedNavLayout } from "@/lib/navLayout";
@@ -11,28 +18,11 @@ import { morePages, type ResolvedNavLayout } from "@/lib/navLayout";
 import { CHATS_HREF } from "@/lib/chatHistory";
 export { CHATS_HREF };
 
-export type SheetPages = { rare: NavPageEntry[]; main: NavPageEntry[] };
-
-export function sheetPages(layout: ResolvedNavLayout, labelOf: (p: NavPageEntry) => string): SheetPages {
+/** The pages the overview's More unfolds, in order, each once. */
+export function moreFold(layout: ResolvedNavLayout, labelOf: (p: NavPageEntry) => string): NavPageEntry[] {
+  const ranked = layout.more.filter((p) => p.sheetRank !== undefined).sort((a, b) => (a.sheetRank ?? 0) - (b.sheetRank ?? 0));
   const { usedMost, others } = morePages(layout, labelOf);
-  return { rare: [...usedMost, ...others], main: [...layout.main] };
-}
-
-/** Where a sheet row leads. The chat entry is the chats list on the phone. */
-export function sheetHref(page: NavPageEntry): string {
-  return page.menu?.hrefFrom === "lastChat" ? CHATS_HREF : page.href;
-}
-
-/** The sheet's top part: the pages placed in More that are ranked for it
- *  (`sheetRank`), in rank order — also one linked on another page's landing
- *  (Skills on Knowledge): the template shows it here. Every other page of
- *  More (`rare`) is behind the sheet's "More" row. */
-export function sheetSplit(
-  rare: readonly NavPageEntry[],
-  inMore: readonly NavPageEntry[] = rare,
-): { top: NavPageEntry[]; behindMore: NavPageEntry[] } {
-  const top = inMore.filter((p) => p.sheetRank !== undefined).sort((a, b) => (a.sheetRank ?? 0) - (b.sheetRank ?? 0));
-  return { top, behindMore: rare.filter((p) => p.sheetRank === undefined) };
+  return [...ranked, ...[...usedMost, ...others].filter((p) => p.sheetRank === undefined)];
 }
 
 /** The page a path is on (longest href that matches), as its label; null

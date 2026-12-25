@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PhoneHead } from "../PhoneHead";
 
-vi.mock("../ChatDrawer", () => ({ DrawerButton: () => <button type="button">menu</button> }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ back: vi.fn(), replace: vi.fn() }) }));
 
 const src = join(__dirname, "../../..");
 const classes = (el: Element) => el.className.split(/\s+/);
@@ -21,6 +21,15 @@ describe("the phone's head under the status bar", () => {
     expect(classes(row)).toContain("h-13");
     expect(classes(row).filter((c) => /^p[ty]-/.test(c))).toEqual([]);
     expect(row).toContainElement(screen.getByRole("heading", { name: "Chats" }));
+  });
+
+  it("carries the back arrow to the overview first, except on the overview itself", () => {
+    const { unmount } = render(<PhoneHead title="Models" />);
+    expect(screen.getByTestId("phone-head-row").firstElementChild).toBe(screen.getByTestId("back-to-overview"));
+    unmount();
+    render(<PhoneHead title="Argyelan" back={false} />);
+    expect(screen.queryByTestId("back-to-overview")).toBeNull();
+    expect(screen.queryByTestId("drawer-button")).toBeNull();
   });
 
   it("nothing leans on box-content: the unlayered `*` rule in globals.css beats it", () => {
