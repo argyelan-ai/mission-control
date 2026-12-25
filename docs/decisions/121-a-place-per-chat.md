@@ -74,15 +74,18 @@ Measured:
   installing, renewing (held from remove to ready) and deleting. Under it the
   manager checks again before pause or off: no turn, empty queue, no open
   request, nobody watching. **Watching** = an open live stream of this chat,
-  kept as a lease that expires when the stream ends. Sending first brings a
+  kept as a lease that expires when the stream ends; taking it takes the lock,
+  so it cannot slip in between check and stop. **Turn off now** is the
+  operator's word: it skips the watching check, never a running turn. Sending first brings a
   paused **or off** place to ready, so no `docker exec` hits a sleeping one
   (today: HTTP 502, `routers/agent_chat.py`). **[A]** A Postgres advisory lock (P5).
 - **D3 [O].** All places busy: a chat waits ("Waiting for a free computer —
   N chats are working") and starts by itself. **[A]** First limit: 6 places
   that hold memory, **on and paused counted together**, in about 5.5 GiB
   (measured: Docker 9.7 GiB, live stack 2.65 GiB; assumed: 1.5 GiB headroom).
-  If full, the longest-paused place goes off before a new one starts; if none
-  is paused, the chat waits.
+  Counting and reserving is one step under one global lock, and a starting
+  place counts. If full, the longest-paused place **nobody watches** goes off
+  before a new one starts; if there is none, the chat waits.
 - **An open turn after a crash has one writer,** the adapter: its next start
   closes it as `interrupted` (ADR-117 §2.3; `acp_chat.py`, `close_left_open`).
   With `restart: no`, the manager starts such a place once, waits for
@@ -160,15 +163,17 @@ instead of scanning for them and needs no addresses (Alternatives).
 ### 5. Token and keys [T]
 
 - Each place has a token that may act **only on its own chats**; the place
-  check on the `agent/me/chats` routes is built in P2. The backend refuses a
-  place token on every other route, so the guard's list is not the only wall. The token lives in the
+  check on the `agent/me/chats` routes is built in P2. Besides them it
+  opens one more route, `mc install` for its own place (§8, P5). The backend
+  refuses it on every other route, so the guard's list is not the only wall. The token lives in the
   vault under its own provider (as `mc-sealed` does, `sealed_places.py`) and
   in the guard, which adds it to `mc` requests. **The place holds no MC
   token,** only the guard's placeholder, which the guard drops (`headers.py`).
 - **D4 [O].** GitHub access is a switch per chat, **off by default.** The
   guard cannot add a key inside an https tunnel, so only a place whose switch
   is on gets the key, as a read-only file. **Changing the switch renews the
-  place** under the lock (a mount outlives `docker stop`), and every start
+  place at once**, also while it is on, under the lock; during a turn the menu
+  asks to stop the turn first (a mount outlives `docker stop`), and every start
   compares the mounts with the switch. The menu says that programs go. Off
   cannot take back what an agent copied while it was on: the renewal removes
   copies in the container, not in the chat's folders.
@@ -211,7 +216,7 @@ without root, and MC does the root part:
   outlives stop and start). They go only when the place is **renewed**
   (removed and made again): new image, GitHub switch changed, chat deleted, or
   30 days unused. Every start from off compares the container's image with the
-  template and renews before it starts; a running place is never renewed. The chat says when a renewal took programs away.
+  template and renews before it starts; a new image never renews a running place. The chat says when a renewal took programs away.
 
 **What a bad package can still do, inside its own place:** its setup script
 runs as root there. It can change every file of the place — the working
@@ -219,7 +224,7 @@ folder, Files, and the session and journal folder on the host, so it can
 write false entries into **its own** chat — and replace programs the agent
 runs later, until the place is renewed. It can use the guard as the agent can,
 and read the GitHub key if that switch is on. **[A]** It gets no further: no
-network, no other place, no read-only mount, no Docker, no MC token. Root
+network, no other place, no Docker, no MC token, no write to its read-only mounts (socket folder, key). Root
 offers more kernel surface than a non-root user. This is not an ADR-111 F2
 install: it adds nothing to MC or to other chats.
 
@@ -234,10 +239,10 @@ clean nights; the old way stays until then.
 |---|---|---|
 | P0 | this ADR | review, decision-docs test |
 | P1 | `places`, `chats.place_id`, setting (off); the only migration | up and down; nothing changes with the setting off |
-| P2 | place token, own chats only (the missing place check), held by the guard | token of place A refused on a chat of place B and on every route that is not a chat route; sabotage: drop the check → red |
+| P2 | place token, own chats only (the missing place check), held by the guard | token of place A refused on a chat of place B and on every route outside the short list of §5; sabotage: drop the check → red |
 | P3 | image place mode: forwarder, proxy variables, placeholder token, no shared env file, inside check | `docker inspect` shows no secret; forwarder killed → container exits |
 | P4 | place guard service on its two networks; profile `place`; a socket per place without restart; torn-stream rule — **after the entry gate of §4** | allow/deny matrix with every address form and IPv6, and with `/internal/*` as dot segments, encoded and doubled slashes; the guard cannot reach the database or Redis; real omp against a probe model that hangs up |
-| P5 | manager: template, socket folder, start/pause/off/renew/delete, the lock, outside check, Files, `mc install` and the wrapper, reconcile after restart | throwaway places: pause; off → message; a message racing the quiet clock and racing a renewal; an open chat without messages stays on; more paused places than the limit; image changed while off; GitHub switched off → key gone; a killed place closed as `interrupted`; `connect bridge` stops the place; `mc install jq` as the agent, a bad name and other `sudo` refused, program there after off and gone after renewal; `exec` round trip through the socket proxy measured |
+| P5 | manager: template, socket folder, start/pause/off/renew/delete, the lock, outside check, Files, `mc install` and the wrapper, reconcile after restart | throwaway places: pause; off → message; a message racing the quiet clock and racing a renewal; an open chat without messages stays on; a viewer racing the quiet clock; Turn off now while watched; two starts for the last free place; more paused places than the limit; image changed while off; GitHub switched off → key gone; a killed place closed as `interrupted`; `connect bridge` stops the place; `mc install jq` as the agent, a bad name and other `sudo` refused, program there after off and gone after renewal; `exec` round trip through the socket proxy measured |
 | P6 | the chat finds its place; starting and waiting lines; way back "read only" | the operator's click path on a phone, DE and EN |
 | P7 | disk guard (folders and writable layers) and the 30-day rule | live before day 30; low disk refuses a start; a folder with unsaved git work and Files stay |
 
