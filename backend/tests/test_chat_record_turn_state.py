@@ -311,6 +311,116 @@ async def test_each_chat_of_one_agent_reads_its_own_session(host_home, flag_on, 
     assert rows[str(chat.id)]["turnState"] == "idle"
 
 
+def _omp_session(folder: Path, native: str, stop: str, *, age: float, ended: bool = True) -> Path:
+    lines = [_o_head(), _o_user("u1", T.format(0), "Go")] + ([_o_answer("a1", T.format(1), "Done.", stop)] if ended else [])
+    return _write(folder / f"2026-01-01T00-00-00_{native}.jsonl", lines, age=age)
+
+
+def test_the_list_does_not_read_every_session_of_the_agent(tmp_path, monkeypatch):
+    """The list is loaded with every page: a further chat's file is looked up
+    by its id, the default chat's is the newest that is not pinned. Going
+    through the whole folder took a second for 337 sessions."""
+    import dataclasses
+    from types import SimpleNamespace
+
+    from app.services import chat_record_import, chat_turn_state, omp_chat, transcript_adapters
+
+    folder = tmp_path / "--workspace--"
+    for n in range(30):
+        _omp_session(folder, f"old-{n}", "stop", age=5000 + n)
+    _omp_session(folder, "default-1", "stop", age=100)
+    newest = _omp_session(folder, "further-1", "stop", age=5, ended=False)
+    agent = SimpleNamespace(id="a", slug="alpha", harness="omp")
+    adapter = dataclasses.replace(
+        transcript_adapters.adapter_for(agent),
+        resolve_transcript_dir=lambda _a: tmp_path,
+        find_active_session=lambda _d: (newest, {}),
+        transcript_allowed=lambda _a, _p: True,
+    )
+    monkeypatch.setattr(transcript_adapters, "adapter_for", lambda _a: adapter)
+    looked: list[Path] = []
+    real = omp_chat.is_task_session
+    monkeypatch.setattr(omp_chat, "is_task_session", lambda p: looked.append(p) or real(p))
+
+    def _row(cid, default, native):
+        return {"id": cid, "harness": "omp", "default": default, "native": native, "rows": [], "row_natives": set()}
+
+    out = chat_turn_state._resolve([
+        {"agent": agent, "pinned": {"further-1"}, "chats": [_row("d", True, None), _row("f", False, "further-1")]}
+    ])
+    assert out["f"]["state"] == "busy"  # its own file
+    assert out["d"]["state"] == "idle"  # the newest that is not pinned
+    assert len(looked) <= 4
+    assert chat_record_import.newest_session_file(adapter, tmp_path / "none", without=set()) is None
+
+
+def test_a_session_is_as_new_as_the_copy_that_counts(tmp_path):
+    """omp keeps two files of one session. The bridge's copy counts, also for
+    its age: omp's own file being newer does not put the session first."""
+    from types import SimpleNamespace
+
+    from app.services.chat_record_import import newest_session_file, session_files
+    from app.services.transcript_adapters import adapter_for
+
+    folder = tmp_path / "--workspace--"
+    adapter = adapter_for(SimpleNamespace(harness="omp"))
+
+    def bridge(native: str, age: float) -> Path:
+        head = {**_o_head(), "bridge": "acp"}
+        return _write(folder / ".mc" / f"2026-01-01T00-00-00_{native}.jsonl", [head, _o_user("u1", T.format(0), "Go")], age=age)
+
+    _omp_session(folder, "a", "stop", age=10)
+    bridge("a", 200)
+    b = bridge("b", 100)
+    assert newest_session_file(adapter, tmp_path, without=()) == b == session_files(adapter, tmp_path)[-1]
+    # The one that counts is gone in the meantime: the next one, not nothing.
+    b.unlink()
+    assert newest_session_file(adapter, tmp_path, without=()) == session_files(adapter, tmp_path)[-1]
+
+
+def test_a_copy_that_vanishes_leaves_the_other_one(tmp_path, monkeypatch):
+    """One of the two files of a session goes while the folder is read: the
+    session is still there, by its other file."""
+    from types import SimpleNamespace
+
+    from app.services import omp_chat
+    from app.services.chat_record_import import newest_session_file
+    from app.services.transcript_adapters import adapter_for
+
+    folder = tmp_path / "--workspace--"
+    head = {**_o_head(), "bridge": "acp"}
+    lines = [head, _o_user("u1", T.format(0), "Go")]
+    gone = _write(folder / ".mc" / "2026-01-01T00-00-00_a.jsonl", lines, age=10)
+    left = _write(folder / ".mc" / "2026-01-01T00-00-01_a.jsonl", lines, age=20)
+    _omp_session(folder, "old", "stop", age=500)
+    real = omp_chat.is_task_session
+
+    def reads(path):
+        if path == gone:
+            path.unlink(missing_ok=True)
+            raise FileNotFoundError(path)
+        return real(path)
+
+    monkeypatch.setattr(omp_chat, "is_task_session", reads)
+    assert newest_session_file(adapter_for(SimpleNamespace(harness="omp")), tmp_path, without=()) == left
+
+
+def test_a_file_with_nothing_but_commands_is_no_session(tmp_path):
+    from types import SimpleNamespace
+
+    from app.services.chat_record_import import session_file_named, session_files
+    from app.services.transcript_adapters import adapter_for
+    from tests.test_transcript_chat_sessions import _PROBE_SESSION_LINES
+
+    adapter = adapter_for(SimpleNamespace(harness="claude"))
+    folder = tmp_path / "-home-agent"  # the only place such a file was ever written
+    real = _write(folder / "y.jsonl", TURN)
+    (folder / "x.jsonl").write_text("\n".join(_PROBE_SESSION_LINES) + "\n", encoding="utf-8")
+    assert session_files(adapter, folder) == [real]
+    assert session_file_named(adapter, folder, "x") is None
+    assert session_file_named(adapter, folder, "y") == real
+
+
 async def test_recorded_session_path_is_used(host_home, flag_on, make_agent, auth_client):
     """A chat whose session the record already knows (e.g. after a switch
     to another harness) reads that file."""

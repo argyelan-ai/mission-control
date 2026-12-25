@@ -33,6 +33,7 @@ import argparse
 import asyncio
 import logging
 import time
+from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -106,6 +107,63 @@ def session_files(adapter: Any, tdir: Path) -> list[Path]:
 
         files = [p for p in tdir.glob("*.jsonl") if p.is_file() and not is_command_only_session(p)]
     return sorted(files, key=lambda p: p.stat().st_mtime)
+
+
+def _reading(adapter: Any) -> tuple[tuple[str, ...], Callable[[Path], bool], Callable[[Path], Path]]:
+    """What ``session_files`` goes by: where files lie, which are no chat,
+    and which copy of a session counts."""
+    if adapter.name == "omp":
+        from app.services import omp_chat
+
+        return omp_chat._SESSION_GLOBS, omp_chat.is_task_session, omp_chat.bridge_sibling
+    from app.services.transcript_chat import is_command_only_session
+
+    return ("*.jsonl",), is_command_only_session, lambda path: path
+
+
+def newest_session_file(adapter: Any, tdir: Path, *, without: Container[str]) -> Path | None:
+    """The newest of ``session_files`` whose native id is not in ``without``,
+    without looking into every session of the agent. A session is as new as
+    the copy of it that counts, which is never newer than its newest file: so
+    the walk goes back from there and ends once no older one can win."""
+    if not tdir.is_dir():
+        return None
+    patterns, skipped, preferred = _reading(adapter)
+    found: list[tuple[float, Path]] = []
+    for path in {p for pattern in patterns for p in tdir.glob(pattern)}:
+        try:
+            found.append((path.stat().st_mtime, path))
+        except OSError:
+            continue  # gone since the folder was read
+    best: tuple[float, Path] | None = None
+    seen: set[str] = set()
+    for at, path in sorted(found, reverse=True):
+        if best is not None and at <= best[0]:
+            break
+        native = adapter.session_id_for(path)
+        if native in seen or native in without:
+            continue
+        try:
+            if not path.is_file() or skipped(path):
+                continue
+            counts = preferred(path)
+            when = counts.stat().st_mtime
+        except OSError:
+            continue  # the other copy of it may still be there
+        seen.add(native)
+        if best is None or when > best[0]:
+            best = (when, counts)
+    return best[1] if best else None
+
+
+def session_file_named(adapter: Any, tdir: Path, native: str) -> Path | None:
+    """The file in ``tdir`` itself that is named after ``native``, if
+    ``session_files`` would list it."""
+    _patterns, skipped, preferred = _reading(adapter)
+    path = tdir / f"{Path(native).name}.jsonl"
+    if not path.is_file() or adapter.session_id_for(path) != native or skipped(path):
+        return None
+    return preferred(path)
 
 
 def further_chat_root(agent: Any, adapter: Any, chat_id: Any) -> Path | None:
