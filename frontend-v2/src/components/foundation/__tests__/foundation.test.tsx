@@ -83,6 +83,16 @@ describe.each([["desktop", false], ["phone", true]] as const)("overlays, %s", (_
   });
 });
 
+describe("a small popover on the phone", () => {
+  it.each([[true, false], [false, true]])("small=%s: a sheet over a scrim? %s", async (small, sheet) => {
+    setPhone(true);
+    render(<Popover small={small} title="Menu" trigger={<Button>Open</Button>}>x</Popover>);
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByRole("dialog", { name: "Menu" });
+    expect(!!screen.queryByTestId("overlay-backdrop")).toBe(sheet);
+  });
+});
+
 describe("EffortSlider", () => {
   it("offers exactly the reported levels, in words", () => {
     render(<EffortSlider levels={["low", "high", "max"]} value="high" onValueChange={() => {}} />);

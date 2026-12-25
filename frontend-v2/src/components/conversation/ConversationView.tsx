@@ -17,6 +17,7 @@ import { useChat } from "@/lib/chatCore/useChat";
 import type { Transport } from "@/lib/chatCore/transport";
 import { ALL_CHATS_HREF } from "@/lib/chatLinks";
 import { formatClockTime } from "@/lib/clockTime";
+import { useWaitingBack } from "@/components/layout/useWaitingBack";
 import { LineButton } from "./LineButton";
 import { Composer } from "./Composer";
 import { Context, hasContext } from "./ModelRow";
@@ -159,10 +160,19 @@ export interface ConversationViewProps {
   draft?: { transport: () => Transport; lead?: ReactNode };
 }
 
+/** The same back as every page's (BackToOverview), as the round button of a chat. */
+function Back({ onBack }: { onBack: () => void }) {
+  const { waits, label } = useWaitingBack();
+  return (
+    <Button variant="secondary" size="icon" aria-label={label} onClick={onBack} className="relative size-11 rounded-full hairline md:hidden">
+      <IconChevronLeft aria-hidden className="size-5" stroke={STROKE} />
+      {waits ? <span data-testid="back-dot" aria-hidden className="absolute top-2 right-2 size-2 rounded-full bg-ui-warn" /> : null}
+    </Button>
+  );
+}
+
 function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs, draft: unmade }: ConversationViewProps) {
   const t = useTranslations("conversation");
-  // One word for one thing: the same back as every page's (BackToOverview).
-  const tCockpit = useTranslations("cockpit");
   const { session, chat } = useChat(chatId, unmade?.transport);
   const draft = useDraft(session, chat);
   const quoteInField = useCallback((text: string) => draft.quote(text), [draft.quote]);
@@ -209,7 +219,7 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs, d
           it; the thread fades out under the row instead. From md up nothing of this applies. */}
       <div aria-hidden className="h-inset-top max-md:min-h-2" />
       <header className="flex h-11 shrink-0 items-center gap-3 px-4 md:h-12 md:gap-1 md:pr-3 md:pl-6 md:hairline-b [@container_view_(max-height:20rem)]:h-8 [@container_view_(max-height:12rem)]:hidden">
-        {onBack ? <Button variant="secondary" size="icon" aria-label={tCockpit("backToOverview")} onClick={onBack} className="size-11 rounded-full hairline md:hidden"><IconChevronLeft aria-hidden className="size-5" stroke={STROKE} /></Button> : null}
+        {onBack ? <Back onBack={onBack} /> : null}
         <h1 title={title} className="min-w-0 flex-1 truncate text-lg font-semibold md:px-0 md:text-sm md:font-medium">{title || <span className="sr-only">{t(chat.store.gone ? "notAvailable" : chat.loadFailed ? "untitled" : "loading")}</span>}</h1>
         {ring || actions ? <div className="flex shrink-0 items-center md:contents max-md:h-11 max-md:rounded-full max-md:bg-ui-secondary max-md:px-1 max-md:hairline empty:hidden">{ring}{actions}</div> : null}
       </header>

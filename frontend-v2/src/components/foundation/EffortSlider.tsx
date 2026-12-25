@@ -34,9 +34,11 @@ export interface EffortSliderProps {
    *  is tapped. While dragging only `onValueChange` is called, so a caller that
    *  sends something sends it once. Without it every change is final. */
   onCommit?: (level: string) => void;
+  /** Little width: only the chosen level is named, between the two ends. */
+  narrow?: boolean;
 }
 
-export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowing, disabled, onCommit }: EffortSliderProps) {
+export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowing, disabled, onCommit, narrow }: EffortSliderProps) {
   const t = useTranslations("sessions");
   const word = useEffortWord();
   const moved = useRef<string | null>(null);
@@ -129,6 +131,13 @@ export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowi
           className="absolute inset-y-0 m-0 h-full cursor-pointer opacity-0 disabled:cursor-default"
         />
       </div>
+      {narrow ? (
+        <div aria-hidden className="mx-2.5 grid grid-cols-[1fr_auto_1fr] gap-2 text-xs text-ui-muted-foreground">
+          <span>{t("effortFaster")}</span>
+          <span className="ui-effort-word font-medium">{known ? word(value) : null}</span>
+          <span className="text-right">{t("effortSmarter")}</span>
+        </div>
+      ) : (
       <div aria-hidden className="relative mx-5 h-8 text-xs touch:h-11">
         {levels.map((l, i) => (
           <button key={l} type="button" tabIndex={-1} disabled={disabled} onClick={() => {
@@ -140,6 +149,7 @@ export function EffortSlider({ levels, value, onValueChange, defaultLevel, flowi
           </button>
         ))}
       </div>
+      )}
     </div>
   );
 }

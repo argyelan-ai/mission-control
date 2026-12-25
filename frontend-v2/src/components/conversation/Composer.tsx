@@ -28,7 +28,10 @@ import { DictationActions, DictationAnnounce, DictationLine, DictationRow, LiveM
 import { browserPlatform } from "./dictationPlatform";
 import { useDictation } from "./useDictation";
 import { useSpeechPrefs } from "@/lib/speechPrefs";
+import { usePhone } from "@/components/foundation/Overlay";
+import { ComposerMenu, PlanPill } from "./ComposerMenu";
 import { Model } from "./ModelRow";
+import { usePlan, type Plan } from "./usePlan";
 import type { Draft } from "./useDraft";
 import { LocalPicture, isPicture } from "./Picture";
 import { clock, fileReason } from "./format";
@@ -201,21 +204,12 @@ function Files({ draft, chat }: { draft: Draft; chat: ChatSnapshot }) {
   );
 }
 
-function PlanSwitch({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
+function PlanSwitch({ plan }: { plan: Plan }) {
   const t = useTranslations("conversation.composer");
   const modes = useTranslations("chat.mode");
-  const mode = chat.store.state?.mode;
-  /** In a chat that has not begun it starts the agent's program first. */
-  const [asking, setAsking] = useState(false);
-  const other = mode?.options.find((o) => o.value !== "plan");
-  if (!mode || !other || !mode.options.some((o) => o.value === "plan")) return null;
-  const on = mode.value === "plan";
   return (
-    <Button variant="ghost" size="sm" className="@max-[10rem]:px-0 @max-[10rem]:touch:px-0" aria-pressed={on} title={mode.value === null ? undefined : t(on ? "planOn" : "planOff")} disabled={asking || chat.timeline.since !== null} onClick={() => {
-      setAsking(true);
-      void session.setMode(on ? other.value : "plan").finally(() => setAsking(false));
-    }}>
-      {asking ? <Spinner className="size-3" /> : <IconListCheck aria-hidden className="hidden @max-[27rem]:block" stroke={STROKE} />}
+    <Button variant="ghost" size="sm" className="@max-[10rem]:px-0 @max-[10rem]:touch:px-0" aria-pressed={plan.on} title={plan.known ? t(plan.on ? "planOn" : "planOff") : undefined} disabled={plan.disabled} onClick={plan.toggle}>
+      {plan.asking ? <Spinner className="size-3" /> : <IconListCheck aria-hidden className="hidden @max-[27rem]:block" stroke={STROKE} />}
       <span className="@max-[27rem]:sr-only">{modes("plan")}</span>
     </Button>
   );
@@ -270,6 +264,8 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const commandDone = useRef<{ start: number; word: string | null } | null>(null);
   const caretAtRef = useRef<number | null>(null);
   const [answering, setAnswering] = useState(false);
+  const phone = usePhone();
+  const plan = usePlan(session, chat);
   /** How much of the page is in sight: the keyboard takes its part. */
   const [inSight, setInSight] = useState(0);
   useEffect(() => {
@@ -380,6 +376,21 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     setCommand(null);
     caretAtRef.current = out.caret;
     type(out.text);
+  };
+  /** The same list as after typing a "/": in front of what is written already. */
+  const openCommands = () => {
+    const el = field.current;
+    if (!el) return;
+    const begun = findSlashToken(draft.text, 1);
+    commandDone.current = null;
+    setMention(null);
+    setCommandIndex(0);
+    setCommandPicked(false);
+    el.focus({ preventScroll: true });
+    setCommand(begun ?? { start: 0, end: 1, query: "" });
+    if (begun) return el.setSelectionRange(1, 1);
+    caretAtRef.current = 1;
+    type(`/${draft.text && !/^\s/.test(draft.text) ? " " : ""}${draft.text}`);
   };
   // The answer arrived, only its confirmation did not: the entry shows it.
   const arrived = aim ? chat.answered.get(aim.key) : undefined;
@@ -681,7 +692,9 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
             draft.attach([...(e.target.files ?? [])]);
             e.target.value = "";
           }} />
-          {can?.attachments?.length === 0 ? null : (
+          {phone && !dictating ? (
+            <ComposerMenu onAttach={can?.attachments?.length === 0 ? undefined : () => picker.current?.click()} onCommands={openCommands} plan={plan} />
+          ) : can?.attachments?.length === 0 ? null : (
             <Button variant="ghost" size="icon" aria-label={t("composer.attach")} title={t("composer.attach")} onClick={() => picker.current?.click()}><IconPlus aria-hidden stroke={STROKE} /></Button>
           )}
           {dictating ? (
@@ -691,8 +704,8 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
             </>
           ) : (
             <>
-          <PlanSwitch session={session} chat={chat} />
-          <Model session={session} chat={chat} />
+          {!plan ? null : !phone ? <PlanSwitch plan={plan} /> : plan.on ? <PlanPill plan={plan} /> : null}
+          <Model session={session} chat={chat} tight={!!plan?.on} />
           <span className="flex-1" />
           <MicButton dict={dict} />
           {showStop ? (

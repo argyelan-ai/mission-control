@@ -1488,6 +1488,8 @@
       "new": "Start a new, empty chat"
     },
     "effortLevel": "Effort level",
+    "effortFaster": "Faster",
+    "effortSmarter": "Smarter",
     "effortNotReported": "Not reported",
     "effortLevelCurrent": "Effort level: {level}",
     "effortLevelLocked": "Effort level: {level} (not switchable)",
@@ -6991,6 +6993,11 @@
       "question_gone": "The question is not there as you saw it. Please look at it once more."
     },
     "composer": {
+      "more": "More for this message",
+      "attachFile": "Attach file",
+      "planFirst": "Plan first",
+      "planEnd": "Turn plan mode off",
+      "modelTitle": "Model",
       "effortOff": "Thinking off",
       "placeholder": "Message the agent …",
       "send": "Send",

@@ -3,7 +3,8 @@
 /**
  * Dialog and Popover of Style A. One API each, two shapes: on a phone both are
  * a sheet from the bottom (swipe down, tap outside or Esc closes it), on the
- * desktop a centred dialog or a panel anchored to its trigger.
+ * desktop a centred dialog or a panel anchored to its trigger. A `small`
+ * popover is that panel on the phone too.
  *
  * All of them render into document.body (DESIGN.md, Portal rule) and therefore
  * carry `ui-scope` themselves — outside the scope the tokens do not exist.
@@ -186,17 +187,32 @@ export function Dialog(props: OverlayProps) {
   );
 }
 
-export function Popover({ side = "top", align = "start", ...props }: OverlayProps & { side?: "top" | "bottom"; align?: "start" | "center" | "end" }) {
+export interface PopoverProps extends OverlayProps {
+  side?: "top" | "bottom";
+  align?: "start" | "center" | "end";
+  /** A narrow panel at its trigger, on the phone too: a short menu. */
+  small?: boolean;
+  /** What the trigger stands in (a selector): the panel opens above all of it
+   *  and covers none of it. */
+  clear?: string;
+}
+
+export function Popover({ side = "top", align = "start", small, clear, ...props }: PopoverProps) {
   const phone = usePhone();
-  if (phone) return <Sheet {...props} />;
+  const button = useRef<HTMLButtonElement>(null);
+  if (phone && !small) return <Sheet {...props} />;
+  const gap = () => {
+    const around = clear ? button.current?.closest(clear) : null;
+    return around ? 8 + Math.max(0, button.current!.getBoundingClientRect().top - around.getBoundingClientRect().top) : 8;
+  };
   const { title, hideTitle, trigger, open, onOpenChange, className, children } = props;
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={(next) => onOpenChange?.(next)}>
-      {trigger ? <PopoverPrimitive.Trigger render={trigger} /> : null}
+      {trigger ? <PopoverPrimitive.Trigger ref={button} render={trigger} /> : null}
       <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Positioner side={side} align={align} sideOffset={8} collisionPadding={8} className="z-100">
-          <PopoverPrimitive.Popup className={cn(OVERLAY_WINDOW, POP, "max-h-(--available-height) w-[390px] max-w-(--available-width) origin-(--transform-origin) overflow-y-auto p-4", className)}>
-            <PopoverPrimitive.Title className={hideTitle ? "sr-only" : "mb-3 text-sm font-medium"}>{title}</PopoverPrimitive.Title>
+        <PopoverPrimitive.Positioner side={side} align={align} sideOffset={clear ? gap : 8} collisionPadding={8} className="z-100">
+          <PopoverPrimitive.Popup className={cn(OVERLAY_WINDOW, POP, "max-h-(--available-height) w-[390px] max-w-(--available-width) origin-(--transform-origin) overflow-y-auto p-4", small && "w-68 rounded-2xl", className)}>
+            <PopoverPrimitive.Title className={hideTitle ? "sr-only" : small ? "mb-2 text-sm text-ui-muted-foreground" : "mb-3 text-sm font-medium"}>{title}</PopoverPrimitive.Title>
             {children}
           </PopoverPrimitive.Popup>
         </PopoverPrimitive.Positioner>

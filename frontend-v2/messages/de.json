@@ -1488,6 +1488,8 @@
       "new": "Neuen, leeren Chat beginnen"
     },
     "effortLevel": "Denktiefe",
+    "effortFaster": "Schneller",
+    "effortSmarter": "Gründlicher",
     "effortNotReported": "Nicht gemeldet",
     "effortLevelCurrent": "Denktiefe: {level}",
     "effortLevelLocked": "Denktiefe: {level} (nicht umschaltbar)",
@@ -6991,6 +6993,11 @@
       "question_gone": "Die Frage steht nicht mehr so da, wie du sie gesehen hast. Bitte schau sie nochmals an."
     },
     "composer": {
+      "more": "Mehr für diese Nachricht",
+      "attachFile": "Datei anhängen",
+      "planFirst": "Erst planen",
+      "planEnd": "Plan-Modus ausschalten",
+      "modelTitle": "Modell",
       "effortOff": "Denken aus",
       "placeholder": "Nachricht an den Agenten …",
       "send": "Senden",
