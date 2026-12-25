@@ -637,11 +637,17 @@ class PlaceManager:
     async def reconcile(self) -> None:
         """Rows and containers made to agree (worker start, every minute)."""
         if not self._enabled():
-            for row in await self._rows(*HOLDS):
+            rows = await self._rows(*HOLDS)
+            for row in rows:
                 async with self._locks.place(row.id, wait=False) as got:
                     if got and await self._stop(row.id):
                         await self._set(row.id, state="off")
                         logger.info("place_off place=%s why=setting_off", row.id)
+            if rows:
+                try:
+                    await self._send_list()  # the guard lets go of them too
+                except _Fail:
+                    pass
             return
         listing = await self._docker(["ps", "-a", "--filter", f"label={self._label}",
                                       "--format", "{{.Names}}\t{{.State}}"])
@@ -705,9 +711,10 @@ class PlaceManager:
                 await self._sleep(2)
         except _Fail as exc:
             logger.warning("place_start_failed place=%s reason=%s", place_id, exc.reason)
-        if await self._stop(place_id):  # else it is still on, and says so
-            await self._set(place_id, state="off")
-            logger.warning("place_ended_by_itself place=%s now=off", place_id)
+        # A refused stop leaves it failed: the next look stops what still runs.
+        now = "off" if await self._stop(place_id) else "failed"
+        await self._set(place_id, state=now)
+        logger.warning("place_ended_by_itself place=%s now=%s", place_id, now)
 
     async def run_forever(self, interval: float) -> None:  # pragma: no cover - worker loop
         while True:

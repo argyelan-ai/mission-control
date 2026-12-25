@@ -356,6 +356,7 @@ async def test_setting_off_turns_everything_off(tmp_path, redis):
     enabled["on"] = False
     assert (await manager.ensure_on(a)).status == "disabled"
     await manager.reconcile()
+    assert guard.served == [], "the guard lets go of them too"
     assert {(await row(a)).state, (await row(b)).state} == {"off"}
     assert docker.status(manager.name(a)) == docker.status(manager.name(b)) == "exited"
     calls = len(docker.calls)
@@ -428,9 +429,10 @@ async def _a_refused_stop(rig, state):
     await manager.reconcile()
     assert not refusals and docker.status(name) == "running"
     assert (await row(pid)).state != "off"
-    if state == "starting":
-        await manager.reconcile()
-        assert (await row(pid)).state == "off" and docker.status(name) == "exited"
+    await manager.reconcile()
+    assert docker.status(name) == "exited"
+    assert (await row(pid)).state == ("off" if state == "starting" else "failed")
+    assert (await manager.ensure_on(pid)).status == "ready", "the next message starts it again"
 
 
 async def test_a_place_that_ended_while_paused_is_off_and_not_started(rig):
