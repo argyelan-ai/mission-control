@@ -14,12 +14,13 @@
  *   A number nobody reported is left out, never guessed. A breakdown by part
  *   is not asked of the program: its `/context` ends a turn that runs.
  *
- * On a phone the word "Plan" is a symbol, so that the model's name can be read.
+ * On a phone the model and its effort are one button with one small panel.
  * With too little room (a very large font) the effort and the ring go first,
  * and the model's name last; its logo stays.
  */
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { IconChevronDown } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { EffortSlider } from "@/components/foundation/EffortSlider";
 import { Popover, usePhone } from "@/components/foundation/Overlay";
@@ -37,7 +38,7 @@ const CONFIRM_MS = 8_000;
 /** "Off" by itself says nothing beside the name of a model. */
 const OFF = new Set(["none", "off"]);
 
-export function Model({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
+export function Model({ session, chat, tight = false }: { session: ChatSession; chat: ChatSnapshot; /** Something else stands in the row (phone). */ tight?: boolean }) {
   const t = useTranslations("conversation.composer");
   const state = chat.store.state;
   // Before the first message there is no state to confirm: it says what it will run.
@@ -45,6 +46,7 @@ export function Model({ session, chat }: { session: ChatSession; chat: ChatSnaps
   const name = shortModelName(model);
   // On the phone the ring stands in the header (ConversationView), once.
   const phone = usePhone();
+  if (phone) return model ? <ModelButton session={session} chat={chat} name={name ?? model} tight={tight} /> : null;
   return (
     <>
       {model ? (
@@ -54,7 +56,7 @@ export function Model({ session, chat }: { session: ChatSession; chat: ChatSnaps
         </span>
       ) : null}
       {model ? <Effort session={session} chat={chat} /> : null}
-      {phone ? null : <Context state={state} />}
+      <Context state={state} />
     </>
   );
 }
@@ -69,7 +71,8 @@ interface Asked {
   phase: "sending" | "waiting";
 }
 
-function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
+/** The level of a chat, the choice that is under way, and the panel for both. */
+function useEffort(session: ChatSession, chat: ChatSnapshot, narrow = false) {
   const t = useTranslations("conversation");
   const word = useEffortWord();
   const state = chat.store.state;
@@ -111,8 +114,6 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
     if (result && result.kind !== "slow") setOpen(true);
   }, [result]);
 
-  // The program said nothing about effort at all: nothing to show.
-  if (!state?.effort) return null;
   const label = confirmed ? (OFF.has(confirmed) ? t("composer.effortOff") : word(confirmed)) : t("effort.title");
 
   const locked = state?.canSend === false || state?.paused === true ? "locked" : state?.settingsFrom === "agent" ? "notYet" : null;
@@ -143,28 +144,25 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
           ? t(confirmed ? "effort.slow" : "effort.slowUnknown", { level: word(confirmed) })
           : null;
 
-  return (
-    <Popover
-      title={t("effort.title")}
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) {
-          setResult(null);
-          setDraft(null);
-        }
-      }}
-      trigger={
-        <Button variant="ghost" size="sm" aria-label={confirmed ? t("effort.change", { level: label }) : t("effort.changeUnknown")} aria-busy={asked ? true : undefined} className="text-ui-muted-foreground @max-xs:hidden">
-          {asked ? <Spinner className="size-3" /> : null}
-          {label}
-        </Button>
+  return {
+    /** The program said something about effort. */
+    reported: !!state?.effort,
+    confirmed,
+    label,
+    asked: !!asked,
+    open,
+    onOpenChange: (next: boolean) => {
+      setOpen(next);
+      if (!next) {
+        setResult(null);
+        setDraft(null);
       }
-    >
+    },
+    panel: (
       <div className="flex flex-col gap-2 pb-2">
         <p className="text-sm text-ui-muted-foreground">{t("effort.hint")}</p>
         {levels.length ? (
-          <EffortSlider levels={levels.map((l) => l.value)} value={draft ?? asked?.level ?? confirmed ?? undefined} onValueChange={setDraft} onCommit={(l) => void choose(l)} disabled={!!locked || !!asked} />
+          <EffortSlider narrow={narrow} levels={levels.map((l) => l.value)} value={draft ?? asked?.level ?? confirmed ?? undefined} onValueChange={setDraft} onCommit={(l) => void choose(l)} disabled={!!locked || !!asked} />
         ) : (
           <p className="text-sm text-ui-muted-foreground">{t("effort.unknownLevels")}</p>
         )}
@@ -172,6 +170,63 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
         {working && !locked ? <p className="text-sm text-ui-muted-foreground">{t("effort.running")}</p> : null}
         {note ? <p role="status" className={cn("text-sm", asked ? "text-ui-muted-foreground" : "text-ui-warn")}>{note}</p> : null}
       </div>
+    ),
+  };
+}
+
+function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
+  const t = useTranslations("conversation");
+  const { reported, confirmed, label, asked, open, onOpenChange, panel } = useEffort(session, chat);
+  if (!reported) return null;
+  return (
+    <Popover
+      title={t("effort.title")}
+      open={open}
+      onOpenChange={onOpenChange}
+      trigger={
+        <Button variant="ghost" size="sm" aria-label={confirmed ? t("effort.change", { level: label }) : t("effort.changeUnknown")} aria-busy={asked ? true : undefined} className="text-ui-muted-foreground @max-xs:hidden">
+          {asked ? <Spinner className="size-3" /> : null}
+          {label}
+        </Button>
+      }
+    >
+      {panel}
+    </Popover>
+  );
+}
+
+function ModelButton({ session, chat, name, tight }: { session: ChatSession; chat: ChatSnapshot; name: string; tight: boolean }) {
+  const t = useTranslations("conversation");
+  const { reported, confirmed, label, asked, open, onOpenChange, panel } = useEffort(session, chat, true);
+  const harness = chat.store.state?.harness;
+  const said = [t("composer.model", { name }), reported ? (confirmed ? t("effort.change", { level: label }) : t("effort.changeUnknown")) : null].filter(Boolean).join(", ");
+  return (
+    <Popover
+      small
+      clear="[data-composer]"
+      title={t("composer.modelTitle")}
+      open={open}
+      onOpenChange={onOpenChange}
+      trigger={
+        <Button variant="ghost" size="sm" aria-label={said} aria-busy={asked ? true : undefined} className="min-w-0 shrink gap-1.5 rounded-full @max-[14rem]:px-0 @max-[14rem]:touch:px-0">
+          {asked ? <Spinner className="size-3 shrink-0" /> : harness ? <HarnessIcon harness={harness} size={15} className="shrink-0" /> : null}
+          <span className="min-w-0 truncate text-ui-foreground @max-[14rem]:sr-only">{name}</span>
+          {confirmed && !tight ? <span className="shrink-0 @max-xs:hidden">{label}</span> : null}
+          <IconChevronDown aria-hidden className="size-3.5 @max-[14rem]:hidden" stroke={1.75} />
+        </Button>
+      }
+    >
+      <p className="flex items-center gap-2.5 text-base">
+        {harness ? <HarnessIcon harness={harness} size={18} className="shrink-0" /> : null}
+        <span className="min-w-0 wrap-anywhere">{name}</span>
+      </p>
+      {reported ? (
+        <>
+          <div aria-hidden className="my-3 hairline-b" />
+          <p className="mb-2 text-sm text-ui-muted-foreground">{t("effort.title")}</p>
+          {panel}
+        </>
+      ) : null}
     </Popover>
   );
 }
