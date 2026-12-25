@@ -32,6 +32,8 @@ JSONType = JSON().with_variant(JSONB(), "postgresql")
 class Chat(SQLModel, table=True):
     __tablename__ = "chats"
     __table_args__ = (
+        # One place belongs to one chat; the link stands only here.
+        UniqueConstraint("place_id", name="uq_chats_place"),
         # One DEFAULT chat per agent (migration 0229; before: one chat per
         # agent) — the importer and the live sink route every session that no
         # other chat pinned into it, so it must never fork.
@@ -60,6 +62,11 @@ class Chat(SQLModel, table=True):
     title: str = Field(max_length=200)
     owner_user_id: uuid.UUID | None = Field(default=None, foreign_key="users.id", nullable=True)
     project_id: uuid.UUID | None = Field(default=None, foreign_key="projects.id", nullable=True)
+    #: The chat's own computer (ADR-121). None = it runs in its agent's
+    #: container, as every chat did before.
+    place_id: uuid.UUID | None = Field(
+        default=None, foreign_key="places.id", nullable=True, ondelete="SET NULL"
+    )
     workspace_path: str | None = None
     harness: str | None = Field(default=None, max_length=40)
     runtime_id: uuid.UUID | None = Field(default=None, foreign_key="runtimes.id", nullable=True)

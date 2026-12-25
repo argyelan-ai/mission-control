@@ -564,6 +564,9 @@ class Settings(BaseSettings):
     # (chat_sessions.writer = "core"). Needs CHAT_RECORD_ENABLED. Env
     # CHAT_CORE_MODE. Goes 30 days after the switch (ADR-117 §10).
     chat_core_mode: Literal["off", "shadow", "on"] = "off"
+    # A place per chat (ADR-121): new chats get a place of their own. Env
+    # PLACES_PER_CHAT; nothing reads it before the manager is built.
+    places_per_chat: bool = False
     # Do the omp agents write a chat journal (docs/specs/chat-journal.md)?
     # Env OMP_ACP_CHAT_JOURNAL. The containers read the same line of .env
     # themselves (compose_renderer); MC needs the value for sealed places,

@@ -5,6 +5,7 @@ from app.models.approval import Approval
 from app.models.board import Board, PlannerMessage, Project
 from app.models.install_log import InstallLog
 from app.models.chat import ChatMessage
+from app.models.chat_place import ChatPlace  # noqa: F401
 from app.models.chat_record import Chat, ChatEvent, ChatSentAnswer, ChatSentMessage, ChatSession, ChatMove, ChatSetAside, ChatStop, ChatWordsKept  # noqa: F401
 from app.models.comms import CommsConversation, CommsCursor, CommsGuestCard, CommsSession  # noqa: F401
 from app.models.content import ContentPipeline
