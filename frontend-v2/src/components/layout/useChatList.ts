@@ -9,7 +9,7 @@ import { buildChatList, sectionChats, type ChatListSections } from "@/lib/chatLi
 import { useInbox } from "@/hooks/useInbox";
 
 /**
- * The chats of the drawer and the desktop column, loaded once. The query keys
+ * The chats of the overview and the desktop column, loaded once. The query keys
  * are the sessions page's own (`["agents", "docker-sessions"]`, …), so on the
  * chat page React Query serves one set of requests to both. Approvals and
  * head questions come from `useInbox` — the same source as the tab badge, so

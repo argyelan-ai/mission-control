@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+vi.mock("@/components/layout/useNavBadges", () => ({ useNavBadges: () => ({ waiting: 0, olderWaiting: 0, inbox: 0 }) }));
+vi.mock("@/hooks/useNavLayout", () => ({ useNavLayout: () => ({ layout: { main: [], more: [], off: [] } }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/sessions",
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), back: vi.fn() }),

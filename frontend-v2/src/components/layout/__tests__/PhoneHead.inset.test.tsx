@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { PhoneHead } from "../PhoneHead";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ back: vi.fn(), replace: vi.fn() }) }));
+vi.mock("../useNavBadges", () => ({ useNavBadges: () => ({ waiting: 0, olderWaiting: 0, inbox: 0 }) }));
+vi.mock("@/hooks/useNavLayout", () => ({ useNavLayout: () => ({ layout: { main: [], more: [], off: [] } }) }));
 
 const src = join(__dirname, "../../..");
 const classes = (el: Element) => el.className.split(/\s+/);

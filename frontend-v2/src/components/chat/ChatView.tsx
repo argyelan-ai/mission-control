@@ -154,7 +154,7 @@ const TOUCH_TARGET = "min-w-touch min-h-touch -m-1";
 export const MOBILE_HEADER_METRICS = {
   headerPaddingLeft: 4, // pl-1
   headerPaddingRight: 8, // pr-2
-  control: 36, // Drawer-Knopf, "…"
+  control: 36, // back arrow, "…"
   gap: 8, // gap-2
 } as const;
 

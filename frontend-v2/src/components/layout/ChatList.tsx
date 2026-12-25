@@ -285,7 +285,7 @@ function Section({
   /** Show how many rows the section has beside its label ("Waiting for you"). */
   count?: boolean;
   live: ReadonlyMap<string, LiveLine>;
-  /** Stands at the right end of the section label (the drawer's "+"). */
+  /** Stands at the right end of the section label (the overview's "+"). */
   action?: ReactNode;
   entries: ChatListEntry[];
   activeKey: string | null;
@@ -338,7 +338,7 @@ function Section({
 }
 
 /**
- * The chat list of the shell — the same list in the phone drawer and in the
+ * The chat list of the shell — the same list in the phone's overview and in the
  * desktop column (operator decision 2026-11-18, variant A's menu):
  * "Waiting for you", "Pinned", "Today", "Earlier". A calm list: title and
  * time, one muted dot for state, no boxes and no runtime badges. The caller
@@ -554,7 +554,7 @@ export function useRowActions(activeKey: string | null) {
   return { run, dialogs };
 }
 
-/** `headerAction` (phone drawer: the "+") stands at the right end of the
+/** `headerAction` (phone overview: the "+") stands at the right end of the
  *  first section label; with no chats at all it gets a "Chats" row of its own. */
 export function ChatList({ onNavigate, headerAction = null }: { onNavigate?: () => void; headerAction?: ReactNode }) {
   const t = useTranslations("cockpit");

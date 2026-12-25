@@ -13,6 +13,7 @@ import { useLabel } from "@/extensionPoints/useLabel";
 import { useAppStore } from "@/lib/store";
 import { api, type RecordChat, type RecordSearchHit } from "@/lib/api";
 import { chatRowTime, type ChatListEntry } from "@/lib/chatList";
+import { hopTo } from "@/lib/chatHistory";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useChatList } from "@/components/layout/useChatList";
 import { useVoiceContext } from "@/components/voice/VoiceWidget";
@@ -89,8 +90,8 @@ function useDebounced(value: string, ms: number): string {
 
 /**
  * The search box (concept "Neuer Chat und Suche", P5) — ⌘K / Ctrl-K and the
- * search row of the desktop column; on the phone the magnifier in the chat
- * drawer, full screen. Empty = the recent chats (pinned first). Typing =
+ * search row of the desktop column; on the phone the magnifier in the
+ * overview head, full screen. Empty = the recent chats (pinned first). Typing =
  * Chats (title + agent, in the browser) → In messages (the record's search,
  * from 3 letters, 250 ms after typing stops) → Commands → Pages. An agent
  * opens its chat; its settings are the row's second action.
@@ -130,13 +131,13 @@ function PaletteLayer({ onClose }: { onClose: () => void }) {
 
   const navigate = useCallback(
     (href: string) => {
-      router.push(href);
+      hopTo(router, href);
       onClose();
     },
     [router, onClose],
   );
 
-  // ── Chats: the chat list's own rows (drawer + desktop column) ────────────
+  // ── Chats: the chat list's own rows (overview + desktop column) ────────────
   const { waiting, today, earlier } = useChatList();
   const entries = useMemo(() => [...waiting, ...today, ...earlier], [waiting, today, earlier]);
   const { data: record } = useQuery({

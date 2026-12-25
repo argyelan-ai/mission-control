@@ -86,7 +86,7 @@ export function useNavLayout(): NavLayoutState {
     initialData: () => readCache(userId),
     // The browser copy is only a placeholder: always ask the server once.
     initialDataUpdatedAt: 0,
-    // Column, drawer and More share this query; one read a minute is plenty.
+    // Column, overview and More share this query; one read a minute is plenty.
     staleTime: 60_000,
     retry: false,
     refetchOnWindowFocus: false,

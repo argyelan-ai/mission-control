@@ -21,6 +21,7 @@ import { LastNightCard } from "@/components/night/LastNightCard";
 import { DailyMetricsCard } from "@/components/home/DailyMetricsCard";
 import { JourneysLine } from "@/components/home/JourneysLine";
 import { homeAlertsToBanner } from "@/lib/homeAlerts";
+import { hopTo } from "@/lib/chatHistory";
 import { C, sectionVariants, getGreetingKey, bentoMediaStyles } from "@/components/homepage/colors";
 
 export default function Page() {
@@ -130,7 +131,7 @@ function HomePage() {
             <CreateTaskModal
               activeBoardId={activeBoardId}
               agents={agents}
-              onOpenTask={(id) => router.push(`/tasks?task=${encodeURIComponent(id)}`)}
+              onOpenTask={(id) => hopTo(router, `/tasks?task=${encodeURIComponent(id)}`)}
             />
           </div>
         </div>

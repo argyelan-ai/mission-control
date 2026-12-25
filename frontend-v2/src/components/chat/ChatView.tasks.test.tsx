@@ -14,6 +14,8 @@ import type { AgentWithState } from "./TerminalPanel";
 import type { ChatTasksResponse, MessageEvent, TaskStepRow, TaskStepsResponse } from "@/lib/chatTypes";
 import { at, stub, TASK_ID, TASK_ID_2 } from "./taskSteps/__tests__/fixtures";
 
+vi.mock("@/components/layout/useNavBadges", () => ({ useNavBadges: () => ({ waiting: 0, olderWaiting: 0, inbox: 0 }) }));
+vi.mock("@/hooks/useNavLayout", () => ({ useNavLayout: () => ({ layout: { main: [], more: [], off: [] } }) }));
 vi.mock("@/hooks/useChatStream", () => ({ useChatStream: vi.fn() }));
 vi.mock("@/hooks/useHeadTranscript", () => ({
   useHeadTranscript: vi.fn(() => ({

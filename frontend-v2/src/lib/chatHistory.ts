@@ -187,6 +187,24 @@ export function leaveForOverview(router: { back: () => void; replace: (href: str
   else router.replace(CHATS_HREF, { scroll: false });
 }
 
+/** Step to a page from inside the app: on the phone by `pageHop` (a step to
+ *  another page replaces it, the overview pops back to it, a chat is pushed),
+ *  on the desktop everything is pushed. */
+export function hopTo(
+  router: { push: (href: string) => void; replace: (href: string, opts?: { scroll?: boolean }) => void; back: () => void },
+  target: string,
+): void {
+  if (!isPhoneViewport()) {
+    router.push(target);
+    return;
+  }
+  const from = `${window.location.pathname}${window.location.search}`;
+  const hop = pageHop(from, target);
+  if (hop === "replace") router.replace(target);
+  else if (hop === "overview") leaveForOverview(router, from);
+  else router.push(target);
+}
+
 /** The route before the current one was the chats list (the sessions page
  *  naming no chat and no draft). */
 export function cameFromChatList(): boolean {
