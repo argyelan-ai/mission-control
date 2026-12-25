@@ -435,6 +435,23 @@ async def _a_refused_stop(rig, state):
     assert (await manager.ensure_on(pid)).status == "ready", "the next message starts it again"
 
 
+async def test_a_place_started_after_the_listing_is_not_taken_for_a_crashed_one(rig):
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    name, real = manager.name(pid), manager._docker
+
+    async def old_listing(args):
+        if args[0] == "ps":  # made a moment before the place was there
+            return places.Ran(0, "")
+        return await real(args)
+
+    manager._docker = old_listing
+    docker.calls.clear()
+    await manager.reconcile()
+    assert (await row(pid)).state == "on" and docker.status(name) == "running"
+    assert not {"start", "stop", "run"} & {c[0] for c in docker.calls}
+
+
 async def test_a_place_that_ended_while_paused_is_off_and_not_started(rig):
     """The machine restarted: nothing was running in it, so nothing to close."""
     manager, docker, daemon, guard, clock, runtime = rig

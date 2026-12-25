@@ -56,6 +56,7 @@ HOLDS = ("starting", "on", "paused")
 READY_TRIES = 2
 READY_WAIT_S = 30.0
 TURN_END_WAIT_S = 300.0
+LIVE = ("running", "paused", "restarting")  # Docker's words for a container that is there
 STOP_WAIT_S = 10
 WATCH_S = 60
 PLACE_UID = 999  # the image's agent user (docker/omp-bridge/Dockerfile, measured)
@@ -679,8 +680,13 @@ class PlaceManager:
         row = await self._row(place_id)
         if row is None:
             return
-        live = status in ("running", "paused", "restarting")
         try:
+            if row.state in ("on", "paused") and status not in LIVE:
+                # The listing is older than the lock: a place that started in
+                # between is on and healthy, not crashed. Look again.
+                doc = await self._inspect(place_id)
+                status = ((doc or {}).get("State") or {}).get("Status")
+            live = status in LIVE
             if row.state == "starting":  # its start died with its process
                 if await self._stop(place_id):  # else: the next look tries again
                     await self._set(place_id, state="off")
