@@ -399,7 +399,13 @@ class PlaceManager:
         previous = row.state
         try:
             if row.state in ("on", "paused"):
-                doc = await self._inspect(place_id)
+                try:
+                    doc = await self._inspect(place_id)
+                except _Fail as exc:
+                    # Docker did not answer: a turn may be running in there.
+                    # Not knowing is no reason to stop it; try again later.
+                    logger.warning("place_look_failed place=%s reason=%s", place_id, exc.reason)
+                    return Outcome("deferred", exc.reason)
                 status = ((doc or {}).get("State") or {}).get("Status")
                 if status == "paused":
                     ran = await self._docker(["unpause", self.name(place_id)])
@@ -565,7 +571,10 @@ class PlaceManager:
         async with self._locks.place(place_id):
             return await self._renew_locked(place_id)
 
-    async def _renew_locked(self, place_id: uuid.UUID) -> Outcome:
+    async def _renew_locked(self, place_id: uuid.UUID, github: bool | None = None) -> Outcome:
+        """``github``: the new switch, written only once the old container is
+        gone. Before that the row, the key and the container still agree, so
+        a renewal put off by a drain changes nothing."""
         row = await self._row(place_id)
         if row is None:
             return Outcome("gone")
@@ -573,6 +582,8 @@ class PlaceManager:
             return Outcome("refused", "busy")
         try:
             await self._remove(place_id)
+            if github is not None:
+                await self._switch_github(place_id, github)
             if row.state in ("on", "paused", "starting"):
                 return await self._start_locked(place_id, row.state)
         except docker_gateway.DockerDeferred:
@@ -589,14 +600,16 @@ class PlaceManager:
             row = await self._row(place_id)
             if row is None:
                 return Outcome("gone")
-            if row.state == "on" and is_busy(await self._daemon(self.name(place_id))):
-                return Outcome("refused", "busy")
-            await self._set(place_id, github=on)
-            if not on:
-                _remove_tree(self.key_file(place_id).parent)
             if not self._enabled():
+                # nothing runs; the next start compares the mounts
+                await self._switch_github(place_id, on)
                 return Outcome("disabled")
-            return await self._renew_locked(place_id)
+            return await self._renew_locked(place_id, github=on)
+
+    async def _switch_github(self, place_id: uuid.UUID, on: bool) -> None:
+        await self._set(place_id, github=on)
+        if not on:
+            _remove_tree(self.key_file(place_id).parent)
 
     async def delete(self, place_id: uuid.UUID) -> Outcome:
         """The chat is gone: container, token, row and omp folder go. Work and

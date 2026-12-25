@@ -223,6 +223,63 @@ async def test_github_key_only_while_switched_on(rig):
     assert not any("ghp_place_test_value" in a for c in docker.calls for a in c)
 
 
+async def test_a_github_switch_put_off_by_a_drain_changes_nothing(rig):
+    """Else the running container no longer fits its row, and the next look
+    stops it in the middle of a turn."""
+    manager, docker, daemon, guard, clock, runtime = rig
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        await upsert_secret_by_key(s, "github_token", "ghp_place_test_value", provider="github")
+    pid = await make_place(runtime, github=True)
+    assert (await manager.ensure_on(pid)).status == "ready"
+    docker.drained = True
+    assert (await manager.set_github(pid, False)).status == "deferred"
+    assert (await row(pid)).github is True and manager.key_file(pid).exists()
+    docker.drained = False
+    await manager.reconcile()
+    assert (await row(pid)).state == "on" and docker.status(manager.name(pid)) == "running"
+    assert (await manager.set_github(pid, False)).status == "ready"
+    assert (await row(pid)).github is False and not manager.key_file(pid).exists()
+
+
+async def test_a_place_docker_cannot_describe_is_left_running(rig):
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    real = manager._docker
+
+    async def silent(args):
+        if args[:2] == ["container", "inspect"]:
+            return places.Ran(125, "", "timeout")
+        return await real(args)
+
+    manager._docker = silent
+    docker.calls.clear()
+    got = await manager.ensure_on(pid)
+    await manager.reconcile()
+    assert (got.status, got.reason) == ("deferred", "inspect_failed")
+    assert (await row(pid)).state == "on" and docker.status(manager.name(pid)) == "running"
+    assert "stop" not in [c[0] for c in docker.calls]
+
+
+async def test_pause_itself_refuses_a_busy_place(rig):
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    clock.forward(places.QUIET_PAUSE_S + 1)
+    daemon.states[manager.name(pid)] = {"ok": True, "busy": True}
+    got = await manager.pause(pid)
+    assert (got.status, got.reason) == ("refused", "busy") and docker.status(manager.name(pid)) == "running"
+
+
+async def test_watch_waits_for_the_place(rig):
+    """It must not say "somebody looks" to a place that is just going off."""
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    async with manager._locks.place(pid):
+        waiting = asyncio.create_task(manager.watch(pid))
+        done, _ = await asyncio.wait({waiting}, timeout=0.1)
+        assert not done and not await manager.watched(pid)
+    assert await asyncio.wait_for(waiting, 2)
+
+
 async def test_renew_keeps_the_folders_and_delete_does_not_follow_links(rig, tmp_path):
     manager, docker, daemon, guard, clock, runtime = rig
     (pid,) = await _on(manager, runtime)
