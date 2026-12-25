@@ -185,6 +185,118 @@ it("an answer written into the field is sent by the operator too", async () => {
 /** A scroll event of the browser, without anything else before the next frame. */
 const event = () => fireEvent.scroll(document.querySelector("[data-scroller]")!);
 
+describe("the way to the end out of a view that still glides", () => {
+  const scroller = () => document.querySelector<HTMLElement>("[data-scroller]")!;
+  /** As iOS does it: after a flick every frame writes its own place over whatever was
+   *  set, until the box cannot scroll. */
+  const flick = async (from: number) => {
+    fireEvent.touchMove(scroller());
+    await scrollTo(from);
+    let at = from;
+    const step = () => {
+      if (scroller().style.overflowY === "hidden") return;
+      at -= 20;
+      top = at;
+      fireEvent.scroll(scroller());
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  const toEnd = () => fireEvent.click(screen.getByRole("button", { name: en.conversation.toEnd }));
+
+  it("one tap stops the glide, goes to the end and stays there", async () => {
+    await show();
+    await flick(1500);
+    await tick(100);
+    expect(top).toBeLessThan(1500);
+    toEnd();
+    // Longer than the jump holds the end: the glide itself has to be over.
+    await tick(1000);
+    expect(top).toBe(end());
+    expect(screen.queryByRole("button", { name: en.conversation.toEnd })).toBeNull();
+    await grow(200);
+    expect(top).toBe(end());
+  });
+
+  it("the box can scroll again right after", async () => {
+    await show();
+    await scrollTo(1000);
+    toEnd();
+    expect(scroller().style.overflowY).toBe("hidden");
+    await tick(100);
+    expect(scroller().style.overflowY).toBe("");
+  });
+
+  it("a last piece of the glide that comes after the tap does not count as going up", async () => {
+    await show();
+    fireEvent.touchMove(scroller());
+    await scrollTo(1500);
+    toEnd();
+    await scrollTo(1480);
+    expect(top).toBe(end());
+  });
+
+  it("a new finger right after the jump is the reader again", async () => {
+    await show();
+    await scrollTo(1000);
+    toEnd();
+    await tick(100);
+    fireEvent.touchMove(scroller());
+    await scrollTo(1800);
+    expect(top).toBe(1800);
+    await grow(100);
+    expect(top).toBe(1800);
+  });
+});
+
+describe("just after a jump to the end", () => {
+  const scroller = () => document.querySelector<HTMLElement>("[data-scroller]")!;
+  const jump = async () => {
+    await show();
+    await scrollTo(1000);
+    fireEvent.click(screen.getByRole("button", { name: en.conversation.toEnd }));
+  };
+
+  it("what is left of a glide after the two frames is brought back, and only for a moment", async () => {
+    await jump();
+    await tick(100);
+    expect(scroller().style.overflowY).toBe("");
+    await scrollTo(2100);
+    expect(top).toBe(end());
+    await tick(600);
+    await scrollTo(1500);
+    expect(top).toBe(1500);
+  });
+
+  it("a finger that only taps ends it: what then moves the view is not taken back", async () => {
+    await jump();
+    await tick(100);
+    fireEvent.pointerDown(document.querySelector("section[data-turn] button")!, { pointerId: 1, pointerType: "touch" });
+    await scrollTo(1900);
+    expect(top).toBe(1900);
+  });
+
+  it("a finger in the two frames without scrolling gets the scroller back at once", async () => {
+    await jump();
+    expect(scroller().style.overflowY).toBe("hidden");
+    fireEvent.touchMove(scroller());
+    expect(scroller().style.overflowY).toBe("");
+    await scrollTo(1700);
+    await tick(100);
+    expect(top).toBe(1700);
+  });
+
+  it("a row opened by keyboard keeps its place", async () => {
+    await jump();
+    height += 100;
+    const before = top;
+    fireEvent.click(document.querySelector("section[data-turn] button")!);
+    fireEvent.scroll(scroller());
+    await tick();
+    expect(top).toBe(before);
+  });
+});
+
 describe("what the browser moves is not the reader", () => {
   it("the field is measured and the answer grows before the scroll event: it goes on following", async () => {
     await show();
@@ -655,6 +767,19 @@ describe("a card that waits, while something writes without a pause", () => {
     expect(top).toBe(end());
     await grow(100);
     expect(top).toBe(end());
+  });
+
+  it("holds its place again right after a jump to the end", async () => {
+    await open({ type: "permission", ...yes });
+    await grow(300);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${en.conversation.toEnd}`) }));
+    await tick(50);
+    await scrollTo(top);
+    const before = place();
+    await grow(100);
+    fireEvent.scroll(document.querySelector("[data-scroller]")!);
+    await tick();
+    expect(place()).toBe(before);
   });
 
   it("while it stands there the way to the end stays offered, also when the browser tells of its own scrolling", async () => {
