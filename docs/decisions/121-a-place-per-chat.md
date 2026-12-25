@@ -76,9 +76,9 @@ Measured:
   request, nobody watching. **Watching** = an open live stream of this chat,
   kept as a lease that expires when the stream ends; taking it takes the lock,
   so it cannot slip in between check and stop. **Turn off now** is the
-  operator's word: it skips the watching check, never a running turn. Sending first brings a
-  paused **or off** place to ready, so no `docker exec` hits a sleeping one
-  (today: HTTP 502, `routers/agent_chat.py`). **[A]** A Postgres advisory lock (P5).
+  operator's word: it skips the watching check, never a running turn. Sending
+  first brings a paused **or off** place to ready, so no `docker exec` hits a
+  sleeping one (today: HTTP 502, `routers/agent_chat.py`). **[A]** A Postgres advisory lock (P5).
 - **D3 [O].** All places busy: a chat waits ("Waiting for a free computer —
   N chats are working") and starts by itself. **[A]** First limit: 6 places
   that hold memory, **on and paused counted together**, in about 5.5 GiB
@@ -135,14 +135,15 @@ instead of scanning for them and needs no addresses (Alternatives).
   fixed subnets beside the fixed `cdpnet`. No database, Redis or vector store
   by network: a fault under place load leaves the sealed guard running, and a
   hole in `CONNECT` does not sit next to the database.
-- **Profile `place`.** Internet through `CONNECT` and plain proxy requests:
+- **Profile `place`.** Internet through `CONNECT` (port 443 only) and plain
+  proxy requests (port 80 only), any other port refused:
   resolve once, check **every** address with `address_classify.py`, connect
   to exactly that address. Private, tailnet, link-local and host addresses
   are refused, fixed and never a parameter (ADR-114 §5); a home-network
   switch later needs its own ADR. `mc`: a reviewed list of method + exact
   path, as in ADR-114, never a prefix; dot segments and encoded slashes are
   refused, everything not listed too (`/api/v1/internal/*` above all). `model`: the address from the runtime registry for
-  this chat. A torn model stream is closed hard toward the place and logged
+  this chat, and only the inference calls (method + exact path). A torn model stream is closed hard toward the place and logged
   as `model_stream_torn`. One audit line per request (ADR-114 §6).
 - **Start check, every start.** Inside, before the harness: every interface
   but `lo` down without address, routing tables empty, a call through the
@@ -192,7 +193,10 @@ MC's own `docker exec -u 0` holds the five (for §8).
 
 `~/.mc/places/<id>/work` → `/workspace` and `~/.mc/places/<id>/omp`
 (sessions, journal) live until cleanup; the chat's files folder →
-`/workspace/files` as long as the chat. No place starts below 30 GB free on
+`/workspace/files` as long as the chat. **What a place wrote is hostile to
+  the host:** a link in these folders can point at another chat. MC opens
+  files there (Files, attachments, journal, cleanup) without following links
+  and only below the place's own folder. No place starts below 30 GB free on
 the host or 10 GB in Docker; a card above 5 GB per place **[A]**. After 30
 days unused a place's folders go (never unsaved git work, never Files without
 the operator's yes) — **live before the first place is 30 days old.**
@@ -207,7 +211,9 @@ without root, and MC does the root part:
 
 - `mc install <package>` asks MC (an agent route through the guard, under the
   place lock); MC checks the name, logs it, and runs `apt-get install` as
-  root through `docker exec -u 0`. Debian sources, through the socket.
+  root through `docker exec -u 0`. Debian sources, through the socket. It
+  never asks (`noninteractive`) and has a time limit; at the limit, on Turn
+  off, on delete and after a backend restart MC ends it and frees the lock.
 - A `sudo` / `apt` wrapper in the image sends `sudo apt-get install x`,
   `sudo apt install x` and `apt install x` there; any other `sudo` is refused
   with one sentence that says what works.
@@ -241,8 +247,8 @@ clean nights; the old way stays until then.
 | P1 | `places`, `chats.place_id`, setting (off); the only migration | up and down; nothing changes with the setting off |
 | P2 | place token, own chats only (the missing place check), held by the guard | token of place A refused on a chat of place B and on every route outside the short list of §5; sabotage: drop the check → red |
 | P3 | image place mode: forwarder, proxy variables, placeholder token, no shared env file, inside check | `docker inspect` shows no secret; forwarder killed → container exits |
-| P4 | place guard service on its two networks; profile `place`; a socket per place without restart; torn-stream rule — **after the entry gate of §4** | allow/deny matrix with every address form and IPv6, and with `/internal/*` as dot segments, encoded and doubled slashes; the guard cannot reach the database or Redis; real omp against a probe model that hangs up |
-| P5 | manager: template, socket folder, start/pause/off/renew/delete, the lock, outside check, Files, `mc install` and the wrapper, reconcile after restart | throwaway places: pause; off → message; a message racing the quiet clock and racing a renewal; an open chat without messages stays on; a viewer racing the quiet clock; Turn off now while watched; two starts for the last free place; more paused places than the limit; image changed while off; GitHub switched off → key gone; a killed place closed as `interrupted`; `connect bridge` stops the place; `mc install jq` as the agent, a bad name and other `sudo` refused, program there after off and gone after renewal; `exec` round trip through the socket proxy measured |
+| P4 | place guard service on its two networks; profile `place`; a socket per place without restart; torn-stream rule — **after the entry gate of §4** | allow/deny matrix with every address form and IPv6, and with `/internal/*` as dot segments, encoded and doubled slashes; `CONNECT` to port 22 and a model path outside inference refused; the guard cannot reach the database or Redis; real omp against a probe model that hangs up |
+| P5 | manager: template, socket folder, start/pause/off/renew/delete, the lock, outside check, Files, `mc install` and the wrapper, reconcile after restart | throwaway places: pause; off → message; a message racing the quiet clock and racing a renewal; an open chat without messages stays on; a viewer racing the quiet clock; Turn off now while watched; two starts for the last free place; a link to another place's folder is not followed, by reading, writing or deleting; a package that never finishes is ended; more paused places than the limit; image changed while off; GitHub switched off → key gone; a killed place closed as `interrupted`; `connect bridge` stops the place; `mc install jq` as the agent, a bad name and other `sudo` refused, program there after off and gone after renewal; `exec` round trip through the socket proxy measured |
 | P6 | the chat finds its place; starting and waiting lines; way back "read only" | the operator's click path on a phone, DE and EN |
 | P7 | disk guard (folders and writable layers) and the 30-day rule | live before day 30; low disk refuses a start; a folder with unsaved git work and Files stay |
 
