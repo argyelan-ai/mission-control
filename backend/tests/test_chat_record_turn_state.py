@@ -378,6 +378,33 @@ def test_a_session_is_as_new_as_the_copy_that_counts(tmp_path):
     assert newest_session_file(adapter, tmp_path, without=()) == session_files(adapter, tmp_path)[-1]
 
 
+def test_a_copy_that_vanishes_leaves_the_other_one(tmp_path, monkeypatch):
+    """One of the two files of a session goes while the folder is read: the
+    session is still there, by its other file."""
+    from types import SimpleNamespace
+
+    from app.services import omp_chat
+    from app.services.chat_record_import import newest_session_file
+    from app.services.transcript_adapters import adapter_for
+
+    folder = tmp_path / "--workspace--"
+    head = {**_o_head(), "bridge": "acp"}
+    lines = [head, _o_user("u1", T.format(0), "Go")]
+    gone = _write(folder / ".mc" / "2026-01-01T00-00-00_a.jsonl", lines, age=10)
+    left = _write(folder / ".mc" / "2026-01-01T00-00-01_a.jsonl", lines, age=20)
+    _omp_session(folder, "old", "stop", age=500)
+    real = omp_chat.is_task_session
+
+    def reads(path):
+        if path == gone:
+            path.unlink(missing_ok=True)
+            raise FileNotFoundError(path)
+        return real(path)
+
+    monkeypatch.setattr(omp_chat, "is_task_session", reads)
+    assert newest_session_file(adapter_for(SimpleNamespace(harness="omp")), tmp_path, without=()) == left
+
+
 def test_a_file_with_nothing_but_commands_is_no_session(tmp_path):
     from types import SimpleNamespace
 

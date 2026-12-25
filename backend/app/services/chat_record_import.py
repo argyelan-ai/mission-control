@@ -143,14 +143,14 @@ def newest_session_file(adapter: Any, tdir: Path, *, without: Container[str]) ->
         native = adapter.session_id_for(path)
         if native in seen or native in without:
             continue
-        seen.add(native)
         try:
             if not path.is_file() or skipped(path):
                 continue
             counts = preferred(path)
             when = counts.stat().st_mtime
         except OSError:
-            continue
+            continue  # the other copy of it may still be there
+        seen.add(native)
         if best is None or when > best[0]:
             best = (when, counts)
     return best[1] if best else None
