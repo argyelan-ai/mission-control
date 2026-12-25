@@ -2312,7 +2312,6 @@ class ChatSession:
         return model_alias.hide_aliases(options, aliases, keep=self._resolve_selector())
 
     def close(self) -> None:
-        acp_chat_title.MAKER.cancel(only=self)  # a try for this chat ends with it
         with self._lock:
             self._closed = True
             self._not_again_locked()
@@ -2321,6 +2320,8 @@ class ChatSession:
             for sink in {id(s): s for s in [*self._copies_waiting, self._sink] if s is not None}.values():
                 if not sink.retry():
                     logger.error("the chat copy misses its last %d line(s)", len(sink._waiting))
+        # A try for this chat ends with it; after `_closed`, so that none begins behind this.
+        acp_chat_title.MAKER.cancel(only=self)
         if moving is not None:
             self._give_up_move(moving, _MOVE_STOPPED)
         if pump is not None:
