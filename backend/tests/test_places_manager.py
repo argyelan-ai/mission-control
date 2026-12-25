@@ -399,6 +399,40 @@ async def test_a_place_that_ended_by_itself_is_started_once_and_turned_off(rig):
     assert (await row(pid)).state == "off" and docker.status(name) == "exited"
 
 
+async def test_a_left_start_is_off_only_when_its_container_stopped(rig):
+    await _a_refused_stop(rig, "starting")
+
+
+async def test_a_crashed_place_is_off_only_when_its_container_stopped(rig):
+    await _a_refused_stop(rig, "on")
+
+
+async def _a_refused_stop(rig, state):
+    """Docker refuses the stop once: the row does not say off over a running
+    container, and the next look ends it."""
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    name = manager.name(pid)
+    if state == "on":
+        docker.containers[name]["State"]["Status"] = "exited"
+    await manager._set(pid, state=state)
+    real, refusals = manager._docker, [1]
+
+    async def refuses_once(args):
+        if args[0] == "stop" and refusals:
+            refusals.pop()
+            return places.Ran(1, "", "context deadline exceeded")
+        return await real(args)
+
+    manager._docker = refuses_once
+    await manager.reconcile()
+    assert not refusals and docker.status(name) == "running"
+    assert (await row(pid)).state != "off"
+    if state == "starting":
+        await manager.reconcile()
+        assert (await row(pid)).state == "off" and docker.status(name) == "exited"
+
+
 async def test_a_place_that_ended_while_paused_is_off_and_not_started(rig):
     """The machine restarted: nothing was running in it, so nothing to close."""
     manager, docker, daemon, guard, clock, runtime = rig

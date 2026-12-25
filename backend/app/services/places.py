@@ -676,9 +676,9 @@ class PlaceManager:
         live = status in ("running", "paused", "restarting")
         try:
             if row.state == "starting":  # its start died with its process
-                await self._stop(place_id)
-                await self._set(place_id, state="off")
-                logger.warning("place_start_left place=%s now=off", place_id)
+                if await self._stop(place_id):  # else: the next look tries again
+                    await self._set(place_id, state="off")
+                    logger.warning("place_start_left place=%s now=off", place_id)
             elif row.state in ("on", "paused") and live:
                 if await self._check(place_id, self._template(place_id, row.github, {}), None):
                     await self._set(place_id, state="failed")
@@ -705,9 +705,9 @@ class PlaceManager:
                 await self._sleep(2)
         except _Fail as exc:
             logger.warning("place_start_failed place=%s reason=%s", place_id, exc.reason)
-        await self._stop(place_id)
-        await self._set(place_id, state="off")
-        logger.warning("place_ended_by_itself place=%s now=off", place_id)
+        if await self._stop(place_id):  # else it is still on, and says so
+            await self._set(place_id, state="off")
+            logger.warning("place_ended_by_itself place=%s now=off", place_id)
 
     async def run_forever(self, interval: float) -> None:  # pragma: no cover - worker loop
         while True:
