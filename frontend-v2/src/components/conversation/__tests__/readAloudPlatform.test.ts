@@ -61,6 +61,46 @@ describe("the request", () => {
   });
 });
 
+describe("hearing an answer again", () => {
+  const signal = new AbortController().signal;
+  const say = (text: string, language = "en") => browserSpeech.speak(text, { language, signal });
+
+  it("asks once and plays the same sound the second time", async () => {
+    const blob = new Blob(["again"]);
+    callBlob.mockResolvedValueOnce(blob);
+    expect(await say("again")).toBe(blob);
+    expect(await say("again")).toBe(blob);
+    expect(callBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it("another text or another language is asked for", async () => {
+    callBlob.mockImplementation(async () => new Blob(["x"]));
+    await say("one");
+    await say("two");
+    await say("one", "de");
+    expect(callBlob).toHaveBeenCalledTimes(3);
+  });
+
+  it("a failure is not kept: the next tap asks again", async () => {
+    const blob = new Blob(["ok"]);
+    callBlob.mockRejectedValueOnce(new Error("service_off")).mockResolvedValueOnce(blob);
+    await expect(say("flaky")).rejects.toThrow("service_off");
+    expect(await say("flaky")).toBe(blob);
+  });
+
+  it("keeps four sounds and lets go of the one unused for longest", async () => {
+    callBlob.mockImplementation(async () => new Blob(["x"]));
+    for (const t of ["a", "b", "c", "d"]) await say(t);
+    await say("a"); // used again: now "b" is the oldest
+    await say("e"); // "b" falls out
+    expect(callBlob).toHaveBeenCalledTimes(5);
+    await say("a");
+    expect(callBlob).toHaveBeenCalledTimes(5);
+    await say("b");
+    expect(callBlob).toHaveBeenCalledTimes(6);
+  });
+});
+
 describe("the sound element", () => {
   it("starts a sound inside unlock itself: that is what the tap allows", () => {
     browserSpeech.unlock();

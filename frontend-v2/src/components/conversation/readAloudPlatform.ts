@@ -56,7 +56,19 @@ function unlock(): Player {
   };
 }
 
-export const browserSpeech: SpeechPlatform = {
-  unlock,
-  speak: (text, { language, signal }) => callBlob(PATH, { method: "POST", body: JSON.stringify({ text, language }), signal }, SPEAK_TIMEOUT_MS),
-};
+/** How many answers keep their sound, so that hearing one again starts at once.
+ *  A long answer is about 5 MB. Only in this page's memory: a reload forgets it. */
+const KEPT = 4;
+const kept = new Map<string, Blob>();
+
+async function speak(text: string, { language, signal }: { language: string; signal: AbortSignal }): Promise<Blob> {
+  const key = `${language}\n${text}`;
+  const blob = kept.get(key) ?? (await callBlob(PATH, { method: "POST", body: JSON.stringify({ text, language }), signal }, SPEAK_TIMEOUT_MS));
+  // Last used goes to the end; the one unused for longest falls out.
+  kept.delete(key);
+  kept.set(key, blob);
+  if (kept.size > KEPT) kept.delete(kept.keys().next().value as string);
+  return blob;
+}
+
+export const browserSpeech: SpeechPlatform = { unlock, speak };
