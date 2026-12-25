@@ -195,11 +195,9 @@ export interface PopoverProps extends OverlayProps {
   /** What the trigger stands in (a selector): the panel opens above all of it
    *  and covers none of it. */
   clear?: string;
-  /** Where the focus goes on closing; by default back to the trigger. */
-  finalFocus?: () => boolean | HTMLElement | null;
 }
 
-export function Popover({ side = "top", align = "start", small, clear, finalFocus, ...props }: PopoverProps) {
+export function Popover({ side = "top", align = "start", small, clear, ...props }: PopoverProps) {
   const phone = usePhone();
   const button = useRef<HTMLButtonElement>(null);
   if (phone && !small) return <Sheet {...props} />;
@@ -213,7 +211,7 @@ export function Popover({ side = "top", align = "start", small, clear, finalFocu
       {trigger ? <PopoverPrimitive.Trigger ref={button} render={trigger} /> : null}
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Positioner side={side} align={align} sideOffset={clear ? gap : 8} collisionPadding={8} className="z-100">
-          <PopoverPrimitive.Popup finalFocus={finalFocus} className={cn(OVERLAY_WINDOW, POP, "max-h-(--available-height) w-[390px] max-w-(--available-width) origin-(--transform-origin) overflow-y-auto p-4", small && "w-68 rounded-2xl", className)}>
+          <PopoverPrimitive.Popup className={cn(OVERLAY_WINDOW, POP, "max-h-(--available-height) w-[390px] max-w-(--available-width) origin-(--transform-origin) overflow-y-auto p-4", small && "w-68 rounded-2xl", className)}>
             <PopoverPrimitive.Title className={hideTitle ? "sr-only" : small ? "mb-2 text-sm text-ui-muted-foreground" : "mb-3 text-sm font-medium"}>{title}</PopoverPrimitive.Title>
             {children}
           </PopoverPrimitive.Popup>

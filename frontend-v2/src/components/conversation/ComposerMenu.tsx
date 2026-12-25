@@ -4,7 +4,7 @@
  * The phone's [+] beside the message field: a small menu with what can be added
  * to a message, and plan mode. The desktop has room for these in the row.
  */
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { IconChevronRight, IconListCheck, IconPaperclip, IconPlus, IconSlash, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
@@ -32,8 +32,6 @@ export interface ComposerMenuProps {
 export function ComposerMenu({ onAttach, onCommands, plan }: ComposerMenuProps) {
   const t = useTranslations("conversation");
   const [open, setOpen] = useState(false);
-  /** The message field took the focus: closing must not take it away again. */
-  const toField = useRef(false);
   return (
     <Popover
       small
@@ -41,11 +39,7 @@ export function ComposerMenu({ onAttach, onCommands, plan }: ComposerMenuProps) 
       hideTitle
       title={t("composer.more")}
       open={open}
-      onOpenChange={(next) => {
-        if (next) toField.current = false;
-        setOpen(next);
-      }}
-      finalFocus={() => !toField.current}
+      onOpenChange={setOpen}
       className="p-1.5"
       trigger={<Button variant="ghost" size="icon" aria-label={t("composer.more")}><IconPlus aria-hidden stroke={STROKE} /></Button>}
     >
@@ -56,7 +50,6 @@ export function ComposerMenu({ onAttach, onCommands, plan }: ComposerMenuProps) 
         setOpen(false);
       }}>{t("composer.attachFile")}</Action> : null}
       <Action icon={<IconSlash aria-hidden className={ICON} stroke={STROKE} />} onClick={() => {
-        toField.current = true;
         onCommands();
         setOpen(false);
       }}><span className="flex-1">{t("commands.label")}</span><IconChevronRight aria-hidden className="size-4 shrink-0 text-ui-muted-foreground" stroke={STROKE} /></Action>

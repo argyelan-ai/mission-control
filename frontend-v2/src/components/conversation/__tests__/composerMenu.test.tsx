@@ -91,6 +91,18 @@ describe("the menu", () => {
     click.mockRestore();
   });
 
+  it("a tap into the message field closes it and leaves the caret there", async () => {
+    await show();
+    await openMenu();
+    fireEvent.pointerDown(field());
+    fireEvent.mouseDown(field());
+    field().focus();
+    fireEvent.click(field());
+    await tick(400);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(field()).toHaveFocus();
+  });
+
   it("offers no file where the chat takes none", async () => {
     server.state = doc(1, { capabilities: { attachments: [] } });
     await show();
@@ -188,6 +200,25 @@ describe("the model button", () => {
     await tick();
     expect(setEffort.mock.calls).toEqual([["high"]]);
     expect(row().getByRole("button", { name: MODEL })).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("a choice under way outlives turning the phone", async () => {
+    const setEffort = vi.fn(() => new Promise<void>(() => {}));
+    transport = server.transport({ setEffort });
+    let turned = () => {};
+    let phone = true;
+    vi.stubGlobal("matchMedia", (query: string) => ({ get matches() { return phone && query.includes("max-width"); }, addEventListener: (_: string, fn: () => void) => { if (query.includes("max-width")) { const before = turned; turned = () => { before(); fn(); }; } }, removeEventListener() {} }));
+    await show();
+    fireEvent.click(row().getByRole("button", { name: MODEL }));
+    await tick();
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "2" } });
+    fireEvent.pointerUp(screen.getByRole("slider"));
+    await tick();
+    phone = false;
+    act(() => turned());
+    await tick();
+    expect(row().getByRole("button", { name: "Effort Medium, change" })).toHaveAttribute("aria-busy", "true");
+    expect(setEffort).toHaveBeenCalledTimes(1);
   });
 
   it("shows the model alone when nothing is known of effort", async () => {

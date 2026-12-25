@@ -46,7 +46,9 @@ export function Model({ session, chat, tight = false }: { session: ChatSession; 
   const name = shortModelName(model);
   // On the phone the ring stands in the header (ConversationView), once.
   const phone = usePhone();
-  if (phone) return model ? <ModelButton session={session} chat={chat} name={name ?? model} tight={tight} /> : null;
+  // One state for both rows: turning the phone must not lose a choice under way.
+  const effort = useEffort(session, chat, phone);
+  if (phone) return model ? <ModelButton effort={effort} harness={state?.harness} name={name ?? model} tight={tight} /> : null;
   return (
     <>
       {model ? (
@@ -55,7 +57,7 @@ export function Model({ session, chat, tight = false }: { session: ChatSession; 
           <span title={model} className="truncate @max-[14rem]:sr-only"><span className="sr-only">{t("model", { name: "" })}</span>{name ?? model}</span>
         </span>
       ) : null}
-      {model ? <Effort session={session} chat={chat} /> : null}
+      {model ? <Effort effort={effort} /> : null}
       <Context state={state} />
     </>
   );
@@ -72,7 +74,7 @@ interface Asked {
 }
 
 /** The level of a chat, the choice that is under way, and the panel for both. */
-function useEffort(session: ChatSession, chat: ChatSnapshot, narrow = false) {
+function useEffort(session: ChatSession, chat: ChatSnapshot, narrow: boolean) {
   const t = useTranslations("conversation");
   const word = useEffortWord();
   const state = chat.store.state;
@@ -174,9 +176,10 @@ function useEffort(session: ChatSession, chat: ChatSnapshot, narrow = false) {
   };
 }
 
-function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot }) {
+type EffortState = ReturnType<typeof useEffort>;
+
+function Effort({ effort: { reported, confirmed, label, asked, open, onOpenChange, panel } }: { effort: EffortState }) {
   const t = useTranslations("conversation");
-  const { reported, confirmed, label, asked, open, onOpenChange, panel } = useEffort(session, chat);
   if (!reported) return null;
   return (
     <Popover
@@ -195,10 +198,8 @@ function Effort({ session, chat }: { session: ChatSession; chat: ChatSnapshot })
   );
 }
 
-function ModelButton({ session, chat, name, tight }: { session: ChatSession; chat: ChatSnapshot; name: string; tight: boolean }) {
+function ModelButton({ effort: { reported, confirmed, label, asked, open, onOpenChange, panel }, harness, name, tight }: { effort: EffortState; harness?: string | null; name: string; tight: boolean }) {
   const t = useTranslations("conversation");
-  const { reported, confirmed, label, asked, open, onOpenChange, panel } = useEffort(session, chat, true);
-  const harness = chat.store.state?.harness;
   const said = [t("composer.model", { name }), reported ? (confirmed ? t("effort.change", { level: label }) : t("effort.changeUnknown")) : null].filter(Boolean).join(", ");
   return (
     <Popover
