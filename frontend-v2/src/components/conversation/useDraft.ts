@@ -1,9 +1,11 @@
 "use client";
 
-/** What stands in the message field: text (kept over a reload) and files. */
+/** What stands in the message field: text and quotes (kept over a reload), and
+ *  files. A quote stays apart from the text, as a card, and is put in front of
+ *  it as Markdown only when the message goes (`message`). */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
-import { appendQuote } from "@/components/chat/chatQuote";
+import { quotedPart, splitQuotes, withQuotes } from "@/components/chat/chatQuote";
 import { remember } from "./Picture";
 import type { Aim, OtherDraft, OutboxItem } from "@/lib/chatCore/outbox";
 import { Refused } from "@/lib/chatCore/transport";
@@ -33,6 +35,8 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   /** The question the text was begun for; kept over a reload like the text. */
   const [aim, setAim] = useState<Aim | null>(kept.aim ?? null);
   const [files, setFiles] = useState<DraftFile[]>(() => asFiles(kept.files));
+  /** Whole, in the order chosen; the card shows them short. */
+  const [quotes, setQuotes] = useState<string[]>(kept.quotes ?? []);
   const [returned, setReturned] = useState(0);
   /** How many files are here, for the limit. */
   const held = useRef(0);
@@ -41,7 +45,7 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   useEffect(() => () => uploads.current.forEach((u) => u.abort()), []);
 
   // Stored as it changes, with the ids of what is uploaded already.
-  const store = useCallback((words: string) => session.saveDraft({ text: words, aim, files: files.flatMap((f) => (f.sent ? [f.sent] : [])) }), [session, aim, files]);
+  const store = useCallback((words: string) => session.saveDraft({ text: words, aim, files: files.flatMap((f) => (f.sent ? [f.sent] : [])), quotes }), [session, aim, files, quotes]);
   useEffect(() => store(text), [store, text]);
 
   const upload = useCallback((key: string, file: File) => {
@@ -76,17 +80,26 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
     setFiles((fs) => fs.filter((f) => f.key !== key));
   }, []);
 
-  /** Puts a message back into the field, before what is already typed. Older
-   *  words are not the answer to anything that is open now. */
-  const putBack = useCallback((old: string, attachments: SentAttachment[], was: Aim | null = null) => {
+  /** Puts a message back into the field, before what is already typed, its
+   *  quotes before the quotes there. Older words are not the answer to anything
+   *  that is open now. */
+  const putBack = useCallback((old: string, oldQuotes: string[], attachments: SentAttachment[], was: Aim | null = null) => {
     setAim((now) => { const a = now ?? was; return a && { ...a, sure: false }; });
-    setText((now) => (now.trim() ? `${old}\n\n${now}` : old));
+    setText((now) => (!old ? now : now.trim() ? `${old}\n\n${now}` : old));
+    setQuotes((now) => [...oldQuotes, ...now.filter((q) => !oldQuotes.includes(q))]);
     setReturned((n) => n + 1);
     setFiles((fs) => [...asFiles(attachments), ...fs]);
   }, []);
-  /** Adds a quote after what stands in the field, without touching the files. */
+  /** Adds a quote below the ones there, without touching the text or the files.
+   *  The same words twice stand once: a second tap loses nothing. */
   const quote = useCallback((text: string) => {
-    setText((now) => appendQuote(now, text));
+    const part = quotedPart(text);
+    if (!part.trim()) return;
+    setQuotes((now) => (now.includes(part) ? now : [...now, part]));
+    setReturned((n) => n + 1);
+  }, []);
+  const removeQuote = useCallback((at: number) => {
+    setQuotes((now) => now.filter((_, i) => i !== at));
     setReturned((n) => n + 1);
   }, []);
 
@@ -98,7 +111,8 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
     // What came back with one stop waits for the rest of it: one order.
     const now = session.getSnapshot().outbox;
     for (const i of now.filter((o) => o.phase === "returned" && !waitsForRest(o, now)).reverse()) {
-      putBack(i.text, i.attachments);
+      const { quotes: q, text: words } = splitQuotes(i.text);
+      putBack(words, q, i.attachments);
       session.taken(i.messageId);
     }
   }, [outbox, session, putBack]);
@@ -108,11 +122,11 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
   const [other, setOther] = useState<OtherDraft | null>(null);
   const take = useCallback((d: OtherDraft) => {
     session.dropDraft(d.tab);
-    putBack(d.text, d.files, d.aim ?? null);
+    putBack(d.text, d.quotes ?? [], d.files, d.aim ?? null);
     setOther(null);
   }, [session, putBack]);
   const isEmpty = useRef(true);
-  useEffect(() => void (isEmpty.current = !text.trim() && !files.length), [text, files]);
+  useEffect(() => void (isEmpty.current = !text.trim() && !files.length && !quotes.length), [text, files, quotes]);
   useEffect(() => {
     let on = true;
     const look = () => void session.otherDraft().then((d) => on && (d?.left && isEmpty.current ? take(d) : setOther(d)));
@@ -124,6 +138,7 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
       setText("");
       setAim(null);
       setFiles([]);
+      setQuotes([]);
     };
     document.addEventListener("visibilitychange", seen);
     window.addEventListener("storage", taken);
@@ -152,7 +167,11 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
     dismissOther: () => setOther(null),
     /** Counts up whenever a text came back. */
     returned,
+    quotes,
     quote,
+    removeQuote,
+    /** What goes out: the quotes as Markdown, an empty line, then the text. */
+    message: () => withQuotes(quotes, text.trim()),
     ready,
     /** A file could not be attached: the message would go without it. */
     broken: files.some((f) => f.error !== null),
@@ -161,6 +180,7 @@ export function useDraft(session: ChatSession, chat: ChatSnapshot) {
       setText("");
       setAim(null);
       setFiles([]);
+      setQuotes([]);
     },
   };
 }

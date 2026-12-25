@@ -7,16 +7,18 @@ import { createOutbox } from "./outbox";
 import { currentTab } from "./tab";
 import { httpTransport, type Transport } from "./transport";
 
-/** "New chat", another agent is picked: the typed text goes along to its field.
- *  Files stay: they were uploaded to the agent they were attached for. */
+/** "New chat", another agent is picked: the typed text and its quotes go along
+ *  to its field. Files stay: they were uploaded to the agent they were attached for. */
 export function carryDraftText(from: string, to: string): void {
   if (from === to) return;
   const box = (chatId: string) => createOutbox(chatId, window.localStorage, getStoredUser()?.id ?? "", currentTab().name);
   const [source, target] = [box(from), box(to)];
   const typed = source.draft();
-  if (!typed.text.trim()) return;
+  const quotes = typed.quotes ?? [];
+  if (!typed.text.trim() && !quotes.length) return;
   const there = target.draft();
-  target.saveDraft({ text: there.text.trim() ? `${there.text}\n\n${typed.text}` : typed.text, files: there.files });
+  const text = !typed.text.trim() ? there.text : there.text.trim() ? `${there.text}\n\n${typed.text}` : typed.text;
+  target.saveDraft({ text, files: there.files, quotes: [...new Set([...(there.quotes ?? []), ...quotes])] });
   source.saveDraft({ text: "", files: typed.files });
 }
 

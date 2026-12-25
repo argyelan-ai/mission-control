@@ -35,6 +35,7 @@ import { clock, fileReason } from "./format";
 import { isForThisView } from "@/lib/chatCore/timeline";
 import { isAnswerable, isDecidable } from "./PermissionCard";
 import { freeField } from "./question";
+import { DraftQuotes } from "./Quote";
 
 const STROKE = 1.75;
 const MAX_ROWS = 8;
@@ -49,10 +50,10 @@ const ROW = "mx-auto w-full max-w-[728px] px-4 md:px-6";
 const OPEN = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-esc-open]";
 
 /** `waited`: the time the operator took for a question is not the agent's. */
-function WorkingFor({ since, waited }: { since: string; waited: number }) {
+function WorkingFor({ since, waited, compacting }: { since: string; waited: number; /** Summarising the chat. */ compacting: boolean }) {
   const t = useTranslations("conversation.composer");
   useNow(1000);
-  return <span className="tabular-nums">{t("working", { clock: clock(serverNow() - Date.parse(since) - waited) })}</span>;
+  return <span className="tabular-nums">{t(compacting ? "compacting" : "working", { clock: clock(serverNow() - Date.parse(since) - waited) })}</span>;
 }
 
 /** A mouse or a trackpad: taking the focus opens no keyboard over the chat. */
@@ -149,7 +150,11 @@ function Status({ chat, quiet, text, gone, canAnswer, asks, elsewhere, onAnswer,
   // Hidden for a while: what it was then is no news.
   else if (chat.rereading) line = null;
   else if (quiet !== null) line = <span className="min-w-0 flex-1">{t("composer.quiet", { seconds: quiet })}</span>;
-  else line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" />{since ? <WorkingFor since={since} waited={waited} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
+  else {
+    // While a stop is under way nothing claims the summary any more.
+    const compacting = !!since && chat.timeline.compacting && chat.stopping === null;
+    line = <span className="flex min-w-0 flex-1 items-center gap-2">{waiting ? t("composer.waiting") : <><LiveDot className="size-1.5" tone={compacting ? "info" : "primary"} />{since ? <WorkingFor since={since} waited={waited} compacting={compacting} /> : helpers ? t("composer.background", { count: helpers }) : t("turn.working")}</>}</span>;
+  }
   const choices = !!text && (!stopUnconfirmed || text === "gone");
   if (!line && !stop && !choices) return null;
   // With a very large font and a keyboard open there is room for the choices or
@@ -235,9 +240,11 @@ function OtherDraft({ draft }: { draft: Draft }) {
   const close = useTranslations("common");
   const { other } = draft;
   if (!other) return null;
+  // Nothing typed yet: the quote says what it is.
+  const words = other.text.trim() || other.quotes?.[0]?.trim() || "";
   return (
     <div role="status" data-region="other-draft" className="flex shrink-0 items-center gap-2 px-2 text-xs text-ui-muted-foreground md:px-1">
-      <span className="line-clamp-2 min-w-0 flex-1">{other.text.trim() ? t("draft.other", { text: other.text.trim().slice(0, 120) }) : t("draft.otherFiles")}</span>
+      <span className="line-clamp-2 min-w-0 flex-1">{words ? t("draft.other", { text: words.slice(0, 120) }) : t("draft.otherFiles")}</span>
       <LineButton onClick={draft.takeOther}>{t("draft.take")}</LineButton>
       <Button variant="ghost" size="icon-sm" aria-label={close("close")} onClick={draft.dismissOther}><IconX aria-hidden stroke={STROKE} /></Button>
     </div>
@@ -276,7 +283,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const { work, items } = chat.timeline;
   const runs = chat.timeline.since !== null;
   const can = chat.store.state?.capabilities;
-  const something = draft.text.trim() !== "" || draft.files.length > 0;
+  const something = draft.text.trim() !== "" || draft.files.length > 0 || draft.quotes.length > 0;
   const stopping = work !== null && chat.stopping === work;
   const locked = runs && can?.queue === "no";
 
@@ -296,9 +303,10 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const stands = useRef(isFor);
   if (!answering) stands.current = isFor;
   const textFor = stands.current;
+  // A quote begins the text as well: what was quoted before is not the answer by itself.
   const type = (next: string) => {
-    if (!next.trim()) setAim(null);
-    else if (!draft.text.trim()) setAim(ask && free ? { key: ask.key, fingerprint: ask.request.fingerprint ?? null, sure: true } : null);
+    if (!next.trim() && !draft.quotes.length) setAim(null);
+    else if (!draft.text.trim() && !draft.quotes.length) setAim(ask && free ? { key: ask.key, fingerprint: ask.request.fingerprint ?? null, sure: true } : null);
     draft.setText(next);
   };
   const speech = useSpeechPrefs();
@@ -375,7 +383,8 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   };
   // The answer arrived, only its confirmation did not: the entry shows it.
   const arrived = aim ? chat.answered.get(aim.key) : undefined;
-  const text = draft.text.trim();
+  /** What would go out: the quotes in front of the typed words. */
+  const text = draft.message();
   useEffect(() => {
     if (arrived && Object.values(arrived).includes(text)) clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `clear` is new with every render
@@ -452,7 +461,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     session.sentHere();
     answeredHere();
     // The words stay in the field until the question has them.
-    if (await session.answer(ask.key, "accept", { [free]: draft.text.trim() }, ask.request.fingerprint)) {
+    if (await session.answer(ask.key, "accept", { [free]: text }, ask.request.fingerprint)) {
       draft.clear();
       setMention(null);
       setCommand(null);
@@ -462,7 +471,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
   const send = () => {
     if (!canSend) return;
     if (textFor === "answer") return void answer();
-    session.send(draft.text.trim(), draft.ready);
+    session.send(text, draft.ready);
     setMention(null);
     setCommand(null);
     draft.clear();
@@ -478,7 +487,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
     }
     setAnswering(true);
     if (await session.answer(ask.key, "cancel", undefined, ask.request.fingerprint)) {
-      session.send(draft.text.trim(), draft.ready);
+      session.send(text, draft.ready);
       setMention(null);
       setCommand(null);
       draft.clear();
@@ -624,6 +633,7 @@ export function Composer({ session, chat, quiet, draft }: { session: ChatSession
       <div className={cn(ROW, "shrink-0 pb-safe md:mb-3")}>
       <div data-composer className="@container relative z-20 ui-focus-within rounded-xl max-md:rounded-3xl hairline bg-ui-card">
         <Files draft={draft} chat={chat} />
+        <DraftQuotes quotes={draft.quotes} onRemove={draft.removeQuote} />
         {mentionVisible ? (
           <FileMention id={mentionListId} files={mentionFiles} status={mentionStatus} truncated={mentionTruncated} active={mentionHighlight} onHover={setMentionIndex} onSelect={selectMention} />
         ) : commandVisible && command ? (

@@ -120,7 +120,7 @@ function cleaned(raw: unknown): EntryEvent {
     case "request":
       return { ...base, ...recorded(raw), kind, type: raw.type === "question" || raw.type === "permission" ? raw.type : null, status: oneOf(raw.status, REQUEST_STATUS, "expired"), message: str(raw.message) ?? undefined, schema: schema(raw.schema), plan_approval: raw.plan_approval === true, plan_title: str(raw.plan_title), plan_cut: raw.plan_cut === true, counted: raw.counted === true, title: str(raw.title), input: isObject(raw.input) ? raw.input : null, choices: buttons(raw.choices), cut: raw.cut !== undefined && raw.cut !== null && raw.cut !== false, answer: raw.answer, ended_at: str(raw.ended_at), fingerprint: str(raw.fingerprint), call: str(raw.call), undelivered: raw.undelivered === true, unproven: raw.question_unproven === true, reason: str(raw.reason) };
     case "compaction":
-      return { ...base, kind, text };
+      return { ...base, kind, text, tokens_before: num(raw.tokens_before), tokens_after: num(raw.tokens_after) };
     case "gap":
       return { ...base, kind, reason: str(raw.reason), lost: num(raw.lost) };
     case "other":

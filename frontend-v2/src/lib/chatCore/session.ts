@@ -551,7 +551,7 @@ export class ChatSession {
   private isSettled(): boolean {
     const { outbox, stopping, retrying, link, store, discarded } = this.snap;
     const draft = this.outboxStore.draft();
-    return store.loaded && link.kind === "ok" && !outbox.length && !stopping && !this.held && !retrying.size && !discarded && !this.tried.size && !draft.text.trim() && !draft.files.length;
+    return store.loaded && link.kind === "ok" && !outbox.length && !stopping && !this.held && !retrying.size && !discarded && !this.tried.size && !draft.text.trim() && !draft.files.length && !draft.quotes?.length;
   }
 
   private readonly rest = () => {
@@ -1510,7 +1510,7 @@ export class ChatSession {
     await this.options.tab?.settled;
     const open = (await this.options.tab?.open()) ?? new Set<string>();
     const [mine, others] = [this.outboxStore.draft(), this.outboxStore.otherDrafts()];
-    const same = (d: Draft) => d.text === mine.text && !d.files.length;
+    const same = (d: Draft) => d.text === mine.text && !d.files.length && (d.quotes ?? []).join("\0") === (mine.quotes ?? []).join("\0");
     const found = others.find((d) => !open.has(d.tab) && !same(d)) ?? others.find((d) => !same(d));
     return found ? { ...found, left: !open.has(found.tab) } : null;
   };

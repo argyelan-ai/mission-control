@@ -137,6 +137,12 @@ function Detail({ step, diffs, object }: { step: Step; diffs: LineDiff[]; object
   );
 }
 
+function Compacted({ before, after }: { before: number; after: number }) {
+  const t = useTranslations("conversation");
+  const number = new Intl.NumberFormat(useLocale());
+  return <span className="tabular-nums">{t("step.compacted", { before: number.format(before), after: number.format(after) })}</span>;
+}
+
 /** One quiet sentence for what is neither a message nor a step. */
 export function NoteText({ note }: { note: Note }) {
   const t = useTranslations("conversation");
@@ -152,7 +158,8 @@ export function NoteText({ note }: { note: Note }) {
         </span>
       );
     case "compaction":
-      return <>{t("step.summarised")}</>;
+      // Figures only from the record's own fields; the harness's sentence is never read for them.
+      return note.tokens_before != null && note.tokens_after != null ? <Compacted before={note.tokens_before} after={note.tokens_after} /> : <>{t("step.summarised")}</>;
     case "message":
       return <Foreign origin={note.origin} text={note.text} differs={note.differs} withdrawn={note.withdrawn} />;
     case "error":

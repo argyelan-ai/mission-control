@@ -68,6 +68,8 @@ export interface TurnItem {
   waiting: OpenRequest[];
   answers: ({ key: string; text: string; growing: boolean } & EntryRef)[];
   files: FileChange[];
+  /** It runs for the command `/compact`, and the summary is not there yet. */
+  compacting?: boolean;
 }
 
 export interface NoteItem {
@@ -96,6 +98,8 @@ export interface Timeline {
   helpers: number;
   /** What Stop would end; `null` = nothing. Changes when that has ended. */
   work: string | null;
+  /** The turn `since` belongs to is summarising the chat (`compacting`). */
+  compacting: boolean;
   /** The last stop could not be confirmed. */
   stopUnconfirmed: boolean;
   /** Something of this chat is missing, and no loaded entry says where. */
@@ -203,8 +207,13 @@ function sameItem(a: TimelineItem, b: TimelineItem): boolean {
   }
   const o = b as TurnItem;
   // The files come from the steps: equal steps, equal files.
-  return a.turn === o.turn && sameList(a.steps, o.steps) && sameList(a.waiting, o.waiting) && sameList(a.answers, o.answers);
+  return a.turn === o.turn && a.compacting === o.compacting && sameList(a.steps, o.steps) && sameList(a.waiting, o.waiting) && sameList(a.answers, o.answers);
 }
+
+/** The message is the command to summarise the chat: `/compact`, alone or with
+ *  words after it. A message that only mentions it is none. Told by what the
+ *  operator sent, never by which harness runs the chat. */
+export const isCompactCommand = (text: string | undefined): boolean => /^\/compact(?:\s|$)/.test(text ?? "");
 
 /** Something the agent did in a turn, whatever became of it. */
 const isWork = (ev: ChatEntry["event"]): boolean =>
@@ -228,10 +237,13 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   const attempts = new Map<string, ChatEntry[]>();
   /** The turns in which the agent did anything at all. */
   const worked = new Set<string>();
+  /** The turns whose summary is there. */
+  const compacted = new Set<string>();
   let plan: { event: PlanEvent; turn: string | null } | null = null;
   for (const e of stored) {
     const ev = e.event;
     if (e.turn && isWork(ev)) worked.add(e.turn);
+    if (e.turn && ev.kind === "compaction") compacted.add(e.turn);
     if (ev.kind === "turn" && e.turn) {
       turns.set(e.turn, ev);
       if (ev.status === "running") running.push(ev);
@@ -293,8 +305,14 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
   const placed = new Set<string>();
   let loose: TurnItem | null = null;
 
+  /** The turn runs for the command `/compact`. */
+  const forCompact = (turn: TurnEvent | null | undefined): boolean => {
+    const asked = turn?.message ? messages.get(turn.message)?.event : undefined;
+    return asked?.kind === "message" && isCompactCommand(asked.text);
+  };
+  const compactingNow = (id: string | null, turn: TurnEvent | null | undefined): boolean => !!id && turn?.status === "running" && !compacted.has(id) && forCompact(turn);
   const openTurn = (e: ChatEntry, turn: TurnEvent | null): TurnItem => {
-    const item: TurnItem = { type: "turn", key: turn ? `turn:${e.turn}` : `loose:${e.key}`, at: { ts: e.ts, seq: e.seq }, turn, turnId: turn ? e.turn : null, steps: [], waiting: [], answers: [], files: [] };
+    const item: TurnItem = { type: "turn", key: turn ? `turn:${e.turn}` : `loose:${e.key}`, at: { ts: e.ts, seq: e.seq }, turn, turnId: turn ? e.turn : null, steps: [], waiting: [], answers: [], files: [], ...(turn && compactingNow(e.turn, turn) ? { compacting: true } : {}) };
     items.push(item);
     return item;
   };
@@ -398,6 +416,15 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     else items.push({ type: "note", key: e.key, at: { ts: e.ts, seq: e.seq }, note: ev });
   }
 
+  // A `/compact` turn whose summary has recorded figures says them in one line of
+  // its own; the harness's one sentence after it would say the same again. It is
+  // not drawn (the record keeps it). Decided by turn, entry and place, never by
+  // the sentence's words; without figures, or with more than it, it stays.
+  for (const item of turnItems.values()) {
+    const last = item.steps.at(-1)?.note;
+    if (item.answers.length === 1 && last?.kind === "compaction" && last.tokens_before != null && last.tokens_after != null && forCompact(item.turn)) item.answers = [];
+  }
+
   const messageIds = new Set([...messages.keys(), ...foreign.keys(), ...[...unrecorded.keys()].flatMap((k) => (k.startsWith("msg:") ? [k.slice(4)] : []))]);
   for (const [n, q] of (s.state?.queue ?? []).entries()) {
     const known = q.messageId && movedTo.get(q.messageId) === null ? messages.get(q.messageId) : undefined;
@@ -429,6 +456,7 @@ export function buildTimeline(s: ChatStore, before?: Timeline): Timeline {
     working,
     unheard: unheard && !untouched,
     since: running.length ? (running[0].began ?? running[0].ts ?? null) : null,
+    compacting: running.length > 0 && compactingNow([...turns].find(([, t]) => t === running[0])?.[0] ?? null, running[0]),
     waiting: [...turnItems.values()].some((t) => t.waiting.length > 0),
     helpers: running.length ? 0 : (s.state?.background?.running ?? 0),
     work: canStop ? [...turns].flatMap(([id, t]) => (t.status === "running" ? [id] : [])).join(" ") || "background" : null,

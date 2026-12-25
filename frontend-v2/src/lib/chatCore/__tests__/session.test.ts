@@ -386,6 +386,7 @@ describe("connection", () => {
     it.each([
       ["a message on its way", (s: ChatSession) => void s.send("hello", []), (_: ChatSession) => void server.write("msg:id1", said("hello", "id1"))],
       ["words in the field", (s: ChatSession) => void s.saveDraft({ text: "half a thought", files: [] }), (s: ChatSession) => void s.saveDraft({ text: "", files: [] })],
+      ["a quote in the field", (s: ChatSession) => void s.saveDraft({ text: "", files: [], quotes: ["kept"] }), (s: ChatSession) => void s.saveDraft({ text: "", files: [], quotes: [] })],
     ])("keeps its stream while there is %s", async (_, begin, settle) => {
       const { now, over } = counted();
       const s = await open({ ...over, send: () => new Promise(() => {}) });
@@ -1622,6 +1623,17 @@ describe("one draft per tab", () => {
     two.saveDraft({ text: "from two", files: [] });
     expect([tab("one").draft(), tab("two").draft().text]).toMatchObject([{ text: "from one", files: [FILE] }, "from two"]);
     expect(await two.otherDraft()).toMatchObject({ tab: "one", text: "from one", files: [FILE], left: false });
+  });
+
+  it("a quote alone is a draft too: kept over a reload, offered to the other tab, and the stream stays", async () => {
+    const [one, two] = [tab("one"), tab("two")];
+    one.saveDraft({ text: "", files: [], quotes: ["the quote"] });
+    expect(tab("one").draft()).toMatchObject({ text: "", quotes: ["the quote"] });
+    expect(await two.otherDraft()).toMatchObject({ tab: "one", text: "", quotes: ["the quote"] });
+    one.saveDraft({ text: "", files: [], quotes: [] });
+    expect(tab("one").draft()).toMatchObject({ text: "", files: [] });
+    expect(tab("one").draft().quotes ?? []).toEqual([]);
+    expect(await two.otherDraft()).toBeNull();
   });
 
   it("a tab that is gone leaves its draft; without locks every other one counts as gone", async () => {

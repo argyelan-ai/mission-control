@@ -6783,6 +6783,7 @@
     "away": "While you were away · {count, plural, one {# new entry} other {# new entries}}",
     "turn": {
       "working": "Working",
+      "compacting": "Compacting",
       "worked": "Worked for {duration}",
       "workedNoTime": "Done",
       "stoppedNoTime": "Stopped",
@@ -6857,6 +6858,7 @@
       "unfinished": "no result",
       "replaced": "part of this step was lost",
       "summarised": "The conversation so far was summarised for the model",
+      "compacted": "Compacted · {before} → {after} tokens",
       "fromAgent": "From the agent:",
       "differs": "The agent’s record has another answer. Shown is what was sent.",
       "noRecord": "No record of this answer being given here",
@@ -7002,6 +7004,7 @@
       "stopping": "Stopping …",
       "attach": "Attach",
       "working": "Working · {clock}",
+      "compacting": "Compacting · {clock}",
       "waiting": "Waiting for you",
       "uploading": "{name} is uploading",
       "remove": "Remove {name}",
@@ -7038,6 +7041,7 @@
       },
       "escAgain": "Esc again stops the agent",
       "placeholderEmpty": "What is it about?",
+      "removeQuote": "Remove quote",
       "stopOpen": "Stop not confirmed: nobody can say whether it arrived"
     },
     "dictation": {

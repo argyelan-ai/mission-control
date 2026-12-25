@@ -32,7 +32,7 @@ function ratio(a: Rgba, b: Rgba): number {
 }
 
 const SURFACES = ["background", "sidebar", "card", "popover", "secondary", "muted"];
-const TEXT = ["foreground", "muted-foreground", "dim", "ok", "warn", "destructive"];
+const TEXT = ["foreground", "muted-foreground", "dim", "ok", "warn", "destructive", "info"];
 
 describe.each(THEMES)("Style A contrast, %s", (_name, vars) => {
   const col = (t: string) => rgba(vars.get(`--ui-${t}`) ?? "missing");

@@ -39,6 +39,7 @@
   --color-ui-destructive: var(--ui-destructive);
   --color-ui-ok: var(--ui-ok);
   --color-ui-warn: var(--ui-warn);
+  --color-ui-info: var(--ui-info);
   --color-ui-border: var(--ui-border);
   --color-ui-input: var(--ui-input);
   --color-ui-ring: var(--ui-ring);
@@ -68,6 +69,7 @@
   --ui-destructive: #eb827b;
   --ui-ok: #85bc79;
   --ui-warn: #d9b982;
+  --ui-info: #8fb0e3; /* calm blue: the chat is being summarised; never cyan */
   --ui-border: #ebe9e41c;
   --ui-input: #ebe9e429;
   --ui-ring: #ebe9e473;
@@ -115,6 +117,7 @@
   --ui-destructive: #a82e29;
   --ui-ok: #2f672a;
   --ui-warn: #7b5518;
+  --ui-info: #2e5a9c;
   --ui-border: #1b19161f;
   --ui-input: #1b191633;
   --ui-ring: #1b191699;

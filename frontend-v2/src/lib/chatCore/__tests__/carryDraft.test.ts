@@ -25,3 +25,11 @@ it("what already stood there is kept, and nothing typed changes nothing", () => 
   carryDraftText("new-b", "new-b");
   expect(box("new-b").draft().text).toBe("older\n\ntyped");
 });
+
+it("a quote goes along with the text, after what already stood there", () => {
+  box("new-b").saveDraft({ text: "", files: [], quotes: ["older quote"] });
+  box("new-a").saveDraft({ text: "", files: [], quotes: ["older quote", "new quote"] });
+  carryDraftText("new-a", "new-b");
+  expect(box("new-b").draft()).toMatchObject({ text: "", quotes: ["older quote", "new quote"] });
+  expect(box("new-a").draft().quotes ?? []).toEqual([]);
+});

@@ -45,20 +45,24 @@ export function Ring({ pct, size = 14, stroke = 2 }: { pct: number; size?: numbe
   );
 }
 
+/** `info`: the calm blue of "being summarised"; otherwise bone. */
+type Tone = "primary" | "info";
+
 /** Something is running. Always next to a word that says so. */
-export function LiveDot({ className }: { className?: string }) {
+export function LiveDot({ className, tone = "primary" }: { className?: string; tone?: Tone }) {
+  const fill = tone === "info" ? "bg-ui-info" : "bg-ui-primary";
   return (
     <span aria-hidden className={cn("relative inline-flex size-2 shrink-0", className)}>
-      <span className="ui-ping absolute inset-0 rounded-full bg-ui-primary" />
-      <span className="relative size-full rounded-full bg-ui-primary" />
+      <span className={cn("ui-ping absolute inset-0 rounded-full", fill)} />
+      <span className={cn("relative size-full rounded-full", fill)} />
     </span>
   );
 }
 
 /** Waiting for an answer. Always next to a word that says so. */
-export function Spinner({ className }: { className?: string }) {
+export function Spinner({ className, tone = "primary" }: { className?: string; tone?: Tone }) {
   return (
-    <svg aria-hidden viewBox="0 0 16 16" className={cn("ui-spin size-3.5 shrink-0 text-ui-primary", className)}>
+    <svg aria-hidden viewBox="0 0 16 16" className={cn("ui-spin size-3.5 shrink-0", tone === "info" ? "text-ui-info" : "text-ui-primary", className)}>
       <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="1.75" />
       <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
     </svg>
