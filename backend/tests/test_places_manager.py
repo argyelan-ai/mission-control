@@ -13,6 +13,7 @@ import pytest
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.egress_proxy.binding import PLACEHOLDER_TOKEN
+from app.models.chat_place import ChatPlace
 from app.services import place_tokens, places
 from app.services.place_template import Template, check_place_inspect, place_env
 from app.services.secrets_helper import upsert_secret_by_key
@@ -99,8 +100,10 @@ async def test_full_house_with_nothing_to_turn_off_waits(rig):
 async def test_more_paused_places_than_the_limit(rig):
     manager, docker, daemon, guard, clock, runtime = rig
     ids = [await make_place(runtime, state="paused") for _ in range(places.PLACE_LIMIT + 2)]
-    for pid in ids:
-        docker.containers[manager.name(pid)] = {"State": {"Status": "paused"}}
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        for pid in ids:
+            await place_tokens.issue(s, await s.get(ChatPlace, pid))
+            docker.containers[manager.name(pid)] = {"State": {"Status": "paused"}}
     new = await make_place(runtime)
     assert (await manager.ensure_on(new)).status == "ready"
     assert len(await manager._rows(*places.HOLDS)) == places.PLACE_LIMIT
@@ -181,6 +184,7 @@ async def test_state_unknown_counts_as_busy(rig):
         await manager.quiet_tick()
     assert (await row(pid)).state == "on"
     assert (await manager.turn_off(pid)).reason == "busy"
+    assert (await manager.turn_off(pid, operator=True)).status == "done"  # a hung one can be turned off
     for busy in ({"busy": True}, {"queue": [{"text": "x"}]}, {"elicitations": [{"id": "e"}]}, {"current": {}}):
         assert places.is_busy({"ok": True, **busy})
     assert not places.is_busy({"ok": True, "busy": False, "queue": [], "elicitations": []})
@@ -284,6 +288,27 @@ async def test_a_list_never_misses_a_paused_or_running_place(rig):
                          manager.ensure_on(c), manager.renew(c))
     await manager.reconcile()
     assert len(guard.lists) >= 6
+
+
+async def test_a_place_whose_runtime_is_gone_is_stopped_not_left_without_a_way_out(rig):
+    manager, docker, daemon, guard, clock, runtime = rig
+    from sqlmodel import select
+
+    from app.models.chat_record import Chat
+
+    lost, other = await _on(manager, runtime, 2)
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        chat = (await s.exec(select(Chat).where(Chat.place_id == lost))).one()
+        chat.runtime_id = None
+        s.add(chat)
+        await s.commit()
+    guard.served = []  # any reason to send the list again
+    async with manager.holding(lost):  # somebody uses it: not now
+        await manager._send_list()
+        assert docker.status(manager.name(lost)) == "running"
+    await manager.reconcile()
+    assert (await row(lost)).state == "failed" and docker.status(manager.name(lost)) == "exited"
+    assert (await row(other)).state == "on" and [e.id for e in guard.lists[-1]] == [str(other)]
 
 
 async def test_guard_unreachable_fails_a_start_and_leaves_running_places(rig):

@@ -233,7 +233,10 @@ class PlaceManager:
                                              model_id=runtime.model_identifier.strip(), model_key=key)
 
     async def _send_list(self) -> None:
-        """The whole list, under the global lock. Raises ``_Fail``."""
+        """The whole list, under the global lock. Raises ``_Fail``. A place
+        that cannot be described any more (its chat's runtime is gone) falls
+        out of the list; the guard then removes its socket folder, so the
+        container is stopped here instead of running on without a way out."""
         async with self._locks.all():
             async with self._sessions() as s:
                 entries = []
@@ -241,13 +244,19 @@ class PlaceManager:
                     try:
                         entries.append(await self._entry(s, row))
                     except _Fail as exc:  # a start that has no token yet sends its own list
-                        (logger.debug if row.state == "starting" else logger.warning)(
-                            "place_entry_missing place=%s reason=%s", row.id, exc.reason)
+                        if row.state != "starting":
+                            await self._cut_off(row.id, exc.reason)
             try:
                 await self._send(entries)
             except place_guard_client.PlaceGuardError as exc:
                 logger.warning("place_list_not_sent reason=%s", exc.code)
                 raise _Fail(exc.code) from None
+
+    async def _cut_off(self, place_id: uuid.UUID, reason: str) -> None:
+        async with self._locks.place(place_id, wait=False) as got:
+            if got and await self._stop(place_id):
+                await self._set(place_id, state="failed")
+                logger.warning("place_entry_missing place=%s reason=%s now=failed", place_id, reason)
 
     # -- watching ---------------------------------------------------------
 
@@ -519,7 +528,8 @@ class PlaceManager:
     async def turn_off(self, place_id: uuid.UUID, *, operator: bool = False, wait: bool = True,
                        quiet: float | None = None) -> Outcome:
         """Stop the container; programs, folders and chat stay. ``operator``:
-        the operator's "Turn off now" skips the watching check, never a turn."""
+        the operator's "Turn off now" skips the watching check, never a running
+        turn — but a daemon that does not answer cannot keep its place on."""
         async with self._locks.place(place_id, wait=wait) as got:
             if not got:
                 return Outcome("refused", "locked")
@@ -530,8 +540,10 @@ class PlaceManager:
                 return Outcome("done")
             if quiet is not None and self._quiet_for(row) < quiet:
                 return Outcome("refused", "used")
-            if row.state == "on" and is_busy(await self._daemon(self.name(place_id))):
-                return Outcome("refused", "busy")
+            if row.state == "on":
+                state = await self._daemon(self.name(place_id))
+                if is_busy(state) and not (operator and state is None):
+                    return Outcome("refused", "busy")
             if not operator and await self.watched(place_id):
                 return Outcome("refused", "watched")
             if not await self._stop(place_id):
