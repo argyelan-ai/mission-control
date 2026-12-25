@@ -147,7 +147,7 @@ instead of scanning for them and needs no addresses (Alternatives).
 - **Entry gate of P4.** Not measured over the socket yet: curl, git over
   https, pip, npm, Node `fetch` and WebSocket, Chromium, `apt` as root
   through `exec` (§8), a streamed model answer (SSE), a torn stream, and MC's
-own Docker calls passing the volume sub-path through. P4 builds
+  own Docker calls passing the volume sub-path through. P4 builds
   nothing until each has passed **over the socket, by hand, in throwaway
   `network none` containers.** If one that matters fails, this ADR comes
   back for a decision; no silent fallback to a network.
@@ -199,8 +199,7 @@ without root, and MC does the root part:
 - Programs live in the writable layer. **Off** is `docker stop` without
   removal, so they survive (measured: a root-written file in `/usr/local/bin`
   outlives stop and start). They go only when the place is **renewed**
-  (removed and made again): new image, operator reset, chat deleted, or 30
-  days unused. The chat says when a renewal took programs away.
+  (removed and made again): new image, chat deleted, or 30 days unused. The chat says when a renewal took programs away.
 
 **What a bad package can still do, inside its own place:** its setup script
 runs as root there. It can change every file of the place — the working
