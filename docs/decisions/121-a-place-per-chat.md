@@ -71,14 +71,18 @@ Measured:
 ```
 
 - **One lock per place**, taken by sending, the quiet clock, turning off,
-  installing and deleting. Under it the manager checks again before pause or
-  off: no turn, empty queue, no open request, nobody watching. Sending wakes
-  a paused place first, so no `docker exec` hits it (today: HTTP 502,
-  `routers/agent_chat.py`). **[A]** A Postgres advisory lock (P5).
+  installing, renewing (held from remove to ready) and deleting. Under it the
+  manager checks again before pause or off: no turn, empty queue, no open
+  request, nobody watching. **Watching** = an open live stream of this chat,
+  kept as a lease that expires when the stream ends. Sending first brings a
+  paused **or off** place to ready, so no `docker exec` hits a sleeping one
+  (today: HTTP 502, `routers/agent_chat.py`). **[A]** A Postgres advisory lock (P5).
 - **D3 [O].** All places busy: a chat waits ("Waiting for a free computer —
-  N chats are working") and starts by itself. **[A]** First limit: 6 working
-  places in about 5.5 GiB (measured: Docker 9.7 GiB, live stack 2.65 GiB;
-  assumed: 1.5 GiB headroom); if full, the longest-sleeping place goes off.
+  N chats are working") and starts by itself. **[A]** First limit: 6 places
+  that hold memory, **on and paused counted together**, in about 5.5 GiB
+  (measured: Docker 9.7 GiB, live stack 2.65 GiB; assumed: 1.5 GiB headroom).
+  If full, the longest-paused place goes off before a new one starts; if none
+  is paused, the chat waits.
 - **An open turn after a crash has one writer,** the adapter: its next start
   closes it as `interrupted` (ADR-117 §2.3; `acp_chat.py`, `close_left_open`).
   With `restart: no`, the manager starts such a place once, waits for
@@ -132,8 +136,9 @@ instead of scanning for them and needs no addresses (Alternatives).
   resolve once, check **every** address with `address_classify.py`, connect
   to exactly that address. Private, tailnet, link-local and host addresses
   are refused, fixed and never a parameter (ADR-114 §5); a home-network
-  switch later needs its own ADR. `mc`: agent routes of `/api/v1/…`, never
-  `/api/v1/internal/*`. `model`: the address from the runtime registry for
+  switch later needs its own ADR. `mc`: a reviewed list of method + exact
+  path, as in ADR-114, never a prefix; dot segments and encoded slashes are
+  refused, everything not listed too (`/api/v1/internal/*` above all). `model`: the address from the runtime registry for
   this chat. A torn model stream is closed hard toward the place and logged
   as `model_stream_torn`. One audit line per request (ADR-114 §6).
 - **Start check, every start.** Inside, before the harness: every interface
@@ -155,13 +160,18 @@ instead of scanning for them and needs no addresses (Alternatives).
 ### 5. Token and keys [T]
 
 - Each place has a token that may act **only on its own chats**; the place
-  check on the `agent/me/chats` routes is built in P2. The token lives in the
+  check on the `agent/me/chats` routes is built in P2. The backend refuses a
+  place token on every other route, so the guard's list is not the only wall. The token lives in the
   vault under its own provider (as `mc-sealed` does, `sealed_places.py`) and
   in the guard, which adds it to `mc` requests. **The place holds no MC
   token,** only the guard's placeholder, which the guard drops (`headers.py`).
 - **D4 [O].** GitHub access is a switch per chat, **off by default.** The
   guard cannot add a key inside an https tunnel, so only a place whose switch
-  is on gets the key, as a read-only file.
+  is on gets the key, as a read-only file. **Changing the switch renews the
+  place** under the lock (a mount outlives `docker stop`), and every start
+  compares the mounts with the switch. The menu says that programs go. Off
+  cannot take back what an agent copied while it was on: the renewal removes
+  copies in the container, not in the chat's folders.
 - No bootstrap secret, shared environment file or subscription token in a
   place; `/internal/bootstrap` goes with the old agents.
 
@@ -199,7 +209,9 @@ without root, and MC does the root part:
 - Programs live in the writable layer. **Off** is `docker stop` without
   removal, so they survive (measured: a root-written file in `/usr/local/bin`
   outlives stop and start). They go only when the place is **renewed**
-  (removed and made again): new image, chat deleted, or 30 days unused. The chat says when a renewal took programs away.
+  (removed and made again): new image, GitHub switch changed, chat deleted, or
+  30 days unused. Every start from off compares the container's image with the
+  template and renews before it starts; a running place is never renewed. The chat says when a renewal took programs away.
 
 **What a bad package can still do, inside its own place:** its setup script
 runs as root there. It can change every file of the place — the working
@@ -222,12 +234,12 @@ clean nights; the old way stays until then.
 |---|---|---|
 | P0 | this ADR | review, decision-docs test |
 | P1 | `places`, `chats.place_id`, setting (off); the only migration | up and down; nothing changes with the setting off |
-| P2 | place token, own chats only (the missing place check), held by the guard | token of place A refused on a chat of place B; sabotage: drop the check → red |
+| P2 | place token, own chats only (the missing place check), held by the guard | token of place A refused on a chat of place B and on every route that is not a chat route; sabotage: drop the check → red |
 | P3 | image place mode: forwarder, proxy variables, placeholder token, no shared env file, inside check | `docker inspect` shows no secret; forwarder killed → container exits |
-| P4 | place guard service on its two networks; profile `place`; a socket per place without restart; torn-stream rule — **after the entry gate of §4** | allow/deny matrix with every address form and IPv6; the guard cannot reach the database or Redis; real omp against a probe model that hangs up |
-| P5 | manager: template, socket folder, start/pause/off/renew/delete, the lock, outside check, Files, `mc install` and the wrapper, reconcile after restart | four throwaway places: pause, off, a message racing the quiet clock, a killed place closed as `interrupted`, `connect bridge` stops the place |
+| P4 | place guard service on its two networks; profile `place`; a socket per place without restart; torn-stream rule — **after the entry gate of §4** | allow/deny matrix with every address form and IPv6, and with `/internal/*` as dot segments, encoded and doubled slashes; the guard cannot reach the database or Redis; real omp against a probe model that hangs up |
+| P5 | manager: template, socket folder, start/pause/off/renew/delete, the lock, outside check, Files, `mc install` and the wrapper, reconcile after restart | throwaway places: pause; off → message; a message racing the quiet clock and racing a renewal; an open chat without messages stays on; more paused places than the limit; image changed while off; GitHub switched off → key gone; a killed place closed as `interrupted`; `connect bridge` stops the place; `mc install jq` as the agent, a bad name and other `sudo` refused, program there after off and gone after renewal; `exec` round trip through the socket proxy measured |
 | P6 | the chat finds its place; starting and waiting lines; way back "read only" | the operator's click path on a phone, DE and EN |
-| P7 | disk guard (folders and writable layers) and the 30-day rule | live before day 30 |
+| P7 | disk guard (folders and writable layers) and the 30-day rule | live before day 30; low disk refuses a start; a folder with unsaved git work and Files stay |
 
 Then two weeks of counters (starts, failures, waits, torn streams).
 
@@ -281,7 +293,7 @@ quiet times and disk values are constants changed by a measured PR.
 
 Nothing for the operator. Open for the build: a dev server's way in (§4).
 Assumptions: Docker events reach the backend (`EVENTS` unset; P5); `exec`
-through the socket proxy is as fast (P6); 1.5 GiB headroom and `CHOWN`/`FOWNER`
+through the socket proxy is as fast (P5); 1.5 GiB headroom and `CHOWN`/`FOWNER`
 for other packages (P5).
 
 ## References
