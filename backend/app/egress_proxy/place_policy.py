@@ -180,7 +180,7 @@ def check_name(name: str) -> None:
 
 # -- addresses ------------------------------------------------------------------
 
-NAT64 = ipaddress.ip_network("64:ff9b::/96")
+GLOBAL_V6 = ipaddress.ip_network("2000::/3")  # the only range given out for the internet
 
 
 def public_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -194,15 +194,10 @@ def public_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
         return False
     if ip.version == 4:
         return True
-    if ip.ipv4_mapped is not None or int(ip) >> 32 == 0:
-        return False  # IPv4-mapped, IPv4-compatible
-    if ip.teredo is not None:
-        return False
-    if ip.sixtofour is not None and not public_address(ip.sixtofour):
-        return False
-    if ip in NAT64 and not public_address(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)):
-        return False
-    return True
+    # Every other range is closed, and with it the ways to write an IPv4
+    # address in an IPv6 one: mapped, compatible, translated, NAT64. 6to4 and
+    # Teredo lie inside it; ``is_global`` refuses the first.
+    return ip in GLOBAL_V6 and ip.teredo is None and ip.sixtofour is None
 
 
 def dial_order(addresses: list[str]) -> list[str]:
