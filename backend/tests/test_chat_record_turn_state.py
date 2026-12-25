@@ -354,6 +354,46 @@ def test_the_list_does_not_read_every_session_of_the_agent(tmp_path, monkeypatch
     assert chat_record_import.newest_session_file(adapter, tmp_path / "none", without=set()) is None
 
 
+def test_a_session_is_as_new_as_the_copy_that_counts(tmp_path):
+    """omp keeps two files of one session. The bridge's copy counts, also for
+    its age: omp's own file being newer does not put the session first."""
+    from types import SimpleNamespace
+
+    from app.services.chat_record_import import newest_session_file, session_files
+    from app.services.transcript_adapters import adapter_for
+
+    folder = tmp_path / "--workspace--"
+    adapter = adapter_for(SimpleNamespace(harness="omp"))
+
+    def bridge(native: str, age: float) -> Path:
+        head = {**_o_head(), "bridge": "acp"}
+        return _write(folder / ".mc" / f"2026-01-01T00-00-00_{native}.jsonl", [head, _o_user("u1", T.format(0), "Go")], age=age)
+
+    _omp_session(folder, "a", "stop", age=10)
+    bridge("a", 200)
+    b = bridge("b", 100)
+    assert newest_session_file(adapter, tmp_path, without=()) == b == session_files(adapter, tmp_path)[-1]
+    # The one that counts is gone in the meantime: the next one, not nothing.
+    b.unlink()
+    assert newest_session_file(adapter, tmp_path, without=()) == session_files(adapter, tmp_path)[-1]
+
+
+def test_a_file_with_nothing_but_commands_is_no_session(tmp_path):
+    from types import SimpleNamespace
+
+    from app.services.chat_record_import import session_file_named, session_files
+    from app.services.transcript_adapters import adapter_for
+    from tests.test_transcript_chat_sessions import _PROBE_SESSION_LINES
+
+    adapter = adapter_for(SimpleNamespace(harness="claude"))
+    folder = tmp_path / "-home-agent"  # the only place such a file was ever written
+    real = _write(folder / "y.jsonl", TURN)
+    (folder / "x.jsonl").write_text("\n".join(_PROBE_SESSION_LINES) + "\n", encoding="utf-8")
+    assert session_files(adapter, folder) == [real]
+    assert session_file_named(adapter, folder, "x") is None
+    assert session_file_named(adapter, folder, "y") == real
+
+
 async def test_recorded_session_path_is_used(host_home, flag_on, make_agent, auth_client):
     """A chat whose session the record already knows (e.g. after a switch
     to another harness) reads that file."""

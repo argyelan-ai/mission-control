@@ -226,7 +226,7 @@ def _mtime(path: Path) -> float:
 
 def _resolve(plan: list[dict[str, Any]]) -> dict[uuid.UUID, dict[str, Any]]:
     """File work for :func:`turn_states` (runs in a thread)."""
-    from app.services.chat_record_import import further_chat_files, newest_session_file
+    from app.services.chat_record_import import further_chat_files, newest_session_file, session_file_named
     from app.services.transcript_adapters import adapter_for
 
     out: dict[uuid.UUID, dict[str, Any]] = {}
@@ -262,8 +262,7 @@ def _resolve(plan: list[dict[str, Any]]) -> dict[uuid.UUID, dict[str, Any]]:
                         # Looked up by its id: the list is loaded with every page, and
                         # reading the agent's whole folder took a second for 337 sessions.
                         hits = further_chat_files(agent, adapter, item["id"], item["native"])
-                        beside = tdir / f"{Path(item['native']).name}.jsonl"
-                        for hit in hits or ([beside] if beside.is_file() else []):
+                        for hit in hits or filter(None, [session_file_named(adapter, tdir, item["native"])]):
                             if adapter.transcript_allowed(agent, hit):
                                 cands.append((hit, adapter.name))
                 except Exception:
