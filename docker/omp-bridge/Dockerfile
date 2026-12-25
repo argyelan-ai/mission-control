@@ -33,6 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         python3 \
         python3-pip \
+        python3-venv \
         # procps: pgrep/ps for omp-recycler.sh proc_alive/bridge_rss_mb —
         # without it the recycler kills the healthy bridge every 30s (crash loop)
         procps \
@@ -210,12 +211,15 @@ COPY cdp-relay.sh         /opt/omp-bridge/cdp-relay.sh
 # /a/<slug> so the operator's per-agent browser panel knows whose tab it is.
 COPY cdp_relay.py         /opt/omp-bridge/cdp_relay.py
 COPY sigforward.sh        /opt/omp-bridge/sigforward.sh
+COPY place_check.py       /opt/omp-bridge/place_check.py
 COPY entrypoint.sh        /usr/local/bin/entrypoint.sh
+COPY place-entrypoint.sh  /usr/local/bin/place-entrypoint
 COPY omp-recycler.sh      /usr/local/bin/omp-recycler.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/omp-recycler.sh \
         /opt/omp-bridge/sigforward.sh /opt/omp-bridge/launch-omp.sh /opt/omp-bridge/render-omp-config.sh \
         /opt/omp-bridge/cdp-relay.sh \
         /opt/omp-bridge/cdp_relay.py \
+    && chmod 755 /usr/local/bin/place-entrypoint /opt/omp-bridge/place_check.py \
     && ln -sf /opt/omp-bridge/launch-omp.sh /usr/local/bin/launch-omp.sh \
     && ln -sf /opt/omp-bridge/render-omp-config.sh /usr/local/bin/render-omp-config.sh
 
