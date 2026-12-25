@@ -315,6 +315,26 @@ async def test_what_a_dead_backend_left_is_ended_before_anyone_acts(rig, redis):
     assert name not in docker.installing
 
 
+async def test_a_new_install_first_ends_what_a_dead_backend_left(rig):
+    manager, docker, daemon, clock, fake, pid = rig
+    docker.installing.add(manager.name(pid))
+    await _running(manager, fake, pid)
+    assert [c for c in docker.calls if "pkill" in c], "two apt at once would wait for each other's lock"
+    fake.finish()
+    await _settle(manager)
+    assert (await manager.installs.status(pid))["state"] == "done"
+
+
+async def test_an_install_ends_at_the_limit_also_when_timeout_is_gone(rig, monkeypatch):
+    manager, docker, daemon, clock, fake, pid = rig
+    monkeypatch.setattr(place_install, "WATCH_S", 0.01)
+    monkeypatch.setattr(place_install, "INSTALL_LIMIT_S", -1000)
+    await _running(manager, fake, pid)
+    await asyncio.wait_for(_settle(manager), 5)
+    status = await manager.installs.status(pid)
+    assert (status["state"], status["reason"]) == ("ended", "time_limit")
+
+
 async def test_install_lock_is_not_the_place_lock(rig):
     manager, docker, daemon, clock, fake, pid = rig
     async with manager._locks.install(pid) as a:
@@ -403,10 +423,30 @@ def test_the_wrapper_sends_installs_to_mc_and_refuses_the_rest(wrapper):
 
 
 def test_the_install_script_checks_the_names_itself(tmp_path):
-    for argv in (["--", "-o", "x"], ["--"], ["--", "jq;id"], ["--", *[f"p{i}x" for i in range(21)]]):
+    for argv in (["--", "-o", "x"], ["--"], ["--", "jq;id"], ["--", "git\n-rf"], ["--", *[f"p{i}x" for i in range(21)]]):
         ran = subprocess.run(["sh", str(BRIDGE / "place-install.sh"), *argv], capture_output=True, text=True,
                              stdin=subprocess.DEVNULL, timeout=10, env={"PATH": "/usr/bin:/bin"})
         assert ran.returncode == 2, argv
+
+
+def test_the_install_script_takes_exact_names_only(tmp_path):
+    """To apt ``lib.+`` is a pattern and ``jq+`` an instruction."""
+    log = tmp_path / "log"
+    for tool, body in {"dpkg": "", "apt-get": f'echo "$*" >> {log}', "apt-cache": "printf 'jq\\ng++\\nlibfoo\\n'"}.items():
+        (tmp_path / tool).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / tool).chmod(0o755)
+
+    def run(name):
+        log.write_text("")
+        ran = subprocess.run(["sh", str(BRIDGE / "place-install.sh"), "--", name], capture_output=True, text=True,
+                             stdin=subprocess.DEVNULL, timeout=10,
+                             env={"PATH": f"{tmp_path}:/usr/bin:/bin", "http_proxy": "http://p"})
+        return ran.returncode, "install" in log.read_text()
+
+    for name in ("jq", "g++", "jq=1.6-2"):
+        assert run(name) == (0, True), name
+    for name in ("lib.+", "jq+", "nope", "libfo"):
+        assert run(name) == (100, False), name
 
 
 def test_the_image_has_the_script_and_the_wrapper():

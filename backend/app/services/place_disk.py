@@ -44,7 +44,7 @@ async def problem(docker: Callable[[list[str]], Awaitable], container: str, host
             return HOST_LOW
     except OSError:
         return UNKNOWN
-    ran = await docker(["exec", container, "df", "-B1", "--output=avail", "/"])
+    ran = await docker(["exec", "-u", "0", container, "df", "-B1", "--output=avail", "/"])
     avail = _int(ran.stdout) if ran.returncode == 0 else None
     if avail is None:
         return UNKNOWN
