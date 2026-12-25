@@ -137,6 +137,34 @@ SEALED_ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
 }
 
 
+# ── what a place token reaches (ADR-121 §5) ──────────────────────────────
+
+# The harness routes of a chat, the place's own chat only (the place check in
+# routers/chat_record.py, _own_chat). A place token is refused on every other
+# route: only require_agent_or_place (scopes.py) accepts it, and these are the
+# routes that carry it. P5 adds `mc install` for the own place.
+# tests/test_place_token_routes.py holds the app equal to this set.
+PLACE_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
+    ("PUT", "/api/v1/chat-record/agent/me/chats/{chat_id}/native-session"),
+    ("GET", "/api/v1/chat-record/agent/me/chats/{chat_id}/resume"),
+    ("PUT", "/api/v1/chat-record/agent/me/chats/{chat_id}/switch/{event_id}/result"),
+})
+
+
+def place_reachable(app) -> set[tuple[str, str]]:
+    """Every route whose dependency tree accepts a place token."""
+    from fastapi.routing import APIRoute, APIWebSocketRoute
+
+    out: set[tuple[str, str]] = set()
+    for route in app.routes:
+        if not isinstance(route, (APIRoute, APIWebSocketRoute)):
+            continue
+        if any(getattr(c, "accepts_place_tokens", False) for c in _calls(route.dependant)):
+            methods = sorted(route.methods) if isinstance(route, APIRoute) else ["WS"]
+            out.update((m, route.path) for m in methods)
+    return out
+
+
 # ── routes without an agent-token dependency, reviewed ───────────────────
 
 

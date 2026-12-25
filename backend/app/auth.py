@@ -648,6 +648,14 @@ async def _resolve_agent_from_token(token: str, session: AsyncSession) -> "Agent
     """
     from app.models.agent import Agent
     from app.redis_client import get_redis
+    from app.services.place_tokens import is_place_token
+
+    # A place token is never an agent token (ADR-121 §5). Every agent
+    # dependency resolves through here, so this one line refuses it on every
+    # agent route, present and future; it has no agents row either way. Only
+    # require_agent_or_place (scopes.py) accepts it.
+    if is_place_token(token):
+        return None
 
     cache_key = _agent_token_cache_key(token)
 
