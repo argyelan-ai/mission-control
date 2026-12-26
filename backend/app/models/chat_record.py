@@ -257,6 +257,11 @@ class ChatSentMessage(SQLModel, table=True):
     #: The program it was last given to confirms a message by its id. Without
     #: that nobody can say later that it never arrived.
     ids_confirmed: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
+    #: A chat with a place of its own (ADR-121): when MC last began to hand
+    #: this attempt over (``chat_messages._ready_to_go``), ``None`` = never
+    #: tried. Only such a message is certainly not in a place that sleeps.
+    #: Chats without a place leave it NULL, and nothing reads it there.
+    handed_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     #: ``/new``: the chat it opened.
     new_chat_id: uuid.UUID | None = Field(default=None, foreign_key="chats.id", nullable=True, ondelete="SET NULL")
     accepted_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))

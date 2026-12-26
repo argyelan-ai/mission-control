@@ -35,3 +35,39 @@ async def test_the_live_line_of_a_place_chat_comes_from_its_place(flag_on, mode_
     got = (await client.get(URL, headers=auth)).json()["chats"]
     (line,) = [c for c in got if c["chatId"] == str(chat.id)]
     assert line["step"] == {"kind": "read", "target": "in-the-place.txt"}
+
+
+async def test_the_live_line_of_a_place_chat_whose_agent_is_gone(flag_on, mode_on, host_home, wired, client,  # noqa: F811
+                                                                  monkeypatch, tmp_path):
+    """Its agent was deleted (``legacy_agent_id`` NULL): its step still shows."""
+    monkeypatch.setattr(places, "place_root", lambda: tmp_path / "places")
+    async with _db() as s:
+        place = ChatPlace()
+        s.add(place)
+        await s.commit()
+    j = Live(tmp_path / "places" / str(place.id) / "omp" / "--workspace--" / ".mc" / "journal")
+    j.open()
+    chat = await core_chat(j.native, legacy_agent_id=None, place_id=place.id, harness="omp")
+    j.write(j.line("turn_started", turn="t1", trigger="message", message="m1"))
+    await to_end(source(j, chat.id))
+    _open_state(j, tools=_tool("read", input={"path": "/workspace/in-the-place.txt"}))
+    _u, auth = await _user()
+    got = (await client.get(URL, headers=auth)).json()["chats"]
+    (line,) = [c for c in got if c["chatId"] == str(chat.id)]
+    assert line["agentId"] is None and line["step"] == {"kind": "read", "target": "in-the-place.txt"}
+
+
+async def test_the_open_file_of_a_place_chat_whose_agent_is_gone(flag_on, mode_on, host_home, wired,  # noqa: F811
+                                                                 monkeypatch, tmp_path):
+    from app.services import chat_journals
+
+    monkeypatch.setattr(places, "place_root", lambda: tmp_path / "places")
+    async with _db() as s:
+        place = ChatPlace()
+        s.add(place)
+        await s.commit()
+    j = Live(tmp_path / "places" / str(place.id) / "omp" / "--workspace--" / ".mc" / "journal")
+    j.open()
+    chat = await core_chat(j.native, legacy_agent_id=None, place_id=place.id, harness="omp")
+    found = await chat_journals.open_file_of(chat.id, j.native)
+    assert found is not None and str(tmp_path / "places" / str(place.id)) in str(found.path)

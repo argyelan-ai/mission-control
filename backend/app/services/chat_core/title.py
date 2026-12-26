@@ -217,7 +217,7 @@ def _by_hand(chat: Chat, agent: Agent | None, first: str | None) -> str | None:
     chat, and notes nowhere whose name it is: a title that is the agent's name,
     its slug, the name of the agent's own chat or "Chat" was not given by hand.
     (An agent that was renamed: its own chat still has the old name.)"""
-    if chat.agent_default or not chat.title or chat.legacy_agent_id is None:
+    if chat.agent_default or not chat.title or (chat.legacy_agent_id is None and chat.place_id is None):
         return chat.title or None
     made = {"Chat", first, *((agent.name, agent.slug) if agent is not None else ())}
     return None if chat.title in {str(n)[:200] for n in made if n} else chat.title

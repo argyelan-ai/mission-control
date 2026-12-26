@@ -33,7 +33,7 @@ const STROKE = 1.75;
 /** A message begins something new: more room above it than between its parts. */
 const ARTICLE = "flex flex-col items-end gap-1 not-first:pt-4";
 /** Sending the same again cannot help here. */
-const NEEDS_EDIT = new Set(["too_long", "install_blocked", "session_command_blocked", "message_id_conflict", "message_withdrawn", "attachment_unknown", "attachments_unsupported", "attachment_not_delivered", "bad_text", "empty"]);
+const NEEDS_EDIT = new Set(["too_long", "install_blocked", "session_command_blocked", "message_id_conflict", "message_withdrawn", "attachment_unknown", "attachments_unsupported", "images_unsupported", "attachment_not_delivered", "bad_text", "empty"]);
 
 /** A quote the message begins with stands above the operator's own words, as a
  *  quote; the text is what was sent, so copying it gives the Markdown. */

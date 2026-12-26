@@ -308,9 +308,10 @@ async def _model_now(session: AsyncSession, chat: Chat) -> str | None:
 
 
 async def _agent(session: AsyncSession, chat: Chat):
-    if chat.legacy_agent_id is None:
-        return None
     from app.services.chat_place import program_of
+
+    if chat.legacy_agent_id is None and chat.place_id is None:
+        return None
 
     return await program_of(session, chat)
 
@@ -510,7 +511,10 @@ async def _check_pair(session: AsyncSession, harness: str, runtime_id: uuid.UUID
 async def _guard_turn(driver: SwitchDriver, agent: Any, chat: Chat, mode: str | None) -> bool:
     """F1 — never switch under a running turn. ``stop_and_switch`` stops it
     first; there is no force path. Returns whether a turn was stopped."""
-    busy = await driver.is_busy(agent, chat) if agent is not None else False
+    try:
+        busy = await driver.is_busy(agent, chat) if agent is not None else False
+    except DriverUnavailable as exc:
+        raise SwitchError(409, str(exc)) from exc  # never switched here at all (``in_a_place``)
     if busy is False:
         return False
     if mode == "stop_and_switch" and busy is True:

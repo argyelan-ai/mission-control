@@ -223,8 +223,8 @@ async def leave_to_core(db: AsyncSession, chat: Any, native: str) -> None:
     from app.models.chat_record import ChatSession
     from app.services.chat_core import handover
 
-    if chat.core_since is None or chat.legacy_agent_id is None:
-        return
+    if chat.core_since is None or getattr(chat, "place_id", None) is not None or chat.legacy_agent_id is None:
+        return  # a place chat's sessions are the core's, and today's writers never reach it
     if (await db.exec(select(ChatSession.id).where(
             ChatSession.chat_id == chat.id, ChatSession.native_session_id == native[:200]))).first() is not None:
         return
@@ -314,7 +314,7 @@ async def open_file_of(chat_id: uuid.UUID, native_session_id: str) -> OpenFile |
 
     async with database.async_session_maker() as db:
         chat = await db.get(Chat, chat_id)
-        row = await program_of(db, chat) if chat is not None and chat.legacy_agent_id else None
+        row = await program_of(db, chat) if chat is not None else None  # a place chat: also without its agent
         if row is None:
             return None
         agent = agent_snapshot(row)

@@ -44,7 +44,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.config import settings
 from app.models.chat_place import ChatPlace
 from app.services import docker_gateway, place_guard_client, place_tokens
-from app.services.place_locks import MemoryLocks, PgLocks, locks_for  # noqa: F401  (re-exported)
+from app.services.place_locks import Gone, MemoryLocks, PgLocks, locks_for  # noqa: F401  (re-exported)
 from app.services.place_template import Template, check_place_inspect, place_env
 
 logger = logging.getLogger("mc.places")
@@ -52,6 +52,10 @@ logger = logging.getLogger("mc.places")
 QUIET_PAUSE_S = 10 * 60
 QUIET_OFF_S = 2 * 60 * 60
 PLACE_LIMIT = 6  # on and paused together (ADR-121 §2, D3)
+#: The longest a command waits for its place's lock (a start of another
+#: included); then it hears ``deferred``/``lock_wait``, and a message stays
+#: with MC. There is no queue among those who wait (``place_locks``).
+REQUEST_WAIT_S = 30.0
 HOLDS = ("starting", "on", "paused")
 READY_TRIES = 2
 READY_WAIT_S = 30.0
@@ -71,6 +75,34 @@ def place_root() -> Path:
     from app.services.fs_roots import mc_home
 
     return mc_home() / "places"
+
+
+async def no_place_for(s: AsyncSession, agent: Any) -> str | None:
+    """Why a new chat of the chat core begun on ``agent`` gets no place of
+    its own; ``None``: it gets one. A sealed agent's chats stay sealed: a
+    place has a way out to the internet (ADR-110). The guard must be able to
+    reach the runtime's model (the checks of :meth:`PlaceManager._entry`),
+    else the place could never answer. The caller asks only while places
+    are on. Asked once, when the chat is made: an agent sealed later does not
+    change a chat that has its place already."""
+    from app.models.runtime import Runtime
+    from app.services.chat_record import harness_name
+    from app.services.harness_compat import runs_in_a_place
+    from app.services.sealed_places import SealedPlaceError, model_origin
+
+    if getattr(agent, "sealed", False) is True:
+        return "agent_is_sealed"
+    harness, runtime_id = harness_name(agent), getattr(agent, "runtime_id", None)
+    if not runs_in_a_place(harness):
+        return "harness_has_no_place"
+    runtime = await s.get(Runtime, runtime_id) if runtime_id is not None else None
+    if runtime is None or not (runtime.model_identifier or "").strip():
+        return "no_runtime"
+    try:
+        model_origin(runtime.endpoint)
+    except SealedPlaceError:
+        return "runtime_not_reachable_for_places"
+    return None
 
 
 @dataclass(frozen=True)
@@ -165,6 +197,10 @@ def _real_dir(path: Path) -> None:
 
 
 # ── the manager ──────────────────────────────────────────────────────────────
+
+
+def _waits(wait: bool, gone: Gone | None) -> dict:
+    return {"within": REQUEST_WAIT_S, "gone": gone} if wait else {}
 
 
 class PlaceManager:
@@ -398,13 +434,35 @@ class PlaceManager:
             return outcome
 
     @asynccontextmanager
-    async def holding(self, place_id: uuid.UUID) -> AsyncIterator[Outcome]:
-        """The place ready and its lock held while the caller sends (P6)."""
+    async def holding(self, place_id: uuid.UUID, *, wait: bool = True, gone: Gone | None = None) -> AsyncIterator[Outcome]:
+        """The place ready and its lock held while the caller sends (P6).
+        ``wait=False``: ``refused``/``locked`` at once when another holds it.
+        Else it waits :data:`REQUEST_WAIT_S` at most, and only while somebody
+        waits for the answer (``gone``): then ``deferred``/``lock_wait``."""
         if not self._enabled():
             yield Outcome("disabled")
             return
-        async with self._locks.place(place_id):
+        async with self._locks.place(place_id, wait=wait, **_waits(wait, gone)) as got:
+            if not got:
+                yield Outcome("deferred", "lock_wait") if wait else Outcome("refused", "locked")
+                return
             yield await self._ensure_on_locked(place_id)
+
+    @asynccontextmanager
+    async def looking(self, place_id: uuid.UUID, *, wait: bool = True, gone: Gone | None = None) -> AsyncIterator[Outcome]:
+        """Its lock, and ``ready`` only when it is on; never starts or
+        unpauses it (``asleep``). Under the lock nobody pauses or stops it,
+        so the row says what is true. For what only asks or stops (P6).
+        Waits as :meth:`holding` does."""
+        if not self._enabled():
+            yield Outcome("disabled")
+            return
+        async with self._locks.place(place_id, wait=wait, **_waits(wait, gone)) as got:
+            if not got:
+                yield Outcome("deferred", "lock_wait") if wait else Outcome("refused", "locked")
+                return
+            row = await self._row(place_id)
+            yield Outcome("gone") if row is None else Outcome("ready") if row.state == "on" else Outcome("asleep")
 
     async def _ensure_on_locked(self, place_id: uuid.UUID) -> Outcome:
         row = await self._row(place_id)
@@ -774,9 +832,23 @@ class PlaceManager:
         await self._set(place_id, state=now)
         logger.warning("place_ended_by_itself place=%s now=%s", place_id, now)
 
+    async def hand_over_waiting(self) -> None:
+        """What MC took for a place that was not ready goes out (P6); with
+        places switched off it is lost, never left waiting for ever."""
+        from app.services import chat_messages
+
+        await chat_messages.hand_over_waiting(on=self._enabled())
+
+    @asynccontextmanager
+    async def settling(self, place_id: uuid.UUID) -> AsyncIterator[bool]:
+        """Its lock alone, never waited for, also with places switched off:
+        for what MC settles about a place without reaching it (P6)."""
+        async with self._locks.place(place_id, wait=False) as got:
+            yield got
+
     async def run_forever(self, interval: float) -> None:  # pragma: no cover - worker loop
         while True:
-            for step in (self.reconcile, self.quiet_tick):
+            for step in (self.reconcile, self.quiet_tick, self.hand_over_waiting):
                 try:
                     await step()
                 except Exception:  # noqa: BLE001 — one bad round never ends the loop

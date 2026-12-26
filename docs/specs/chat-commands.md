@@ -75,6 +75,26 @@ when the file is attached. Nothing is stored or sent then. The type in the line 
 - **409** `message_id_conflict` · `message_withdrawn` · `queue_full`; **422** `empty` · `too_long` · `bad_text` ·
   `attachment_unknown` · `install_blocked` · `session_command_blocked`.
 
+A chat with a place of its own (ADR-121) is the same, with three differences. The message is stored first; then
+the place is started or woken, and only then are its files copied into its folder. A picture is refused with
+`images_unsupported` before anything is stored, when it is attached and when it is sent (the place's way out takes no
+picture yet). When the place is not ready, the answer is **200** with the message stored and
+`"place": {"status": "waiting" | "deferred" | "failed" | "disabled", "reason"?, "working"?}` beside the delivery:
+`waiting` (all places are working; `working` says how many) and `deferred` (MC or Docker cannot start it now, its daemon
+does not answer: `daemon_unreachable`, or an earlier message of the chat went to the place and nobody knows yet whether it
+arrived: `earlier_waiting`; or the place was busy with another command for longer than a send waits, 30 s, or the client
+went away meanwhile: `lock_wait`) leave the message with MC, and it goes out by itself, once and in its order, as soon as the
+place can take it; after `failed` and `disabled` it is `lost` (`place_failed`, `place_off`) and can be sent again. A place that is gone answers **404** `chat_gone`, and the message is not kept (an attempt of
+`again` goes back to what it was).
+Whoever reaches the place sends everything that waited before, oldest first, so a later message never overtakes an
+earlier one: only a certain "no" for an earlier one (it is `lost` then) lets the next one go. A place whose daemon
+keeps no message ids gets only the message that is sent, and only when nothing earlier waits (`earlier_unproven`):
+an earlier one may have reached it already, and would run twice. A picture is refused at the hand over too, by its
+bytes: the message sent is refused with `images_unsupported`, one that waited is `lost` with it. With places switched
+off, a chat that has a place refuses to send with `place_off`, and nothing is stored; an id the server has
+already is answered as a duplicate, as everywhere. What waited when they were switched off is `lost` with `place_off`
+within a minute (MC's round), and can be taken back; so is what waits for a place that is gone (`place_failed`).
+
 ### `POST /messages/{id}/again`
 
 "Try again", without a body: the server uses the words and files it has. For a message that is `lost`, or whose turn
@@ -103,14 +123,18 @@ Takes a message back that the agent does not have.
 - **200** also for a `lost` message while the program is away, or when no program can run the chat any more (its agent is
   gone or has another harness): the server gives back what it has.
 - **409** `outcome_unknown`, when nobody knows whether the agent got the message: no program can run the chat any more, or
-  the one that runs does not know the id and that proves nothing (one before it kept no ids).
+  the one that runs does not know the id and that proves nothing (one before it kept no ids). Also for a message of a chat
+  whose own place sleeps that MC already began to hand over (its note of the answer may be lost: the place can have run
+  it). MC's next round asks the place and notes what it says. Only a message MC never tried to hand over is taken back
+  for certain while the place sleeps.
   It is not taken back, but **the whole message stands beside the code**, as in the answer above:
   `{"detail": {"reason": "outcome_unknown", "messageId": "…", "text": "…", "attachments": […], "origin": …}}`. The client can put it into
   the field and says that the agent may have it already.
 - `chars` beside the text, with 200 or 409: the server never had more than this beginning, and the whole text had so many
   characters. The client says that it is cut. Only for a message that was sent before the server kept the words.
 - **409** `already_running`: the agent has it. **409** `unsupported`: this chat's program cannot take one back.
-- **503** `agent_unreachable`: nobody can say, so it is **not** withdrawn. Ask again later.
+- **503** `agent_unreachable`: nobody can say, so it is **not** withdrawn. Ask again later. Also when a chat's own place
+  was busy with another command for too long.
 
 ### `POST /messages/{id}/dismiss`
 
@@ -221,7 +245,9 @@ messages back, so that none of them begins the next turn.
   what runs now is left alone. A client sends `turn` from its first try on: a stop without it that arrives late breaks off the next answer.
   An agent on an older image answers 409 then and has touched nothing.
 - **409** `nothing_running`: no error for the client. The server says it only when the state **and** the agent say so,
-  and nothing waits that was to be taken back.
+  and nothing waits that was to be taken back. A chat whose own place sleeps (ADR-121) runs nothing: a Stop without
+  `takeBack` says this and touches nothing, so what waits with MC goes out as before. With `takeBack`, a message MC
+  already began to hand over is in `kept`, neither taken back nor lost: the place may have run it.
 - **No answer:** the texts may be taken back without any device having them. The client sends `DELETE` for each message
   it saw waiting; that brings the text again, however often.
 - `kept`: these could **not** be taken back and still wait, held by the stop: its program is too old for that, or it
@@ -367,8 +393,14 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `turn_over` | cancel, with `turn` | nothing: what was to be stopped is over |
 | 409 | `turn_not_alone` | cancel, with `turn` | say that the agent works on the next message now, and offer Stop again (without `turn`) |
 | 409 | `conflict` | answer | "already answered" |
-| 409 | `attachments_unsupported` | attachments, send, again: this chat's place has no folder MC can put a file in (a sealed place) | remove the files; the words can go alone |
+| 409 | `attachments_unsupported` | attachments, send, again: this chat's place has no folder MC can put a file in (a sealed place), or it is a chat with a place of its own whose agent was deleted (files are still filed by agent) | remove the files; the words can go alone |
 | 409 | `attachment_not_delivered` | send, again: the file is there, but its copy cannot be made in the agent's folder (a full disk, something of the agent's at its name) | keep the files, change or try later |
+| 409 | `images_unsupported` | attachments, send, again: a chat with a place of its own takes no picture yet | remove the picture; the words and other files can go |
+| 409 | `place_off` | send, mode, effort: places are switched off, and this chat has one (`again` marks the message `lost` with `place_off` instead) | nothing is stored; read the chat, or continue in a new one |
+| 409 | `place_waiting` | mode, effort; `working` is beside it | all places are working: try again when one is done (a message waits by itself instead) |
+| 409 | `place_deferred` | mode, effort; also cancel, open and answer when the place was busy with another command for too long (the wait for it ends after 30 s, or when the client has gone) | MC or Docker cannot start the place now, or it is busy: try again in a moment |
+| 409 | `place_failed` | mode, effort; `why` can be beside it | the chat's place does not start: say so; a message can be sent again |
+| 409 | `earlier_unproven` | send, again: the chat's place keeps no message ids, and an earlier message still waits that may have reached it already | nothing is stored; take the earlier one back or dismiss it (`outcome_unknown`), then send again |
 | 409 | `already_running` | take back | nothing: the agent has it |
 | 409 | `too_early` | dismiss | nothing yet: the message can still arrive; offer it again after a minute |
 | 409 | `outcome_unknown` | take back; `text` and `attachments` are beside it | offer the text for the field, and say that the agent may have it already |

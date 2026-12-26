@@ -166,6 +166,16 @@ def _source(ref: ReferenceFile) -> str:
     return path
 
 
+def first_bytes(ref: ReferenceFile, count: int = 16) -> bytes:
+    """The beginning of the file MC keeps, empty when it is not there (that
+    is said when it is put on the shelf)."""
+    try:
+        with open(_source(ref), "rb") as stored:
+            return stored.read(count)
+    except (Missing, OSError):
+        return b""
+
+
 def _folder(parent: int, name: str, *, make: bool) -> int:
     """The folder ``name`` in ``parent``, never through a link."""
     if make:
