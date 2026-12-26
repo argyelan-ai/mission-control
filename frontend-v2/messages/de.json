@@ -6987,7 +6987,8 @@
       "place_off": "Eigene Computer für Chats sind ausgeschaltet. Lesen geht, schreiben in einem neuen Chat.",
       "place_waiting": "gerade ist kein Computer frei, versuch es in einem Moment nochmals",
       "place_deferred": "der Computer dieses Chats kann gerade nicht starten, versuch es in einem Moment nochmals",
-      "place_failed": "der Computer dieses Chats startet nicht"
+      "place_failed": "der Computer dieses Chats startet nicht",
+      "earlier_unproven": "Eine frühere Nachricht ist vielleicht schon angekommen. Nimm sie zurück oder schliess sie, dann sende nochmals."
     },
     "notice": {
       "already_arrived": "Schon beim Agenten angekommen.",

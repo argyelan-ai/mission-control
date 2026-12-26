@@ -6987,7 +6987,8 @@
       "place_off": "Chats' own computers are switched off. You can read here and write in a new chat.",
       "place_waiting": "no computer is free right now, try again in a moment",
       "place_deferred": "this chat's computer can't start right now, try again in a moment",
-      "place_failed": "this chat's computer does not start"
+      "place_failed": "this chat's computer does not start",
+      "earlier_unproven": "An earlier message may have arrived already. Take it back or dismiss it, then send again."
     },
     "notice": {
       "already_arrived": "Already with the agent.",
