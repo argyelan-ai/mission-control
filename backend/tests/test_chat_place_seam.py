@@ -420,7 +420,7 @@ async def test_a_places_journals_are_its_chats(world, root, monkeypatch):
     mine = [src for src in found if src.path == path]
     assert len(mine) == 1 and unseen == []
     (src,) = mine
-    assert src.name == f"place:{place.id}:s-placed" and src.root == root / str(place.id) / "omp"
+    assert src.name == f"place-{place.id}:s-placed" and src.root == root / str(place.id) / "omp"
     async with _db() as s:
         assert await src.bind(s) == placed.id
     # What the journal says about its chat binds nothing: it is the place's.
@@ -601,3 +601,21 @@ async def test_a_places_pictures_live_while_the_place_does(world, tmp_path, monk
         await chat_record._settle_picture_marks(s, None)
     marked = {k for k in (str(place.id), gone) if (tmp_path / "chat-media" / k / chat_media._DELETED_MARK).exists()}
     assert marked == {gone}
+
+
+async def test_a_place_that_could_not_be_looked_at_leaves_its_journals_unknown(world, root, monkeypatch):
+    """Unknown is not "there was none": what stands in such a journal must not
+    pass as new. Names are taken apart at the first colon, and a session's own
+    name may have one."""
+    from app import database
+    from app.services.chat_core import words
+
+    monkeypatch.setattr(database, "async_session_maker", _db)
+    agent, _own, _more, _placed, place = world
+    can = chat_journals._can_look
+    monkeypatch.setattr(chat_journals, "_can_look", lambda a: a.place_id is None and can(a))
+    _found, unseen = await chat_journals.look()
+    assert f"place-{place.id}:*" in unseen
+    there = {name: None for name in unseen}
+    assert words._of(there, f"place-{place.id}:a:b") is None
+    assert words._of(there, f"place-{uuid.uuid4()}:a:b") is words._NOT_THERE

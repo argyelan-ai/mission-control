@@ -240,6 +240,13 @@ async def leave_to_core(db: AsyncSession, chat: Any, native: str) -> None:
         logger.exception("session %s of chat %s stays with today's writers for now", native, chat.id)
 
 
+def _filed(agent: Any) -> str:
+    """The front part of a journal's name. No colon in it: whoever takes a
+    name apart does so at the first one (``words._of``)."""
+    place_id = getattr(agent, "place_id", None)
+    return str(agent.id) if place_id is None else f"place-{place_id}"
+
+
 def _source(agent: Any, path: Path) -> Source:
     # Raises for a place whose seal is not known, like every emit point.
     seal_event(agent.sealed, {})
@@ -266,8 +273,8 @@ def _source(agent: Any, path: Path) -> Source:
     if place_chat is not None:
         # Nothing of today's copies: a place's chat is the core's from its first line.
         return Source(path=path, native_session_id=path.stem, bind=bind, prepare=prepare,
-                      name=f"place:{agent.place_id}:{path.stem}", root=root)
-    return Source(path=path, native_session_id=path.stem, bind=bind, prepare=prepare, name=f"{agent.id}:{path.stem}",
+                      name=f"{_filed(agent)}:{path.stem}", root=root)
+    return Source(path=path, native_session_id=path.stem, bind=bind, prepare=prepare, name=f"{_filed(agent)}:{path.stem}",
                   cut=lambda: _cut(agent, path, root), root=root)
 
 
@@ -324,7 +331,7 @@ async def sources() -> list[Source]:
 
 async def look() -> tuple[list[Source], list[str]]:
     """The same, and what could not be looked at: ``<agent id>:*`` (a
-    chat's own place: ``place:<place id>:*``)."""
+    chat's own place: ``place-<place id>:*``)."""
     from app.models.agent import Agent
     from app.models.chat_record import Chat
     from app.services.chat_place import program_for
@@ -343,10 +350,10 @@ async def look() -> tuple[list[Source], list[str]]:
             try:
                 found += _journals_of(agent)
                 if not _can_look(agent):
-                    unseen.append(f"{agent.id}:*" if agent.place_id is None else f"{agent.slug}:*")
+                    unseen.append(f"{_filed(agent)}:*")
             except Exception:  # noqa: BLE001 — one agent never hides the others
                 logger.warning("chat journals of %s: not found", agent.slug, exc_info=True)
-                unseen.append(f"{agent.id}:*" if agent.place_id is None else f"{agent.slug}:*")
+                unseen.append(f"{_filed(agent)}:*")
         return found, unseen
 
     return await asyncio.to_thread(every)

@@ -63,6 +63,7 @@ async def life(mode: str, own: bool, case: str, *, client, make_agent, host_home
             await s.execute(text(f"TRUNCATE {table} CASCADE"))
         for old in (await s.exec(select(Agent))).all():
             old.harness = "none"  # the life before this one: its files are gone, and nobody reads it any more
+        await s.commit()  # emptying a table locks it, and looking at the journals reads the chats on its own connection
         await words._begin(s)
         await s.commit()
     agent = await make_agent(name=name, slug=name, harness="omp", sealed=False)
