@@ -253,4 +253,12 @@ def build(tmp: Path, *, locks=None, redis=None, enabled=lambda: True, disk=None)
         image=IMAGE, docker=docker, disk=disk or (lambda _path: None), daemon=daemon,
         guard_send=guard.send, guard_served=guard.health,
         redis=_redis, clock=clock, monotonic=lambda: clock.mono, sleep=clock.sleep, enabled=enabled)
+
+    async def disk_problem() -> str | None:
+        # In the loop, not in a thread as MC does it: a real thread ends when it
+        # likes, and on SQLite all sessions of a test share one connection, so
+        # one session's rollback then hits another's open write.
+        return manager._disk(manager._root)
+
+    manager.disk_problem = disk_problem
     return manager, docker, daemon, guard, clock
