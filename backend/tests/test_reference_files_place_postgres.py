@@ -1,4 +1,4 @@
-"""Migration 0247 on Postgres: ``reference_files.place_id``, up and down with
+"""Migration 0248 on Postgres: ``reference_files.place_id``, up and down with
 real alembic on a database of its own, made and dropped here (as 0246)."""
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ async def test_the_place_of_a_file_up_and_down_without_a_rewrite():
     admin = await asyncpg.connect(_admin_url(base))
     try:
         await admin.execute(f'CREATE DATABASE "{name}"')
-        _alembic(url, "upgrade", "0246_places")
+        _alembic(url, "upgrade", "0247_chat_sent_handed")
         db = await asyncpg.connect(url.replace("+asyncpg", ""))
         try:
             old = uuid.uuid4()
@@ -30,7 +30,7 @@ async def test_the_place_of_a_file_up_and_down_without_a_rewrite():
                              "VALUES ($1, 'agent/x/a.txt', 'a.txt', 1, 'user')", old)
             before = await db.fetchval("SELECT relfilenode FROM pg_class WHERE relname = 'reference_files'")
 
-            _alembic(url, "upgrade", "0247_reference_files_place")
+            _alembic(url, "upgrade", "0248_reference_files_place")
             await db.reload_schema_state()
             col = await db.fetchrow("SELECT is_nullable, data_type, column_default FROM information_schema.columns "
                                     "WHERE table_name = 'reference_files' AND column_name = 'place_id'")
@@ -48,18 +48,18 @@ async def test_the_place_of_a_file_up_and_down_without_a_rewrite():
             await db.execute("INSERT INTO places (id) VALUES ($1)", place)
             await db.execute("INSERT INTO reference_files (id, place_id, rel_path, original_name, size, uploaded_by) "
                              "VALUES ($1, $2, 'place/p/b.txt', 'b.txt', 1, 'chat-draft')", filed, place)
-            done = _run_alembic(url, "downgrade", "0246_places")
+            done = _run_alembic(url, "downgrade", "0247_chat_sent_handed")
             assert done.returncode != 0 and "filed by a place" in done.stderr
             await db.execute("DELETE FROM places WHERE id = $1", place)
             assert await db.fetchval("SELECT place_id FROM reference_files WHERE id = $1", filed) is None
             await db.execute("DELETE FROM reference_files WHERE id = $1", filed)
 
-            _alembic(url, "downgrade", "0246_places")
+            _alembic(url, "downgrade", "0247_chat_sent_handed")
             await db.reload_schema_state()
             with raises(asyncpg.UndefinedColumnError):
                 await db.fetchval("SELECT place_id FROM reference_files")
             assert await db.fetchval("SELECT count(*) FROM reference_files") == 1
-            _alembic(url, "upgrade", "0247_reference_files_place")
+            _alembic(url, "upgrade", "0248_reference_files_place")
         finally:
             await db.close()
     finally:

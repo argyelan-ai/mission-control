@@ -47,7 +47,7 @@ class ReferenceFile(SQLModel, table=True):
         ),
     )
     # A chat with a place of its own files its uploads by that place, never
-    # by the agent it was begun on (ADR-121, 0247): they outlive that agent
+    # by the agent it was begun on (ADR-121, 0248): they outlive that agent
     # and go with the place. SET NULL as for agents: never blocks a delete.
     place_id: uuid.UUID | None = Field(
         default=None,

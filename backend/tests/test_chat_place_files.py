@@ -1,5 +1,5 @@
 """ADR-121, P6 step 3b: the files of a chat with a place of its own are filed
-by that place (``reference_files.place_id``, 0247), never by the agent the
+by that place (``reference_files.place_id``, 0248), never by the agent the
 chat was begun on. They outlive that agent, no other chat or place can name
 them, and they go with the place."""
 from __future__ import annotations

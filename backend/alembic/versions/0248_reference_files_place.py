@@ -13,16 +13,16 @@ only query by place is the one that deletes a place.
 Going back is refused while a file is filed by a place: it would be nobody's,
 and every query by owner would miss it.
 
-Revision ID: 0247_reference_files_place
-Revises: 0246_places
+Revision ID: 0248_reference_files_place
+Revises: 0247_chat_sent_handed
 """
 from __future__ import annotations
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0247_reference_files_place"
-down_revision = "0246_places"
+revision = "0248_reference_files_place"
+down_revision = "0247_chat_sent_handed"
 branch_labels = None
 depends_on = None
 

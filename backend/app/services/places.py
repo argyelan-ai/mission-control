@@ -711,7 +711,7 @@ class PlaceManager:
                 if row is not None:
                     from app.services import reference_cleanup
 
-                    # Its files go with it, in the same commit (0247); on disk after it.
+                    # Its files go with it, in the same commit (0248); on disk after it.
                     await reference_cleanup.delete_references_for(s, place_id=place_id)
                     await place_tokens.remove(s, row)
                     await reference_cleanup.remove_files(s)
