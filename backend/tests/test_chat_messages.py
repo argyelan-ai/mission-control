@@ -2276,6 +2276,7 @@ async def test_a_file_named_like_another_chats_file_never_serves_that_file(chat,
         other_id = other.id
     await _naming_its_id(other_id, file_id)
     got = await file.get(file_id, other_id)
+    assert got.status_code == 404, "another chat's file"
     assert (got.status_code, got.json()) == _no(404, "attachment_unknown")
 
 
