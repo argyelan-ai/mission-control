@@ -513,7 +513,8 @@ async def test_the_route_installs_in_the_callers_own_place_only(client, make_age
 
 
 def test_the_wrapper_leaves_apt_without_root_alone(wrapper):
-    ran = wrapper("apt", "list", "--installed")
+    # ``apt help`` costs nothing; ``apt list --installed`` took over 10 s on a CI runner.
+    ran = wrapper("apt", "help")
     assert "Only plain installs" not in ran.stderr and "No root here" not in ran.stderr
-    ran = wrapper("sudo", "apt", "list", "--installed")
+    ran = wrapper("sudo", "apt", "help")
     assert ran.returncode == 1 and "No root here" in ran.stderr
