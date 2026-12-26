@@ -767,6 +767,7 @@ class PlaceManager:
             doc = await self._inspect(place_id)
         else:
             raise _Fail("not_ready")
+        await self.installs.just_started(place_id)  # before the view hears "on"
         await self._set(place_id, state=then, image=image_id, last_used_at=self._clock())
         await self._was_started(place_id)
         logger.info("place_started place=%s seconds=%.1f renewed=%s from=%s",

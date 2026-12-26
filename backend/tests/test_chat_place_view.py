@@ -255,6 +255,19 @@ async def test_an_install_a_dead_backend_left_is_said_until_it_is_ended(rig, mon
     assert (await _place(rig))["installing"] is None and told and told[0]
 
 
+async def test_an_install_that_went_down_with_its_container_is_not_said_after_the_next_start(rig):
+    """The backend and the container died in the middle of it. A container
+    that has just started runs no install, whatever the note says."""
+    await _on(rig)
+    await rig.manager.installs._store(rig.place, {"state": place_install.RUNNING, "packages": ["jq"],
+                                                  "startedAt": rig.clock().isoformat()})
+    await rig.manager._stop(rig.place)
+    await rig.manager._set(rig.place, state="off")
+    assert (await rig.manager.ensure_on(rig.place)).status == "ready"
+    view = await _place(rig)
+    assert view["state"] == "on" and view["installing"] is None
+
+
 async def test_a_note_past_the_time_limit_says_nothing(rig):
     await _on(rig)
     await rig.manager.installs._store(rig.place, {"state": place_install.RUNNING, "packages": ["jq"],

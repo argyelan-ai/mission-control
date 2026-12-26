@@ -128,6 +128,13 @@ class Installer:
         except Exception:  # noqa: BLE001 — not known: nothing is said
             return None
 
+    async def just_started(self, place_id: uuid.UUID) -> None:
+        """The place's container has just started, so no install runs in it: a
+        note left by one that went down with the old process is over."""
+        async with self._m._locks.install(place_id, wait=False) as free:
+            if free:
+                await self._end_note(place_id)
+
     async def _end_note(self, place_id: uuid.UUID) -> None:
         """Nobody holds the install lock: a note that still says "running" is
         over, and the open view hears it. Never raises."""
