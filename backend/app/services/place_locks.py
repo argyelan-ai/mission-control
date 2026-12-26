@@ -1,7 +1,8 @@
-"""The two locks of the place manager (ADR-121 §2).
+"""The locks of the place manager (ADR-121 §2, §8).
 
-One per place and one global for counting and reserving. On Postgres:
-session advisory locks, each on a connection of its own that is held for the
+One per place, one global for counting and reserving, and one install lock
+per place (``place_install``: held for minutes, so not the place lock). On
+Postgres: session advisory locks, each on a connection of its own that is held for the
 whole operation and never inside a request's transaction; Postgres gives them
 back when the process dies. On SQLite (tests, one process): asyncio locks.
 Under the global lock nobody waits for a place's lock: ``wait=False`` answers
@@ -16,7 +17,7 @@ from typing import AsyncIterator
 
 from sqlalchemy import text
 
-_LOCK_PLACE, _LOCK_ALL = 1210, 1211
+_LOCK_PLACE, _LOCK_ALL, _LOCK_INSTALL = 1210, 1211, 1212
 
 
 def _objid(place_id: uuid.UUID) -> int:
@@ -51,6 +52,11 @@ class PgLocks:
     def place(self, place_id: uuid.UUID, *, wait: bool = True):
         return self._hold(_LOCK_PLACE, _objid(place_id), wait)
 
+    def install(self, place_id: uuid.UUID, *, wait: bool = True):
+        """Held for a whole install (``place_install``). Under a place lock only
+        tried, never waited for."""
+        return self._hold(_LOCK_INSTALL, _objid(place_id), wait)
+
     def all(self):
         return self._hold(_LOCK_ALL, 0, True)
 
@@ -60,6 +66,7 @@ class MemoryLocks:
 
     def __init__(self) -> None:
         self._places: dict[uuid.UUID, asyncio.Lock] = {}
+        self._installs: dict[uuid.UUID, asyncio.Lock] = {}
         self._all = asyncio.Lock()
 
     @asynccontextmanager
@@ -72,6 +79,9 @@ class MemoryLocks:
 
     def place(self, place_id: uuid.UUID, *, wait: bool = True):
         return self._hold(self._places.setdefault(place_id, asyncio.Lock()), wait)
+
+    def install(self, place_id: uuid.UUID, *, wait: bool = True):
+        return self._hold(self._installs.setdefault(place_id, asyncio.Lock()), wait)
 
     def all(self):
         return self._hold(self._all, True)

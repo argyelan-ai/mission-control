@@ -54,6 +54,7 @@ def place_env(model_id: str, extra: Mapping[str, str] | None = None) -> dict[str
         "https_proxy": FORWARDER, "http_proxy": FORWARDER,
         "NO_PROXY": NO_PROXY, "no_proxy": NO_PROXY,
         "NODE_USE_ENV_PROXY": "1",
+        "MC_PLACE": "1",  # the sudo/apt wrapper sends installs to `mc install` only here
     }
 
 

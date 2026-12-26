@@ -4059,6 +4059,77 @@ def _add_reassign_args(p):
     )
 
 
+# ── install (a chat's place, ADR-121 §8) ──────────────────────────────────
+
+_INSTALL_PATH = "/api/v1/chat-record/agent/me/place/install"
+_INSTALL_WAIT_S = 900  # longer than the install limit (600 s) and its kill
+_INSTALL_POLL_S = 3.0
+_INSTALL_SAY = {
+    "bad_name": "not a Debian package name (letters, digits, + . - and an optional =version)",
+    "too_many": "at most 20 packages at a time",
+    "none": "name at least one package",
+    "install_running": "another install is running in this place; wait for it",
+    "place_not_on": "this place is not on",
+    "places_off": "places are switched off",
+    "host_disk_low": "the disk is almost full; nothing can be installed now",
+    "docker_disk_low": "the disk is almost full; nothing can be installed now",
+    "layer_over_limit": "this place holds as many programs as it may; ask the operator to renew it",
+    "disk_unknown": "the free disk space cannot be read; try again later",
+    "status_unreachable": "the result could not be kept; try again later",
+}
+
+
+def _add_install_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("packages", nargs="+", metavar="PACKAGE",
+                   help="Debian package names, optionally NAME=VERSION (at most 20)")
+
+
+def _install_refusal(err: CLIError) -> str:
+    text = str(err)
+    for code, say in _INSTALL_SAY.items():
+        if f'"{code}"' in text:
+            return say
+    return text
+
+
+def _cmd_install(args, client: Client, cfg: Config,
+                 sleep=time.sleep, clock=time.monotonic) -> int:
+    """Install Debian packages in this chat's place. MC runs apt as root for
+    you; this waits for the end and prints apt's last lines. The install goes
+    on if this command is interrupted; run `mc install` again later to see it
+    refused while it runs."""
+    try:
+        client.request("POST", _INSTALL_PATH, body={"packages": args.packages})
+    except CLIError as err:
+        raise UsageError(f"refused: {_install_refusal(err)}") from None
+    print(f"installing {' '.join(args.packages)} …", file=sys.stderr, flush=True)
+    deadline = clock() + _INSTALL_WAIT_S
+    status: dict = {}
+    while clock() < deadline:
+        sleep(_INSTALL_POLL_S)
+        try:
+            status = client.request("GET", _INSTALL_PATH) or {}
+        except ServerError:
+            continue  # the backend may be restarting; the install is not ours to lose
+        if status.get("state") != "running":
+            break
+    state = status.get("state")
+    if status.get("output"):
+        print(status["output"].rstrip())
+    seconds = status.get("seconds")
+    took = f" after {seconds} s" if seconds is not None else ""
+    if state == "done":
+        print(f"installed: {' '.join(status.get('packages') or args.packages)}{took}")
+        return 0
+    if state == "time_limit":
+        raise CLIError(f"ended at the time limit{took}")
+    if state == "ended":
+        raise CLIError(f"ended: {status.get('reason') or 'unknown'}{took}")
+    if state == "running":
+        raise CLIError("still running; ask again with `mc install` later")
+    raise CLIError(f"failed ({status.get('reason') or state}){took}; apt's last lines are above")
+
+
 # ── Registry ──────────────────────────────────────────────────────────────
 
 _STATUS_ENDPOINT = ("PATCH /boards/{board_id}/tasks/{task_id}",)
@@ -4575,6 +4646,14 @@ REGISTRY: dict[str, CommandSpec] = {
         scope="vault:write",
         handler=_cmd_file_answer,
         add_args=_add_file_answer_args,
+    ),
+    "install": CommandSpec(
+        name="install",
+        help="Install Debian packages in this chat's place — mc install NAME…",
+        endpoints=("POST " + _INSTALL_PATH, "GET " + _INSTALL_PATH),
+        scope="",
+        handler=_cmd_install,
+        add_args=_add_install_args,
     ),
     "docs": CommandSpec(
         name="docs",

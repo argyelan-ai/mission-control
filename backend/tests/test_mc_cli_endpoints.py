@@ -111,6 +111,11 @@ def _agent_scoped_endpoints() -> set[str]:
                 if method in ("HEAD", "OPTIONS"):
                     continue
                 endpoints.add(f"{method} {path}")
+    # `mc install`: a place token's own route (ADR-121 §8), full path
+    from app.routers.chat_record import router as chat_record_router
+    for route in chat_record_router.routes:
+        if getattr(route, "path", "").startswith("/api/v1/chat-record/agent/me/place/"):
+            endpoints.update(f"{m} {route.path}" for m in route.methods if m not in ("HEAD", "OPTIONS"))
     for route in vault_agent_router.routes:
         if not hasattr(route, "methods") or not hasattr(route, "path"):
             continue

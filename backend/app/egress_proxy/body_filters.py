@@ -505,6 +505,24 @@ def _mc_request(body: bytes, *, model: str = "") -> FilteredBody:
     return FilteredBody(body=dumps_canonical({"action_type": kind, "payload": out_payload}), stream=False)
 
 
+#: ``place_install.PACKAGE_RE`` (the guard imports nothing from the backend;
+#: tests/test_place_install.py holds the two equal).
+PACKAGE_RE = re.compile(r"[a-z0-9][a-z0-9+.-]{0,61}[a-z0-9+.](?:=[A-Za-z0-9.+~:-]{1,64})?")
+MAX_PACKAGES = 20
+
+
+def _mc_place_install(body: bytes, *, model: str = "") -> FilteredBody:
+    """``POST …/agent/me/place/install``: ``{"packages": [name, …]}``, 1 to
+    20 Debian names, each ``name`` or ``name=version``; nothing else."""
+    doc = _mc_doc(body)
+    _only_keys(doc, {"packages"})
+    names = doc.get("packages")
+    if (not isinstance(names, list) or not 1 <= len(names) <= MAX_PACKAGES
+            or not all(isinstance(n, str) and PACKAGE_RE.fullmatch(n) for n in names)):
+        raise _invalid()
+    return FilteredBody(body=dumps_canonical({"packages": names}), stream=False)
+
+
 BodyFilter = Callable[..., FilteredBody]
 
 BODY_FILTERS: dict[str, BodyFilter] = {
@@ -513,4 +531,5 @@ BODY_FILTERS: dict[str, BodyFilter] = {
     "mc.native_session": _mc_native_session,
     "mc.switch_result": _mc_switch_result,
     "mc.request": _mc_request,
+    "mc.place_install": _mc_place_install,
 }

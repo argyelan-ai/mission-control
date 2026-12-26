@@ -42,7 +42,8 @@ from app.services.address_classify import CLASS_PUBLIC, classify_address
 
 # The profile, as data in code (the files in ``profiles/`` are the sealed
 # guard's). ``mc``: the routes of a place token (sealed_routes
-# PLACE_TOKEN_ROUTES), ``model``: the inference calls omp makes.
+# PLACE_TOKEN_ROUTES), ``model``: the inference calls omp makes. ``mc install``
+# starts and then asks (two short requests), so the 30 s limit holds.
 PLACE_PROFILE_RAW = b"""{
   "id": "place",
   "v": 1,
@@ -51,7 +52,9 @@ PLACE_PROFILE_RAW = b"""{
       "rules": [
         {"method": "GET", "path": "/api/v1/chat-record/agent/me/chats/{chat_id}/resume"},
         {"method": "PUT", "path": "/api/v1/chat-record/agent/me/chats/{chat_id}/native-session", "body": "mc.native_session"},
-        {"method": "PUT", "path": "/api/v1/chat-record/agent/me/chats/{chat_id}/switch/{event_id}/result", "body": "mc.switch_result"}
+        {"method": "PUT", "path": "/api/v1/chat-record/agent/me/chats/{chat_id}/switch/{event_id}/result", "body": "mc.switch_result"},
+        {"method": "POST", "path": "/api/v1/chat-record/agent/me/place/install", "body": "mc.place_install"},
+        {"method": "GET", "path": "/api/v1/chat-record/agent/me/place/install"}
       ],
       "limits": {"concurrent": 8, "max_request_body": 8192, "max_response_body": 8388608,
                  "idle_timeout_s": 30, "total_timeout_s": 30}

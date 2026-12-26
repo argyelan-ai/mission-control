@@ -58,8 +58,15 @@ def test_only_the_listed_routes_accept_a_place_token():
     assert sr.place_reachable(_app()) == set(sr.PLACE_TOKEN_ROUTES)
 
 
+INSTALL = {("POST", "/api/v1/chat-record/agent/me/place/install"),
+           ("GET", "/api/v1/chat-record/agent/me/place/install")}
+
+
 def test_place_routes_stay_open_for_sealed_tokens_as_before():
-    assert set(sr.PLACE_TOKEN_ROUTES) <= sr.reachable(_app())
+    """The three harness routes; ``mc install`` (§8) takes a place token only."""
+    reachable = sr.reachable(_app())
+    assert set(sr.PLACE_TOKEN_ROUTES) - INSTALL <= reachable
+    assert INSTALL <= set(sr.PLACE_TOKEN_ROUTES) and not INSTALL & reachable
 
 
 def test_sabotage_a_new_route_with_the_place_dependency_is_caught():

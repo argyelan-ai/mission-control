@@ -360,6 +360,29 @@ def require_agent_or_place(*scopes: Scope):
     return _check
 
 
+def require_place():
+    """ADR-121 §8: a place token only, answered with its ``ChatPlace`` row;
+    every agent token gets 403 (``mc install`` is a place's own: there is
+    nothing an agent could install through it). Counted with
+    :func:`require_agent_or_place` in ``sealed_routes.PLACE_TOKEN_ROUTES``."""
+    from app.services import place_tokens
+
+    async def _check(
+        credentials=Security(bearer_scheme),
+        session: AsyncSession = Depends(get_session),
+    ):
+        raw = credentials.credentials if credentials else None
+        if not place_tokens.is_place_token(raw):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only a chat's place may call this")
+        place = await place_tokens.resolve(session, raw)
+        if place is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid place token")
+        return place
+    _check.accepts_place_tokens = True
+    _check.refuses_agent_tokens = True
+    return _check
+
+
 def require_scope_if_agent(scope: Scope):
     """Login users pass; an agent token needs ``scope``.
 

@@ -166,7 +166,7 @@ class PlaceManager:
                  monotonic: Callable[[], float] = time.monotonic, sleep=asyncio.sleep,
                  enabled: Callable[[], bool] = lambda: settings.places_per_chat,
                  prefix: str = "mc-place-", label: str = "mc.place", extra_labels: tuple[str, ...] = (),
-                 sockets_volume: str = "mc-place-sockets") -> None:
+                 sockets_volume: str = "mc-place-sockets", installer: dict[str, Any] | None = None) -> None:
         if redis is None:
             from app.redis_client import get_redis as redis
         self._sessions, self._locks, self._root, self._keys = sessions, locks, root, keys_root
@@ -174,6 +174,10 @@ class PlaceManager:
         self._send, self._served, self._redis = guard_send, guard_served, redis
         self._clock, self._mono, self._sleep, self._enabled = clock, monotonic, sleep, enabled
         self._prefix, self._label, self._extra, self._volume = prefix, label, extra_labels, sockets_volume
+        from app.services.place_install import Installer
+
+        #: ``mc install`` (``place_install``); ``installer`` = its test seams
+        self.installs = Installer(self, **(installer or {}))
 
     def name(self, place_id: uuid.UUID) -> str:
         return f"{self._prefix}{place_id}"
@@ -523,6 +527,8 @@ class PlaceManager:
                 return Outcome("refused", "watched")
             if is_busy(await self._daemon(self.name(place_id))):
                 return Outcome("refused", "busy")
+            if await self.installs.running(place_id):
+                return Outcome("refused", "installing")
             try:
                 ran = await self._docker(["pause", self.name(place_id)])
             except docker_gateway.DockerDeferred:
@@ -550,9 +556,13 @@ class PlaceManager:
             if row.state == "on":
                 state = await self._daemon(self.name(place_id))
                 if is_busy(state) and not (operator and state is None):
-                    return Outcome("refused", "busy")
+                    return Outcome("refused", "busy")  # an install of that turn is not touched
             if not operator and await self.watched(place_id):
                 return Outcome("refused", "watched")
+            if await self.installs.running(place_id):
+                if not operator:
+                    return Outcome("refused", "installing")
+                await self.installs.end(place_id, "turned_off")
             if not await self._stop(place_id):
                 return Outcome("refused", "docker")
             await self._set(place_id, state="off")
@@ -580,6 +590,8 @@ class PlaceManager:
             return Outcome("gone")
         if row.state == "on" and is_busy(await self._daemon(self.name(place_id))):
             return Outcome("refused", "busy")
+        if await self.installs.running(place_id):
+            return Outcome("refused", "installing")
         try:
             await self._remove(place_id)
             if github is not None:
@@ -613,7 +625,12 @@ class PlaceManager:
 
     async def delete(self, place_id: uuid.UUID) -> Outcome:
         """The chat is gone: container, token, row and omp folder go. Work and
-        Files stay for the cleanup, which asks first (P7)."""
+        Files stay for the cleanup, which asks first (P7). An install is
+        ended before the lock is waited for."""
+        try:
+            await self.installs.end(place_id, "deleted")
+        except docker_gateway.DockerDeferred:
+            pass
         async with self._locks.place(place_id):
             try:
                 await self._remove(place_id)
@@ -711,10 +728,12 @@ class PlaceManager:
             elif row.state in ("on", "paused") and live:
                 if await self._check(place_id, self._template(place_id, row.github, {}), row.image):
                     await self._set(place_id, state="failed")
-                elif (status == "paused") != (row.state == "paused"):
-                    # The process died between Docker and the row: the row
-                    # follows, or the quiet clock would never end this place.
-                    await self._set(place_id, state="paused" if status == "paused" else "on")
+                else:
+                    if (status == "paused") != (row.state == "paused"):
+                        # The process died between Docker and the row: the row
+                        # follows, or the quiet clock would never end this place.
+                        await self._set(place_id, state="paused" if status == "paused" else "on")
+                    await self.installs.running(place_id)  # ends what a dead backend left
             elif row.state == "on":
                 await self._after_crash(place_id)
             elif row.state == "paused":  # only a quiet place is paused: no turn to close
