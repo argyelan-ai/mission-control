@@ -336,10 +336,10 @@ async def test_a_picture_is_shown_inline_and_html_is_never_shown(rig):
 
 
 async def test_a_quote_or_an_umlaut_in_a_name_cannot_break_the_header(rig):
-    (_files(rig) / 'a"\\ü;.txt').write_text("x")
-    got = await rig.client.get(f"{rig.url}/computer/files/a%22%5C%C3%BC%3B.txt", headers=rig.auth)
+    (_files(rig) / 'a"\\é;.txt').write_text("x")
+    got = await rig.client.get(f"{rig.url}/computer/files/a%22%5C%C3%A9%3B.txt", headers=rig.auth)
     assert got.status_code == 200, got.text
-    assert got.headers["content-disposition"] == "attachment; filename=\"a___;.txt\"; filename*=UTF-8''a%22%5C%C3%BC%3B.txt"
+    assert got.headers["content-disposition"] == "attachment; filename=\"a___;.txt\"; filename*=UTF-8''a%22%5C%C3%A9%3B.txt"
 
 
 async def test_a_name_with_a_control_character_is_neither_listed_nor_given(rig):

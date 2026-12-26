@@ -20,7 +20,7 @@ const chatPath = (chatId: string) => `/api/v1/chat-record/chats/${encodeURICompo
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 
 /** Where one file of the chat's own folder is read; every part of the path is
- *  encoded on its own (`a b/ü#?.txt` stays two parts and loses nothing). */
+ *  encoded on its own (`a b/é#?.txt` stays two parts and loses nothing). */
 export const placeFileUrl = (chatId: string, path: string): string =>
   `${chatPath(chatId)}/computer/files/${path.split("/").map(encodeURIComponent).join("/")}`;
 

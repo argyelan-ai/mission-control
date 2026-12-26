@@ -316,7 +316,7 @@ describe("header menu with a computer", () => {
       path === listPath
         ? {
             body: {
-              files: [file("notes.txt", 12, modified), file("reports/q4 ü#?.txt", 2048, modified)],
+              files: [file("notes.txt", 12, modified), file("reports/q4 é#?.txt", 2048, modified)],
               truncated: true,
             },
           }
@@ -324,11 +324,11 @@ describe("header menu with a computer", () => {
     mount(further, place());
     const dialog = await openFiles();
     const rows = Array.from(dialog.querySelectorAll<HTMLElement>("button[data-file]"));
-    expect(rows.map((r) => r.getAttribute("data-file"))).toEqual(["notes.txt", "reports/q4 ü#?.txt"]);
+    expect(rows.map((r) => r.getAttribute("data-file"))).toEqual(["notes.txt", "reports/q4 é#?.txt"]);
     expect(rows[0]).toHaveTextContent("notes.txt");
     expect(rows[0]).toHaveTextContent("12 B");
     expect(rows[0]).toHaveTextContent(chatRowTime(modified, "en", new Date()) ?? "");
-    expect(rows[1]).toHaveTextContent("q4 ü#?.txt");
+    expect(rows[1]).toHaveTextContent("q4 é#?.txt");
     expect(rows[1]).toHaveTextContent("reports");
     expect(rows[1]).toHaveTextContent("2.0 KB");
     expect(within(dialog).getByText(en.conversation.computerFiles.truncated)).toBeInTheDocument();
@@ -369,21 +369,21 @@ describe("header menu with a computer", () => {
   it("a file is saved under its own name with the token; html is a download, never shown; an unknown file reloads the list", async () => {
     answer = (path) => {
       if (path === listPath) {
-        return { body: { files: [file("a b/ü#?.txt", 2048, new Date().toISOString()), file("page.html", 5, new Date().toISOString())], truncated: false } };
+        return { body: { files: [file("a b/é#?.txt", 2048, new Date().toISOString()), file("page.html", 5, new Date().toISOString())], truncated: false } };
       }
-      if (path === "/api/v1/chat-record/chats/c1/computer/files/a%20b/%C3%BC%23%3F.txt") return { body: "hello" };
+      if (path === "/api/v1/chat-record/chats/c1/computer/files/a%20b/%C3%A9%23%3F.txt") return { body: "hello" };
       if (path === "/api/v1/chat-record/chats/c1/computer/files/page.html") return { status: 404, body: { detail: { reason: "file_unknown" } } };
       return { body: {} };
     };
     mount(further, place());
     const dialog = await openFiles();
     const row = (path: string) => dialog.querySelector<HTMLButtonElement>(`button[data-file="${path}"]`)!;
-    await userEvent.click(row("a b/ü#?.txt"));
+    await userEvent.click(row("a b/é#?.txt"));
     await waitFor(() => expect(downloads).toHaveLength(1));
-    expect(downloads[0]).toEqual({ download: "ü#?.txt", href: "blob:place" });
+    expect(downloads[0]).toEqual({ download: "é#?.txt", href: "blob:place" });
     const bytes = seen.find((c) => c.path.includes("/computer/files/a%20b/"));
     expect(bytes).toMatchObject({ method: "GET", auth: "Bearer tok" });
-    expect(bytes?.path).toBe("/api/v1/chat-record/chats/c1/computer/files/a%20b/%C3%BC%23%3F.txt");
+    expect(bytes?.path).toBe("/api/v1/chat-record/chats/c1/computer/files/a%20b/%C3%A9%23%3F.txt");
 
     const before = listCalls();
     await userEvent.click(row("page.html"));

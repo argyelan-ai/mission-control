@@ -52,8 +52,8 @@ afterEach(() => {
 
 describe("computer routes", () => {
   it("encodes every part of a file path and never loses a character", () => {
-    expect(placeFileUrl("c 1", "a b/ü#?.txt")).toBe(
-      "/api/v1/chat-record/chats/c%201/computer/files/a%20b/%C3%BC%23%3F.txt",
+    expect(placeFileUrl("c 1", "a b/é#?.txt")).toBe(
+      "/api/v1/chat-record/chats/c%201/computer/files/a%20b/%C3%A9%23%3F.txt",
     );
   });
 
@@ -98,10 +98,10 @@ describe("computer routes", () => {
       href = this.href;
     });
     answer = () => ({ body: "hello" });
-    await downloadPlaceFile("c1", "a b/ü#?.txt");
+    await downloadPlaceFile("c1", "a b/é#?.txt");
     expect(seen[0].auth).toBe("Bearer tok");
-    expect(pathOf(seen[0].url)).toBe("/api/v1/chat-record/chats/c1/computer/files/a%20b/%C3%BC%23%3F.txt");
-    expect(download).toBe("ü#?.txt");
+    expect(pathOf(seen[0].url)).toBe("/api/v1/chat-record/chats/c1/computer/files/a%20b/%C3%A9%23%3F.txt");
+    expect(download).toBe("é#?.txt");
     expect(href).toBe("blob:file");
     expect(made).toEqual([]);
     expect(revoked).toEqual(["blob:file"]);
