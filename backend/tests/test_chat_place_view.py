@@ -235,11 +235,34 @@ async def test_an_install_is_said_while_it_runs(rig):
     assert (await _place(rig))["installing"] is None
 
 
-async def test_an_install_a_dead_backend_left_is_not_said(rig):
+async def test_an_install_a_dead_backend_left_is_said_until_it_is_ended(rig, monkeypatch):
+    """Its process still changes the place until MC's round ends it. The view
+    only reads the note: it takes no lock (a lock would refuse a real install
+    for a moment) and writes nothing."""
+    await _on(rig)
+    note = {"state": place_install.RUNNING, "packages": ["jq"], "startedAt": rig.clock().isoformat()}
+    await rig.manager.installs._store(rig.place, note)
+    with monkeypatch.context() as m:
+        m.setattr(rig.manager._locks, "install", None)
+        assert (await _place(rig))["installing"] == {"since": note["startedAt"]}
+    told = []
+
+    async def tell(chats):
+        told.append(chats)
+
+    monkeypatch.setattr(rig.manager, "_tell", tell)
+    assert await rig.manager.installs.running(rig.place) is False
+    assert (await _place(rig))["installing"] is None and told and told[0]
+
+
+async def test_a_note_past_the_time_limit_says_nothing(rig):
     await _on(rig)
     await rig.manager.installs._store(rig.place, {"state": place_install.RUNNING, "packages": ["jq"],
                                                   "startedAt": rig.clock().isoformat()})
-    assert (await _place(rig))["installing"] is None, "nobody holds its lock"
+    rig.clock.forward(place_install.INSTALL_LIMIT_S)
+    assert (await _place(rig))["installing"] is not None, "it may still run"
+    rig.clock.forward(place_install.NOTE_GRACE_S + 1)
+    assert (await _place(rig))["installing"] is None
 
 
 # ── an open view hears it ────────────────────────────────────────────────

@@ -36,6 +36,7 @@ import logging
 import re
 import time
 import uuid
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Sequence
 
 from app.services import docker_gateway, place_disk
@@ -48,6 +49,9 @@ logger = logging.getLogger("mc.places")
 SCRIPT = "/usr/local/lib/mc-place/install"
 INSTALL_LIMIT_S = 600
 KILL_AFTER_S = 15
+#: How long after the limit a note may still say "running" (the kill, the
+#: result's way to Redis). Past it nobody is left to write the end.
+NOTE_GRACE_S = 60
 MAX_PACKAGES = 20
 TAIL_CHARS = 4000
 WATCH_S = 10.0
@@ -110,13 +114,31 @@ class Installer:
         await (await self._m._redis()).set(self._key(place_id), json.dumps(status), ex=STATUS_TTL_S)
 
     async def since(self, place_id: uuid.UUID) -> str | None:
-        """When the install that runs now began, else None: from MC's own
-        note and its lock, never from inside the place. Never raises."""
+        """When the install that runs now began, else None, for the view:
+        MC's own note only, no lock and no write, so looking never stands in
+        the way of an install. One a dead backend left is said until MC's
+        round ends it (:meth:`running`): until then it does run. Never raises."""
         try:
-            status = await self.status(place_id)
+            raw = await (await self._m._redis()).get(self._key(place_id))
+            note = json.loads(raw) if raw else None
+            if not note or note["state"] != RUNNING:
+                return None
+            age = (self._m._clock() - datetime.fromisoformat(note["startedAt"])).total_seconds()
+            return note["startedAt"] if age <= INSTALL_LIMIT_S + NOTE_GRACE_S else None
         except Exception:  # noqa: BLE001 — not known: nothing is said
             return None
-        return status.get("startedAt") if status and status["state"] == RUNNING else None
+
+    async def _end_note(self, place_id: uuid.UUID) -> None:
+        """Nobody holds the install lock: a note that still says "running" is
+        over, and the open view hears it. Never raises."""
+        try:
+            raw = await (await self._m._redis()).get(self._key(place_id))
+            note = json.loads(raw) if raw else None
+            if note and note["state"] == RUNNING:
+                await self._store(place_id, {**note, "state": ENDED, "reason": "backend_restarted"})
+                await self._m._tell(await self._m._chats_of(place_id))
+        except Exception:  # noqa: BLE001 — the time limit ends what the view says
+            logger.warning("place_install place=%s: the note of a left install stays", place_id)
 
     async def status(self, place_id: uuid.UUID) -> dict | None:
         """The last install of this place. One that says it runs while
@@ -266,4 +288,5 @@ class Installer:
                     await self._end_leftover(place_id)
             except Exception:  # noqa: BLE001 — cannot look: count it as running
                 return True
+            await self._end_note(place_id)
             return False
