@@ -139,6 +139,7 @@ from app.background import (
 )
 from app.routers import vault as vault_router_module
 from app.routers import chat_commands as chat_commands_router_module
+from app.routers import chat_computer as chat_computer_router_module
 from app.routers import chat_new as chat_new_router_module
 from app.routers import chat_record as chat_record_router_module
 from app.routers import knowledge_root as knowledge_root_router_module
@@ -598,6 +599,7 @@ app.include_router(voice_live.router)
 app.include_router(usage.router)  # /api/v1/usage/page|pages — E0 page-usage beacon
 app.include_router(chat_new_router_module.router)  # /api/v1/chat-record/new-chat/{agent}/… — what a chat that is not made yet can ask
 app.include_router(chat_commands_router_module.router)  # /api/v1/chat-record/chats/{id}/… — commands by chat (ADR-117 §8)
+app.include_router(chat_computer_router_module.router)  # …/computer/{off,github,files} — Files and Computer menu (ADR-121)
 app.include_router(chat_record_router_module.router)  # /api/v1/chat-record — MC's own chat record (ADR-103), flag CHAT_RECORD_ENABLED
 app.include_router(knowledge_root_router_module.router)  # /api/v1/knowledge-root — knowledge in one place (ADR-104), flag KNOWLEDGE_ROOT_ENABLED
 app.include_router(extensions_router_module.router)  # /api/v1/extensions — share skills/personas as .mcext (import = pending approvals only)

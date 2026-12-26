@@ -385,6 +385,58 @@ nothing to the program.
 - A program that reports no commands gives **200** with an empty list. It needs no folder: access and the other
   refusals are as for the routes here.
 
+### The Files and Computer menu (a chat's own computer, ADR-121)
+
+These four routes need a chat with a computer of its own. A chat that has none (an agent's chat) answers
+**409** `no_computer`; the other access and refusal rules (`chat_gone`, `chat_record_disabled`) are as for the routes
+here. Reading files needs a viewer and works in an archived chat and while the computer is off; the two switches need
+an admin and refuse an archived chat (`chat_archived`).
+
+### `POST /computer/off`
+
+No body. **Turn off now**: stops this chat's computer at once, skipping the watching check and ending a running
+install first; its files and the chat stay.
+
+- **200** `{}`: off, or already off.
+- **409** `turn_running`: a turn runs in this computer and its daemon answers; stop the turn first.
+- **409** `install_running`: an install runs (only where it is not ended by this command).
+- **409** `agent_busy`: another command of this chat holds the computer right now; try again.
+- **409** `place_deferred`: Docker or MC cannot stop it now, or the disk guard defers it; try again.
+
+### `POST /computer/github`
+
+`{"on": true}` (the switch is off by default). Changing the switch renews the computer at once, so programs
+installed in it go; the client says so first. The same value again changes nothing.
+
+- **200** `{"on": <bool>}`: the switch now has this value.
+- **409** `turn_running`: a turn runs in this computer; stop it first.
+- **409** `install_running`: an install runs in this computer.
+- **409** `agent_busy`: another command of this chat holds the computer right now; try again.
+- **409** `place_deferred`: the disk guard or Docker defers the renewal; try again.
+
+### `GET /computer/files`
+
+No parameters. Every regular file of the chat's own files folder (`/workspace/files` in the computer), newest
+first. Links are never followed and never listed.
+
+- **200** `{"files": [{"path": "notes.txt", "size": 12, "modified": "2026-12-26T10:00:00+00:00"}, …],
+  "truncated": false}` — `path` is relative to the files folder with `/`; `size` in bytes; `modified` in UTC.
+  At most 500 files, looking at no more than 5000 entries and 12 folder levels; `truncated` is true when the walk
+  stopped early or more than 500 files exist. A missing files folder is an empty list.
+- Paths that are not UTF-8 or contain control characters are left out.
+
+### `GET /computer/files/{path}`
+
+One file of the chat's own files folder, read from the opened descriptor without following a link anywhere below
+the folder. An image (`png`, `jpeg`, `gif`, `webp`) is shown inline; everything else, SVG and HTML above all, is a
+download. The file name is sent in `Content-Disposition` with an ASCII fallback and `filename*` (UTF-8, RFC 5987),
+so no character of a name can break the header.
+
+- **200** the bytes, with `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy: default-src 'none'; sandbox`.
+- **404** `file_unknown`: no such file, a folder, a link, a pipe or device, or a name that leaves the folder
+  (`..`, an absolute path, an empty part). `path` is URL-decoded before it is checked.
+
 ## Every refusal
 
 A test compares this table with the code (`backend/app/services/chat_place.py`, `REFUSALS`), in both directions.
@@ -396,6 +448,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 429 | `too_many` | in front | try again |
 | 404 | `chat_gone` | everywhere | the chat is gone for good; no further attempt |
 | 404 | `chat_record_disabled` | everywhere | nothing: this installation keeps no record of its chats |
+| 404 | `file_unknown` | computer files download | it is gone, or not a readable file: reload the list |
 | 404 | `message_unknown` | ask, again | see there |
 | 404 | `no_workspace` | files | nothing to mention: this chat has no readable folder |
 | 409 | `chat_archived` | everywhere | take it out of the archive; the text stays in the field |
@@ -406,6 +459,9 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `chats_busy` | send, again, mode; `limit` and `chats` are beside it | say how many chats of this agent can work at once and which ones do (`chats`: `[{"chatId", "title"}]`, can be empty), and try again when one is done. A chat at rest makes room by itself. A place is for a program: a chat in which a Stop holds messages and no program runs takes none, and can get this answer itself when somebody writes in it |
 | 409 | `nothing_running` | cancel | nothing |
 | 409 | `nothing_to_open` | open | nothing |
+| 409 | `no_computer` | computer files, computer switch | nothing: this chat has no computer of its own |
+| 409 | `turn_running` | computer off, computer GitHub switch | stop the turn first, then try again |
+| 409 | `install_running` | computer off, computer GitHub switch | wait until the install is done |
 | 409 | `turn_over` | cancel, with `turn` | nothing: what was to be stopped is over |
 | 409 | `turn_not_alone` | cancel, with `turn` | say that the agent works on the next message now, and offer Stop again (without `turn`) |
 | 409 | `conflict` | answer | "already answered" |

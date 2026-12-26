@@ -973,12 +973,18 @@ class PlaceManager:
         await self._set(place_id, state="off")
         return Outcome("done")
 
-    async def set_github(self, place_id: uuid.UUID, on: bool) -> Outcome:
-        """The switch (§5, D4): changing it renews the place at once."""
-        async with self._locks.place(place_id):
+    async def set_github(self, place_id: uuid.UUID, on: bool, *, wait: bool = True) -> Outcome:
+        """The switch (§5, D4): changing it renews the place at once. The same
+        value changes nothing: no renewal, no container removed (programs in
+        it would go for nothing)."""
+        async with self._locks.place(place_id, wait=wait) as got:
+            if not got:
+                return Outcome("refused", "locked")
             row = await self._row(place_id)
             if row is None:
                 return Outcome("gone")
+            if row.github == on:
+                return Outcome("disabled" if not self._enabled() else "done")
             if not self._enabled():
                 # nothing runs; the next start compares the mounts
                 await self._switch_github(place_id, on)
