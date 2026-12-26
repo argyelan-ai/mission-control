@@ -45,7 +45,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.config import settings
 from app.models.chat_place import ChatPlace
 from app.models.chat_record import Chat
-from app.services import docker_gateway, place_guard_client, place_tokens
+from app.services import docker_gateway, place_disk, place_guard_client, place_tokens
 from app.services.place_locks import Gone, MemoryLocks, PgLocks, locks_for  # noqa: F401  (re-exported)
 from app.services.place_template import Template, check_place_inspect, place_env
 
@@ -58,6 +58,8 @@ PLACE_LIMIT = 6  # on and paused together (ADR-121 §2, D3)
 #: included); then it hears ``deferred``/``lock_wait``, and a message stays
 #: with MC. There is no queue among those who wait (``place_locks``).
 REQUEST_WAIT_S = 30.0
+#: How often a start refused for the disk says so in the log (per place).
+DISK_LOG_S = 10 * 60
 HOLDS = ("starting", "on", "paused")
 #: What of a place's row its chat's view shows (``chat_core/read``).
 SEEN = frozenset({"state", "github", "renewed_at"})
@@ -275,6 +277,7 @@ def _waits(wait: bool, gone: Gone | None) -> dict:
 class PlaceManager:
     def __init__(self, *, sessions: Callable[[], AsyncSession], locks, root: Path, keys_root: Path,
                  image: str, docker: Callable[[list[str]], Awaitable[Ran]] = gateway_docker,
+                 disk: Callable[[Path], str | None] = place_disk.start_problem,
                  daemon: Callable[[str], Awaitable[dict | None]] = daemon_state,
                  guard_send=place_guard_client.send_places, guard_served=place_guard_client.guard_places,
                  redis: Callable[[], Awaitable[Any]] | None = None, clock: Callable[[], datetime] = now_utc,
@@ -286,6 +289,7 @@ class PlaceManager:
             from app.redis_client import get_redis as redis
         self._sessions, self._locks, self._root, self._keys = sessions, locks, root, keys_root
         self._image, self._docker, self._daemon = image, docker, daemon
+        self._disk, self._disk_said = disk, {}
         self._send, self._served, self._redis = guard_send, guard_served, redis
         self._clock, self._mono, self._sleep, self._enabled = clock, monotonic, sleep, enabled
         self._prefix, self._label, self._extra, self._volume = prefix, label, extra_labels, sockets_volume
@@ -655,6 +659,53 @@ class PlaceManager:
             row = await self._row(place_id)
             yield Outcome("gone") if row is None else Outcome("ready") if row.state == "on" else Outcome("asleep")
 
+    async def disk_problem(self) -> str | None:
+        """The disk check for a start (``place_disk.start_problem``), through
+        a thread because it blocks; None: there is room."""
+        try:
+            return await asyncio.to_thread(self._disk, self._root)
+        except OSError:
+            return place_disk.UNKNOWN
+
+    def _disk_free(self, reason: str) -> int | None:
+        """The free bytes that refused a start, for its one log line."""
+        if reason == place_disk.UNKNOWN:
+            return None
+        path = Path("/") if reason == place_disk.DOCKER_LOW else self._root
+        try:
+            return place_disk.host_free(path)
+        except OSError:
+            return None
+
+    async def _say_disk(self, place_id: uuid.UUID, reason: str) -> None:
+        """One log line per place and ``DISK_LOG_S`` when its start is
+        refused for the disk. Redis keeps the time across processes; without
+        Redis this process keeps its own."""
+        now = self._clock().timestamp()
+        key = f"mc:place:disk-said:{place_id}"
+        last = self._disk_said.get(place_id)
+        try:
+            redis = await self._redis()
+            raw = await redis.get(key)
+            if raw is not None:
+                last = max(last or float("-inf"), float(raw.decode() if isinstance(raw, bytes) else raw))
+            if last is not None and now - last < DISK_LOG_S:
+                self._disk_said[place_id] = last
+                return
+            await redis.set(key, str(now), ex=DISK_LOG_S)
+        except Exception:  # noqa: BLE001 — no Redis: this process keeps its own count
+            if last is not None and now - last < DISK_LOG_S:
+                return
+        self._disk_said[place_id] = now
+        free = await asyncio.to_thread(self._disk_free, reason)
+        logger.warning("place_disk_low place=%s reason=%s free=%s", place_id, reason, free)
+
+    async def _start_disk_problem(self, place_id: uuid.UUID) -> str | None:
+        problem = await self.disk_problem()
+        if problem is not None:
+            await self._say_disk(place_id, problem)
+        return problem
+
     async def _ensure_on_locked(self, place_id: uuid.UUID) -> Outcome:
         row = await self._row(place_id)
         if row is None:
@@ -681,6 +732,10 @@ class PlaceManager:
                         await self._heard(place_id)  # frozen was no silence
                     return Outcome("ready")
             elif row.state != "starting":
+                problem = await self._start_disk_problem(place_id)
+                if problem is not None:
+                    return (Outcome("deferred", "disk_unknown") if problem == place_disk.UNKNOWN
+                            else Outcome("waiting", problem))
                 waiting = await self._reserve(place_id)
                 if waiting is not None:
                     return waiting
@@ -898,6 +953,9 @@ class PlaceManager:
             return Outcome("refused", "busy")
         if await self.installs.running(place_id):
             return Outcome("refused", "installing")
+        if row.state in ("on", "paused", "starting"):
+            if problem := await self._start_disk_problem(place_id):
+                return Outcome("refused", problem)
         try:
             await self._remove(place_id)
             if github is not None:

@@ -207,7 +207,7 @@ def refusal(outcome: Any) -> Refused:
     Nothing was done, for certain."""
     status, reason = outcome.status, outcome.reason
     if status == "waiting":
-        return Refused("place_waiting", working=outcome.working)
+        return Refused("place_waiting", **({"working": outcome.working} if outcome.working is not None else {}))
     if status == "deferred":
         return Refused("place_deferred")
     if status == "failed":
@@ -311,7 +311,7 @@ async def place_of(
 
 
 #: The ``place`` of a chat that will get one: nothing of it exists yet.
-NEW_PLACE = {"state": "new", "waiting": 0, "full": None, "working": None, "github": False,
+NEW_PLACE = {"state": "new", "waiting": 0, "full": None, "working": None, "disk": None, "github": False,
              "renewedAt": None, "installing": None}
 
 
@@ -322,7 +322,7 @@ async def place_view(session: AsyncSession, chat: Chat) -> dict[str, Any] | None
     from sqlmodel import func, select
 
     from app.models.chat_place import ChatPlace
-    from app.services import chat_messages, places
+    from app.services import chat_messages, place_disk, places
 
     if chat.place_id is None:
         return None
@@ -337,14 +337,16 @@ async def place_view(session: AsyncSession, chat: Chat) -> dict[str, Any] | None
     else:
         state = row.state
     waiting = await chat_messages.waiting_count(session, chat.id)
-    full = working = None
+    full = working = disk = None
     if waiting and state in ("new", "off", "failed"):  # it needs a free slot to start
         working = (await session.exec(select(func.count()).select_from(ChatPlace).where(
             ChatPlace.state.in_(places.HOLDS)))).one()
         full = working >= places.PLACE_LIMIT
+        problem = await manager.disk_problem()
+        disk = "low" if problem in (place_disk.HOST_LOW, place_disk.DOCKER_LOW) else None
     since = await manager.installs.since(row.id) if row.state == "on" else None
     return {
-        "state": state, "waiting": waiting, "full": full, "working": working, "github": row.github,
+        "state": state, "waiting": waiting, "full": full, "working": working, "disk": disk, "github": row.github,
         "renewedAt": _iso(row.renewed_at), "installing": {"since": since} if since else None,
     }
 

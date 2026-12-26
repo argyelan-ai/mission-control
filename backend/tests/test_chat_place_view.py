@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from datetime import timedelta
 
 import fakeredis.aioredis
 import pytest
@@ -14,7 +13,7 @@ from sqlalchemy import event
 
 from app.config import settings
 from app.models.chat_place import ChatPlace
-from app.services import chat_place, place_install, places
+from app.services import chat_place, place_disk, place_install, places
 from app.services.chat_core import read, signal, stream
 from tests.place_fakes import row
 from tests.test_chat_core_write import _db
@@ -131,8 +130,8 @@ async def test_a_chat_of_an_agent_has_no_place_field(make_agent):
 
 
 async def test_a_new_place_says_new_then_on_and_a_turned_off_one_off(rig):
-    assert await _place(rig) == {"state": "new", "waiting": 0, "full": None, "working": None, "github": False,
-                                 "renewedAt": None, "installing": None}
+    assert await _place(rig) == {"state": "new", "waiting": 0, "full": None, "working": None, "disk": None,
+                                 "github": False, "renewedAt": None, "installing": None}
     await _on(rig)
     assert (await _place(rig))["state"] == "on"
     await rig.manager.turn_off(rig.place, operator=True)
@@ -171,6 +170,33 @@ async def test_what_waits_for_a_free_computer_is_counted_with_the_computers_at_w
         assert (await _place(rig))["full"] is True
     finally:
         places.PLACE_LIMIT = full
+
+
+async def test_the_view_says_disk_low_only_while_it_waits_and_the_place_is_new_off_or_failed(rig):
+    rig.manager._disk = lambda _path: place_disk.HOST_LOW
+    assert (await _place(rig))["disk"] is None, "nothing waits"
+    mid = str(uuid.uuid4())
+    r = await rig.send(mid=mid)
+    assert r.status_code == 200, r.text
+    view = await _place(rig)
+    assert (view["state"], view["disk"]) == ("new", "low")
+    assert (view["full"], view["working"]) == (False, 0), "full is reported as it is"
+    full = places.PLACE_LIMIT
+    places.PLACE_LIMIT = 0
+    try:
+        view = await _place(rig)
+        assert (view["disk"], view["full"], view["working"]) == ("low", True, 0)
+    finally:
+        places.PLACE_LIMIT = full
+    for state in ("on", "paused", "starting"):
+        await rig.manager._set(rig.place, state=state)
+        view = await _place(rig)
+        assert (view["disk"], view["full"], view["working"]) == (None, None, None), state
+    for state in ("off", "failed"):
+        await rig.manager._set(rig.place, state=state)
+        assert (await _place(rig))["disk"] == "low", state
+    rig.manager._disk = lambda _path: None
+    assert (await _place(rig))["disk"] is None, "room again"
 
 
 async def test_no_count_while_nothing_waits_or_the_place_is_on(rig):
