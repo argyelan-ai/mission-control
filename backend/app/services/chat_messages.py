@@ -459,6 +459,22 @@ def _broke_off(state: str | None, reason: str | None) -> bool:
     return state == "lost" or state == "ended" and reason not in _DONE
 
 
+#: Why MC gives up a message of a chat's own place without its daemon's word
+#: (:func:`_lose`): the place is off or does not start, or a file of it cannot
+#: go any more. Every other ``lost`` is the daemon's word, or a certain "no".
+_GIVEN_UP = frozenset({"place_off", "place_failed", "attachment_unknown", "attachment_not_delivered",
+                       "attachments_unsupported", "images_unsupported"})
+
+
+def _surely_never_ran(row: ChatSentMessage) -> bool:
+    """``lost``, and certainly never begun. One that MC began to hand over to
+    a chat's own place (``handed_at``) and then gave up by itself may have
+    run while MC's note of the answer was lost: it can be sent again (its
+    daemon keeps ids, a repeat is a duplicate), but never taken back for
+    certain."""
+    return row.state == "lost" and (row.handed_at is None or row.reason not in _GIVEN_UP)
+
+
 async def _known(db: AsyncSession, row: ChatSentMessage) -> Sent:
     """The answer to an id MC has: a duplicate, whatever became of it. A
     request that is repeated because its answer was lost never starts a new
@@ -1128,7 +1144,7 @@ async def _take_back_from_program(place: Place, message_id: str, row: ChatSentMe
     if error in ("already_running", "not_waiting"):
         await _note(chat_id, message_id, said.get("delivery"))
         raise Refused("already_running")
-    if row is not None and row.state == "lost":
+    if row is not None and _surely_never_ran(row):
         # The agent never got it, and only MC could send it again: unless
         # another device has just done that.
         return await _withdrawn(chat_id, message_id, "", as_seen=row)
@@ -1147,7 +1163,7 @@ async def _programs_word(place: Place, message_id: str, row: ChatSentMessage | N
     settles it. Not when it does not know the id and that proves nothing (it
     can have run under one before, which kept no ids), and not when it calls
     it withdrawn only because MC has told it so (:data:`UNPROVEN`)."""
-    if row is not None and row.state == "lost":
+    if row is not None and _surely_never_ran(row):
         return {"counts": True}
     doubted = row is not None and row.state in (UNPROVEN, DISMISSED)
     said = await transport_for(place.agent, **place.chat_kw).delivery(message_id)
@@ -1190,13 +1206,14 @@ async def _withdraw(place: Place, message_id: str, row: ChatSentMessage | None) 
 
 async def _take_back_without_program(place: Place, message_id: str, row: ChatSentMessage | None) -> dict[str, Any]:
     """Nobody can be asked, or nobody knows. Only a message that was ``lost``
-    before, or that MC never heard of, certainly never ran; of any other MC
-    gives the words it has and says that it does not know."""
+    for certain before (:func:`_surely_never_ran`), or that MC never heard
+    of, certainly never ran; of any other MC gives the words it has and says
+    that it does not know."""
     async with database.async_session_maker() as db:
         seen = await _in_journal(db, place.chat.id, message_id) if row is None else None
-        if row is not None and row.state != "lost" and await _has_begun(db, row):
+        if row is not None and not _surely_never_ran(row) and await _has_begun(db, row):
             raise Refused("already_running")
-        if row is not None and row.state != "lost":
+        if row is not None and not _surely_never_ran(row):
             raise Refused("outcome_unknown", **await _whole_or_cut(db, row))
     if seen is not None and seen["state"] != "lost":
         raise Refused("outcome_unknown", **_seen_back(seen))
@@ -1254,7 +1271,7 @@ async def _dismiss(place: Place, message_id: str, row: ChatSentMessage | None, s
             raise Refused("message_unknown")
         if row.state == DISMISSED:
             return
-        if row.state in ("lost", WITHDRAWN):
+        if row.state == WITHDRAWN or _surely_never_ran(row):
             raise Refused("unsupported")  # it can be taken back, or was
         if await _has_begun(db, row):
             raise Refused("already_running")
