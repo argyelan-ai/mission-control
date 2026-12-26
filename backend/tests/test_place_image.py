@@ -404,6 +404,32 @@ def test_without_an_answer_the_last_start_counts_and_it_says_so(mc, tmp_path):
     assert again == {} and '"source": "environment"' in said, "the stored values are checked again"
 
 
+def test_whether_the_model_sees_pictures_passes_and_is_kept_for_the_next_start(mc, tmp_path):
+    for said in ("text", "text,image"):
+        mc.answer = (200, json.dumps({"model": "model-b", "modelInput": said}).encode())
+        first, _ = _settings(mc, tmp_path)
+        assert first == {"OPENAI_MODEL": "model-b", "OMP_MODEL_INPUT": said}
+        mc.answer = (503, b"{}")
+        assert _settings(mc, tmp_path)[0] == first
+    for bad in ("image", "text,image,$(x)", "", None, True, ["text", "image"]):
+        mc.answer = (200, json.dumps({"model": "model-b", "modelInput": bad}).encode())
+        assert _settings(mc, tmp_path / "x")[0] == {"OPENAI_MODEL": "model-b"}, bad
+
+
+def test_the_entrypoint_takes_every_name_the_settings_can_say():
+    """A name the script prints and the entrypoint does not know is lost
+    without a word."""
+    import importlib.util
+    import re
+
+    spec = importlib.util.spec_from_file_location("place_settings", BRIDGE / "place_settings.py")
+    place_settings = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(place_settings)
+    said = place_settings.checked({"model": "m", "contextWindow": 4096, "maxTokens": 4096, "thinkingBudget": 1,
+                                   "modelInput": "text"})
+    assert set(said) == set(re.findall(r"\) take (\w+) ", (BRIDGE / "place-entrypoint.sh").read_text()))
+
+
 def test_any_broken_answer_falls_back_to_the_last_start(mc, tmp_path):
     mc.answer = (200, json.dumps({"model": "model-b", "contextWindow": 65536}).encode())
     first, _ = _settings(mc, tmp_path)

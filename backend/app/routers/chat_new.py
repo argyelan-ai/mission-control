@@ -12,9 +12,9 @@ chat core can hold.
 While places are on (ADR-121), the chat the first message makes can get a place
 of its own (``places.no_place_for``). Such a chat does not run in the agent's
 program, so these routes answer as for the chat it becomes before its place has
-started: no commands are reported yet, there is no folder to list, it takes no
-picture, and it begins with the harness's own settings, not with those of the
-agent's last new chat. Its program is the same image without the agent's own
+started: no commands are reported yet, there is no folder to list, and it
+begins with the harness's own settings, not with those of the agent's last new
+chat. Its program is the same image without the agent's own
 skills and MCP servers: what the agent's program reports would promise those.
 The upload is still filed by the agent; the first message hands it to the place
 (``chat_messages._take_over_drafts``).
@@ -119,8 +119,6 @@ async def attach(
     place: Place = Depends(beginning),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    """The file belongs to the agent; the first message names its ``id``. A
-    picture is refused now when the chat will get a place."""
-    no_pictures = await gets_a_place(session, place.agent)
+    """The file belongs to the agent; the first message names its ``id``."""
     async with _said_as_a_code(place):
-        return await store_attachment(place, file, session, no_pictures=no_pictures)
+        return await store_attachment(place, file, session)

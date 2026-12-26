@@ -118,20 +118,17 @@ async def page(
     return list(reversed(rows[:limit])), len(rows) > limit
 
 
-async def _can(session: AsyncSession, chat: Chat, *, place: bool = False) -> dict[str, Any] | None:
-    """What the chat's program can do. A chat with a place of its own, or one
-    that will get one (``place``), takes no picture: its way out takes none yet
-    (``chat_messages._send_to_place``), so the view says so before an upload."""
+async def _can(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
+    """What the chat's program can do."""
     from app.services.chat_place import shows
 
     can = capabilities_for(chat.harness).chat
     if can is None:
         return None
     says = await shows(session, chat)
-    in_a_place = place or chat.place_id is not None
     return {
         "cancel": can.cancel, "queue": can.queue, "messageIds": can.message_ids and "messageIds" in says, "open": "opensNow" in says,
-        "attachments": [a for a in can.attachments if not (in_a_place and a == "image")],
+        "attachments": list(can.attachments),
         "attachmentLimits": {"bytes": MAX_BYTES, "count": state.MAX_ATTACHMENTS},
     }
 
@@ -262,7 +259,7 @@ async def state_of_new(session: AsyncSession, agent: Any, user: Any = None, *, p
     begins_with, follows = await _begins_with(session, chat, place=place)
     doc = state.unknown_document([], **{
         "now": state.now_utc(), "harness": chat.harness, "complete": True,
-        "capabilities": await _can(session, chat, place=place),
+        "capabilities": await _can(session, chat),
         "requested_model": follows, "begins_with": begins_with,
     })
     doc |= {"working": "no", "canStop": "no", "turn": {"status": "idle", "turns": []}}

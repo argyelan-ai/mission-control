@@ -599,17 +599,6 @@ async def _hand_over(place: Place, message_id: str, text: str, *, before: dict[s
 # leaves a message that is sent once more and answered as a duplicate.
 
 
-async def _is_image(file: ReferenceFile) -> bool:
-    """A picture, by its stored type or by its bytes, as the upload decides
-    (``chat_commands._a_picture``): a picture filed under another type is a
-    picture all the same."""
-    from app.services.chat_media import sniff_mime
-
-    if (file.mime or "").lower().startswith("image/"):
-        return True
-    return sniff_mime(await asyncio.to_thread(shelves.first_bytes, file)) is not None
-
-
 async def _send_to_place(place: Place, user: Any, message_id: str, text: str, attachments: list[uuid.UUID]) -> Sent:
     chat_id, program = place.chat.id, place.agent
     if not settings.places_per_chat:
@@ -625,9 +614,6 @@ async def _send_to_place(place: Place, user: Any, message_id: str, text: str, at
     async with database.async_session_maker() as db:
         await _take_over_drafts(db, place, attachments)
         files = await _files(db, program, attachments)
-        if any([await _is_image(f) for f in files]):
-            # Before anything is stored: the place's way out takes no picture yet.
-            raise Refused("images_unsupported")
         shown = [{"id": str(f.id), "name": f.original_name, "size": f.size, "mime": f.mime} for f in files]
         created = await _store(db, chat_id, message_id, text=text, attachments=shown, origin=ORIGIN_OPERATOR,
                                user_id=getattr(user, "id", None), ids_confirmed=False)
@@ -871,10 +857,6 @@ async def _ready_to_go(place: Place, row: ChatSentMessage, confirmed: bool) -> s
     daemon. :class:`Refused` when a file cannot be put there."""
     async with database.async_session_maker() as db:
         files = await _files(db, place.agent, [uuid.UUID(a["id"]) for a in row.attachments])
-        if place.place_id is not None and any([await _is_image(f) for f in files]):
-            # Also at the hand over: the way out of a place takes no picture
-            # yet, whatever came in before (``again``, a file sent elsewhere).
-            raise Refused("images_unsupported")
         shelved = await _shelve(place.agent, files)
         # Tried from now on, whatever comes back: a place may run it and sleep
         # before MC notes anything (``_take_back_asleep``, ``stop_asleep``).

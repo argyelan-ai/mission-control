@@ -538,18 +538,9 @@ async def attach(
     return await store_attachment(place, file, session)
 
 
-def _a_picture(contents: bytes, declared: str | None) -> bool:
-    from app.services.chat_media import sniff_mime
-
-    return (declared or "").lower().startswith("image/") or sniff_mime(contents) is not None
-
-
-async def store_attachment(
-    place: Place, file: UploadFile, session: AsyncSession, *, no_pictures: bool = False,
-) -> dict[str, Any]:
+async def store_attachment(place: Place, file: UploadFile, session: AsyncSession) -> dict[str, Any]:
     """The upload of :func:`attach`, also for a chat that is not made yet: the
-    file belongs to the agent, not to a chat. ``no_pictures``: a chat that is
-    not made yet will get a place."""
+    file belongs to the agent, not to a chat."""
     if not chat_input.can_receive_input(place.agent):
         raise _no("unsupported")
     if chat_attachment_shelf.shelf_of(place.agent) is None:
@@ -557,8 +548,6 @@ async def store_attachment(
     contents = await file.read()
     if not contents:
         raise _no("empty_file")
-    if (place.place_id is not None or no_pictures) and _a_picture(contents, file.content_type):
-        raise _no("images_unsupported")  # before it is stored: a place's way out takes no picture yet
     try:
         ref = await store_reference(
             session, contents=contents, filename=file.filename or "", mime=file.content_type,

@@ -13,7 +13,6 @@ import io
 import uuid
 
 import pytest
-from sqlmodel import func, select
 
 from app import database
 from app.config import settings
@@ -483,26 +482,26 @@ def _png() -> bytes:
     return out.getvalue()
 
 
-async def test_a_picture_is_refused_before_anything_is_stored(rig):
-    async def files() -> int:
-        async with _db() as s:
-            return (await s.exec(select(func.count()).select_from(ReferenceFile))).one()
-
-    up = await rig.client.post(f"{rig.url}/attachments", files={"file": ("x.bin", _png(), "application/octet-stream")},
+async def test_a_picture_goes_out_like_any_file(rig):
+    png = _png()
+    up = await rig.client.post(f"{rig.url}/attachments", files={"file": ("p.png", png, "image/png")},
                                headers=rig.auth)
-    assert up.status_code == 409 and up.json()["detail"]["reason"] == "images_unsupported"
-    assert await files() == 0
-    async with _db() as s:  # one that came another way, filed by its place
-        ref = ReferenceFile(place_id=rig.place, original_name="p.png", rel_path="p.png", mime="image/png",
-                            size=10, uploaded_by="chat_draft")
-        s.add(ref)
-        await s.commit()
-    mid = str(uuid.uuid4())
-    r = await rig.send("look", mid, files=[str(ref.id)])
-    assert r.status_code == 409 and r.json()["detail"]["reason"] == "images_unsupported"
-    assert await _row(rig.chat.id, mid) is None and rig.docker.calls == []
+    assert up.status_code == 201, up.text
+    file_id = up.json()["id"]
     async with _db() as s:
-        assert (await s.get(ReferenceFile, ref.id)).uploaded_by == "chat_draft"
+        ref = await s.get(ReferenceFile, uuid.UUID(file_id))
+    assert (ref.place_id, ref.agent_id, ref.mime) == (rig.place, None, "image/png")
+    mid = str(uuid.uuid4())
+    r = await rig.send("look", mid, files=[file_id])
+    assert r.status_code == 200 and r.json()["delivery"]["state"] == "queued", r.text
+    assert (await _row(rig.chat.id, mid)).state == "queued"
+    copy = rig.manager.folder(rig.place) / "work" / "attachments" / file_id / "p.png"
+    assert copy.read_bytes() == png
+    text = next(p["text"] for op, p in rig.daemon.ops if op == "prompt")
+    assert text.splitlines()[0] == "look", text
+    assert f'[Attachment: /workspace/attachments/{file_id}/p.png | name "p.png" | image/png | {len(png)} bytes | the file lies at this path and is readable]' in text
+    state = (await rig.client.get(f"{rig.url}/entries", headers=rig.auth)).json()["state"]
+    assert "image" in state["capabilities"]["attachments"] and "file" in state["capabilities"]["attachments"]
 
 
 async def test_new_in_a_place_chat_opens_a_chat_with_a_place_of_its_own(rig):
@@ -889,36 +888,61 @@ async def _file(rig, tmp_path, monkeypatch, data: bytes, mime: str) -> Reference
     return ref
 
 
-
-
-async def test_a_picture_under_another_type_is_refused_by_its_bytes(rig, tmp_path, monkeypatch):
-    ref = await _file(rig, tmp_path, monkeypatch, _png(), "text/plain")
+async def test_a_picture_under_another_type_goes_out_by_its_bytes(rig, tmp_path, monkeypatch):
+    png = _png()
+    ref = await _file(rig, tmp_path, monkeypatch, png, "text/plain")
     mid = str(uuid.uuid4())
     r = await rig.send("look", mid, files=[str(ref.id)])
-    assert r.status_code == 409 and r.json()["detail"]["reason"] == "images_unsupported", r.text
-    assert await _row(rig.chat.id, mid) is None and rig.docker.calls == []
+    assert r.status_code == 200 and r.json()["delivery"]["state"] == "queued", r.text
+    copy = rig.manager.folder(rig.place) / "work" / "attachments" / str(ref.id) / "notes.txt"
+    assert copy.read_bytes() == png
+    text = next(p["text"] for op, p in rig.daemon.ops if op == "prompt")
+    assert f"/workspace/attachments/{ref.id}/notes.txt" in text and "text/plain" in text
 
 
-async def test_again_looks_at_the_pictures_too(rig, tmp_path, monkeypatch):
-    ref = await _file(rig, tmp_path, monkeypatch, _png(), "text/plain")
+async def test_again_sends_a_picture_too(rig, tmp_path, monkeypatch):
+    png = _png()
+    ref = await _file(rig, tmp_path, monkeypatch, png, "text/plain")
     mid = str(uuid.uuid4())
     await _stored_with(rig, mid, ref, state="lost")
     r = await rig.client.post(f"{rig.url}/messages/{mid}/again", headers=rig.auth)
-    assert r.status_code == 409 and r.json()["detail"]["reason"] == "images_unsupported", r.text
+    assert r.status_code == 200 and r.json()["delivery"]["state"] == "queued", r.text
     stored = await _row(rig.chat.id, mid)
-    assert (stored.state, stored.attempt) == ("lost", 1), "as it was before"
-    assert rig.daemon.prompts() == []
+    assert stored.state == "queued"
+    assert rig.daemon.prompts() == [mid]
+    copy = rig.manager.folder(rig.place) / "work" / "attachments" / str(ref.id) / "notes.txt"
+    assert copy.read_bytes() == png
 
 
-async def test_a_waiting_picture_is_lost_at_the_hand_over(rig, tmp_path, monkeypatch):
+async def test_a_waiting_picture_goes_out_when_the_place_starts(rig):
+    png = _png()
+    up = await rig.client.post(f"{rig.url}/attachments", files={"file": ("p.png", png, "image/png")},
+                               headers=rig.auth)
+    assert up.status_code == 201, up.text
+    file_id, mid = up.json()["id"], str(uuid.uuid4())
+    full = places.PLACE_LIMIT
+    places.PLACE_LIMIT = 0
+    try:
+        r = await rig.send("look", mid, files=[file_id])
+    finally:
+        places.PLACE_LIMIT = full
+    assert r.status_code == 200 and r.json()["place"]["status"] == "waiting", r.text
+    assert (await _row(rig.chat.id, mid)).state is None and rig.daemon.prompts() == []
+    await rig.manager.hand_over_waiting()
+    assert rig.daemon.prompts() == [mid] and (await _row(rig.chat.id, mid)).state == "queued"
+    copy = rig.manager.folder(rig.place) / "work" / "attachments" / file_id / "p.png"
+    assert copy.read_bytes() == png
+
+
+async def test_an_earlier_waiting_picture_is_handed_over_before_the_next(rig, tmp_path, monkeypatch):
     ref = await _file(rig, tmp_path, monkeypatch, _png(), "image/png")
     earlier, later = str(uuid.uuid4()), str(uuid.uuid4())
     await _stored_with(rig, earlier, ref)
     r = await rig.send("later", later)
     assert r.status_code == 200 and r.json()["delivery"]["state"] == "queued", r.text
-    gone = await _row(rig.chat.id, earlier)
-    assert (gone.state, gone.reason) == ("lost", "images_unsupported")
-    assert rig.daemon.order == [later]
+    first = await _row(rig.chat.id, earlier)
+    assert first.state == "queued"
+    assert rig.daemon.order == [earlier, later]
 
 
 async def test_a_file_that_is_no_picture_goes_out(rig, tmp_path, monkeypatch):
