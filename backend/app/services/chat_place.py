@@ -95,7 +95,6 @@ def place_id_of(program: Any) -> uuid.UUID | None:
     return getattr(program, "place_id", None)
 
 
-#: The places whose lock this task holds while the place is ready.
 class _Hold:
     """One hold of one place. It ends with the block that took it, also for
     a task that copied the context inside the block and runs on after it."""
@@ -106,6 +105,7 @@ class _Hold:
         self.place_id, self.live = place_id, True
 
 
+#: The places whose lock this task holds while the place is ready.
 _HELD: ContextVar[tuple[_Hold, ...]] = ContextVar("chat_place_held", default=())
 
 
