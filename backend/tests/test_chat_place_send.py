@@ -788,6 +788,18 @@ async def test_a_tried_lost_message_of_a_running_place_asks_its_daemon(rig):
     assert ("delivery", {"messageId": mid}) in [(op, {"messageId": p.get("messageId")}) for op, p in rig.daemon.ops]
 
 
+async def test_a_tried_lost_message_is_not_withdrawn_when_its_daemon_does_not_answer(rig):
+    mid = await _tried_and_asleep(rig)
+    rig.docker.images.clear()
+    await rig.manager.hand_over_waiting()
+    rig.docker.images[IMAGE] = IMAGE_ID
+    assert (await rig.manager.ensure_on(rig.place)).status == "ready"
+    rig.daemon.down = {"delivery", "withdraw"}
+    back = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert back.status_code == 503 and back.json()["detail"]["reason"] == "agent_unreachable", back.text
+    assert (await _row(rig.chat.id, mid)).state == "lost"
+
+
 # ── lost under the lock ──────────────────────────────────────────────────
 
 

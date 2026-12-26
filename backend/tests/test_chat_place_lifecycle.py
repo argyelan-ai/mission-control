@@ -197,6 +197,32 @@ async def test_a_delete_with_places_switched_off_loses_what_waits(rig, monkeypat
     assert ((await _row(rig.chat.id, waiting)).state, (await _row(rig.chat.id, waiting)).reason) == ("lost", "place_off")
 
 
+async def test_a_delete_never_waits_to_turn_the_place_off(rig, monkeypatch):
+    """A delete must not stand still behind a start: MC's round goes on."""
+    await _on(rig)
+    asked = []
+    real = rig.manager.turn_off
+
+    async def turn_off(place_id, **kw):
+        asked.append(kw)
+        return await real(place_id, **kw)
+
+    monkeypatch.setattr(rig.manager, "turn_off", turn_off)
+    r = await rig.client.delete(rig.url, headers=rig.auth)
+    assert r.status_code == 200, r.text
+    assert asked == [{"operator": True, "wait": False}]
+
+
+async def test_the_round_asks_only_for_places_that_still_hold_memory(rig, monkeypatch):
+    await _on(rig)
+    await _deleted(rig)
+    assert (await row(rig.place)).state == "off"
+    ended = []
+    monkeypatch.setattr(chat_messages, "end_place_of_deleted", lambda chat: ended.append(chat.id))
+    await rig.manager.settle_chats()
+    assert ended == []
+
+
 async def test_the_round_leaves_the_places_of_live_chats_alone(rig):
     await _on(rig)
     await rig.manager.settle_chats()
@@ -261,6 +287,63 @@ async def test_a_purge_that_broke_off_is_finished_by_the_round(rig, tmp):
     await rig.manager.settle_chats()
     await _gone(rig)
     assert not pictures.exists()
+
+
+async def test_a_purged_chat_kept_as_a_tombstone_lets_its_place_go_in_the_round(rig, tmp):
+    await _on(rig)
+    async with _db() as s:
+        chat = await s.get(Chat, rig.chat.id)
+        chat.native_session_id = str(uuid.uuid4())  # it stays, without title and events
+        s.add(chat)
+        await s.commit()
+    await _deleted(rig)
+    rig.docker.drained = True
+    r = await rig.client.delete(f"{rig.url}?purge=true", headers=rig.auth)
+    assert r.status_code == 200, r.text
+    async with _db() as s:
+        assert (await s.get(Chat, rig.chat.id)).purged_at is not None
+    rig.docker.drained = False
+    await rig.manager.settle_chats()
+    await _gone(rig)
+
+
+async def test_a_delete_that_breaks_off_on_the_disk_keeps_its_row_for_the_round(rig, tmp, monkeypatch):
+    """The row goes last: what is left is found again."""
+    await _on(rig)
+    pictures = _pictures(rig)
+    remove = places._remove_tree
+    broke = []
+
+    def once(path):
+        if not broke:
+            broke.append(path)
+            raise OSError("the disk said no")
+        remove(path)
+
+    await _deleted(rig)
+    monkeypatch.setattr(places, "_remove_tree", once)
+    r = await rig.client.delete(f"{rig.url}?purge=true", headers=rig.auth)
+    assert r.status_code == 200, r.text
+    assert broke and (await row(rig.place)) is not None
+    await rig.manager.settle_chats()
+    await _gone(rig)
+    assert not pictures.exists()
+
+
+async def test_the_workers_loop_runs_the_round(rig, monkeypatch):
+    ran = []
+    for step in ("reconcile", "quiet_tick", "hand_over_waiting", "settle_chats"):
+        async def record(step=step):
+            ran.append(step)
+        monkeypatch.setattr(rig.manager, step, record)
+
+    async def stop(_seconds):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(places.asyncio, "sleep", stop)
+    with pytest.raises(asyncio.CancelledError):
+        await rig.manager.run_forever(60)
+    assert "settle_chats" in ran
 
 
 async def test_a_place_no_chat_names_any_more_goes_in_the_round(rig, tmp):
