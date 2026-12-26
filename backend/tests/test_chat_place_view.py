@@ -203,6 +203,21 @@ async def test_a_container_made_new_is_said_with_its_time(rig):
     assert (await _place(rig))["renewedAt"] == at, "a start from off keeps its programs: the fact stays"
 
 
+async def test_programs_that_went_are_said_even_if_the_start_failed_first(rig, monkeypatch):
+    """The container was made new, then nothing answered. The next start finds
+    it as it should be: only the failed one knew that the programs went."""
+    await _on(rig)
+    await rig.manager.turn_off(rig.place, operator=True)
+    del rig.docker.containers[rig.manager.name(rig.place)]
+    with monkeypatch.context() as m:
+        async def silent(*_a, **_k):
+            return False
+        m.setattr(rig.manager, "_ready", silent)
+        assert (await rig.manager.ensure_on(rig.place)).reason == "not_ready"
+    assert (await rig.manager.ensure_on(rig.place)).status == "ready"
+    assert (await _place(rig))["renewedAt"] is not None
+
+
 async def test_a_renewal_by_the_round_or_the_switch_is_said_too(rig):
     await _on(rig)
     assert (await rig.manager.set_github(rig.place, True)).status in ("done", "ready")

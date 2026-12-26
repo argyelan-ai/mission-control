@@ -750,6 +750,8 @@ class PlaceManager:
             await self._remove(place_id)  # new image, another switch, or touched: renew
             doc = None
         renewed = doc is None and had_one
+        if renewed:  # said now: if this start fails, the next one finds a container and cannot know
+            await self._set(place_id, renewed_at=self._clock())
         for attempt in range(1, READY_TRIES + 1):
             ran = await self._docker(t.run_args() if doc is None else ["start", self.name(place_id)])
             if ran.returncode != 0:
@@ -765,8 +767,7 @@ class PlaceManager:
             doc = await self._inspect(place_id)
         else:
             raise _Fail("not_ready")
-        made_new = {"renewed_at": self._clock()} if renewed else {}
-        await self._set(place_id, state=then, image=image_id, last_used_at=self._clock(), **made_new)
+        await self._set(place_id, state=then, image=image_id, last_used_at=self._clock())
         await self._was_started(place_id)
         logger.info("place_started place=%s seconds=%.1f renewed=%s from=%s",
                     place_id, self._mono() - began, renewed, previous)
