@@ -133,6 +133,8 @@ async def _chat_and_place(session: AsyncSession, chat_id: uuid.UUID):
     if (chat is None or chat.archived_at is not None or getattr(chat, "deleted_at", None) is not None
             or chat.legacy_agent_id is None):
         return None, None
+    if chat.place_id is not None:
+        return chat, None  # a chat's own place is reached by the chat's commands only (ADR-121)
     agent = await session.get(Agent, chat.legacy_agent_id)
     if agent is None or agent.archived_at is not None:
         return chat, None

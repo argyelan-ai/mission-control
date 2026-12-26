@@ -54,6 +54,15 @@ def shelf_of(agent: Any) -> Shelf | None:
     """The folder of this agent's place, or ``None`` when MC cannot put a
     file where the agent reads (a sealed place has no folder of the Mac)."""
     kind = headless_chat_kind(agent)
+    place_id = getattr(agent, "place_id", None)
+    if place_id is not None:
+        # A chat's own place (ADR-121 §7): its working folder, mounted at
+        # /workspace; written without following a link (:func:`_open_shelf`).
+        if kind != "acp-docker":
+            return None
+        from app.services.places import place_root
+
+        return Shelf(place_root() / str(place_id) / "work" / FOLDER, _CONTAINER_CWD / FOLDER)
     slug = getattr(agent, "slug", None)
     if kind is None or not slug or os.sep in slug or slug in (".", ".."):
         return None
@@ -260,6 +269,8 @@ def _take(shelf: Shelf, file_ids: Iterable[uuid.UUID]) -> None:
 def _any_shelf(agent: Any) -> Shelf | None:
     """Where this agent's copies may lie, also when its place cannot take
     files any more (another harness now): only to take them away."""
+    if getattr(agent, "place_id", None) is not None:
+        return shelf_of(agent)
     slug = getattr(agent, "slug", None)
     if not slug or os.sep in slug or slug in (".", ".."):
         return None

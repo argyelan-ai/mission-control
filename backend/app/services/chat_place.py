@@ -2,13 +2,25 @@
 into an agent. A command names a chat; nothing else of the core takes an
 agent id. ADR-117 §12 replaces the inside of :func:`place_of`, not its
 callers.
+
+A chat with a place of its own (ADR-121, ``chats.place_id``) has no agent's
+container: its program is :func:`program_for`, a stand-in read from the chat
+row alone, and every reader that turns a program into a container, a folder
+or a shelf asks it for its ``place_id`` first. Its container is reached only
+through :func:`place_transport`, and only while :func:`_holding` says the
+place is held (ADR-121 §2: one lock, the place ready, no ``docker exec`` into
+a paused or stopped place).
 """
 from __future__ import annotations
 
 import asyncio
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -16,6 +28,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.auth import Role, has_role
 from app.models.chat_record import Chat
 from app.services import chat_record
+from app.services.acp_chat_transport import DockerCtlTransport, PlaceNotHeldError
 
 
 #: Every "no" of a command and its status: the table of
@@ -45,15 +58,105 @@ class Refused(Exception):
 @dataclass(frozen=True)
 class Place:
     chat: Chat
-    #: ``None`` only where the caller asked for it (``program=False``).
+    #: ``None`` only where the caller asked for it (``program=False``). For a
+    #: chat with a place of its own: :func:`program_for`.
     agent: Any
     #: The chat's id when it is one of several in its place, ``None`` for the
     #: place's own chat: what the services below call ``chat_id``.
     further: str | None
+    #: The chat's own place (ADR-121); ``None``: it runs in its agent's container.
+    place_id: uuid.UUID | None = None
 
     @property
     def chat_kw(self) -> dict[str, str]:
         return {"chat_id": self.further} if self.further else {}
+
+
+# ── a chat with a place of its own (ADR-121) ─────────────────────────────
+
+
+def program_for(chat: Chat) -> SimpleNamespace:
+    """The program of a chat with a place of its own, read from the chat row
+    alone. The agent the chat was begun on is only where its harness and its
+    runtime default came from (copied into the chat when it was made); a
+    later step can drop that link for such a chat. ``id`` stays that
+    agent's only for what is filed by agent (the files a message names, its
+    pictures); ``slug`` is no agent's, so a path still built from it reaches
+    no agent's container or folder."""
+    return SimpleNamespace(
+        id=chat.legacy_agent_id, name=None, slug=f"place:{chat.place_id}", harness=chat.harness,
+        runtime_id=chat.runtime_id, model=chat.model, workspace_path=None, agent_runtime="cli-bridge",
+        sealed=False, place_id=chat.place_id, place_chat_id=chat.id,
+    )
+
+
+def place_id_of(program: Any) -> uuid.UUID | None:
+    """The place of a program, ``None`` for an agent."""
+    return getattr(program, "place_id", None)
+
+
+class _Hold:
+    """One hold of one place. It ends with the block that took it, also for
+    a task that copied the context inside the block and runs on after it."""
+
+    __slots__ = ("place_id", "live")
+
+    def __init__(self, place_id: uuid.UUID) -> None:
+        self.place_id, self.live = place_id, True
+
+
+#: The places whose lock this task holds while the place is ready.
+_HELD: ContextVar[tuple[_Hold, ...]] = ContextVar("chat_place_held", default=())
+
+
+@contextmanager
+def _holding(place_id: uuid.UUID) -> Iterator[None]:
+    """Only inside ``places.PlaceManager.holding`` with the outcome ``ready``
+    (P6 step 3); until then only tests take it."""
+    hold = _Hold(place_id)
+    token = _HELD.set((*_HELD.get(), hold))
+    try:
+        yield
+    finally:
+        hold.live = False
+        _HELD.reset(token)
+
+
+def _live_hold(place_id: uuid.UUID) -> _Hold | None:
+    return next((h for h in _HELD.get() if h.live and h.place_id == place_id), None)
+
+
+def place_transport(program: Any, chat_id: str | None = None) -> Any:
+    """The one builder of a transport into a chat's place: its container from
+    the chat's ``place_id`` only, the daemon's own session (the place's chat is
+    its default session, which is also what ``places.daemon_state`` asks).
+    Outside a held place: :class:`~app.services.acp_chat_transport.PlaceNotHeldError`,
+    before anything is sent. The transport keeps its hold and refuses every
+    call once that hold has ended."""
+    from app.services import places
+    from app.services.agent_chat_input import InputNotSupportedError
+
+    place_id = place_id_of(program)
+    if chat_id is not None and chat_id != str(program.place_chat_id):
+        raise InputNotSupportedError()  # a place holds one chat
+    hold = _live_hold(place_id)
+    if hold is None:
+        raise PlaceNotHeldError(f"place {place_id} is not held")
+    return _HeldPlaceTransport(hold, container=f"{places.PREFIX}{place_id}")
+
+
+class _HeldPlaceTransport(DockerCtlTransport):
+    """A place's transport, good only while the hold it was built in lasts.
+    Every ``docker exec`` is built in ``_request``, right before it runs."""
+
+    def __init__(self, hold: _Hold, *, container: str) -> None:
+        super().__init__("place", container=container)
+        self._hold = hold
+
+    def _request(self, op: str, payload: dict[str, Any] | None) -> tuple[list[str], bytes | None]:
+        if not self._hold.live:
+            raise PlaceNotHeldError(f"place {self._hold.place_id} is no longer held")
+        return super()._request(op, payload)
 
 
 #: How long the word of an agent's program about itself is good enough to show.
@@ -81,7 +184,7 @@ async def shows(session: AsyncSession, chat: Chat) -> frozenset[str]:
     """The same for the state document, which every open view asks for."""
     at, known = _said.get(chat.id, (float("-inf"), frozenset()))
     if time.monotonic() - at >= _SAID_FOR_S:
-        known = await _says(await _agent_of(session, chat))
+        known = await _says(await program_of(session, chat))
         _said[chat.id] = (time.monotonic(), known)
     return known
 
@@ -90,10 +193,13 @@ async def may_command(session: AsyncSession, user: Any, chat: Chat) -> bool:
     """Whether a view offers this user to send here. The commands themselves
     decide on their own (:func:`place_of`, and the role in front of them)."""
     return (user is not None and has_role(user, Role.ADMIN) and chat.archived_at is None
-            and await _agent_of(session, chat) is not None)
+            and await program_of(session, chat) is not None)
 
 
-async def _agent_of(session: AsyncSession, chat: Chat) -> Any:
+async def program_of(session: AsyncSession, chat: Chat) -> Any:
+    """What runs ``chat``: its agent's row, the stand-in of its place, or ``None``."""
+    if chat.place_id is not None:
+        return program_for(chat)
     from app.models.agent import Agent
 
     return await session.get(Agent, chat.legacy_agent_id) if chat.legacy_agent_id else None
@@ -113,7 +219,9 @@ async def place_of(
         raise Refused("chat_gone")
     if chat.archived_at is not None:
         raise Refused("chat_archived")
-    agent = await _agent_of(session, chat)
+    if chat.place_id is not None:
+        return Place(chat, program_for(chat), None, chat.place_id)
+    agent = await program_of(session, chat)
     if agent is None:
         if not program:
             return Place(chat, None, None)

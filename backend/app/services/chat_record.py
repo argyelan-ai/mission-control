@@ -774,7 +774,9 @@ async def _rows_of(session: AsyncSession, chat: Chat, native: str) -> tuple[Chat
         await session.exec(
             select(ChatSession)
             .join(Chat, Chat.id == ChatSession.chat_id)
-            .where(Chat.legacy_agent_id == chat.legacy_agent_id, ChatSession.native_session_id == native)
+            .where(Chat.legacy_agent_id == chat.legacy_agent_id, ChatSession.native_session_id == native,
+                   # Neither way between an agent's chats and a chat's own place (ADR-121).
+                   Chat.place_id.is_(None) if chat.place_id is None else Chat.place_id == chat.place_id)
             .order_by(ChatSession.created_at.asc())
             .execution_options(populate_existing=True)
         )
@@ -925,12 +927,15 @@ async def pinned_chat_id(session: AsyncSession, agent_id: uuid.UUID, native_sess
     ``uq_chats_agent_native``), else a non-default chat that recorded it
     and switched away from it (ADR-105): a switch re-pins the chat to the
     new session, and without this the old one would fall back to the
-    default chat and be imported a second time there."""
+    default chat and be imported a second time there.
+    A chat with a place of its own (ADR-121) is never one of the agent's: what
+    the agent's files name cannot reach it, whatever they say."""
     native = native_session_id[:200]
     chats = Chat.__table__
     pinned = (
         await session.execute(
-            sa_select(chats.c.id).where(chats.c.legacy_agent_id == agent_id, chats.c.native_session_id == native)
+            sa_select(chats.c.id).where(chats.c.legacy_agent_id == agent_id, chats.c.place_id.is_(None),
+                                        chats.c.native_session_id == native)
         )
     ).scalar_one_or_none()
     if pinned is not None:
@@ -942,6 +947,7 @@ async def pinned_chat_id(session: AsyncSession, agent_id: uuid.UUID, native_sess
             .join(chats, chats.c.id == sessions.c.chat_id)
             .where(
                 chats.c.legacy_agent_id == agent_id,
+                chats.c.place_id.is_(None),
                 chats.c.agent_default.is_(False),
                 sessions.c.native_session_id == native,
             )
@@ -1173,15 +1179,18 @@ async def forget_set_aside(session: AsyncSession, *, before: datetime) -> int:
 
 async def _settle_picture_marks(session: AsyncSession, now: datetime | None) -> None:
     """Before the purge: a picture folder is marked as deleted exactly when its
-    agent no longer exists (chat_media.settle_marks)."""
+    agent, or the chat's own place (ADR-121), no longer exists
+    (chat_media.settle_marks)."""
     from app.models.agent import Agent
+    from app.models.chat_place import ChatPlace
     from app.services import chat_media
 
     keys = await asyncio.to_thread(chat_media.agent_keys)
     if not keys:
         return
     ids = [uuid.UUID(k) for k in keys]
-    alive = (await session.execute(sa_select(Agent.__table__.c.id).where(Agent.__table__.c.id.in_(ids)))).scalars().all()
+    alive = [*(await session.execute(sa_select(Agent.__table__.c.id).where(Agent.__table__.c.id.in_(ids)))).scalars().all(),
+             *(await session.execute(sa_select(ChatPlace.__table__.c.id).where(ChatPlace.__table__.c.id.in_(ids)))).scalars().all()]
     # The work on the folders can take long: no connection is held for it.
     await session.commit()
     await asyncio.to_thread(chat_media.settle_marks, keys, {str(a) for a in alive}, now=now)

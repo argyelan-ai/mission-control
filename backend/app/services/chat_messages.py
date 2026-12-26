@@ -463,8 +463,9 @@ async def _new_chat(db: AsyncSession, user: Any, agent: Any, row: ChatSentMessag
 
 
 async def _run_context(agent: Any) -> str | None:
-    """What the agent's own task run is doing, as on the way by agent."""
-    if headless_chat_kind(agent) != "acp-docker":
+    """What the agent's own task run is doing, as on the way by agent. A
+    chat's own place runs no task of its agent (ADR-121)."""
+    if headless_chat_kind(agent) != "acp-docker" or getattr(agent, "place_id", None) is not None:
         return None
     from app.services import chat_run_context
 
@@ -968,6 +969,8 @@ class Kept:
 async def _chat_of(db: AsyncSession, agent: Any, chat_id: str | None) -> uuid.UUID | None:
     if chat_id:
         return uuid.UUID(chat_id)
+    if getattr(agent, "place_chat_id", None) is not None:
+        return agent.place_chat_id  # its place's own session is its chat, never the agent's (ADR-121)
     return (await db.exec(select(Chat.id).where(
         Chat.legacy_agent_id == agent.id, Chat.agent_default.is_(True)))).first()
 

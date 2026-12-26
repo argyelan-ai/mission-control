@@ -249,7 +249,10 @@ async def test_a_place_reports_the_switch_of_its_own_chat_and_no_other(client, m
         assert (await s.get(ChatEvent, event.id)).payload["status"] == "failed"
 
 
-async def test_agent_token_unchanged_also_on_a_chat_with_a_place(client, make_agent, monkeypatch):
+async def test_an_agent_token_reaches_no_chat_with_a_place(client, make_agent, monkeypatch):
+    """ADR-121 P6: a chat with a place of its own is the place's, not its
+    agent's. The agent row is only where its harness and runtime default
+    came from; only the place's own token reaches it."""
     from app.auth import generate_agent_token
     from app.config import settings
 
@@ -261,8 +264,9 @@ async def test_agent_token_unchanged_also_on_a_chat_with_a_place(client, make_ag
     )
     mine = await _place_with_chat(legacy_agent_id=agent.id)
     foreign = await _place_with_chat()
-    assert (await client.get(f"{PREFIX}/{mine.chat.id}/resume", headers=_bearer(raw))).status_code == 200
+    assert (await client.get(f"{PREFIX}/{mine.chat.id}/resume", headers=_bearer(raw))).status_code == 404
     assert (await client.get(f"{PREFIX}/{foreign.chat.id}/resume", headers=_bearer(raw))).status_code == 404
+    assert (await client.get(f"{PREFIX}/{mine.chat.id}/resume", headers=_bearer(mine.raw))).status_code == 200
 
 
 async def test_wrong_forged_withdrawn_and_rotated_tokens_are_refused(client, monkeypatch):

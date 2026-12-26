@@ -310,9 +310,9 @@ async def _model_now(session: AsyncSession, chat: Chat) -> str | None:
 async def _agent(session: AsyncSession, chat: Chat):
     if chat.legacy_agent_id is None:
         return None
-    from app.models.agent import Agent
+    from app.services.chat_place import program_of
 
-    return await session.get(Agent, chat.legacy_agent_id)
+    return await program_of(session, chat)
 
 
 # ── Lazy upkeep: model-only reconcile (F12) and orphans (F14) ───────────

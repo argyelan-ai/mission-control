@@ -144,7 +144,7 @@ async def overview(session: AsyncSession, user: Any) -> list[dict[str, Any]]:
     # an element of a JSON column.
     quiet = "[]"
     q = (
-        select(Chat.id, Chat.legacy_agent_id, Chat.agent_default, Chat.state)
+        select(Chat.id, Chat.legacy_agent_id, Chat.agent_default, Chat.state, Chat.place_id)
         .where(Chat.archived_at.is_(None))
         .where(Chat.state.is_not(None))
         .where(or_(
@@ -161,7 +161,9 @@ async def overview(session: AsyncSession, user: Any) -> list[dict[str, Any]]:
     listed: list[dict[str, Any]] = []
     asked: list[tuple[dict[str, Any], set[str], str]] = []
     begun: list[tuple[uuid.UUID, str, str]] = []
-    for chat_id, agent_id, main, held in (await session.exec(q)).all():
+    places: dict[uuid.UUID, uuid.UUID | None] = {}
+    for chat_id, agent_id, main, held, place_id in (await session.exec(q)).all():
+        places[chat_id] = place_id
         if not isinstance(held, dict):
             continue
         try:
@@ -186,7 +188,8 @@ async def overview(session: AsyncSession, user: Any) -> list[dict[str, Any]]:
             asked.append((row, turns, native))
     if asked:
         files = await chat_journals.open_files_for(
-            session, [(uuid.UUID(r["chatId"]), uuid.UUID(r["agentId"]), native) for r, _t, native in asked])
+            session, [(uuid.UUID(r["chatId"]), uuid.UUID(r["agentId"]), native, places.get(uuid.UUID(r["chatId"])))
+                      for r, _t, native in asked])
         jobs = [(row, turns, files[uuid.UUID(row["chatId"])]) for row, turns, _n in asked if uuid.UUID(row["chatId"]) in files]
         gate = asyncio.Semaphore(_AT_ONCE)
         steps = await asyncio.gather(*[_step(file, turns, gate) for _r, turns, file in jobs], return_exceptions=True)

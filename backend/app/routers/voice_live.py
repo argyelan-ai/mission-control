@@ -171,6 +171,7 @@ async def _call_chat_id(
         or chat.deleted_at is not None
         or chat.archived_at is not None
         or chat.legacy_agent_id != agent.id
+        or chat.place_id is not None  # a chat's own place is not its agent's (ADR-121)
         or not _owner_may_see(chat, user)
     ):
         raise _chat_not_found()

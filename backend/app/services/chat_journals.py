@@ -110,7 +110,8 @@ async def whose(db: AsyncSession, agent_id: uuid.UUID, path: Path, *, root: Path
         _awaited.pop(key, None)
         return Whose(own)
     chat = (await db.execute(select(Chat.native_session_id).where(
-        Chat.id == named, Chat.legacy_agent_id == agent_id))).first()
+        # A chat with a place of its own is never an agent's (ADR-121).
+        Chat.id == named, Chat.legacy_agent_id == agent_id, Chat.place_id.is_(None)))).first()
     if chat is None:
         return Whose(own, why=f"Its journal names the chat {named}, and this agent has none of that name.")
     waits = True
@@ -239,14 +240,26 @@ async def leave_to_core(db: AsyncSession, chat: Any, native: str) -> None:
         logger.exception("session %s of chat %s stays with today's writers for now", native, chat.id)
 
 
+def _filed(agent: Any) -> str:
+    """The front part of a journal's name. No colon in it: whoever takes a
+    name apart does so at the first one (``words._of``)."""
+    place_id = getattr(agent, "place_id", None)
+    return str(agent.id) if place_id is None else f"place-{place_id}"
+
+
 def _source(agent: Any, path: Path) -> Source:
     # Raises for a place whose seal is not known, like every emit point.
     seal_event(agent.sealed, {})
     media = chat_media.context_for(agent, path.parent)
     adapter = adapter_for(agent)
     root = adapter.resolve_transcript_dir(agent)
+    place_chat = getattr(agent, "place_chat_id", None)
 
     async def bind(db: AsyncSession) -> uuid.UUID | None:
+        if place_chat is not None:
+            # A place holds one chat: every journal in it is that chat's, and
+            # what a journal says about its chat binds nothing (ADR-121).
+            return place_chat
         found = await whose(db, agent.id, path, root=root)
         return None if found.waits else found.chat
 
@@ -257,7 +270,11 @@ def _source(agent: Any, path: Path) -> Source:
             line["data"] = {**data, "images": _keep_pictures(media, data["images"])}
         return line
 
-    return Source(path=path, native_session_id=path.stem, bind=bind, prepare=prepare, name=f"{agent.id}:{path.stem}",
+    if place_chat is not None:
+        # Nothing of today's copies: a place's chat is the core's from its first line.
+        return Source(path=path, native_session_id=path.stem, bind=bind, prepare=prepare,
+                      name=f"{_filed(agent)}:{path.stem}", root=root)
+    return Source(path=path, native_session_id=path.stem, bind=bind, prepare=prepare, name=f"{_filed(agent)}:{path.stem}",
                   cut=lambda: _cut(agent, path, root), root=root)
 
 
@@ -291,12 +308,13 @@ def _journals_of(agent: Any) -> list[Source]:
 
 async def open_file_of(chat_id: uuid.UUID, native_session_id: str) -> OpenFile | None:
     """Where the half-written answer of a chat's session lies."""
-    from app.models.agent import Agent
     from app.models.chat_record import Chat
+
+    from app.services.chat_place import program_of
 
     async with database.async_session_maker() as db:
         chat = await db.get(Chat, chat_id)
-        row = await db.get(Agent, chat.legacy_agent_id) if chat is not None and chat.legacy_agent_id else None
+        row = await program_of(db, chat) if chat is not None and chat.legacy_agent_id else None
         if row is None:
             return None
         agent = agent_snapshot(row)
@@ -312,11 +330,18 @@ async def sources() -> list[Source]:
 
 
 async def look() -> tuple[list[Source], list[str]]:
-    """The same, and what could not be looked at: ``<agent id>:*``."""
+    """The same, and what could not be looked at: ``<agent id>:*`` (a
+    chat's own place: ``place-<place id>:*``)."""
     from app.models.agent import Agent
+    from app.models.chat_record import Chat
+    from app.services.chat_place import program_for
 
     async with database.async_session_maker() as db:
         agents = [agent_snapshot(a) for a in (await db.exec(select(Agent))).all()]
+        # Every chat's own place (ADR-121), as long as its record is there:
+        # also while places are switched off, those chats stay readable.
+        agents += [agent_snapshot(program_for(c)) for c in (await db.exec(
+            select(Chat).where(Chat.place_id.is_not(None), Chat.purged_at.is_(None)))).all()]
 
     def every() -> tuple[list[Source], list[str]]:
         found: list[Source] = []
@@ -325,10 +350,10 @@ async def look() -> tuple[list[Source], list[str]]:
             try:
                 found += _journals_of(agent)
                 if not _can_look(agent):
-                    unseen.append(f"{agent.id}:*")
+                    unseen.append(f"{_filed(agent)}:*")
             except Exception:  # noqa: BLE001 — one agent never hides the others
                 logger.warning("chat journals of %s: not found", agent.slug, exc_info=True)
-                unseen.append(f"{agent.id}:*")
+                unseen.append(f"{_filed(agent)}:*")
         return found, unseen
 
     return await asyncio.to_thread(every)
@@ -461,18 +486,30 @@ def _keys_of(agent: Any, copy: Path, size: int | None = None, root: Path | None 
 
 async def open_files_for(db: AsyncSession, wanted: list[tuple[uuid.UUID, uuid.UUID, str]]) -> dict[uuid.UUID, OpenFile]:
     """The open files of many chats at once: ``(chat id, agent id, native
-    session id)`` in, ``chat id`` -> file out. An agent's journals are listed
+    session id[, place id])`` in, ``chat id`` -> file out. An agent's journals are listed
     once, however many of its chats are asked for; a chat whose file cannot be
     found is left out, and one agent that cannot be looked at never hides the
     others."""
     from app.models.agent import Agent
+    from app.models.chat_record import Chat
+    from app.services.chat_place import program_for
 
-    by_agent: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {}
-    for chat_id, agent_id, native in wanted:
-        by_agent.setdefault(agent_id, []).append((chat_id, native))
-    if not by_agent:
+    by_agent: dict[Any, list[tuple[uuid.UUID, str]]] = {}
+    in_places: dict[uuid.UUID, str] = {}
+    for chat_id, agent_id, native, *place in wanted:
+        if place and place[0] is not None:
+            in_places[chat_id] = native  # its own place's files, never its agent's (ADR-121)
+        else:
+            by_agent.setdefault(agent_id, []).append((chat_id, native))
+    if not by_agent and not in_places:
         return {}
-    agents = {a.id: agent_snapshot(a) for a in (await db.exec(select(Agent).where(Agent.id.in_(list(by_agent))))).all()}
+    agents: dict[Any, Any] = {a.id: agent_snapshot(a) for a in (await db.exec(
+        select(Agent).where(Agent.id.in_(list(by_agent))))).all()} if by_agent else {}
+    if in_places:
+        for chat in (await db.exec(select(Chat).where(Chat.id.in_(list(in_places)), Chat.place_id.is_not(None)))).all():
+            key = ("place", chat.place_id)
+            agents[key] = agent_snapshot(program_for(chat))
+            by_agent[key] = [(chat.id, in_places[chat.id])]
 
     def look() -> dict[uuid.UUID, OpenFile]:
         found: dict[uuid.UUID, OpenFile] = {}

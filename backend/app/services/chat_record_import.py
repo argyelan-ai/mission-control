@@ -478,6 +478,8 @@ async def import_session_file(
 #: the emit point raises.
 _AGENT_FIELDS = (
     "id", "name", "slug", "harness", "runtime_id", "model", "workspace_path", "agent_runtime", "sealed",
+    # A chat's own place (``chat_place.program_for``); ``None`` on an agent.
+    "place_id", "place_chat_id",
 )
 
 

@@ -375,6 +375,10 @@ class MediaContext:
 
     agent_key: str
     session_dir: Path | None = None
+    #: A chat's own place (ADR-121): its files are read from this folder
+    #: down, no link on the way (``open_below``). ``None``: an agent's chat,
+    #: read as before.
+    below: Path | None = None
 
     def from_claude_blocks(self, blocks: Iterable[Any]) -> list[dict[str, Any]]:
         """Claude Code ``{"type":"image","source":{"type":"base64",...}}``
@@ -426,11 +430,16 @@ class MediaContext:
 
     def _copy_bridge_file(self, path: Path, sha: str) -> dict[str, Any] | None:
         try:
-            if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
-                return None
-            if path.stat().st_size > MAX_BYTES:
-                return None
-            raw = path.read_bytes()
+            if self.below is not None:
+                raw = _read_below(self.below, path)
+                if raw is None:
+                    return None
+            else:
+                if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+                    return None
+                if path.stat().st_size > MAX_BYTES:
+                    return None
+                raw = path.read_bytes()
         except OSError:
             return None
         if hashlib.sha256(raw).hexdigest() != sha:
@@ -446,13 +455,30 @@ class MediaContext:
         return refs[:MAX_PER_TOOL]
 
 
+def _read_below(root: Path, path: Path) -> bytes | None:
+    from app.services.open_below import open_below
+
+    with open_below(root, path) as fh:
+        if os.fstat(fh.fileno()).st_size > MAX_BYTES:
+            return None
+        raw = fh.read(MAX_BYTES + 1)
+    return raw if len(raw) <= MAX_BYTES else None
+
+
 def context_for(agent: Any, session_path: Path | None) -> MediaContext | None:
     """The media context of one agent's chat read, or None (no agent row ->
-    no pictures; fail closed)."""
+    no pictures; fail closed).
+
+    A chat's own place (ADR-121) keeps its pictures under the place's id,
+    never with its agent's other chats, and reads them from the place's
+    folder without following a link."""
+    session_dir = session_path.parent if session_path is not None else None
+    place_id = getattr(agent, "place_id", None)
+    if place_id is not None:
+        from app.services.places import place_root
+
+        return MediaContext(agent_key=str(place_id), session_dir=session_dir, below=place_root() / str(place_id))
     agent_id = getattr(agent, "id", None)
     if agent_id is None:
         return None
-    return MediaContext(
-        agent_key=str(agent_id),
-        session_dir=session_path.parent if session_path is not None else None,
-    )
+    return MediaContext(agent_key=str(agent_id), session_dir=session_dir)

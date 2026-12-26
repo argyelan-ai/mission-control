@@ -138,18 +138,19 @@ async def _begins_with(session: AsyncSession, chat: Chat) -> tuple[dict[str, Any
     begin with is what this agent's last new chat began with, as long as that
     ran the same model: an agent can have got another one since. Otherwise only
     what there is to choose from is said."""
-    from app.models.agent import Agent
     from app.services.acp_chat_transport import headless_chat_kind, read_acp_chat_state
     from app.services.agent_chat_input import runs_model
+    from app.services.chat_place import program_of
     from app.services.chat_record import follow_models
 
-    agent = await session.get(Agent, chat.legacy_agent_id) if chat.legacy_agent_id else None
+    agent = await program_of(session, chat)
     if agent is None or headless_chat_kind(agent) is None:
         return None, None
     model = (await follow_models(session, [chat])).get(chat.id)
     said = await asyncio.to_thread(read_acp_chat_state, agent) or {}
-    # The agent's own chat has a program, and that one says so itself.
-    last = said.get("configOptions" if chat.agent_default else "newChat")
+    # The agent's own chat has a program, and that one says so itself; so
+    # has a chat's own place, whose chat is its daemon's own session (ADR-121).
+    last = said.get("configOptions" if chat.agent_default or chat.place_id is not None else "newChat")
     last = last if isinstance(last, list) else []
     if last:
         begun = state.settings_from(last, current=True)
@@ -162,10 +163,10 @@ async def _begins_with(session: AsyncSession, chat: Chat) -> tuple[dict[str, Any
 async def _not_open(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
     """Why a chat that has never opened does not: it has no journal to say it
     in, so its agent's program says it in the file with its state."""
-    from app.models.agent import Agent
     from app.services.acp_chat_transport import headless_chat_kind, read_acp_chat_state
+    from app.services.chat_place import program_of
 
-    agent = await session.get(Agent, chat.legacy_agent_id) if chat.legacy_agent_id else None
+    agent = await program_of(session, chat)
     if agent is None or headless_chat_kind(agent) is None:
         return None
     said = (await asyncio.to_thread(read_acp_chat_state, agent) or {}).get("chatsNotOpen")

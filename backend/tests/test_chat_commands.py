@@ -671,7 +671,9 @@ async def test_no_route_here_takes_an_agent():
              if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) for a in n.args.args}
     assert names and not {n for n in names if "agent" in n}
     assert "legacy_agent_id" not in Path(chat_commands.__file__).read_text()
-    assert (app / "services" / "chat_place.py").read_text().count("legacy_agent_id") == 2
+    # Two in the lookup, one where a chat's own place keeps the agent's id
+    # for what is filed by agent (ADR-121, ``program_for``).
+    assert (app / "services" / "chat_place.py").read_text().count("legacy_agent_id") == 3
 
 
 async def test_too_many_chats_at_work_says_which(ask, wire, place):  # noqa: F811

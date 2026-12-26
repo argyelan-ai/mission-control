@@ -193,6 +193,8 @@ async def resolve_chat(session: AsyncSession, user: Any, agent: Any, chat_id: uu
     if (
         chat is None
         or chat.legacy_agent_id != getattr(agent, "id", None)
+        # A chat with a place of its own is no chat of its agent's daemon (ADR-121).
+        or chat.place_id is not None
         or chat.archived_at is not None
     ):
         raise ChatNotFoundError()
@@ -227,6 +229,7 @@ async def follow_viewed_chat(session: AsyncSession, chat: Any) -> None:
             or chat.agent_default
             or chat.archived_at is not None
             or chat.legacy_agent_id is None
+            or getattr(chat, "place_id", None) is not None  # its journal has it (ADR-121)
             or not getattr(settings, "chat_record_enabled", False)
         ):
             return
@@ -308,11 +311,11 @@ class OmpChatDriver:
     @staticmethod
     def _transport(agent: Any, chat: Any):
         from app.services import chat_switch
-        from app.services.acp_chat_transport import DockerCtlTransport, sealed_kw
+        from app.services.acp_chat_transport import transport_for
 
         if agent is None or not further_chats_supported(agent):
             raise chat_switch.DriverUnavailable("no_chat_daemon")
-        return DockerCtlTransport(agent.slug, chat_id=str(chat.id), **sealed_kw(agent))
+        return transport_for(agent, chat_id=str(chat.id))
 
     async def is_busy(self, agent: Any, chat: Any) -> bool | None:
         if chat.agent_default:
@@ -333,6 +336,7 @@ class OmpChatDriver:
         if chat.agent_default:
             await self._default().stop_turn(agent, chat)
             return
+        _not_in_a_place(agent)
         try:
             answer = await self._transport(agent, chat).stop_for_switch()
         except AcpChatUnreachableError as exc:
@@ -347,6 +351,7 @@ class OmpChatDriver:
         if chat.agent_default:
             await self._default().set_model(agent, chat, model)
             return
+        _not_in_a_place(agent)
         transport = self._transport(agent, chat)
         try:
             answer = await transport.config("model", model)
@@ -368,6 +373,7 @@ class OmpChatDriver:
         to = request.get("to") or {}
         if to.get("harness") != "omp":
             raise chat_switch.DriverUnavailable("not_an_omp_switch")
+        _not_in_a_place(agent)
         transport = self._transport(agent, chat)
         runtime = to.get("runtimeId")
         own = getattr(agent, "runtime_id", None)
@@ -446,6 +452,16 @@ class OmpChatDriver:
                     chat_id, len(jobs) - i, answer.get("error"),
                 )
                 return
+
+
+def _not_in_a_place(agent: Any) -> None:
+    """A chat with a place of its own is not switched here: its model and
+    runtime go with its guard's list and its next start (ADR-121, P6 step 4),
+    and what this driver holds by agent slug would never reach a place."""
+    from app.services import chat_switch
+
+    if getattr(agent, "place_id", None) is not None:
+        raise chat_switch.DriverUnavailable("in_a_place")
 
 
 def register_switch_driver() -> OmpChatDriver:
