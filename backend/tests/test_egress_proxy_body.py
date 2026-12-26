@@ -13,6 +13,7 @@ from app.egress_proxy.body_filters import (
     MAX_IMAGE_BYTES,
     MAX_IMAGE_PIXELS,
     MAX_IMAGE_SIDE,
+    MAX_REQUEST_PIXELS,
     MAX_IMAGES,
     MAX_THINKING_BUDGET,
     MESSAGE_KEYS,
@@ -574,8 +575,8 @@ def test_image_limits_accept_their_exact_boundary():
 
 TRUNCATED_HEADERS = [
     pytest.param("png", _png(3, 2), 24, id="png"),
-    pytest.param("gif", _gif(3, 2), 10, id="gif89a"),
-    pytest.param("gif", _gif(3, 2, b"GIF87a"), 10, id="gif87a"),
+    pytest.param("gif", _gif(3, 2), 29, id="gif89a"),
+    pytest.param("gif", _gif(3, 2, b"GIF87a"), 29, id="gif87a"),
     pytest.param("jpeg", _jpeg(3, 2), len(_jpeg(3, 2, tail=False)), id="jpeg"),
     pytest.param("webp", _webp_vp8(3, 2), 30, id="webp-vp8"),
     pytest.param("webp", _webp_vp8l(3, 2), 25, id="webp-vp8l"),
@@ -661,3 +662,35 @@ def test_image_size_matches_pictures_pillow_writes(tmp_path):
         path = tmp_path / f"picture-{index}.{fmt.lower()}"
         image_module.new("RGB", size).save(path, format=fmt, **kwargs)
         assert _image_size(kind, path.read_bytes()) == size
+
+
+def _gif_of(screen, frames, *, between=b"", end=b"\x3b"):
+    out = b"GIF89a" + struct.pack("<HHBBB", *screen, 0x80, 0, 0) + b"\x00\x00\x00\xff\xff\xff"
+    for left, top, width, height in frames:
+        out += b"\x21\xf9\x04\x00\x00\x00\x00\x00" + between
+        out += b"\x2c" + struct.pack("<HHHHB", left, top, width, height, 0) + b"\x02\x02\x44\x01\x00"
+    return out + end
+
+
+def test_a_gif_whose_frame_is_larger_than_its_screen_is_refused():
+    assert _image_size("gif", _gif_of((16, 16), [(0, 0, 16, 16), (8, 8, 8, 8)])) == (16, 16)
+    assert _image_size("gif", _gif_of((16, 16), [(0, 0, 16, 16)], end=b"")) == (16, 16), "many have no trailer"
+    for frames in ([(0, 0, 65535, 65535)], [(0, 0, 16, 16), (0, 0, 17, 16)], [(1, 0, 16, 16)], [(0, 1, 16, 16)], []):
+        assert _image_size("gif", _gif_of((16, 16), frames)) is None, frames
+    hidden = _gif_of((16, 16), [(0, 0, 16, 16)], end=b"") + b"\x00" + _gif_of((16, 16), [(0, 0, 9999, 9999)])[19:]
+    assert _image_size("gif", hidden) is None, "a decoder skips what lies between and finds the frame behind it"
+
+
+def test_the_pictures_of_one_request_are_counted_together():
+    big = _data_url("png", _png(8000, 6000))  # 48 million, each allowed
+    def body(count):
+        return {"messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": big}} for _ in range(count)]}]}
+    fit = MAX_REQUEST_PIXELS // (8000 * 6000)
+    assert len(_filter_images(body(fit))["messages"][0]["content"]) == fit
+    assert _refused_images(body(fit + 1)) == codes.BODY_CONTENT_REFUSED
+    split = {"messages": [{"role": "user", "content": body(1)["messages"][0]["content"]} for _ in range(fit + 1)]}
+    assert _refused_images(split) == codes.BODY_CONTENT_REFUSED, "over all messages"
+    photo = _data_url("jpeg", _jpeg(4032, 3024))
+    forty = {"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": photo}}]} for _ in range(40)]}
+    assert len(_filter_images(forty)["messages"]) == 40

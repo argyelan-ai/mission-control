@@ -63,6 +63,9 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_PIXELS = 50_000_000
 MAX_IMAGE_SIDE = 16_384
 MAX_IMAGES = 100
+# All pictures of one request together, or a hundred small files of the size
+# above would still add up. Forty phone photos fit (a chat resends its history).
+MAX_REQUEST_PIXELS = 500_000_000
 IMAGE_ROLES = frozenset({"user", "tool"})
 IMAGE_DETAILS = frozenset({"auto", "low", "high"})
 _IMAGE_DATA_HEADERS = {
@@ -165,6 +168,7 @@ def _list(v: Any, limit: int) -> list:
 class _ContentRules:
     allow_images: bool
     images: int = 0
+    pixels: int = 0
 
 
 def _image_signature_ok(kind: str, data: bytes) -> bool:
@@ -175,6 +179,33 @@ def _image_signature_ok(kind: str, data: bytes) -> bool:
     if kind == "gif":
         return data[:6] in (b"GIF87a", b"GIF89a")
     return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+
+
+def _gif_size(data: bytes) -> tuple[int, int] | None:
+    """The logical screen, and only when every frame lies inside it: a decoder
+    enlarges the picture for a frame that does not. Anything between the blocks
+    is refused, as a decoder skips it and finds the frame behind it."""
+    n = len(data)
+    if n < 13 or data[:6] not in (b"GIF87a", b"GIF89a"):
+        return None
+    width, height, flags = struct.unpack_from("<HHB", data, 6)
+    i = 13 + (3 << ((flags & 7) + 1) if flags & 0x80 else 0)
+    frames = 0
+    while i < n and data[i] != 0x3B:
+        if data[i] == 0x21:  # an extension: its label, then its blocks
+            i += 2
+        elif data[i] == 0x2C and i + 10 <= n:
+            left, top, w, h, local = struct.unpack_from("<HHHHB", data, i + 1)
+            if left + w > width or top + h > height:
+                return None
+            frames += 1
+            i += 11 + (3 << ((local & 7) + 1) if local & 0x80 else 0)  # with the code size
+        else:
+            return None
+        while i < n and data[i]:
+            i += data[i] + 1
+        i += 1
+    return (width, height) if frames else None
 
 
 def _webp_size(data: bytes) -> tuple[int, int] | None:
@@ -243,9 +274,10 @@ def _image_size(kind: str, data: bytes) -> tuple[int, int] | None:
             return None
         width, height = struct.unpack_from(">II", data, 16)
     elif kind == "gif":
-        if len(data) < 10 or data[:6] not in (b"GIF87a", b"GIF89a"):
+        size = _gif_size(data)
+        if size is None:
             return None
-        width, height = struct.unpack_from("<HH", data, 6)
+        width, height = size
     elif kind == "webp":
         size = _webp_size(data)
         if size is None:
@@ -263,7 +295,8 @@ def _image_size(kind: str, data: bytes) -> tuple[int, int] | None:
     return width, height
 
 
-def _check_image_url(url: str) -> str:
+def _check_image_url(url: str) -> tuple[str, int]:
+    """The address as it came, and the picture's pixels."""
     header, comma, payload = url.partition(",")
     kind = _IMAGE_DATA_HEADERS.get(header) if comma else None
     if kind is None or not payload or len(payload) > _MAX_IMAGE_B64:
@@ -280,7 +313,7 @@ def _check_image_url(url: str) -> str:
     width, height = size
     if width > MAX_IMAGE_SIDE or height > MAX_IMAGE_SIDE or width * height > MAX_IMAGE_PIXELS:
         raise BodyRefused(codes.BODY_CONTENT_REFUSED)
-    return url
+    return url, width * height
 
 
 def _image_part(part: dict, *, role: str, rules: _ContentRules) -> dict:
@@ -292,7 +325,10 @@ def _image_part(part: dict, *, role: str, rules: _ContentRules) -> dict:
     _only_keys(part, {"type", "image_url"})
     image = _object(part.get("image_url"))
     _only_keys(image, {"url", "detail"})
-    url = _check_image_url(_string(image.get("url")))
+    url, pixels = _check_image_url(_string(image.get("url")))
+    rules.pixels += pixels
+    if rules.pixels > MAX_REQUEST_PIXELS:
+        raise BodyRefused(codes.BODY_CONTENT_REFUSED)
     out_image: dict[str, Any] = {"url": url}
     if "detail" in image:
         detail = image["detail"]
