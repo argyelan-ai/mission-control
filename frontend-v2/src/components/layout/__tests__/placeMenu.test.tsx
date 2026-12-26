@@ -234,8 +234,13 @@ describe("header menu without a computer", () => {
   });
 
   it("desktop shows no header menu and asks for nothing", async () => {
-    mount(further, null);
-    await waitFor(() => expect(data.recordChats.length).toBe(2));
+    // First with a computer: the chat's own facts are read now, so the menu is
+    // missing because of the place and not because nothing has arrived yet.
+    const { rerender } = mount(further, place());
+    const menu = await openMenu();
+    await waitFor(() => expect(within(menu).getByRole("menuitem", { name: "Rename" })).toBeInTheDocument());
+    seen.length = 0;
+    rerender(null);
     expect(screen.queryByTestId("chat-header-more")).toBeNull();
     expect(seen).toEqual([]);
   });
