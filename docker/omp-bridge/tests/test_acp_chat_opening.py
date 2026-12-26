@@ -467,15 +467,34 @@ def test_asking_never_uses_up_the_tries_that_come_by_themselves(chat, monkeypatc
 
 def test_asked_too_soon_it_is_tried_as_soon_as_it_may(chat, monkeypatch):  # noqa: F811
     """Not a start for each press, from however many devices; none is lost."""
-    tried = shut(chat, monkeypatch, soonest=0.6)
-    began, before = time.monotonic(), len(tried)
+    class Clock:
+        now = 50.0
+
+        @classmethod
+        def monotonic(cls):
+            return cls.now
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+    clock = Clock()
+    monkeypatch.setattr(acp_chat, "time", clock)
+    soonest = 30.0  # far away: the real timer never rings here, however slow the machine
+    tried = shut(chat, monkeypatch, soonest=soonest)
+    before, waiting = len(tried), [q["text"] for q in chat.sess.state()["queue"]]
     assert [opens(chat) for _ in range(20)] == [{"ok": True}] * 20
-    said = chat.sess._next_try
-    time.sleep(0.2)
-    assert len(tried) == before and said is not None
-    assert _wait_until(lambda: len(tried) == before + 1, 3) and time.monotonic() - began > 0.3
+    with chat.sess._lock:
+        said, timer, rings_at = chat.sess._next_try, chat.sess._again, chat.sess._rings_at
+    assert len(tried) == before and said is not None and timer is not None
+    assert rings_at - clock.now == pytest.approx(soonest), "not at once"
+    timer.cancel()
+    clock.now = rings_at
+    timer.function(*timer.args, **timer.kwargs)
+    assert _wait_until(lambda: len(tried) == before + 1, 3)
     assert waits(chat)
-    time.sleep(0.8)
+    assert [q["text"] for q in chat.sess.state()["queue"]] == waiting, "none is lost"
+    with chat.sess._lock:
+        assert chat.sess._rings_at - clock.now > 1  # the next try keeps its own pause
     assert len(tried) == before + 1, "twenty were one"
 
 
