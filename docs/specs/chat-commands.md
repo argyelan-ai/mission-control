@@ -159,7 +159,19 @@ One file as `multipart/form-data`, field `file`, before the message is sent.
 
 `capabilities.attachmentLimits` has the size of one file and the number per message. A file that no message has named
 within 24 hours goes; its id is `attachment_unknown` then. `state.queue` and the message's entry carry
-`attachments: [{id, name, size, mime}]`.
+`attachments: [{id, name, size, mime}]`. A chat with a place of its own does not list `image` in
+`capabilities.attachments`.
+
+**Before the chat exists** (the New chat view, `…/chat-record/new-chat/{agent}/…` with `state`, `commands`, `files`
+and `attachments`): an upload is filed by the agent. While places are on, the chat its first message makes can get a
+place of its own (`place.own` of the create). Then these routes answer as that chat will before its place has started:
+no `image` in `capabilities.attachments` and a picture is refused at the upload with `images_unsupported`, the settings
+are only what there is to choose from (the place begins no chat the way the agent's last one began), `commands` is an
+empty list (the place runs the same program without the agent's own skills and MCP servers), and `files` is **404**
+`no_workspace`. The first message of such a chat takes over the files it names that are drafts of that agent and that
+no message of the agent's chats names: from then on they are the place's. Of two chats that name one draft at once,
+one gets it; the other hears `attachment_unknown`. A refusal before the message is stored leaves the file with the
+agent, and the next try takes it again; after that, a certain "no" leaves it a draft of the place.
 
 ### `GET /attachments/{id}`
 

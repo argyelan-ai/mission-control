@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import and_, column, delete, exists, func, or_, table, update
+from sqlalchemy import Text, and_, cast, column, delete, exists, func, or_, table, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -606,6 +606,7 @@ async def _send_to_place(place: Place, user: Any, message_id: str, text: str, at
                 raise Refused("message_id_conflict")
             return await _known(db, row)
     async with database.async_session_maker() as db:
+        await _take_over_drafts(db, place, attachments)
         files = await _files(db, program, attachments)
         if any([await _is_image(f) for f in files]):
             # Before anything is stored: the place's way out takes no picture yet.
@@ -631,6 +632,48 @@ async def _send_to_place(place: Place, user: Any, message_id: str, text: str, at
         if opened is not None:
             return opened
     return await _deliver_now(place, message_id)
+
+
+async def _take_over_drafts(db: AsyncSession, place: Place, ids: list[uuid.UUID]) -> None:
+    """The first message of a chat with a place of its own takes over the
+    files it names that were uploaded before the chat was made: the New chat
+    view files them by the agent (``chat_new.attach``). Only a file that is a
+    draft (``CHAT_DRAFT``), filed by the agent this chat was begun on, and
+    named by no message of that agent's chats: a draft that a refused message
+    still names stays where it is. In the transaction that stores the
+    message: a refusal before it is stored leaves the file to the agent, and
+    the next try takes it again; once stored, a "no" makes it a draft of the
+    place. Each file is locked first, in the order every file lock takes, and
+    asked again once it is held: of two chats naming one draft at once, one
+    gets it, and the other finds it nobody's draft (``attachment_unknown``).
+    Does not commit."""
+    agent_id = place.chat.legacy_agent_id
+    if not ids or agent_id is None:
+        return  # never by a NULL owner: ``== None`` would be every file of nobody
+    if (await db.exec(select(ChatSentMessage.message_id).where(ChatSentMessage.chat_id == place.chat.id).limit(1))).first():
+        return  # not the first message: what it names is the place's already, or nobody's
+    agents_chats = select(Chat.id).where(Chat.legacy_agent_id == agent_id)
+    for file_id in sorted(set(ids)):
+        ref = await _draft_of(db, agent_id, file_id)
+        if ref is None:
+            continue
+        named = await db.exec(select(ChatSentMessage.message_id).where(
+            ChatSentMessage.chat_id.in_(agents_chats),
+            cast(ChatSentMessage.attachments, Text).contains(str(file_id)),
+        ).limit(1))
+        if named.first() is not None:
+            continue
+        ref.agent_id, ref.place_id = None, place.place_id
+        db.add(ref)
+    await db.flush()
+
+
+async def _draft_of(db: AsyncSession, agent_id: uuid.UUID, file_id: uuid.UUID) -> ReferenceFile | None:
+    """The agent's draft ``file_id``, locked. Postgres asks again once the
+    lock is held: a draft another chat took meanwhile is not one any more."""
+    return (await db.exec(select(ReferenceFile).where(
+        ReferenceFile.id == file_id, ReferenceFile.agent_id == agent_id, ReferenceFile.uploaded_by == CHAT_DRAFT,
+    ).with_for_update())).first()
 
 
 async def _new_place_chat(db: AsyncSession, user: Any, place: Place, row: ChatSentMessage, text: str) -> Sent | None:
