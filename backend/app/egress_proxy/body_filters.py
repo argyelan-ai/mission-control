@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import base64
 import re
+import struct
 import unicodedata
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -55,6 +56,12 @@ MAX_STOP_LENGTH = 256
 # a chat for good at its next picture); what bounds the size is the profile's
 # max_request_body (16 MiB). No regular expression runs over base64 text.
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
+# A small compressed picture can declare enormous dimensions; a shared model
+# server that decodes it allocates width × height × channels. 50 M pixels is
+# far above a normal picture and bounds that allocation, and 16,384 per side
+# stops an extreme aspect ratio from slipping under the pixel product.
+MAX_IMAGE_PIXELS = 50_000_000
+MAX_IMAGE_SIDE = 16_384
 MAX_IMAGES = 100
 IMAGE_ROLES = frozenset({"user", "tool"})
 IMAGE_DETAILS = frozenset({"auto", "low", "high"})
@@ -170,6 +177,92 @@ def _image_signature_ok(kind: str, data: bytes) -> bool:
     return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
 
 
+def _webp_size(data: bytes) -> tuple[int, int] | None:
+    if len(data) < 16 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return None
+    fourcc = data[12:16]
+    if fourcc == b"VP8 ":
+        if len(data) < 30 or data[23:26] != b"\x9d\x01\x2a":
+            return None
+        width, height = struct.unpack_from("<HH", data, 26)
+        return width & 0x3FFF, height & 0x3FFF
+    if fourcc == b"VP8L":
+        if len(data) < 25 or data[20] != 0x2F:
+            return None
+        bits = struct.unpack_from("<I", data, 21)[0]
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if fourcc == b"VP8X":
+        if len(data) < 30:
+            return None
+        return (int.from_bytes(data[24:27], "little") + 1,
+                int.from_bytes(data[27:30], "little") + 1)
+    return None
+
+
+def _jpeg_size(data: bytes) -> tuple[int, int] | None:
+    n = len(data)
+    if n < 4 or data[:2] != b"\xff\xd8":
+        return None
+    i = 2
+    while i < n:
+        if data[i] != 0xFF:
+            return None
+        while i < n and data[i] == 0xFF:
+            i += 1
+        if i >= n:
+            return None
+        marker = data[i]
+        i += 1
+        if marker in (0xD8, 0xD9, 0xDA):
+            return None
+        if marker == 0x01 or 0xD0 <= marker <= 0xD7:
+            continue
+        if i + 2 > n:
+            return None
+        length = struct.unpack_from(">H", data, i)[0]
+        if length < 2:
+            return None
+        end = i + length
+        if end > n:
+            return None
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            if length < 7:
+                return None
+            height = struct.unpack_from(">H", data, i + 3)[0]
+            width = struct.unpack_from(">H", data, i + 5)[0]
+            return width, height
+        i = end
+    return None
+
+
+def _image_size(kind: str, data: bytes) -> tuple[int, int] | None:
+    if kind == "png":
+        if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        if data[12:16] != b"IHDR" or struct.unpack_from(">I", data, 8)[0] != 13:
+            return None
+        width, height = struct.unpack_from(">II", data, 16)
+    elif kind == "gif":
+        if len(data) < 10 or data[:6] not in (b"GIF87a", b"GIF89a"):
+            return None
+        width, height = struct.unpack_from("<HH", data, 6)
+    elif kind == "webp":
+        size = _webp_size(data)
+        if size is None:
+            return None
+        width, height = size
+    elif kind == "jpeg":
+        size = _jpeg_size(data)
+        if size is None:
+            return None
+        width, height = size
+    else:
+        return None
+    if width <= 0 or height <= 0:
+        return None
+    return width, height
+
+
 def _check_image_url(url: str) -> str:
     header, comma, payload = url.partition(",")
     kind = _IMAGE_DATA_HEADERS.get(header) if comma else None
@@ -180,6 +273,12 @@ def _check_image_url(url: str) -> str:
     except ValueError:
         raise BodyRefused(codes.BODY_CONTENT_REFUSED) from None
     if not data or len(data) > MAX_IMAGE_BYTES or not _image_signature_ok(kind, data):
+        raise BodyRefused(codes.BODY_CONTENT_REFUSED)
+    size = _image_size(kind, data)
+    if size is None:
+        raise BodyRefused(codes.BODY_CONTENT_REFUSED)
+    width, height = size
+    if width > MAX_IMAGE_SIDE or height > MAX_IMAGE_SIDE or width * height > MAX_IMAGE_PIXELS:
         raise BodyRefused(codes.BODY_CONTENT_REFUSED)
     return url
 

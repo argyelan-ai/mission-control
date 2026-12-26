@@ -3,17 +3,22 @@ from __future__ import annotations
 
 import base64
 import json
+import struct
+import zlib
 
 import pytest
 
 from app.egress_proxy import codes
 from app.egress_proxy.body_filters import (
     MAX_IMAGE_BYTES,
+    MAX_IMAGE_PIXELS,
+    MAX_IMAGE_SIDE,
     MAX_IMAGES,
     MAX_THINKING_BUDGET,
     MESSAGE_KEYS,
     TOP_LEVEL_KEYS,
     BodyRefused,
+    _image_size,
     openai_text_and_images,
     openai_text_only,
 )
@@ -248,11 +253,76 @@ def test_message_count_and_string_size_are_bounded():
 
 # ── openai.text_and_images ─────────────────────────────────────────────
 
-PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
-JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"\x00" * 8
-GIF87_BYTES = b"GIF87a" + b"\x00" * 8
-GIF89_BYTES = b"GIF89a" + b"\x00" * 8
-WEBP_BYTES = b"RIFF\x10\x00\x00\x00WEBP" + b"\x00" * 8
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def _png_chunk(kind: bytes, data: bytes) -> bytes:
+    crc = zlib.crc32(kind + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+
+def _png(width: int, height: int) -> bytes:
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    if width > 0 and height > 0 and width * height <= 4096:
+        scanlines = b"".join(b"\x00" + b"\x00" * width for _ in range(height))
+    else:
+        scanlines = b"\x00"
+    return (PNG_SIGNATURE + _png_chunk(b"IHDR", ihdr)
+            + _png_chunk(b"IDAT", zlib.compress(scanlines))
+            + _png_chunk(b"IEND", b""))
+
+
+def _gif(width: int, height: int, version: bytes = b"GIF89a") -> bytes:
+    logical = struct.pack("<HHBBB", width, height, 0x80, 0, 0)
+    color_table = b"\x00\x00\x00\xff\xff\xff"
+    image = b"\x2c" + struct.pack("<HHHHB", 0, 0, 1, 1, 0) + b"\x02\x02\x44\x01\x00"
+    return version + logical + color_table + image + b"\x3b"
+
+
+def _jpeg(width: int, height: int, *, segments: int = 0, tail: bool = True) -> bytes:
+    out = b"\xff\xd8"
+    for index in range(segments):
+        payload = bytes([index & 0xFF]) * 4
+        out += b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload
+    sof = struct.pack(">BHHB", 8, height, width, 1) + b"\x01\x11\x00"
+    out += b"\xff\xc0" + struct.pack(">H", len(sof) + 2) + sof
+    if tail:
+        sos = b"\x01\x01\x00\x00\x3f\x00"
+        out += b"\xff\xda" + struct.pack(">H", len(sos) + 2) + sos + b"\xff\xd9"
+    return out
+
+
+def _webp_chunk(fourcc: bytes, payload: bytes) -> bytes:
+    pad = b"\x00" if len(payload) % 2 else b""
+    return fourcc + struct.pack("<I", len(payload)) + payload + pad
+
+
+def _webp_container(fourcc: bytes, payload: bytes) -> bytes:
+    body = b"WEBP" + _webp_chunk(fourcc, payload)
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+def _webp_vp8(width: int, height: int) -> bytes:
+    payload = b"\x10\x00\x00" + b"\x9d\x01\x2a" + struct.pack("<HH", width, height) + b"\x00" * 4
+    return _webp_container(b"VP8 ", payload)
+
+
+def _webp_vp8l(width: int, height: int) -> bytes:
+    bits = (width - 1) | ((height - 1) << 14)
+    return _webp_container(b"VP8L", b"\x2f" + struct.pack("<I", bits))
+
+
+def _webp_vp8x(width: int, height: int) -> bytes:
+    payload = (b"\x00\x00\x00\x00" + (width - 1).to_bytes(3, "little")
+               + (height - 1).to_bytes(3, "little"))
+    return _webp_container(b"VP8X", payload)
+
+
+PNG_BYTES = _png(2, 2)
+JPEG_BYTES = _jpeg(2, 2)
+GIF87_BYTES = _gif(2, 2, b"GIF87a")
+GIF89_BYTES = _gif(2, 2, b"GIF89a")
+WEBP_BYTES = _webp_vp8(2, 2)
 
 
 def _data_url(mime: str, raw: bytes) -> str:
@@ -388,7 +458,8 @@ def test_picture_near_the_size_limit_costs_one_decode_and_one_more_byte_is_refus
         return real_decode(*args, **kwargs)
 
     monkeypatch.setattr(base64, "b64decode", counted_decode)
-    near = b"\x89PNG\r\n\x1a\n" + b"\x00" * (MAX_IMAGE_BYTES - 8)
+    base = _png(1, 1)
+    near = base + b"\x00" * (MAX_IMAGE_BYTES - len(base))
     near_url = _data_url("png", near)
     out = _filter_images(_image_body(near_url))
     assert out["messages"][0]["content"][0]["image_url"]["url"] == near_url
@@ -405,3 +476,138 @@ def test_picture_refusal_never_carries_content():
     assert exc.value.code == codes.BODY_CONTENT_REFUSED
     assert exc.value.args == (codes.BODY_CONTENT_REFUSED,)
     assert marker not in str(exc.value) and marker not in repr(exc.value)
+
+
+# ── declared image dimensions (decompression-bomb guard) ───────────────
+
+IMAGE_FORM_SAMPLES = [
+    pytest.param("png", _png(640, 480), (640, 480), id="png"),
+    pytest.param("gif", _gif(640, 480), (640, 480), id="gif89a"),
+    pytest.param("gif", _gif(640, 480, b"GIF87a"), (640, 480), id="gif87a"),
+    pytest.param("jpeg", _jpeg(640, 480), (640, 480), id="jpeg"),
+    pytest.param("webp", _webp_vp8(640, 480), (640, 480), id="webp-vp8"),
+    pytest.param("webp", _webp_vp8l(640, 480), (640, 480), id="webp-vp8l"),
+    pytest.param("webp", _webp_vp8x(640, 480), (640, 480), id="webp-vp8x"),
+]
+
+
+@pytest.mark.parametrize("kind,raw,size", IMAGE_FORM_SAMPLES)
+def test_image_size_reads_true_size_and_filter_accepts(kind, raw, size):
+    assert _image_size(kind, raw) == size
+    url = _data_url(kind, raw)
+    assert _filter_images(_image_body(url))["messages"][0]["content"][0]["image_url"]["url"] == url
+
+
+PIXEL_LIMIT_OVER = (8000, 8000)
+
+
+@pytest.mark.parametrize("kind,raw", [
+    pytest.param("png", _png(*PIXEL_LIMIT_OVER), id="png"),
+    pytest.param("gif", _gif(*PIXEL_LIMIT_OVER), id="gif"),
+    pytest.param("jpeg", _jpeg(*PIXEL_LIMIT_OVER), id="jpeg"),
+    pytest.param("webp", _webp_vp8(*PIXEL_LIMIT_OVER), id="webp-vp8"),
+    pytest.param("webp", _webp_vp8l(*PIXEL_LIMIT_OVER), id="webp-vp8l"),
+    pytest.param("webp", _webp_vp8x(*PIXEL_LIMIT_OVER), id="webp-vp8x"),
+])
+def test_image_over_pixel_limit_is_refused(kind, raw):
+    assert PIXEL_LIMIT_OVER[0] * PIXEL_LIMIT_OVER[1] > MAX_IMAGE_PIXELS
+    assert _image_size(kind, raw) == PIXEL_LIMIT_OVER
+    assert _refused_images(_image_body(_data_url(kind, raw))) == codes.BODY_CONTENT_REFUSED
+
+
+SIDE_LIMIT_OVER = (MAX_IMAGE_SIDE + 1, 1)
+
+
+@pytest.mark.parametrize("kind,raw", [
+    pytest.param("png", _png(*SIDE_LIMIT_OVER), id="png"),
+    pytest.param("gif", _gif(*SIDE_LIMIT_OVER), id="gif"),
+    pytest.param("jpeg", _jpeg(*SIDE_LIMIT_OVER), id="jpeg"),
+    pytest.param("webp", _webp_vp8x(*SIDE_LIMIT_OVER), id="webp-vp8x"),
+])
+def test_image_over_side_limit_is_refused(kind, raw):
+    assert _image_size(kind, raw) == SIDE_LIMIT_OVER
+    assert _refused_images(_image_body(_data_url(kind, raw))) == codes.BODY_CONTENT_REFUSED
+
+
+def test_image_limits_accept_their_exact_boundary():
+    at_side = _png(MAX_IMAGE_SIDE, 1)
+    at_pixels = _png(5000, MAX_IMAGE_PIXELS // 5000)
+    assert _image_size("png", at_pixels) == (5000, MAX_IMAGE_PIXELS // 5000)
+    assert _filter_images(_image_body(_data_url("png", at_side)))
+    assert _filter_images(_image_body(_data_url("png", at_pixels)))
+
+
+TRUNCATED_HEADERS = [
+    pytest.param("png", _png(3, 2), 24, id="png"),
+    pytest.param("gif", _gif(3, 2), 10, id="gif89a"),
+    pytest.param("gif", _gif(3, 2, b"GIF87a"), 10, id="gif87a"),
+    pytest.param("jpeg", _jpeg(3, 2), len(_jpeg(3, 2, tail=False)), id="jpeg"),
+    pytest.param("webp", _webp_vp8(3, 2), 30, id="webp-vp8"),
+    pytest.param("webp", _webp_vp8l(3, 2), 25, id="webp-vp8l"),
+    pytest.param("webp", _webp_vp8x(3, 2), 30, id="webp-vp8x"),
+]
+
+
+@pytest.mark.parametrize("kind,raw,header_len", TRUNCATED_HEADERS)
+def test_truncated_header_is_refused_at_every_byte(kind, raw, header_len):
+    assert _image_size(kind, raw[:header_len]) is not None
+    for n in range(header_len):
+        prefix = raw[:n]
+        assert _image_size(kind, prefix) is None
+        with pytest.raises(BodyRefused) as exc:
+            openai_text_and_images(json.dumps(_image_body(_data_url(kind, prefix))).encode(), model="m")
+        assert exc.value.code == codes.BODY_CONTENT_REFUSED
+
+
+def test_jpeg_with_many_segments_before_its_sof():
+    raw = _jpeg(640, 480, segments=2000)
+    assert _image_size("jpeg", raw) == (640, 480)
+    url = _data_url("jpeg", raw)
+    assert _filter_images(_image_body(url))["messages"][0]["content"][0]["image_url"]["url"] == url
+
+
+def test_jpeg_skips_fill_bytes_and_standalone_markers():
+    raw = (b"\xff\xd8" + b"\xff\xff\x01" + b"\xff\xd0" + b"\xff\xd7"
+           + _jpeg(3, 2, tail=False)[2:])
+    assert _image_size("jpeg", raw) == (3, 2)
+
+
+@pytest.mark.parametrize("length", [0, 1])
+def test_jpeg_segment_length_below_two_is_refused(length):
+    raw = b"\xff\xd8\xff\xe0" + struct.pack(">H", length) + b"\x00" * 16
+    assert _image_size("jpeg", raw) is None
+    assert _refused_images(_image_body(_data_url("jpeg", raw))) == codes.BODY_CONTENT_REFUSED
+
+
+@pytest.mark.parametrize("kind,raw", [
+    pytest.param("png", _png(0, 2), id="png"),
+    pytest.param("gif", _gif(0, 2), id="gif"),
+    pytest.param("jpeg", _jpeg(0, 2), id="jpeg"),
+    pytest.param("webp", _webp_vp8(0, 2), id="webp-vp8"),
+])
+def test_zero_width_is_refused(kind, raw):
+    assert _image_size(kind, raw) is None
+    assert _refused_images(_image_body(_data_url(kind, raw))) == codes.BODY_CONTENT_REFUSED
+
+
+def test_png_first_chunk_must_be_ihdr():
+    ihdr = struct.pack(">IIBBBBB", 2, 2, 8, 0, 0, 0, 0)
+    raw = PNG_SIGNATURE + struct.pack(">I", len(ihdr)) + b"IDAT" + ihdr + b"\x00\x00\x00\x00"
+    assert _image_size("png", raw) is None
+    assert _refused_images(_image_body(_data_url("png", raw))) == codes.BODY_CONTENT_REFUSED
+
+
+def test_image_size_matches_pictures_pillow_writes(tmp_path):
+    image_module = pytest.importorskip("PIL.Image")
+    size = (37, 23)
+    cases = [
+        ("png", "PNG", {}),
+        ("gif", "GIF", {}),
+        ("jpeg", "JPEG", {}),
+        ("webp", "WEBP", {"lossless": False}),
+        ("webp", "WEBP", {"lossless": True}),
+    ]
+    for index, (kind, fmt, kwargs) in enumerate(cases):
+        path = tmp_path / f"picture-{index}.{fmt.lower()}"
+        image_module.new("RGB", size).save(path, format=fmt, **kwargs)
+        assert _image_size(kind, path.read_bytes()) == size

@@ -498,8 +498,10 @@ async def test_model_calls_go_to_the_places_origin_with_its_model_and_key():
 async def test_a_place_sends_a_picture_to_the_model_only_as_embedded_data():
     import base64
 
+    from tests.test_egress_proxy_body import _png
+
     async with place_world(model=close_delimited(sse_body(1, done=True))) as w:
-        url = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n").decode("ascii")
+        url = "data:image/png;base64," + base64.b64encode(_png(2, 2)).decode("ascii")
         body = json.dumps({"messages": [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": url}}]}]}).encode()
         r = await w.send(http_request("POST", "/model/v1/chat/completions",
