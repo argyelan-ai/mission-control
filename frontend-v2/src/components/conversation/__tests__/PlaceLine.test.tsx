@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
-import { FakeServer, stamp, state } from "@/lib/chatCore/__tests__/fakeServer";
+import { FakeServer, stamp, state, turn } from "@/lib/chatCore/__tests__/fakeServer";
 import type { Transport } from "@/lib/chatCore/transport";
 import type { ChatPlace } from "@/lib/chatCore/types";
 
@@ -81,5 +81,33 @@ describe("PlaceLine", () => {
     server.say(state(5, { place: place({ state: "on" }) }));
     await tick();
     expect(line()).toBeNull();
+  });
+
+  it("hands the place and the ended turns to the header actions", async () => {
+    server.state = state(1);
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ConversationView
+          chatId="c"
+          actions={(a) => (
+            <span data-testid="header-actions" data-place={a.place?.state ?? "none"} data-turned={a.turned} />
+          )}
+        />
+      </NextIntlClientProvider>,
+    );
+    await tick();
+    expect(screen.getByTestId("header-actions")).toHaveAttribute("data-place", "none");
+    expect(screen.getByTestId("header-actions")).toHaveAttribute("data-turned", "0");
+
+    server.say(state(2, { place: place({ state: "on" }) }));
+    await tick();
+    expect(screen.getByTestId("header-actions")).toHaveAttribute("data-place", "on");
+
+    server.write("t1", turn("running"), { turn: "t1" });
+    await tick();
+    expect(screen.getByTestId("header-actions")).toHaveAttribute("data-turned", "0");
+    server.write("t1", turn("ended"), { turn: "t1" });
+    await tick();
+    expect(screen.getByTestId("header-actions")).toHaveAttribute("data-turned", "1");
   });
 });

@@ -24,7 +24,6 @@ import { rememberChat } from "@/lib/recentChats";
 import { CHATS_HREF, CHAT_ENTRY_PARAM, appPageBehind, cameFromChatList, dropRoute, isPhoneViewport, noteRoute, standOnList, takeDirectLoad } from "@/lib/chatHistory";
 import { setOpenChat, useChatList } from "@/components/layout/useChatList";
 import { ChatMoreMenu } from "@/components/layout/ChatMoreMenu";
-import { usePhone } from "@/components/foundation/Overlay";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
 
 // The unsent messages of this device are read at the first render: browser only.
@@ -32,11 +31,6 @@ const ConversationView = dynamic(
   () => import("@/components/conversation/ConversationView").then((m) => m.ConversationView),
   { ssr: false },
 );
-
-/** The header menu is the phone's: the desktop has the chat list's own row menu beside the chat. */
-function PhoneOnly({ children }: { children: React.ReactNode }) {
-  return usePhone() ? <>{children}</> : null;
-}
 
 function CoreChat() {
   const t = useTranslations("chatView");
@@ -152,7 +146,7 @@ function CoreChat() {
           chatId={chat.id}
           listedAs={listedAs}
           onBack={back}
-          actions={entry ? <PhoneOnly><ChatMoreMenu entry={entry} /></PhoneOnly> : undefined}
+          actions={entry ? ({ place, turned }) => <ChatMoreMenu entry={entry} chatId={chat.id} place={place} turnEnd={turned} /> : undefined}
           onOpenChat={(next) => router.push(coreViewHref(next))}
         />
       </div>

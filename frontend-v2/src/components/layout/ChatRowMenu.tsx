@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useTranslations } from "next-intl";
-import { IconArchive, IconEraser, IconPencil, IconPin, IconPinnedOff, IconTrash, IconX, type Icon } from "@tabler/icons-react";
+import { IconArchive, IconChevronLeft, IconChevronRight, IconDeviceDesktop, IconEraser, IconFolder, IconPencil, IconPin, IconPinnedOff, IconTrash, IconX, type Icon } from "@tabler/icons-react";
 import { Button } from "@/components/foundation/Button";
 import { OVERLAY_SHEET, OVERLAY_WINDOW } from "@/components/foundation/Overlay";
 import { cn } from "@/lib/utils";
@@ -76,6 +76,22 @@ export function prefersSheet(): boolean {
 }
 
 const MENU_WIDTH = 224;
+/** A page in the same window is wider than the plain menu: names, sizes and times fit. */
+const PAGE_WIDTH = 340;
+
+/** An extra entry of the open chat's menu (ADR-121): Files and Computer. */
+export interface RowExtra {
+  id: "files" | "computer";
+  text: string;
+  /** Right-hand detail: the file count (null while it is read) or the state word. */
+  detail?: string | null;
+}
+
+/** A page that replaces the entries in the same window/sheet (Files, Computer). */
+export interface RowPage {
+  title: string;
+  content: ReactNode;
+}
 
 export function ChatRowMenu({
   open,
@@ -84,7 +100,12 @@ export function ChatRowMenu({
   title,
   kind,
   pinned,
+  actions,
+  extras,
+  page,
   onAction,
+  onExtra,
+  onBack,
   onClose,
 }: {
   open: boolean;
@@ -95,7 +116,13 @@ export function ChatRowMenu({
   title: string;
   kind: RowMenuKind;
   pinned: boolean;
+  /** Overrides the row's own actions (a viewer without admin rights gets none). */
+  actions?: RowAction[];
+  extras?: RowExtra[];
+  page?: RowPage | null;
   onAction: (action: RowAction) => void;
+  onExtra?: (id: RowExtra["id"]) => void;
+  onBack?: () => void;
   onClose: () => void;
 }) {
   const t = useTranslations("cockpit");
@@ -103,49 +130,88 @@ export function ChatRowMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const scrimPressed = useRef(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const items = rowMenuItems(kind, pinned);
+  const all = actions ?? rowMenuItems(kind, pinned);
+  const extrasList = extras ?? [];
+  const cut = all.findIndex((a) => a === "archive" || a === "delete" || a === "clear");
+  const before = cut < 0 ? all : all.slice(0, cut);
+  const after = cut < 0 ? [] : all.slice(cut);
+  const onPage = !!page;
 
   useLayoutEffect(() => {
     if (!open || sheet || !anchor) return;
     const r = anchor.getBoundingClientRect();
-    const left = Math.min(Math.max(8, r.left), window.innerWidth - MENU_WIDTH - 8);
-    const estimated = items.length * 40 + 16;
+    const width = onPage ? Math.min(PAGE_WIDTH, window.innerWidth - 16) : MENU_WIDTH;
+    const left = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - width - 8));
+    const estimated = onPage ? 420 : (all.length + extrasList.length) * 40 + 16;
     const below = r.bottom + 4;
     const top = below + estimated > window.innerHeight - 8 ? Math.max(8, r.top - estimated - 4) : below;
     setPos({ top, left });
-  }, [open, sheet, anchor, items.length]);
+  }, [open, sheet, anchor, onPage, all.length, extrasList.length]);
 
-  // First item takes focus; Esc / Tab / a click outside close and hand
+  // First item takes focus; a page takes it on its back button and hands it
+  // back to the entry it came from. Esc / Tab / a click outside close and hand
   // focus back to the "…" button.
+  const wasPage = useRef(false);
+  const lastExtra = useRef<RowExtra["id"] | null>(null);
+  const closeRef = useRef(onClose);
+  const backRef = useRef(onBack);
+  closeRef.current = onClose;
+  backRef.current = onBack;
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasPage.current = false;
+      return;
+    }
     const id = requestAnimationFrame(() => {
-      menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+      if (onPage) {
+        wasPage.current = true;
+        menuRef.current?.querySelector<HTMLElement>('[data-testid="chat-row-page-back"]')?.focus();
+      } else if (wasPage.current) {
+        wasPage.current = false;
+        menuRef.current?.querySelector<HTMLElement>(`[data-extra="${lastExtra.current ?? "files"}"]`)?.focus();
+      } else {
+        menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+      }
     });
+    const outsideOverlay = (node: Node | null): boolean => {
+      const el = node instanceof Element ? node : node?.parentElement;
+      if (!el || menuRef.current?.contains(el)) return false;
+      return !!el.closest('[data-overlay-panel], [data-testid="overlay-backdrop"]');
+    };
     const onPointer = (e: PointerEvent) => {
       const target = e.target as Node;
       if (menuRef.current?.contains(target) || anchor?.contains(target)) return;
-      onClose();
+      // A window opened above this menu (a picture of the Files page) keeps
+      // its own presses and Esc keys; only its own close closes it.
+      if (outsideOverlay(target)) return;
+      closeRef.current();
     };
     // Esc closes wherever focus is (before the first item took it, too) —
-    // caught first so nothing around the list closes on the same Escape.
+    // caught first so nothing around the list closes on the same Escape. On
+    // a page it only goes back to the entries.
     const onEsc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (outsideOverlay(document.activeElement)) return;
       e.preventDefault();
       e.stopPropagation();
-      onClose();
+      if (onPage) {
+        backRef.current?.();
+        return;
+      }
+      closeRef.current();
       anchor?.focus();
     };
+    const onResize = () => closeRef.current();
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onEsc, true);
-    if (!sheet) window.addEventListener("resize", onClose);
+    if (!sheet) window.addEventListener("resize", onResize);
     return () => {
       cancelAnimationFrame(id);
       document.removeEventListener("pointerdown", onPointer);
       document.removeEventListener("keydown", onEsc, true);
-      window.removeEventListener("resize", onClose);
+      window.removeEventListener("resize", onResize);
     };
-  }, [open, sheet, anchor, onClose]);
+  }, [open, sheet, anchor, onPage]);
 
   const close = useCallback(() => {
     onClose();
@@ -153,6 +219,7 @@ export function ChatRowMenu({
   }, [onClose, anchor]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (page) return;
     const list = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
     const at = list.indexOf(document.activeElement as HTMLElement);
     let next: number | null = null;
@@ -175,30 +242,82 @@ export function ChatRowMenu({
 
   if (typeof document === "undefined") return null;
 
-  const body = (
+  const actionButton = (action: RowAction) => {
+    const Glyph = ICONS[action];
+    return (
+      <button
+        key={action}
+        type="button"
+        role="menuitem"
+        data-action={action}
+        onClick={() => {
+          onClose();
+          onAction(action);
+        }}
+        className={cn(
+          "flex w-full items-center gap-3 rounded-lg px-3 text-left text-ui-foreground outline-none transition-colors hover:bg-ui-muted focus-visible:bg-ui-muted",
+          sheet ? "min-h-12 text-base" : "min-h-9 rounded-md text-sm",
+        )}
+      >
+        <Glyph size={sheet ? 20 : 16} stroke={1.75} aria-hidden className="shrink-0 text-ui-muted-foreground" />
+        <span className="truncate">{t(LABEL_KEYS[action])}</span>
+      </button>
+    );
+  };
+
+  const extraButton = (extra: RowExtra) => {
+    const Glyph = extra.id === "files" ? IconFolder : IconDeviceDesktop;
+    return (
+      <button
+        key={extra.id}
+        type="button"
+        role="menuitem"
+        data-extra={extra.id}
+        onClick={() => {
+          lastExtra.current = extra.id;
+          onExtra?.(extra.id);
+        }}
+        className={cn(
+          "flex w-full items-center gap-3 rounded-lg px-3 text-left text-ui-foreground outline-none transition-colors hover:bg-ui-muted focus-visible:bg-ui-muted",
+          sheet ? "min-h-12 text-base" : "min-h-9 rounded-md text-sm",
+        )}
+      >
+        <Glyph size={sheet ? 20 : 16} stroke={1.75} aria-hidden className="shrink-0 text-ui-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate">{extra.text}</span>
+        <span className="min-w-6 shrink-0 text-right text-xs tabular-nums text-ui-muted-foreground" aria-hidden={!extra.detail}>
+          {extra.detail ?? ""}
+        </span>
+        <IconChevronRight size={sheet ? 18 : 14} stroke={1.75} aria-hidden className="shrink-0 text-ui-muted-foreground" />
+      </button>
+    );
+  };
+
+  const body = page ? (
+    <div
+      ref={menuRef}
+      role="dialog"
+      aria-label={page.title}
+      className={cn("flex flex-col gap-3", sheet ? "min-h-0 flex-1 overflow-y-auto px-2 pb-2" : "p-2")}
+    >
+      <div className="flex items-center gap-1">
+        <Button variant="ghost" size="icon" aria-label={t("chatRowBack")} data-testid="chat-row-page-back" onClick={() => onBack?.()} className="shrink-0">
+          <IconChevronLeft aria-hidden stroke={1.75} />
+        </Button>
+        <h2 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{page.title}</h2>
+      </div>
+      {page.content}
+    </div>
+  ) : (
     <div ref={menuRef} role="menu" aria-label={t("chatRowMenu", { name: title })} onKeyDown={onKeyDown} className={cn("flex flex-col", sheet ? "px-2 pb-2" : "p-1")}>
-      {items.map((action) => {
-        const Glyph = ICONS[action];
-        return (
-          <button
-            key={action}
-            type="button"
-            role="menuitem"
-            data-action={action}
-            onClick={() => {
-              onClose();
-              onAction(action);
-            }}
-            className={cn(
-              "flex w-full items-center gap-3 rounded-lg px-3 text-left text-ui-foreground outline-none transition-colors hover:bg-ui-muted focus-visible:bg-ui-muted",
-              sheet ? "min-h-12 text-base" : "min-h-9 rounded-md text-sm",
-            )}
-          >
-            <Glyph size={sheet ? 20 : 16} stroke={1.75} aria-hidden className="shrink-0 text-ui-muted-foreground" />
-            <span className="truncate">{t(LABEL_KEYS[action])}</span>
-          </button>
-        );
-      })}
+      {before.map(actionButton)}
+      {extrasList.length > 0 ? (
+        <>
+          {before.length > 0 ? <div aria-hidden className="my-1 hairline-b" /> : null}
+          {extrasList.map(extraButton)}
+          {after.length > 0 ? <div aria-hidden className="my-1 hairline-b" /> : null}
+        </>
+      ) : null}
+      {after.map(actionButton)}
     </div>
   );
 
@@ -231,19 +350,21 @@ export function ChatRowMenu({
               transition={{ duration: reduce ? 0 : 0.2 }}
             />
             <motion.div
-              className={cn(OVERLAY_SHEET, "relative w-full px-safe pb-safe")}
+              className={cn(OVERLAY_SHEET, "relative w-full px-safe pb-safe", onPage && "flex max-h-[85dvh] flex-col overflow-hidden")}
               initial={{ y: "100%" }}
               animate={{ y: 0 }}
               exit={{ y: "100%", transition: { duration: reduce ? 0 : 0.2, ease: [0.32, 0, 0.67, 0] } }}
               transition={{ duration: reduce ? 0 : 0.3, ease }}
             >
-              <div aria-hidden className="mx-auto mt-2 mb-1 h-1 w-9 rounded-full bg-ui-muted-foreground/35" />
-              <div className="flex h-12 items-center pr-1 pl-5">
-                <p className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</p>
-                <Button variant="ghost" size="icon" aria-label={t("chatRowClose")} onClick={close}>
-                  <IconX stroke={1.75} />
-                </Button>
-              </div>
+              <div aria-hidden className="mx-auto mt-2 mb-1 h-1 w-9 shrink-0 rounded-full bg-ui-muted-foreground/35" />
+              {page ? null : (
+                <div className="flex h-12 shrink-0 items-center pr-1 pl-5">
+                  <p className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</p>
+                  <Button variant="ghost" size="icon" aria-label={t("chatRowClose")} onClick={close}>
+                    <IconX stroke={1.75} />
+                  </Button>
+                </div>
+              )}
               {body}
             </motion.div>
           </div>
@@ -252,8 +373,12 @@ export function ChatRowMenu({
             <motion.div
               key="menu"
               data-testid="chat-row-menu"
-              className={cn(OVERLAY_WINDOW, "fixed z-[100]")}
-              style={{ top: pos.top, left: pos.left, width: MENU_WIDTH }}
+              className={cn(OVERLAY_WINDOW, "fixed z-[100]", onPage && "max-h-[calc(100dvh-16px)] overflow-y-auto")}
+              style={{
+                top: pos.top,
+                left: pos.left,
+                width: onPage ? Math.min(PAGE_WIDTH, Math.max(240, window.innerWidth - 16)) : MENU_WIDTH,
+              }}
               initial={{ opacity: 0, y: -4, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 0.98, transition: { duration: reduce ? 0 : 0.12 } }}

@@ -2856,6 +2856,42 @@
         ]
       }
     },
+    "/api/v1/chat-record/chats/{chat_id}/computer/files": {
+      "get": {
+        "operationId": "get_computer_files_api_v1_chat_record_chats__chat_id__computer_files_get",
+        "summary": "Get Computer Files",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/computer/files/{path}": {
+      "get": {
+        "operationId": "get_computer_file_api_v1_chat_record_chats__chat_id__computer_files__path__get",
+        "summary": "Get Computer File",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/computer/github": {
+      "post": {
+        "operationId": "set_github_access_api_v1_chat_record_chats__chat_id__computer_github_post",
+        "summary": "Set Github Access",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/computer/off": {
+      "post": {
+        "operationId": "turn_off_computer_api_v1_chat_record_chats__chat_id__computer_off_post",
+        "summary": "Turn Off Computer",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/chats/{chat_id}/effort": {
       "post": {
         "operationId": "set_effort_api_v1_chat_record_chats__chat_id__effort_post",

@@ -15,6 +15,7 @@ import type { ChatSession, ChatSnapshot } from "@/lib/chatCore/session";
 import { plain } from "@/lib/chatCore/steps";
 import { useChat } from "@/lib/chatCore/useChat";
 import type { Transport } from "@/lib/chatCore/transport";
+import type { ChatPlace } from "@/lib/chatCore/types";
 import { ALL_CHATS_HREF } from "@/lib/chatLinks";
 import { formatClockTime } from "@/lib/clockTime";
 import { useWaitingBack } from "@/components/layout/useWaitingBack";
@@ -150,8 +151,10 @@ export interface ConversationViewProps {
   onOpenChat?: (chatId: string) => void;
   /** This chat in the other view, where a permission is answered today. */
   otherViewHref?: string;
-  /** Header buttons of later stages (computer, settings, more). */
-  actions?: ReactNode;
+  /** Header buttons of later stages (computer, settings, more). A function
+   *  gets what the header needs to know: the chat's own computer, and how many
+   *  turns ended so far (the Files page reads again when one ends). */
+  actions?: ReactNode | ((chat: { place: ChatPlace | null; turned: number }) => ReactNode);
   /** What the chat list calls this chat when the chat itself has no title yet
    *  ("Alpha · chat 3"): the header says the same, never "Untitled" beside it. */
   listedAs?: string;
@@ -189,6 +192,12 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs, d
   // The context ring: on the phone in the header's pill (one ring, not two); the desktop keeps it in the field row.
   const phone = usePhone();
   const ring = phone && hasContext(chat.store.state) ? <Context state={chat.store.state} header /> : null;
+  const place = chat.store.state?.place ?? null;
+  const turned = chat.timeline.items.reduce(
+    (n, item) => n + (item.type === "turn" && item.turn?.status === "ended" ? 1 : 0),
+    0,
+  );
+  const shown = typeof actions === "function" ? actions({ place, turned }) : actions;
   const files = (e: React.DragEvent) => [...e.dataTransfer.types].includes("Files");
 
   // When the room is not enough for all: first the conversation gives way, then
@@ -222,7 +231,7 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs, d
       <header className="flex h-11 shrink-0 items-center gap-3 px-4 md:h-12 md:gap-1 md:pr-3 md:pl-6 md:hairline-b [@container_view_(max-height:20rem)]:h-8 [@container_view_(max-height:12rem)]:hidden">
         {onBack ? <Back onBack={onBack} /> : null}
         <h1 title={title} className="min-w-0 flex-1 truncate text-lg font-semibold md:px-0 md:text-sm md:font-medium">{title || <span className="sr-only">{t(chat.store.gone ? "notAvailable" : chat.loadFailed ? "untitled" : "loading")}</span>}</h1>
-        {ring || actions ? <div className="flex shrink-0 items-center md:contents max-md:h-11 max-md:rounded-full max-md:bg-ui-secondary max-md:px-1 max-md:hairline empty:hidden">{ring}{actions}</div> : null}
+        {ring || shown ? <div className="flex shrink-0 items-center md:contents max-md:h-11 max-md:rounded-full max-md:bg-ui-secondary max-md:px-1 max-md:hairline empty:hidden">{ring}{shown}</div> : null}
       </header>
       <div aria-hidden className="pointer-events-none relative z-10 -mb-5 h-5 shrink-0 bg-linear-to-b from-ui-background to-transparent md:hidden" />
       <LinkStrip chat={chat} typed={draft.message()} onClose={session.dismissLink} />
