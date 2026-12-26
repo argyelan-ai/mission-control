@@ -6982,7 +6982,12 @@
       "no_journal": "This agent keeps no journal, so its chat can't begin here.",
       "agent_unreachable": "the agent does not respond",
       "not_stored": "the message could not be stored",
-      "stop_unknown": "nobody can say whether the stop arrived"
+      "stop_unknown": "nobody can say whether the stop arrived",
+      "images_unsupported": "This chat can't read pictures yet. Remove the picture, the words can go.",
+      "place_off": "Chats' own computers are switched off. You can read here and write in a new chat.",
+      "place_waiting": "no computer is free right now, try again in a moment",
+      "place_deferred": "this chat's computer can't start right now, try again in a moment",
+      "place_failed": "this chat's computer does not start"
     },
     "notice": {
       "already_arrived": "Already with the agent.",
