@@ -28,6 +28,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.auth import Role, has_role
 from app.models.chat_record import Chat
 from app.services import chat_record
+from app.services.acp_chat_transport import DockerCtlTransport, PlaceNotHeldError
 
 
 #: Every "no" of a command and its status: the table of
@@ -95,18 +96,34 @@ def place_id_of(program: Any) -> uuid.UUID | None:
 
 
 #: The places whose lock this task holds while the place is ready.
-_HELD: ContextVar[frozenset[uuid.UUID]] = ContextVar("chat_place_held", default=frozenset())
+class _Hold:
+    """One hold of one place. It ends with the block that took it, also for
+    a task that copied the context inside the block and runs on after it."""
+
+    __slots__ = ("place_id", "live")
+
+    def __init__(self, place_id: uuid.UUID) -> None:
+        self.place_id, self.live = place_id, True
+
+
+_HELD: ContextVar[tuple[_Hold, ...]] = ContextVar("chat_place_held", default=())
 
 
 @contextmanager
 def _holding(place_id: uuid.UUID) -> Iterator[None]:
     """Only inside ``places.PlaceManager.holding`` with the outcome ``ready``
     (P6 step 3); until then only tests take it."""
-    token = _HELD.set(_HELD.get() | {place_id})
+    hold = _Hold(place_id)
+    token = _HELD.set((*_HELD.get(), hold))
     try:
         yield
     finally:
+        hold.live = False
         _HELD.reset(token)
+
+
+def _live_hold(place_id: uuid.UUID) -> _Hold | None:
+    return next((h for h in _HELD.get() if h.live and h.place_id == place_id), None)
 
 
 def place_transport(program: Any, chat_id: str | None = None) -> Any:
@@ -114,17 +131,32 @@ def place_transport(program: Any, chat_id: str | None = None) -> Any:
     the chat's ``place_id`` only, the daemon's own session (the place's chat is
     its default session, which is also what ``places.daemon_state`` asks).
     Outside a held place: :class:`~app.services.acp_chat_transport.PlaceNotHeldError`,
-    before anything is sent."""
+    before anything is sent. The transport keeps its hold and refuses every
+    call once that hold has ended."""
     from app.services import places
-    from app.services.acp_chat_transport import DockerCtlTransport, PlaceNotHeldError
     from app.services.agent_chat_input import InputNotSupportedError
 
     place_id = place_id_of(program)
     if chat_id is not None and chat_id != str(program.place_chat_id):
         raise InputNotSupportedError()  # a place holds one chat
-    if place_id not in _HELD.get():
+    hold = _live_hold(place_id)
+    if hold is None:
         raise PlaceNotHeldError(f"place {place_id} is not held")
-    return DockerCtlTransport("place", container=f"{places.PREFIX}{place_id}")
+    return _HeldPlaceTransport(hold, container=f"{places.PREFIX}{place_id}")
+
+
+class _HeldPlaceTransport(DockerCtlTransport):
+    """A place's transport, good only while the hold it was built in lasts.
+    Every ``docker exec`` is built in ``_request``, right before it runs."""
+
+    def __init__(self, hold: _Hold, *, container: str) -> None:
+        super().__init__("place", container=container)
+        self._hold = hold
+
+    def _request(self, op: str, payload: dict[str, Any] | None) -> tuple[list[str], bytes | None]:
+        if not self._hold.live:
+            raise PlaceNotHeldError(f"place {self._hold.place_id} is no longer held")
+        return super()._request(op, payload)
 
 
 #: How long the word of an agent's program about itself is good enough to show.
@@ -171,8 +203,6 @@ async def program_of(session: AsyncSession, chat: Chat) -> Any:
     from app.models.agent import Agent
 
     return await session.get(Agent, chat.legacy_agent_id) if chat.legacy_agent_id else None
-
-
 
 
 async def place_of(

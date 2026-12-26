@@ -1179,15 +1179,18 @@ async def forget_set_aside(session: AsyncSession, *, before: datetime) -> int:
 
 async def _settle_picture_marks(session: AsyncSession, now: datetime | None) -> None:
     """Before the purge: a picture folder is marked as deleted exactly when its
-    agent no longer exists (chat_media.settle_marks)."""
+    agent, or the chat's own place (ADR-121), no longer exists
+    (chat_media.settle_marks)."""
     from app.models.agent import Agent
+    from app.models.chat_place import ChatPlace
     from app.services import chat_media
 
     keys = await asyncio.to_thread(chat_media.agent_keys)
     if not keys:
         return
     ids = [uuid.UUID(k) for k in keys]
-    alive = (await session.execute(sa_select(Agent.__table__.c.id).where(Agent.__table__.c.id.in_(ids)))).scalars().all()
+    alive = [*(await session.execute(sa_select(Agent.__table__.c.id).where(Agent.__table__.c.id.in_(ids)))).scalars().all(),
+             *(await session.execute(sa_select(ChatPlace.__table__.c.id).where(ChatPlace.__table__.c.id.in_(ids)))).scalars().all()]
     # The work on the folders can take long: no connection is held for it.
     await session.commit()
     await asyncio.to_thread(chat_media.settle_marks, keys, {str(a) for a in alive}, now=now)

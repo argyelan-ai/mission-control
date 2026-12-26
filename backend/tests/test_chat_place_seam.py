@@ -12,6 +12,10 @@ nothing of its agent's reaches it, or the other way round.
 """
 from __future__ import annotations
 
+import asyncio
+import base64
+import hashlib
+
 import json
 import os
 import re
@@ -164,6 +168,47 @@ async def test_a_place_is_reached_only_while_it_is_held(world):
         transport_for(program)  # let go with the block
 
 
+async def test_a_task_begun_inside_the_hold_is_not_held_after_it(world):
+    """A task copies the context it was made in: the hold must still end
+    with the block, not with the task."""
+    *_, placed, place = world
+    program = chat_place.program_for(placed)
+    go_on = asyncio.Event()
+
+    async def later():
+        await go_on.wait()
+        return transport_for(program)
+
+    with chat_place._holding(place.id):
+        task = asyncio.create_task(later())
+        await asyncio.sleep(0)
+    go_on.set()
+    with pytest.raises(PlaceNotHeldError):
+        await task
+
+
+async def test_a_transport_kept_past_the_hold_sends_nothing(world, monkeypatch):
+    *_, placed, place = world
+    program = chat_place.program_for(placed)
+    sent = []
+
+    async def exec_(*argv, **_kw):
+        sent.append(argv)
+        raise AssertionError("docker exec ran")
+
+    monkeypatch.setattr(acp_chat_transport.asyncio, "create_subprocess_exec", exec_)
+    with chat_place._holding(place.id):
+        kept = transport_for(program)
+        assert f"mc-place-{place.id}" in kept._argv("state", None)  # built while held
+    with pytest.raises(PlaceNotHeldError):
+        await kept.state()
+    with pytest.raises(PlaceNotHeldError):
+        kept._argv("state", None)
+    assert sent == []
+    # An agent's transport is untouched by any of it.
+    assert "mc-agent-agent-x" in DockerCtlTransport("agent-x")._argv("state", None)
+
+
 async def test_two_places_are_never_mixed_up(world):
     *_, placed, place = world
     async with _db() as s:
@@ -194,7 +239,8 @@ def test_nothing_else_builds_a_transport_into_a_place():
     for path in APP.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(APP).as_posix()
-        if re.search(r"DockerCtlTransport\([^)]*container\s*=", text, re.S):
+        if re.search(r"DockerCtlTransport\([^)]*container\s*=", text, re.S) or re.search(
+                r"class \w+\(DockerCtlTransport\)", text):
             builders.add(rel)
         if re.search(r"""f?["']mc-place-["'{]""", text):
             prefixes.add(rel)
@@ -491,3 +537,67 @@ async def test_a_place_chat_begins_with_its_daemons_own_settings(world, root):
     own = await begins({"configOptions": modes("plan", "build"), "newChat": modes("ask", "tell")})
     assert own == await begins({"configOptions": modes("plan", "build")})
     assert own != await begins({"configOptions": modes("ask", "tell")})
+
+
+# ── pictures of a place chat ─────────────────────────────────────────────
+
+
+def _picture(colour=(40, 40, 40)) -> tuple[bytes, str]:
+    from tests.test_chat_media import _png
+
+    raw = _png(colour=colour)
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
+async def test_a_place_chats_pictures_are_its_own(world, root, tmp_path, monkeypatch):
+    """A picture is handed out by its hash from the store of its key: the
+    place has its own, so it never names one of its agent's other chats,
+    nor the other way round."""
+    from app.services import chat_media
+
+    monkeypatch.setattr(chat_media.settings, "chat_media_root", tmp_path / "chat-media")
+    agent, *_, placed, place = world
+    raw, sha = _picture()
+    agents = chat_media.context_for(agent, tmp_path / "agent" / "s.jsonl")
+    assert agents.from_claude_blocks([{"source": {"type": "base64", "data": base64.b64encode(raw).decode()}}])
+    session = root / str(place.id) / "omp" / "--workspace--" / "s.jsonl"
+    (session.parent / "media").mkdir(parents=True)
+    ref = [{"sha256": sha, "mimeType": "image/png"}]
+    mine = chat_media.context_for(chat_place.program_for(placed), session)
+    assert mine.agent_key == str(place.id)
+    assert mine.from_refs(ref) == [], "the agent's picture is not the place's"
+    (session.parent / "media" / f"{sha}.png").write_bytes(raw)
+    assert [r["id"] for r in mine.from_refs(ref)] == [sha]
+    other, other_sha = _picture((200, 10, 10))
+    assert mine.from_claude_blocks([{"source": {"type": "base64", "data": base64.b64encode(other).decode()}}])
+    assert chat_media.open_variant(str(agent.id), other_sha, "thumb") is None
+
+
+async def test_a_place_picture_is_read_without_following_a_link(world, root, tmp_path, monkeypatch):
+    from app.services import chat_media
+
+    monkeypatch.setattr(chat_media.settings, "chat_media_root", tmp_path / "chat-media")
+    *_, placed, place = world
+    raw, sha = _picture()
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "media").mkdir(parents=True)
+    (elsewhere / "media" / f"{sha}.png").write_bytes(raw)
+    session = root / str(place.id) / "omp" / "--workspace--" / "deep" / "s.jsonl"
+    session.parent.parent.mkdir(parents=True)
+    session.parent.symlink_to(elsewhere)  # a folder above the media folder is a link
+    mine = chat_media.context_for(chat_place.program_for(placed), session)
+    assert mine.from_refs([{"sha256": sha, "mimeType": "image/png"}]) == []
+
+
+async def test_a_places_pictures_live_while_the_place_does(world, tmp_path, monkeypatch):
+    from app.services import chat_media
+
+    monkeypatch.setattr(chat_media.settings, "chat_media_root", tmp_path / "chat-media")
+    *_, place = world
+    gone = str(uuid.uuid4())
+    for key in (str(place.id), gone):
+        assert chat_media.ingest_bytes(key, _picture()[0])
+    async with _db() as s:
+        await chat_record._settle_picture_marks(s, None)
+    marked = {k for k in (str(place.id), gone) if (tmp_path / "chat-media" / k / chat_media._DELETED_MARK).exists()}
+    assert marked == {gone}
