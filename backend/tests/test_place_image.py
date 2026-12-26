@@ -308,6 +308,9 @@ class _MC:
         self.answer: tuple[int, bytes] = (200, b"{}")
         self.asked: list[str | None] = []
         self.hang = False
+        #: ``raw``: these bytes and nothing else (no status line of HTTP);
+        #: ``chunks``: a chunk without a size; ``trickle``: a byte at a time.
+        self.broken: str | None = None
         rig = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -316,6 +319,25 @@ class _MC:
                 if rig.hang:
                     time.sleep(3)
                 status, body = rig.answer
+                if rig.broken == "raw":
+                    self.wfile.write(b"garbage\r\n\r\n")
+                    return
+                if rig.broken == "chunks":
+                    self.send_response(status)
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.end_headers()
+                    self.wfile.write(b"zz\r\n" + body + b"\r\n0\r\n\r\n")  # no size: IncompleteRead
+                    self.close_connection = True
+                    return
+                if rig.broken == "trickle":
+                    self.send_response(status)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    for byte in body:
+                        self.wfile.write(bytes([byte]))
+                        self.wfile.flush()
+                        time.sleep(0.2)
+                    return
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -350,6 +372,9 @@ def _settings(mc, tmp_path, *, timeout: float = 2.0) -> tuple[dict[str, str], st
 
 
 def test_mc_answers_with_the_place_token_and_only_checked_values_pass(mc, tmp_path):
+    mc.answer = (200, json.dumps({"model": "claude-opus-4-1[1m]"}).encode())
+    assert _settings(mc, tmp_path / "w")[0] == {"OPENAI_MODEL": "claude-opus-4-1[1m]"}, "a name a switch takes"
+    mc.asked.clear()
     mc.answer = (200, json.dumps({"model": "provider/model-b", "contextWindow": 131072, "maxTokens": None,
                                   "thinkingBudget": 8192, "PATH": "/nowhere"}).encode())
     got, said = _settings(mc, tmp_path)
@@ -377,6 +402,44 @@ def test_without_an_answer_the_last_start_counts_and_it_says_so(mc, tmp_path):
     (tmp_path / "last.json").write_text('{"OPENAI_MODEL": "$(x)", "OMP_CONTEXT_WINDOW": "1e9"}')
     again, said = _settings(mc, tmp_path)
     assert again == {} and '"source": "environment"' in said, "the stored values are checked again"
+
+
+def test_any_broken_answer_falls_back_to_the_last_start(mc, tmp_path):
+    mc.answer = (200, json.dumps({"model": "model-b", "contextWindow": 65536}).encode())
+    first, _ = _settings(mc, tmp_path)
+    for broken in ("raw", "chunks"):  # BadStatusLine, IncompleteRead: http.client's own errors
+        mc.broken = broken
+        again, said = _settings(mc, tmp_path)
+        assert again == first and '"source": "last"' in said, (broken, said)
+
+
+def test_an_answer_that_trickles_costs_one_deadline_never_the_start(mc, tmp_path):
+    """The timeout of a socket counts per read; the question has one deadline."""
+    mc.answer = (200, json.dumps({"model": "model-b", "pad": "x" * 30}).encode())  # some 50 bytes, 0.2 s each
+    mc.broken = "trickle"
+    began = time.monotonic()
+    got, said = _settings(mc, tmp_path, timeout=1.0)
+    assert time.monotonic() - began < 3.0, "one deadline for the whole question"
+    assert got == {} and '"source": "environment"' in said
+
+
+def test_the_place_takes_every_model_name_a_switch_takes():
+    """One grammar: what ``chat_switch`` lets through, the place takes, and
+    nothing more."""
+    import importlib.util
+
+    from app.services import chat_switch
+
+    spec = importlib.util.spec_from_file_location("place_settings", BRIDGE / "place_settings.py")
+    place_settings = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(place_settings)
+    assert place_settings.MODEL_PATTERN == chat_switch.MODEL_PATTERN
+    import re
+
+    for name in ("sonnet", "claude-opus-4-1[1m]", "provider/model", "model:tag", "a@b+c", "x" * 200,
+                 "x" * 201, "-flag", "a b", "a\n", "$(x)", "a;b", "[1m]", ""):
+        switch = re.fullmatch(chat_switch.MODEL_PATTERN, name) is not None
+        assert ("OPENAI_MODEL" in place_settings.checked({"model": name})) is switch, name
 
 
 def test_an_mc_that_hangs_costs_a_few_seconds_never_the_start(mc, tmp_path):

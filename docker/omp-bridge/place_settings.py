@@ -12,7 +12,8 @@ environment is only the fallback.
 The answer is data: a fixed list of names, each value checked (a model name
 of safe characters, whole numbers in a range), never sourced or evaluated.
 One ``NAME=value`` line per value on stdout, which the entrypoint reads the
-same way. MC does not answer in ``TIMEOUT_S``: the values of the last start
+same way. MC does not answer in ``TIMEOUT_S`` (one deadline for the whole
+question), or its answer is broken in any way: the values of the last start
 (``--last``), else nothing (the environment stays). Never fails the start:
 exit 0 always, what happened goes to stderr as one JSON line. Standard
 library only.
@@ -24,14 +25,17 @@ import json
 import os
 import re
 import sys
-import urllib.error
+import threading
 import urllib.request
 from pathlib import Path
 
 PATH = "/api/v1/chat-record/agent/me/place/settings"
 TIMEOUT_S = 5.0
 MAX_BODY = 4096
-_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}")
+#: The one grammar of a model name, as ``chat_switch.MODEL_PATTERN`` has it
+#: (a test compares both): what a switch takes, the place takes.
+MODEL_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,199}$"
+_MODEL = re.compile(MODEL_PATTERN)
 #: answer field -> (variable, smallest, largest); ``model`` is the name.
 NUMBERS = {
     "contextWindow": ("OMP_CONTEXT_WINDOW", 1024, 10_000_000),
@@ -61,7 +65,17 @@ def checked(doc: object) -> dict[str, str]:
 
 
 def ask(base: str, token: str, timeout: float = TIMEOUT_S) -> dict[str, str] | None:
-    """MC's answer, checked; ``None`` when there is none."""
+    """MC's answer, checked; ``None`` when there is none in ``timeout``
+    seconds, for the whole question: a socket's timeout counts per read,
+    and an answer that trickles would hold the start for minutes."""
+    found: list[dict[str, str] | None] = []
+    asking = threading.Thread(target=lambda: found.append(_ask(base, token, timeout)), daemon=True)
+    asking.start()
+    asking.join(timeout)
+    return found[0] if found else None
+
+
+def _ask(base: str, token: str, timeout: float) -> dict[str, str] | None:
     request = urllib.request.Request(base.rstrip("/") + PATH, headers={"Authorization": f"Bearer {token}"})
     # The forwarder is on loopback: never through a proxy.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -70,13 +84,10 @@ def ask(base: str, token: str, timeout: float = TIMEOUT_S) -> dict[str, str] | N
             if answer.status != 200:
                 return None
             body = answer.read(MAX_BODY + 1)
-    except (urllib.error.URLError, OSError, ValueError):
-        return None
-    if len(body) > MAX_BODY:
-        return None
-    try:
+        if len(body) > MAX_BODY:
+            return None
         return checked(json.loads(body))
-    except ValueError:
+    except Exception:  # noqa: BLE001 — any failure (http.client's own too): the last start's values
         return None
 
 

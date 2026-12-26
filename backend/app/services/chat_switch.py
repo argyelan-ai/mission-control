@@ -447,9 +447,12 @@ async def _supersede_model_switches(session: AsyncSession, chat: Chat) -> None:
     for row in await _switch_rows(session, chat.id):
         payload = row.payload or {}
         if payload.get("status") == "pending" and payload.get("path") == "model_only":
+            # A place's turn off for it is the newer switch's now.
+            ends = {"placeOff": "superseded"} if payload.get("placeOff") == "waiting" else {}
             await _set_payload(
                 session, row, status="failed", finishedAt=_iso(utcnow()),
                 error={"code": "superseded", "detail": "a newer switch replaced it before an answer came"},
+                **ends,
             )
 
 
@@ -776,7 +779,12 @@ async def _follow_place(session: AsyncSession, *, chat: Chat, row: ChatEvent | N
 async def follow_place_switches() -> int:
     """MC's round: every place switch still ``placeOff: waiting`` (a turn
     ran, an install, Docker): the place off now if nothing runs. Returns the
-    places turned off. Commits."""
+    places turned off. Commits.
+
+    Only a chat's newest switch counts: once a newer one exists, an older
+    one's turn off is the newer one's (``superseded``), and a newer one
+    that is done turned the place off already: another turn off would cut
+    a place that runs what it should."""
     from app import database
     from app.services import places
 
@@ -785,12 +793,20 @@ async def follow_place_switches() -> int:
         rows = (await session.exec(
             select(ChatEvent).join(Chat, Chat.id == ChatEvent.chat_id)
             .where(ChatEvent.kind == SWITCH_KIND, Chat.place_id.is_not(None))
+            .order_by(ChatEvent.seq)
         )).all()
+        newest: dict[uuid.UUID, ChatEvent] = {}
         waiting: dict[uuid.UUID, list[ChatEvent]] = {}
         for row in rows:
+            newest[row.chat_id] = row
             if isinstance(row.payload, dict) and row.payload.get("placeOff") == "waiting":
                 waiting.setdefault(row.chat_id, []).append(row)
         for chat_id, waiting_rows in waiting.items():
+            if newest[chat_id] not in waiting_rows:
+                for row in waiting_rows:
+                    await _set_payload(session, row, placeOff="superseded")
+                await session.commit()
+                continue
             chat = await session.get(Chat, chat_id)
             outcome = await places.manager().turn_off(chat.place_id, wait=False, switched=True)
             if outcome.status not in ("done", "gone"):

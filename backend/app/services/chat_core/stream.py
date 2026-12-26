@@ -106,10 +106,10 @@ class _LiveSource:
 
         async with database.async_session_maker() as db:
             chat = await chat_record.get_chat(db, user, self._chat_id)
-            if chat is None:
-                return
+            if chat is None or chat.archived_at is not None:
+                return  # an archived chat holds no place and feeds nothing
             place_id = chat.place_id
-            if place_id is None and (chat.archived_at is not None or chat.legacy_agent_id is None):
+            if place_id is None and chat.legacy_agent_id is None:
                 return
             agent = await db.get(Agent, chat.legacy_agent_id) if place_id is None else None
         if place_id is not None:

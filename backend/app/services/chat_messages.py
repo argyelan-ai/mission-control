@@ -903,12 +903,13 @@ async def _lose_waiting(chat_id: uuid.UUID, reason: str, *, until: datetime | No
 
 async def waiting_with_mc(place_id: uuid.UUID) -> dict[str, str]:
     """What waits with MC for the chat of ``place_id``, never taken by its
-    daemon: row id -> message id."""
+    daemon: ``"<row id>:<attempt>"`` -> message id. A message sent again is
+    the same row with the next attempt, so it is a new try."""
     async with database.async_session_maker() as db:
         chat = (await db.exec(select(Chat).where(Chat.place_id == place_id))).first()
         if chat is None:
             return {}
-        return {str(r.id): r.message_id for r in await _waiting_rows(db, chat.id) if r.new_chat_id is None}
+        return {f"{r.id}:{r.attempt}": r.message_id for r in await _waiting_rows(db, chat.id) if r.new_chat_id is None}
 
 
 async def lose_to_silence(place_id: uuid.UUID, message_ids: list[str]) -> None:

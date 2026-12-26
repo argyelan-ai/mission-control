@@ -247,6 +247,70 @@ async def test_an_install_keeps_the_place_on_until_it_ended(rig):
     assert (await row(rig.place)).state == "off"
 
 
+async def _a_switch_left_waiting_then_a_newer_one_done(rig, *, answered: bool) -> None:
+    await _on(rig)
+    await _session(rig)
+    async with rig.manager._locks.install(rig.place):
+        assert (await _switch(rig, model="model-b")).status_code == 200
+    assert (await _rows(rig))[-1]["placeOff"] == "waiting"
+    if answered:  # its answer came: its row ended, its turn off still waits
+        async with _db() as s:
+            first = (await s.exec(select(ChatEvent).where(ChatEvent.chat_id == rig.chat.id,
+                                                          ChatEvent.kind == chat_switch.SWITCH_KIND))).one()
+            await chat_switch._set_payload(s, first, status="done")
+            await s.commit()
+    assert (await _switch(rig, model="model-c")).status_code == 200
+    assert (await _rows(rig))[-1]["placeOff"] == "done" and (await row(rig.place)).state == "off"
+    await _on(rig)  # started again, with model-c
+
+
+async def test_a_superseded_switch_turns_the_place_off_no_more(rig):
+    await _a_switch_left_waiting_then_a_newer_one_done(rig, answered=False)
+    assert [p["placeOff"] for p in await _rows(rig)] == ["superseded", "done"]
+    assert await chat_switch.follow_place_switches() == 0
+    assert (await row(rig.place)).state == "on", "the newer switch is done"
+
+
+async def test_the_round_takes_only_the_newest_switch_of_a_chat(rig):
+    await _a_switch_left_waiting_then_a_newer_one_done(rig, answered=True)
+    assert await chat_switch.follow_place_switches() == 0
+    assert (await row(rig.place)).state == "on", "the newer switch is done"
+    assert [p["placeOff"] for p in await _rows(rig)] == ["superseded", "done"], "and it waits no more"
+
+
+async def _asked(rig) -> None:
+    """What the place's entrypoint does at its start."""
+    r = await rig.client.get(SETTINGS, headers={"Authorization": f"Bearer {await _token(rig)}"})
+    assert r.status_code == 200, r.text
+
+
+async def test_a_switch_without_a_session_whose_turn_off_was_refused_is_tried_again(rig):
+    """No session: no row to remember it. The round compares what the place
+    was told at its start with what it should run with."""
+    await _on(rig)
+    await _asked(rig)
+    async with rig.manager._locks.install(rig.place):
+        r = await _switch(rig, model="model-b")
+        assert r.json()["path"] == "not_started" and (await row(rig.place)).state == "on"
+    await rig.manager.follow_switches()
+    assert (await row(rig.place)).state == "off", "it was told the old model"
+    await _on(rig)
+    await rig.manager.follow_switches()
+    assert (await row(rig.place)).state == "on", "not asked since its turn off: nothing to compare, once"
+    await _asked(rig)
+    await rig.manager.follow_switches()
+    assert (await row(rig.place)).state == "on", "told what it should run with"
+
+
+async def test_a_place_never_asked_or_told_the_same_is_never_turned_off_by_the_round(rig):
+    await _on(rig)
+    await rig.manager.follow_switches()
+    assert (await row(rig.place)).state == "on", "never asked: nothing to compare"
+    await _asked(rig)
+    await rig.manager.follow_switches()
+    assert (await row(rig.place)).state == "on"
+
+
 async def test_a_list_that_did_not_go_out_is_put_right_by_the_next_reconcile(rig):
     await _on(rig)
     await _session(rig)

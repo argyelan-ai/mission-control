@@ -1002,6 +1002,8 @@ async def place_settings(place=Depends(require_place()), session: AsyncSession =
     found = await places.settings_of(session, place.id)
     if found is None:
         raise HTTPException(status_code=404, detail={"code": "no_runtime"})
+    # Kept: MC's round compares it with what the place should run with.
+    await places.manager().told(place.id, found)
     return found
 
 

@@ -15,7 +15,7 @@ from sqlmodel import select
 
 from app.config import settings
 from app.models.chat_place import ChatPlace
-from app.models.chat_record import Chat
+from app.models.chat_record import Chat, ChatSession
 from app.models.reference_file import ReferenceFile
 from app.services import chat_messages, chat_record, place_tokens, places
 from app.services.chat_core import stream
@@ -70,6 +70,17 @@ async def test_an_open_stream_keeps_its_place_from_the_quiet_clock(rig):
     rig.clock.forward(places.QUIET_PAUSE_S + 1)
     await rig.manager.quiet_tick()
     assert (await row(rig.place)).state == "paused"
+
+
+async def test_the_stream_of_an_archived_place_chat_holds_no_place(rig):
+    await _on(rig)
+    async with _db() as s:
+        chat = await s.get(Chat, rig.chat.id)
+        chat.archived_at = utcnow()
+        s.add(chat)
+        await s.commit()
+    await _look(rig)
+    assert not await rig.manager.watched(rig.place), "an archived chat holds no place"
 
 
 async def test_a_watched_paused_place_is_never_turned_off(rig):
@@ -689,6 +700,78 @@ async def test_what_waits_heals_once_then_is_lost_and_nothing_starts_again(rig):
         await rig.manager.hand_over_waiting()
         await _ticks(rig, [4])
     assert len(_woken(rig)) == starts + 1, "no endless start again"
+
+
+async def _silenced_once_and_started_again(rig) -> str:
+    """A message waits through one silence that turned the place off; the
+    round starts the place again and its daemon does not take it."""
+    await _on(rig)
+    _silent(rig)
+    mid = str(uuid.uuid4())
+    assert (await rig.send(mid=mid)).status_code == 200
+    await _ticks(rig, [0, 4, 4, 4])
+    assert (await row(rig.place)).state == "off"
+    rig.states.silent.discard(rig.manager.name(rig.place))
+    await rig.manager.hand_over_waiting()
+    assert (await row(rig.place)).state == "on" and (await _row(rig.chat.id, mid)).state is None
+    _silent(rig)
+    return mid
+
+
+async def test_a_second_silence_whose_turn_off_is_refused_loses_nothing_while_it_stays_on(rig, monkeypatch):
+    """Lost only once the place is off: while it stays on it may answer again."""
+    mid = await _silenced_once_and_started_again(rig)
+    stop, refused = rig.manager._stop, []
+
+    async def docker_says_no(place_id):
+        if not refused:
+            refused.append(place_id)
+            return False
+        return await stop(place_id)
+
+    monkeypatch.setattr(rig.manager, "_stop", docker_says_no)
+    await _ticks(rig, [0, 4, 4, 4])
+    assert refused and (await row(rig.place)).state == "on"
+    assert (await _row(rig.chat.id, mid)).state is None, "the place is still on"
+    await _ticks(rig, [1])
+    assert (await row(rig.place)).state == "off"
+    gone = await _row(rig.chat.id, mid)
+    assert (gone.state, gone.reason) == ("lost", "place_silent")
+
+
+async def test_what_its_daemon_took_while_it_was_turned_off_is_never_lost(rig, monkeypatch):
+    """Weighed once the place is off: only what still waits then."""
+    mid = await _silenced_once_and_started_again(rig)
+    stop = rig.manager._stop
+
+    async def took_it_first(place_id):
+        async with _db() as s:  # its turn began: the entry is in the chat
+            session = ChatSession(chat_id=rig.chat.id, native_session_id="s1", harness="omp", runtime_id=rig.runtime.id)
+            s.add(session)
+            await s.flush()
+            await chat_record.upsert_events(s, rig.chat.id, session.id, [(f"msg:{mid}", {
+                "kind": "user", "uuid": mid, "ts": "2099-01-01T00:00:00Z", "text": "hi"})])
+            await s.commit()
+        return await stop(place_id)
+
+    monkeypatch.setattr(rig.manager, "_stop", took_it_first)
+    await _ticks(rig, [0, 4, 4, 4])
+    assert (await row(rig.place)).state == "off"
+    assert (await _row(rig.chat.id, mid)).state is None, "taken: not lost"
+
+
+async def test_a_message_sent_again_is_a_new_try_for_the_silence(rig):
+    """Taken by its daemon, its turn broke off, sent again: the same row, a
+    new attempt. Its first silence after that heals once, as for any message."""
+    mid = await _silenced_once_and_started_again(rig)
+    async with _db() as s:  # what ``again`` makes of it: the same row, the next attempt
+        sent = await chat_messages.find(s, rig.chat.id, mid)
+        sent.attempt += 1
+        s.add(sent)
+        await s.commit()
+    await _ticks(rig, [0, 4, 4, 4])
+    assert (await row(rig.place)).state == "off"
+    assert (await _row(rig.chat.id, mid)).state is None, "attempt 2 was never silenced"
 
 
 async def test_a_silence_whose_turn_off_is_refused_promised_no_start_and_loses_nothing(rig, monkeypatch):

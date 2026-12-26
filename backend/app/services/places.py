@@ -25,6 +25,7 @@ send and :meth:`PlaceManager.watch` while a live stream is open.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import shutil
@@ -449,17 +450,27 @@ class PlaceManager:
         MC stays the first time, and MC's round starts the place again and
         hands it over (the ids make a second hand over safe). What waited at
         the last silence and still waits now, never taken by the daemon in
-        between, is lost (``place_silent``): no endless start again. A
-        silence counts only once it has turned the place off, and what it
+        between, is lost (``place_silent``): no endless start again.
+
+        Nothing is decided before the place is off: a turn off that is
+        refused (an install, Docker, the lock) leaves it on, and it may
+        answer again; the next tick tries again. Once it is off, under the
+        place's lock, what still waits then is weighed. What a silence
         remembered is lost only once the place was really started again
-        since: a turn off that is refused (an install, Docker, the lock)
-        promised no start, so the next tick tries again and loses nothing
-        more."""
+        since, and a message is remembered by its row and its attempt: one
+        sent again is a new try."""
         from app.services import chat_messages
 
+        outcome = await self.turn_off(place_id, wait=False, silent=True)
+        if outcome.status != "done":
+            logger.warning("place_silent place=%s off=%s", place_id, outcome.status)
+            return
         async with self.settling(place_id) as got:
             if not got:
-                return  # a hand over or a start under way: the next round
+                # A start of the round right after: it hands over what waits,
+                # and the next silence weighs it.
+                logger.warning("place_silent place=%s off=done weighed=later", place_id)
+                return
             waiting = await chat_messages.waiting_with_mc(place_id)
             try:
                 redis = await self._redis()
@@ -467,20 +478,17 @@ class PlaceManager:
                 started = bool(await redis.exists(self._started_key(place_id)))
             except Exception:  # noqa: BLE001 — not known: it heals once more
                 redis, before, started = None, set(), False
-            lost = {row_id: message_id for row_id, message_id in waiting.items()
-                    if started and row_id in before}
+            lost = {tried: message_id for tried, message_id in waiting.items() if started and tried in before}
             await chat_messages.lose_to_silence(place_id, list(lost.values()))
-        outcome = await self.turn_off(place_id, wait=False, silent=True)
-        if outcome.status == "done" and redis is not None:
-            try:
-                await redis.delete(self._silenced_key(place_id), self._started_key(place_id))
-                if rest := set(waiting) - set(lost):
-                    await redis.sadd(self._silenced_key(place_id), *rest)
-                    await redis.expire(self._silenced_key(place_id), 86400)
-            except Exception:  # noqa: BLE001
-                pass
-        logger.warning("place_silent place=%s off=%s kept=%d lost=%d", place_id, outcome.status,
-                       len(waiting) - len(lost), len(lost))
+            if redis is not None:
+                try:
+                    await redis.delete(self._silenced_key(place_id), self._started_key(place_id))
+                    if rest := set(waiting) - set(lost):
+                        await redis.sadd(self._silenced_key(place_id), *rest)
+                        await redis.expire(self._silenced_key(place_id), 86400)
+                except Exception:  # noqa: BLE001
+                    pass
+        logger.warning("place_silent place=%s off=done kept=%d lost=%d", place_id, len(waiting) - len(lost), len(lost))
 
     async def _was_started(self, place_id: uuid.UUID) -> None:
         try:
@@ -1086,6 +1094,44 @@ class PlaceManager:
         from app.services import chat_switch
 
         await chat_switch.follow_place_switches()
+        await self._follow_told()
+
+    # -- what a place was told at its start --------------------------------
+    #
+    # A switch of a chat that has no session yet writes no row (nothing to
+    # show), so a turn off refused then (an install, Docker, the lock) has
+    # nothing to remember it by. The place's entrypoint asks for its
+    # settings at every start (``place_settings.py``); what it was told is
+    # kept, and MC's round turns the place off once nothing runs if that is
+    # no longer what it should run with. Once per start: the turn off
+    # forgets it, and only the next start's question compares again, so a
+    # place that cannot ask is never turned off after every turn.
+
+    def _told_key(self, place_id: uuid.UUID) -> str:
+        return f"mc:place:told:{place_id}"
+
+    async def told(self, place_id: uuid.UUID, settings_now: dict[str, Any]) -> None:
+        """The place's start was told ``settings_now``. Never raises."""
+        try:
+            await (await self._redis()).set(self._told_key(place_id), json.dumps(settings_now, sort_keys=True),
+                                            ex=30 * 86400)
+        except Exception:  # noqa: BLE001 — not known: nothing to compare, as before
+            pass
+
+    async def _follow_told(self) -> None:
+        redis = await self._redis()
+        for row in await self._rows("on", "paused"):
+            told = await redis.get(self._told_key(row.id))
+            if told is None:
+                continue
+            async with self._sessions() as s:
+                now = await settings_of(s, row.id)
+            if now is None or json.dumps(now, sort_keys=True) == told:
+                continue
+            outcome = await self.turn_off(row.id, wait=False, switched=True)
+            logger.info("place_settings_changed place=%s off=%s", row.id, outcome.status)
+            if outcome.status in ("done", "gone") and await redis.get(self._told_key(row.id)) == told:
+                await redis.delete(self._told_key(row.id))
 
     async def run_forever(self, interval: float) -> None:  # pragma: no cover - worker loop
         while True:

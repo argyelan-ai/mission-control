@@ -100,17 +100,25 @@ Measured:
   request); the place is turned off once no turn or install runs, and its
   entrypoint asks MC at every start for the model, window, output and
   thinking cap (a place-token route through the guard, values checked by
-  name; no answer within seconds: last start's values, else the container's
-  environment). A running turn is never cut: "wait and try again".
+  name; one deadline of seconds for the whole question, and any broken
+  answer counts as none: last start's values, else the container's
+  environment; a model name has one grammar, the switch's). A running turn
+  is never cut: "wait and try again". A refused turn off is tried again by
+  MC's round: only a chat's newest switch counts, and a chat without a
+  session (no switch row) is caught by comparing what its place was told
+  at its start with what it should run with, once per start.
 - **A daemon that does not answer is turned off (P6).** Counted only while
   MC asks and its container runs: three asks or more in a row, over ten
   minutes, no gap above five (Docker or Redis that do not answer count
   nothing); any answer, a start or an unpause clears it. Neither a watcher
   nor MC's round keeps it on. The first time, what waits stays with MC and
   the round starts the place again; what still waits at the next silence is
-  lost (`place_silent`), so the place is not started again for it. A silence
-  counts only once it has turned the place off, and loses only after the
-  place was really started again since the last one.
+  lost (`place_silent`), so the place is not started again for it. Nothing
+  is weighed before the place is off (a refused turn off leaves it on, and
+  it may answer); then, under the place's lock, only what still waits, and
+  only after the place was really started again since the last one. A
+  message is remembered by its row and its attempt: one sent again is a new
+  try. An archived chat's open window holds no place.
 
 ### 3. What the operator sees [O]
 
