@@ -22,6 +22,7 @@ from app.models.chat_place import ChatPlace
 from app.models.chat_record import Chat, ChatSentMessage
 from app.models.reference_file import ReferenceFile
 from app.services import chat_attachment_shelf, chat_messages, chat_place, places
+from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.utils import utcnow
 from tests.place_fakes import build, make_runtime, row
 from tests.test_chat_core_read import _user
@@ -38,6 +39,9 @@ class ChatDaemon:
         self.busy = False
         self.keeps_ids = True
         self.slow: asyncio.Event | None = None  # a prompt waits for it
+        #: ops that fail as an unreachable daemon; ``"prompt!"``: the prompt
+        #: arrives, and its answer is lost on the way back
+        self.down: set[str] = set()
         self.in_prompt = asyncio.Event()
 
     def prompts(self, message_id: str | None = None) -> list[str]:
@@ -47,6 +51,8 @@ class ChatDaemon:
         transport._request(op, payload)  # refuses outside a hold, as the real one
         payload = payload or {}
         self.ops.append((op, payload))
+        if op in self.down:
+            raise AcpChatUnreachableError(f"{op}: no answer")
         message_id = payload.get("messageId")
         if op == "state":
             return {"ok": True, "messageIds": self.keeps_ids, "busy": self.busy, "queue": []}
@@ -54,10 +60,14 @@ class ChatDaemon:
             if self.slow is not None:
                 self.in_prompt.set()
                 await self.slow.wait()
+            if "opening" in self.down:
+                return {"ok": False, "error": "chat_opening"}
             if message_id in self.delivered:
                 return {"ok": True, "duplicate": True, "delivery": self.delivered[message_id]}
             self.delivered[message_id] = {"state": "queued", "attempt": 1}
             self.order.append(message_id)
+            if "prompt!" in self.down:
+                raise AcpChatUnreachableError("the answer was lost")
             return {"ok": True, "delivery": self.delivered[message_id]}
         if op == "delivery":
             if message_id in self.delivered:
@@ -277,6 +287,26 @@ async def test_the_worker_hands_nothing_to_a_daemon_that_keeps_no_ids(rig):
     rig.daemon.keeps_ids = False
     await rig.manager.hand_over_waiting()
     assert rig.daemon.prompts() == [] and (await _row(rig.chat.id, mid)).state is None
+
+
+async def test_a_daemon_that_does_not_answer_keeps_the_message_with_mc(rig):
+    """One story: the place is held and its daemon is silent. The person
+    hears that MC keeps it (``deferred``), and the worker sends it later."""
+    # Before ids are asked, at the hand over, its answer lost, and a daemon that is still opening its chat.
+    for down in ("state", "prompt", "prompt!", "opening"):
+        rig.daemon.down = {down}
+        mid = str(uuid.uuid4())
+        r = await rig.send(mid=mid)
+        assert r.status_code == 200, (down, r.text)
+        assert r.json()["place"] == {"status": "deferred", "reason": "daemon_unreachable"}, down
+        assert r.json()["delivery"]["state"] == "accepted" and (await _row(rig.chat.id, mid)).state is None
+        if down != "prompt!":  # (that daemon had it, and answers a duplicate)
+            await rig.manager.hand_over_waiting()  # still silent: nothing is lost, nothing escapes
+            assert (await _row(rig.chat.id, mid)).state is None, down
+        rig.daemon.down = set()
+        await rig.manager.hand_over_waiting()
+        assert (await _row(rig.chat.id, mid)).state == "queued", down
+        assert rig.daemon.order.count(mid) == 1, "the daemon delivers it once, also when it had it already"
 
 
 # ── what only asks or stops ──────────────────────────────────────────────

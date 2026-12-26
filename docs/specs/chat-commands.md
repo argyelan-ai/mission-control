@@ -80,7 +80,7 @@ the place is started or woken, and only then are its files copied into its folde
 `images_unsupported` before anything is stored, when it is attached and when it is sent (the place's way out takes no
 picture yet). When the place is not ready, the answer is **200** with the message stored and
 `"place": {"status": "waiting" | "deferred" | "failed" | "disabled", "reason"?, "working"?}` beside the delivery:
-`waiting` (all places are working; `working` says how many) and `deferred` (MC or Docker cannot start it now) leave
+`waiting` (all places are working; `working` says how many) and `deferred` (MC or Docker cannot start it now, or its daemon does not answer: `daemon_unreachable`) leave
 the message with MC, and it goes out by itself, once and in its order, as soon as the place can take it; after `failed`
 and `disabled` it is `lost` (`place_failed`, `place_off`) and can be sent again. Whoever reaches the place sends
 everything that waited before, oldest first, so a later message never overtakes an earlier one. With places switched

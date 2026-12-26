@@ -665,7 +665,18 @@ async def _again_in_place(place: Place, message_id: str) -> Sent:
 async def _deliver_now(place: Place, mine: str, *, before: dict[str, Any] | None = None) -> Sent:
     async with reaching(place, wake=True) as outcome:
         if ready(outcome):
-            return await _deliver(place, mine, before=before)
+            try:
+                return await _deliver(place, mine, before=before)
+            except AcpChatUnreachableError:
+                pass
+            except Refused as exc:
+                if exc.reason != "agent_unreachable":
+                    raise
+            # Its daemon does not answer: the message stays with MC, as for a
+            # place that cannot start now, and goes out by itself.
+            from app.services.places import Outcome
+
+            outcome = Outcome("deferred", "daemon_unreachable")
     if outcome.status == "gone":
         raise Refused("chat_gone")
     if outcome.status in ("failed", "disabled"):
