@@ -74,6 +74,7 @@
     "chat.mode.plan",
     "chat.permission.field.code",
     "cockpit.chatList",
+    "cockpit.chatRowComputer",
     "cockpit.jobs",
     "cockpit.knowledge.skillsTitle",
     "cockpit.speed.tps",

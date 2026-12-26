@@ -6264,7 +6264,10 @@
     "jobFailedAt": "failed · {time}",
     "jobPlanned": "planned",
     "jobPlannedAt": "next · {time}",
-    "modelsRunning": "{n} running"
+    "modelsRunning": "{n} running",
+    "chatRowFiles": "Files",
+    "chatRowComputer": "Computer",
+    "chatRowBack": "Back"
   },
   "taskForm": {
     "template": "Template:",
@@ -6993,7 +6996,11 @@
       "place_deferred": "this chat's computer can't start right now, try again in a moment",
       "place_failed": "this chat's computer does not start",
       "place_silent": "this chat's computer did not answer, not even after a restart",
-      "earlier_unproven": "An earlier message may have arrived already. Take it back or dismiss it, then send again."
+      "earlier_unproven": "An earlier message may have arrived already. Take it back or dismiss it, then send again.",
+      "turn_running": "It is working right now. Stop it first.",
+      "install_running": "Programs are being installed. Wait until that is done.",
+      "no_computer": "This chat has no computer of its own.",
+      "file_unknown": "This file is gone or cannot be read."
     },
     "notice": {
       "already_arrived": "Already with the agent.",
@@ -7274,6 +7281,43 @@
       "unknown": "not known yet",
       "aria": "Context, details",
       "note": "These are the numbers the program reported for this chat. What is not known is left out."
+    },
+    "computer": {
+      "title": "Computer of this chat",
+      "states": {
+        "new": "Not started yet",
+        "starting": "Starting",
+        "on": "On",
+        "paused": "Asleep",
+        "off": "Off",
+        "failed": "Does not start",
+        "disabled": "Switched off",
+        "gone": "Gone"
+      },
+      "notes": {
+        "new": "Starts with your next message",
+        "starting": "Starting for this chat",
+        "on": "Sleeps by itself when it is quiet",
+        "paused": "Wakes at once with your next message",
+        "off": "Starts with your next message",
+        "failed": "It did not start. Your next message tries again.",
+        "disabled": "Chat computers are switched off. You can read here, but not write.",
+        "gone": "This chat's computer no longer exists."
+      },
+      "github": "GitHub access",
+      "githubOnlyChat": "Only for this chat",
+      "githubRemoves": "Installed programs are removed. Files and chat stay.",
+      "githubChange": "Change",
+      "turnOff": "Turn off now",
+      "turnOffStay": "Files and chat stay",
+      "turningOff": "Turning off …"
+    },
+    "computerFiles": {
+      "title": "Files",
+      "loading": "Loading files …",
+      "empty": "No files yet",
+      "emptyHint": "What the agent saves in Files shows up here.",
+      "truncated": "Only the newest files are shown."
     }
   },
   "errorPage": {

@@ -572,7 +572,52 @@ async function reading(req, res, path, raw) {
   return json(res, 404, {});
 }
 
+// ── a chat's own computer (ADR-121) ───────────────────────────────────────
+
+const PLACE = { state: "on", waiting: 0, full: null, working: null, disk: null, github: false, renewedAt: null, installing: null };
+/** What lies in its files folder: path → {mime, body, age in minutes}. */
+const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFUlEQVR42mNkYPjPgA0wYRUdtBIAO/8BD/zXg3sAAAAASUVORK5CYII=", "base64");
+const PLACE_FILES = {
+  "report.html": { body: "<h1>Dead links</h1>", age: 2 },
+  "screenshots/start page.png": { mime: "image/png", body: PICTURE, age: 9 },
+  "data/a very long name of a table that does not fit on a phone at all.csv": { body: "a;b\n".repeat(4000), age: 65 },
+  "notes.md": { body: "# Notes", age: 3000 },
+};
+const place = (chat, change) => chat.setState({ place: change === null ? null : { ...(chat.known.place ?? PLACE), ...change } });
+
+async function computer(req, res, chat, [what, ...path], raw) {
+  const own = chat.known.place;
+  if (!own) return json(res, 409, { detail: { reason: "no_computer" } });
+  const files = chat.placeFiles ?? PLACE_FILES;
+  if (what === "files" && !path.length) {
+    const list = Object.entries(files).map(([name, f]) => ({ path: name, size: f.body.length, modified: new Date(Date.now() - f.age * 60_000).toISOString() }));
+    return json(res, 200, { files: list, truncated: chat.placeTruncated === true });
+  }
+  if (what === "files") {
+    const file = files[path.join("/")];
+    return file ? res.writeHead(200, { "content-type": file.mime ?? "application/octet-stream" }).end(file.body) : json(res, 404, { detail: { reason: "file_unknown" } });
+  }
+  if (chat.turn) return json(res, 409, { detail: { reason: "turn_running" } });
+  await sleep(600);
+  if (what === "off") {
+    place(chat, { state: "off" });
+    return json(res, 200, {});
+  }
+  const { on } = JSON.parse(raw.toString());
+  const again = ["on", "paused"].includes(own.state);
+  place(chat, { github: on, ...(again ? { state: "starting", renewedAt: stamp() } : {}) });
+  if (again) setTimeout(() => place(chat, { state: "on" }), 1500);
+  return json(res, 200, { on });
+}
+
 const dev = {
+  /** Gives a chat a computer of its own, or changes it; `place: null` takes it away. `files: {}` empties its folder. */
+  place: ({ chat, place: change = {}, files, truncated }) => {
+    const c = chats.get(chat);
+    if (files) c.placeFiles = files;
+    if (truncated !== undefined) c.placeTruncated = truncated;
+    place(c, change);
+  },
   /** Whose server this is: `check.mjs` asks before it touches anything. */
   token: () => ({ token: arg("--token", null), real: false }),
   reset: () => {
@@ -928,6 +973,7 @@ const server = createServer(async (req, res) => {
     const file = chat.files.get(rest[1]);
     return file ? res.writeHead(200, { "content-type": file.mime ?? "application/octet-stream" }).end(chat.bytes.get(file.id)) : json(res, 404, {});
   }
+  if (rest[0] === "computer") return computer(req, res, chat, rest.slice(1), raw);
   if (rest[0] === "events") return stream(req, res, chat, Number(url.searchParams.get("after_rev") ?? NaN));
   const [status, body] = await command(req, chat, rest, raw);
   if (fault?.dropAnswer) return req.socket.destroy();

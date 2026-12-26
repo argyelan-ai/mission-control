@@ -15,7 +15,8 @@ describe("header ring and menu", () => {
   it("puts the ring in the header pill on the phone, once", () => {
     const view = read("components/conversation/ConversationView.tsx");
     expect(view).toMatch(/<Context state=\{chat\.store\.state\} header \/>/);
-    expect(view).toMatch(/\{ring\}\{actions\}/);
+    expect(view).toMatch(/typeof actions === "function" \? actions\(\{ place, turned \}\) : actions/);
+    expect(view).toMatch(/\{ring\}\{shown\}/);
     const row = read("components/conversation/ModelRow.tsx");
     // The phone's branch ends before the row's own ring.
     expect(row).toMatch(/if \(phone\) return [^;]*<ModelButton [^;]*;[\s\S]*?<Context state=\{state\} \/>/);

@@ -6264,7 +6264,10 @@
     "jobFailedAt": "fehlgeschlagen · {time}",
     "jobPlanned": "geplant",
     "jobPlannedAt": "nächster Lauf · {time}",
-    "modelsRunning": "{n, plural, one {# läuft} other {# laufen}}"
+    "modelsRunning": "{n, plural, one {# läuft} other {# laufen}}",
+    "chatRowFiles": "Dateien",
+    "chatRowComputer": "Computer",
+    "chatRowBack": "Zurück"
   },
   "taskForm": {
     "template": "Vorlage:",
@@ -6993,7 +6996,11 @@
       "place_deferred": "der Computer dieses Chats kann gerade nicht starten, versuch es in einem Moment nochmals",
       "place_failed": "der Computer dieses Chats startet nicht",
       "place_silent": "der Computer dieses Chats hat nicht geantwortet, auch nach einem Neustart nicht",
-      "earlier_unproven": "Eine frühere Nachricht ist vielleicht schon angekommen. Nimm sie zurück oder schliess sie, dann sende nochmals."
+      "earlier_unproven": "Eine frühere Nachricht ist vielleicht schon angekommen. Nimm sie zurück oder schliess sie, dann sende nochmals.",
+      "turn_running": "Er arbeitet gerade. Halte ihn zuerst an.",
+      "install_running": "Es werden gerade Programme installiert. Warte, bis das fertig ist.",
+      "no_computer": "Dieser Chat hat keinen eigenen Computer.",
+      "file_unknown": "Diese Datei gibt es nicht mehr, oder sie lässt sich nicht lesen."
     },
     "notice": {
       "already_arrived": "Schon beim Agenten angekommen.",
@@ -7274,6 +7281,43 @@
       "unknown": "noch nicht bekannt",
       "aria": "Kontext, Details",
       "note": "Das sind die Zahlen, die das Programm für diesen Chat gemeldet hat. Was nicht bekannt ist, fehlt."
+    },
+    "computer": {
+      "title": "Computer dieses Chats",
+      "states": {
+        "new": "Noch nicht gestartet",
+        "starting": "Startet",
+        "on": "An",
+        "paused": "Schläft",
+        "off": "Aus",
+        "failed": "Startet nicht",
+        "disabled": "Ausgeschaltet",
+        "gone": "Weg"
+      },
+      "notes": {
+        "new": "Startet mit deiner nächsten Nachricht",
+        "starting": "Startet gerade für diesen Chat",
+        "on": "Schläft von selbst, wenn es ruhig ist",
+        "paused": "Wacht bei deiner nächsten Nachricht sofort auf",
+        "off": "Startet mit deiner nächsten Nachricht",
+        "failed": "Er ist nicht gestartet. Deine nächste Nachricht versucht es erneut.",
+        "disabled": "Computer für Chats sind ausgeschaltet. Hier kannst du lesen, aber nicht schreiben.",
+        "gone": "Der Computer dieses Chats existiert nicht mehr."
+      },
+      "github": "GitHub-Zugang",
+      "githubOnlyChat": "Nur für diesen Chat",
+      "githubRemoves": "Installierte Programme werden entfernt. Dateien und Chat bleiben.",
+      "githubChange": "Ändern",
+      "turnOff": "Jetzt ausschalten",
+      "turnOffStay": "Dateien und Chat bleiben",
+      "turningOff": "Wird ausgeschaltet …"
+    },
+    "computerFiles": {
+      "title": "Dateien",
+      "loading": "Dateien werden geladen …",
+      "empty": "Noch keine Dateien",
+      "emptyHint": "Was der Agent unter „Dateien“ ablegt, erscheint hier.",
+      "truncated": "Nur die neuesten Dateien werden angezeigt."
     }
   },
   "errorPage": {
