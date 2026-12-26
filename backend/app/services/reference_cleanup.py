@@ -40,19 +40,41 @@ async def delete_references_for(
     task_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
     agent_id: uuid.UUID | None = None,
+    place_id: uuid.UUID | None = None,
 ) -> int:
-    """Delete the references of EXACTLY ONE owner (task/project/agent)."""
-    owners = [x for x in (task_id, project_id, agent_id) if x is not None]
+    """Delete the references of EXACTLY ONE owner (task/project/agent/place).
+    An agent's are only its own: the files of a chat with a place of its own
+    are the place's, also when the chat was begun on that agent."""
+    owners = [x for x in (task_id, project_id, agent_id, place_id) if x is not None]
     if len(owners) != 1:
         return 0
     if task_id is not None:
         cond = ReferenceFile.task_id == task_id
     elif project_id is not None:
         cond = ReferenceFile.project_id == project_id
+    elif place_id is not None:
+        cond = ReferenceFile.place_id == place_id
     else:
         cond = ReferenceFile.agent_id == agent_id
-    refs = (await session.exec(select(ReferenceFile).where(cond))).all()
-    return await delete_reference_rows(session, refs)
+    return await delete_reference_rows(session, await _owned(session, cond))
+
+
+async def _owned(session: AsyncSession, cond) -> list[ReferenceFile]:
+    """The rows of one owner, each locked and asked again once it is held: a
+    first message of a chat with a place of its own may take a draft over
+    meanwhile (``chat_messages._take_over_drafts``), and then it is the
+    place's. Row by row in the order of their ids, as every file row lock is
+    taken, and before the file locks of :func:`delete_reference_rows`, as
+    ``chat_attachments._sent_by_chat`` does: no two of these wait for each
+    other."""
+    ids = (await session.exec(select(ReferenceFile.id).where(cond))).all()
+    out = []
+    for file_id in sorted(ids):
+        ref = (await session.exec(select(ReferenceFile).where(ReferenceFile.id == file_id, cond)
+                                  .with_for_update().execution_options(populate_existing=True))).first()
+        if ref is not None:
+            out.append(ref)
+    return out
 
 
 async def delete_references_for_tasks(
@@ -78,7 +100,8 @@ async def delete_reference_rows(session: AsyncSession, refs) -> int:
         await lock_file(session, path)
     going = {ref.id for ref in refs}
     # Their copies in an agent's working folder (ADR-119) go after the commit too.
-    session.info.setdefault(_SHELVED, set()).update((ref.agent_id, ref.id) for ref in refs if ref.agent_id)
+    session.info.setdefault(_SHELVED, set()).update(
+        (ref.agent_id, ref.place_id, ref.id) for ref in refs if ref.agent_id or ref.place_id)
     index = []
     for path in paths:
         rows = (await session.exec(select(ReferenceFile.id).where(ReferenceFile.rel_path == path))).all()
@@ -100,7 +123,7 @@ async def delete_reference_rows(session: AsyncSession, refs) -> int:
 
 #: ``session.info``: files whose last row this session has deleted.
 _UNNAMED = "reference_files_unnamed"
-#: ``session.info``: (agent id, file id) of rows this session has deleted.
+#: ``session.info``: (agent id, place id, file id) of rows this session has deleted.
 _SHELVED = "reference_files_shelved"
 
 
@@ -127,17 +150,24 @@ async def remove_files(session: AsyncSession) -> None:
 
 
 async def _take_copies_away(session: AsyncSession) -> None:
-    """The copies of deleted rows in their agent's working folder. Only for a
-    row that is really gone: a failed transaction keeps its rows."""
+    """The copies of deleted rows in their agent's working folder, or their
+    place's (ADR-121). Only for a row that is really gone: a failed
+    transaction keeps its rows."""
     from app.models.agent import Agent
+    from app.models.chat_record import Chat
     from app.services import chat_attachment_shelf
+    from app.services.chat_place import program_for
 
     shelved = sorted(session.info.pop(_SHELVED, ()), key=str)
-    for agent_id, file_id in shelved:
+    for agent_id, place_id, file_id in shelved:
         try:
             if await session.get(ReferenceFile, file_id) is not None:
                 continue
-            agent = await session.get(Agent, agent_id)
+            if place_id is not None:
+                chat = (await session.exec(select(Chat).where(Chat.place_id == place_id))).first()
+                agent = program_for(chat) if chat is not None else None
+            else:
+                agent = await session.get(Agent, agent_id)
             if agent is not None:
                 chat_attachment_shelf.take_away(agent, [file_id])
         except Exception:  # noqa: BLE001 — a copy that stays harms nobody

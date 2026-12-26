@@ -159,7 +159,19 @@ One file as `multipart/form-data`, field `file`, before the message is sent.
 
 `capabilities.attachmentLimits` has the size of one file and the number per message. A file that no message has named
 within 24 hours goes; its id is `attachment_unknown` then. `state.queue` and the message's entry carry
-`attachments: [{id, name, size, mime}]`.
+`attachments: [{id, name, size, mime}]`. A chat with a place of its own does not list `image` in
+`capabilities.attachments`.
+
+**Before the chat exists** (the New chat view, `…/chat-record/new-chat/{agent}/…` with `state`, `commands`, `files`
+and `attachments`): an upload is filed by the agent. While places are on, the chat its first message makes can get a
+place of its own (`place.own` of the create). Then these routes answer as that chat will before its place has started:
+no `image` in `capabilities.attachments` and a picture is refused at the upload with `images_unsupported`, the settings
+are only what there is to choose from (the place begins no chat the way the agent's last one began), `commands` is an
+empty list (the place runs the same program without the agent's own skills and MCP servers), and `files` is **404**
+`no_workspace`. The first message of such a chat takes over the files it names that are drafts of that agent and that
+no message of the agent's chats names: from then on they are the place's. Of two chats that name one draft at once,
+one gets it; the other hears `attachment_unknown`. A refusal before the message is stored leaves the file with the
+agent, and the next try takes it again; after that, a certain "no" leaves it a draft of the place.
 
 ### `GET /attachments/{id}`
 
@@ -393,7 +405,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `turn_over` | cancel, with `turn` | nothing: what was to be stopped is over |
 | 409 | `turn_not_alone` | cancel, with `turn` | say that the agent works on the next message now, and offer Stop again (without `turn`) |
 | 409 | `conflict` | answer | "already answered" |
-| 409 | `attachments_unsupported` | attachments, send, again: this chat's place has no folder MC can put a file in (a sealed place), or it is a chat with a place of its own whose agent was deleted (files are still filed by agent) | remove the files; the words can go alone |
+| 409 | `attachments_unsupported` | attachments, send, again: this chat's place has no folder MC can put a file in (a sealed place) | remove the files; the words can go alone |
 | 409 | `attachment_not_delivered` | send, again: the file is there, but its copy cannot be made in the agent's folder (a full disk, something of the agent's at its name) | keep the files, change or try later |
 | 409 | `images_unsupported` | attachments, send, again: a chat with a place of its own takes no picture yet | remove the picture; the words and other files can go |
 | 409 | `place_off` | send, mode, effort: places are switched off, and this chat has one (`again` marks the message `lost` with `place_off` instead) | nothing is stored; read the chat, or continue in a new one |

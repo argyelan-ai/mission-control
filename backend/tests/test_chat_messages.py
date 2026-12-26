@@ -2257,6 +2257,60 @@ async def test_a_cleared_file_is_gone_at_once_and_from_the_disk_later(chat, daem
     assert file.disk() == []
 
 
+async def _naming_its_id(chat_id, file_id, message_id=None) -> None:
+    """A message whose own file is NAMED like ``file_id``: its id is in the
+    JSON of the attachments, never as an id."""
+    async with _db() as s:
+        s.add(ChatSentMessage(chat_id=chat_id, message_id=message_id or str(uuid.uuid4()), text="mine", origin="operator",
+                              accepted_at=chat_messages.utcnow(), asked_at=chat_messages.utcnow(), state="queued",
+                              attachments=[{"id": str(uuid.uuid4()), "name": f"{file_id}.txt", "size": 1, "mime": "text/plain"}]))
+        await s.commit()
+
+
+async def test_a_file_named_like_another_chats_file_never_serves_that_file(chat, daemon, file):
+    file_id = await file.up()
+    async with _db() as s:
+        other = Chat(title="other", harness="omp", legacy_agent_id=chat.agent.id, native_session_id="n-2")
+        s.add(other)
+        await s.commit()
+        other_id = other.id
+    await _naming_its_id(other_id, file_id)
+    got = await file.get(file_id, other_id)
+    assert got.status_code == 404, "another chat's file"
+    assert (got.status_code, got.json()) == _no(404, "attachment_unknown")
+
+
+async def test_a_cleared_file_stays_away_though_a_later_message_has_its_id_in_a_name(chat, daemon, file):
+    """The message that really names it must be the one not cleared."""
+    file_id = await file.up()
+    await _set(accepted_at=chat_messages.utcnow() - timedelta(days=60))
+    await _entry_of(chat.id, days=60)
+    async with _db() as s:
+        row = await s.get(Chat, chat.id)
+        await chat_record.clear_chat(s, row)
+        await s.commit()
+    await _naming_its_id(chat.id, file_id)
+    assert (await file.get(file_id)).status_code == 404
+
+
+async def test_a_name_with_its_id_never_keeps_a_file(chat, daemon, file, tmp_path):
+    """``_needed``: only a message that names the file by its id, or its name in
+    the text, keeps it."""
+    file_id = await _file(tmp_path, chat.agent.id, "chat_sent", 2, "0123456789abcdef-x.txt")
+    await _naming_its_id(chat.id, file_id)
+    async with _db() as s:
+        ref = await s.get(ReferenceFile, file_id)
+        assert not await chat_attachments._needed(s, ref)
+        await _naming_its_id(chat.id, uuid.uuid4())
+    async with _db() as s:
+        s.add(ChatSentMessage(chat_id=chat.id, message_id=str(uuid.uuid4()), text="t", origin="operator",
+                              accepted_at=chat_messages.utcnow(), asked_at=chat_messages.utcnow(), state="queued",
+                              attachments=[{"id": str(file_id), "name": "x.txt", "size": 1, "mime": "text/plain"}]))
+        await s.commit()
+    async with _db() as s:
+        assert await chat_attachments._needed(s, await s.get(ReferenceFile, file_id))
+
+
 # ── Gone for good ────────────────────────────────────────────────────────
 
 

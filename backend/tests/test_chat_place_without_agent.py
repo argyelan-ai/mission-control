@@ -160,9 +160,10 @@ async def test_a_name_mc_gave_is_no_name_by_hand_also_without_its_agent():
     assert _by_hand(agents, None, None) == "Chat", "a chat of no agent and no place: as before"
 
 
-async def test_without_its_agent_no_file_of_anybody_can_be_named(rig):
-    """Files are still filed by agent: with the link NULL nothing may match
-    the files of no agent (a board's, another place's)."""
+async def test_without_its_agent_its_files_work_and_nobody_elses_can_be_named(rig):
+    """Its files are its place's (0247): uploads work without the agent. A
+    file of nobody (a board's, say) is never one of them: ``== NULL``
+    would be every such file."""
     from app.services.reference_ingest import references_root
 
     await _the_agent_is_deleted(rig)
@@ -180,7 +181,10 @@ async def test_without_its_agent_no_file_of_anybody_can_be_named(rig):
     assert await _row(rig.chat.id, mid) is None and rig.daemon.prompts() == []
     up = await rig.client.post(f"{rig.url}/attachments", files={"file": ("a.txt", b"abc", "text/plain")},
                                headers=rig.auth)
-    assert up.status_code == 409 and up.json()["detail"]["reason"] == "attachments_unsupported", up.text
+    assert up.status_code == 201, up.text
+    sent = await rig.send("see the file", files=[up.json()["id"]])
+    assert sent.status_code == 200, sent.text
+    assert "a.txt" in next(p["text"] for op, p in rig.daemon.ops if op == "prompt")
 
 
 async def test_deleting_a_place_chat_types_nothing_into_its_agent(rig, monkeypatch):

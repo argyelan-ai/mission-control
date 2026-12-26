@@ -118,26 +118,33 @@ async def page(
     return list(reversed(rows[:limit])), len(rows) > limit
 
 
-async def _can(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
+async def _can(session: AsyncSession, chat: Chat, *, place: bool = False) -> dict[str, Any] | None:
+    """What the chat's program can do. A chat with a place of its own, or one
+    that will get one (``place``), takes no picture: its way out takes none yet
+    (``chat_messages._send_to_place``), so the view says so before an upload."""
     from app.services.chat_place import shows
 
     can = capabilities_for(chat.harness).chat
     if can is None:
         return None
     says = await shows(session, chat)
+    in_a_place = place or chat.place_id is not None
     return {
         "cancel": can.cancel, "queue": can.queue, "messageIds": can.message_ids and "messageIds" in says, "open": "opensNow" in says,
-        "attachments": list(can.attachments),
+        "attachments": [a for a in can.attachments if not (in_a_place and a == "image")],
         "attachmentLimits": {"bytes": MAX_BYTES, "count": state.MAX_ATTACHMENTS},
     }
 
 
-async def _begins_with(session: AsyncSession, chat: Chat) -> tuple[dict[str, Any] | None, str | None]:
+async def _begins_with(
+    session: AsyncSession, chat: Chat, *, place: bool = False,
+) -> tuple[dict[str, Any] | None, str | None]:
     """The settings of a chat whose program has not started, and its model as
     MC knows it. A chat's program starts with its first message; what it will
     begin with is what this agent's last new chat began with, as long as that
     ran the same model: an agent can have got another one since. Otherwise only
-    what there is to choose from is said."""
+    what there is to choose from is said. ``place``: the chat to be gets a
+    place of its own, whose program has begun no chat: only the choices."""
     from app.services.acp_chat_transport import headless_chat_kind, read_acp_chat_state
     from app.services.agent_chat_input import runs_model
     from app.services.chat_place import program_of
@@ -151,12 +158,12 @@ async def _begins_with(session: AsyncSession, chat: Chat) -> tuple[dict[str, Any
     # The agent's own chat has a program, and that one says so itself; so
     # has a chat's own place, whose chat is its daemon's own session (ADR-121).
     last = said.get("configOptions" if chat.agent_default or chat.place_id is not None else "newChat")
-    last = last if isinstance(last, list) else []
+    last = last if isinstance(last, list) and not place else []
     if last:
         begun = state.settings_from(last, current=True)
         if runs_model(begun["model"], model):
             return begun, model
-    offered = last or said.get("configOptions")
+    offered = last or said.get("configOptions") or (said.get("newChat") if place else None)
     return state.settings_from(offered, current=False) if isinstance(offered, list) and offered else None, model
 
 
@@ -243,14 +250,16 @@ def chat_to_be(agent: Any) -> Chat:
     )
 
 
-async def state_of_new(session: AsyncSession, agent: Any, user: Any = None) -> dict[str, Any]:
+async def state_of_new(session: AsyncSession, agent: Any, user: Any = None, *, place: bool = False) -> dict[str, Any]:
     """The state document of a chat that does not exist yet: what it will begin
     with (``settingsFrom: "agent"``), what the harness can do. It works with
-    nothing, and nobody is waiting for it, so it is idle, not unknown."""
+    nothing, and nobody is waiting for it, so it is idle, not unknown.
+    ``place``: it will get a place of its own (``chat_new.gets_a_place``)."""
     chat = chat_to_be(agent)
-    begins_with, follows = await _begins_with(session, chat)
+    begins_with, follows = await _begins_with(session, chat, place=place)
     doc = state.unknown_document([], **{
-        "now": state.now_utc(), "harness": chat.harness, "complete": True, "capabilities": await _can(session, chat),
+        "now": state.now_utc(), "harness": chat.harness, "complete": True,
+        "capabilities": await _can(session, chat, place=place),
         "requested_model": follows, "begins_with": begins_with,
     })
     doc |= {"working": "no", "canStop": "no", "turn": {"status": "idle", "turns": []}}

@@ -40,7 +40,12 @@ from app.services.chat_place import Place, Refused, place_of, reaching, ready, r
 from app.services.chat_reset_audit import CHAT_SESSION_RESET_EVENT, actor_label, actor_of
 from app.services.claude_chat_runner import MAX_WARM_CHATS, ClaudeChatRunnerError
 from app.services.reference_cleanup import CHAT_DRAFT
-from app.services.reference_ingest import ReferenceIngestError, ReferenceTooLargeError, store_reference
+from app.services.reference_ingest import (
+    ReferenceIngestError,
+    ReferenceOwnerGoneError,
+    ReferenceTooLargeError,
+    store_reference,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -539,25 +544,30 @@ def _a_picture(contents: bytes, declared: str | None) -> bool:
     return (declared or "").lower().startswith("image/") or sniff_mime(contents) is not None
 
 
-async def store_attachment(place: Place, file: UploadFile, session: AsyncSession) -> dict[str, Any]:
+async def store_attachment(
+    place: Place, file: UploadFile, session: AsyncSession, *, no_pictures: bool = False,
+) -> dict[str, Any]:
     """The upload of :func:`attach`, also for a chat that is not made yet: the
-    file belongs to the agent, not to a chat."""
+    file belongs to the agent, not to a chat. ``no_pictures``: a chat that is
+    not made yet will get a place."""
     if not chat_input.can_receive_input(place.agent):
         raise _no("unsupported")
-    if chat_attachment_shelf.shelf_of(place.agent) is None or getattr(place.agent, "id", None) is None:
-        # Said now, not only when the message is sent. A place chat whose agent
-        # is gone has nobody its files could be filed under (they are by agent).
-        raise _no("attachments_unsupported")
+    if chat_attachment_shelf.shelf_of(place.agent) is None:
+        raise _no("attachments_unsupported")  # said now, not only when the message is sent
     contents = await file.read()
     if not contents:
         raise _no("empty_file")
-    if place.place_id is not None and _a_picture(contents, file.content_type):
+    if (place.place_id is not None or no_pictures) and _a_picture(contents, file.content_type):
         raise _no("images_unsupported")  # before it is stored: a place's way out takes no picture yet
     try:
         ref = await store_reference(
             session, contents=contents, filename=file.filename or "", mime=file.content_type,
-            agent_id=place.agent.id, uploaded_by=CHAT_DRAFT, allowed_mimes=None, max_files=None,
+            # A chat with a place of its own files them by the place (ADR-121).
+            **({"place_id": place.place_id} if place.place_id is not None else {"agent_id": place.agent.id}),
+            uploaded_by=CHAT_DRAFT, allowed_mimes=None, max_files=None,
         )
+    except ReferenceOwnerGoneError as exc:
+        raise _no("chat_gone") from exc  # its place went while the file came: nothing was written
     except ReferenceTooLargeError as exc:
         raise _no("too_large") from exc
     except ReferenceIngestError as exc:

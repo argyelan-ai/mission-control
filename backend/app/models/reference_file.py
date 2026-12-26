@@ -46,6 +46,13 @@ class ReferenceFile(SQLModel, table=True):
             index=True,
         ),
     )
+    # A chat with a place of its own files its uploads by that place, never
+    # by the agent it was begun on (ADR-121, 0248): they outlive that agent
+    # and go with the place. SET NULL as for agents: never blocks a delete.
+    place_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(Uuid, ForeignKey("places.id", ondelete="SET NULL"), nullable=True),
+    )
     rel_path: str  # relative to the files root "references" (~/.mc/references/)
     original_name: str
     mime: str | None = None
