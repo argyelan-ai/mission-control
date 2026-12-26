@@ -906,12 +906,17 @@ def test_the_sealed_guard_still_refuses_connect():
                           headers=[("host", "example.com:443")]), workload).reason == "egress_connect_refused"
 
 
-def test_a_chat_full_of_photos_still_fits_through_the_guard():
+def test_a_chat_full_of_pictures_still_fits_through_the_guard():
     """omp resends the pictures of a chat's history: what it may send at most
     the guard must take, or the chat is refused for good."""
     from app.egress_proxy.body_filters import MAX_IMAGES, MAX_REQUEST_PIXELS
-    from app.services.place_template import IMAGE_BUDGET, place_env
+    from app.services.place_template import (
+        IMAGE_BUDGET, OMP_PICTURE_BYTES, OMP_PICTURE_SIDE, place_env,
+    )
 
     assert place_env("m")["OMP_IMAGE_COUNT_BUDGET"] == str(IMAGE_BUDGET)
     assert IMAGE_BUDGET <= MAX_IMAGES
-    assert IMAGE_BUDGET * 4032 * 3024 <= MAX_REQUEST_PIXELS, "phone photos as they come"
+    assert IMAGE_BUDGET * OMP_PICTURE_SIDE ** 2 <= MAX_REQUEST_PIXELS
+    room = pp.PLACE_PROFILE.upstreams["model"].limits.max_request_body
+    room_for_words = 3 * 1024 * 1024
+    assert IMAGE_BUDGET * OMP_PICTURE_BYTES * 4 / 3 + room_for_words <= room

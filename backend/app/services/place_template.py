@@ -38,10 +38,15 @@ NO_PROXY = "127.0.0.1,localhost"
 
 
 #: The most pictures omp sends with one request; it drops the oldest beyond it.
-#: A chat resends its history, and the guard refuses a request with too many
-#: pictures or pixels (``body_filters``): above its limits a chat would be
-#: refused for good, its plain words too. omp's own default here is 200.
-IMAGE_BUDGET = 40
+#: A chat resends its history, and the guard refuses a request that is too big
+#: (``place_policy``) or has too many pictures or pixels (``body_filters``):
+#: above its limits a chat would be refused for good, its plain words too.
+#: omp's own default here is 200.
+IMAGE_BUDGET = 20
+#: What omp 18.14.2 makes of a picture the agent reads, at most (measured with
+#: pure noise, 4032x3024: 499,090 bytes at 1568x1176; a photo: 74 KB).
+OMP_PICTURE_BYTES = 500_000
+OMP_PICTURE_SIDE = 2000
 
 
 def place_env(model_id: str, extra: Mapping[str, str] | None = None) -> dict[str, str]:
