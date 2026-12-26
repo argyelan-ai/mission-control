@@ -62,7 +62,7 @@ PLACE_PROFILE_RAW = b"""{
     },
     "model": {
       "rules": [
-        {"method": "POST", "path": "/v1/chat/completions", "stream": true, "body": "openai.text_only"},
+        {"method": "POST", "path": "/v1/chat/completions", "stream": true, "body": "openai.text_and_images"},
         {"method": "GET", "path": "/v1/models"}
       ],
       "limits": {"concurrent": 4, "max_request_body": 16777216, "max_response_body": null,

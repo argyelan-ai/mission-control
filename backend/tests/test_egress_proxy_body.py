@@ -1,16 +1,20 @@
 """ADR-114 PR B — strict JSON and the ``openai.text_only`` body rule."""
 from __future__ import annotations
 
+import base64
 import json
 
 import pytest
 
 from app.egress_proxy import codes
 from app.egress_proxy.body_filters import (
+    MAX_IMAGE_BYTES,
+    MAX_IMAGES,
     MAX_THINKING_BUDGET,
     MESSAGE_KEYS,
     TOP_LEVEL_KEYS,
     BodyRefused,
+    openai_text_and_images,
     openai_text_only,
 )
 from app.egress_proxy.strict_json import StrictJsonError, dumps_canonical, loads_strict
@@ -240,3 +244,164 @@ def test_message_count_and_string_size_are_bounded():
 
     many = {"messages": [{"role": "user", "content": "a"}] * (MAX_MESSAGES + 1)}
     assert _refused(many) == codes.BODY_INVALID
+
+
+# ── openai.text_and_images ─────────────────────────────────────────────
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
+JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"\x00" * 8
+GIF87_BYTES = b"GIF87a" + b"\x00" * 8
+GIF89_BYTES = b"GIF89a" + b"\x00" * 8
+WEBP_BYTES = b"RIFF\x10\x00\x00\x00WEBP" + b"\x00" * 8
+
+
+def _data_url(mime: str, raw: bytes) -> str:
+    return f"data:image/{mime};base64," + base64.b64encode(raw).decode("ascii")
+
+
+PNG_URL = _data_url("png", PNG_BYTES)
+JPEG_URL = _data_url("jpeg", JPEG_BYTES)
+GIF87_URL = _data_url("gif", GIF87_BYTES)
+GIF89_URL = _data_url("gif", GIF89_BYTES)
+WEBP_URL = _data_url("webp", WEBP_BYTES)
+
+
+def _filter_images(obj) -> dict:
+    return json.loads(openai_text_and_images(json.dumps(obj).encode(), model="m"))
+
+
+def _refused_images(raw: bytes | object) -> str:
+    data = raw if isinstance(raw, bytes) else json.dumps(raw).encode()
+    with pytest.raises(BodyRefused) as exc:
+        openai_text_and_images(data, model="m")
+    return exc.value.code
+
+
+def _image_body(url, role: str = "user", *, detail=None, extra_part=None, extra_image=None, **message):
+    image = {"url": url}
+    if detail is not None:
+        image["detail"] = detail
+    if extra_image:
+        image.update(extra_image)
+    part = {"type": "image_url", "image_url": image}
+    if extra_part:
+        part.update(extra_part)
+    return {"messages": [{"role": role, "content": [part], **message}]}
+
+
+ACCEPTED_BODIES = [
+    pytest.param(_image_body(PNG_URL), id="user-png"),
+    pytest.param(_image_body(JPEG_URL, detail="auto"), id="user-jpeg-detail-auto"),
+    pytest.param(_image_body(GIF87_URL), id="user-gif87a"),
+    pytest.param(_image_body(GIF89_URL, detail="low"), id="user-gif89a-detail-low"),
+    pytest.param(_image_body(WEBP_URL, detail="high"), id="user-webp-detail-high"),
+    pytest.param({"messages": [{"role": "user", "content": [
+        {"type": "text", "text": "look"},
+        {"type": "image_url", "image_url": {"url": PNG_URL}}]}]}, id="user-text-and-image"),
+    pytest.param({"messages": [{"role": "tool", "tool_call_id": "c", "content": [
+        {"type": "image_url", "image_url": {"url": WEBP_URL, "detail": "high"}},
+        {"type": "text", "text": "look"}]}]}, id="tool-webp-and-text"),
+]
+
+
+REFUSED_BODIES = [
+    pytest.param(_image_body("http://203.0.113.9/p.png"), codes.BODY_CONTENT_REFUSED, id="http-address"),
+    pytest.param(_image_body("https://example.com/p.png"), codes.BODY_CONTENT_REFUSED, id="https-address"),
+    pytest.param(_image_body("file:///etc/passwd"), codes.BODY_CONTENT_REFUSED, id="file-address"),
+    pytest.param(_image_body(_data_url("bmp", b"BM" + b"\x00" * 8)), codes.BODY_CONTENT_REFUSED,
+                 id="other-data-type"),
+    pytest.param(_image_body("data:image/png;charset=utf-8;base64," + base64.b64encode(PNG_BYTES).decode()),
+                 codes.BODY_CONTENT_REFUSED, id="data-parameters"),
+    pytest.param(_image_body("DATA:image/png;base64," + base64.b64encode(PNG_BYTES).decode()),
+                 codes.BODY_CONTENT_REFUSED, id="uppercase-scheme"),
+    pytest.param(_image_body("data:image/PNG;base64," + base64.b64encode(PNG_BYTES).decode()),
+                 codes.BODY_CONTENT_REFUSED, id="uppercase-media-type"),
+    pytest.param(_image_body("data:image/png;BASE64," + base64.b64encode(PNG_BYTES).decode()),
+                 codes.BODY_CONTENT_REFUSED, id="uppercase-encoding"),
+    pytest.param(_image_body("data:image/png;base64," + base64.b64encode(PNG_BYTES).decode()[:4] + " "
+                             + base64.b64encode(PNG_BYTES).decode()[4:]),
+                 codes.BODY_CONTENT_REFUSED, id="whitespace-in-base64"),
+    pytest.param(_image_body("data:image/png;base64,"), codes.BODY_CONTENT_REFUSED, id="empty-picture"),
+    pytest.param(_image_body(_data_url("png", JPEG_BYTES)), codes.BODY_CONTENT_REFUSED, id="png-type-lies"),
+    pytest.param(_image_body(_data_url("jpeg", PNG_BYTES)), codes.BODY_CONTENT_REFUSED, id="jpeg-type-lies"),
+    pytest.param(_image_body(_data_url("gif", PNG_BYTES)), codes.BODY_CONTENT_REFUSED, id="gif-type-lies"),
+    pytest.param(_image_body(_data_url("webp", PNG_BYTES)), codes.BODY_CONTENT_REFUSED, id="webp-type-lies"),
+    pytest.param(_image_body("data:image/png;base64,____"), codes.BODY_CONTENT_REFUSED,
+                 id="non-standard-base64-alphabet"),
+    pytest.param(_image_body("data:image/png;base64,AAA"), codes.BODY_CONTENT_REFUSED,
+                 id="missing-base64-padding"),
+    pytest.param(_image_body("data:image/png;base64"), codes.BODY_CONTENT_REFUSED, id="no-comma"),
+    pytest.param(_image_body(" " + PNG_URL), codes.BODY_CONTENT_REFUSED, id="leading-whitespace-in-url"),
+    pytest.param(_image_body(PNG_URL, extra_part={"extra": 1}), codes.BODY_UNKNOWN_KEY,
+                 id="unknown-part-key"),
+    pytest.param(_image_body(PNG_URL, extra_image={"other": "high"}), codes.BODY_UNKNOWN_KEY,
+                 id="unknown-image-key"),
+    pytest.param(_image_body(PNG_URL, detail="original"), codes.BODY_INVALID, id="detail-invalid"),
+    pytest.param(_image_body(PNG_URL, detail="HIGH"), codes.BODY_INVALID, id="detail-uppercase"),
+    pytest.param(_image_body(PNG_URL, detail=1), codes.BODY_INVALID, id="detail-not-a-string"),
+    pytest.param({"messages": [{"role": "user", "content": [
+        {"type": "image_url", "image_url": {}}]}]}, codes.BODY_INVALID, id="url-missing"),
+    pytest.param({"messages": [{"role": "user", "content": [
+        {"type": "image_url", "image_url": "http://203.0.113.9/p.png"}]}]}, codes.BODY_INVALID,
+                 id="image-url-not-an-object"),
+    pytest.param(_image_body(123), codes.BODY_INVALID, id="url-not-a-string"),
+    pytest.param(_image_body(PNG_URL, role="system"), codes.BODY_CONTENT_REFUSED, id="image-in-system"),
+    pytest.param(_image_body(PNG_URL, role="developer"), codes.BODY_CONTENT_REFUSED, id="image-in-developer"),
+    pytest.param(_image_body(PNG_URL, role="assistant"), codes.BODY_CONTENT_REFUSED, id="image-in-assistant"),
+]
+
+
+@pytest.mark.parametrize("body", ACCEPTED_BODIES)
+def test_text_and_images_accepts_valid_bodies(body):
+    assert _filter_images(body) == {"model": "m", **body}
+
+
+@pytest.mark.parametrize("body,code", REFUSED_BODIES)
+def test_text_and_images_refuses_invalid_bodies(body, code):
+    assert _refused_images(body) == code
+
+
+@pytest.mark.parametrize("url", [PNG_URL, JPEG_URL, GIF89_URL, WEBP_URL])
+def test_the_text_only_rule_refuses_a_picture_the_other_rule_takes(url):
+    """The sealed profile's rule: sharing the parser gave it nothing."""
+    body = _image_body(url)
+    assert _filter_images(body)["messages"][0]["content"][0]["type"] == "image_url"
+    with pytest.raises(BodyRefused) as exc:
+        openai_text_only(json.dumps(body).encode(), model="m")
+    assert exc.value.code == codes.BODY_CONTENT_REFUSED
+
+
+def test_the_number_of_pictures_in_a_request_is_bounded():
+    part = {"type": "image_url", "image_url": {"url": PNG_URL}}
+    accepted = {"messages": [{"role": "user", "content": [part] * MAX_IMAGES}]}
+    assert _filter_images(accepted)["messages"][0]["content"] == [part] * MAX_IMAGES
+    refused = {"messages": [{"role": "user", "content": [part] * (MAX_IMAGES + 1)}]}
+    assert _refused_images(refused) == codes.BODY_CONTENT_REFUSED
+
+
+def test_picture_near_the_size_limit_costs_one_decode_and_one_more_byte_is_refused(monkeypatch):
+    calls = []
+    real_decode = base64.b64decode
+
+    def counted_decode(*args, **kwargs):
+        calls.append(args)
+        return real_decode(*args, **kwargs)
+
+    monkeypatch.setattr(base64, "b64decode", counted_decode)
+    near = b"\x89PNG\r\n\x1a\n" + b"\x00" * (MAX_IMAGE_BYTES - 8)
+    near_url = _data_url("png", near)
+    out = _filter_images(_image_body(near_url))
+    assert out["messages"][0]["content"][0]["image_url"]["url"] == near_url
+    assert len(calls) == 1
+    over_url = _data_url("png", near + b"\x00")
+    assert _refused_images(_image_body(over_url)) == codes.BODY_CONTENT_REFUSED
+
+
+def test_picture_refusal_never_carries_content():
+    marker = "SECRET-IMAGE-MARKER-7f3c"
+    body = _image_body(f"http://203.0.113.9/{marker}")
+    with pytest.raises(BodyRefused) as exc:
+        openai_text_and_images(json.dumps(body).encode(), model="m")
+    assert exc.value.code == codes.BODY_CONTENT_REFUSED
+    assert exc.value.args == (codes.BODY_CONTENT_REFUSED,)
+    assert marker not in str(exc.value) and marker not in repr(exc.value)

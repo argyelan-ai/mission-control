@@ -495,6 +495,23 @@ async def test_model_calls_go_to_the_places_origin_with_its_model_and_key():
         assert w.models[MODEL_B[0]].requests == []
 
 
+async def test_a_place_sends_a_picture_to_the_model_only_as_embedded_data():
+    import base64
+
+    async with place_world(model=close_delimited(sse_body(1, done=True))) as w:
+        url = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n").decode("ascii")
+        body = json.dumps({"messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": url}}]}]}).encode()
+        r = await w.send(http_request("POST", "/model/v1/chat/completions",
+                                      [("host", "x"), ("content-type", "application/json"), PLACEHOLDER], body),
+                         method="POST")
+        assert r.status == 200 and r.complete
+        sent = w.models[MODEL_A[0]].requests[-1]
+        forwarded = json.loads(sent.body)
+        assert forwarded["messages"][0]["content"][0]["image_url"]["url"] == url
+        assert forwarded["model"] == "model-a"
+
+
 async def test_a_place_cannot_reach_another_places_token_or_model_by_any_path():
     async with place_world(entries=[entry(A, TOKEN_A, key=KEY_A), entry(B, TOKEN_B, MODEL_B)]) as w:
         attempts = [
@@ -859,6 +876,23 @@ def test_mc_rules_are_exactly_the_place_token_routes():
     model = {(r.method, r.path) for r in pp.PLACE_PROFILE.upstreams["model"].rules}
     assert model == {("POST", "/v1/chat/completions"), ("GET", "/v1/models")}
     assert pp.PLACE_PROFILE.upstreams["model"].limits.total_timeout_s >= 3600
+
+
+def test_the_place_model_rule_takes_the_image_rule_and_keeps_the_body_limit():
+    chat = [r for r in pp.PLACE_PROFILE.upstreams["model"].rules
+            if r.method == "POST" and r.path == "/v1/chat/completions"]
+    assert [(r.stream, r.body) for r in chat] == [(True, "openai.text_and_images")]
+    assert pp.PLACE_PROFILE.upstreams["model"].limits.max_request_body == 16777216
+
+
+def test_the_sealed_profile_keeps_text_only_and_its_hash_is_unchanged():
+    from app.egress_proxy.profile import load_profile
+
+    sealed = load_profile("sealed.reader")
+    chat = [r for r in sealed.upstreams["model"].rules
+            if r.method == "POST" and r.path == "/v1/chat/completions"]
+    assert [(r.stream, r.body) for r in chat] == [(True, "openai.text_only")]
+    assert sealed.hash == "8f679ea198718030af507d31b323ef6b05735694f4e596d2ba361ca651865770"
 
 
 def test_the_sealed_guard_still_refuses_connect():
