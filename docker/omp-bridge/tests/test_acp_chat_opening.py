@@ -554,16 +554,34 @@ def test_asked_while_a_word_of_mcs_own_opens_the_program(chat, monkeypatch, stop
 
 def test_asked_all_the_time_it_is_tried_no_more_often(chat, monkeypatch):  # noqa: F811
     """From several devices, also at the moment the clock rings."""
-    tried = shut(chat, monkeypatch, (0.05,) * 6, soonest=30.0)
-    end = time.monotonic() + 0.8
+    tried = shut(chat, monkeypatch, soonest=30.0)
+    over, nearest = threading.Event(), []
 
     def presses():
-        while time.monotonic() < end:
+        while not over.is_set():
             opens(chat)
+            with chat.sess._lock:  # how far away is the next try at this moment?
+                if chat.sess._again is not None:
+                    nearest.append(chat.sess._rings_at - time.monotonic())
 
-    threads = [threading.Thread(target=presses) for _ in range(4)]
+    def clock():
+        """Rings six times, as the clock would, while the others press."""
+        try:
+            for _ in range(6):
+                if not _wait_until(lambda: chat.sess._again is not None and not chat.sess.state()["busy"]):
+                    break
+                with chat.sess._lock:
+                    timer = chat.sess._again
+                chat.sess._open_again(timer)
+                chat.sess.wait_idle(8)
+        finally:
+            over.set()
+
+    threads = [threading.Thread(target=presses) for _ in range(3)] + [threading.Thread(target=clock)]
     [t.start() for t in threads]
-    [t.join(5) for t in threads]
+    [t.join(30) for t in threads]
+    assert over.is_set() and not any(t.is_alive() for t in threads)
+    assert nearest and min(nearest) > 20, "asking never brings the next try forward by more than its own pause"
     assert len(tried) <= 1 + 6 + 1
     # On a slow machine a try is under way at this moment, and has it.
     assert _wait_until(lambda: [q["text"] for q in chat.sess.state()["queue"]] == ["two"])
@@ -784,8 +802,18 @@ def test_the_chats_of_an_agent_do_not_all_try_at_the_same_moment():
     assert len(pauses) > 10 and all(0.9 <= p / acp_chat.OPEN_AGAIN_S[0] <= 1.1 for p in pauses)
 
 
+def rings(chat):  # noqa: F811
+    """The clock rings now, as it would after its pause: it never rings by
+    itself here, so what happens does not depend on how busy the machine is."""
+    assert waits(chat)
+    with chat.sess._lock:
+        timer = chat.sess._again
+    chat.sess._open_again(timer)
+    assert chat.sess.wait_idle(8)
+
+
 def test_every_outage_has_all_its_tries(chat, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (0.05, 0.05))
+    monkeypatch.setattr(acp_chat, "OPEN_AGAIN_S", (60.0, 60.0))
     real = chat.sess._new_client
     for _ in range(2):
         chat.child().dies()
@@ -793,6 +821,8 @@ def test_every_outage_has_all_its_tries(chat, monkeypatch):  # noqa: F811
         for text in ("x", "waits"):
             chat.sess.prompt(text, origin="operator")
             assert chat.sess.wait_idle(8)
+        for _try in range(2):  # the two of the clock; the third opening of the outage works
+            rings(chat)
         assert _wait_until(lambda: chat.sess.state()["queue"] == [] and not chat.sess.state()["busy"]) and _notices(chat) == 0
         monkeypatch.setattr(chat.sess, "_new_client", real)
 
