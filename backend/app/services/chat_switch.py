@@ -720,8 +720,11 @@ async def _request_locked(session: AsyncSession, chat: Chat, *, harness: str, ru
 
 async def _place_switch_locked(session: AsyncSession, chat: Chat, *, harness: str, runtime: Any,
                                model: str | None) -> dict[str, Any]:
+    from app.config import settings
     from app.services import places
 
+    if not settings.places_per_chat:
+        raise SwitchError(409, "place_off")  # as a send: nothing is written, no place is touched
     if harness != chat.harness:
         raise SwitchError(409, "in_a_place")  # a place runs omp only
     reason = places.place_cannot_reach(runtime)

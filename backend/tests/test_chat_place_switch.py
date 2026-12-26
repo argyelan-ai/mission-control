@@ -379,3 +379,12 @@ async def test_a_new_place_has_its_runtimes_window_in_its_environment(rig):
     await _on(rig)
     run = next(c for c in rig.docker.calls if c[0] == "run")
     assert "OMP_CONTEXT_WINDOW=131072" in run and any(a.startswith("OMP_MAX_TOKENS=") for a in run), run
+
+
+async def test_with_places_switched_off_it_is_refused_as_a_send(rig, monkeypatch):
+    await _on(rig)
+    monkeypatch.setattr(settings, "places_per_chat", False)
+    calls = len(rig.docker.calls)
+    r = await _switch(rig, model="model-b")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "place_off", r.text
+    assert (await _chat(rig)).model is None and len(rig.docker.calls) == calls
