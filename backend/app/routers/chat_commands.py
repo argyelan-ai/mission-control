@@ -35,7 +35,7 @@ from app.services import agent_chat_input as chat_input
 from app.services import chat_attachment_shelf, chat_messages, chat_record, chat_stops
 from app.services.acp_chat_transport import AcpChatUnreachableError, headless_chat_kind, transport_for
 from app.services.chat_core import home, read
-from app.services.chat_place import Place, Refused, place_of
+from app.services.chat_place import Place, Refused, place_of, reaching, ready, refusal
 from app.services.chat_reset_audit import CHAT_SESSION_RESET_EVENT, actor_label, actor_of
 from app.services.claude_chat_runner import MAX_WARM_CHATS, ClaudeChatRunnerError
 from app.services.reference_cleanup import CHAT_DRAFT
@@ -156,11 +156,17 @@ async def send_message(
             logger.exception("message %s not stored", message_id)
             raise _no("not_stored") from exc
     if sent.new_chat is None:
-        return {"messageId": message_id, "duplicate": sent.duplicate, "delivery": sent.delivery}
+        return {"messageId": message_id, "duplicate": sent.duplicate, "delivery": sent.delivery, **_place_of(sent)}
     response.status_code = 201
     if not sent.duplicate:
         await _record_new_chat(session, place, sent, actor_of(current_user, request))
     return {"messageId": message_id, "duplicate": sent.duplicate, "newChat": sent.new_chat}
+
+
+def _place_of(sent: chat_messages.Sent) -> dict[str, Any]:
+    """A chat's own place that was not ready: what it is doing (ADR-121).
+    The message is stored all the same."""
+    return {"place": sent.place} if sent.place is not None else {}
 
 
 async def _record_new_chat(session: AsyncSession, place: Place, sent: chat_messages.Sent, who: dict[str, Any]) -> None:
@@ -183,7 +189,7 @@ async def send_again(message_id: uuid.UUID, place: Place = Depends(acting_on)) -
     lost or whose turn broke off. ``duplicate``: it is on its way or done."""
     async with _said_as_a_code(place):
         sent = await chat_messages.again(place, str(message_id))
-    return {"messageId": str(message_id), "duplicate": sent.duplicate, "delivery": sent.delivery}
+    return {"messageId": str(message_id), "duplicate": sent.duplicate, "delivery": sent.delivery, **_place_of(sent)}
 
 
 @router.get("/messages/{message_id}")
@@ -288,23 +294,36 @@ async def _stop(place: Place, body: CancelBody) -> dict[str, Any]:
                 raise Refused("unsupported")  # nobody can say which turn runs
             await chat_input.send_keys(place.agent, ["Escape"], **place.chat_kw)
             return {"withdrawn": [], "kept": []}
-        transport = transport_for(place.agent, **place.chat_kw)
-        async with database.async_session_maker() as session:
-            state = await read.state_of(session, place.chat)
-            back = take_back is not False and await chat_messages.anything_waits(session, place.chat.id)
-        if state["canStop"] == "no" and body.turn is None:
-            # The document is a moment behind: a message sent just now may
-            # have begun a turn it does not know yet. The daemon knows.
-            now = await transport.state()
-            if not (now.get("busy") or now.get("queue") or now.get("opening") or back):
-                raise Refused("nothing_running")
-        if take_back is not False or body.turn is not None:
-            withdrawn, kept, lost, not_stopped = await chat_messages.stop_and_take_back(
-                place, take_back, body.turn, others)
-            return {**({"stopped": False, "reason": not_stopped} if not_stopped else {}),
-                    "withdrawn": withdrawn, "kept": kept, **({"lost": lost} if isinstance(take_back, list) else {}),
-                    **({"ignored": ignored} if ignored else {})}
-        await transport.cancel()
+        # A Stop never starts a place; it waits only for a hand over, never
+        # for an answer (the hold of a send ends when the daemon has it).
+        async with reaching(place, wake=False) as outcome:
+            if not ready(outcome):
+                if outcome.status != "asleep":
+                    raise refusal(outcome)
+                said = await chat_messages.stop_asleep(place, take_back, body.turn, others)
+                return {**said, **({"ignored": ignored} if ignored else {})}
+            return await _stop_running(place, body, take_back, others, ignored)
+
+
+async def _stop_running(place: Place, body: CancelBody, take_back: bool | list[str], others: list[str] | None,
+                        ignored: int) -> dict[str, Any]:
+    transport = transport_for(place.agent, **place.chat_kw)
+    async with database.async_session_maker() as session:
+        state = await read.state_of(session, place.chat)
+        back = take_back is not False and await chat_messages.anything_waits(session, place.chat.id)
+    if state["canStop"] == "no" and body.turn is None:
+        # The document is a moment behind: a message sent just now may
+        # have begun a turn it does not know yet. The daemon knows.
+        now = await transport.state()
+        if not (now.get("busy") or now.get("queue") or now.get("opening") or back):
+            raise Refused("nothing_running")
+    if take_back is not False or body.turn is not None:
+        withdrawn, kept, lost, not_stopped = await chat_messages.stop_and_take_back(
+            place, take_back, body.turn, others)
+        return {**({"stopped": False, "reason": not_stopped} if not_stopped else {}),
+                "withdrawn": withdrawn, "kept": kept, **({"lost": lost} if isinstance(take_back, list) else {}),
+                **({"ignored": ignored} if ignored else {})}
+    await transport.cancel()
     return {"withdrawn": [], "kept": []}
 
 
@@ -313,7 +332,9 @@ async def open_now(place: Place = Depends(acting_on)) -> dict[str, Any]:
     """The program of this chat does not start, and it is tried again after a
     pause (``state.notOpen.nextTry``): the next try comes now. How it went
     says the state. 409 ``nothing_to_open``: no try is waited for."""
-    async with _said_as_a_code(place):
+    async with _said_as_a_code(place), reaching(place, wake=False) as outcome:
+        if not ready(outcome):
+            raise Refused("nothing_to_open")  # its program does not run: no try is waited for
         try:
             await chat_input.open_now(place.agent, **place.chat_kw)
         except chat_input.AcpChatRefusedError as exc:
@@ -343,7 +364,9 @@ async def answer(key: str, body: AnswerBody, place: Place = Depends(acting_on)) 
         raise _no("conflict")  # no such request is open
     if body.content is not None and len(json.dumps(body.content, ensure_ascii=False).encode()) > _MAX_ANSWER_BYTES:
         raise _no("bad_answer")
-    async with _said_as_a_code(place):
+    async with _said_as_a_code(place), reaching(place, wake=False) as outcome:
+        if not ready(outcome):
+            raise Refused("conflict")  # its program does not run: no request is open
         try:
             await chat_input.answer_elicitation(
                 place.agent, question.group(1), body.action, body.content, seen=body.question, **place.chat_kw)
@@ -361,7 +384,9 @@ async def set_mode(body: ModeBody, place: Place = Depends(acting_on)) -> dict[st
     """Switches to one of ``state.mode.options``. 409 ``agent_busy`` while a
     turn runs or a question is open, ``unsupported`` for a mode this chat
     does not offer."""
-    async with _said_as_a_code(place):
+    async with _said_as_a_code(place), reaching(place, wake=True) as outcome:
+        if not ready(outcome):
+            raise refusal(outcome)
         try:
             await chat_input.set_mode(place.agent, body.mode, **place.chat_kw)
         except ValueError as exc:
@@ -404,6 +429,9 @@ async def set_effort(body: EffortBody, place: Place = Depends(acting_on)) -> dic
     async with _said_as_a_code(place):
         if chat_input.headless_chat_kind(place.agent) is None:
             raise Refused("unsupported")  # else it would be typed into a terminal
+    async with _said_as_a_code(place), reaching(place, wake=True) as outcome:
+        if not ready(outcome):
+            raise refusal(outcome)
         try:
             await chat_input.set_effort(place.agent, body.level, **place.chat_kw)
         except ValueError as exc:
@@ -466,6 +494,12 @@ async def attach(
     return await store_attachment(place, file, session)
 
 
+def _a_picture(contents: bytes, declared: str | None) -> bool:
+    from app.services.chat_media import sniff_mime
+
+    return (declared or "").lower().startswith("image/") or sniff_mime(contents) is not None
+
+
 async def store_attachment(place: Place, file: UploadFile, session: AsyncSession) -> dict[str, Any]:
     """The upload of :func:`attach`, also for a chat that is not made yet: the
     file belongs to the agent, not to a chat."""
@@ -476,6 +510,8 @@ async def store_attachment(place: Place, file: UploadFile, session: AsyncSession
     contents = await file.read()
     if not contents:
         raise _no("empty_file")
+    if place.place_id is not None and _a_picture(contents, file.content_type):
+        raise _no("images_unsupported")  # before it is stored: a place's way out takes no picture yet
     try:
         ref = await store_reference(
             session, contents=contents, filename=file.filename or "", mime=file.content_type,

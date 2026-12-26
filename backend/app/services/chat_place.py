@@ -16,8 +16,8 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -38,6 +38,7 @@ REFUSALS: dict[str, int] = {
     "chat_gone": 404, "chat_record_disabled": 404, "message_unknown": 404, "no_workspace": 404,
     "chat_archived": 409, "unsupported": 409, "agent_refused": 409, "agent_busy": 409, "chats_busy": 409, "nothing_running": 409, "turn_over": 409, "turn_not_alone": 409,
     "nothing_to_open": 409,
+    "place_off": 409, "place_waiting": 409, "place_deferred": 409, "place_failed": 409, "images_unsupported": 409,
     "conflict": 409, "attachments_unsupported": 409, "attachment_not_delivered": 409, "already_running": 409, "too_early": 409, "outcome_unknown": 409, "message_id_conflict": 409, "message_withdrawn": 409, "queue_full": 409, "question_changed": 409, "question_gone": 409, "chat_paused": 409,
     "too_large": 413, "unsupported_file": 415,
     "bad_request": 422, "bad_answer": 422, "empty_file": 422, "empty": 422, "bad_text": 422, "too_long": 422,
@@ -111,8 +112,8 @@ _HELD: ContextVar[tuple[_Hold, ...]] = ContextVar("chat_place_held", default=())
 
 @contextmanager
 def _holding(place_id: uuid.UUID) -> Iterator[None]:
-    """Only inside ``places.PlaceManager.holding`` with the outcome ``ready``
-    (P6 step 3); until then only tests take it."""
+    """Only in :func:`reaching`, inside the manager's lock of the place with
+    the outcome ``ready``."""
     hold = _Hold(place_id)
     token = _HELD.set((*_HELD.get(), hold))
     try:
@@ -159,6 +160,62 @@ class _HeldPlaceTransport(DockerCtlTransport):
         return super()._request(op, payload)
 
 
+@asynccontextmanager
+async def reaching(place: Place, *, wake: bool, wait: bool = True) -> AsyncIterator[Any]:
+    """Seam B (ADR-121 §2): the one way to the program of a chat's place.
+    An agent's chat: ``None``, and nothing else happens. A chat's own place:
+    the manager's ``Outcome`` with the place's lock held for the block; only
+    with ``ready`` may the block reach the place (:func:`place_transport`).
+    ``wake``: a send starts or unpauses it (``PlaceManager.holding``); else
+    it is only looked at and never woken (``asleep``). The block is a hand
+    over, never a whole answer: the turn keeps the place on by itself
+    (the daemon says it is busy). ``wait=False``: ``refused``/``locked`` at
+    once while another holds it. Never nested: a lock is held once."""
+    if place.place_id is None:
+        yield None
+        return
+    from app.services import places
+
+    manager = places.manager()
+    opened = manager.holding(place.place_id, wait=wait) if wake else manager.looking(place.place_id, wait=wait)
+    async with opened as outcome:
+        if outcome.status != "ready":
+            yield outcome
+            return
+        with _holding(place.place_id):
+            yield outcome
+
+
+def ready(outcome: Any) -> bool:
+    """The program can be reached: an agent's, or a place that is held ready."""
+    return outcome is None or outcome.status == "ready"
+
+
+def refusal(outcome: Any) -> Refused:
+    """A command that needs the program, and the place cannot give it now.
+    Nothing was done, for certain."""
+    status, reason = outcome.status, outcome.reason
+    if status == "waiting":
+        return Refused("place_waiting", working=outcome.working)
+    if status == "deferred":
+        return Refused("place_deferred")
+    if status == "failed":
+        return Refused("place_failed", **({"why": reason} if reason else {}))
+    if status == "disabled":
+        return Refused("place_off")
+    if status == "gone":
+        return Refused("chat_gone")
+    return Refused("agent_busy")  # locked: another holds it right now
+
+
+def outcome_said(outcome: Any) -> dict[str, Any] | None:
+    """What a send answers beside the delivery when the place was not ready."""
+    if ready(outcome):
+        return None
+    return {"status": outcome.status, **({"reason": outcome.reason} if outcome.reason else {}),
+            **({"working": outcome.working} if outcome.working is not None else {})}
+
+
 #: How long the word of an agent's program about itself is good enough to show.
 _SAID_FOR_S = 5.0
 _said: dict[uuid.UUID, tuple[float, frozenset[str]]] = {}
@@ -166,7 +223,12 @@ _said: dict[uuid.UUID, tuple[float, frozenset[str]]] = {}
 
 async def confirms_ids(agent: Any) -> bool:
     """Does the program that runs *now* confirm a message by its id? An
-    agent's image can be older than what its harness is declared to do."""
+    agent's image can be older than what its harness is declared to do.
+    A chat's own place: its daemon, asked live while the place is held
+    (there is no state file before its first start)."""
+    if place_id_of(agent) is not None:
+        said_now = await place_transport(agent).state()
+        return isinstance(said_now, dict) and said_now.get("messageIds") is True
     return "messageIds" in await _says(agent)
 
 

@@ -75,6 +75,17 @@ when the file is attached. Nothing is stored or sent then. The type in the line 
 - **409** `message_id_conflict` · `message_withdrawn` · `queue_full`; **422** `empty` · `too_long` · `bad_text` ·
   `attachment_unknown` · `install_blocked` · `session_command_blocked`.
 
+A chat with a place of its own (ADR-121) is the same, with three differences. The message is stored first; then
+the place is started or woken, and only then are its files copied into its folder. A picture is refused with
+`images_unsupported` before anything is stored, when it is attached and when it is sent (the place's way out takes no
+picture yet). When the place is not ready, the answer is **200** with the message stored and
+`"place": {"status": "waiting" | "deferred" | "failed" | "disabled", "reason"?, "working"?}` beside the delivery:
+`waiting` (all places are working; `working` says how many) and `deferred` (MC or Docker cannot start it now) leave
+the message with MC, and it goes out by itself, once and in its order, as soon as the place can take it; after `failed`
+and `disabled` it is `lost` (`place_failed`, `place_off`) and can be sent again. Whoever reaches the place sends
+everything that waited before, oldest first, so a later message never overtakes an earlier one. With places switched
+off, a chat that has a place refuses to send with `place_off`, and nothing is stored.
+
 ### `POST /messages/{id}/again`
 
 "Try again", without a body: the server uses the words and files it has. For a message that is `lost`, or whose turn
@@ -369,6 +380,11 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `conflict` | answer | "already answered" |
 | 409 | `attachments_unsupported` | attachments, send, again: this chat's place has no folder MC can put a file in (a sealed place) | remove the files; the words can go alone |
 | 409 | `attachment_not_delivered` | send, again: the file is there, but its copy cannot be made in the agent's folder (a full disk, something of the agent's at its name) | keep the files, change or try later |
+| 409 | `images_unsupported` | attachments, send, again: a chat with a place of its own takes no picture yet | remove the picture; the words and other files can go |
+| 409 | `place_off` | send, mode, effort: places are switched off, and this chat has one (`again` marks the message `lost` with `place_off` instead) | nothing is stored; read the chat, or continue in a new one |
+| 409 | `place_waiting` | mode, effort; `working` is beside it | all places are working: try again when one is done (a message waits by itself instead) |
+| 409 | `place_deferred` | mode, effort | MC or Docker cannot start the place now: try again in a moment |
+| 409 | `place_failed` | mode, effort; `why` can be beside it | the chat's place does not start: say so; a message can be sent again |
 | 409 | `already_running` | take back | nothing: the agent has it |
 | 409 | `too_early` | dismiss | nothing yet: the message can still arrive; offer it again after a minute |
 | 409 | `outcome_unknown` | take back; `text` and `attachments` are beside it | offer the text for the field, and say that the agent may have it already |

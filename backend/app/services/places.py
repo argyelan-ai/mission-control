@@ -419,13 +419,32 @@ class PlaceManager:
             return outcome
 
     @asynccontextmanager
-    async def holding(self, place_id: uuid.UUID) -> AsyncIterator[Outcome]:
-        """The place ready and its lock held while the caller sends (P6)."""
+    async def holding(self, place_id: uuid.UUID, *, wait: bool = True) -> AsyncIterator[Outcome]:
+        """The place ready and its lock held while the caller sends (P6).
+        ``wait=False``: ``refused``/``locked`` at once when another holds it."""
         if not self._enabled():
             yield Outcome("disabled")
             return
-        async with self._locks.place(place_id):
+        async with self._locks.place(place_id, wait=wait) as got:
+            if not got:
+                yield Outcome("refused", "locked")
+                return
             yield await self._ensure_on_locked(place_id)
+
+    @asynccontextmanager
+    async def looking(self, place_id: uuid.UUID, *, wait: bool = True) -> AsyncIterator[Outcome]:
+        """Its lock, and ``ready`` only when it is on; never starts or
+        unpauses it (``asleep``). Under the lock nobody pauses or stops it,
+        so the row says what is true. For what only asks or stops (P6)."""
+        if not self._enabled():
+            yield Outcome("disabled")
+            return
+        async with self._locks.place(place_id, wait=wait) as got:
+            if not got:
+                yield Outcome("refused", "locked")
+                return
+            row = await self._row(place_id)
+            yield Outcome("gone") if row is None else Outcome("ready") if row.state == "on" else Outcome("asleep")
 
     async def _ensure_on_locked(self, place_id: uuid.UUID) -> Outcome:
         row = await self._row(place_id)
@@ -795,9 +814,17 @@ class PlaceManager:
         await self._set(place_id, state=now)
         logger.warning("place_ended_by_itself place=%s now=%s", place_id, now)
 
+    async def hand_over_waiting(self) -> None:
+        """What MC took for a place that was not ready goes out (P6)."""
+        if not self._enabled():
+            return
+        from app.services import chat_messages
+
+        await chat_messages.hand_over_waiting()
+
     async def run_forever(self, interval: float) -> None:  # pragma: no cover - worker loop
         while True:
-            for step in (self.reconcile, self.quiet_tick):
+            for step in (self.reconcile, self.quiet_tick, self.hand_over_waiting):
                 try:
                     await step()
                 except Exception:  # noqa: BLE001 — one bad round never ends the loop
