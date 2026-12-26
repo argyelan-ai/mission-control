@@ -15,6 +15,7 @@ import pytest
 from sqlmodel import select
 
 from app.config import settings
+from app.models.chat_place import ChatPlace
 from app.models.chat_record import Chat, ChatMove
 from app.services import chat_compare, chat_record
 from app.services.chat_core import handover, shadow
@@ -82,7 +83,7 @@ async def test_every_reason_has_a_way_out():
     reasons = {"core_is_not_on", "chat_gone", "chat_deleted", "no_agent", "chat_archived", "agent_busy", "went_on",
                "compare_running", "compare_not_clean", "session_not_known", "current_session_not_known", "nothing_to_move",
                "old_copy_incomplete", "numbers_do_not_add_up", "move_unknown", "message_waits", "copy_ids_changed",
-               "turn_open"}
+               "turn_open", "in_a_place"}
     assert reasons == set(handover.WAY_OUT)
 
 
@@ -128,6 +129,19 @@ async def test_chat_gone_and_no_agent_say_what_is(place, capsys):
         await s.commit()
     out = await says_no(capsys, "there", lone.id, "no_agent")
     assert "works as before" in out
+
+
+async def test_a_chat_with_a_computer_of_its_own_moves_neither_way(place, capsys):
+    """It has no copy of today's writers (ADR-121): nothing to come from, nothing to go back to."""
+    chat = await moved_case(place)
+    async with _db() as s:
+        own = ChatPlace()
+        s.add(own)
+        await s.commit()
+    await _set(chat.id, place_id=own.id)
+    await says_no(capsys, "there", chat.id, "in_a_place")
+    await _set(chat.id, core_since=utcnow())
+    assert "stays as it is" in await says_no(capsys, "back", chat.id, "in_a_place")
 
 
 async def test_agent_busy(place, capsys):
