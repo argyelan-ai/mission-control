@@ -288,6 +288,13 @@ OMP_STREAM_IDLE_TIMEOUT_ENV: dict[str, str] = {
 }
 
 
+def runs_in_a_place(harness: str | None) -> bool:
+    """Whether a chat of this harness can have a place of its own (ADR-121).
+    A place runs the omp image with its chat daemon (``OMP_DRIVER=acp``)
+    whatever the fleet's default driver is."""
+    return (harness or "") == "omp"
+
+
 def omp_driver_for(harness: str | None) -> str:
     """Which driver the omp bridge runs for this harness: ``"acp"`` | ``"native"``.
 

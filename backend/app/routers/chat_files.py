@@ -342,8 +342,15 @@ def listing_root(folders: _ChatFolders) -> Path | None:
 async def chat_folders(chat: Any, agent: Any, session: AsyncSession) -> _ChatFolders:
     """Where THIS chat works: its own workspace and the folder its own
     session recorded — never another chat's session. Synchronous listing
-    still goes through the same ``listing_root`` guard."""
+    still goes through the same ``listing_root`` guard.
+
+    A chat with a place of its own lists nothing here yet: its folder is the
+    place's (ADR-121 §7, read without following a link), never the workspace
+    of the agent it was begun on, and its session's recorded folder is the
+    place's word (P6, Files)."""
     runtime = agent.agent_runtime
+    if getattr(chat, "place_id", None) is not None or getattr(agent, "place_id", None) is not None:
+        return _ChatFolders(runtime=runtime, root=None, cwd=None, session_dir=None, boundary=None, running_task=None)
     # A chat that has not started yet has no folder of its own: it will begin in the agent's.
     raw = chat.workspace_path or agent.workspace_path
     root = workspace_diff.resolve_workspace_path(raw) if raw else None

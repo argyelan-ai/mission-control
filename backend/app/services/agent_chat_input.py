@@ -1122,7 +1122,9 @@ async def send_text(agent, text: str, *, origin: str | None = None,
             _raise_for_acp_refusal(answer.get("error"), slug, answer)
             return None
         duplicate = answer.get("duplicate") is True
-        if not duplicate:
+        if not duplicate and getattr(agent, "place_id", None) is None:
+            # Keyed by agent: a chat's own place (whose stand-in carries the id
+            # of the agent it was begun on) is never that agent's anchor (ADR-121).
             note_sent(str(getattr(agent, "id", "") or slug), text)
         if reset_command and not duplicate:
             # The agent's OWN ``/new``/``/clear``: it runs it, MC records who

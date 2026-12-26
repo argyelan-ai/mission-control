@@ -107,6 +107,8 @@ WAY_OUT = {
     "no_agent": "Only a chat that began with an agent has anything of the chat core's. This one stays with today's writers "
                 "and works as before.",
     "chat_archived": "Take the chat out of the archive first.",
+    "in_a_place": "A chat with a computer of its own is the chat core's from its first line, and has no copy of today's "
+                  "writers to go back to. It stays as it is.",
     "agent_busy": "Wait until the agent's turn has ended, answer its question, or press Stop. Then run the command again.",
     "turn_open": "An answer of the agent began and has no end. If the agent still works, wait for its end, or press Stop. "
                  "If it ended without one (its program stopped or crashed), the program's next start closes it: start the "
@@ -373,6 +375,8 @@ async def hand_over(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
                 raise CannotMove("no_agent")
             if chat.core_since is not None:
                 return None
+            if chat.place_id is not None:
+                raise CannotMove("in_a_place")
             if chat.archived_at is not None:
                 raise CannotMove("chat_archived")
             agent_id = chat.legacy_agent_id
@@ -782,6 +786,9 @@ async def take_back(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
         chat = await db.get(Chat, chat_id)
         if chat is None or chat.purged_at is not None:
             raise CannotMove("chat_gone")
+        if chat.place_id is not None:
+            # Its journal is all there is of it; today's copies are its agent's (ADR-121).
+            raise CannotMove("in_a_place")
         # ``writer`` says who writes, so it counts, whatever the chat says.
         rows = (await db.execute(select(_sessions.c.id, _sessions.c.native_session_id).where(
             _sessions.c.chat_id == chat_id, _sessions.c.writer == write.CORE))).all()

@@ -71,7 +71,7 @@ from typing import Any, Protocol
 import httpx
 
 from app.config import settings
-from app.services.harness_compat import omp_driver_for
+from app.services.harness_compat import omp_driver_for, runs_in_a_place
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +157,11 @@ class AcpChatUnreachableError(Exception):
     answered and refused."""
 
 
+class PlaceNotHeldError(AcpChatUnreachableError):
+    """A chat's place (ADR-121) was to be reached outside its lock: refused
+    before anything was sent (``chat_place.place_transport``)."""
+
+
 class ChatTransport(Protocol):
     """The operations of the control channel. Each returns the
     daemon's answer as a ``dict`` (incl. ``ok:false``) or raises
@@ -233,6 +238,9 @@ def headless_chat_kind(agent) -> str | None:
     runtime = getattr(agent, "agent_runtime", None)
     harness = getattr(agent, "harness", None)
 
+    if getattr(agent, "place_id", None) is not None:
+        # A chat's own place (ADR-121) runs the omp image with OMP_DRIVER=acp.
+        return "acp-docker" if runs_in_a_place(harness) else None
     if runtime == "cli-bridge" and harness == "omp" and omp_driver_for(harness) == "acp":
         return "acp-docker"
     if runtime == "host" and harness == "hermes" and settings.hermes_driver == "acp":
@@ -273,7 +281,12 @@ class DockerCtlTransport:
 
     @classmethod
     def for_agent(cls, agent, chat_id: str | None = None) -> "DockerCtlTransport":
-        """The transport of ``agent``'s container, sealed or not."""
+        """The transport of ``agent``'s container, sealed or not; of a chat's
+        own place through its one builder (``chat_place.place_transport``)."""
+        if getattr(agent, "place_id", None) is not None:
+            from app.services.chat_place import place_transport
+
+            return place_transport(agent, chat_id)
         return cls(agent.slug, chat_id=chat_id, **sealed_kw(agent))
 
     def _request(self, op: str, payload: dict[str, Any] | None) -> tuple[list[str], bytes | None]:
@@ -522,6 +535,10 @@ def transport_for(agent, chat_id: str | None = None) -> ChatTransport:
     module level, the other way round would be a cycle."""
     from app.services.agent_chat_input import InputNotSupportedError, _target_kind
 
+    if getattr(agent, "place_id", None) is not None:
+        from app.services.chat_place import place_transport
+
+        return place_transport(agent, chat_id)
     kind = _target_kind(agent)
     if kind == "acp-docker":
         kw = sealed_kw(agent)
@@ -531,6 +548,10 @@ def transport_for(agent, chat_id: str | None = None) -> ChatTransport:
     if kind == "acp-http":
         return HttpCtlTransport()
     raise InputNotSupportedError()
+
+
+#: A place's state file is read up to this size (the daemon's is a few KB).
+_PLACE_STATE_MAX_BYTES = 4 * 1024 * 1024
 
 
 def read_acp_chat_state(agent) -> dict | None:
@@ -558,7 +579,17 @@ def read_acp_chat_state(agent) -> dict | None:
     if newest is None:
         return None
     try:
-        parsed = json.loads(newest.read_text(encoding="utf-8", errors="replace"))
+        if getattr(agent, "place_id", None) is not None:
+            # What a place wrote is hostile to the host (ADR-121 §7): no link.
+            from app.services.open_below import open_below
+
+            with open_below(root, newest) as fh:
+                raw = fh.read(_PLACE_STATE_MAX_BYTES + 1)
+            if len(raw) > _PLACE_STATE_MAX_BYTES:
+                return None
+            parsed = json.loads(raw.decode("utf-8", errors="replace"))
+        else:
+            parsed = json.loads(newest.read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError):
         logger.warning("acp chat: Zustandsdatei unlesbar: %s", newest, exc_info=True)
         return None
@@ -571,9 +602,12 @@ def read_further_chat_state(agent, chat_id: str) -> dict | None:
     ``acp-chat-state.json`` (``docker/omp-bridge/acp_chat_pool.py``), next
     to that chat's files — never into the agent's own state file, which
     :func:`read_acp_chat_state` reads. A chat whose session never opened
-    has none yet. Blocking I/O; never raises."""
+    has none yet. Blocking I/O; never raises. A chat's own place has no
+    further chats."""
     from app.services.omp_chat import further_chat_state_file, resolve_transcript_dir
 
+    if getattr(agent, "place_id", None) is not None:
+        return None
     root = resolve_transcript_dir(agent)
     if root is None:
         return None

@@ -129,6 +129,7 @@ class ChatLiveManager:
                 or getattr(chat, "deleted_at", None) is not None
                 or chat.agent_default
                 or chat.legacy_agent_id != getattr(agent, "id", None)
+                or getattr(chat, "place_id", None) is not None  # its journal has it (ADR-121)
                 or chat.owner_user_id != owner
             ):
                 raise _ChatGone()

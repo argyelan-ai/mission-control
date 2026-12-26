@@ -288,7 +288,9 @@ async def stream_record_chat(
     ``/chat/stream``)."""
     _require_enabled()
     chat = await chat_record.get_chat(session, current_user, chat_id)
-    if chat is None or chat.archived_at is not None or chat.agent_default or chat.legacy_agent_id is None:
+    # A chat with a place of its own streams on the core's stream only (its journal, ADR-121).
+    if (chat is None or chat.archived_at is not None or chat.agent_default or chat.legacy_agent_id is None
+            or chat.place_id is not None):
         raise HTTPException(status_code=404, detail="Chat not found")
     from app.models.agent import Agent
 
@@ -565,8 +567,7 @@ async def _close_claude_chat(agent, chat) -> None:
 async def _stop_omp_chat(agent, chat) -> None:
     from app.services import acp_chat_transport
 
-    transport = acp_chat_transport.DockerCtlTransport(
-        agent.slug, chat_id=str(chat.id), **acp_chat_transport.sealed_kw(agent))
+    transport = acp_chat_transport.transport_for(agent, chat_id=str(chat.id))
     await transport.queue_clear()
     await transport.cancel()
 
@@ -590,12 +591,12 @@ async def _stop_chat_process(session: AsyncSession, chat) -> None:
     prompt cancelled on the agent's chat daemon. The session files stay, so
     a restore resumes the chat. Best effort: a container that cannot be
     reached runs nothing, so the delete goes through either way."""
-    from app.models.agent import Agent
+    from app.services.chat_place import program_of
 
     supported, stop = _chat_stoppers().get(chat.harness or "", (None, None))
     if stop is None or not chat.legacy_agent_id:
         return
-    agent = await session.get(Agent, chat.legacy_agent_id)
+    agent = await program_of(session, chat)
     if agent is None or not getattr(agent, "slug", None) or not supported(agent):
         return
     try:
@@ -823,7 +824,8 @@ async def _own_chat(session: AsyncSession, caller, chat_id: uuid.UUID):
     """A chat on the calling agent's harness — any other chat is 404, so an
     agent cannot probe or move another agent's record. A place token
     (ADR-121 §5) owns only the one chat whose ``place_id`` is its place,
-    whatever the path says; the agent rule does not apply to it. Deleted
+    whatever the path says; the agent rule does not apply to it, and no agent
+    owns a chat that has a place, even the one it was begun on. Deleted
     chats are gone for both, archived ones stay, as for agents before."""
     from app.models.chat_place import ChatPlace
     from app.models.chat_record import Chat
@@ -832,7 +834,8 @@ async def _own_chat(session: AsyncSession, caller, chat_id: uuid.UUID):
     if isinstance(caller, ChatPlace):
         owner_ok = chat is not None and chat.place_id == caller.id
     else:
-        owner_ok = chat is not None and chat.legacy_agent_id == caller.id
+        # A chat with a place of its own is its place's, never its agent's.
+        owner_ok = chat is not None and chat.legacy_agent_id == caller.id and chat.place_id is None
     if not owner_ok or chat.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Chat not found")
     return chat

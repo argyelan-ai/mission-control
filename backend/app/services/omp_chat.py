@@ -204,6 +204,14 @@ def resolve_transcript_dir(agent) -> Path | None:
     Duck-typed on ``agent.slug`` / ``agent.agent_runtime`` /
     ``agent.harness`` so that tests can pass a simple stub.
     """
+    place_id = getattr(agent, "place_id", None)
+    if place_id is not None:
+        # A chat's own place (ADR-121 §7): its sessions folder on the host.
+        if getattr(agent, "harness", None) != HARNESS:
+            return None
+        from app.services.places import place_root
+
+        return place_root() / str(place_id) / "omp"
     slug = getattr(agent, "slug", None)
     if not slug:
         return None

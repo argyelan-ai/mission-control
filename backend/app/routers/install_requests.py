@@ -141,7 +141,8 @@ async def create_install_request(
     # 3b. Chat coupling: only a chat of the requester itself.
     if body.chat_id is not None:
         chat = await session.get(Chat, body.chat_id)
-        if chat is None or chat.legacy_agent_id != requester.id:
+        # A chat with a place of its own is not the agent's (ADR-121).
+        if chat is None or chat.legacy_agent_id != requester.id or chat.place_id is not None:
             raise HTTPException(
                 status.HTTP_404_NOT_FOUND,
                 f"Chat {body.chat_id} not found among your own chats",

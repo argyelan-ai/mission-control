@@ -61,6 +61,16 @@ STOP_WAIT_S = 10
 WATCH_S = 60
 PLACE_UID = 999  # the image's agent user (docker/omp-bridge/Dockerfile, measured)
 _RUNTIME_ENV_KEYS = ("OMP_CONTEXT_WINDOW", "OMP_MAX_TOKENS", "OMP_THINKING_BUDGET")
+#: A place's container is ``PREFIX + <place id>``; the chat path builds it
+#: from this and the chat's ``place_id`` only (``chat_place``).
+PREFIX = "mc-place-"
+
+
+def place_root() -> Path:
+    """The host folder of every place: ``<root>/<id>/{work,omp,files}`` (ADR-121 §7)."""
+    from app.services.fs_roots import mc_home
+
+    return mc_home() / "places"
 
 
 @dataclass(frozen=True)
@@ -165,7 +175,7 @@ class PlaceManager:
                  redis: Callable[[], Awaitable[Any]] | None = None, clock: Callable[[], datetime] = now_utc,
                  monotonic: Callable[[], float] = time.monotonic, sleep=asyncio.sleep,
                  enabled: Callable[[], bool] = lambda: settings.places_per_chat,
-                 prefix: str = "mc-place-", label: str = "mc.place", extra_labels: tuple[str, ...] = (),
+                 prefix: str = PREFIX, label: str = "mc.place", extra_labels: tuple[str, ...] = (),
                  sockets_volume: str = "mc-place-sockets", installer: dict[str, Any] | None = None) -> None:
         if redis is None:
             from app.redis_client import get_redis as redis
@@ -786,7 +796,7 @@ def manager() -> PlaceManager:
         from app.services.fs_roots import mc_home
 
         _manager = PlaceManager(sessions=lambda: AsyncSession(engine, expire_on_commit=False),
-                                locks=locks_for(engine), root=mc_home() / "places",
+                                locks=locks_for(engine), root=place_root(),
                                 keys_root=mc_home() / "place-keys", image=OMP_IMAGE)
     return _manager
 

@@ -79,7 +79,7 @@ async def open_chat(db: AsyncSession, chat_id: uuid.UUID) -> bool:
     real = (
         await db.execute(
             text(
-                "SELECT title, harness, legacy_agent_id, agent_default, deleted_at, purged_at, cleared_at "
+                "SELECT title, harness, legacy_agent_id, place_id, agent_default, deleted_at, purged_at, cleared_at "
                 "FROM public.chats WHERE id = :id"
             ),
             {"id": chat_id},
@@ -91,11 +91,11 @@ async def open_chat(db: AsyncSession, chat_id: uuid.UUID) -> bool:
     if chat is None:
         await db.execute(
             text(
-                "INSERT INTO chats (id, title, harness, legacy_agent_id, agent_default) "
-                "VALUES (:id, :title, :harness, :legacy_agent_id, false) ON CONFLICT DO NOTHING"
+                "INSERT INTO chats (id, title, harness, legacy_agent_id, place_id, agent_default) "
+                "VALUES (:id, :title, :harness, :legacy_agent_id, :place_id, false) ON CONFLICT DO NOTHING"
             ),
             {"id": chat_id, "title": real["title"], "harness": real["harness"],
-             "legacy_agent_id": real["legacy_agent_id"]},
+             "legacy_agent_id": real["legacy_agent_id"], "place_id": real["place_id"]},
         )
         chat = (await db.exec(select(Chat).where(Chat.id == chat_id))).one()
     marks = {k: real[k] for k in ("deleted_at", "purged_at", "cleared_at")}
@@ -120,7 +120,9 @@ async def goes_along(chat_id: uuid.UUID, native_session_id: str, path: str) -> N
     which could then never be moved. Never raises: the record goes on."""
     elsewhere = text(
         "SELECT 1 FROM chat_sessions s JOIN chats c ON c.id = s.chat_id WHERE s.native_session_id = :native "
-        "AND s.chat_id <> :id AND c.legacy_agent_id = (SELECT legacy_agent_id FROM public.chats WHERE id = :id) LIMIT 1")
+        "AND s.chat_id <> :id AND c.legacy_agent_id = (SELECT legacy_agent_id FROM public.chats WHERE id = :id) "
+        # Neither way between an agent's chats and a chat's own place (ADR-121).
+        "AND c.place_id IS NOT DISTINCT FROM (SELECT place_id FROM public.chats WHERE id = :id) LIMIT 1")
     try:
         async with shadow_session() as db:
             if (await db.execute(elsewhere, {"native": native_session_id, "id": chat_id})).first() is not None \
@@ -143,8 +145,10 @@ async def open_session(db: AsyncSession, chat_id: uuid.UUID, native_session_id: 
             .join(Chat, Chat.id == ChatSession.chat_id)
             .where(
                 ChatSession.native_session_id == native_session_id,
-                # Another agent's session of the same name is another session.
+                # Another agent's session of the same name is another session,
+                # and so is one of a chat's own place (ADR-121).
                 Chat.legacy_agent_id.is_not_distinct_from(chat.legacy_agent_id),
+                Chat.place_id.is_not_distinct_from(chat.place_id),
             )
         )
     ).first()
