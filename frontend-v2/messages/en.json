@@ -7226,6 +7226,15 @@
       "take": "Take it here"
     },
     "paused": "This chat is paused: nothing can be sent right now. What you type stays here.",
+    "place": {
+      "starting": "Starting the computer for this chat …",
+      "installing": "Installing programs …",
+      "full": "All {count} computers are busy. Your message is sent as soon as one is free.",
+      "failed": "The computer for this chat does not start.",
+      "failedKept": "The computer for this chat does not start. Your message is kept.",
+      "disabled": "Computers for chats are switched off. You can read here, but not write.",
+      "gone": "The computer for this chat no longer exists."
+    },
     "busy": {
       "limit": "{count, plural, one {Only # chat} other {Only # chats}} of this agent can work at once.",
       "some": "No more chats of this agent can work at once.",

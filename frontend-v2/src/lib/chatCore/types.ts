@@ -212,6 +212,17 @@ export interface LivePart {
 
 export type Known = "yes" | "no" | "unknown";
 
+/** The chat's own computer (ADR-121): what MC knows of it from its notes. */
+export interface ChatPlace {
+  state: "new" | "starting" | "on" | "paused" | "off" | "failed" | "disabled" | "gone";
+  waiting: number;
+  full: boolean | null;
+  working: number | null;
+  github: boolean;
+  renewedAt: string | null;
+  installing: { since: string } | null;
+}
+
 /** Only `confirmed` may be shown as the state. */
 export interface Confirmed<T> {
   requested?: T | null;
@@ -261,6 +272,8 @@ export interface ChatStateDoc {
   /** The part of the server this chat belongs to is switched off: nothing can
    *  be sent, for nobody. Stop and taking back work. */
   paused?: boolean;
+  /** Only in a chat with a computer of its own (ADR-121). */
+  place?: ChatPlace | null;
   /** `false`: something of this chat is missing (its `gap` entries). */
   record?: { complete: boolean } | null;
   /** What the harness can do (ADR-117 §9). `messageIds`: does it confirm the

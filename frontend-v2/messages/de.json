@@ -7226,6 +7226,15 @@
       "take": "Hierher holen"
     },
     "paused": "Dieser Chat ist angehalten: Zurzeit lässt sich nichts senden. Was du schreibst, bleibt hier.",
+    "place": {
+      "starting": "Der Computer für diesen Chat startet …",
+      "installing": "Programme werden installiert …",
+      "full": "Alle {count} Computer sind belegt. Deine Nachricht geht raus, sobald einer frei ist.",
+      "failed": "Der Computer für diesen Chat startet nicht.",
+      "failedKept": "Der Computer für diesen Chat startet nicht. Deine Nachricht bleibt erhalten.",
+      "disabled": "Computer für Chats sind ausgeschaltet. Du kannst hier lesen, aber nicht schreiben.",
+      "gone": "Den Computer für diesen Chat gibt es nicht mehr."
+    },
     "busy": {
       "limit": "{count, plural, one {Nur # Chat dieses Agenten kann} other {Nur # Chats dieses Agenten können}} gleichzeitig arbeiten.",
       "some": "Mehr Chats dieses Agenten können nicht gleichzeitig arbeiten.",
