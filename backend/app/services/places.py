@@ -73,15 +73,22 @@ def place_root() -> Path:
     return mc_home() / "places"
 
 
-async def no_place_for(s: AsyncSession, harness: str | None, runtime_id: uuid.UUID | None) -> str | None:
-    """Why a new chat of the chat core on this harness and runtime gets no
-    place of its own; ``None``: it gets one. The guard must be able to reach
-    the runtime's model (the checks of :meth:`PlaceManager._entry`), else the
-    place could never answer. The caller asks only while places are on."""
+async def no_place_for(s: AsyncSession, agent: Any) -> str | None:
+    """Why a new chat of the chat core begun on ``agent`` gets no place of
+    its own; ``None``: it gets one. A sealed agent's chats stay sealed: a
+    place has a way out to the internet (ADR-110). The guard must be able to
+    reach the runtime's model (the checks of :meth:`PlaceManager._entry`),
+    else the place could never answer. The caller asks only while places
+    are on. Asked once, when the chat is made: an agent sealed later does not
+    change a chat that has its place already."""
     from app.models.runtime import Runtime
+    from app.services.chat_record import harness_name
     from app.services.harness_compat import runs_in_a_place
     from app.services.sealed_places import SealedPlaceError, model_origin
 
+    if getattr(agent, "sealed", False) is True:
+        return "agent_is_sealed"
+    harness, runtime_id = harness_name(agent), getattr(agent, "runtime_id", None)
     if not runs_in_a_place(harness):
         return "harness_has_no_place"
     runtime = await s.get(Runtime, runtime_id) if runtime_id is not None else None

@@ -72,12 +72,12 @@ async def test_a_new_chat_of_the_core_gets_a_place_of_its_own(client, switches, 
     assert chat.title == "Chat", "a name only MC knows it gave: the agent's would look given by hand once it is gone"
 
 
-@pytest.fixture(params=["harness", "no_runtime", "far_runtime", "not_core"])
+@pytest.fixture(params=["harness", "no_runtime", "far_runtime", "sealed", "not_core"])
 def case(request):
     return request.param
 
 
-async def test_any_other_chat_is_made_as_before_and_says_why(client, switches, asked, make_agent, case):
+async def test_any_other_chat_is_made_as_before_and_says_why(client, switches, asked, make_agent, make_board, case):
     runtime = await make_runtime()
     if case == "far_runtime":
         async with _db() as s:
@@ -85,8 +85,10 @@ async def test_any_other_chat_is_made_as_before_and_says_why(client, switches, a
             far.endpoint = "https://models.example.com/v1"
             s.add(far)
             await s.commit()
+    sealed = {"sealed": True, "board_id": (await make_board(slug="s")).id, "scopes": ["tasks:read"]} \
+        if case == "sealed" else {}
     agent = await make_agent(name="A", slug="a", harness="claude" if case == "harness" else "omp",
-                             runtime_id=None if case == "no_runtime" else runtime.id)
+                             runtime_id=None if case == "no_runtime" else runtime.id, **sealed)
     r = await client.post(CHATS, json={"agentId": str(agent.id), "core": case != "not_core"}, headers=await _admin())
     assert r.status_code == 201, r.text
     assert (await _chat(r.json()["id"])).place_id is None
@@ -95,7 +97,7 @@ async def test_any_other_chat_is_made_as_before_and_says_why(client, switches, a
         assert "place" not in r.json() and asked == []
         return
     why = {"harness": "harness_has_no_place", "no_runtime": "no_runtime",
-           "far_runtime": "runtime_not_reachable_for_places"}[case]
+           "far_runtime": "runtime_not_reachable_for_places", "sealed": "agent_is_sealed"}[case]
     assert r.json()["place"] == {"own": False, "why": why}
     assert asked == ["a"], "made as before: its program is asked"
 

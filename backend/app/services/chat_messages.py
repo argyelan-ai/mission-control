@@ -607,8 +607,9 @@ async def _send_to_place(place: Place, user: Any, message_id: str, text: str, at
 
 async def _new_place_chat(db: AsyncSession, user: Any, place: Place, row: ChatSentMessage, text: str) -> Sent | None:
     """``/new`` and ``/clear`` in a chat with a place of its own: a new chat,
-    begun on the same agent, with a place of its own; this one stays as it
-    is, files and all. Its place is never reached for it."""
+    begun on the same agent, with a place of its own when the agent can
+    still have one; this one stays as it is, files and all. Its place is
+    never reached for it."""
     from app.models.agent import Agent
     from app.services import chat_record, places
     from app.services.agent_chat_input import _acp_session_reset_command
@@ -616,10 +617,19 @@ async def _new_place_chat(db: AsyncSession, user: Any, place: Place, row: ChatSe
     reset = await _acp_session_reset_command(place.agent, text)
     if reset is None or reset[2]:
         return None  # an ordinary message, or the harness's own command
+    from app.services.acp_chat_chats import further_chats_supported
+
     agent = await db.get(Agent, place.chat.legacy_agent_id) if place.chat.legacy_agent_id else None
-    if agent is None or await places.no_place_for(db, chat_record.harness_name(agent), agent.runtime_id) is not None:
+    if agent is None:
         raise Refused("unsupported")  # never end this conversation instead
-    chat = await chat_record.create_chat(db, user, agent, core=True, place=True)
+    if await places.no_place_for(db, agent) is None:
+        chat = await chat_record.create_chat(db, user, agent, core=True, place=True)
+    elif further_chats_supported(agent):
+        # The agent can have no place now (sealed since, say): the new chat
+        # is made as a ``/new`` makes it in an agent's chat.
+        chat = await chat_record.create_chat(db, user, agent)
+    else:
+        raise Refused("unsupported")
     row.new_chat_id, row.state, row.reason = chat.id, "ended", "answered"
     db.add(row)
     return Sent(delivery_of(row), False, await chat_record.chat_view(db, chat), f"/{reset[0]}")

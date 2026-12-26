@@ -17,6 +17,7 @@ from sqlmodel import func, select
 
 from app import database
 from app.config import settings
+from app.models.runtime import Runtime
 from app.models.chat_place import ChatPlace
 from app.models.chat_record import Chat, ChatSentMessage
 from app.models.reference_file import ReferenceFile
@@ -405,3 +406,21 @@ async def test_new_in_a_place_chat_opens_a_chat_with_a_place_of_its_own(rig):
         fresh = await s.get(Chat, uuid.UUID(r.json()["newChat"]["id"]))
     assert fresh.place_id is not None and fresh.place_id != rig.place and fresh.core_since is not None
     assert rig.docker.calls == [] and rig.daemon.ops == [], "nothing of this chat's place is reached for it"
+
+
+async def test_new_in_a_place_chat_whose_agent_can_have_none_now_opens_a_chat_without_one(rig):
+    """Its runtime moved where no guard reaches: the new chat is made as in
+    an agent's chat. (An agent is never sealed later: only when it is made.)
+    The chat that has its place keeps it: it was asked once, when it was made."""
+    async with _db() as s:
+        runtime = await s.get(Runtime, rig.agent.runtime_id)
+        runtime.endpoint = "https://models.example.com/v1"
+        s.add(runtime)
+        await s.commit()
+    r = await rig.send("/new")
+    assert r.status_code == 201, r.text
+    async with _db() as s:
+        fresh = await s.get(Chat, uuid.UUID(r.json()["newChat"]["id"]))
+        this = await s.get(Chat, rig.chat.id)
+    assert fresh.place_id is None and fresh.legacy_agent_id == rig.agent.id
+    assert this.place_id == rig.place

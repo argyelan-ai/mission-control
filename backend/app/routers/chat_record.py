@@ -159,7 +159,7 @@ async def create_record_chat(
     if body.core and settings.places_per_chat and settings.chat_core_mode == "on":
         from app.services.places import no_place_for
 
-        why_not = await no_place_for(session, chat_record.harness_name(agent), agent.runtime_id)
+        why_not = await no_place_for(session, agent)
     if body.core and why_not is not None:
         if settings.chat_core_mode != "on":
             raise HTTPException(status_code=409, detail={"reason": "core_is_not_on"})
