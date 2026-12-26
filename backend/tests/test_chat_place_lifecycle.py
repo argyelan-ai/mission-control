@@ -404,6 +404,28 @@ async def test_a_place_whose_chat_is_not_purged_never_goes(rig, tmp):
     assert (await row(rig.place)) is not None and rig.manager.name(rig.place) in rig.docker.containers
 
 
+async def test_a_chat_that_names_the_place_meanwhile_keeps_its_row(rig, tmp, monkeypatch):
+    """Asked again right before the row goes: a chat written while the
+    container went keeps it (a later start makes the container again)."""
+    await _on(rig)
+    async with _db() as s:
+        await s.delete(await s.get(Chat, rig.chat.id))
+        await s.commit()
+    await _made_long_ago(rig)
+    removed = rig.manager._remove
+
+    async def named_meanwhile(place_id):
+        await removed(place_id)
+        async with _db() as s:
+            s.add(Chat(title="again", harness="omp", runtime_id=rig.runtime.id, place_id=place_id,
+                       core_since=utcnow(), next_seq=1, pinned=False, agent_default=False))
+            await s.commit()
+
+    monkeypatch.setattr(rig.manager, "_remove", named_meanwhile)
+    await rig.manager.settle_chats()
+    assert (await row(rig.place)) is not None
+
+
 async def test_a_young_place_no_chat_names_stays_for_the_round(rig, tmp):
     """What no chat names yet may be a create under way."""
     await _on(rig)

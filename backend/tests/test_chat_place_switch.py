@@ -14,6 +14,7 @@ from sqlmodel import select
 from app.config import settings
 from app.models.chat_place import ChatPlace
 from app.models.chat_record import Chat, ChatEvent, ChatSession
+from app.models.runtime import Runtime
 from app.services import chat_record, chat_switch, place_tokens, places
 from app.services.chat_core import stream
 from tests.place_fakes import MODEL_ID, make_runtime, row
@@ -262,12 +263,16 @@ async def test_a_list_that_did_not_go_out_is_put_right_by_the_next_reconcile(rig
 
 
 async def test_another_harness_stays_refused(rig):
+    """A place runs omp: moving the chat to another harness stays ``in_a_place``."""
     await _on(rig)
+    async with _db() as s:
+        claude = Runtime(slug="rt-claude", display_name="Cloud", runtime_type="anthropic",
+                         endpoint="https://api.anthropic.com", model_identifier="claude-x", enabled=True)
+        s.add(claude)
+        await s.commit()
     r = await rig.client.post(SWITCH.format(rig.chat.id), headers=rig.auth,
-                              json={"harness": "claude", "runtimeId": None})
-    assert r.status_code in (400, 409), r.text
-    if r.status_code == 409:
-        assert r.json()["detail"]["code"] == "in_a_place"
+                              json={"harness": "claude", "runtimeId": str(claude.id)})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "in_a_place", r.text
     assert (await _chat(rig)).harness == "omp"
 
 

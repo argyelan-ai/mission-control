@@ -368,7 +368,8 @@ def test_without_an_answer_the_last_start_counts_and_it_says_so(mc, tmp_path):
     mc.answer = (200, json.dumps({"model": "model-b", "contextWindow": 65536, "maxTokens": None,
                                   "thinkingBudget": 0}).encode())
     first, _ = _settings(mc, tmp_path)
-    for answer in ((503, b"{}"), (200, b"not json"), (200, b"x" * 5000), (404, b'{"model": "model-c"}')):
+    too_long = json.dumps({"model": "model-c", "pad": "x" * 5000}).encode()
+    for answer in ((503, b"{}"), (200, b"not json"), (200, too_long), (404, b'{"model": "model-c"}')):
         mc.answer = answer
         again, said = _settings(mc, tmp_path)
         assert again == first, answer
