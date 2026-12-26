@@ -7227,9 +7227,9 @@
     },
     "paused": "Dieser Chat ist angehalten: Zurzeit lässt sich nichts senden. Was du schreibst, bleibt hier.",
     "place": {
-      "starting": "Der Computer für diesen Chat startet …",
+      "starting": "Sein Computer startet …",
       "installing": "Programme werden installiert …",
-      "full": "Alle {count} Computer sind belegt. Deine Nachricht geht raus, sobald einer frei ist.",
+      "full": "Wartet auf einen freien Computer. {count} Chats arbeiten, dieser startet von selbst.",
       "disk": "Der Speicherplatz ist fast voll. Deine Nachricht geht raus, sobald wieder Platz ist.",
       "diskUnknown": "Der freie Speicherplatz lässt sich gerade nicht lesen. Deine Nachricht wartet und geht von selbst raus.",
       "failed": "Der Computer für diesen Chat startet nicht.",

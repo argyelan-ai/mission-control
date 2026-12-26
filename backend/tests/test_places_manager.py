@@ -99,8 +99,18 @@ async def test_full_house_with_nothing_to_turn_off_waits(rig):
     assert (await row(new)).state == "off"
 
 
-@pytest.mark.parametrize("reason", [place_disk.HOST_LOW, place_disk.DOCKER_LOW])
-async def test_a_low_disk_waits_before_reserving_and_evicts_nothing(rig, monkeypatch, reason):
+@pytest.fixture(params=[place_disk.HOST_LOW, place_disk.DOCKER_LOW])
+def low_disk(request):
+    return request.param
+
+
+@pytest.fixture(params=[place_disk.HOST_LOW, place_disk.DOCKER_LOW, place_disk.UNKNOWN])
+def disk_refusal(request):
+    return request.param
+
+
+async def test_a_low_disk_waits_before_reserving_and_evicts_nothing(rig, monkeypatch, low_disk):
+    reason = low_disk
     manager, docker, daemon, guard, clock, runtime = rig
     ids = []
     for _ in range(places.PLACE_LIMIT):
@@ -149,8 +159,8 @@ async def test_a_place_that_is_on_or_paused_is_not_refused_for_the_disk(rig):
     assert asked == [], "a paused place only wakes"
 
 
-@pytest.mark.parametrize("reason", [place_disk.HOST_LOW, place_disk.DOCKER_LOW, place_disk.UNKNOWN])
-async def test_a_renewal_is_refused_for_the_disk_with_its_container_still_there(rig, reason):
+async def test_a_renewal_is_refused_for_the_disk_with_its_container_still_there(rig, disk_refusal):
+    reason = disk_refusal
     manager, docker, daemon, guard, clock, runtime = rig
     (pid,) = await _on(manager, runtime)
     name = manager.name(pid)

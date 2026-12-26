@@ -203,12 +203,18 @@ async def test_a_full_house_keeps_the_message_and_the_worker_sends_it_once(rig):
     assert (await _row(rig.chat.id, mid)).state == "queued"
 
 
-@pytest.mark.parametrize("problem, said", [
+@pytest.fixture(params=[
     (place_disk.HOST_LOW, {"status": "waiting", "reason": place_disk.HOST_LOW}),
     (place_disk.DOCKER_LOW, {"status": "waiting", "reason": place_disk.DOCKER_LOW}),
     (place_disk.UNKNOWN, {"status": "deferred", "reason": "disk_unknown"}),
 ])
-async def test_a_message_kept_for_the_disk_goes_out_by_itself_once_there_is_room(rig, problem, said):
+def no_room(request):
+    """What the disk check says, and what the send answers for it."""
+    return request.param
+
+
+async def test_a_message_kept_for_the_disk_goes_out_by_itself_once_there_is_room(rig, no_room):
+    problem, said = no_room
     rig.manager._disk = lambda _path: problem
     mid = str(uuid.uuid4())
     r = await rig.send("wait for the disk", mid)

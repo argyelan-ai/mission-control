@@ -7227,9 +7227,9 @@
     },
     "paused": "This chat is paused: nothing can be sent right now. What you type stays here.",
     "place": {
-      "starting": "Starting the computer for this chat …",
+      "starting": "Starting its computer …",
       "installing": "Installing programs …",
-      "full": "All {count} computers are busy. Your message is sent as soon as one is free.",
+      "full": "Waiting for a free computer. {count} chats are working, this one starts by itself.",
       "disk": "The disk is almost full. Your message is sent as soon as there is room again.",
       "diskUnknown": "Free disk space cannot be read right now. Your message waits and is sent by itself.",
       "failed": "The computer for this chat does not start.",
