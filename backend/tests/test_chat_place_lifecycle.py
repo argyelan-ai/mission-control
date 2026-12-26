@@ -346,7 +346,7 @@ async def test_a_delete_that_breaks_off_on_the_disk_keeps_its_row_for_the_round(
 
 async def test_the_workers_loop_runs_the_round(rig, monkeypatch):
     ran = []
-    for step in ("reconcile", "quiet_tick", "hand_over_waiting", "settle_chats"):
+    for step in ("reconcile", "quiet_tick", "hand_over_waiting", "settle_chats", "follow_switches"):
         async def record(step=step):
             ran.append(step)
         monkeypatch.setattr(rig.manager, step, record)
@@ -357,7 +357,7 @@ async def test_the_workers_loop_runs_the_round(rig, monkeypatch):
     monkeypatch.setattr(places.asyncio, "sleep", stop)
     with pytest.raises(asyncio.CancelledError):
         await rig.manager.run_forever(60)
-    assert "settle_chats" in ran
+    assert "settle_chats" in ran and "follow_switches" in ran
 
 
 async def test_a_place_no_chat_names_any_more_goes_in_the_round(rig, tmp):
@@ -502,16 +502,6 @@ async def test_a_mac_that_slept_for_an_hour_is_no_hour_of_silence(rig):
     assert (await row(rig.place)).state == "off", "ten observed minutes after the sleep"
 
 
-async def test_too_few_asks_are_no_silence(rig):
-    await _on(rig)
-    _silent(rig)
-    await _ticks(rig, [0, 5, 5])
-    assert (await row(rig.place)).state == "off"
-    await _on_again(rig)
-    await _ticks(rig, [0, 11])
-    assert (await row(rig.place)).state == "on", "two asks are no observation"
-
-
 async def _on_again(rig) -> None:
     _silent(rig, False)
     await rig.manager.ensure_on(rig.place)
@@ -529,6 +519,7 @@ async def test_docker_that_does_not_answer_is_no_silent_daemon(rig, monkeypatch)
     monkeypatch.setattr(rig.manager, "_inspect", no_docker)
     await _ticks(rig, [0, 4, 4, 4, 4])
     assert (await row(rig.place)).state == "on"
+    assert not await rig.redis.exists(rig.manager._silent_key(rig.place)), "nothing counted"
 
 
 async def test_a_redis_that_does_not_answer_counts_nothing(rig, monkeypatch):

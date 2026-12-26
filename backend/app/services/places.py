@@ -61,11 +61,10 @@ READY_TRIES = 2
 READY_WAIT_S = 30.0
 TURN_END_WAIT_S = 300.0
 #: A daemon that does not answer (ADR-121 §2, P6): silent once MC asked it
-#: at least ``SILENT_ASKS`` times in a row while its container ran, over
-#: ``SILENT_S`` at least, never with more than ``SILENT_GAP_S`` between two
-#: asks (a Mac that slept for an hour is no hour of silence).
+#: in a row while its container ran, over ``SILENT_S`` at least and never with
+#: more than ``SILENT_GAP_S`` between two asks: three asks at least, and a Mac
+#: that slept for an hour is no hour of silence.
 SILENT_S = 600
-SILENT_ASKS = 3
 SILENT_GAP_S = 300
 LIVE = ("running", "paused", "restarting")  # Docker's words for a container that is there
 STOP_WAIT_S = 10
@@ -414,8 +413,9 @@ class PlaceManager:
 
     async def _still_silent(self, place_id: uuid.UUID) -> bool:
         """One more ask without an answer, while its container runs. True
-        once it has been silent long enough (``SILENT_S``). Docker that does
-        not answer, or Redis, counts nothing."""
+        once it has been silent long enough (``SILENT_S``); the start of a
+        start (``_ready``) asks too, and its answer clears it. Docker that
+        does not answer, or Redis, counts nothing."""
         try:
             doc = await self._inspect(place_id)
         except _Fail:
@@ -427,16 +427,14 @@ class PlaceManager:
         try:
             redis = await self._redis()
             seen = await redis.hgetall(self._silent_key(place_id))
-            first, last, count = (float(seen.get("first", 0)), float(seen.get("last", 0)), int(seen.get("count", 0)))
-            if not count or now - last > SILENT_GAP_S or now < last:
-                first, count = now, 0
-            count += 1
-            await redis.hset(self._silent_key(place_id), mapping={"first": now if count == 1 else first,
-                                                                  "last": now, "count": count})
+            first, last = float(seen.get("first", 0)), float(seen.get("last", 0))
+            if not seen or now - last > SILENT_GAP_S or now < last:
+                first = now  # a new row of asks
+            await redis.hset(self._silent_key(place_id), mapping={"first": first, "last": now})
             await redis.expire(self._silent_key(place_id), SILENT_S * 6)
         except Exception:  # noqa: BLE001
             return False
-        return count >= SILENT_ASKS and now - first >= SILENT_S
+        return now - first >= SILENT_S
 
     def _silenced_key(self, place_id: uuid.UUID) -> str:
         return f"mc:place:silenced:{place_id}"
@@ -710,7 +708,6 @@ class PlaceManager:
         else:
             raise _Fail("not_ready")
         await self._set(place_id, state=then, image=image_id, last_used_at=self._clock())
-        await self._heard(place_id)
         logger.info("place_started place=%s seconds=%.1f renewed=%s from=%s",
                     place_id, self._mono() - began, renewed, previous)
         return Outcome("ready", "renewed" if renewed else None)
