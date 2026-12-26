@@ -366,6 +366,20 @@ async def test_with_places_off_a_place_chat_stores_nothing(rig, monkeypatch):
     assert rig.docker.calls == []
 
 
+async def test_with_places_off_a_known_message_is_a_duplicate_as_everywhere(rig, monkeypatch):
+    """A phone that repeats after a lost answer must not hear "nothing was stored"."""
+    mid = str(uuid.uuid4())
+    first = await rig.send("hello", mid)
+    assert first.status_code == 200, first.text
+    monkeypatch.setattr(settings, "places_per_chat", False)
+    again = await rig.send("hello", mid)
+    assert again.status_code == 200, again.text
+    assert again.json()["duplicate"] is True and again.json()["delivery"] == first.json()["delivery"]
+    other = await rig.send("other words", mid)
+    assert other.status_code == 409 and other.json()["detail"]["reason"] == "message_id_conflict"
+    assert rig.daemon.prompts() == [mid]
+
+
 # ── pictures and /new ────────────────────────────────────────────────────
 
 

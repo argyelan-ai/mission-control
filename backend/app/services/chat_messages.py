@@ -574,9 +574,17 @@ def _is_image(file: ReferenceFile) -> bool:
 
 
 async def _send_to_place(place: Place, user: Any, message_id: str, text: str, attachments: list[uuid.UUID]) -> Sent:
-    if not settings.places_per_chat:
-        raise Refused("place_off")  # nothing is stored: it could never go out
     chat_id, program = place.chat.id, place.agent
+    if not settings.places_per_chat:
+        async with database.async_session_maker() as db:
+            row = await find(db, chat_id, message_id)
+            if row is None:
+                raise Refused("place_off")  # nothing is stored: it could never go out
+            # A repeat after a lost answer hears what it heard the first time.
+            if row.state != WITHDRAWN and (row.text != text or [a["id"] for a in row.attachments] != [
+                    str(i) for i in attachments]):
+                raise Refused("message_id_conflict")
+            return await _known(db, row)
     async with database.async_session_maker() as db:
         files = await _files(db, program, attachments)
         if any(_is_image(f) for f in files):

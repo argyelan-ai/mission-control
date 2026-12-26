@@ -84,7 +84,8 @@ picture yet). When the place is not ready, the answer is **200** with the messag
 the message with MC, and it goes out by itself, once and in its order, as soon as the place can take it; after `failed`
 and `disabled` it is `lost` (`place_failed`, `place_off`) and can be sent again. Whoever reaches the place sends
 everything that waited before, oldest first, so a later message never overtakes an earlier one. With places switched
-off, a chat that has a place refuses to send with `place_off`, and nothing is stored.
+off, a chat that has a place refuses to send with `place_off`, and nothing is stored; an id the server has
+already is answered as a duplicate, as everywhere.
 
 ### `POST /messages/{id}/again`
 
