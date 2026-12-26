@@ -903,7 +903,7 @@ async def pin_native_session(session: AsyncSession, chat: Chat, native_session_i
     native = native_session_id or ""
     if not re.match(NATIVE_ID_PATTERN, native):
         raise ChatRecordInvalid("bad_native_session_id")
-    if chat.agent_default or chat.legacy_agent_id is None:
+    if chat.agent_default or chat.legacy_agent_id is None and chat.place_id is None:
         raise ChatRecordConflict("default_chat")
     if chat.native_session_id == native:
         return 0
@@ -919,7 +919,9 @@ async def pin_native_session(session: AsyncSession, chat: Chat, native_session_i
         if _has_pending_switch(pending):
             raise ChatRecordConflict("switch_pending")
         raise ChatRecordConflict("already_pinned")
-    owner = await pinned_chat_id(session, chat.legacy_agent_id, native)
+    # A chat with a place of its own whose agent is gone: no other chat can
+    # name a session of its place (ADR-121).
+    owner = await pinned_chat_id(session, chat.legacy_agent_id, native) if chat.legacy_agent_id else None
     if owner is not None and owner != chat.id:
         raise ChatRecordConflict("pinned_by_other_chat")
     chat.native_session_id = native

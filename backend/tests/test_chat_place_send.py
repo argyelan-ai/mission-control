@@ -43,6 +43,8 @@ class ChatDaemon:
         #: arrives, and its answer is lost on the way back
         self.down: set[str] = set()
         self.in_prompt = asyncio.Event()
+        #: what the prompt of one id meets: an exception, or the answer
+        self.answers: dict[str, object] = {}
 
     def prompts(self, message_id: str | None = None) -> list[str]:
         return [p.get("messageId") for op, p in self.ops if op == "prompt" and message_id in (None, p.get("messageId"))]
@@ -62,6 +64,11 @@ class ChatDaemon:
                 await self.slow.wait()
             if "opening" in self.down:
                 return {"ok": False, "error": "chat_opening"}
+            meets = self.answers.get(message_id)
+            if isinstance(meets, BaseException):
+                raise meets
+            if isinstance(meets, dict):
+                return meets
             if message_id in self.delivered:
                 return {"ok": True, "duplicate": True, "delivery": self.delivered[message_id]}
             self.delivered[message_id] = {"state": "queued", "attempt": 1}
@@ -468,3 +475,209 @@ async def test_new_in_a_place_chat_whose_agent_can_have_none_now_opens_a_chat_wi
         this = await s.get(Chat, rig.chat.id)
     assert fresh.place_id is None and fresh.legacy_agent_id == rig.agent.id
     assert this.place_id == rig.place
+
+
+async def _stored_with(rig, mid: str, ref: ReferenceFile | None = None, state: str | None = None) -> None:
+    """A message MC has taken and not handed over: one of a backend that
+    died, or one MC took before it looked at the bytes."""
+    files = [{"id": str(ref.id), "name": ref.original_name, "size": ref.size, "mime": ref.mime}] if ref else []
+    async with _db() as s:
+        s.add(ChatSentMessage(chat_id=rig.chat.id, message_id=mid, text="see", origin="operator", state=state,
+                              reason="refused" if state else None, accepted_at=utcnow(), asked_at=utcnow(),
+                              attachments=files))
+        await s.commit()
+
+
+# ── the order, and an earlier one nobody knows about ─────────────────────
+
+
+async def test_an_earlier_message_with_no_known_end_is_never_overtaken(rig):
+    """Its hand over failed for a reason nobody knows: the round ends there,
+    and the message sent now waits with MC behind it."""
+    for meets, reason in ((RuntimeError("something nobody expected"), "earlier_waiting"),
+                          (AcpChatUnreachableError("no answer to this one"), "daemon_unreachable")):
+        rig.daemon.answers.clear()
+        earlier, later = str(uuid.uuid4()), str(uuid.uuid4())
+        await _stored_with(rig, earlier)
+        rig.daemon.answers[earlier] = meets
+        r = await rig.send("later", later)
+        assert r.status_code == 200, r.text
+        assert r.json().get("place") == {"status": "deferred", "reason": reason}, (r.text, rig.daemon.ops)
+        assert r.json()["delivery"]["state"] == "accepted"
+        assert rig.daemon.prompts(later) == [], "never before the earlier one"
+        assert (await _row(rig.chat.id, earlier)).state is None and (await _row(rig.chat.id, later)).state is None
+        await rig.manager.hand_over_waiting()  # the worker meets the same: it stops there too
+        assert rig.daemon.prompts(later) == []
+        del rig.daemon.answers[earlier]
+        await rig.manager.hand_over_waiting()
+        assert rig.daemon.order[-2:] == [earlier, later], "both, in their order"
+
+
+async def test_a_certain_no_for_an_earlier_message_lets_the_next_one_go(rig):
+    earlier, later = str(uuid.uuid4()), str(uuid.uuid4())
+    await _waiting(rig, earlier)
+    rig.daemon.answers[earlier] = {"ok": False, "error": "refused"}
+    r = await rig.send("later", later)
+    assert r.status_code == 200 and "place" not in r.json(), r.text
+    assert r.json()["delivery"]["state"] == "queued"
+    gone = await _row(rig.chat.id, earlier)
+    assert (gone.state, gone.reason) == ("lost", "refused"), "it can be sent again"
+    assert rig.daemon.order == [later]
+
+
+async def test_a_daemon_that_keeps_no_ids_gets_nothing_while_an_earlier_one_waits(rig):
+    """The earlier one may have reached it before MC stopped: given again,
+    it would run twice. So nothing goes out, and the person is told why."""
+    earlier, later = str(uuid.uuid4()), str(uuid.uuid4())
+    await _waiting(rig, earlier)
+    rig.daemon.keeps_ids = False
+    rig.daemon.answers[earlier] = AcpChatUnreachableError("never asked")  # a hand over would show here
+    r = await rig.send("later", later)
+    assert r.status_code == 409 and r.json()["detail"]["reason"] == "earlier_unproven", r.text
+    assert await _row(rig.chat.id, later) is None, "nothing is stored"
+    assert rig.daemon.prompts() == [] and (await _row(rig.chat.id, earlier)).state is None
+
+
+async def test_a_daemon_that_keeps_no_ids_gets_only_the_message_sent(rig):
+    """Sent again (``again``) with nothing earlier: that one goes, and what
+    came after it stays with MC."""
+    first, later = str(uuid.uuid4()), str(uuid.uuid4())
+    r = await rig.send("first", first)
+    assert r.status_code == 200, r.text
+    async with _db() as s:
+        stored = await chat_messages.find(s, rig.chat.id, first)
+        stored.state, stored.reason = "lost", "refused"
+        s.add(stored)
+        await s.commit()
+    rig.daemon.delivered.pop(first)
+    await _stored_with(rig, later)
+    rig.daemon.keeps_ids = False
+    again = await rig.client.post(f"{rig.url}/messages/{first}/again", headers=rig.auth)
+    assert again.status_code == 200, again.text
+    assert again.json()["delivery"]["state"] == "queued"
+    assert rig.daemon.prompts(later) == [] and (await _row(rig.chat.id, later)).state is None
+
+
+# ── places switched off, a place that is gone ────────────────────────────
+
+
+async def test_switched_off_what_waits_is_lost_and_can_be_taken_back(rig, monkeypatch):
+    mid = str(uuid.uuid4())
+    await _waiting(rig, mid)
+    monkeypatch.setattr(settings, "places_per_chat", False)
+    await rig.manager.hand_over_waiting()
+    stored = await _row(rig.chat.id, mid)
+    assert (stored.state, stored.reason) == ("lost", "place_off")
+    r = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert r.status_code == 200 and r.json()["text"] == "hi", r.text
+    assert rig.daemon.ops == []
+
+
+async def test_switched_off_a_hand_over_under_way_ends_first(rig, monkeypatch):
+    """The round takes the place's lock: while a request holds it, nothing
+    of that chat is touched, and the next round settles it."""
+    mid = str(uuid.uuid4())
+    await _waiting(rig, mid)
+    monkeypatch.setattr(settings, "places_per_chat", False)
+    async with rig.manager._locks.place(rig.place, wait=True):
+        await rig.manager.hand_over_waiting()
+        assert (await _row(rig.chat.id, mid)).state is None
+    await rig.manager.hand_over_waiting()
+    assert (await _row(rig.chat.id, mid)).state == "lost"
+
+
+async def test_what_waits_for_a_place_that_is_gone_is_lost(rig, monkeypatch):
+    mid = str(uuid.uuid4())
+    await _waiting(rig, mid)
+
+    async def no_row(place_id):
+        return None
+
+    monkeypatch.setattr(rig.manager, "_row", no_row)
+    await rig.manager.hand_over_waiting()
+    stored = await _row(rig.chat.id, mid)
+    assert (stored.state, stored.reason) == ("lost", "place_failed")
+    r = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert r.status_code == 200 and r.json()["text"] == "hi", r.text
+
+
+# ── lost under the lock ──────────────────────────────────────────────────
+
+
+async def test_after_a_failed_start_what_waits_is_lost_under_the_lock(rig, monkeypatch):
+    """Else somebody who comes in between hears "accepted" of a message that
+    is lost the next moment, and may even hand it over meanwhile."""
+    held = []
+    lose = chat_messages._lose_waiting
+
+    async def watched(chat_id, reason):
+        async with rig.manager._locks.place(rig.place, wait=False) as free:
+            held.append(not free)
+        await lose(chat_id, reason)
+
+    monkeypatch.setattr(chat_messages, "_lose_waiting", watched)
+    waited = str(uuid.uuid4())
+    await _waiting(rig, waited)
+    rig.docker.images.clear()
+    await rig.manager.hand_over_waiting()  # the worker's start fails
+    r = await rig.send()  # and a request's
+    assert r.status_code == 200 and r.json()["place"]["status"] == "failed", r.text
+    assert held == [True, True]
+    assert (await _row(rig.chat.id, waited)).state == "lost"
+
+
+# ── a picture, by its bytes ──────────────────────────────────────────────
+
+
+async def _file(rig, tmp_path, monkeypatch, data: bytes, mime: str) -> ReferenceFile:
+    root = tmp_path / "references"
+    root.mkdir(exist_ok=True)
+    monkeypatch.setattr(chat_attachment_shelf, "references_root", lambda: str(root))
+    name = f"{uuid.uuid4().hex}.txt"
+    (root / name).write_bytes(data)
+    async with _db() as s:
+        ref = ReferenceFile(agent_id=rig.agent.id, original_name="notes.txt", rel_path=name, mime=mime,
+                            size=len(data), uploaded_by="chat_draft")
+        s.add(ref)
+        await s.commit()
+    return ref
+
+
+
+
+async def test_a_picture_under_another_type_is_refused_by_its_bytes(rig, tmp_path, monkeypatch):
+    ref = await _file(rig, tmp_path, monkeypatch, _png(), "text/plain")
+    mid = str(uuid.uuid4())
+    r = await rig.send("look", mid, files=[str(ref.id)])
+    assert r.status_code == 409 and r.json()["detail"]["reason"] == "images_unsupported", r.text
+    assert await _row(rig.chat.id, mid) is None and rig.docker.calls == []
+
+
+async def test_again_looks_at_the_pictures_too(rig, tmp_path, monkeypatch):
+    ref = await _file(rig, tmp_path, monkeypatch, _png(), "text/plain")
+    mid = str(uuid.uuid4())
+    await _stored_with(rig, mid, ref, state="lost")
+    r = await rig.client.post(f"{rig.url}/messages/{mid}/again", headers=rig.auth)
+    assert r.status_code == 409 and r.json()["detail"]["reason"] == "images_unsupported", r.text
+    stored = await _row(rig.chat.id, mid)
+    assert (stored.state, stored.attempt) == ("lost", 1), "as it was before"
+    assert rig.daemon.prompts() == []
+
+
+async def test_a_waiting_picture_is_lost_at_the_hand_over(rig, tmp_path, monkeypatch):
+    ref = await _file(rig, tmp_path, monkeypatch, _png(), "image/png")
+    earlier, later = str(uuid.uuid4()), str(uuid.uuid4())
+    await _stored_with(rig, earlier, ref)
+    r = await rig.send("later", later)
+    assert r.status_code == 200 and r.json()["delivery"]["state"] == "queued", r.text
+    gone = await _row(rig.chat.id, earlier)
+    assert (gone.state, gone.reason) == ("lost", "images_unsupported")
+    assert rig.daemon.order == [later]
+
+
+async def test_a_file_that_is_no_picture_goes_out(rig, tmp_path, monkeypatch):
+    """The bytes decide both ways: a text file filed as text goes."""
+    ref = await _file(rig, tmp_path, monkeypatch, b"plain words", "text/plain")
+    monkeypatch.setattr(chat_attachment_shelf, "_put", lambda shelf, ref: True)
+    r = await rig.send("see", files=[str(ref.id)])
+    assert r.status_code == 200 and r.json()["delivery"]["state"] == "queued", r.text

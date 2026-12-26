@@ -39,7 +39,7 @@ REFUSALS: dict[str, int] = {
     "chat_archived": 409, "unsupported": 409, "agent_refused": 409, "agent_busy": 409, "chats_busy": 409, "nothing_running": 409, "turn_over": 409, "turn_not_alone": 409,
     "nothing_to_open": 409,
     "place_off": 409, "place_waiting": 409, "place_deferred": 409, "place_failed": 409, "images_unsupported": 409,
-    "conflict": 409, "attachments_unsupported": 409, "attachment_not_delivered": 409, "already_running": 409, "too_early": 409, "outcome_unknown": 409, "message_id_conflict": 409, "message_withdrawn": 409, "queue_full": 409, "question_changed": 409, "question_gone": 409, "chat_paused": 409,
+    "conflict": 409, "attachments_unsupported": 409, "attachment_not_delivered": 409, "already_running": 409, "too_early": 409, "outcome_unknown": 409, "earlier_unproven": 409, "message_id_conflict": 409, "message_withdrawn": 409, "queue_full": 409, "question_changed": 409, "question_gone": 409, "chat_paused": 409,
     "too_large": 413, "unsupported_file": 415,
     "bad_request": 422, "bad_answer": 422, "empty_file": 422, "empty": 422, "bad_text": 422, "too_long": 422,
     "attachment_unknown": 422, "install_blocked": 422, "session_command_blocked": 422,

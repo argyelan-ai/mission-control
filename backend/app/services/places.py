@@ -822,12 +822,18 @@ class PlaceManager:
         logger.warning("place_ended_by_itself place=%s now=%s", place_id, now)
 
     async def hand_over_waiting(self) -> None:
-        """What MC took for a place that was not ready goes out (P6)."""
-        if not self._enabled():
-            return
+        """What MC took for a place that was not ready goes out (P6); with
+        places switched off it is lost, never left waiting for ever."""
         from app.services import chat_messages
 
-        await chat_messages.hand_over_waiting()
+        await chat_messages.hand_over_waiting(on=self._enabled())
+
+    @asynccontextmanager
+    async def settling(self, place_id: uuid.UUID) -> AsyncIterator[bool]:
+        """Its lock alone, never waited for, also with places switched off:
+        for what MC settles about a place without reaching it (P6)."""
+        async with self._locks.place(place_id, wait=False) as got:
+            yield got
 
     async def run_forever(self, interval: float) -> None:  # pragma: no cover - worker loop
         while True:

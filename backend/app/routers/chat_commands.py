@@ -110,18 +110,25 @@ async def _said_as_a_code(place: Place | None = None) -> AsyncIterator[None]:
 
 async def acting_on(
     chat_id: uuid.UUID,
+    request: Request,
     current_user=Depends(require_role(Role.ADMIN)),
     session: AsyncSession = Depends(get_session),
 ) -> Place:
-    """Who may: admins, and only on a chat they may see."""
+    """Who may: admins, and only on a chat they may see. The request's
+    connection goes back to the pool at once: a command can wait for its
+    place's lock or for a place that starts, and none is held meanwhile (the
+    services take their own, for a moment each)."""
     if not chat_record.enabled():
         raise _no("chat_record_disabled")
     async with _said_as_a_code():
-        return await place_of(session, current_user, chat_id)
+        place = await place_of(session, current_user, chat_id)
+    await release_session(session, route=request.url.path)
+    return place
 
 
 async def holding_the_words(
     chat_id: uuid.UUID,
+    request: Request,
     current_user=Depends(require_role(Role.ADMIN)),
     session: AsyncSession = Depends(get_session),
 ) -> Place:
@@ -130,7 +137,9 @@ async def holding_the_words(
     if not chat_record.enabled():
         raise _no("chat_record_disabled")
     async with _said_as_a_code():
-        return await place_of(session, current_user, chat_id, program=False)
+        place = await place_of(session, current_user, chat_id, program=False)
+    await release_session(session, route=request.url.path)
+    return place
 
 
 class MessageBody(BaseModel):
@@ -253,8 +262,7 @@ class CancelBody(BaseModel):
 
 @router.post("/cancel", status_code=202)
 async def cancel(
-    request: Request, response: Response, body: CancelBody | None = None, place: Place = Depends(acting_on),
-    session: AsyncSession = Depends(get_session),
+    response: Response, body: CancelBody | None = None, place: Place = Depends(acting_on),
 ) -> dict[str, Any]:
     """Ends everything of the chat that works, helpers after the reply
     included. 202: the stop is under way; that it is over says the state's
@@ -272,8 +280,8 @@ async def cancel(
     out once; the same id again gets the first answer, or 503
     ``stop_unknown`` when nobody has it."""
     body = body or CancelBody()
-    # A repeat waits for the first one: no connection is held meanwhile.
-    await release_session(session, route=request.url.path)
+    # A repeat waits for the first one: no connection is held meanwhile
+    # (``acting_on`` gave it back).
     if body.stopId is None:
         said = await _stop(place, body)
     else:

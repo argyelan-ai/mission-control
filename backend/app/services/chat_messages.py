@@ -569,8 +569,15 @@ async def _hand_over(place: Place, message_id: str, text: str, *, before: dict[s
 # leaves a message that is sent once more and answered as a duplicate.
 
 
-def _is_image(file: ReferenceFile) -> bool:
-    return (file.mime or "").lower().startswith("image/")
+async def _is_image(file: ReferenceFile) -> bool:
+    """A picture, by its stored type or by its bytes, as the upload decides
+    (``chat_commands._a_picture``): a picture filed under another type is a
+    picture all the same."""
+    from app.services.chat_media import sniff_mime
+
+    if (file.mime or "").lower().startswith("image/"):
+        return True
+    return sniff_mime(await asyncio.to_thread(shelves.first_bytes, file)) is not None
 
 
 async def _send_to_place(place: Place, user: Any, message_id: str, text: str, attachments: list[uuid.UUID]) -> Sent:
@@ -587,7 +594,7 @@ async def _send_to_place(place: Place, user: Any, message_id: str, text: str, at
             return await _known(db, row)
     async with database.async_session_maker() as db:
         files = await _files(db, program, attachments)
-        if any(_is_image(f) for f in files):
+        if any([await _is_image(f) for f in files]):
             # Before anything is stored: the place's way out takes no picture yet.
             raise Refused("images_unsupported")
         shown = [{"id": str(f.id), "name": f.original_name, "size": f.size, "mime": f.mime} for f in files]
@@ -663,25 +670,31 @@ async def _again_in_place(place: Place, message_id: str) -> Sent:
 
 
 async def _deliver_now(place: Place, mine: str, *, before: dict[str, Any] | None = None) -> Sent:
+    from app.services.places import Outcome
+
     async with reaching(place, wake=True) as outcome:
         if ready(outcome):
             try:
                 return await _deliver(place, mine, before=before)
+            except _Behind as exc:
+                # An earlier message's hand over has no known end: this one
+                # waits with MC behind it, and goes out after it by itself.
+                outcome = Outcome("deferred", exc.reason)
             except AcpChatUnreachableError:
-                pass
+                outcome = Outcome("deferred", "daemon_unreachable")
             except Refused as exc:
                 if exc.reason != "agent_unreachable":
                     raise
-            # Its daemon does not answer: the message stays with MC, as for a
-            # place that cannot start now, and goes out by itself.
-            from app.services.places import Outcome
-
-            outcome = Outcome("deferred", "daemon_unreachable")
+                # Its daemon does not answer: the message stays with MC, as for
+                # a place that cannot start now, and goes out by itself.
+                outcome = Outcome("deferred", "daemon_unreachable")
+        elif outcome.status in ("failed", "disabled"):
+            # It does not come up: what waits is lost, and can be sent again.
+            # Under its lock, so that nobody who comes next hears "accepted"
+            # of a message that is lost the next moment.
+            await _lose_waiting(place.chat.id, "place_failed" if outcome.status == "failed" else "place_off")
     if outcome.status == "gone":
         raise Refused("chat_gone")
-    if outcome.status in ("failed", "disabled"):
-        # It does not come up: what waits is lost, and can be sent again.
-        await _lose_waiting(place.chat.id, "place_failed" if outcome.status == "failed" else "place_off")
     async with database.async_session_maker() as db:
         row = await find(db, place.chat.id, mine)
     if row is None:
@@ -689,11 +702,28 @@ async def _deliver_now(place: Place, mine: str, *, before: dict[str, Any] | None
     return Sent(delivery_of(row), place=outcome_said(outcome))
 
 
+class _Behind(Exception):
+    """The request's own message stays with MC: an earlier one stands before
+    it whose hand over nobody can say anything about."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 async def _deliver(place: Place, mine: str | None, *, before: dict[str, Any] | None = None) -> Sent | None:
     """Under the hold: every message of the chat that MC has and the place
     has not, oldest first. ``mine``: the request's own message, whose "no"
     is the request's; ``None``: the worker, which hands over only to a
-    daemon that keeps ids (else it cannot promise "once")."""
+    daemon that keeps ids (else it cannot promise "once").
+
+    A message never overtakes an earlier one. An earlier one that is not
+    handed over for a reason nobody knows (no answer, an error) ends the
+    round there: the rest waits for the next one, the request's own message
+    too (:class:`_Behind`). Only a certain "no" lets the next one go: it is
+    ``lost`` (:func:`_waited`). A daemon that keeps no ids gets nothing but
+    the request's own message, and only when nothing earlier waits: an
+    earlier one may have reached it before MC stopped, and would run twice."""
     chat_id = place.chat.id
     confirmed = await confirms_ids(place.agent)
     if mine is None and not confirmed:
@@ -701,6 +731,13 @@ async def _deliver(place: Place, mine: str | None, *, before: dict[str, Any] | N
         return None
     async with database.async_session_maker() as db:
         rows = [r for r in await _waiting_rows(db, chat_id) if r.new_chat_id is None]
+    if not confirmed:
+        ahead = next((n for n, r in enumerate(rows) if r.message_id == mine), None)
+        if ahead:
+            # Nothing can say whether they reached it: nothing goes out.
+            await (_forget(chat_id, mine) if before is None else _put_back(chat_id, mine, before))
+            raise Refused("earlier_unproven")
+        rows = rows[:1] if ahead == 0 else []
     mine_sent: Sent | None = None
     for row in rows:
         own = row.message_id == mine
@@ -715,11 +752,18 @@ async def _deliver(place: Place, mine: str | None, *, before: dict[str, Any] | N
         try:
             sent = await _hand_over(
                 place, row.message_id, text, before=before if own else _waited(row), again=row.attempt > 1)
-        except Exception:  # noqa: BLE001 — its row says what became of it
+        except Exception as exc:
             if own:
                 raise
-            logger.warning("message %s of chat %s: not handed over to its place", row.message_id, chat_id, exc_info=True)
-            continue
+            if not await _still_waits(chat_id, row.message_id):
+                continue  # a certain "no": it is lost, and the next one may go
+            logger.warning("message %s of chat %s: not handed over to its place, the round ends here",
+                           row.message_id, chat_id, exc_info=True)
+            if isinstance(exc, AcpChatUnreachableError) or isinstance(exc, Refused) and exc.reason == "agent_unreachable":
+                raise
+            if mine is None:
+                return None
+            raise _Behind("earlier_waiting") from exc
         if own:
             mine_sent = sent
     if mine is None or mine_sent is not None:
@@ -729,6 +773,13 @@ async def _deliver(place: Place, mine: str | None, *, before: dict[str, Any] | N
     if row is None:
         raise Refused("not_stored")
     return Sent(delivery_of(row))
+
+
+async def _still_waits(chat_id: uuid.UUID, message_id: str) -> bool:
+    """Nobody has said anything of it yet: its hand over has no known end."""
+    async with database.async_session_maker() as db:
+        row = await find(db, chat_id, message_id)
+    return row is not None and row.state is None
 
 
 def _waited(row: ChatSentMessage) -> dict[str, Any]:
@@ -743,6 +794,10 @@ async def _ready_to_go(place: Place, row: ChatSentMessage, confirmed: bool) -> s
     daemon. :class:`Refused` when a file cannot be put there."""
     async with database.async_session_maker() as db:
         files = await _files(db, place.agent, [uuid.UUID(a["id"]) for a in row.attachments])
+        if place.place_id is not None and any([await _is_image(f) for f in files]):
+            # Also at the hand over: the way out of a place takes no picture
+            # yet, whatever came in before (``again``, a file sent elsewhere).
+            raise Refused("images_unsupported")
         shelved = await _shelve(place.agent, files)
         await db.execute(update(_rows).where(_rows.c.id == row.id).values(ids_confirmed=confirmed))
         await _commit_shelved(db, shelved)
@@ -764,26 +819,36 @@ async def _lose_waiting(chat_id: uuid.UUID, reason: str) -> None:
         await _lose(chat_id, message_id, reason)
 
 
-async def hand_over_waiting() -> None:
+async def hand_over_waiting(*, on: bool = True) -> None:
     """The worker's round (``PlaceManager.hand_over_waiting``): every chat
     with a place of its own whose messages MC has and its place has not. A
     place that another holds is left for the next round; one that does not
-    come up loses them (they can be sent again)."""
+    come up, or is gone, loses them (they can be sent again). ``on=False``:
+    places are switched off, and what waits never goes out: it is lost
+    (``place_off``), so that it can be taken back or sent again later."""
+    from app.services import places
+
     async with database.async_session_maker() as db:
         chats = (await db.exec(select(Chat).where(
             Chat.place_id.is_not(None), Chat.deleted_at.is_(None), Chat.archived_at.is_(None),
             exists().where(_rows.c.chat_id == Chat.id, _rows.c.state.is_(None), _rows.c.new_chat_id.is_(None)),
         ))).all()
     for chat in chats:
-        if home.paused(chat):
-            continue
         place = Place(chat, program_for(chat), None, chat.place_id)
         try:
+            if not on:
+                # Under its lock: a hand over begun before the switch ends first.
+                async with places.manager().settling(chat.place_id) as got:
+                    if got:
+                        await _lose_waiting(chat.id, "place_off")
+                continue
+            if home.paused(chat):
+                continue
             async with reaching(place, wake=True, wait=False) as outcome:
                 if ready(outcome):
                     await _deliver(place, None)
-            if outcome.status == "failed":
-                await _lose_waiting(chat.id, "place_failed")
+                elif outcome.status in ("failed", "gone"):
+                    await _lose_waiting(chat.id, "place_failed")
         except Exception:  # noqa: BLE001 — one chat never keeps the others waiting
             logger.warning("chat %s: what waits was not handed over to its place", chat.id, exc_info=True)
 

@@ -219,3 +219,46 @@ async def test_no_chat_of_a_deleted_agent_is_left_with_its_link(rig):
     await _the_agent_is_deleted(rig)
     async with _db() as s:
         assert (await s.exec(select(Chat).where(Chat.legacy_agent_id == rig.agent.id))).all() == []
+
+
+async def test_its_place_daemon_reaches_every_route_of_its_token_without_its_agent(client, monkeypatch):
+    """The routes a place token has (``sealed_routes.PLACE_TOKEN_ROUTES``),
+    walked for a chat whose link is NULL: the pin of its session, the
+    resume plan, a switch's result. (``mc install`` is the place's, not a
+    chat's: tests/test_place_install.py runs it on a place chat without an agent.)"""
+    from sqlmodel.ext.asyncio.session import AsyncSession
+
+    from app.models.chat_record import ChatEvent, ChatSession
+    from app.services.chat_switch import SWITCH_KIND
+    from tests.conftest import test_engine
+    from tests.test_place_token_routes import PREFIX, _bearer, _place_with_chat
+
+    monkeypatch.setattr(settings, "chat_record_enabled", True)
+    one = await _place_with_chat(harness="omp", agent_default=False)
+    assert one.chat.legacy_agent_id is None
+    first, second = "11111111-2222-3333-4444-555555555555", "66666666-7777-8888-9999-000000000000"
+    async with _db() as s:  # a chat of nobody that names the same session: never the place's
+        s.add(Chat(title="of nobody", harness="omp", native_session_id=first, agent_default=False))
+        await s.commit()
+    pin = await client.put(f"{PREFIX}/{one.chat.id}/native-session", headers=_bearer(one.raw),
+                           json={"nativeSessionId": first})
+    assert pin.status_code == 200, pin.text
+    again = await client.put(f"{PREFIX}/{one.chat.id}/native-session", headers=_bearer(one.raw),
+                             json={"nativeSessionId": first})
+    assert again.status_code == 200 and again.json()["movedEvents"] == 0, again.text
+    plan = await client.get(f"{PREFIX}/{one.chat.id}/resume", headers=_bearer(one.raw))
+    assert plan.status_code == 200, plan.text
+    assert plan.json()["acp"] == {"method": "session/load", "sessionId": first}
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        part = ChatSession(chat_id=one.chat.id, ordinal=1, harness="omp", native_session_id=first)
+        s.add(part)
+        await s.commit()
+        event = ChatEvent(chat_id=one.chat.id, session_id=part.id, seq=1, rev=1, source_key="switch:1",
+                          kind=SWITCH_KIND, payload={"path": "restart", "status": "pending", "to": {"harness": "omp"}})
+        s.add(event)
+        await s.commit()
+    done = await client.put(f"{PREFIX}/{one.chat.id}/switch/{event.id}/result", headers=_bearer(one.raw),
+                            json={"status": "done", "nativeSessionId": second})
+    assert done.status_code == 200 and done.json()["status"] == "done", done.text
+    async with _db() as s:
+        assert (await s.get(Chat, one.chat.id)).native_session_id == second

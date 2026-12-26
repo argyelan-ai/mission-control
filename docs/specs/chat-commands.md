@@ -80,12 +80,18 @@ the place is started or woken, and only then are its files copied into its folde
 `images_unsupported` before anything is stored, when it is attached and when it is sent (the place's way out takes no
 picture yet). When the place is not ready, the answer is **200** with the message stored and
 `"place": {"status": "waiting" | "deferred" | "failed" | "disabled", "reason"?, "working"?}` beside the delivery:
-`waiting` (all places are working; `working` says how many) and `deferred` (MC or Docker cannot start it now, or its daemon does not answer: `daemon_unreachable`) leave
-the message with MC, and it goes out by itself, once and in its order, as soon as the place can take it; after `failed`
-and `disabled` it is `lost` (`place_failed`, `place_off`) and can be sent again. Whoever reaches the place sends
-everything that waited before, oldest first, so a later message never overtakes an earlier one. With places switched
+`waiting` (all places are working; `working` says how many) and `deferred` (MC or Docker cannot start it now, its daemon
+does not answer: `daemon_unreachable`, or an earlier message of the chat went to the place and nobody knows yet whether it
+arrived: `earlier_waiting`) leave the message with MC, and it goes out by itself, once and in its order, as soon as the
+place can take it; after `failed` and `disabled` it is `lost` (`place_failed`, `place_off`) and can be sent again.
+Whoever reaches the place sends everything that waited before, oldest first, so a later message never overtakes an
+earlier one: only a certain "no" for an earlier one (it is `lost` then) lets the next one go. A place whose daemon
+keeps no message ids gets only the message that is sent, and only when nothing earlier waits (`earlier_unproven`):
+an earlier one may have reached it already, and would run twice. A picture is refused at the hand over too, by its
+bytes: the message sent is refused with `images_unsupported`, one that waited is `lost` with it. With places switched
 off, a chat that has a place refuses to send with `place_off`, and nothing is stored; an id the server has
-already is answered as a duplicate, as everywhere.
+already is answered as a duplicate, as everywhere. What waited when they were switched off is `lost` with `place_off`
+within a minute (MC's round), and can be taken back; so is what waits for a place that is gone (`place_failed`).
 
 ### `POST /messages/{id}/again`
 
@@ -386,6 +392,7 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `place_waiting` | mode, effort; `working` is beside it | all places are working: try again when one is done (a message waits by itself instead) |
 | 409 | `place_deferred` | mode, effort | MC or Docker cannot start the place now: try again in a moment |
 | 409 | `place_failed` | mode, effort; `why` can be beside it | the chat's place does not start: say so; a message can be sent again |
+| 409 | `earlier_unproven` | send, again: the chat's place keeps no message ids, and an earlier message still waits that may have reached it already | nothing is stored; take the earlier one back or dismiss it (`outcome_unknown`), then send again |
 | 409 | `already_running` | take back | nothing: the agent has it |
 | 409 | `too_early` | dismiss | nothing yet: the message can still arrive; offer it again after a minute |
 | 409 | `outcome_unknown` | take back; `text` and `attachments` are beside it | offer the text for the field, and say that the agent may have it already |
