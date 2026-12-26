@@ -5499,6 +5499,15 @@
         ]
       }
     },
+    "/api/v1/secrets/managed": {
+      "get": {
+        "operationId": "managed_secrets_api_v1_secrets_managed_get",
+        "summary": "Managed Secrets",
+        "tags": [
+          "secrets"
+        ]
+      }
+    },
     "/api/v1/secrets/providers": {
       "get": {
         "operationId": "list_provider_templates_api_v1_secrets_providers_get",

@@ -65,8 +65,11 @@ def test_places_up_down_on_sqlite_and_model_matches_migration(tmp_path):
     insp = sa.inspect(engine)
     assert "places" in insp.get_table_names()
     reflected = {c["name"]: c for c in insp.get_columns("places")}
-    assert set(reflected) == {c.name for c in ChatPlace.__table__.columns}
-    for col in ChatPlace.__table__.columns:
+    # Columns of later migrations are checked there (0249: renewed_at).
+    later = {"renewed_at"}
+    columns = [c for c in ChatPlace.__table__.columns if c.name not in later]
+    assert set(reflected) == {c.name for c in columns}
+    for col in columns:
         got = reflected[col.name]
         assert got["nullable"] == col.nullable, col.name
         assert got["type"].compile(dialect=engine.dialect) == col.type.compile(dialect=engine.dialect), col.name

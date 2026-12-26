@@ -56,6 +56,12 @@ def _after_rollback(session: Session) -> None:
     session.info.pop(_KEY, None)
 
 
+async def wake_now(chat_ids: set[uuid.UUID]) -> None:
+    """The wake-up for what changed outside the database (an install of a
+    chat's place began or ended): sent at once. Never raises."""
+    await _publish(set(chat_ids))
+
+
 async def _publish(chat_ids: set[uuid.UUID]) -> None:
     from app.services import sse
 

@@ -901,6 +901,12 @@ async def _lose_waiting(chat_id: uuid.UUID, reason: str, *, until: datetime | No
         await _lose(chat_id, message_id, reason)
 
 
+async def waiting_count(session: AsyncSession, chat_id: uuid.UUID) -> int:
+    """How many messages MC holds for the chat and has not handed over (the
+    rows of :func:`waiting_with_mc`)."""
+    return len([r for r in await _waiting_rows(session, chat_id) if r.new_chat_id is None])
+
+
 async def waiting_with_mc(place_id: uuid.UUID) -> dict[str, str]:
     """What waits with MC for the chat of ``place_id``, never taken by its
     daemon: ``"<row id>:<attempt>"`` -> message id. A message sent again is

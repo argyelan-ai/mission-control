@@ -109,6 +109,15 @@ class Installer:
     async def _store(self, place_id: uuid.UUID, status: dict) -> None:
         await (await self._m._redis()).set(self._key(place_id), json.dumps(status), ex=STATUS_TTL_S)
 
+    async def since(self, place_id: uuid.UUID) -> str | None:
+        """When the install that runs now began, else None: from MC's own
+        note and its lock, never from inside the place. Never raises."""
+        try:
+            status = await self.status(place_id)
+        except Exception:  # noqa: BLE001 — not known: nothing is said
+            return None
+        return status.get("startedAt") if status and status["state"] == RUNNING else None
+
     async def status(self, place_id: uuid.UUID) -> dict | None:
         """The last install of this place. One that says it runs while
         nobody holds its lock was left by a backend that died."""
@@ -148,6 +157,7 @@ class Installer:
                     return refuse("install_running")
                 await self._end_leftover(place_id)
                 async with self._m._locks.place(place_id):
+                    chats = await self._m._chats_of(place_id)  # whose view hears it begin and end
                     row = await self._m._row(place_id)
                     doc = await self._m._inspect(place_id) if row is not None and row.state == "on" else None
                     if ((doc or {}).get("State") or {}).get("Status") != "running":
@@ -163,7 +173,8 @@ class Installer:
                 except Exception:  # noqa: BLE001 — a result nobody can ask for is no install
                     return refuse("status_unreachable")
                 begun.set_result(status)
-                await self._install(place_id, name, packages, status)
+                await self._m._tell(chats)  # its view says it installs
+                await self._install(place_id, name, packages, status, chats)
         except BaseException as exc:
             if not begun.done():
                 begun.set_exception(exc if isinstance(exc, Exception) else InstallRefused("ended"))
@@ -171,7 +182,8 @@ class Installer:
                 raise
             logger.exception("place_install place=%s failed", place_id)
 
-    async def _install(self, place_id: uuid.UUID, name: str, packages: list[str], status: dict) -> None:
+    async def _install(self, place_id: uuid.UUID, name: str, packages: list[str], status: dict,
+                       chats: set[uuid.UUID]) -> None:
         began = time.monotonic()
         # Not in the agent's folders: a package's setup script in Python would run
         # the agent's own modules (its home, the folder it stands in) as root.
@@ -194,8 +206,11 @@ class Installer:
         else:
             state, reason = FAILED, f"exit_{code}"
         seconds = round(time.monotonic() - began, 1)
-        await self._store(place_id, {**status, "state": state, "reason": reason, "exitCode": code,
-                                     "seconds": seconds, "output": tail[-TAIL_CHARS:]})
+        try:
+            await self._store(place_id, {**status, "state": state, "reason": reason, "exitCode": code,
+                                         "seconds": seconds, "output": tail[-TAIL_CHARS:]})
+        finally:
+            await self._m._tell(chats)
         logger.info("place_install place=%s packages=%s result=%s reason=%s seconds=%.1f",
                     place_id, " ".join(packages), state, reason, seconds)
 

@@ -44,6 +44,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
 from app.models.chat_place import ChatPlace
+from app.models.chat_record import Chat
 from app.services import docker_gateway, place_guard_client, place_tokens
 from app.services.place_locks import Gone, MemoryLocks, PgLocks, locks_for  # noqa: F401  (re-exported)
 from app.services.place_template import Template, check_place_inspect, place_env
@@ -58,6 +59,8 @@ PLACE_LIMIT = 6  # on and paused together (ADR-121 §2, D3)
 #: with MC. There is no queue among those who wait (``place_locks``).
 REQUEST_WAIT_S = 30.0
 HOLDS = ("starting", "on", "paused")
+#: What of a place's row its chat's view shows (``chat_core/read``).
+SEEN = frozenset({"state", "github", "renewed_at"})
 READY_TRIES = 2
 READY_WAIT_S = 30.0
 TURN_END_WAIT_S = 300.0
@@ -188,6 +191,14 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+async def _wake(s: AsyncSession, place_id: uuid.UUID) -> None:
+    """The open streams of the place's chat look again once ``s`` commits."""
+    from app.services.chat_core.signal import mark_changed
+
+    for chat_id in (await s.exec(select(Chat.id).where(Chat.place_id == place_id))).all():
+        mark_changed(s, chat_id)
+
+
 def _aware(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
 
@@ -299,13 +310,30 @@ class PlaceManager:
             return await s.get(ChatPlace, place_id)
 
     async def _set(self, place_id: uuid.UUID, **values: Any) -> None:
+        """Write the row. A change of what the chat's view shows
+        (:data:`SEEN`) wakes its open streams with the commit, whoever made
+        it; ``last_used_at`` alone wakes nobody."""
         async with self._sessions() as s:
             row = await s.get(ChatPlace, place_id)
             if row is not None:
+                if any(getattr(row, key) != value for key, value in values.items() if key in SEEN):
+                    await _wake(s, place_id)  # before the change: nothing is flushed early
                 for key, value in values.items():
                     setattr(row, key, value)
                 s.add(row)
                 await s.commit()
+
+    async def _chats_of(self, place_id: uuid.UUID) -> set[uuid.UUID]:
+        async with self._sessions() as s:
+            return set((await s.exec(select(Chat.id).where(Chat.place_id == place_id))).all())
+
+    async def _tell(self, chat_ids: set[uuid.UUID]) -> None:
+        """Wake these chats' open streams now, outside any write (an install
+        began or ended: nothing of the row changed). Never raises: they look
+        by themselves at every ping."""
+        from app.services.chat_core.signal import wake_now
+
+        await wake_now(chat_ids)
 
     async def _rows(self, *states: str) -> list[ChatPlace]:
         async with self._sessions() as s:
@@ -701,9 +729,13 @@ class PlaceManager:
         async with self._sessions() as s:
             row = await s.get(ChatPlace, place_id)
             if row.state != "starting":
+                await _wake(s, place_id)
                 row.state = "starting"
                 s.add(row)
                 await s.commit()
+            # Its programs live in the container: one made for a place that
+            # had one before (a renewal, or one that is gone) starts without.
+            had_one = row.image is not None
             if not await place_tokens.token_of(s, place_id):
                 await place_tokens.issue(s, row)
             model_id = (await self._entry(s, row)).model_id
@@ -714,10 +746,10 @@ class PlaceManager:
         image_id = await self._image_id()
         t = self._template(place_id, github, env)
         doc = await self._inspect(place_id)
-        renewed = False
         if doc is not None and check_place_inspect(doc, t, image_id):
             await self._remove(place_id)  # new image, another switch, or touched: renew
-            doc, renewed = None, True
+            doc = None
+        renewed = doc is None and had_one
         for attempt in range(1, READY_TRIES + 1):
             ran = await self._docker(t.run_args() if doc is None else ["start", self.name(place_id)])
             if ran.returncode != 0:
@@ -733,7 +765,8 @@ class PlaceManager:
             doc = await self._inspect(place_id)
         else:
             raise _Fail("not_ready")
-        await self._set(place_id, state=then, image=image_id, last_used_at=self._clock())
+        made_new = {"renewed_at": self._clock()} if renewed else {}
+        await self._set(place_id, state=then, image=image_id, last_used_at=self._clock(), **made_new)
         await self._was_started(place_id)
         logger.info("place_started place=%s seconds=%.1f renewed=%s from=%s",
                     place_id, self._mono() - began, renewed, previous)
@@ -1026,8 +1059,9 @@ class PlaceManager:
                     await self._set(place_id, state="off")
                     logger.warning("place_start_left place=%s now=off", place_id)
             elif row.state in ("on", "paused") and live:
-                if await self._check(place_id, self._template(place_id, row.github, {}), row.image):
+                if why := await self._check(place_id, self._template(place_id, row.github, {}), row.image):
                     await self._set(place_id, state="failed")
+                    logger.warning("place_failed place=%s reason=outside_check:%s", place_id, ",".join(why))
                 else:
                     if (status == "paused") != (row.state == "paused"):
                         # The process died between Docker and the row: the row
@@ -1062,7 +1096,8 @@ class PlaceManager:
         # A refused stop leaves it failed: the next look stops what still runs.
         now = "off" if await self._stop(place_id) else "failed"
         await self._set(place_id, state=now)
-        logger.warning("place_ended_by_itself place=%s now=%s", place_id, now)
+        logger.warning("place_ended_by_itself place=%s now=%s%s", place_id, now,
+                       " reason=stop_refused" if now == "failed" else "")
 
     async def hand_over_waiting(self) -> None:
         """What MC took for a place that was not ready goes out (P6); with

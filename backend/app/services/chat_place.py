@@ -308,3 +308,50 @@ async def place_of(
     except (acp_chat_chats.ChatNotFoundError, acp_chat_chats.ChatRecordDisabledError) as exc:
         raise Refused("chat_gone") from exc  # it changed since the look above
     return Place(chat, agent, further)
+
+
+#: The ``place`` of a chat that will get one: nothing of it exists yet.
+NEW_PLACE = {"state": "new", "waiting": 0, "full": None, "working": None, "github": False,
+             "renewedAt": None, "installing": None}
+
+
+async def place_view(session: AsyncSession, chat: Chat) -> dict[str, Any] | None:
+    """What the chat's view shows of its own place (``state.place``), from
+    MC's rows and notes only: never its daemon, never Docker. None for a
+    chat without one."""
+    from sqlmodel import func, select
+
+    from app.models.chat_place import ChatPlace
+    from app.services import chat_messages, places
+
+    if chat.place_id is None:
+        return None
+    row = await session.get(ChatPlace, chat.place_id)
+    manager = places.manager()
+    if row is None:
+        return {**NEW_PLACE, "state": "gone"}
+    if not manager._enabled():
+        state = "disabled"
+    elif row.state == "off" and row.image is None:
+        state = "new"  # made with the chat, never started
+    else:
+        state = row.state
+    waiting = await chat_messages.waiting_count(session, chat.id)
+    full = working = None
+    if waiting and state in ("new", "off", "failed"):  # it needs a free slot to start
+        working = (await session.exec(select(func.count()).select_from(ChatPlace).where(
+            ChatPlace.state.in_(places.HOLDS)))).one()
+        full = working >= places.PLACE_LIMIT
+    since = await manager.installs.since(row.id) if row.state == "on" else None
+    return {
+        "state": state, "waiting": waiting, "full": full, "working": working, "github": row.github,
+        "renewedAt": _iso(row.renewed_at), "installing": {"since": since} if since else None,
+    }
+
+
+def _iso(at: Any) -> str | None:
+    from datetime import timezone
+
+    if at is None:
+        return None
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).isoformat()
