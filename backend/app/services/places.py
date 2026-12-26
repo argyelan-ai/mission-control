@@ -709,7 +709,12 @@ class PlaceManager:
             async with self._locks.all(), self._sessions() as s:  # never half gone in a list
                 row = await s.get(ChatPlace, place_id)
                 if row is not None:
+                    from app.services import reference_cleanup
+
+                    # Its files go with it, in the same commit (0247); on disk after it.
+                    await reference_cleanup.delete_references_for(s, place_id=place_id)
                     await place_tokens.remove(s, row)
+                    await reference_cleanup.remove_files(s)
             _remove_tree(self.folder(place_id) / "omp")
             _remove_tree(self.key_file(place_id).parent)
         try:

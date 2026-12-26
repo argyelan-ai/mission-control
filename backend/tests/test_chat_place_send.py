@@ -64,6 +64,8 @@ class ChatDaemon:
                 await self.slow.wait()
             if "opening" in self.down:
                 return {"ok": False, "error": "chat_opening"}
+            if "refuse" in self.down:
+                return {"ok": False, "error": "refused"}
             meets = self.answers.get(message_id)
             if isinstance(meets, BaseException):
                 raise meets
@@ -172,7 +174,7 @@ async def test_the_daemon_is_asked_and_the_shelf_filled_only_while_held(rig, mon
 
     monkeypatch.setattr(chat_attachment_shelf, "put", watched)
     async with _db() as s:
-        ref = ReferenceFile(agent_id=rig.agent.id, original_name="notes.txt", rel_path="n.txt", mime="text/plain",
+        ref = ReferenceFile(place_id=rig.place, original_name="notes.txt", rel_path="n.txt", mime="text/plain",
                             size=5, uploaded_by="chat_draft")
         s.add(ref)
         await s.commit()
@@ -449,8 +451,8 @@ async def test_a_picture_is_refused_before_anything_is_stored(rig):
                                headers=rig.auth)
     assert up.status_code == 409 and up.json()["detail"]["reason"] == "images_unsupported"
     assert await files() == 0
-    async with _db() as s:  # one attached before the chat was made, on its agent
-        ref = ReferenceFile(agent_id=rig.agent.id, original_name="p.png", rel_path="p.png", mime="image/png",
+    async with _db() as s:  # one that came another way, filed by its place
+        ref = ReferenceFile(place_id=rig.place, original_name="p.png", rel_path="p.png", mime="image/png",
                             size=10, uploaded_by="chat_draft")
         s.add(ref)
         await s.commit()
@@ -741,7 +743,7 @@ async def _file(rig, tmp_path, monkeypatch, data: bytes, mime: str) -> Reference
     name = f"{uuid.uuid4().hex}.txt"
     (root / name).write_bytes(data)
     async with _db() as s:
-        ref = ReferenceFile(agent_id=rig.agent.id, original_name="notes.txt", rel_path=name, mime=mime,
+        ref = ReferenceFile(place_id=rig.place, original_name="notes.txt", rel_path=name, mime=mime,
                             size=len(data), uploaded_by="chat_draft")
         s.add(ref)
         await s.commit()

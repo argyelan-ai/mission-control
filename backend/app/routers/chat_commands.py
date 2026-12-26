@@ -544,10 +544,8 @@ async def store_attachment(place: Place, file: UploadFile, session: AsyncSession
     file belongs to the agent, not to a chat."""
     if not chat_input.can_receive_input(place.agent):
         raise _no("unsupported")
-    if chat_attachment_shelf.shelf_of(place.agent) is None or getattr(place.agent, "id", None) is None:
-        # Said now, not only when the message is sent. A place chat whose agent
-        # is gone has nobody its files could be filed under (they are by agent).
-        raise _no("attachments_unsupported")
+    if chat_attachment_shelf.shelf_of(place.agent) is None:
+        raise _no("attachments_unsupported")  # said now, not only when the message is sent
     contents = await file.read()
     if not contents:
         raise _no("empty_file")
@@ -556,7 +554,9 @@ async def store_attachment(place: Place, file: UploadFile, session: AsyncSession
     try:
         ref = await store_reference(
             session, contents=contents, filename=file.filename or "", mime=file.content_type,
-            agent_id=place.agent.id, uploaded_by=CHAT_DRAFT, allowed_mimes=None, max_files=None,
+            # A chat with a place of its own files them by the place (ADR-121).
+            **({"place_id": place.place_id} if place.place_id is not None else {"agent_id": place.agent.id}),
+            uploaded_by=CHAT_DRAFT, allowed_mimes=None, max_files=None,
         )
     except ReferenceTooLargeError as exc:
         raise _no("too_large") from exc

@@ -106,11 +106,14 @@ async def count_references(
     task_id=None,
     project_id=None,
     agent_id=None,
+    place_id=None,
 ) -> int:
     if task_id is not None:
         cond = ReferenceFile.task_id == task_id
     elif project_id is not None:
         cond = ReferenceFile.project_id == project_id
+    elif place_id is not None:
+        cond = ReferenceFile.place_id == place_id
     else:
         cond = ReferenceFile.agent_id == agent_id
     return len((await session.exec(select(ReferenceFile).where(cond))).all())
@@ -146,6 +149,7 @@ async def store_reference(
     task_id=None,
     project_id=None,
     agent_id=None,
+    place_id=None,
     note: str | None = None,
     uploaded_by: str = "user",
     max_bytes: int = MAX_BYTES,
@@ -158,17 +162,18 @@ async def store_reference(
     large" as the ``ReferenceTooLargeError`` subclass, so a caller can map it
     to its own status without searching the message; never leaves a
     file on disk without its row (the write happens last before the commit).
-    Exactly one of task_id/project_id/agent_id must be set — the caller
-    resolved ownership, this function only refuses nonsense.
+    Exactly one of task_id/project_id/agent_id/place_id must be set — the
+    caller resolved ownership, this function only refuses nonsense. A place
+    (ADR-121): the files of a chat with a place of its own.
 
     ``allowed_mimes=None`` turns off the type check, ``max_files=None``
     the cap per target. Both are a deliberate caller decision; the
     default stays strict.
     """
-    owners = [x for x in (task_id, project_id, agent_id) if x is not None]
+    owners = [x for x in (task_id, project_id, agent_id, place_id) if x is not None]
     if len(owners) != 1:
         raise ReferenceIngestError(
-            "Exactly one of task/project/agent must be set."
+            "Exactly one of task/project/agent/place must be set."
         )
 
     if allowed_mimes is not None and mime not in allowed_mimes:
@@ -184,7 +189,7 @@ async def store_reference(
 
     if max_files is not None:
         count = await count_references(
-            session, task_id=task_id, project_id=project_id, agent_id=agent_id
+            session, task_id=task_id, project_id=project_id, agent_id=agent_id, place_id=place_id
         )
         if count >= max_files:
             raise ReferenceIngestError(
@@ -205,6 +210,8 @@ async def store_reference(
         kind, entity_id = "task", task_id
     elif project_id is not None:
         kind, entity_id = "project", project_id
+    elif place_id is not None:
+        kind, entity_id = "place", place_id
     else:
         kind, entity_id = "agent", agent_id
 
@@ -245,6 +252,7 @@ async def store_reference(
         task_id=task_id,
         project_id=project_id,
         agent_id=agent_id,
+        place_id=place_id,
         rel_path=os.path.join(rel_dir, fname),
         original_name=safe_orig,
         mime=mime,

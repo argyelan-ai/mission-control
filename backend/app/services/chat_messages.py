@@ -297,16 +297,27 @@ async def _put_back(chat_id: uuid.UUID, message_id: str, before: dict[str, Any])
 # ── Send ─────────────────────────────────────────────────────────────────
 
 
+def _owner(program: Any) -> Any:
+    """Whose files a program may name: its place's, or its agent's; ``None``
+    when it has no owner at all."""
+    if (place := getattr(program, "place_id", None)) is not None:
+        return ReferenceFile.place_id == place
+    if getattr(program, "id", None) is not None:
+        return ReferenceFile.agent_id == program.id
+    return None
+
+
 async def _files(session: AsyncSession, agent: Any, ids: list[uuid.UUID]) -> list[ReferenceFile]:
     """The named files, in their order, of this place only. From now on they
     belong to a message (``reference_cleanup.delete_unsent_chat_files``).
-    A program of no agent (a place chat whose agent is gone) has none: its
-    ``id`` is NULL, and ``agent_id == NULL`` would be every file of no agent."""
-    if ids and getattr(agent, "id", None) is None:
+    A chat with a place of its own: the place's files (ADR-121), never its
+    agent's. Never by a NULL owner: ``== NULL`` would be every file of nobody."""
+    owner = _owner(agent)
+    if ids and owner is None:
         raise Refused("attachment_unknown")
     rows = {
         r.id: r for r in (await session.exec(select(ReferenceFile).where(
-            ReferenceFile.id.in_(ids), ReferenceFile.agent_id == agent.id,
+            ReferenceFile.id.in_(ids), owner,
         ).order_by(ReferenceFile.id).with_for_update())).all()  # one order for all who lock files
     } if ids else {}
     if set(ids) - rows.keys():
