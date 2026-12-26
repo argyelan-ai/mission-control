@@ -734,3 +734,14 @@ async def test_every_start_takes_the_key_away_when_the_switch_is_off(rig):
     assert not manager.key_file(pid).parent.exists()
     mounts = docker.containers[manager.name(pid)]["HostConfig"]["Mounts"]
     assert all(m["Target"] != "/run/mc-keys/github" for m in mounts)
+
+
+async def test_a_daemon_that_answers_after_all_keeps_its_place_on(rig):
+    """Counted as silent, and before the turn off it answers: idle, so it is
+    not busy, but it is not silent either."""
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    assert (await manager.turn_off(pid, silent=True)) == places.Outcome("refused", "answers")
+    assert (await row(pid)).state == "on" and docker.status(manager.name(pid)) == "running"
+    daemon.silent.add(manager.name(pid))
+    assert (await manager.turn_off(pid, silent=True)).status == "done"

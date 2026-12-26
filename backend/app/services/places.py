@@ -860,6 +860,8 @@ class PlaceManager:
                 state = await self._ask(place_id)
                 if is_busy(state) and not ((operator or silent) and state is None):
                     return Outcome("refused", "busy")  # an install of that turn is not touched
+                if silent and state is not None:
+                    return Outcome("refused", "answers")
             if not (operator or switched or silent) and await self.watched(place_id):
                 return Outcome("refused", "watched")
             if await self.installs.running(place_id):
