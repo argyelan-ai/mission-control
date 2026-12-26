@@ -2761,6 +2761,15 @@
         ]
       }
     },
+    "/api/v1/chat-record/agent/me/place/settings": {
+      "get": {
+        "operationId": "place_settings_api_v1_chat_record_agent_me_place_settings_get",
+        "summary": "Place Settings",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/chats": {
       "get": {
         "operationId": "list_record_chats_api_v1_chat_record_chats_get",

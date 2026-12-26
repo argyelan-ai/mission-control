@@ -63,6 +63,17 @@ def _frame(event: str, data: dict[str, Any], rev: int | None = None) -> dict[str
     return frame
 
 
+async def _watch(place_id: uuid.UUID) -> None:
+    """Renews the lease at every look (``settings.sse_ping_interval``, well
+    inside ``places.WATCH_S``). Never waits for the place's lock: a stream
+    must not stand still behind a start, and a look missed is renewed at the
+    next one. The lease ends by itself when the stream ends."""
+    from app.services import places
+
+    if settings.places_per_chat:
+        await places.manager().watch(place_id, wait=False)
+
+
 class _LiveSource:
     """Keeps what feeds the chat running while the stream is open: the reader
     of its growing text (today's per-chat and per-agent readers, shared with
@@ -95,14 +106,19 @@ class _LiveSource:
 
         async with database.async_session_maker() as db:
             chat = await chat_record.get_chat(db, user, self._chat_id)
-            if chat is None or chat.archived_at is not None or chat.place_id is not None:
-                # A chat with a place: its journal holds all of it, the half-written
-                # answer too; today's readers know no place (ADR-121). Watching is its
-                # own lease (P6 step 4).
+            if chat is None or chat.archived_at is not None:
+                return  # an archived chat holds no place and feeds nothing
+            place_id = chat.place_id
+            if place_id is None and chat.legacy_agent_id is None:
                 return
-            if chat.legacy_agent_id is None:
-                return
-            agent = await db.get(Agent, chat.legacy_agent_id)
+            agent = await db.get(Agent, chat.legacy_agent_id) if place_id is None else None
+        if place_id is not None:
+            # A chat with a place: its journal holds all of it, the half-written
+            # answer too; today's readers know no place (ADR-121). The open
+            # stream holds the place's watch lease instead: it is not paused or
+            # turned off while somebody looks, and looking wakes nothing.
+            await _watch(place_id)
+            return
         if agent is None:
             return
         # A sealed place is copied before anything reads its files (a docker

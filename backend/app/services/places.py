@@ -25,6 +25,7 @@ send and :meth:`PlaceManager.watch` while a live stream is open.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import shutil
@@ -60,6 +61,12 @@ HOLDS = ("starting", "on", "paused")
 READY_TRIES = 2
 READY_WAIT_S = 30.0
 TURN_END_WAIT_S = 300.0
+#: A daemon that does not answer (ADR-121 §2, P6): silent once MC asked it
+#: in a row while its container ran, over ``SILENT_S`` at least and never with
+#: more than ``SILENT_GAP_S`` between two asks: three asks at least, and a Mac
+#: that slept for an hour is no hour of silence.
+SILENT_S = 600
+SILENT_GAP_S = 300
 LIVE = ("running", "paused", "restarting")  # Docker's words for a container that is there
 STOP_WAIT_S = 10
 WATCH_S = 60
@@ -68,6 +75,61 @@ _RUNTIME_ENV_KEYS = ("OMP_CONTEXT_WINDOW", "OMP_MAX_TOKENS", "OMP_THINKING_BUDGE
 #: A place's container is ``PREFIX + <place id>``; the chat path builds it
 #: from this and the chat's ``place_id`` only (``chat_place``).
 PREFIX = "mc-place-"
+
+
+def _model_of(chat: Any, runtime: Any) -> str:
+    """The chat's own model, else its runtime's (``chat.model`` NULL follows
+    the runtime). The guard puts it into every request of the place."""
+    return (getattr(chat, "model", None) or "").strip() or runtime.model_identifier.strip()
+
+
+async def settings_of(s: AsyncSession, place_id: uuid.UUID) -> dict[str, Any] | None:
+    """What a place runs with, asked by its entrypoint at every start
+    (``place_settings.py``): the chat's model, and its runtime's window,
+    output and thinking cap, as its start would put them into its
+    environment (:meth:`PlaceManager._environment`). ``None``: it cannot be
+    described (no chat, no runtime)."""
+    from app.models.chat_record import Chat
+    from app.models.runtime import Runtime
+
+    chat = (await s.exec(select(Chat).where(Chat.place_id == place_id))).first()
+    runtime = await s.get(Runtime, chat.runtime_id) if chat and chat.runtime_id else None
+    if runtime is None or not (runtime.model_identifier or "").strip():
+        return None
+    found = await _runtime_values(s, runtime)
+
+    def number(key: str) -> int | None:
+        value = found.get(key, "")
+        return int(value) if value.isascii() and value.isdigit() else None
+
+    return {"model": _model_of(chat, runtime), "contextWindow": number("OMP_CONTEXT_WINDOW"),
+            "maxTokens": number("OMP_MAX_TOKENS"), "thinkingBudget": number("OMP_THINKING_BUDGET")}
+
+
+async def _runtime_values(s: AsyncSession, runtime: Any) -> dict[str, str]:
+    """The window, output and thinking cap MC gives omp for ``runtime``
+    (``build_runtime_env``, as for an omp agent: a place runs omp, whatever
+    harness the runtime's protocol would suggest). Only the set ones."""
+    from types import SimpleNamespace
+
+    from app.routers.internal import build_runtime_env
+
+    found = await build_runtime_env(runtime, s, SimpleNamespace(harness="omp"))
+    return {k: str(found[k]) for k in _RUNTIME_ENV_KEYS if found.get(k) not in (None, "")}
+
+
+def place_cannot_reach(runtime: Any) -> str | None:
+    """Why a place could not use ``runtime`` (the checks of
+    :meth:`PlaceManager._entry`); ``None``: it can."""
+    from app.services.sealed_places import SealedPlaceError, model_origin
+
+    if runtime is None or not (runtime.model_identifier or "").strip():
+        return "no_runtime"
+    try:
+        model_origin(runtime.endpoint)
+    except SealedPlaceError:
+        return "runtime_not_reachable_for_places"
+    return None
 
 
 def place_root() -> Path:
@@ -88,21 +150,17 @@ async def no_place_for(s: AsyncSession, agent: Any) -> str | None:
     from app.models.runtime import Runtime
     from app.services.chat_record import harness_name
     from app.services.harness_compat import runs_in_a_place
-    from app.services.sealed_places import SealedPlaceError, model_origin
 
     if getattr(agent, "sealed", False) is True:
         return "agent_is_sealed"
     harness, runtime_id = harness_name(agent), getattr(agent, "runtime_id", None)
     if not runs_in_a_place(harness):
         return "harness_has_no_place"
-    runtime = await s.get(Runtime, runtime_id) if runtime_id is not None else None
-    if runtime is None or not (runtime.model_identifier or "").strip():
-        return "no_runtime"
-    try:
-        model_origin(runtime.endpoint)
-    except SealedPlaceError:
-        return "runtime_not_reachable_for_places"
-    return None
+    return place_cannot_reach(await s.get(Runtime, runtime_id) if runtime_id is not None else None)
+
+
+#: ``PlaceManager.delete(keep=…)``: does somebody still need the place?
+Keep = Callable[[AsyncSession, uuid.UUID], Awaitable[bool]]
 
 
 @dataclass(frozen=True)
@@ -281,7 +339,7 @@ class PlaceManager:
             raise _Fail("no_token")
         key = (await resolve_provider_credentials(s, None, runtime)).get("OPENAI_API_KEY")
         return place_guard_client.PlaceEntry(id=str(row.id), mc_token=token, model_origin=origin,
-                                             model_id=runtime.model_identifier.strip(), model_key=key)
+                                             model_id=_model_of(chat, runtime), model_key=key)
 
     async def _send_list(self) -> None:
         """The whole list, under the global lock. Raises ``_Fail``. A place
@@ -320,15 +378,123 @@ class PlaceManager:
         except Exception:  # noqa: BLE001 — no answer = watched
             return True
 
-    async def watch(self, place_id: uuid.UUID, seconds: int = WATCH_S) -> bool:
-        """An open live stream of the place's chat: renew while it is open."""
-        async with self._locks.place(place_id):
+    async def watch(self, place_id: uuid.UUID, seconds: int = WATCH_S, *, wait: bool = True) -> bool:
+        """An open live stream of the place's chat: renew while it is open.
+        Under its lock, so it never slips in between the check and the stop of
+        a pause or a turn off. Never starts or unpauses it: looking wakes
+        nothing. ``wait=False``: ``False`` at once while another holds the
+        lock (the stream renews it again a moment later)."""
+        async with self._locks.place(place_id, wait=wait) as got:
+            if not got:
+                return False
             try:
                 await (await self._redis()).set(self._watch_key(place_id), "1", ex=seconds)
             except Exception:  # noqa: BLE001
                 return False
             await self._set(place_id, last_used_at=self._clock())
             return True
+
+    # -- a daemon that does not answer --------------------------------------
+
+    def _silent_key(self, place_id: uuid.UUID) -> str:
+        return f"mc:place:silent:{place_id}"
+
+    async def _ask(self, place_id: uuid.UUID) -> dict | None:
+        """Its daemon's state; any answer clears its silence."""
+        state = await self._daemon(self.name(place_id))
+        if state is not None:
+            await self._heard(place_id)
+        return state
+
+    async def _heard(self, place_id: uuid.UUID) -> None:
+        try:
+            await (await self._redis()).delete(self._silent_key(place_id))
+        except Exception:  # noqa: BLE001 — an old count only makes a silence later
+            pass
+
+    async def _still_silent(self, place_id: uuid.UUID) -> bool:
+        """One more ask without an answer, while its container runs. True
+        once it has been silent long enough (``SILENT_S``); the start of a
+        start (``_ready``) asks too, and its answer clears it. Docker that
+        does not answer, or Redis, counts nothing."""
+        try:
+            doc = await self._inspect(place_id)
+        except _Fail:
+            return False
+        state = (doc or {}).get("State") or {}
+        if state.get("Status") != "running" or state.get("Paused"):
+            return False
+        now = self._clock().timestamp()
+        try:
+            redis = await self._redis()
+            seen = await redis.hgetall(self._silent_key(place_id))
+            first, last = float(seen.get("first", 0)), float(seen.get("last", 0))
+            if not seen or now - last > SILENT_GAP_S or now < last:
+                first = now  # a new row of asks
+            await redis.hset(self._silent_key(place_id), mapping={"first": first, "last": now})
+            await redis.expire(self._silent_key(place_id), SILENT_S * 6)
+        except Exception:  # noqa: BLE001
+            return False
+        return now - first >= SILENT_S
+
+    def _silenced_key(self, place_id: uuid.UUID) -> str:
+        return f"mc:place:silenced:{place_id}"
+
+    def _started_key(self, place_id: uuid.UUID) -> str:
+        """Set by a real start (:meth:`_start_locked`), cleared by a silence
+        that turned the place off: whether it was started since then."""
+        return f"mc:place:started:{place_id}"
+
+    async def _silenced(self, place_id: uuid.UUID) -> None:
+        """Off: its daemon has not answered for ``SILENT_S``. What waits with
+        MC stays the first time, and MC's round starts the place again and
+        hands it over (the ids make a second hand over safe). What waited at
+        the last silence and still waits now, never taken by the daemon in
+        between, is lost (``place_silent``): no endless start again.
+
+        Nothing is decided before the place is off: a turn off that is
+        refused (an install, Docker, the lock) leaves it on, and it may
+        answer again; the next tick tries again. Once it is off, under the
+        place's lock, what still waits then is weighed. What a silence
+        remembered is lost only once the place was really started again
+        since, and a message is remembered by its row and its attempt: one
+        sent again is a new try."""
+        from app.services import chat_messages
+
+        outcome = await self.turn_off(place_id, wait=False, silent=True)
+        if outcome.status != "done":
+            logger.warning("place_silent place=%s off=%s", place_id, outcome.status)
+            return
+        async with self.settling(place_id) as got:
+            if not got:
+                # A start of the round right after: it hands over what waits,
+                # and the next silence weighs it.
+                logger.warning("place_silent place=%s off=done weighed=later", place_id)
+                return
+            waiting = await chat_messages.waiting_with_mc(place_id)
+            try:
+                redis = await self._redis()
+                before = set(await redis.smembers(self._silenced_key(place_id)))
+                started = bool(await redis.exists(self._started_key(place_id)))
+            except Exception:  # noqa: BLE001 — not known: it heals once more
+                redis, before, started = None, set(), False
+            lost = {tried: message_id for tried, message_id in waiting.items() if started and tried in before}
+            await chat_messages.lose_to_silence(place_id, list(lost.values()))
+            if redis is not None:
+                try:
+                    await redis.delete(self._silenced_key(place_id), self._started_key(place_id))
+                    if rest := set(waiting) - set(lost):
+                        await redis.sadd(self._silenced_key(place_id), *rest)
+                        await redis.expire(self._silenced_key(place_id), 86400)
+                except Exception:  # noqa: BLE001
+                    pass
+        logger.warning("place_silent place=%s off=done kept=%d lost=%d", place_id, len(waiting) - len(lost), len(lost))
+
+    async def _was_started(self, place_id: uuid.UUID) -> None:
+        try:
+            await (await self._redis()).set(self._started_key(place_id), "1", ex=86400)
+        except Exception:  # noqa: BLE001 — not known: the next silence heals once more
+            pass
 
     # -- docker -----------------------------------------------------------
 
@@ -379,7 +545,7 @@ class PlaceManager:
     async def _ready(self, place_id: uuid.UUID) -> bool:
         deadline = self._mono() + READY_WAIT_S
         while True:
-            if await self._daemon(self.name(place_id)) is not None:
+            if await self._ask(place_id) is not None:
                 return True
             if self._mono() >= deadline:
                 return False
@@ -417,14 +583,11 @@ class PlaceManager:
     async def _environment(self, s: AsyncSession, row: ChatPlace, model_id: str) -> dict[str, str]:
         from app.models.chat_record import Chat
         from app.models.runtime import Runtime
-        from app.routers.internal import build_runtime_env
         from app.services.sealed_places import journal_environment
 
         chat = (await s.exec(select(Chat).where(Chat.place_id == row.id))).first()
         runtime = await s.get(Runtime, chat.runtime_id)
-        found = await build_runtime_env(runtime, s, None)
-        extra = {k: str(found[k]) for k in _RUNTIME_ENV_KEYS if found.get(k) not in (None, "")}
-        return place_env(model_id, {**extra, **journal_environment()})
+        return place_env(model_id, {**await _runtime_values(s, runtime), **journal_environment()})
 
     # -- operations -------------------------------------------------------
 
@@ -479,11 +642,15 @@ class PlaceManager:
                     logger.warning("place_look_failed place=%s reason=%s", place_id, exc.reason)
                     return Outcome("deferred", exc.reason)
                 status = ((doc or {}).get("State") or {}).get("Status")
+                unpaused = False
                 if status == "paused":
                     ran = await self._docker(["unpause", self.name(place_id)])
-                    status = "running" if ran.returncode == 0 else status
+                    unpaused = ran.returncode == 0
+                    status = "running" if unpaused else status
                 if status == "running":
                     await self._set(place_id, state="on", last_used_at=self._clock())
+                    if unpaused:
+                        await self._heard(place_id)  # frozen was no silence
                     return Outcome("ready")
             elif row.state != "starting":
                 waiting = await self._reserve(place_id)
@@ -567,6 +734,7 @@ class PlaceManager:
         else:
             raise _Fail("not_ready")
         await self._set(place_id, state=then, image=image_id, last_used_at=self._clock())
+        await self._was_started(place_id)
         logger.info("place_started place=%s seconds=%.1f renewed=%s from=%s",
                     place_id, self._mono() - began, renewed, previous)
         return Outcome("ready", "renewed" if renewed else None)
@@ -593,7 +761,7 @@ class PlaceManager:
                 return Outcome("refused", "used")
             if await self.watched(place_id):
                 return Outcome("refused", "watched")
-            if is_busy(await self._daemon(self.name(place_id))):
+            if is_busy(await self._ask(place_id)):
                 return Outcome("refused", "busy")
             if await self.installs.running(place_id):
                 return Outcome("refused", "installing")
@@ -606,11 +774,41 @@ class PlaceManager:
             await self._set(place_id, state="paused")
             return Outcome("done")
 
+    async def busy(self, place_id: uuid.UUID) -> bool | None:
+        """Does a turn run in it? ``False``: off, failed or paused (a place is
+        paused only when quiet), or its daemon says nothing runs; ``None``:
+        it comes up, or its daemon does not answer."""
+        row = await self._row(place_id)
+        if row is None or row.state in ("off", "failed", "paused"):
+            return False
+        if row.state != "on":
+            return None
+        state = await self._ask(place_id)
+        return None if state is None else is_busy(state)
+
+    async def follow_switch(self, place_id: uuid.UUID) -> Outcome:
+        """The chat's model or runtime changed (ADR-121, P6 step 4): the
+        guard's list at once (each request gets the new model), then off
+        once nothing runs, so that its next start asks for the new window
+        and name (``place_settings.py``). ``refused``: try again later (a
+        turn, an install, the lock, Docker)."""
+        try:
+            await self._send_list()
+        except _Fail as exc:
+            logger.warning("place_switch_list_not_sent place=%s reason=%s", place_id, exc.reason)
+        return await self.turn_off(place_id, wait=False, switched=True)
+
     async def turn_off(self, place_id: uuid.UUID, *, operator: bool = False, wait: bool = True,
-                       quiet: float | None = None) -> Outcome:
+                       quiet: float | None = None, switched: bool = False, silent: bool = False,
+                       unless: Callable[[], Awaitable[bool]] | None = None) -> Outcome:
         """Stop the container; programs, folders and chat stay. ``operator``:
         the operator's "Turn off now" skips the watching check, never a running
-        turn — but a daemon that does not answer cannot keep its place on."""
+        turn — but a daemon that does not answer cannot keep its place on.
+        ``switched``: its chat's model changed; an open chat window does not
+        keep the old one on, a running turn or install does. ``silent``: its
+        daemon has not answered for ``SILENT_S``; neither a watcher nor that
+        silence keeps it on, an answer now or an install does. ``unless``:
+        asked under the lock; yes keeps it as it is (``kept``)."""
         async with self._locks.place(place_id, wait=wait) as got:
             if not got:
                 return Outcome("refused", "locked")
@@ -619,13 +817,15 @@ class PlaceManager:
                 return Outcome("gone")
             if row.state == "off":
                 return Outcome("done")
+            if unless is not None and await unless():
+                return Outcome("refused", "kept")
             if quiet is not None and self._quiet_for(row) < quiet:
                 return Outcome("refused", "used")
             if row.state == "on":
-                state = await self._daemon(self.name(place_id))
-                if is_busy(state) and not (operator and state is None):
+                state = await self._ask(place_id)
+                if is_busy(state) and not ((operator or silent) and state is None):
                     return Outcome("refused", "busy")  # an install of that turn is not touched
-            if not operator and await self.watched(place_id):
+            if not (operator or switched or silent) and await self.watched(place_id):
                 return Outcome("refused", "watched")
             if await self.installs.running(place_id):
                 if not operator:
@@ -634,7 +834,8 @@ class PlaceManager:
             if not await self._stop(place_id):
                 return Outcome("refused", "docker")
             await self._set(place_id, state="off")
-        logger.info("place_off place=%s why=%s", place_id, "operator" if operator else "quiet")
+        why = "operator" if operator else "switched" if switched else "silent" if silent else "quiet"
+        logger.info("place_off place=%s why=%s", place_id, why)
         try:
             await self._send_list()
         except _Fail:
@@ -656,7 +857,7 @@ class PlaceManager:
         row = await self._row(place_id)
         if row is None:
             return Outcome("gone")
-        if row.state == "on" and is_busy(await self._daemon(self.name(place_id))):
+        if row.state == "on" and is_busy(await self._ask(place_id)):
             return Outcome("refused", "busy")
         if await self.installs.running(place_id):
             return Outcome("refused", "installing")
@@ -691,26 +892,48 @@ class PlaceManager:
         if not on:
             _remove_tree(self.key_file(place_id).parent)
 
-    async def delete(self, place_id: uuid.UUID) -> Outcome:
-        """The chat is gone: container, token, row and omp folder go. Work and
-        Files stay for the cleanup, which asks first (P7). An install is
-        ended before the lock is waited for."""
+    async def delete(self, place_id: uuid.UUID, *, keep: Keep | None = None) -> Outcome:
+        """The chat is purged: container, omp folder, key, pictures, the files
+        filed by the place (Files), token and row go; the row last, so one
+        that broke off half way is still there for the next round
+        (``chat_messages.settle_places_of_deleted``), and every step can be
+        done again. The work folder stays for the cleanup, which asks first
+        (P7). An install is ended before the lock is waited for.
+        ``keep``: asked under the place's lock with its row held, before
+        anything goes and again right before the row goes; ``True`` leaves
+        the place (``refused``/``named``): somebody still needs it."""
+        from app.services import chat_media
+
         try:
             await self.installs.end(place_id, "deleted")
         except docker_gateway.DockerDeferred:
             pass
         async with self._locks.place(place_id):
+            if keep is not None:
+                async with self._sessions() as s:
+                    # Waits for a chat being written that names it (its foreign key).
+                    await s.exec(select(ChatPlace.id).where(ChatPlace.id == place_id).with_for_update())
+                    if await keep(s, place_id):
+                        return Outcome("refused", "named")
             try:
                 await self._remove(place_id)
             except docker_gateway.DockerDeferred:
                 return Outcome("deferred")
             except _Fail as exc:
                 return Outcome("refused", exc.reason)
+            _remove_tree(self.folder(place_id) / "omp")
+            _remove_tree(self.key_file(place_id).parent)
+            pictures = chat_media._agent_dir(str(place_id))  # the place's own key (chat_media.context_for)
+            if pictures is not None:
+                _remove_tree(pictures)
             async with self._locks.all(), self._sessions() as s:  # never half gone in a list
                 # Held before its files are read: an upload or a take over that
                 # files one by it waits (``reference_ingest.hold_place``), and
                 # then finds it gone, so no file is left with neither owner.
                 row = (await s.exec(select(ChatPlace).where(ChatPlace.id == place_id).with_for_update())).first()
+                if row is not None and keep is not None and await keep(s, place_id):
+                    logger.warning("place_delete_stopped place=%s why=named", place_id)
+                    return Outcome("refused", "named")
                 if row is not None:
                     from app.services import reference_cleanup
 
@@ -718,8 +941,6 @@ class PlaceManager:
                     await reference_cleanup.delete_references_for(s, place_id=place_id)
                     await place_tokens.remove(s, row)
                     await reference_cleanup.remove_files(s)
-            _remove_tree(self.folder(place_id) / "omp")
-            _remove_tree(self.key_file(place_id).parent)
         try:
             await self._send_list()
         except _Fail:
@@ -734,7 +955,10 @@ class PlaceManager:
             return
         for row in await self._rows("on", "paused"):
             if row.state == "on":
-                if await self.watched(row.id) or is_busy(await self._daemon(self.name(row.id))):
+                state = await self._ask(row.id)
+                if state is None and await self._still_silent(row.id):
+                    await self._silenced(row.id)  # neither a watcher nor the round keeps it on
+                elif await self.watched(row.id) or is_busy(state):
                     await self._set(row.id, last_used_at=self._clock())
                 elif self._quiet_for(row) >= QUIET_PAUSE_S:
                     await self.pause(row.id, wait=False)
@@ -831,7 +1055,7 @@ class PlaceManager:
             # finds a left start and turns the place off.
             await self._start_locked(place_id, "crashed", then="starting")
             deadline = self._mono() + TURN_END_WAIT_S
-            while is_busy(await self._daemon(self.name(place_id))) and self._mono() < deadline:
+            while is_busy(await self._ask(place_id)) and self._mono() < deadline:
                 await self._sleep(2)
         except _Fail as exc:
             logger.warning("place_start_failed place=%s reason=%s", place_id, exc.reason)
@@ -847,6 +1071,14 @@ class PlaceManager:
 
         await chat_messages.hand_over_waiting(on=self._enabled())
 
+    async def settle_chats(self) -> None:
+        """What a delete or a purge of a chat left undone (P6), also with
+        places switched off: a deleted chat's place goes off, a purged one's
+        goes."""
+        from app.services import chat_messages
+
+        await chat_messages.settle_places_of_deleted()
+
     @asynccontextmanager
     async def settling(self, place_id: uuid.UUID) -> AsyncIterator[bool]:
         """Its lock alone, never waited for, also with places switched off:
@@ -854,9 +1086,57 @@ class PlaceManager:
         async with self._locks.place(place_id, wait=False) as got:
             yield got
 
+    async def follow_switches(self) -> None:
+        """The places whose chat switched while a turn ran in them: off now,
+        if nothing runs (``chat_switch.follow_place_switches``)."""
+        if not self._enabled():
+            return
+        from app.services import chat_switch
+
+        await chat_switch.follow_place_switches()
+        await self._follow_told()
+
+    # -- what a place was told at its start --------------------------------
+    #
+    # A switch of a chat that has no session yet writes no row (nothing to
+    # show), so a turn off refused then (an install, Docker, the lock) has
+    # nothing to remember it by. The place's entrypoint asks for its
+    # settings at every start (``place_settings.py``); what it was told is
+    # kept, and MC's round turns the place off once nothing runs if that is
+    # no longer what it should run with. Once per start: the turn off
+    # forgets it, and only the next start's question compares again, so a
+    # place that cannot ask is never turned off after every turn.
+
+    def _told_key(self, place_id: uuid.UUID) -> str:
+        return f"mc:place:told:{place_id}"
+
+    async def told(self, place_id: uuid.UUID, settings_now: dict[str, Any]) -> None:
+        """The place's start was told ``settings_now``. Never raises."""
+        try:
+            await (await self._redis()).set(self._told_key(place_id), json.dumps(settings_now, sort_keys=True),
+                                            ex=30 * 86400)
+        except Exception:  # noqa: BLE001 — not known: nothing to compare, as before
+            pass
+
+    async def _follow_told(self) -> None:
+        redis = await self._redis()
+        for row in await self._rows("on", "paused"):
+            told = await redis.get(self._told_key(row.id))
+            if told is None:
+                continue
+            async with self._sessions() as s:
+                now = await settings_of(s, row.id)
+            if now is None or json.dumps(now, sort_keys=True) == told:
+                continue
+            outcome = await self.turn_off(row.id, wait=False, switched=True)
+            logger.info("place_settings_changed place=%s off=%s", row.id, outcome.status)
+            if outcome.status in ("done", "gone") and await redis.get(self._told_key(row.id)) == told:
+                await redis.delete(self._told_key(row.id))
+
     async def run_forever(self, interval: float) -> None:  # pragma: no cover - worker loop
         while True:
-            for step in (self.reconcile, self.quiet_tick, self.hand_over_waiting):
+            for step in (self.reconcile, self.quiet_tick, self.hand_over_waiting, self.settle_chats,
+                         self.follow_switches):
                 try:
                     await step()
                 except Exception:  # noqa: BLE001 — one bad round never ends the loop

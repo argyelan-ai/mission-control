@@ -459,6 +459,23 @@ def _broke_off(state: str | None, reason: str | None) -> bool:
     return state == "lost" or state == "ended" and reason not in _DONE
 
 
+#: Why MC gives up a message of a chat's own place without its daemon's word
+#: (:func:`_lose`): the place is off, does not start or does not answer, or a
+#: file of it cannot go any more. Every other ``lost`` is the daemon's word,
+#: or a certain "no".
+_GIVEN_UP = frozenset({"place_off", "place_failed", "place_silent", "attachment_unknown",
+                       "attachment_not_delivered", "attachments_unsupported", "images_unsupported"})
+
+
+def _surely_never_ran(row: ChatSentMessage) -> bool:
+    """``lost``, and certainly never begun. One that MC began to hand over to
+    a chat's own place (``handed_at``) and then gave up by itself may have
+    run while MC's note of the answer was lost: it can be sent again (its
+    daemon keeps ids, a repeat is a duplicate), but never taken back for
+    certain."""
+    return row.state == "lost" and (row.handed_at is None or row.reason not in _GIVEN_UP)
+
+
 async def _known(db: AsyncSession, row: ChatSentMessage) -> Sent:
     """The answer to an id MC has: a duplicate, whatever became of it. A
     request that is repeated because its answer was lost never starts a new
@@ -874,11 +891,39 @@ async def _lose(chat_id: uuid.UUID, message_id: str, reason: str) -> None:
         await db.commit()
 
 
-async def _lose_waiting(chat_id: uuid.UUID, reason: str) -> None:
+async def _lose_waiting(chat_id: uuid.UUID, reason: str, *, until: datetime | None = None) -> None:
+    """``until``: only what MC took by then (a deleted chat's, not what it
+    took after a restore)."""
     async with database.async_session_maker() as db:
-        ids = [r.message_id for r in await _waiting_rows(db, chat_id) if r.new_chat_id is None]
+        ids = [r.message_id for r in await _waiting_rows(db, chat_id)
+               if r.new_chat_id is None and (until is None or _utc(r.accepted_at) <= _utc(until))]
     for message_id in ids:
         await _lose(chat_id, message_id, reason)
+
+
+async def waiting_with_mc(place_id: uuid.UUID) -> dict[str, str]:
+    """What waits with MC for the chat of ``place_id``, never taken by its
+    daemon: ``"<row id>:<attempt>"`` -> message id. A message sent again is
+    the same row with the next attempt, so it is a new try."""
+    async with database.async_session_maker() as db:
+        chat = (await db.exec(select(Chat).where(Chat.place_id == place_id))).first()
+        if chat is None:
+            return {}
+        return {f"{r.id}:{r.attempt}": r.message_id for r in await _waiting_rows(db, chat.id) if r.new_chat_id is None}
+
+
+async def lose_to_silence(place_id: uuid.UUID, message_ids: list[str]) -> None:
+    """Its place was silent twice while these waited (``PlaceManager._silenced``):
+    lost (``place_silent``), they can be sent again."""
+    if not message_ids:
+        return
+    async with database.async_session_maker() as db:
+        chat = (await db.exec(select(Chat).where(Chat.place_id == place_id))).first()
+    if chat is None:
+        return
+    for message_id in message_ids:
+        await _lose(chat.id, message_id, "place_silent")
+    logger.warning("chat %s: %d message(s) lost to a place that does not answer", chat.id, len(message_ids))
 
 
 async def hand_over_waiting(*, on: bool = True) -> None:
@@ -913,6 +958,125 @@ async def hand_over_waiting(*, on: bool = True) -> None:
                     await _lose_waiting(chat.id, "place_failed")
         except Exception:  # noqa: BLE001 — one chat never keeps the others waiting
             logger.warning("chat %s: what waits was not handed over to its place", chat.id, exc_info=True)
+
+
+async def _deleted_at(chat_id: uuid.UUID) -> datetime | None:
+    async with database.async_session_maker() as db:
+        return (await db.exec(select(Chat.deleted_at).where(Chat.id == chat_id))).first()
+
+
+async def end_place_of_deleted(chat: Chat) -> bool:
+    """A deleted chat must not keep working where nobody can see it: its
+    turn is stopped, what waits with MC is ``lost`` (``place_off``: one that
+    was tried may have run, :func:`_surely_never_ran`), and its place is
+    turned off. Files, folders and the chat stay, so a restore goes on from
+    there; the next message starts it again. Under the place's lock, never
+    waited for: ``False`` when another holds it or the place does not go off
+    yet (a turn still ends), and MC's round tries again
+    (:func:`settle_places_of_deleted`). Asked again under that lock whether
+    the chat is still deleted (the round's list, or the delete's commit, is
+    older): one restored meanwhile is left alone, and of what waits only
+    what MC took before the delete is lost. Never raises."""
+    from app.services import places
+
+    place = Place(chat, program_for(chat), None, chat.place_id)
+    manager = places.manager()
+
+    async def restored() -> bool:
+        return await _deleted_at(chat.id) is None
+
+    try:
+        async with reaching(place, wake=False, wait=False) as outcome:
+            if outcome.status == "refused":
+                return False  # another holds it right now
+            if outcome.status == "disabled":
+                async with manager.settling(chat.place_id) as got:
+                    if not got:
+                        return False
+                    if (at := await _deleted_at(chat.id)) is None:
+                        return True  # restored meanwhile: nothing of it ends
+                    await _lose_waiting(chat.id, "place_off", until=at)
+            else:
+                if (at := await _deleted_at(chat.id)) is None:
+                    return True
+                if ready(outcome):
+                    transport = transport_for(place.agent, **place.chat_kw)
+                    with contextlib.suppress(AcpChatUnreachableError):
+                        await transport.queue_clear()
+                        await transport.cancel()
+                await _lose_waiting(chat.id, "place_off", until=at)
+        done = await manager.turn_off(chat.place_id, operator=True, wait=False, unless=restored)
+    except Exception:  # noqa: BLE001 — never blocks the delete; the round tries again
+        logger.warning("chat %s: its place was not turned off after its delete", chat.id, exc_info=True)
+        return False
+    return done.status in ("done", "gone") or done.reason == "kept"
+
+
+async def settle_places_of_deleted() -> None:
+    """MC's round: what a delete or a purge of a chat with a place of its own
+    did not finish. A deleted chat's place that still holds memory is turned
+    off (:func:`end_place_of_deleted`); a place whose chat is purged, or that
+    no chat names any more, goes with everything of it
+    (``PlaceManager.delete``)."""
+    from app.models.chat_place import ChatPlace
+    from app.services import places
+
+    async with database.async_session_maker() as db:
+        deleted = (await db.exec(select(Chat).join(ChatPlace, ChatPlace.id == Chat.place_id).where(
+            Chat.deleted_at.is_not(None), Chat.purged_at.is_(None),
+            ChatPlace.state.in_((*places.HOLDS, "failed"))))).all()
+        purged = (await db.exec(select(ChatPlace.id).where(or_(
+            ChatPlace.id.in_(select(Chat.place_id).where(Chat.purged_at.is_not(None))),
+            ~exists().where(Chat.place_id == ChatPlace.id))))).all()
+    for chat in deleted:
+        await end_place_of_deleted(chat)
+    for place_id in purged:
+        await delete_place(place_id, orphan_after=ORPHAN_AFTER)
+
+
+#: So long a place that no chat names is left alone by MC's round. A create
+#: writes its place and its chat in one commit, so it is never seen without
+#: it; this holds also for whatever comes later and does not.
+ORPHAN_AFTER = timedelta(hours=1)
+
+
+def _still_needed(orphan_after: timedelta | None):
+    """``PlaceManager.delete(keep=…)``, asked under the place's lock with its
+    row held: a chat that is not purged names it (a restore, or an older
+    read), or no chat names it yet and it is younger than ``orphan_after``."""
+    from app.models.chat_place import ChatPlace
+
+    async def needed(db: AsyncSession, place_id: uuid.UUID) -> bool:
+        live = await db.exec(select(Chat.id).where(Chat.place_id == place_id, Chat.purged_at.is_(None)).limit(1))
+        if live.first() is not None:
+            return True
+        if orphan_after is None or (await db.exec(select(Chat.id).where(Chat.place_id == place_id).limit(1))).first():
+            return False  # its chat is purged
+        row = await db.get(ChatPlace, place_id)
+        made = row.created_at if row is not None else None
+        made = made.replace(tzinfo=timezone.utc) if made is not None and made.tzinfo is None else made
+        return made is None or utcnow() - made < orphan_after
+
+    return needed
+
+
+async def delete_place(place_id: uuid.UUID, *, orphan_after: timedelta | None = None) -> bool:
+    """The purge of its chat: the place goes with its row, token, files and
+    pictures (``PlaceManager.delete``), unless a chat that is not purged
+    names it after all. ``orphan_after``: MC's round, which also takes a
+    place that no chat names, once it is that old. ``False`` when it broke
+    off (Docker deferred or refused, an error) or stays: MC's round finishes
+    it. Never raises."""
+    from app.services import places
+
+    try:
+        done = await places.manager().delete(place_id, keep=_still_needed(orphan_after))
+    except Exception:  # noqa: BLE001
+        logger.warning("place %s: not deleted after the purge of its chat", place_id, exc_info=True)
+        return False
+    if done.status != "done":
+        logger.warning("place %s: not deleted after the purge of its chat (%s)", place_id, done.status)
+    return done.status == "done"
 
 
 async def _take_back_asleep(place: Place, message_id: str, row: ChatSentMessage | None, outcome: Any) -> dict[str, Any]:
@@ -1128,7 +1292,7 @@ async def _take_back_from_program(place: Place, message_id: str, row: ChatSentMe
     if error in ("already_running", "not_waiting"):
         await _note(chat_id, message_id, said.get("delivery"))
         raise Refused("already_running")
-    if row is not None and row.state == "lost":
+    if row is not None and _surely_never_ran(row):
         # The agent never got it, and only MC could send it again: unless
         # another device has just done that.
         return await _withdrawn(chat_id, message_id, "", as_seen=row)
@@ -1147,7 +1311,7 @@ async def _programs_word(place: Place, message_id: str, row: ChatSentMessage | N
     settles it. Not when it does not know the id and that proves nothing (it
     can have run under one before, which kept no ids), and not when it calls
     it withdrawn only because MC has told it so (:data:`UNPROVEN`)."""
-    if row is not None and row.state == "lost":
+    if row is not None and _surely_never_ran(row):
         return {"counts": True}
     doubted = row is not None and row.state in (UNPROVEN, DISMISSED)
     said = await transport_for(place.agent, **place.chat_kw).delivery(message_id)
@@ -1190,13 +1354,14 @@ async def _withdraw(place: Place, message_id: str, row: ChatSentMessage | None) 
 
 async def _take_back_without_program(place: Place, message_id: str, row: ChatSentMessage | None) -> dict[str, Any]:
     """Nobody can be asked, or nobody knows. Only a message that was ``lost``
-    before, or that MC never heard of, certainly never ran; of any other MC
-    gives the words it has and says that it does not know."""
+    for certain before (:func:`_surely_never_ran`), or that MC never heard
+    of, certainly never ran; of any other MC gives the words it has and says
+    that it does not know."""
     async with database.async_session_maker() as db:
         seen = await _in_journal(db, place.chat.id, message_id) if row is None else None
-        if row is not None and row.state != "lost" and await _has_begun(db, row):
+        if row is not None and not _surely_never_ran(row) and await _has_begun(db, row):
             raise Refused("already_running")
-        if row is not None and row.state != "lost":
+        if row is not None and not _surely_never_ran(row):
             raise Refused("outcome_unknown", **await _whole_or_cut(db, row))
     if seen is not None and seen["state"] != "lost":
         raise Refused("outcome_unknown", **_seen_back(seen))
@@ -1254,7 +1419,7 @@ async def _dismiss(place: Place, message_id: str, row: ChatSentMessage | None, s
             raise Refused("message_unknown")
         if row.state == DISMISSED:
             return
-        if row.state in ("lost", WITHDRAWN):
+        if row.state == WITHDRAWN or _surely_never_ran(row):
             raise Refused("unsupported")  # it can be taken back, or was
         if await _has_begun(db, row):
             raise Refused("already_running")

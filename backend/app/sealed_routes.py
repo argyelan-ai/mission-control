@@ -150,6 +150,8 @@ PLACE_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("PUT", "/api/v1/chat-record/agent/me/chats/{chat_id}/switch/{event_id}/result"),
     ("POST", "/api/v1/chat-record/agent/me/place/install"),
     ("GET", "/api/v1/chat-record/agent/me/place/install"),
+    # P6 step 4: what the place runs with, asked by its entrypoint at every start.
+    ("GET", "/api/v1/chat-record/agent/me/place/settings"),
 })
 
 

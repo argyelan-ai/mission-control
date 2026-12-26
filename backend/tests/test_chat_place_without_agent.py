@@ -123,12 +123,14 @@ async def test_its_history_copies_no_agents_mirror_also_with_the_link(rig, monke
     assert refreshed == []
 
 
-async def test_a_switch_says_in_a_place_with_and_without_its_agent(rig):
-    for turn in range(2):
+async def test_a_model_switch_works_with_and_without_its_agent(rig):
+    """ADR-121 P6 step 4: the chat's row and its place, no agent needed."""
+    for turn, model in enumerate(("other-model", "third-model")):
         if turn:
             await _the_agent_is_deleted(rig)
-        r = await rig.client.post(f"{CHATS}/{rig.chat.id}/switch", json={"harness": "omp", "runtimeId": str(rig.chat.runtime_id), "model": "other-model"}, headers=rig.auth)
-        assert r.status_code == 409 and "in_a_place" in r.text, r.text
+        r = await rig.client.post(f"{CHATS}/{rig.chat.id}/switch", json={"harness": "omp", "runtimeId": str(rig.chat.runtime_id), "model": model}, headers=rig.auth)
+        assert r.status_code == 200, r.text
+        assert (await _chat(rig)).model == model
 
 
 async def test_hand_over_to_the_core_says_it_is_there_without_its_agent(rig, monkeypatch):

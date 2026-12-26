@@ -212,6 +212,7 @@ COPY cdp-relay.sh         /opt/omp-bridge/cdp-relay.sh
 COPY cdp_relay.py         /opt/omp-bridge/cdp_relay.py
 COPY sigforward.sh        /opt/omp-bridge/sigforward.sh
 COPY place_check.py       /opt/omp-bridge/place_check.py
+COPY place_settings.py    /opt/omp-bridge/place_settings.py
 COPY entrypoint.sh        /usr/local/bin/entrypoint.sh
 COPY place-entrypoint.sh  /usr/local/bin/place-entrypoint
 # mc install (ADR-121 §8): the root script MC starts, and sudo/apt/apt-get

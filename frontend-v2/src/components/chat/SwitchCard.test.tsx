@@ -195,8 +195,10 @@ describe("i18n — cockpit.switch is complete in both languages", () => {
       "pair_incompatible", "no_change", "turn_running", "switch_pending", "default_chat_follows_agent",
       "box_locked", "harness_cannot_hold_chats", "runtime_required", "runtime_not_found", "mode_unsupported",
       "cannot_stop_turn", "nothing_to_switch_back_to", "previous_session_gone", "bad_model",
+      "place_off", "runtime_not_reachable_for_places", "no_runtime", "in_a_place",
     ]) {
       expect(enKeys).toContain(`refused.${code}`);
+      expect(deKeys).toContain(`refused.${code}`);
     }
   });
 });

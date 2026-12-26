@@ -1108,9 +1108,18 @@ class ChatRecordGone(ChatRecordError):
     status = 410
 
 
+async def _held(session: AsyncSession, chat: Chat) -> Chat | None:
+    """The chat's row locked and read again: a restore and a purge of one
+    chat never both go through on what they read before."""
+    return (await session.exec(select(Chat).where(Chat.id == chat.id).with_for_update()
+                               .execution_options(populate_existing=True))).first()
+
+
 async def restore_chat(session: AsyncSession, chat: Chat) -> Chat:
     """Undo of :func:`delete_chat` until the purge. Unarchives only what the
     delete archived. Does not commit."""
+    if await _held(session, chat) is None:
+        raise ChatRecordGone("purged")
     if chat.purged_at is not None:
         raise ChatRecordGone("purged")
     if chat.deleted_at is None:
@@ -1131,6 +1140,8 @@ async def purge_chat(session: AsyncSession, chat: Chat) -> None:
     native sessions stay routed to it and are never re-imported into the
     agent's default chat. Does not commit; ``reference_cleanup.remove_files``
     after it takes the chat's files from the disk."""
+    if await _held(session, chat) is None:
+        return
     if chat.deleted_at is None:
         raise ChatRecordConflict("not_deleted")
     if chat.purged_at is not None:
@@ -1227,11 +1238,25 @@ async def purge_expired(session: AsyncSession, *, now: datetime | None = None, d
             )
         )
     ).all()
+    purged = 0
     for chat in rows:
-        # One commit per chat: never hold the locks of several chats.
+        # One commit per chat: never hold the locks of several chats. Asked
+        # again under its lock: one restored meanwhile keeps all of it, its
+        # place too.
+        fresh = await _held(session, chat)
+        deleted = _aware(fresh.deleted_at) if fresh is not None else None
+        if fresh is None or fresh.purged_at is not None or deleted is None or deleted >= cutoff:
+            await session.commit()
+            continue
+        purged += 1
+        place_id = chat.place_id
         await purge_chat(session, chat)
         await session.commit()
         await reference_cleanup.remove_files(session)
+        if place_id is not None:
+            from app.services import chat_messages
+
+            await chat_messages.delete_place(place_id)  # one that breaks off: MC's round
     # The pictures of a deleted agent leave when its chats can no longer come
     # back (marked on the agent's delete). Never blocks the purge.
     try:
@@ -1241,7 +1266,7 @@ async def purge_expired(session: AsyncSession, *, now: datetime | None = None, d
         await asyncio.to_thread(chat_media.purge_marked, days=days, now=now)
     except Exception:  # noqa: BLE001
         logger.warning("Pictures of deleted agents could not be purged", exc_info=True)
-    return len(rows)
+    return purged
 
 
 # ── Clear the history (an agent's main chat, "Verlauf leeren") ────────────

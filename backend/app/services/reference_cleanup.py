@@ -8,6 +8,7 @@ import os
 import uuid
 from datetime import datetime
 
+from sqlalchemy import or_
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -78,15 +79,21 @@ async def _owned(session: AsyncSession, cond) -> list[ReferenceFile]:
 
 
 async def delete_references_for_tasks(
-    session: AsyncSession, task_ids: list[uuid.UUID]
+    session: AsyncSession, task_ids: list[uuid.UUID], *, project_id: uuid.UUID | None = None,
 ) -> int:
-    """Bulk variant for project cascades (tasks are deleted via SQL)."""
-    if not task_ids:
+    """Bulk variant for project cascades (tasks are deleted via SQL): the
+    files of these tasks, and with ``project_id`` the project's own, in ONE
+    pass. Rows first, then file locks, as :func:`delete_references_for`
+    does: a task's delete and its project's delete at once never wait for
+    each other, also when a project file and a task file share a path."""
+    conds = []
+    if task_ids:
+        conds.append(ReferenceFile.task_id.in_(task_ids))  # type: ignore[union-attr]
+    if project_id is not None:
+        conds.append(ReferenceFile.project_id == project_id)
+    if not conds:
         return 0
-    refs = (await session.exec(
-        select(ReferenceFile).where(ReferenceFile.task_id.in_(task_ids))  # type: ignore[union-attr]
-    )).all()
-    return await delete_reference_rows(session, refs)
+    return await delete_reference_rows(session, await _owned(session, or_(*conds)))
 
 
 async def delete_reference_rows(session: AsyncSession, refs) -> int:

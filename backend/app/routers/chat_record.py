@@ -582,23 +582,39 @@ async def delete_record_chat(
     days later). ``purge=true`` on a chat already deleted removes its record
     at once (not offered in the UI); on a chat not deleted it is 409
     ``not_deleted``. The agent's default chat: 409 ``default_chat``. The
-    harness's own transcript files are never touched."""
+    harness's own transcript files are never touched. A chat with a place of
+    its own (ADR-121): the delete turns its place off, files and folders stay
+    for a restore; the purge takes the place with its token, files and
+    pictures (MC's round finishes either when it broke off)."""
     _require_enabled()
     chat = await chat_record.get_chat(session, current_user, chat_id, include_deleted=True)
     if chat is None or chat.purged_at is not None:
         raise HTTPException(status_code=404, detail="Chat not found")
     try:
         if purge:
+            place_id = chat.place_id
             await chat_record.purge_chat(session, chat)
             await session.commit()
             await reference_cleanup.remove_files(session)
+            if place_id is not None:
+                from app.services import chat_messages
+
+                # After the commit: one that breaks off is finished by MC's round.
+                await chat_messages.delete_place(place_id)
             return {"id": str(chat_id), "purged": True}
-        if chat.deleted_at is None and not chat.agent_default:
+        ending = chat.deleted_at is None and chat.place_id is not None
+        if chat.deleted_at is None and not chat.agent_default and chat.place_id is None:
             await _stop_chat_process(session, chat)
         await chat_record.delete_chat(session, chat)
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
+    if ending:
+        from app.services import chat_messages
+
+        # After the commit: it asks under the place's lock whether the chat is
+        # still deleted, and one that breaks off is finished by MC's round.
+        await chat_messages.end_place_of_deleted(chat)
     return await chat_record.chat_view(session, chat)
 
 
@@ -634,11 +650,11 @@ async def _stop_chat_process(session: AsyncSession, chat) -> None:
     ``MAX_WORKING_CHATS``), an omp chat's queue is cleared and its running
     prompt cancelled on the agent's chat daemon. The session files stay, so
     a restore resumes the chat. Best effort: a container that cannot be
-    reached runs nothing, so the delete goes through either way."""
+    reached runs nothing, so the delete goes through either way. A chat
+    with a place of its own is not stopped here: its place goes off after
+    the delete's commit (:func:`chat_messages.end_place_of_deleted`)."""
     from app.services.chat_place import program_of
 
-    if chat.place_id is not None:
-        return  # no agent runs it; its place is stopped and removed with it (P6 step 4)
     supported, stop = _chat_stoppers().get(chat.harness or "", (None, None))
     if stop is None or not chat.legacy_agent_id:
         return
@@ -972,6 +988,23 @@ async def place_install_start(body: InstallBody, place=Depends(require_place()))
     except place_install.InstallRefused as exc:
         status = 422 if exc.code in ("bad_name", "too_many", "none") else 409
         raise HTTPException(status_code=status, detail={"code": exc.code}) from None
+
+
+@router.get("/agent/me/place/settings")
+async def place_settings(place=Depends(require_place()), session: AsyncSession = Depends(get_session)):
+    """What the calling place runs with, asked by its entrypoint at every
+    start (ADR-121, P6 step 4): ``model`` (the chat's, else its runtime's),
+    ``contextWindow``, ``maxTokens``, ``thinkingBudget`` (``null``: not set).
+    404 ``no_runtime`` when its chat has none. Also with places off: a start
+    then never comes."""
+    from app.services import places
+
+    found = await places.settings_of(session, place.id)
+    if found is None:
+        raise HTTPException(status_code=404, detail={"code": "no_runtime"})
+    # Kept: MC's round compares it with what the place should run with.
+    await places.manager().told(place.id, found)
+    return found
 
 
 @router.get("/agent/me/place/install")

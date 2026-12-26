@@ -94,6 +94,13 @@ bytes: the message sent is refused with `images_unsupported`, one that waited is
 off, a chat that has a place refuses to send with `place_off`, and nothing is stored; an id the server has
 already is answered as a duplicate, as everywhere. What waited when they were switched off is `lost` with `place_off`
 within a minute (MC's round), and can be taken back; so is what waits for a place that is gone (`place_failed`).
+A place whose daemon does not answer for ten observed minutes is turned off; what waits stays with MC the first time
+and goes out when MC's round starts the place again. What still waits when it is silent a second time, after that start, is
+`lost` with `place_silent`, and can be sent again. A silence whose turn off is refused (an install, Docker) counts for
+nothing.
+One of them that MC had begun to hand over may have run (its note of the answer may be lost): it is taken back only
+with `outcome_unknown` and its text, never for certain, and it can be sent again (its daemon answers a repeat of a
+message it ran as a duplicate). The same holds for one MC gave up because its file cannot go any more.
 
 ### `POST /messages/{id}/again`
 
@@ -121,7 +128,9 @@ Takes a message back that the agent does not have.
   empty when it does not know the id either. Both remember it as `withdrawn`. So throwing away a message that failed
   sends this too, and a request that arrives late cannot surprise anybody.
 - **200** also for a `lost` message while the program is away, or when no program can run the chat any more (its agent is
-  gone or has another harness): the server gives back what it has.
+  gone or has another harness): the server gives back what it has. Not for one of a chat's own place that MC had begun
+  to hand over and then lost by itself (`place_off`, `place_failed`, `place_silent`, a file that cannot go): that one is
+  `outcome_unknown`.
 - **409** `outcome_unknown`, when nobody knows whether the agent got the message: no program can run the chat any more, or
   the one that runs does not know the id and that proves nothing (one before it kept no ids). Also for a message of a chat
   whose own place sleeps that MC already began to hand over (its note of the answer may be lost: the place can have run
@@ -146,7 +155,7 @@ entry is there like any other. **The server does not check that anybody has seen
 
 - **200** `{}`, however often.
 - **409** `unsupported`: somebody can tell: the chat's program knows the message or proves that it never came, or the
-  message is `lost` or taken back. Use `DELETE`. **503** `agent_unreachable`: the program does not answer; try again.
+  message is `lost` for certain or taken back (a `lost` one whose `DELETE` says `outcome_unknown` can be dismissed). Use `DELETE`. **503** `agent_unreachable`: the program does not answer; try again.
 - **409** `too_early`: less than a minute ago it was sent, and it can still arrive. Try again then.
 - **409** `already_running`: its entry is in the chat. **404** `message_unknown`.
 

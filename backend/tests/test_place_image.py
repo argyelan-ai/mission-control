@@ -131,7 +131,8 @@ def test_without_a_guard_or_without_a_table_it_is_refused(root):
 class Start:
     """The entrypoint with stand-ins that write down that they were called."""
 
-    def __init__(self, tmp: Path, *, checked: int = 0, daemon: str = "exit 7", socat: str = "exec sleep 60") -> None:
+    def __init__(self, tmp: Path, *, checked: int = 0, daemon: str = "exit 7", socat: str = "exec sleep 60",
+                 settings: str = "exit 0") -> None:
         self.tmp, self.log = tmp, tmp / "log"
         self.bin, self.bridge = tmp / "bin", tmp / "bridge"
         for folder in (self.bin, self.bridge, tmp / "home"):
@@ -140,8 +141,12 @@ class Start:
         (tmp / "tcp").write_text("   0: 0100007F:46A0 00000000:0000 0A 0 0\n")
         self._stub(self.bin / "socat", socat)
         self._stub(self.bin / "omp", "")
-        self._stub(self.bin / "python3", f'case "$1" in *place_check.py) exit {checked};; esac\n{daemon}')
-        self._stub(self.bridge / "render-omp-config.sh", 'echo "OMP_MODEL_SELECTOR=from-render" > "$OMP_ENV_FILE"')
+        self._stub(self.bin / "python3", f'case "$1" in *place_check.py) exit {checked};; *place_settings.py) {settings}; exit $?;; esac\n{daemon}')
+        # What render-omp-config.sh reads, as it saw it.
+        self._stub(self.bridge / "render-omp-config.sh",
+                   'echo "OMP_MODEL_SELECTOR=from-render" > "$OMP_ENV_FILE"\n'
+                   'for n in OPENAI_MODEL OMP_CONTEXT_WINDOW OMP_MAX_TOKENS OMP_THINKING_BUDGET; do '
+                   'eval "echo $n=\\${$n-unset}"; done > "$HOME/rendered"')
         self.env = {
             "PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(tmp / "home"),
             "MC_PLACE_TCP": str(tmp / "tcp"), "MC_PLACE_BRIDGE_DIR": str(self.bridge),
@@ -180,10 +185,10 @@ def test_the_order_and_the_daemons_code(start):
     place = start(daemon='env | sort >> "$HOME/env"; exit 7')
     code, out = place.run()
     assert code == 7, out
-    calls = [c.split()[0] + " " + c.split()[-1] for c in place.calls]
-    assert "socat UNIX-CONNECT:/run/mc/egress.sock" in calls
+    calls = [c.split()[0] + " " + Path(c.split()[-1]).name for c in place.calls]
+    assert "socat egress.sock" in calls
     assert [c for c in calls if not c.startswith("socat")] == [
-        "python3 place_check.py", "render-omp-config.sh --no-bootstrap",
+        "python3 place_check.py", "python3 place-settings.json", "render-omp-config.sh --no-bootstrap",
         "omp false", "omp 1", "omp true", "python3 --serve"]
     env = (place.tmp / "home/env").read_text().splitlines()
     proxy = "http://127.0.0.1:18080"
@@ -263,3 +268,182 @@ def test_the_image_carries_both_and_the_fleet_start_knows_nothing_of_it():
     for line in ("COPY place_check.py       /opt/omp-bridge/place_check.py", "COPY place-entrypoint.sh  /usr/local/bin/place-entrypoint", "python3-venv"):
         assert line in dockerfile
     assert "place-entrypoint" not in (BRIDGE / "entrypoint.sh").read_text()
+
+
+# ── what it runs with: asked at every start (P6 step 4) ─────────────────────
+
+
+def _rendered(place) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in (place.tmp / "home/rendered").read_text().splitlines())
+
+
+def test_the_settings_are_taken_by_name_and_never_run(start):
+    """Only the four names, an empty number unsets; whatever else the answer
+    holds is no command and no variable."""
+    place = start(settings="printf '%s\\n' 'OPENAI_MODEL=new-model' 'OMP_CONTEXT_WINDOW=65536' 'OMP_MAX_TOKENS=' "
+                           "'PATH=/nowhere' 'OMP_THINKING_BUDGET=$(touch $HOME/ran)' 'touch $HOME/ran'")
+    place.env.update({"OMP_MAX_TOKENS": "999", "OMP_THINKING_BUDGET": "5"})
+    assert place.run()[0] == 7
+    got = _rendered(place)
+    assert got["OPENAI_MODEL"] == "new-model" and got["OMP_CONTEXT_WINDOW"] == "65536"
+    assert got["OMP_MAX_TOKENS"] == "unset", "an empty number: not set for this runtime"
+    assert got["OMP_THINKING_BUDGET"] == "$(touch $HOME/ran)", "a value, never run (place_settings.py checks it)"
+    assert not (place.tmp / "home/ran").exists()
+    assert "omp true" in [c.split()[0] + " " + c.split()[-1] for c in place.calls], "PATH stayed"
+
+
+def test_no_answer_starts_with_the_environment_and_never_stops_it(start):
+    for settings in ("exit 0", "exit 3", "echo OPENAI_MODEL="):
+        place = start(settings=settings)
+        assert place.run()[0] == 7, settings
+        assert _rendered(place)["OPENAI_MODEL"] == "some-model"
+
+
+class _MC:
+    """MC's answer to ``GET …/place/settings``, on a free port."""
+
+    def __init__(self) -> None:
+        import http.server
+
+        self.answer: tuple[int, bytes] = (200, b"{}")
+        self.asked: list[str | None] = []
+        self.hang = False
+        #: ``raw``: these bytes and nothing else (no status line of HTTP);
+        #: ``chunks``: a chunk without a size; ``trickle``: a byte at a time.
+        self.broken: str | None = None
+        rig = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                rig.asked.append(self.headers.get("Authorization"))
+                if rig.hang:
+                    time.sleep(3)
+                status, body = rig.answer
+                if rig.broken == "raw":
+                    self.wfile.write(b"garbage\r\n\r\n")
+                    return
+                if rig.broken == "chunks":
+                    self.send_response(status)
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.end_headers()
+                    self.wfile.write(b"zz\r\n" + body + b"\r\n0\r\n\r\n")  # no size: IncompleteRead
+                    self.close_connection = True
+                    return
+                if rig.broken == "trickle":
+                    self.send_response(status)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    for byte in body:
+                        self.wfile.write(bytes([byte]))
+                        self.wfile.flush()
+                        time.sleep(0.2)
+                    return
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/mc"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def mc():
+    server = _MC()
+    yield server
+    server.close()
+
+
+def _settings(mc, tmp_path, *, timeout: float = 2.0) -> tuple[dict[str, str], str]:
+    done = subprocess.run([sys.executable, str(BRIDGE / "place_settings.py"), "--last", str(tmp_path / "last.json"),
+                           "--timeout", str(timeout)], capture_output=True, text=True, timeout=30,
+                          env={"PATH": os.environ["PATH"], "MC_API_URL": mc.url, "MC_AGENT_TOKEN": "place-token",
+                               "HTTP_PROXY": "http://192.0.2.1:9", "http_proxy": "http://192.0.2.1:9"})
+    assert done.returncode == 0, done.stderr
+    return dict(line.split("=", 1) for line in done.stdout.splitlines()), done.stderr
+
+
+def test_mc_answers_with_the_place_token_and_only_checked_values_pass(mc, tmp_path):
+    mc.answer = (200, json.dumps({"model": "claude-opus-4-1[1m]"}).encode())
+    assert _settings(mc, tmp_path / "w")[0] == {"OPENAI_MODEL": "claude-opus-4-1[1m]"}, "a name a switch takes"
+    mc.asked.clear()
+    mc.answer = (200, json.dumps({"model": "provider/model-b", "contextWindow": 131072, "maxTokens": None,
+                                  "thinkingBudget": 8192, "PATH": "/nowhere"}).encode())
+    got, said = _settings(mc, tmp_path)
+    assert mc.asked == ["Bearer place-token"], "through the forwarder, never through a proxy"
+    assert got == {"OPENAI_MODEL": "provider/model-b", "OMP_CONTEXT_WINDOW": "131072", "OMP_MAX_TOKENS": "",
+                   "OMP_THINKING_BUDGET": "8192"}
+    assert '"source": "mc"' in said
+    for bad in ({"model": "a b"}, {"model": "$(x)"}, {"model": "-flag"}, {"model": 7}, {"contextWindow": "4096"},
+                {"contextWindow": True}, {"contextWindow": 10}, {"maxTokens": -1}, {"thinkingBudget": 1.5}, []):
+        mc.answer = (200, json.dumps(bad).encode())
+        got, _ = _settings(mc, tmp_path / "x")
+        assert got == {}, bad
+
+
+def test_without_an_answer_the_last_start_counts_and_it_says_so(mc, tmp_path):
+    mc.answer = (200, json.dumps({"model": "model-b", "contextWindow": 65536, "maxTokens": None,
+                                  "thinkingBudget": 0}).encode())
+    first, _ = _settings(mc, tmp_path)
+    too_long = json.dumps({"model": "model-c", "pad": "x" * 5000}).encode()
+    for answer in ((503, b"{}"), (200, b"not json"), (200, too_long), (404, b'{"model": "model-c"}')):
+        mc.answer = answer
+        again, said = _settings(mc, tmp_path)
+        assert again == first, answer
+        assert '"source": "last"' in said and "mc_did_not_answer" in said
+    (tmp_path / "last.json").write_text('{"OPENAI_MODEL": "$(x)", "OMP_CONTEXT_WINDOW": "1e9"}')
+    again, said = _settings(mc, tmp_path)
+    assert again == {} and '"source": "environment"' in said, "the stored values are checked again"
+
+
+def test_any_broken_answer_falls_back_to_the_last_start(mc, tmp_path):
+    mc.answer = (200, json.dumps({"model": "model-b", "contextWindow": 65536}).encode())
+    first, _ = _settings(mc, tmp_path)
+    for broken in ("raw", "chunks"):  # BadStatusLine, IncompleteRead: http.client's own errors
+        mc.broken = broken
+        again, said = _settings(mc, tmp_path)
+        assert again == first and '"source": "last"' in said, (broken, said)
+
+
+def test_an_answer_that_trickles_costs_one_deadline_never_the_start(mc, tmp_path):
+    """The timeout of a socket counts per read; the question has one deadline."""
+    mc.answer = (200, json.dumps({"model": "model-b", "pad": "x" * 30}).encode())  # some 50 bytes, 0.2 s each
+    mc.broken = "trickle"
+    began = time.monotonic()
+    got, said = _settings(mc, tmp_path, timeout=1.0)
+    assert time.monotonic() - began < 3.0, "one deadline for the whole question"
+    assert got == {} and '"source": "environment"' in said
+
+
+def test_the_place_takes_every_model_name_a_switch_takes():
+    """One grammar: what ``chat_switch`` lets through, the place takes, and
+    nothing more."""
+    import importlib.util
+
+    from app.services import chat_switch
+
+    spec = importlib.util.spec_from_file_location("place_settings", BRIDGE / "place_settings.py")
+    place_settings = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(place_settings)
+    assert place_settings.MODEL_PATTERN == chat_switch.MODEL_PATTERN
+    import re
+
+    for name in ("sonnet", "claude-opus-4-1[1m]", "provider/model", "model:tag", "a@b+c", "x" * 200,
+                 "x" * 201, "-flag", "a b", "a\n", "$(x)", "a;b", "[1m]", ""):
+        switch = re.fullmatch(chat_switch.MODEL_PATTERN, name) is not None
+        assert ("OPENAI_MODEL" in place_settings.checked({"model": name})) is switch, name
+
+
+def test_an_mc_that_hangs_costs_a_few_seconds_never_the_start(mc, tmp_path):
+    mc.hang = True
+    began = time.monotonic()
+    got, said = _settings(mc, tmp_path, timeout=0.5)
+    assert time.monotonic() - began < 2.5 and got == {} and '"source": "environment"' in said

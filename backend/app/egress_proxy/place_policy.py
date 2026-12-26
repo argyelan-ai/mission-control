@@ -54,7 +54,8 @@ PLACE_PROFILE_RAW = b"""{
         {"method": "PUT", "path": "/api/v1/chat-record/agent/me/chats/{chat_id}/native-session", "body": "mc.native_session"},
         {"method": "PUT", "path": "/api/v1/chat-record/agent/me/chats/{chat_id}/switch/{event_id}/result", "body": "mc.switch_result"},
         {"method": "POST", "path": "/api/v1/chat-record/agent/me/place/install", "body": "mc.place_install"},
-        {"method": "GET", "path": "/api/v1/chat-record/agent/me/place/install"}
+        {"method": "GET", "path": "/api/v1/chat-record/agent/me/place/install"},
+        {"method": "GET", "path": "/api/v1/chat-record/agent/me/place/settings"}
       ],
       "limits": {"concurrent": 8, "max_request_body": 8192, "max_response_body": 8388608,
                  "idle_timeout_s": 30, "total_timeout_s": 30}

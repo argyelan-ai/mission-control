@@ -24,7 +24,7 @@ from app.models.reference_file import ReferenceFile
 from app.services import chat_attachment_shelf, chat_messages, chat_place, places
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.utils import utcnow
-from tests.place_fakes import build, make_runtime, row
+from tests.place_fakes import IMAGE, IMAGE_ID, build, make_runtime, row
 from tests.test_chat_core_read import _user
 from tests.test_chat_core_write import _db
 
@@ -84,6 +84,8 @@ class ChatDaemon:
             return {"ok": False, "error": "message_unknown", "certain": True, "since": None}
         if op in ("cancel", "cancel_turn"):
             return {"ok": True, "withdrawn": [], "kept": [], "lost": []}
+        if op == "withdraw" and self.delivered.get(message_id, {}).get("state") not in (None, "queued"):
+            return {"ok": False, "error": "not_waiting", "delivery": self.delivered[message_id]}
         return {"ok": True}
 
 
@@ -92,11 +94,11 @@ async def rig(tmp_path, monkeypatch, make_agent, client):
     return await make_rig(tmp_path, monkeypatch, make_agent, client)
 
 
-async def make_rig(tmp_path, monkeypatch, make_agent, client, locks=None):
+async def make_rig(tmp_path, monkeypatch, make_agent, client, locks=None, redis=None):
     for key, value in (("chat_record_enabled", True), ("chat_core_mode", "on"), ("places_per_chat", True)):
         monkeypatch.setattr(settings, key, value, raising=False)
     monkeypatch.setattr(database, "async_session_maker", _db)
-    manager, docker, _daemon, _guard, _clock = build(tmp_path, locks=locks, enabled=lambda: settings.places_per_chat)
+    manager, docker, states, guard, clock = build(tmp_path, locks=locks, redis=redis, enabled=lambda: settings.places_per_chat)
     monkeypatch.setattr(places, "manager", lambda: manager)
     monkeypatch.setattr(places, "place_root", lambda: tmp_path / "places")
     daemon = ChatDaemon()
@@ -115,11 +117,12 @@ async def make_rig(tmp_path, monkeypatch, make_agent, client, locks=None):
                     core_since=utcnow(), next_seq=1, pinned=False, agent_default=False)
         s.add(chat)
         await s.commit()
-    _u, auth = await _user("admin")
+    user, auth = await _user("admin")
     url = f"/api/v1/chat-record/chats/{chat.id}"
     rig = type("Rig", (), {})()
     rig.manager, rig.docker, rig.daemon, rig.agent, rig.chat, rig.place, rig.auth, rig.url, rig.client = (
         manager, docker, daemon, agent, chat, place.id, auth, url, client)
+    rig.states, rig.guard, rig.clock, rig.user, rig.runtime = states, guard, clock, user, runtime
     rig.send = lambda text="hi", mid=None, files=(): client.post(
         f"{url}/messages", json={"messageId": mid or str(uuid.uuid4()), "text": text, "attachments": list(files)},
         headers=auth)
@@ -706,6 +709,104 @@ async def test_again_is_a_new_attempt_not_tried_yet(rig):
     assert (await _row(rig.chat.id, mid)).handed_at is None
     back = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
     assert back.status_code == 200 and back.json()["text"] == "see", back.text
+
+
+# ── tried, then lost without its daemon's word ───────────────────────────
+
+
+async def test_tried_ran_its_note_lost_the_start_fails_sent_again_it_runs_once(rig):
+    """Lost to a place that does not start, a tried message may have run:
+    taking it back is never certain, sending it again stays possible, and its
+    daemon answers the repeat as a duplicate."""
+    mid = await _tried_and_asleep(rig)
+    rig.docker.images.clear()
+    await rig.manager.hand_over_waiting()  # the worker's start fails
+    stored = await _row(rig.chat.id, mid)
+    assert (stored.state, stored.reason) == ("lost", "place_failed") and stored.handed_at is not None
+    back = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert back.status_code == 409 and back.json()["detail"]["reason"] == "outcome_unknown", back.text
+    assert back.json()["detail"]["text"] == "ran already"
+    assert (await _row(rig.chat.id, mid)).state == "lost", "not withdrawn: it can be sent again"
+    rig.docker.images[IMAGE] = IMAGE_ID
+    again = await rig.client.post(f"{rig.url}/messages/{mid}/again", headers=rig.auth)
+    assert again.status_code == 200, again.text
+    assert again.json()["delivery"]["state"] == "queued"
+    assert rig.daemon.order == [mid], "it ran once"
+
+
+async def test_a_tried_message_lost_to_places_switched_off_is_not_taken_back_for_certain(rig, monkeypatch):
+    mid = await _tried_and_asleep(rig)
+    monkeypatch.setattr(settings, "places_per_chat", False)
+    await rig.manager.hand_over_waiting()
+    assert ((await _row(rig.chat.id, mid)).state, (await _row(rig.chat.id, mid)).reason) == ("lost", "place_off")
+    back = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert back.status_code == 409 and back.json()["detail"]["reason"] == "outcome_unknown", back.text
+    # Seen and known: the operator may clear it away, as any outcome_unknown.
+    gone = await rig.client.post(f"{rig.url}/messages/{mid}/dismiss", headers=rig.auth)
+    assert gone.status_code == 200, gone.text
+    assert (await _row(rig.chat.id, mid)).state == chat_messages.DISMISSED
+
+
+async def test_a_tried_message_lost_to_a_silent_place_is_not_taken_back_for_certain(rig):
+    """Its daemon got it and fell silent: it may have run."""
+    mid = await _tried_and_asleep(rig)
+    await chat_messages.lose_to_silence(rig.place, [mid])
+    assert ((await _row(rig.chat.id, mid)).state, (await _row(rig.chat.id, mid)).reason) == ("lost", "place_silent")
+    back = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert back.status_code == 409 and back.json()["detail"]["reason"] == "outcome_unknown", back.text
+
+
+async def test_a_tried_message_its_daemon_refused_for_certain_is_taken_back(rig):
+    """The reason counts: a certain "no" is ``lost`` with ``handed_at`` too."""
+    mid = str(uuid.uuid4())
+    await _waiting(rig, mid)
+    rig.daemon.down = {"refuse"}
+    await rig.manager.hand_over_waiting()
+    rig.daemon.down = set()
+    stored = await _row(rig.chat.id, mid)
+    assert (stored.state, stored.reason) == ("lost", "refused") and stored.handed_at is not None
+    assert (await rig.manager.turn_off(rig.place, operator=True)).status == "done"
+    back = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert back.status_code == 200 and back.json()["text"] == "hi", back.text
+    no = await rig.client.post(f"{rig.url}/messages/{mid}/dismiss", headers=rig.auth)
+    assert no.status_code == 409 and no.json()["detail"]["reason"] == "unsupported", no.text
+
+
+async def test_a_tried_message_lost_for_its_file_is_not_taken_back_for_certain(rig):
+    """MC gave it up by itself (its file cannot go any more), after it was tried."""
+    mid = await _tried_and_asleep(rig)
+    async with _db() as s:
+        stored = await chat_messages.find(s, rig.chat.id, mid)
+        stored.state, stored.reason = "lost", "attachment_unknown"
+        s.add(stored)
+        await s.commit()
+    back = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert back.status_code == 409 and back.json()["detail"]["reason"] == "outcome_unknown", back.text
+
+
+async def test_a_tried_lost_message_of_a_running_place_asks_its_daemon(rig):
+    """While the place runs, its daemon is asked, not MC's note: it ran it."""
+    mid = await _tried_and_asleep(rig)
+    rig.docker.images.clear()
+    await rig.manager.hand_over_waiting()
+    rig.docker.images[IMAGE] = IMAGE_ID
+    assert (await rig.manager.ensure_on(rig.place)).status == "ready"
+    rig.daemon.delivered[mid] = {"state": "ended", "reason": "answered", "attempt": 1}
+    back = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert back.status_code == 409 and back.json()["detail"]["reason"] == "already_running", back.text
+    assert ("delivery", {"messageId": mid}) in [(op, {"messageId": p.get("messageId")}) for op, p in rig.daemon.ops]
+
+
+async def test_a_tried_lost_message_is_not_withdrawn_when_its_daemon_does_not_answer(rig):
+    mid = await _tried_and_asleep(rig)
+    rig.docker.images.clear()
+    await rig.manager.hand_over_waiting()
+    rig.docker.images[IMAGE] = IMAGE_ID
+    assert (await rig.manager.ensure_on(rig.place)).status == "ready"
+    rig.daemon.down = {"delivery", "withdraw"}
+    back = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert back.status_code == 503 and back.json()["detail"]["reason"] == "agent_unreachable", back.text
+    assert (await _row(rig.chat.id, mid)).state == "lost"
 
 
 # ── lost under the lock ──────────────────────────────────────────────────

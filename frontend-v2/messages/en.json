@@ -6207,7 +6207,11 @@
         "cannot_stop_turn": "The running answer could not be stopped.",
         "nothing_to_switch_back_to": "There is no pair the chat can go back to.",
         "previous_session_gone": "The earlier session no longer exists.",
-        "bad_model": "This model name does not work."
+        "bad_model": "This model name does not work.",
+        "place_off": "Chats' own computers are switched off. This chat cannot switch right now.",
+        "runtime_not_reachable_for_places": "This chat's computer cannot reach this runtime.",
+        "no_runtime": "This runtime has no model yet.",
+        "in_a_place": "This harness does not run in a chat's own computer."
       }
     },
     "agentChipWith": "With {name}",
@@ -6988,6 +6992,7 @@
       "place_waiting": "no computer is free right now, try again in a moment",
       "place_deferred": "this chat's computer can't start right now, try again in a moment",
       "place_failed": "this chat's computer does not start",
+      "place_silent": "this chat's computer did not answer, not even after a restart",
       "earlier_unproven": "An earlier message may have arrived already. Take it back or dismiss it, then send again."
     },
     "notice": {
