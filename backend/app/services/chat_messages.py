@@ -664,7 +664,7 @@ async def _again_in_place(place: Place, message_id: str) -> Sent:
             return Sent(delivery_of(row), True)
         before = {"state": row.state, "reason": row.reason, "attempt": row.attempt}
         row.state, row.reason, row.attempt, row.asked_at = None, None, row.attempt + 1, utcnow()
-        row.ids_confirmed = False
+        row.ids_confirmed, row.handed_at = False, None  # the new attempt is not tried yet
         db.add(row)
         mark_changed(db, place.chat.id)
         await db.commit()
@@ -695,6 +695,10 @@ async def _deliver_now(place: Place, mine: str, *, before: dict[str, Any] | None
             # Under its lock, so that nobody who comes next hears "accepted"
             # of a message that is lost the next moment.
             await _lose_waiting(place.chat.id, "place_failed" if outcome.status == "failed" else "place_off")
+        elif outcome.status == "gone":
+            # A 404 says that nothing was done: the message is not kept for
+            # a place that is not there (an attempt of ``again`` goes back).
+            await (_forget(place.chat.id, mine) if before is None else _put_back(place.chat.id, mine, before))
     if outcome.status == "gone":
         raise Refused("chat_gone")
     async with database.async_session_maker() as db:
@@ -801,7 +805,9 @@ async def _ready_to_go(place: Place, row: ChatSentMessage, confirmed: bool) -> s
             # yet, whatever came in before (``again``, a file sent elsewhere).
             raise Refused("images_unsupported")
         shelved = await _shelve(place.agent, files)
-        await db.execute(update(_rows).where(_rows.c.id == row.id).values(ids_confirmed=confirmed))
+        # Tried from now on, whatever comes back: a place may run it and sleep
+        # before MC notes anything (``_take_back_asleep``, ``stop_asleep``).
+        await db.execute(update(_rows).where(_rows.c.id == row.id).values(ids_confirmed=confirmed, handed_at=utcnow()))
         await _commit_shelved(db, shelved)
     return _wire_text(row.text, files, shelved.shelf)
 
@@ -857,13 +863,15 @@ async def hand_over_waiting(*, on: bool = True) -> None:
 
 async def _take_back_asleep(place: Place, message_id: str, row: ChatSentMessage | None, outcome: Any) -> dict[str, Any]:
     """Its place does not run. Under its lock that is certain, and so is
-    this: a message that MC has and that never went out, and has not begun,
-    never will without MC. Anything else: what MC has and knows."""
+    this: a message that MC has and never tried to hand over (``handed_at``),
+    and has not begun, never will without MC. One that was tried may have run
+    while MC's note of it was lost: what MC has and knows, and the worker's
+    next round asks the place."""
     if outcome.status == "asleep":
         async with database.async_session_maker() as db:
             now = await find(db, place.chat.id, message_id)
             begun = now is not None and await _has_begun(db, now)
-        if now is not None and now.state is None and not begun:
+        if now is not None and now.state is None and now.handed_at is None and not begun:
             return await _withdrawn(place.chat.id, message_id, now.text, as_seen=now)
         row = now
     return await _take_back_without_program(place, message_id, row)
@@ -871,22 +879,29 @@ async def _take_back_asleep(place: Place, message_id: str, row: ChatSentMessage 
 
 async def stop_asleep(place: Place, back: bool | list[str], turn: str | None, others: list[str] | None) -> dict[str, Any]:
     """Stop for a place that does not run (under its lock): nothing runs,
-    and what MC has and never handed over ends as if the daemon had it:
-    taken back as asked, the others ``lost`` to the Stop and can be sent again."""
+    and what MC has and never tried to hand over ends as if the daemon had
+    it: taken back as asked, the others ``lost`` to the Stop and can be sent
+    again. One that was tried stays (``kept``): it may have run.
+    A plain Stop (nothing to take back) touches nothing, as while the place
+    runs: nothing runs, so ``nothing_running``."""
     if turn is not None:
         raise Refused("turn_over")
+    if back is False:
+        raise Refused("nothing_running")
     async with database.async_session_maker() as db:
         rows = [r for r in await _waiting_rows(db, place.chat.id) if r.new_chat_id is None]
     if not rows:
         raise Refused("nothing_running")
-    withdrawn, lost = [], []
+    withdrawn, kept, lost = [], [], []
     for row in rows:
-        if back is True or (isinstance(back, list) and row.message_id in back):
+        if row.handed_at is not None:
+            kept.append(row.message_id)  # tried: it may have run; the worker's next round asks the place
+        elif back is True or (isinstance(back, list) and row.message_id in back):
             withdrawn.append(await _withdrawn(place.chat.id, row.message_id, row.text, as_seen=row))
         elif others is None or row.message_id in others:
             await _lose(place.chat.id, row.message_id, "cancelled")
             lost.append(row.message_id)
-    return {"withdrawn": withdrawn, "kept": [], **({"lost": lost} if isinstance(back, list) else {})}
+    return {"withdrawn": withdrawn, "kept": kept, **({"lost": lost} if isinstance(back, list) else {})}
 
 
 # ── What waits ───────────────────────────────────────────────────────────

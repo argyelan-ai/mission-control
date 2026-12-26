@@ -152,3 +152,34 @@ async def test_a_create_that_loses_the_race_leaves_no_half_place(client, switche
     assert r.status_code == 201, r.text
     assert r.json()["id"] == str(chat_id) and len(looks) == 2
     assert await _places() == 1, "the losing ask made no place of its own"
+
+
+async def test_the_same_id_again_says_again_why_it_has_no_place(client, switches, asked, make_agent):
+    agent = await make_agent(name="A", slug="a", harness="omp", runtime_id=None)
+    body, auth = {"agentId": str(agent.id), "core": True, "id": str(uuid.uuid4())}, await _admin()
+    first = await client.post(CHATS, json=body, headers=auth)
+    second = await client.post(CHATS, json=body, headers=auth)
+    assert first.status_code == second.status_code == 201, second.text
+    assert first.json()["place"] == second.json()["place"] == {"own": False, "why": "no_runtime"}
+
+
+async def test_the_losing_side_of_a_race_hears_why_the_chat_has_no_place(client, switches, asked, make_agent,
+                                                                         monkeypatch):
+    agent = await make_agent(name="A", slug="a", harness="omp", runtime_id=None)
+    chat_id, auth = uuid.uuid4(), await _admin()
+    made_with = chat_record_router._chat_made_with
+    looks = []
+
+    async def late(session, owner, agent_id, cid):
+        looks.append(cid)
+        if len(looks) == 1:
+            async with _db() as s:
+                s.add(Chat(id=cid, title="the other", harness="omp", legacy_agent_id=agent_id))
+                await s.commit()
+            return None
+        return await made_with(session, owner, agent_id, cid)
+
+    monkeypatch.setattr(chat_record_router, "_chat_made_with", late)
+    r = await client.post(CHATS, json={"agentId": str(agent.id), "core": True, "id": str(chat_id)}, headers=auth)
+    assert r.status_code == 201, r.text
+    assert len(looks) == 2 and r.json()["place"] == {"own": False, "why": "no_runtime"}

@@ -84,7 +84,8 @@ picture yet). When the place is not ready, the answer is **200** with the messag
 does not answer: `daemon_unreachable`, or an earlier message of the chat went to the place and nobody knows yet whether it
 arrived: `earlier_waiting`; or the place was busy with another command for longer than a send waits, 30 s, or the client
 went away meanwhile: `lock_wait`) leave the message with MC, and it goes out by itself, once and in its order, as soon as the
-place can take it; after `failed` and `disabled` it is `lost` (`place_failed`, `place_off`) and can be sent again.
+place can take it; after `failed` and `disabled` it is `lost` (`place_failed`, `place_off`) and can be sent again. A place that is gone answers **404** `chat_gone`, and the message is not kept (an attempt of
+`again` goes back to what it was).
 Whoever reaches the place sends everything that waited before, oldest first, so a later message never overtakes an
 earlier one: only a certain "no" for an earlier one (it is `lost` then) lets the next one go. A place whose daemon
 keeps no message ids gets only the message that is sent, and only when nothing earlier waits (`earlier_unproven`):
@@ -122,7 +123,10 @@ Takes a message back that the agent does not have.
 - **200** also for a `lost` message while the program is away, or when no program can run the chat any more (its agent is
   gone or has another harness): the server gives back what it has.
 - **409** `outcome_unknown`, when nobody knows whether the agent got the message: no program can run the chat any more, or
-  the one that runs does not know the id and that proves nothing (one before it kept no ids).
+  the one that runs does not know the id and that proves nothing (one before it kept no ids). Also for a message of a chat
+  whose own place sleeps that MC already began to hand over (its note of the answer may be lost: the place can have run
+  it). MC's next round asks the place and notes what it says. Only a message MC never tried to hand over is taken back
+  for certain while the place sleeps.
   It is not taken back, but **the whole message stands beside the code**, as in the answer above:
   `{"detail": {"reason": "outcome_unknown", "messageId": "…", "text": "…", "attachments": […], "origin": …}}`. The client can put it into
   the field and says that the agent may have it already.
@@ -241,7 +245,9 @@ messages back, so that none of them begins the next turn.
   what runs now is left alone. A client sends `turn` from its first try on: a stop without it that arrives late breaks off the next answer.
   An agent on an older image answers 409 then and has touched nothing.
 - **409** `nothing_running`: no error for the client. The server says it only when the state **and** the agent say so,
-  and nothing waits that was to be taken back.
+  and nothing waits that was to be taken back. A chat whose own place sleeps (ADR-121) runs nothing: a Stop without
+  `takeBack` says this and touches nothing, so what waits with MC goes out as before. With `takeBack`, a message MC
+  already began to hand over is in `kept`, neither taken back nor lost: the place may have run it.
 - **No answer:** the texts may be taken back without any device having them. The client sends `DELETE` for each message
   it saw waiting; that brings the text again, however often.
 - `kept`: these could **not** be taken back and still wait, held by the stop: its program is too old for that, or it

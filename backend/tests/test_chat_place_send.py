@@ -350,6 +350,18 @@ async def test_stop_of_a_place_that_does_not_run_wakes_nothing(rig):
     assert nothing.status_code == 409 and nothing.json()["detail"]["reason"] == "nothing_running"
 
 
+async def test_a_plain_stop_of_a_place_that_does_not_run_leaves_what_waits(rig):
+    """As while it runs: a Stop without ``takeBack`` stops a turn, and none
+    runs. What waits goes out as before."""
+    mid = str(uuid.uuid4())
+    await _waiting(rig, mid)
+    r = await rig.client.post(f"{rig.url}/cancel", json={}, headers=rig.auth)
+    assert r.status_code == 409 and r.json()["detail"]["reason"] == "nothing_running", r.text
+    row = await _row(rig.chat.id, mid)
+    assert (row.state, row.reason) == (None, None), "nothing is touched"
+    assert _started(rig) == [] and rig.daemon.ops == []
+
+
 async def test_a_look_never_wakes_a_place_nor_waits_for_its_start(rig):
     mid = str(uuid.uuid4())
     await _waiting(rig, mid)
@@ -599,6 +611,99 @@ async def test_what_waits_for_a_place_that_is_gone_is_lost(rig, monkeypatch):
     assert (stored.state, stored.reason) == ("lost", "place_failed")
     r = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
     assert r.status_code == 200 and r.json()["text"] == "hi", r.text
+
+
+async def test_a_send_to_a_place_that_is_gone_keeps_nothing(rig, monkeypatch):
+    """404 says nothing was done: the message is not stored, and an attempt of
+    "again" goes back to what it was."""
+    lost = str(uuid.uuid4())
+    await _stored_with(rig, lost, state="lost")
+
+    async def no_row(place_id):
+        return None
+
+    monkeypatch.setattr(rig.manager, "_row", no_row)
+    mid = str(uuid.uuid4())
+    r = await rig.send("hi", mid)
+    assert r.status_code == 404 and r.json()["detail"]["reason"] == "chat_gone", r.text
+    assert await _row(rig.chat.id, mid) is None
+    before = await _row(rig.chat.id, lost)
+    again = await rig.client.post(f"{rig.url}/messages/{lost}/again", headers=rig.auth)
+    assert again.status_code == 404 and again.json()["detail"]["reason"] == "chat_gone", again.text
+    after = await _row(rig.chat.id, lost)
+    assert (after.state, after.reason, after.attempt) == (before.state, before.reason, before.attempt)
+
+
+# ── tried, and gone to sleep ─────────────────────────────────────────────
+
+
+async def _tried_and_asleep(rig) -> str:
+    """The prompt arrived and ran; its answer was lost (MC noted nothing),
+    and the place went to sleep."""
+    mid = str(uuid.uuid4())
+    rig.daemon.down = {"prompt!"}
+    r = await rig.send("ran already", mid)
+    rig.daemon.down = set()
+    assert r.status_code == 200 and r.json()["place"]["status"] == "deferred", r.text
+    stored = await _row(rig.chat.id, mid)
+    assert stored.state is None and stored.handed_at is not None
+    assert (await rig.manager.turn_off(rig.place, operator=True)).status == "done"
+    assert (await row(rig.place)).state == "off"
+    return mid
+
+
+async def test_a_tried_message_of_a_sleeping_place_is_not_taken_back_for_certain(rig):
+    mid = await _tried_and_asleep(rig)
+    r = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert r.status_code == 409 and r.json()["detail"]["reason"] == "outcome_unknown", r.text
+    assert r.json()["detail"]["text"] == "ran already"
+    assert (await _row(rig.chat.id, mid)).state is None, "it stays with MC"
+    # The worker's next round asks the place: it has it, and it is never run twice.
+    await rig.manager.hand_over_waiting()
+    assert rig.daemon.order == [mid]
+    assert (await _row(rig.chat.id, mid)).state == "queued"
+
+
+async def test_a_stop_of_a_sleeping_place_keeps_what_was_tried(rig):
+    tried = await _tried_and_asleep(rig)
+    untried = str(uuid.uuid4())
+    await _stored_with(rig, untried)
+    r = await rig.client.post(f"{rig.url}/cancel", json={"takeBack": True}, headers=rig.auth)
+    assert r.status_code == 202, r.text
+    assert [m["messageId"] for m in r.json()["withdrawn"]] == [untried] and r.json()["kept"] == [tried]
+    assert (await _row(rig.chat.id, tried)).state is None
+    listed = await rig.client.post(f"{rig.url}/cancel", json={"takeBack": [], "others": [tried]}, headers=rig.auth)
+    assert listed.status_code == 202 and listed.json()["kept"] == [tried] and listed.json()["lost"] == [], listed.text
+
+
+async def test_a_daemon_that_keeps_no_ids_marks_it_tried_too(rig):
+    rig.daemon.keeps_ids = False
+    mid = await _tried_and_asleep(rig)
+    assert (await _row(rig.chat.id, mid)).ids_confirmed is False
+    r = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert r.status_code == 409 and r.json()["detail"]["reason"] == "outcome_unknown", r.text
+
+
+async def test_again_is_a_new_attempt_not_tried_yet(rig):
+    """``again`` clears the mark; an attempt that waits with MC is then taken
+    back for certain while its place sleeps."""
+    mid = str(uuid.uuid4())
+    await _stored_with(rig, mid, state="lost")
+    async with _db() as s:
+        row = await chat_messages.find(s, rig.chat.id, mid)
+        row.handed_at = utcnow()
+        s.add(row)
+        await s.commit()
+    full = places.PLACE_LIMIT
+    places.PLACE_LIMIT = 0
+    try:
+        r = await rig.client.post(f"{rig.url}/messages/{mid}/again", headers=rig.auth)
+    finally:
+        places.PLACE_LIMIT = full
+    assert r.status_code == 200 and r.json()["place"]["status"] == "waiting", r.text
+    assert (await _row(rig.chat.id, mid)).handed_at is None
+    back = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert back.status_code == 200 and back.json()["text"] == "see", back.text
 
 
 # ── lost under the lock ──────────────────────────────────────────────────

@@ -21,6 +21,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse
@@ -154,12 +155,8 @@ async def create_record_chat(
     if body.id is not None:
         again = await _chat_made_with(session, owner_id, body.agent_id, body.id)
         if again is not None:
-            return _with_place(await chat_record.chat_view(session, again), body, again.place_id is not None)
-    why_not: str | None = "not_asked"
-    if body.core and settings.places_per_chat and settings.chat_core_mode == "on":
-        from app.services.places import no_place_for
-
-        why_not = await no_place_for(session, agent)
+            return await _made_before(session, again, body)
+    why_not = await _why_no_place(session, agent, body)
     if body.core and why_not is not None:
         if settings.chat_core_mode != "on":
             raise HTTPException(status_code=409, detail={"reason": "core_is_not_on"})
@@ -186,8 +183,34 @@ async def create_record_chat(
         again = await _chat_made_with(session, owner_id, body.agent_id, body.id) if body.id else None
         if again is None:
             raise
-        return _with_place(await chat_record.chat_view(session, again), body, again.place_id is not None)
+        return await _made_before(session, again, body)
     return _with_place(await chat_record.chat_view(session, chat), body, why_not is None, why_not)
+
+
+async def _why_no_place(session: AsyncSession, agent: Any, body: CreateChatBody) -> str | None:
+    """Why the chat ``body`` asks for gets no place of its own (``None``: it
+    gets one). ``not_asked``: places or the core are off, or it is no chat
+    of the core."""
+    if not (body.core and settings.places_per_chat and settings.chat_core_mode == "on"):
+        return "not_asked"
+    from app.services.places import no_place_for
+
+    return await no_place_for(session, agent)
+
+
+async def _made_before(session: AsyncSession, chat: Any, body: CreateChatBody) -> dict:
+    """The answer for a chat made by an earlier ask with the same id (a
+    repeat, or the other side of a race): the same as that ask heard, the
+    reason it has no place included. MC does not keep the reason, so it is
+    asked again: the same, unless the agent changed in between."""
+    from app.models.agent import Agent
+
+    own, why_not = chat.place_id is not None, None
+    if not own:
+        # Read again: after the rollback of a lost race every loaded row is expired.
+        agent = await session.get(Agent, body.agent_id)
+        why_not = await _why_no_place(session, agent, body) if agent is not None else None
+    return _with_place(await chat_record.chat_view(session, chat), body, own, None if own else why_not)
 
 
 def _with_place(view: dict, body: CreateChatBody, own: bool, why_not: str | None = None) -> dict:

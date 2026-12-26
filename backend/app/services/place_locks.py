@@ -45,8 +45,10 @@ def _objid(place_id: uuid.UUID) -> int:
 
 
 def _pause(tries: int) -> float:
-    """A little longer after each try, never alike for two who wait."""
-    return random.uniform(_PAUSE_FIRST_S, min(_PAUSE_MOST_S, _PAUSE_FIRST_S * 2 ** tries))
+    """A little longer after each try, never alike for two who wait. The
+    exponent stops at 8: a waiter without an end (an install, a delete, the
+    global lock) tries thousands of times, and ``2.0 ** 1024`` overflows."""
+    return random.uniform(_PAUSE_FIRST_S, min(_PAUSE_MOST_S, _PAUSE_FIRST_S * 2.0 ** min(tries, 8)))
 
 
 async def _give_up(deadline: float | None, gone: Gone | None) -> bool:
