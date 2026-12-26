@@ -693,12 +693,16 @@ async def _leave_to_core(session: AsyncSession, chat: Chat, native: str) -> None
     await chat_journals.leave_to_core(session, chat, native)
 
 
-async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: str | None = None, core: bool = False, chat_id: uuid.UUID | None = None) -> Chat:
+async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: str | None = None, core: bool = False,
+                      chat_id: uuid.UUID | None = None, place: bool = False) -> Chat:
     """A further chat on ``agent``'s harness, owned by ``user``. Claude Code
     gets its native session id now (MC starts the CLI with it); omp gets it
     from ``session/new`` later (:func:`pin_native_session`). ``core``: it is
     the chat core's from the start; the caller has made sure that the agent's
-    program writes a journal (``chat_journals.writes_one``). Does not commit."""
+    program writes a journal (``chat_journals.writes_one``). ``place`` (with
+    ``core``, ADR-121): the chat gets a place of its own, made in the same
+    transaction (``places.no_place_for`` said yes); its program is then the
+    place's, never the agent's, and its folder the place's. Does not commit."""
     harness = harness_name(agent)
     style = RESUME_STYLE.get(harness)
     if style is None:
@@ -723,7 +727,7 @@ async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: st
         # NULL = follows the runtime: copying the agent's model of today
         # froze it (live 16.12.2026, see follow_models).
         model=None,
-        workspace_path=getattr(agent, "workspace_path", None),
+        workspace_path=None if place else getattr(agent, "workspace_path", None),
         legacy_agent_id=agent.id,
         agent_default=False,
         native_session_id=str(uuid.uuid4()) if style == "cli" else None,
@@ -732,6 +736,15 @@ async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: st
         created_at=now,
         core_since=now if core else None,
     )
+    if place:
+        if not core:
+            raise ValueError("only a chat of the core has a place of its own")
+        from app.models.chat_place import ChatPlace
+
+        row = ChatPlace()
+        session.add(row)
+        await session.flush()
+        chat.place_id = row.id
     session.add(chat)
     await session.flush()
     return chat

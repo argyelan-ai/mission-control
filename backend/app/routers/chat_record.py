@@ -137,7 +137,12 @@ async def create_record_chat(
     ``core``: it belongs to the chat core from the start. Refused before
     there is a chat: 409 ``core_is_not_on``, 409 ``no_journal`` (the agent's
     program writes none, so the chat would stay empty), 503
-    ``agent_unreachable`` (nobody could ask it)."""
+    ``agent_unreachable`` (nobody could ask it).
+
+    With places on (ADR-121), a chat of the core on a harness that runs in
+    a place, with a runtime the guard can reach, gets a place of its own in
+    the same transaction, and the agent's program is not asked. Every other
+    chat is made as before, and ``place`` says why it has none."""
     _require_enabled()
     from app.models.agent import Agent
 
@@ -149,8 +154,13 @@ async def create_record_chat(
     if body.id is not None:
         again = await _chat_made_with(session, owner_id, body.agent_id, body.id)
         if again is not None:
-            return await chat_record.chat_view(session, again)
-    if body.core:
+            return _with_place(await chat_record.chat_view(session, again), body, again.place_id is not None)
+    why_not: str | None = "not_asked"
+    if body.core and settings.places_per_chat and settings.chat_core_mode == "on":
+        from app.services.places import no_place_for
+
+        why_not = await no_place_for(session, chat_record.harness_name(agent), agent.runtime_id)
+    if body.core and why_not is not None:
         if settings.chat_core_mode != "on":
             raise HTTPException(status_code=409, detail={"reason": "core_is_not_on"})
         asked = agent_snapshot(agent)
@@ -164,18 +174,29 @@ async def create_record_chat(
         if agent is None:
             raise HTTPException(status_code=404, detail={"reason": "agent_not_found"})
     try:
-        chat = await chat_record.create_chat(session, current_user, agent, title=body.title, core=body.core, chat_id=body.id)
+        chat = await chat_record.create_chat(session, current_user, agent, title=body.title, core=body.core, chat_id=body.id,
+                                             place=why_not is None)
         await session.commit()
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     except IntegrityError:
-        # Two asks with the same id at once: the other one made it.
+        # Two asks with the same id at once: the other one made it. Its place
+        # row goes with this transaction: never half a place.
         await session.rollback()
         again = await _chat_made_with(session, owner_id, body.agent_id, body.id) if body.id else None
         if again is None:
             raise
-        return await chat_record.chat_view(session, again)
-    return await chat_record.chat_view(session, chat)
+        return _with_place(await chat_record.chat_view(session, again), body, again.place_id is not None)
+    return _with_place(await chat_record.chat_view(session, chat), body, why_not is None, why_not)
+
+
+def _with_place(view: dict, body: CreateChatBody, own: bool, why_not: str | None = None) -> dict:
+    """Beside a new chat of the core while places are on: whether it has a
+    place of its own, and if not, why. With places off the answer is the
+    one of before, field for field."""
+    if not (body.core and settings.places_per_chat):
+        return view
+    return {**view, "place": {"own": own, **({"why": why_not} if not own and why_not else {})}}
 
 
 async def _chat_made_with(session: AsyncSession, owner_id: uuid.UUID | None, agent_id: uuid.UUID, chat_id: uuid.UUID):

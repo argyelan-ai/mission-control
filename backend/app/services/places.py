@@ -73,6 +73,27 @@ def place_root() -> Path:
     return mc_home() / "places"
 
 
+async def no_place_for(s: AsyncSession, harness: str | None, runtime_id: uuid.UUID | None) -> str | None:
+    """Why a new chat of the chat core on this harness and runtime gets no
+    place of its own; ``None``: it gets one. The guard must be able to reach
+    the runtime's model (the checks of :meth:`PlaceManager._entry`), else the
+    place could never answer. The caller asks only while places are on."""
+    from app.models.runtime import Runtime
+    from app.services.harness_compat import runs_in_a_place
+    from app.services.sealed_places import SealedPlaceError, model_origin
+
+    if not runs_in_a_place(harness):
+        return "harness_has_no_place"
+    runtime = await s.get(Runtime, runtime_id) if runtime_id is not None else None
+    if runtime is None or not (runtime.model_identifier or "").strip():
+        return "no_runtime"
+    try:
+        model_origin(runtime.endpoint)
+    except SealedPlaceError:
+        return "runtime_not_reachable_for_places"
+    return None
+
+
 @dataclass(frozen=True)
 class Outcome:
     #: ready · waiting · failed · refused · deferred · disabled · gone · done
