@@ -986,17 +986,46 @@ async def settle_places_of_deleted() -> None:
     for chat in deleted:
         await end_place_of_deleted(chat)
     for place_id in purged:
-        await delete_place(place_id)
+        await delete_place(place_id, orphan_after=ORPHAN_AFTER)
 
 
-async def delete_place(place_id: uuid.UUID) -> bool:
+#: So long a place that no chat names is left alone by MC's round. A create
+#: writes its place and its chat in one commit, so it is never seen without
+#: it; this holds also for whatever comes later and does not.
+ORPHAN_AFTER = timedelta(hours=1)
+
+
+def _still_needed(orphan_after: timedelta | None):
+    """``PlaceManager.delete(keep=…)``, asked under the place's lock with its
+    row held: a chat that is not purged names it (a restore, or an older
+    read), or no chat names it yet and it is younger than ``orphan_after``."""
+    from app.models.chat_place import ChatPlace
+
+    async def needed(db: AsyncSession, place_id: uuid.UUID) -> bool:
+        live = await db.exec(select(Chat.id).where(Chat.place_id == place_id, Chat.purged_at.is_(None)).limit(1))
+        if live.first() is not None:
+            return True
+        if orphan_after is None or (await db.exec(select(Chat.id).where(Chat.place_id == place_id).limit(1))).first():
+            return False  # its chat is purged
+        row = await db.get(ChatPlace, place_id)
+        made = row.created_at if row is not None else None
+        made = made.replace(tzinfo=timezone.utc) if made is not None and made.tzinfo is None else made
+        return made is None or utcnow() - made < orphan_after
+
+    return needed
+
+
+async def delete_place(place_id: uuid.UUID, *, orphan_after: timedelta | None = None) -> bool:
     """The purge of its chat: the place goes with its row, token, files and
-    pictures (``PlaceManager.delete``). ``False`` when it broke off (Docker
-    deferred or refused, an error): MC's round finishes it. Never raises."""
+    pictures (``PlaceManager.delete``), unless a chat that is not purged
+    names it after all. ``orphan_after``: MC's round, which also takes a
+    place that no chat names, once it is that old. ``False`` when it broke
+    off (Docker deferred or refused, an error) or stays: MC's round finishes
+    it. Never raises."""
     from app.services import places
 
     try:
-        done = await places.manager().delete(place_id)
+        done = await places.manager().delete(place_id, keep=_still_needed(orphan_after))
     except Exception:  # noqa: BLE001
         logger.warning("place %s: not deleted after the purge of its chat", place_id, exc_info=True)
         return False

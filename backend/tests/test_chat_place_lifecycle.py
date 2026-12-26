@@ -247,6 +247,15 @@ def _pictures(rig):
     return folder
 
 
+async def _made_long_ago(rig) -> None:
+    """Older than any create: the round may take it once no chat names it."""
+    async with _db() as s:
+        place = await s.get(ChatPlace, rig.place)
+        place.created_at = utcnow() - chat_messages.ORPHAN_AFTER - timedelta(minutes=1)
+        s.add(place)
+        await s.commit()
+
+
 async def _gone(rig) -> None:
     async with _db() as s:
         assert await s.get(ChatPlace, rig.place) is None
@@ -278,6 +287,7 @@ async def test_a_purge_takes_the_place_with_everything_of_it(rig, tmp):
 
 async def test_a_purge_that_broke_off_is_finished_by_the_round(rig, tmp):
     await _on(rig)
+    await _made_long_ago(rig)
     pictures = _pictures(rig)
     await _deleted(rig)
     rig.docker.drained = True  # an update of MC: Docker waits
@@ -313,6 +323,7 @@ async def test_a_purged_chat_kept_as_a_tombstone_lets_its_place_go_in_the_round(
 async def test_a_delete_that_breaks_off_on_the_disk_keeps_its_row_for_the_round(rig, tmp, monkeypatch):
     """The row goes last: what is left is found again."""
     await _on(rig)
+    await _made_long_ago(rig)
     pictures = _pictures(rig)
     remove = places._remove_tree
     broke = []
@@ -352,6 +363,7 @@ async def test_the_workers_loop_runs_the_round(rig, monkeypatch):
 async def test_a_place_no_chat_names_any_more_goes_in_the_round(rig, tmp):
     """The purge dropped the chat entirely and MC stopped before the place went."""
     await _on(rig)
+    await _made_long_ago(rig)
     async with _db() as s:
         await s.delete(await s.get(Chat, rig.chat.id))
         await s.commit()
@@ -373,6 +385,59 @@ async def test_the_purge_after_thirty_days_takes_the_place_too(rig, tmp):
 
 async def test_deleting_a_place_twice_is_the_same(rig, tmp):
     await _on(rig)
+    await _deleted(rig)
+    async with _db() as s:
+        await chat_record.purge_chat(s, await s.get(Chat, rig.chat.id))
+        await s.commit()
     assert await chat_messages.delete_place(rig.place)
     assert await chat_messages.delete_place(rig.place)
     await _gone(rig)
+
+
+async def test_a_place_whose_chat_is_not_purged_never_goes(rig, tmp):
+    """Asked again under the place's lock: an older read, or a restore, says
+    nothing about now."""
+    await _on(rig)
+    assert not await chat_messages.delete_place(rig.place)
+    await _deleted(rig)
+    assert not await chat_messages.delete_place(rig.place, orphan_after=chat_messages.ORPHAN_AFTER)
+    assert (await row(rig.place)) is not None and rig.manager.name(rig.place) in rig.docker.containers
+
+
+async def test_a_young_place_no_chat_names_stays_for_the_round(rig, tmp):
+    """What no chat names yet may be a create under way."""
+    await _on(rig)
+    async with _db() as s:
+        await s.delete(await s.get(Chat, rig.chat.id))
+        await s.commit()
+    await rig.manager.settle_chats()
+    assert (await row(rig.place)) is not None and rig.manager.name(rig.place) in rig.docker.containers
+    await _made_long_ago(rig)
+    await rig.manager.settle_chats()
+    await _gone(rig)
+
+
+async def test_a_chat_restored_while_the_thirty_day_purge_runs_keeps_its_place(rig, tmp, monkeypatch):
+    await _on(rig)
+    async with _db() as s:
+        chat = await s.get(Chat, rig.chat.id)
+        chat.deleted_at = utcnow() - timedelta(days=chat_record.PURGE_AFTER_DAYS + 1)
+        s.add(chat)
+        await s.commit()
+    held, restored = chat_record._held, []
+
+    async def restored_meanwhile(session, chat):
+        if not restored:
+            restored.append(True)
+            async with _db() as other:
+                await chat_record.restore_chat(other, await other.get(Chat, chat.id))
+                await other.commit()
+        return await held(session, chat)
+
+    monkeypatch.setattr(chat_record, "_held", restored_meanwhile)
+    async with _db() as s:
+        assert await chat_record.purge_expired(s) == 0
+    async with _db() as s:
+        kept = await s.get(Chat, rig.chat.id)
+        assert kept.deleted_at is None and kept.purged_at is None
+    assert (await row(rig.place)) is not None

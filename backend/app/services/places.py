@@ -105,6 +105,10 @@ async def no_place_for(s: AsyncSession, agent: Any) -> str | None:
     return None
 
 
+#: ``PlaceManager.delete(keep=…)``: does somebody still need the place?
+Keep = Callable[[AsyncSession, uuid.UUID], Awaitable[bool]]
+
+
 @dataclass(frozen=True)
 class Outcome:
     #: ready · waiting · failed · refused · deferred · disabled · gone · done
@@ -697,13 +701,16 @@ class PlaceManager:
         if not on:
             _remove_tree(self.key_file(place_id).parent)
 
-    async def delete(self, place_id: uuid.UUID) -> Outcome:
+    async def delete(self, place_id: uuid.UUID, *, keep: Keep | None = None) -> Outcome:
         """The chat is purged: container, omp folder, key, pictures, the files
         filed by the place (Files), token and row go; the row last, so one
         that broke off half way is still there for the next round
         (``chat_messages.settle_places_of_deleted``), and every step can be
         done again. The work folder stays for the cleanup, which asks first
-        (P7). An install is ended before the lock is waited for."""
+        (P7). An install is ended before the lock is waited for.
+        ``keep``: asked under the place's lock with its row held, before
+        anything goes and again right before the row goes; ``True`` leaves
+        the place (``refused``/``named``): somebody still needs it."""
         from app.services import chat_media
 
         try:
@@ -711,6 +718,12 @@ class PlaceManager:
         except docker_gateway.DockerDeferred:
             pass
         async with self._locks.place(place_id):
+            if keep is not None:
+                async with self._sessions() as s:
+                    # Waits for a chat being written that names it (its foreign key).
+                    await s.exec(select(ChatPlace.id).where(ChatPlace.id == place_id).with_for_update())
+                    if await keep(s, place_id):
+                        return Outcome("refused", "named")
             try:
                 await self._remove(place_id)
             except docker_gateway.DockerDeferred:
@@ -727,6 +740,9 @@ class PlaceManager:
                 # files one by it waits (``reference_ingest.hold_place``), and
                 # then finds it gone, so no file is left with neither owner.
                 row = (await s.exec(select(ChatPlace).where(ChatPlace.id == place_id).with_for_update())).first()
+                if row is not None and keep is not None and await keep(s, place_id):
+                    logger.warning("place_delete_stopped place=%s why=named", place_id)
+                    return Outcome("refused", "named")
                 if row is not None:
                     from app.services import reference_cleanup
 
