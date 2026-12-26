@@ -218,7 +218,10 @@ async def test_the_round_asks_only_for_places_that_still_hold_memory(rig, monkey
     await _deleted(rig)
     assert (await row(rig.place)).state == "off"
     ended = []
-    monkeypatch.setattr(chat_messages, "end_place_of_deleted", lambda chat: ended.append(chat.id))
+    async def end(chat):
+        ended.append(chat.id)
+
+    monkeypatch.setattr(chat_messages, "end_place_of_deleted", end)
     await rig.manager.settle_chats()
     assert ended == []
 
