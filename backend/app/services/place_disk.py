@@ -28,7 +28,29 @@ UNKNOWN = "disk_unknown"
 
 
 def host_free(path: Path) -> int:
-    return shutil.disk_usage(path).free
+    """Free bytes where ``path`` is, or will be: a folder that is not there
+    yet (the first place of an installation) counts as its nearest parent."""
+    there = next(p for p in (path, *path.parents) if p.exists())
+    return shutil.disk_usage(there).free
+
+
+def start_problem(host_path: Path, docker_path: Path = Path("/"), *,
+                  free: Callable[[Path], int] = host_free) -> str | None:
+    """The disk limit that keeps a place from starting, or None.
+
+    ``host_path``: the host folder under ``~/.mc``. ``docker_path``: MC's own
+    ``/``: MC's backend and worker run in containers of the same Docker, so
+    their own ``/`` shows Docker's free space. A value that cannot be read is
+    ``disk_unknown``. Blocking and quick: call it through ``asyncio.to_thread``.
+    """
+    try:
+        if free(host_path) < HOST_FREE_MIN_BYTES:
+            return HOST_LOW
+        if free(docker_path) < DOCKER_FREE_MIN_BYTES:
+            return DOCKER_LOW
+    except OSError:
+        return UNKNOWN
+    return None
 
 
 def _int(text: str) -> int | None:

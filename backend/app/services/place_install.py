@@ -36,6 +36,7 @@ import logging
 import re
 import time
 import uuid
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Sequence
 
 from app.services import docker_gateway, place_disk
@@ -48,6 +49,9 @@ logger = logging.getLogger("mc.places")
 SCRIPT = "/usr/local/lib/mc-place/install"
 INSTALL_LIMIT_S = 600
 KILL_AFTER_S = 15
+#: How long after the limit a note may still say "running" (the kill, the
+#: result's way to Redis). Past it nobody is left to write the end.
+NOTE_GRACE_S = 60
 MAX_PACKAGES = 20
 TAIL_CHARS = 4000
 WATCH_S = 10.0
@@ -109,6 +113,40 @@ class Installer:
     async def _store(self, place_id: uuid.UUID, status: dict) -> None:
         await (await self._m._redis()).set(self._key(place_id), json.dumps(status), ex=STATUS_TTL_S)
 
+    async def since(self, place_id: uuid.UUID) -> str | None:
+        """When the install that runs now began, else None, for the view:
+        MC's own note only, no lock and no write, so looking never stands in
+        the way of an install. One a dead backend left is said until MC's
+        round ends it (:meth:`running`): until then it does run. Never raises."""
+        try:
+            raw = await (await self._m._redis()).get(self._key(place_id))
+            note = json.loads(raw) if raw else None
+            if not note or note["state"] != RUNNING:
+                return None
+            age = (self._m._clock() - datetime.fromisoformat(note["startedAt"])).total_seconds()
+            return note["startedAt"] if age <= INSTALL_LIMIT_S + NOTE_GRACE_S else None
+        except Exception:  # noqa: BLE001 — not known: nothing is said
+            return None
+
+    async def just_started(self, place_id: uuid.UUID) -> None:
+        """The place's container has just started, so no install runs in it: a
+        note left by one that went down with the old process is over."""
+        async with self._m._locks.install(place_id, wait=False) as free:
+            if free:
+                await self._end_note(place_id)
+
+    async def _end_note(self, place_id: uuid.UUID) -> None:
+        """Nobody holds the install lock: a note that still says "running" is
+        over, and the open view hears it. Never raises."""
+        try:
+            raw = await (await self._m._redis()).get(self._key(place_id))
+            note = json.loads(raw) if raw else None
+            if note and note["state"] == RUNNING:
+                await self._store(place_id, {**note, "state": ENDED, "reason": "backend_restarted"})
+                await self._m._tell(await self._m._chats_of(place_id))
+        except Exception:  # noqa: BLE001 — the time limit ends what the view says
+            logger.warning("place_install place=%s: the note of a left install stays", place_id)
+
     async def status(self, place_id: uuid.UUID) -> dict | None:
         """The last install of this place. One that says it runs while
         nobody holds its lock was left by a backend that died."""
@@ -148,6 +186,7 @@ class Installer:
                     return refuse("install_running")
                 await self._end_leftover(place_id)
                 async with self._m._locks.place(place_id):
+                    chats = await self._m._chats_of(place_id)  # whose view hears it begin and end
                     row = await self._m._row(place_id)
                     doc = await self._m._inspect(place_id) if row is not None and row.state == "on" else None
                     if ((doc or {}).get("State") or {}).get("Status") != "running":
@@ -163,7 +202,8 @@ class Installer:
                 except Exception:  # noqa: BLE001 — a result nobody can ask for is no install
                     return refuse("status_unreachable")
                 begun.set_result(status)
-                await self._install(place_id, name, packages, status)
+                await self._m._tell(chats)  # its view says it installs
+                await self._install(place_id, name, packages, status, chats)
         except BaseException as exc:
             if not begun.done():
                 begun.set_exception(exc if isinstance(exc, Exception) else InstallRefused("ended"))
@@ -171,7 +211,8 @@ class Installer:
                 raise
             logger.exception("place_install place=%s failed", place_id)
 
-    async def _install(self, place_id: uuid.UUID, name: str, packages: list[str], status: dict) -> None:
+    async def _install(self, place_id: uuid.UUID, name: str, packages: list[str], status: dict,
+                       chats: set[uuid.UUID]) -> None:
         began = time.monotonic()
         # Not in the agent's folders: a package's setup script in Python would run
         # the agent's own modules (its home, the folder it stands in) as root.
@@ -194,8 +235,11 @@ class Installer:
         else:
             state, reason = FAILED, f"exit_{code}"
         seconds = round(time.monotonic() - began, 1)
-        await self._store(place_id, {**status, "state": state, "reason": reason, "exitCode": code,
-                                     "seconds": seconds, "output": tail[-TAIL_CHARS:]})
+        try:
+            await self._store(place_id, {**status, "state": state, "reason": reason, "exitCode": code,
+                                         "seconds": seconds, "output": tail[-TAIL_CHARS:]})
+        finally:
+            await self._m._tell(chats)
         logger.info("place_install place=%s packages=%s result=%s reason=%s seconds=%.1f",
                     place_id, " ".join(packages), state, reason, seconds)
 
@@ -251,4 +295,5 @@ class Installer:
                     await self._end_leftover(place_id)
             except Exception:  # noqa: BLE001 — cannot look: count it as running
                 return True
+            await self._end_note(place_id)
             return False

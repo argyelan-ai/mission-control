@@ -236,7 +236,7 @@ async def row(place_id: uuid.UUID) -> ChatPlace | None:
         return await s.get(ChatPlace, place_id)
 
 
-def build(tmp: Path, *, locks=None, redis=None, enabled=lambda: True):
+def build(tmp: Path, *, locks=None, redis=None, enabled=lambda: True, disk=None):
     docker = FakeDocker()
     daemon = FakeDaemon(docker)
     guard = FakeGuard()
@@ -250,6 +250,7 @@ def build(tmp: Path, *, locks=None, redis=None, enabled=lambda: True):
     manager = places.PlaceManager(
         sessions=lambda: AsyncSession(test_engine, expire_on_commit=False),
         locks=locks or places.MemoryLocks(), root=tmp / "places", keys_root=tmp / "place-keys",
-        image=IMAGE, docker=docker, daemon=daemon, guard_send=guard.send, guard_served=guard.health,
+        image=IMAGE, docker=docker, disk=disk or (lambda _path: None), daemon=daemon,
+        guard_send=guard.send, guard_served=guard.health,
         redis=_redis, clock=clock, monotonic=lambda: clock.mono, sleep=clock.sleep, enabled=enabled)
     return manager, docker, daemon, guard, clock

@@ -1,7 +1,8 @@
 """A chat's own computer (ADR-121): the place its container runs in.
 
 One row per place: what state it is in, the image digest its container was
-made from, whether it may read the GitHub key, and when it was last used.
+made from, whether it may read the GitHub key, when it was last used, and
+when its container was last made new.
 ``chats.place_id`` is the only link to a chat.
 """
 from __future__ import annotations
@@ -37,6 +38,12 @@ class ChatPlace(SQLModel, table=True):
     #: May this place read the GitHub key.
     github: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
     last_used_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    #: When its container was last made new for a place that had one before
+    #: (a renewal, or a container that was gone): its installed programs went
+    #: then. NULL: never since its first start.
+    renewed_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
     created_at: datetime = Field(

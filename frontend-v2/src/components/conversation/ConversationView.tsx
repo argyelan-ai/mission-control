@@ -29,6 +29,7 @@ import { MayWrite, Paused, OtherView } from "./PermissionCard";
 import { Thread } from "./Thread";
 import { ChatId } from "./Picture";
 import { TodoStrip } from "./TodoStrip";
+import { PlaceLine } from "./PlaceLine";
 import { useDraft } from "./useDraft";
 import { useQuiet } from "./useQuiet";
 import { reasonText } from "./format";
@@ -236,6 +237,7 @@ function Conversation({ chatId, notice, onBack, onOpenChat, actions, listedAs, d
       </div>
       {/* Never seen by this person: nothing can be written there. */}
       {unmade?.lead && chat.store.loaded && !chat.timeline.items.length && !chat.outbox.length ? <div data-region="lead" className="shrink-0 px-4 pb-1 md:px-6">{unmade.lead}</div> : null}
+      <PlaceLine place={chat.store.state?.place} />
       {chat.store.gone && !chat.store.loaded ? null : <Composer session={session} chat={chat} quiet={quiet} draft={draft} />}
       {over ? <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ui-foreground/30 bg-ui-background/90 text-sm">{t("composer.drop")}</div> : null}
     </section>

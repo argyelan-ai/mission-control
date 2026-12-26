@@ -16,7 +16,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.egress_proxy.binding import PLACEHOLDER_TOKEN
 from app.models.chat_place import ChatPlace
 from app.models.chat_record import Chat
-from app.services import place_tokens, places
+from app.services import place_disk, place_tokens, places
 from app.services.place_template import Template, check_place_inspect, place_env
 from app.services.secrets_helper import upsert_secret_by_key
 from tests.conftest import test_engine
@@ -97,6 +97,97 @@ async def test_full_house_with_nothing_to_turn_off_waits(rig):
     new = await make_place(runtime)
     assert (await manager.ensure_on(new)) == places.Outcome("waiting", working=places.PLACE_LIMIT)
     assert (await row(new)).state == "off"
+
+
+@pytest.fixture(params=[place_disk.HOST_LOW, place_disk.DOCKER_LOW])
+def low_disk(request):
+    return request.param
+
+
+@pytest.fixture(params=[place_disk.HOST_LOW, place_disk.DOCKER_LOW, place_disk.UNKNOWN])
+def disk_refusal(request):
+    return request.param
+
+
+async def test_a_low_disk_waits_before_reserving_and_evicts_nothing(rig, monkeypatch, low_disk):
+    reason = low_disk
+    manager, docker, daemon, guard, clock, runtime = rig
+    ids = []
+    for _ in range(places.PLACE_LIMIT):
+        ids += await _on(manager, runtime)
+        clock.forward(60)
+    oldest = ids[0]
+    await manager._set(oldest, state="paused")
+    docker.containers[manager.name(oldest)]["State"]["Status"] = "paused"
+    manager._disk = lambda _path: reason
+
+    async def no_reserve(place_id):
+        raise AssertionError("no slot may be reserved for the disk")
+
+    monkeypatch.setattr(manager, "_reserve", no_reserve)
+    new = await make_place(runtime)
+    before = len(docker.calls)
+    assert (await manager.ensure_on(new)) == places.Outcome("waiting", reason)
+    assert (await row(new)).state == "off"
+    assert (await row(oldest)).state == "paused" and docker.status(manager.name(oldest)) == "paused"
+    calls = [c[0] for c in docker.calls[before:]]
+    assert not {"stop", "run", "start"} & set(calls), calls
+
+
+async def test_a_disk_that_cannot_be_read_defers_the_start(rig):
+    manager, docker, daemon, guard, clock, runtime = rig
+    manager._disk = lambda _path: place_disk.UNKNOWN
+    new = await make_place(runtime)
+    assert (await manager.ensure_on(new)) == places.Outcome("deferred", "disk_unknown")
+    assert (await row(new)).state == "off"
+    assert not {"run", "start"} & {c[0] for c in docker.calls}
+
+
+async def test_a_place_that_is_on_or_paused_is_not_refused_for_the_disk(rig):
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    asked = []
+    manager._disk = lambda path: asked.append(path) or place_disk.HOST_LOW
+    assert (await manager.ensure_on(pid)).status == "ready"
+    assert (await row(pid)).state == "on" and docker.status(manager.name(pid)) == "running"
+    assert asked == [], "an on place only wakes"
+    clock.forward(places.QUIET_PAUSE_S + 1)
+    assert (await manager.pause(pid)).status == "done"
+    assert docker.status(manager.name(pid)) == "paused"
+    assert (await manager.ensure_on(pid)).status == "ready"
+    assert (await row(pid)).state == "on" and docker.status(manager.name(pid)) == "running"
+    assert asked == [], "a paused place only wakes"
+
+
+async def test_a_renewal_is_refused_for_the_disk_with_its_container_still_there(rig, disk_refusal):
+    reason = disk_refusal
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    name = manager.name(pid)
+    manager._disk = lambda _path: reason
+    before = len(docker.calls)
+    assert (await manager.renew(pid)) == places.Outcome("refused", reason)
+    assert docker.containers.get(name) is not None and docker.status(name) == "running"
+    assert (await row(pid)).state == "on"
+    assert "rm" not in [c[0] for c in docker.calls[before:]]
+
+
+async def test_a_disk_refusal_is_logged_once_per_place_and_ten_minutes(rig, caplog, monkeypatch):
+    manager, docker, daemon, guard, clock, runtime = rig
+    monkeypatch.setattr(place_disk, "host_free", lambda path: 123456789)
+    manager._disk = lambda _path: place_disk.HOST_LOW
+    pid = await make_place(runtime)
+    with caplog.at_level(logging.WARNING, logger="mc.places"):
+        assert (await manager.ensure_on(pid)).status == "waiting"
+        assert (await manager.ensure_on(pid)).status == "waiting"
+        clock.forward(599)
+        assert (await manager.ensure_on(pid)).status == "waiting"
+        clock.forward(2)
+        assert (await manager.ensure_on(pid)).status == "waiting"
+    lines = [r.getMessage() for r in caplog.records
+             if f"place={pid}" in r.getMessage() and "reason=host_disk_low" in r.getMessage()]
+    assert len(lines) == 2, lines
+    assert all("free=123456789" in line for line in lines), lines
 
 
 async def test_more_paused_places_than_the_limit(rig):
@@ -734,3 +825,14 @@ async def test_every_start_takes_the_key_away_when_the_switch_is_off(rig):
     assert not manager.key_file(pid).parent.exists()
     mounts = docker.containers[manager.name(pid)]["HostConfig"]["Mounts"]
     assert all(m["Target"] != "/run/mc-keys/github" for m in mounts)
+
+
+async def test_a_daemon_that_answers_after_all_keeps_its_place_on(rig):
+    """Counted as silent, and before the turn off it answers: idle, so it is
+    not busy, but it is not silent either."""
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    assert (await manager.turn_off(pid, silent=True)) == places.Outcome("refused", "answers")
+    assert (await row(pid)).state == "on" and docker.status(manager.name(pid)) == "running"
+    daemon.silent.add(manager.name(pid))
+    assert (await manager.turn_off(pid, silent=True)).status == "done"

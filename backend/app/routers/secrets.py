@@ -16,6 +16,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.auth import require_user, require_role, Role
 from app.database import get_session
 from app.models.secret import Secret
+from app.services import place_tokens, sealed_places
 from app.services.encryption import MASK, encrypt, decrypt, safe_decrypt, mask_credential_field
 
 router = APIRouter(prefix="/api/v1", tags=["secrets"])
@@ -281,6 +282,41 @@ async def list_provider_templates(current_user=Depends(require_user)):
     return PROVIDER_TEMPLATES
 
 
+#: Keys MC makes and keeps itself (ADR-121 §8): a place's token and a sealed
+#: place's. They are not on the secrets page, and nobody writes them there: a
+#: deleted or changed one would cut its place off from MC.
+_MANAGED = {
+    "places": (place_tokens.TOKEN_PROVIDER, place_tokens.TOKEN_KEY_PREFIX),
+    "sealed": (sealed_places.TOKEN_PROVIDER, sealed_places.TOKEN_KEY_PREFIX),
+}
+
+
+def _managed_as(key: str, provider: str | None) -> str | None:
+    for kind, (owner, prefix) in _MANAGED.items():
+        if provider == owner or key.startswith(prefix):
+            return kind
+    return None
+
+
+def _refuse_managed(key: str, provider: str | None) -> None:
+    if _managed_as(key, provider) is not None:
+        raise HTTPException(status_code=409, detail="managed_secret")
+
+
+@router.get("/secrets/managed")
+async def managed_secrets(
+    session: AsyncSession = Depends(get_session),
+    current_user=Depends(require_role(Role.OPERATOR)),
+):
+    """How many keys MC keeps itself, by kind (``places``, ``sealed``): the
+    secrets page says so in one line instead of listing them."""
+    counts = dict.fromkeys(_MANAGED, 0)
+    for key, provider in (await session.exec(select(Secret.key, Secret.provider))).all():
+        if (kind := _managed_as(key, provider)) is not None:
+            counts[kind] += 1
+    return counts
+
+
 @router.get("/secrets")
 async def list_secrets(
     session: AsyncSession = Depends(get_session),
@@ -289,9 +325,10 @@ async def list_secrets(
     # when binding an agent or adding a runtime. Writes stay admin-only.
     current_user=Depends(require_role(Role.OPERATOR)),
 ):
-    """List all secrets (values masked)."""
+    """List all secrets (values masked), without those MC keeps itself
+    (:func:`managed_secrets` counts them)."""
     result = await session.exec(select(Secret).order_by(Secret.key))
-    secrets = result.all()
+    secrets = [s for s in result.all() if _managed_as(s.key, s.provider) is None]
     items = []
     for s in secrets:
         decrypted = safe_decrypt(s.encrypted_value)
@@ -314,7 +351,9 @@ async def create_secret(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_role(Role.ADMIN)),
 ):
-    """Create a new secret (encrypted)."""
+    """Create a new secret (encrypted). Never one MC keeps itself (409
+    ``managed_secret``)."""
+    _refuse_managed(payload.key, payload.provider)
     # Check if key already exists
     result = await session.exec(select(Secret).where(Secret.key == payload.key))
     if result.first():
@@ -349,11 +388,12 @@ async def update_secret(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_role(Role.ADMIN)),
 ):
-    """Update a secret."""
+    """Update a secret. Never one MC keeps itself (409 ``managed_secret``)."""
     result = await session.exec(select(Secret).where(Secret.key == key))
     secret = result.first()
     if not secret:
         raise HTTPException(status_code=404, detail="Secret not found")
+    _refuse_managed(secret.key, secret.provider)
 
     if payload.value is not None:
         secret.encrypted_value = encrypt(payload.value)
@@ -384,11 +424,12 @@ async def delete_secret(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_role(Role.ADMIN)),
 ):
-    """Delete a secret."""
+    """Delete a secret. Never one MC keeps itself (409 ``managed_secret``)."""
     result = await session.exec(select(Secret).where(Secret.key == key))
     secret = result.first()
     if not secret:
         raise HTTPException(status_code=404, detail="Secret not found")
+    _refuse_managed(secret.key, secret.provider)
 
     await session.delete(secret)
     await session.commit()

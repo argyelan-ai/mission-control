@@ -5,7 +5,7 @@
  * that says nothing usable stands as "this version cannot show it".
  */
 import type { ElicitationChoice, ElicitationProperty, ElicitationSchema } from "@/lib/chatTypes";
-import type { ChatEntry, ChatStateDoc, EntryEvent, FileDiff, Helper, Known, Origin, PlanEvent, QueuedMessage, RequestEvent, SentAttachment, ToolEvent, ToolKind, TurnEvent, Written } from "./types";
+import type { ChatEntry, ChatPlace, ChatStateDoc, EntryEvent, FileDiff, Helper, Known, Origin, PlanEvent, QueuedMessage, RequestEvent, SentAttachment, ToolEvent, ToolKind, TurnEvent, Written } from "./types";
 import type { PermissionChoice } from "@/lib/permission";
 
 type Raw = Record<string, unknown>;
@@ -155,6 +155,22 @@ const levelsOf = (options: unknown) => {
   return objects(row?.choices).flatMap((c) => (str(c.value) ? [{ value: c.value as string, name: str(c.name) ?? (c.value as string) }] : []));
 };
 const QUEUE_STATE = ["accepted", "queued", "starting", "handed_over", "lost"] as const satisfies readonly QueuedMessage["state"][];
+const PLACE_STATE = ["new", "starting", "on", "paused", "off", "failed", "disabled", "gone"] as const satisfies readonly ChatPlace["state"][];
+
+const place = (v: unknown): ChatPlace | null => {
+  if (!isObject(v) || !PLACE_STATE.includes(str(v.state) as ChatPlace["state"])) return null;
+  const since = isObject(v.installing) ? str(v.installing.since) : null;
+  return {
+    state: v.state as ChatPlace["state"],
+    waiting: num(v.waiting) ?? 0,
+    full: typeof v.full === "boolean" ? v.full : null,
+    working: num(v.working),
+    disk: v.disk === "low" || v.disk === "unknown" ? v.disk : null,
+    github: v.github === true,
+    renewedAt: str(v.renewedAt),
+    installing: since === null ? null : { since },
+  };
+};
 
 /** `null` = nothing usable: nothing is known. */
 export function cleanState(raw: unknown): ChatStateDoc | null {
@@ -179,6 +195,7 @@ export function cleanState(raw: unknown): ChatStateDoc | null {
     context: isObject(context) ? { usedPct: num(context.usedPct), used: num(context.used), size: num(context.size), at: str(context.at) } : null,
     ...(typeof raw.canSend === "boolean" ? { canSend: raw.canSend } : {}),
     ...(raw.paused === true ? { paused: true } : {}),
+    place: place(raw.place),
     record: isObject(record) ? { complete: record.complete !== false } : null,
     capabilities: isObject(capabilities)
       ? {

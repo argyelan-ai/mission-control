@@ -197,7 +197,7 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
     ``canSend`` it says."""
     from app.services import chat_messages
     from app.services.chat_core.title import title_of
-    from app.services.chat_place import may_command
+    from app.services.chat_place import may_command, place_view
 
     facts = chat.state and {**chat.state, "requests": await _still_open(session, chat.id, chat.state["requests"])}
     queue = await chat_messages.waiting(session, chat.id, chat.state["queue"] if chat.state else [])
@@ -224,8 +224,11 @@ async def state_of(session: AsyncSession, chat: Chat, user: Any = None) -> dict[
     else:
         doc = state.document({**facts, "queue": queue}, rev=chat.state_rev, **known)
     # ``canSend`` is about this person, ``paused`` about the chat.
-    return doc | {"title": await title_of(session, chat, doc["title"], queue),
-                  "canSend": await may_command(session, user, chat), "paused": home.paused(chat)}
+    doc = doc | {"title": await title_of(session, chat, doc["title"], queue),
+                 "canSend": await may_command(session, user, chat), "paused": home.paused(chat)}
+    if chat.place_id is not None:  # a chat with a place of its own (ADR-121): only then
+        doc["place"] = await place_view(session, chat)
+    return doc
 
 
 def chat_to_be(agent: Any) -> Chat:
@@ -263,7 +266,12 @@ async def state_of_new(session: AsyncSession, agent: Any, user: Any = None, *, p
         "requested_model": follows, "begins_with": begins_with,
     })
     doc |= {"working": "no", "canStop": "no", "turn": {"status": "idle", "turns": []}}
-    return doc | {"title": None, "canSend": user is not None, "paused": False}
+    doc |= {"title": None, "canSend": user is not None, "paused": False}
+    if place:
+        from app.services.chat_place import NEW_PLACE
+
+        doc["place"] = dict(NEW_PLACE)
+    return doc
 
 
 #: A message MC has handed over, and nothing has a trace of it for this long:

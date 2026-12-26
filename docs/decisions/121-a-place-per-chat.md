@@ -125,6 +125,11 @@ Measured:
 **D2.** The chat menu gets **Files** (`/workspace/files`, outlives the place)
 and **Computer**: the state ("On — sleeps by itself when it is quiet"), the
 switch **GitHub access**, and **Turn off now** ("files and chat stay").
+The view reads all of it from the chat's state document (`place`, P6): the
+state, what waits and whether a computer is free, the switch, when it was last
+made new (`places.renewed_at`, so the chat says that programs went, on every
+device and after a reload) and a running install. Each change of the row's
+state wakes the chat's open streams, whoever made it.
 
 ### 4. The way out: no network, one socket [T]
 
@@ -205,7 +210,8 @@ instead of scanning for them and needs no addresses (Alternatives).
   one more route, `mc install` for its own place (§8, P5). The backend refuses
   it on every other route, so the guard's list is not the only wall. The token
   lives in the vault under its own provider (as `mc-sealed` does,
-  `sealed_places.py`) and in the guard, which adds it to `mc` requests. **The
+  `sealed_places.py`; the secrets page lists neither, counts them in one line
+  and refuses to write them, `managed_secret`) and in the guard, which adds it to `mc` requests. **The
   place holds no MC token,** only the guard's placeholder, which the guard
   drops (`headers.py`).
 - **D4 [O].** GitHub access is a switch per chat, **off by default.** The

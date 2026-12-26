@@ -7226,6 +7226,17 @@
       "take": "Hierher holen"
     },
     "paused": "Dieser Chat ist angehalten: Zurzeit lässt sich nichts senden. Was du schreibst, bleibt hier.",
+    "place": {
+      "starting": "Sein Computer startet …",
+      "installing": "Programme werden installiert …",
+      "full": "Wartet auf einen freien Computer. {count} Chats arbeiten, dieser startet von selbst.",
+      "disk": "Der Speicherplatz ist fast voll. Deine Nachricht geht raus, sobald wieder Platz ist.",
+      "diskUnknown": "Der freie Speicherplatz lässt sich gerade nicht lesen. Deine Nachricht wartet und geht von selbst raus.",
+      "failed": "Der Computer für diesen Chat startet nicht.",
+      "failedKept": "Der Computer für diesen Chat startet nicht. Deine Nachricht bleibt erhalten.",
+      "disabled": "Computer für Chats sind ausgeschaltet. Du kannst hier lesen, aber nicht schreiben.",
+      "gone": "Den Computer für diesen Chat gibt es nicht mehr."
+    },
     "busy": {
       "limit": "{count, plural, one {Nur # Chat dieses Agenten kann} other {Nur # Chats dieses Agenten können}} gleichzeitig arbeiten.",
       "some": "Mehr Chats dieses Agenten können nicht gleichzeitig arbeiten.",

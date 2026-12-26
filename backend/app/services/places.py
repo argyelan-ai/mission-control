@@ -44,7 +44,8 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
 from app.models.chat_place import ChatPlace
-from app.services import docker_gateway, place_guard_client, place_tokens
+from app.models.chat_record import Chat
+from app.services import docker_gateway, place_disk, place_guard_client, place_tokens
 from app.services.place_locks import Gone, MemoryLocks, PgLocks, locks_for  # noqa: F401  (re-exported)
 from app.services.place_template import Template, check_place_inspect, place_env
 
@@ -57,7 +58,11 @@ PLACE_LIMIT = 6  # on and paused together (ADR-121 §2, D3)
 #: included); then it hears ``deferred``/``lock_wait``, and a message stays
 #: with MC. There is no queue among those who wait (``place_locks``).
 REQUEST_WAIT_S = 30.0
+#: How often a start refused for the disk says so in the log (per place).
+DISK_LOG_S = 10 * 60
 HOLDS = ("starting", "on", "paused")
+#: What of a place's row its chat's view shows (``chat_core/read``).
+SEEN = frozenset({"state", "github", "renewed_at"})
 READY_TRIES = 2
 READY_WAIT_S = 30.0
 TURN_END_WAIT_S = 300.0
@@ -188,6 +193,14 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+async def _wake(s: AsyncSession, place_id: uuid.UUID) -> None:
+    """The open streams of the place's chat look again once ``s`` commits."""
+    from app.services.chat_core.signal import mark_changed
+
+    for chat_id in (await s.exec(select(Chat.id).where(Chat.place_id == place_id))).all():
+        mark_changed(s, chat_id)
+
+
 def _aware(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
 
@@ -264,6 +277,7 @@ def _waits(wait: bool, gone: Gone | None) -> dict:
 class PlaceManager:
     def __init__(self, *, sessions: Callable[[], AsyncSession], locks, root: Path, keys_root: Path,
                  image: str, docker: Callable[[list[str]], Awaitable[Ran]] = gateway_docker,
+                 disk: Callable[[Path], str | None] = place_disk.start_problem,
                  daemon: Callable[[str], Awaitable[dict | None]] = daemon_state,
                  guard_send=place_guard_client.send_places, guard_served=place_guard_client.guard_places,
                  redis: Callable[[], Awaitable[Any]] | None = None, clock: Callable[[], datetime] = now_utc,
@@ -275,6 +289,7 @@ class PlaceManager:
             from app.redis_client import get_redis as redis
         self._sessions, self._locks, self._root, self._keys = sessions, locks, root, keys_root
         self._image, self._docker, self._daemon = image, docker, daemon
+        self._disk, self._disk_said = disk, {}
         self._send, self._served, self._redis = guard_send, guard_served, redis
         self._clock, self._mono, self._sleep, self._enabled = clock, monotonic, sleep, enabled
         self._prefix, self._label, self._extra, self._volume = prefix, label, extra_labels, sockets_volume
@@ -299,13 +314,30 @@ class PlaceManager:
             return await s.get(ChatPlace, place_id)
 
     async def _set(self, place_id: uuid.UUID, **values: Any) -> None:
+        """Write the row. A change of what the chat's view shows
+        (:data:`SEEN`) wakes its open streams with the commit, whoever made
+        it; ``last_used_at`` alone wakes nobody."""
         async with self._sessions() as s:
             row = await s.get(ChatPlace, place_id)
             if row is not None:
+                if any(getattr(row, key) != value for key, value in values.items() if key in SEEN):
+                    await _wake(s, place_id)  # before the change: nothing is flushed early
                 for key, value in values.items():
                     setattr(row, key, value)
                 s.add(row)
                 await s.commit()
+
+    async def _chats_of(self, place_id: uuid.UUID) -> set[uuid.UUID]:
+        async with self._sessions() as s:
+            return set((await s.exec(select(Chat.id).where(Chat.place_id == place_id))).all())
+
+    async def _tell(self, chat_ids: set[uuid.UUID]) -> None:
+        """Wake these chats' open streams now, outside any write (an install
+        began or ended: nothing of the row changed). Never raises: they look
+        by themselves at every ping."""
+        from app.services.chat_core.signal import wake_now
+
+        await wake_now(chat_ids)
 
     async def _rows(self, *states: str) -> list[ChatPlace]:
         async with self._sessions() as s:
@@ -627,6 +659,53 @@ class PlaceManager:
             row = await self._row(place_id)
             yield Outcome("gone") if row is None else Outcome("ready") if row.state == "on" else Outcome("asleep")
 
+    async def disk_problem(self) -> str | None:
+        """The disk check for a start (``place_disk.start_problem``), through
+        a thread because it blocks; None: there is room."""
+        try:
+            return await asyncio.to_thread(self._disk, self._root)
+        except OSError:
+            return place_disk.UNKNOWN
+
+    def _disk_free(self, reason: str) -> int | None:
+        """The free bytes that refused a start, for its one log line."""
+        if reason == place_disk.UNKNOWN:
+            return None
+        path = Path("/") if reason == place_disk.DOCKER_LOW else self._root
+        try:
+            return place_disk.host_free(path)
+        except OSError:
+            return None
+
+    async def _say_disk(self, place_id: uuid.UUID, reason: str) -> None:
+        """One log line per place and ``DISK_LOG_S`` when its start is
+        refused for the disk. Redis keeps the time across processes; without
+        Redis this process keeps its own."""
+        now = self._clock().timestamp()
+        key = f"mc:place:disk-said:{place_id}"
+        last = self._disk_said.get(place_id)
+        try:
+            redis = await self._redis()
+            raw = await redis.get(key)
+            if raw is not None:
+                last = max(last or float("-inf"), float(raw.decode() if isinstance(raw, bytes) else raw))
+            if last is not None and now - last < DISK_LOG_S:
+                self._disk_said[place_id] = last
+                return
+            await redis.set(key, str(now), ex=DISK_LOG_S)
+        except Exception:  # noqa: BLE001 — no Redis: this process keeps its own count
+            if last is not None and now - last < DISK_LOG_S:
+                return
+        self._disk_said[place_id] = now
+        free = await asyncio.to_thread(self._disk_free, reason)
+        logger.warning("place_disk_low place=%s reason=%s free=%s", place_id, reason, free)
+
+    async def _start_disk_problem(self, place_id: uuid.UUID) -> str | None:
+        problem = await self.disk_problem()
+        if problem is not None:
+            await self._say_disk(place_id, problem)
+        return problem
+
     async def _ensure_on_locked(self, place_id: uuid.UUID) -> Outcome:
         row = await self._row(place_id)
         if row is None:
@@ -653,6 +732,10 @@ class PlaceManager:
                         await self._heard(place_id)  # frozen was no silence
                     return Outcome("ready")
             elif row.state != "starting":
+                problem = await self._start_disk_problem(place_id)
+                if problem is not None:
+                    return (Outcome("deferred", "disk_unknown") if problem == place_disk.UNKNOWN
+                            else Outcome("waiting", problem))
                 waiting = await self._reserve(place_id)
                 if waiting is not None:
                     return waiting
@@ -701,9 +784,13 @@ class PlaceManager:
         async with self._sessions() as s:
             row = await s.get(ChatPlace, place_id)
             if row.state != "starting":
+                await _wake(s, place_id)
                 row.state = "starting"
                 s.add(row)
                 await s.commit()
+            # Its programs live in the container: one made for a place that
+            # had one before (a renewal, or one that is gone) starts without.
+            had_one = row.image is not None
             if not await place_tokens.token_of(s, place_id):
                 await place_tokens.issue(s, row)
             model_id = (await self._entry(s, row)).model_id
@@ -714,10 +801,12 @@ class PlaceManager:
         image_id = await self._image_id()
         t = self._template(place_id, github, env)
         doc = await self._inspect(place_id)
-        renewed = False
         if doc is not None and check_place_inspect(doc, t, image_id):
             await self._remove(place_id)  # new image, another switch, or touched: renew
-            doc, renewed = None, True
+            doc = None
+        renewed = doc is None and had_one
+        if renewed:  # said now: if this start fails, the next one finds a container and cannot know
+            await self._set(place_id, renewed_at=self._clock())
         for attempt in range(1, READY_TRIES + 1):
             ran = await self._docker(t.run_args() if doc is None else ["start", self.name(place_id)])
             if ran.returncode != 0:
@@ -733,6 +822,7 @@ class PlaceManager:
             doc = await self._inspect(place_id)
         else:
             raise _Fail("not_ready")
+        await self.installs.just_started(place_id)  # before the view hears "on"
         await self._set(place_id, state=then, image=image_id, last_used_at=self._clock())
         await self._was_started(place_id)
         logger.info("place_started place=%s seconds=%.1f renewed=%s from=%s",
@@ -825,6 +915,8 @@ class PlaceManager:
                 state = await self._ask(place_id)
                 if is_busy(state) and not ((operator or silent) and state is None):
                     return Outcome("refused", "busy")  # an install of that turn is not touched
+                if silent and state is not None:
+                    return Outcome("refused", "answers")
             if not (operator or switched or silent) and await self.watched(place_id):
                 return Outcome("refused", "watched")
             if await self.installs.running(place_id):
@@ -861,6 +953,9 @@ class PlaceManager:
             return Outcome("refused", "busy")
         if await self.installs.running(place_id):
             return Outcome("refused", "installing")
+        if row.state in ("on", "paused", "starting"):
+            if problem := await self._start_disk_problem(place_id):
+                return Outcome("refused", problem)
         try:
             await self._remove(place_id)
             if github is not None:
@@ -1026,8 +1121,9 @@ class PlaceManager:
                     await self._set(place_id, state="off")
                     logger.warning("place_start_left place=%s now=off", place_id)
             elif row.state in ("on", "paused") and live:
-                if await self._check(place_id, self._template(place_id, row.github, {}), row.image):
+                if why := await self._check(place_id, self._template(place_id, row.github, {}), row.image):
                     await self._set(place_id, state="failed")
+                    logger.warning("place_failed place=%s reason=outside_check:%s", place_id, ",".join(why))
                 else:
                     if (status == "paused") != (row.state == "paused"):
                         # The process died between Docker and the row: the row
@@ -1062,7 +1158,8 @@ class PlaceManager:
         # A refused stop leaves it failed: the next look stops what still runs.
         now = "off" if await self._stop(place_id) else "failed"
         await self._set(place_id, state=now)
-        logger.warning("place_ended_by_itself place=%s now=%s", place_id, now)
+        logger.warning("place_ended_by_itself place=%s now=%s%s", place_id, now,
+                       " reason=stop_refused" if now == "failed" else "")
 
     async def hand_over_waiting(self) -> None:
         """What MC took for a place that was not ready goes out (P6); with

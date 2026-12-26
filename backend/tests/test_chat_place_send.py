@@ -21,7 +21,7 @@ from app.models.runtime import Runtime
 from app.models.chat_place import ChatPlace
 from app.models.chat_record import Chat, ChatSentMessage
 from app.models.reference_file import ReferenceFile
-from app.services import chat_attachment_shelf, chat_messages, chat_place, places
+from app.services import chat_attachment_shelf, chat_messages, chat_place, place_disk, places
 from app.services.acp_chat_transport import AcpChatUnreachableError
 from app.utils import utcnow
 from tests.place_fakes import IMAGE, IMAGE_ID, build, make_runtime, row
@@ -201,6 +201,37 @@ async def test_a_full_house_keeps_the_message_and_the_worker_sends_it_once(rig):
     await rig.manager.hand_over_waiting()
     assert rig.daemon.prompts() == [mid]
     assert (await _row(rig.chat.id, mid)).state == "queued"
+
+
+@pytest.fixture(params=[
+    (place_disk.HOST_LOW, {"status": "waiting", "reason": place_disk.HOST_LOW}),
+    (place_disk.DOCKER_LOW, {"status": "waiting", "reason": place_disk.DOCKER_LOW}),
+    (place_disk.UNKNOWN, {"status": "deferred", "reason": "disk_unknown"}),
+])
+def no_room(request):
+    """What the disk check says, and what the send answers for it."""
+    return request.param
+
+
+async def test_a_message_kept_for_the_disk_goes_out_by_itself_once_there_is_room(rig, no_room):
+    problem, said = no_room
+    rig.manager._disk = lambda _path: problem
+    mid = str(uuid.uuid4())
+    r = await rig.send("wait for the disk", mid)
+    assert r.status_code == 200, r.text
+    assert r.json()["place"] == said
+    assert r.json()["delivery"]["state"] == "accepted"
+    assert (await _row(rig.chat.id, mid)).state is None
+    assert (await row(rig.place)).state == "off"
+    assert rig.daemon.prompts(mid) == []
+    await rig.manager.hand_over_waiting()
+    assert (await _row(rig.chat.id, mid)).state is None, "still waits: nothing is lost"
+    assert rig.daemon.prompts(mid) == []
+    rig.manager._disk = lambda _path: None
+    await rig.manager.hand_over_waiting()
+    assert rig.daemon.prompts(mid) == [mid]
+    assert (await _row(rig.chat.id, mid)).state == "queued"
+    assert (await row(rig.place)).state == "on"
 
 
 async def test_a_deferred_start_keeps_the_message_until_docker_answers(rig):
@@ -407,6 +438,13 @@ async def test_a_setting_wakes_the_place_and_says_when_it_cannot(rig):
     r = await rig.client.post(f"{rig.url}/mode", json={"mode": "default"}, headers=rig.auth)
     assert r.status_code == 200, r.text
     assert (await row(rig.place)).state == "on" and ("config", {"id": "mode", "value": "default"}) in rig.daemon.ops
+
+
+async def test_a_command_refused_for_the_disk_does_not_say_the_computers_are_busy(rig):
+    rig.manager._disk = lambda _path: place_disk.HOST_LOW
+    r = await rig.client.post(f"{rig.url}/mode", json={"mode": "default"}, headers=rig.auth)
+    assert r.status_code == 409 and r.json()["detail"] == {"reason": "place_deferred"}
+    assert (await row(rig.place)).state == "off"
 
 
 async def test_with_places_off_a_place_chat_stores_nothing(rig, monkeypatch):

@@ -344,6 +344,7 @@
     "GET /api/v1/schedule/upcoming",
     "GET /api/v1/search",
     "GET /api/v1/secrets",
+    "GET /api/v1/secrets/managed",
     "GET /api/v1/secrets/providers",
     "GET /api/v1/settings",
     "GET /api/v1/settings/agent-language",
