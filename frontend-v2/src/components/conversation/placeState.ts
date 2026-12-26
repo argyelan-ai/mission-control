@@ -1,6 +1,6 @@
 import type { ChatPlace } from "@/lib/chatCore/types";
 
-export type PlaceLineKey = "starting" | "installing" | "full" | "failed" | "failedKept" | "disabled" | "gone";
+export type PlaceLineKey = "starting" | "installing" | "full" | "disk" | "diskUnknown" | "failed" | "failedKept" | "disabled" | "gone";
 
 export interface PlaceLineResult {
   key: PlaceLineKey;
@@ -22,6 +22,8 @@ export function placeLine(place: ChatPlace | null | undefined): PlaceLineResult 
     default:
       break;
   }
+  // Before "full": a free computer would not help.
+  if (place.waiting > 0 && place.disk) return { key: place.disk === "low" ? "disk" : "diskUnknown", tone: "warn" };
   if (place.waiting > 0 && place.full === true) return { key: "full", values: { count: place.working ?? 0 }, tone: "quiet" };
   if (place.state === "starting") return { key: "starting", tone: "quiet" };
   if (place.installing) return { key: "installing", tone: "quiet" };

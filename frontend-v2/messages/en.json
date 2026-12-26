@@ -7230,6 +7230,8 @@
       "starting": "Starting the computer for this chat …",
       "installing": "Installing programs …",
       "full": "All {count} computers are busy. Your message is sent as soon as one is free.",
+      "disk": "The disk is almost full. Your message is sent as soon as there is room again.",
+      "diskUnknown": "Free disk space cannot be read right now. Your message waits and is sent by itself.",
       "failed": "The computer for this chat does not start.",
       "failedKept": "The computer for this chat does not start. Your message is kept.",
       "disabled": "Computers for chats are switched off. You can read here, but not write.",

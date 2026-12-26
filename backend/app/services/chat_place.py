@@ -206,9 +206,9 @@ def refusal(outcome: Any) -> Refused:
     """A command that needs the program, and the place cannot give it now.
     Nothing was done, for certain."""
     status, reason = outcome.status, outcome.reason
-    if status == "waiting":
-        return Refused("place_waiting", **({"working": outcome.working} if outcome.working is not None else {}))
-    if status == "deferred":
+    if status == "waiting" and not reason:
+        return Refused("place_waiting", working=outcome.working)
+    if status in ("waiting", "deferred"):  # for the disk: "none is free" would be wrong
         return Refused("place_deferred")
     if status == "failed":
         return Refused("place_failed", **({"why": reason} if reason else {}))
@@ -343,7 +343,7 @@ async def place_view(session: AsyncSession, chat: Chat) -> dict[str, Any] | None
             ChatPlace.state.in_(places.HOLDS)))).one()
         full = working >= places.PLACE_LIMIT
         problem = await manager.disk_problem()
-        disk = "low" if problem in (place_disk.HOST_LOW, place_disk.DOCKER_LOW) else None
+        disk = None if problem is None else "unknown" if problem == place_disk.UNKNOWN else "low"
     since = await manager.installs.since(row.id) if row.state == "on" else None
     return {
         "state": state, "waiting": waiting, "full": full, "working": working, "disk": disk, "github": row.github,

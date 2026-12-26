@@ -195,6 +195,8 @@ async def test_the_view_says_disk_low_only_while_it_waits_and_the_place_is_new_o
     for state in ("off", "failed"):
         await rig.manager._set(rig.place, state=state)
         assert (await _place(rig))["disk"] == "low", state
+    rig.manager._disk = lambda _path: place_disk.UNKNOWN
+    assert (await _place(rig))["disk"] == "unknown", "it waits for that too"
     rig.manager._disk = lambda _path: None
     assert (await _place(rig))["disk"] is None, "room again"
 

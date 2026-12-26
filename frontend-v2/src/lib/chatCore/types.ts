@@ -218,6 +218,8 @@ export interface ChatPlace {
   waiting: number;
   full: boolean | null;
   working: number | null;
+  /** The disk is nearly full, or cannot be read: no computer starts. */
+  disk: "low" | "unknown" | null;
   github: boolean;
   renewedAt: string | null;
   installing: { since: string } | null;

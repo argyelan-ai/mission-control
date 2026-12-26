@@ -437,7 +437,7 @@ async def test_a_setting_wakes_the_place_and_says_when_it_cannot(rig):
 async def test_a_command_refused_for_the_disk_does_not_say_the_computers_are_busy(rig):
     rig.manager._disk = lambda _path: place_disk.HOST_LOW
     r = await rig.client.post(f"{rig.url}/mode", json={"mode": "default"}, headers=rig.auth)
-    assert r.status_code == 409 and r.json()["detail"] == {"reason": "place_waiting"}
+    assert r.status_code == 409 and r.json()["detail"] == {"reason": "place_deferred"}
     assert (await row(rig.place)).state == "off"
 
 

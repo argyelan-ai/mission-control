@@ -165,6 +165,7 @@ const place = (v: unknown): ChatPlace | null => {
     waiting: num(v.waiting) ?? 0,
     full: typeof v.full === "boolean" ? v.full : null,
     working: num(v.working),
+    disk: v.disk === "low" || v.disk === "unknown" ? v.disk : null,
     github: v.github === true,
     renewedAt: str(v.renewedAt),
     installing: since === null ? null : { since },

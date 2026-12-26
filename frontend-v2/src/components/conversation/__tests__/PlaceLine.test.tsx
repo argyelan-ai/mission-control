@@ -42,6 +42,7 @@ const place = (more: Partial<ChatPlace> = {}): ChatPlace => ({
   waiting: 0,
   full: null,
   working: null,
+  disk: null,
   github: false,
   renewedAt: null,
   installing: null,

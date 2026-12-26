@@ -7230,6 +7230,8 @@
       "starting": "Der Computer für diesen Chat startet …",
       "installing": "Programme werden installiert …",
       "full": "Alle {count} Computer sind belegt. Deine Nachricht geht raus, sobald einer frei ist.",
+      "disk": "Der Speicherplatz ist fast voll. Deine Nachricht geht raus, sobald wieder Platz ist.",
+      "diskUnknown": "Der freie Speicherplatz lässt sich gerade nicht lesen. Deine Nachricht wartet und geht von selbst raus.",
       "failed": "Der Computer für diesen Chat startet nicht.",
       "failedKept": "Der Computer für diesen Chat startet nicht. Deine Nachricht bleibt erhalten.",
       "disabled": "Computer für Chats sind ausgeschaltet. Du kannst hier lesen, aber nicht schreiben.",
