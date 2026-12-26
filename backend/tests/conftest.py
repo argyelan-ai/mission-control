@@ -11,6 +11,7 @@ import atexit
 import json
 import os
 import shutil
+import sys
 import tempfile
 import uuid
 from collections.abc import AsyncGenerator
@@ -421,6 +422,32 @@ async def setup_db():
             await _rebuild_schema(conn)
             await _empty_all_tables(conn)
     yield
+
+
+@pytest.fixture(autouse=True)
+def restore_cached_engine_imports():
+    """Modules first imported while ``app.database.engine`` is patched to
+    ``test_engine`` keep that engine in a module-level ``engine`` binding.
+    Once the test's own patches are undone, restore them to the engine
+    ``app.database`` has again so later tests never open sessions on the
+    shared SQLite test connection by accident.
+
+    Cheap for the whole suite: snapshot the loaded module names and inspect
+    only modules that appeared during this test."""
+    before = set(sys.modules)
+    yield
+    new_names = sys.modules.keys() - before
+    if not new_names:
+        return
+    import app.database
+
+    real_engine = app.database.engine
+    for name in new_names:
+        if not name.startswith("app."):
+            continue
+        module = sys.modules.get(name)
+        if getattr(module, "engine", None) is test_engine:
+            module.engine = real_engine
 
 
 def pytest_collection_modifyitems(config, items):
