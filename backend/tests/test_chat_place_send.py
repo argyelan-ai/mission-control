@@ -685,7 +685,7 @@ async def test_a_daemon_that_keeps_no_ids_marks_it_tried_too(rig):
 
 
 async def test_again_is_a_new_attempt_not_tried_yet(rig):
-    """``again`` clears the mark; an attempt that waits with MC is then taken
+    """``again`` clears ``handed_at``; an attempt that waits with MC is then taken
     back for certain while its place sleeps."""
     mid = str(uuid.uuid4())
     await _stored_with(rig, mid, state="lost")
