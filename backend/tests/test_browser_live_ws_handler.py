@@ -271,7 +271,9 @@ def _ws(client: TestClient, url: str):
             pass
 
 
-_RECV_TIMEOUT = 5.0
+# Above the 5 s the handler itself may wait for its watcher before the first
+# push (routers/browser_live.py): with the same number both ended together.
+_RECV_TIMEOUT = 15.0
 
 
 def _recv_with_timeout(ws, timeout: float):
