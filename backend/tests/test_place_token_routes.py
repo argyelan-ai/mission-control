@@ -59,7 +59,8 @@ def test_only_the_listed_routes_accept_a_place_token():
 
 
 INSTALL = {("POST", "/api/v1/chat-record/agent/me/place/install"),
-           ("GET", "/api/v1/chat-record/agent/me/place/install")}
+           ("GET", "/api/v1/chat-record/agent/me/place/install"),
+           ("GET", "/api/v1/chat-record/agent/me/place/settings")}
 
 
 def test_place_routes_stay_open_for_sealed_tokens_as_before():

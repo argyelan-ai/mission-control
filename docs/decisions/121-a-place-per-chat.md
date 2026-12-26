@@ -95,6 +95,13 @@ Measured:
   With `restart: no`, the manager starts such a place once, waits for
   `turn_ended` with a time limit, and turns it off either way; if the limit
   passed, the next start closes the turn. MC never writes the journal itself.
+- **A model or runtime change keeps the programs (P6).** The chat's row
+  changes and the guard's list follows at once (it sets the model of every
+  request); the place is turned off once no turn or install runs, and its
+  entrypoint asks MC at every start for the model, window, output and
+  thinking cap (a place-token route through the guard, values checked by
+  name; no answer within seconds: last start's values, else the container's
+  environment). A running turn is never cut: "wait and try again".
 
 ### 3. What the operator sees [O]
 

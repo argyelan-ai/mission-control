@@ -986,6 +986,21 @@ async def place_install_start(body: InstallBody, place=Depends(require_place()))
         raise HTTPException(status_code=status, detail={"code": exc.code}) from None
 
 
+@router.get("/agent/me/place/settings")
+async def place_settings(place=Depends(require_place()), session: AsyncSession = Depends(get_session)):
+    """What the calling place runs with, asked by its entrypoint at every
+    start (ADR-121, P6 step 4): ``model`` (the chat's, else its runtime's),
+    ``contextWindow``, ``maxTokens``, ``thinkingBudget`` (``null``: not set).
+    404 ``no_runtime`` when its chat has none. Also with places off: a start
+    then never comes."""
+    from app.services import places
+
+    found = await places.settings_of(session, place.id)
+    if found is None:
+        raise HTTPException(status_code=404, detail={"code": "no_runtime"})
+    return found
+
+
 @router.get("/agent/me/place/install")
 async def place_install_status(place=Depends(require_place())):
     """The calling place's last install: ``running``, ``done``, ``failed``,

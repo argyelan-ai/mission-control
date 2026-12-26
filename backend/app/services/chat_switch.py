@@ -361,8 +361,9 @@ async def _reconcile_model_switch(session: AsyncSession, chat: Chat, row: ChatEv
             grace -= 1
             continue
         if model_matches(requested, seen):
-            chat.model = requested
-            session.add(chat)
+            if not payload.get("place"):  # a place chat's row was changed with the request
+                chat.model = requested
+                session.add(chat)
             await _set_payload(session, row, status="done", seenModel=seen, finishedAt=_iso(utcnow()))
         else:
             await _set_payload(
@@ -595,6 +596,8 @@ async def request_switch(
     _refuse_paused(chat)
     async with _chat_lock(chat.id):
         step = await _request_locked(session, chat, harness=harness, runtime_id=runtime_id, model=model, mode=mode)
+    if "place" in step:
+        return await _follow_place(session, **step["place"])
     if "handover" not in step:
         return step
     return await _hand_over(session, **step["handover"])
@@ -624,6 +627,9 @@ async def _request_locked(session: AsyncSession, chat: Chat, *, harness: str, ru
         lock = await box_lock_for(runtime)
         if lock:
             raise SwitchError(423, "box_locked", message=lock)
+
+    if chat.place_id is not None:
+        return await _place_switch_locked(session, chat, harness=harness, runtime=runtime, model=model)
 
     agent = await _agent(session, chat)
     driver = driver_for(chat.harness if model_only else harness)
@@ -700,6 +706,97 @@ async def _request_locked(session: AsyncSession, chat: Chat, *, harness: str, ru
     })
     return {"handover": dict(driver=driver, agent=agent, chat=chat, row=row, action=action, native=native,
                              try_load=try_load, package=package.text, to=to)}
+
+
+# ── A chat with a place of its own (ADR-121, P6 step 4) ─────────────────
+#
+# Its model and runtime are the chat's row: the guard's list takes them at
+# once (it sets the model of every request), and the place's entrypoint
+# asks for them at every start (``place_settings.py``), so the place is
+# turned off once nothing runs in it and keeps its programs. No process is
+# asked to switch, and a running turn is never cut: 409 ``turn_running``
+# without a choice, "wait and try again".
+
+
+async def _place_switch_locked(session: AsyncSession, chat: Chat, *, harness: str, runtime: Any,
+                               model: str | None) -> dict[str, Any]:
+    from app.services import places
+
+    if harness != chat.harness:
+        raise SwitchError(409, "in_a_place")  # a place runs omp only
+    reason = places.place_cannot_reach(runtime)
+    if reason is not None:
+        raise SwitchError(409, reason)
+    busy = await places.manager().busy(chat.place_id)
+    if busy is not False:
+        raise SwitchError(409, "turn_running", options=[], state="running" if busy else "unknown")
+    current = await _current_session(session, chat)
+    to = {"harness": harness, "runtimeId": str(runtime.id), "model": model}
+    if current is None:
+        await _supersede_model_switches(session, chat)
+        chat.runtime_id, chat.model = runtime.id, model
+        session.add(chat)
+        await session.commit()
+        return {"place": dict(chat=chat, row=None, answer={"eventId": None, "status": "done", "path": "not_started",
+                                                          "to": to})}
+    old = _pair_of(chat, current, await _model_now(session, chat))
+    stays = old.runtime_id == to["runtimeId"]
+    chat.runtime_id = runtime.id
+    chat.model = model if model is not None or not stays else chat.model  # another runtime: follows it
+    session.add(chat)
+    row = await _open_row(session, chat, current, {
+        "kind": SWITCH_KIND, "uuid": str(uuid.uuid4()), "ts": _iso(utcnow()), "status": "pending",
+        "mode": None, "stoppedTurn": False, "from": _from_side(chat, old),
+        # The next answer decides, as for any model switch (F12): it is
+        # matched against the model the guard sets.
+        "to": {**to, "model": model or runtime.model_identifier.strip()},
+        "package": None, "estTokens": 0, "truncated": False, "messagesIncluded": 0, "messagesTotal": 0,
+        "realTokens": None, "error": None, "path": "model_only", "place": True, "placeOff": "waiting",
+    })
+    return {"place": dict(chat=chat, row=row, answer=None)}
+
+
+async def _follow_place(session: AsyncSession, *, chat: Chat, row: ChatEvent | None,
+                        answer: dict[str, Any] | None) -> dict[str, Any]:
+    """After the commit, outside the chat's lock: the list, and the place
+    off if nothing runs. What is refused now, MC's round tries again
+    (:func:`follow_place_switches`)."""
+    from app.services import places
+
+    outcome = await places.manager().follow_switch(chat.place_id)
+    if row is not None and outcome.status in ("done", "gone", "disabled"):
+        await _set_payload(session, row, placeOff="done")
+        await session.commit()
+    return answer if row is None else switch_out(row)
+
+
+async def follow_place_switches() -> int:
+    """MC's round: every place switch still ``placeOff: waiting`` (a turn
+    ran, an install, Docker): the place off now if nothing runs. Returns the
+    places turned off. Commits."""
+    from app import database
+    from app.services import places
+
+    done = 0
+    async with database.async_session_maker() as session:
+        rows = (await session.exec(
+            select(ChatEvent).join(Chat, Chat.id == ChatEvent.chat_id)
+            .where(ChatEvent.kind == SWITCH_KIND, Chat.place_id.is_not(None))
+        )).all()
+        waiting: dict[uuid.UUID, list[ChatEvent]] = {}
+        for row in rows:
+            if isinstance(row.payload, dict) and row.payload.get("placeOff") == "waiting":
+                waiting.setdefault(row.chat_id, []).append(row)
+        for chat_id, waiting_rows in waiting.items():
+            chat = await session.get(Chat, chat_id)
+            outcome = await places.manager().turn_off(chat.place_id, wait=False, switched=True)
+            if outcome.status not in ("done", "gone"):
+                continue
+            for row in waiting_rows:
+                await _set_payload(session, row, placeOff="done")
+            await session.commit()
+            done += 1
+    return done
 
 
 async def _hand_over(session, *, driver, agent, chat, row, action, native, try_load, package, to) -> dict[str, Any]:

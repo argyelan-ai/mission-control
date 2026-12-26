@@ -70,6 +70,61 @@ _RUNTIME_ENV_KEYS = ("OMP_CONTEXT_WINDOW", "OMP_MAX_TOKENS", "OMP_THINKING_BUDGE
 PREFIX = "mc-place-"
 
 
+def _model_of(chat: Any, runtime: Any) -> str:
+    """The chat's own model, else its runtime's (``chat.model`` NULL follows
+    the runtime). The guard puts it into every request of the place."""
+    return (getattr(chat, "model", None) or "").strip() or runtime.model_identifier.strip()
+
+
+async def settings_of(s: AsyncSession, place_id: uuid.UUID) -> dict[str, Any] | None:
+    """What a place runs with, asked by its entrypoint at every start
+    (``place_settings.py``): the chat's model, and its runtime's window,
+    output and thinking cap, as its start would put them into its
+    environment (:meth:`PlaceManager._environment`). ``None``: it cannot be
+    described (no chat, no runtime)."""
+    from app.models.chat_record import Chat
+    from app.models.runtime import Runtime
+
+    chat = (await s.exec(select(Chat).where(Chat.place_id == place_id))).first()
+    runtime = await s.get(Runtime, chat.runtime_id) if chat and chat.runtime_id else None
+    if runtime is None or not (runtime.model_identifier or "").strip():
+        return None
+    found = await _runtime_values(s, runtime)
+
+    def number(key: str) -> int | None:
+        value = found.get(key, "")
+        return int(value) if value.isascii() and value.isdigit() else None
+
+    return {"model": _model_of(chat, runtime), "contextWindow": number("OMP_CONTEXT_WINDOW"),
+            "maxTokens": number("OMP_MAX_TOKENS"), "thinkingBudget": number("OMP_THINKING_BUDGET")}
+
+
+async def _runtime_values(s: AsyncSession, runtime: Any) -> dict[str, str]:
+    """The window, output and thinking cap MC gives omp for ``runtime``
+    (``build_runtime_env``, as for an omp agent: a place runs omp, whatever
+    harness the runtime's protocol would suggest). Only the set ones."""
+    from types import SimpleNamespace
+
+    from app.routers.internal import build_runtime_env
+
+    found = await build_runtime_env(runtime, s, SimpleNamespace(harness="omp"))
+    return {k: str(found[k]) for k in _RUNTIME_ENV_KEYS if found.get(k) not in (None, "")}
+
+
+def place_cannot_reach(runtime: Any) -> str | None:
+    """Why a place could not use ``runtime`` (the checks of
+    :meth:`PlaceManager._entry`); ``None``: it can."""
+    from app.services.sealed_places import SealedPlaceError, model_origin
+
+    if runtime is None or not (runtime.model_identifier or "").strip():
+        return "no_runtime"
+    try:
+        model_origin(runtime.endpoint)
+    except SealedPlaceError:
+        return "runtime_not_reachable_for_places"
+    return None
+
+
 def place_root() -> Path:
     """The host folder of every place: ``<root>/<id>/{work,omp,files}`` (ADR-121 §7)."""
     from app.services.fs_roots import mc_home
@@ -88,21 +143,13 @@ async def no_place_for(s: AsyncSession, agent: Any) -> str | None:
     from app.models.runtime import Runtime
     from app.services.chat_record import harness_name
     from app.services.harness_compat import runs_in_a_place
-    from app.services.sealed_places import SealedPlaceError, model_origin
 
     if getattr(agent, "sealed", False) is True:
         return "agent_is_sealed"
     harness, runtime_id = harness_name(agent), getattr(agent, "runtime_id", None)
     if not runs_in_a_place(harness):
         return "harness_has_no_place"
-    runtime = await s.get(Runtime, runtime_id) if runtime_id is not None else None
-    if runtime is None or not (runtime.model_identifier or "").strip():
-        return "no_runtime"
-    try:
-        model_origin(runtime.endpoint)
-    except SealedPlaceError:
-        return "runtime_not_reachable_for_places"
-    return None
+    return place_cannot_reach(await s.get(Runtime, runtime_id) if runtime_id is not None else None)
 
 
 #: ``PlaceManager.delete(keep=…)``: does somebody still need the place?
@@ -285,7 +332,7 @@ class PlaceManager:
             raise _Fail("no_token")
         key = (await resolve_provider_credentials(s, None, runtime)).get("OPENAI_API_KEY")
         return place_guard_client.PlaceEntry(id=str(row.id), mc_token=token, model_origin=origin,
-                                             model_id=runtime.model_identifier.strip(), model_key=key)
+                                             model_id=_model_of(chat, runtime), model_key=key)
 
     async def _send_list(self) -> None:
         """The whole list, under the global lock. Raises ``_Fail``. A place
@@ -427,14 +474,11 @@ class PlaceManager:
     async def _environment(self, s: AsyncSession, row: ChatPlace, model_id: str) -> dict[str, str]:
         from app.models.chat_record import Chat
         from app.models.runtime import Runtime
-        from app.routers.internal import build_runtime_env
         from app.services.sealed_places import journal_environment
 
         chat = (await s.exec(select(Chat).where(Chat.place_id == row.id))).first()
         runtime = await s.get(Runtime, chat.runtime_id)
-        found = await build_runtime_env(runtime, s, None)
-        extra = {k: str(found[k]) for k in _RUNTIME_ENV_KEYS if found.get(k) not in (None, "")}
-        return place_env(model_id, {**extra, **journal_environment()})
+        return place_env(model_id, {**await _runtime_values(s, runtime), **journal_environment()})
 
     # -- operations -------------------------------------------------------
 
@@ -616,11 +660,37 @@ class PlaceManager:
             await self._set(place_id, state="paused")
             return Outcome("done")
 
+    async def busy(self, place_id: uuid.UUID) -> bool | None:
+        """Does a turn run in it? ``False``: off, failed or paused (a place is
+        paused only when quiet), or its daemon says nothing runs; ``None``:
+        it comes up, or its daemon does not answer."""
+        row = await self._row(place_id)
+        if row is None or row.state in ("off", "failed", "paused"):
+            return False
+        if row.state != "on":
+            return None
+        state = await self._daemon(self.name(place_id))
+        return None if state is None else is_busy(state)
+
+    async def follow_switch(self, place_id: uuid.UUID) -> Outcome:
+        """The chat's model or runtime changed (ADR-121, P6 step 4): the
+        guard's list at once (each request gets the new model), then off
+        once nothing runs, so that its next start asks for the new window
+        and name (``place_settings.py``). ``refused``: try again later (a
+        turn, an install, the lock, Docker)."""
+        try:
+            await self._send_list()
+        except _Fail as exc:
+            logger.warning("place_switch_list_not_sent place=%s reason=%s", place_id, exc.reason)
+        return await self.turn_off(place_id, wait=False, switched=True)
+
     async def turn_off(self, place_id: uuid.UUID, *, operator: bool = False, wait: bool = True,
-                       quiet: float | None = None) -> Outcome:
+                       quiet: float | None = None, switched: bool = False) -> Outcome:
         """Stop the container; programs, folders and chat stay. ``operator``:
         the operator's "Turn off now" skips the watching check, never a running
-        turn — but a daemon that does not answer cannot keep its place on."""
+        turn — but a daemon that does not answer cannot keep its place on.
+        ``switched``: its chat's model changed; an open chat window does not
+        keep the old one on, a running turn or install does."""
         async with self._locks.place(place_id, wait=wait) as got:
             if not got:
                 return Outcome("refused", "locked")
@@ -635,7 +705,7 @@ class PlaceManager:
                 state = await self._daemon(self.name(place_id))
                 if is_busy(state) and not (operator and state is None):
                     return Outcome("refused", "busy")  # an install of that turn is not touched
-            if not operator and await self.watched(place_id):
+            if not operator and not switched and await self.watched(place_id):
                 return Outcome("refused", "watched")
             if await self.installs.running(place_id):
                 if not operator:
@@ -644,7 +714,7 @@ class PlaceManager:
             if not await self._stop(place_id):
                 return Outcome("refused", "docker")
             await self._set(place_id, state="off")
-        logger.info("place_off place=%s why=%s", place_id, "operator" if operator else "quiet")
+        logger.info("place_off place=%s why=%s", place_id, "operator" if operator else "switched" if switched else "quiet")
         try:
             await self._send_list()
         except _Fail:
@@ -892,9 +962,19 @@ class PlaceManager:
         async with self._locks.place(place_id, wait=False) as got:
             yield got
 
+    async def follow_switches(self) -> None:
+        """The places whose chat switched while a turn ran in them: off now,
+        if nothing runs (``chat_switch.follow_place_switches``)."""
+        if not self._enabled():
+            return
+        from app.services import chat_switch
+
+        await chat_switch.follow_place_switches()
+
     async def run_forever(self, interval: float) -> None:  # pragma: no cover - worker loop
         while True:
-            for step in (self.reconcile, self.quiet_tick, self.hand_over_waiting, self.settle_chats):
+            for step in (self.reconcile, self.quiet_tick, self.hand_over_waiting, self.settle_chats,
+                         self.follow_switches):
                 try:
                     await step()
                 except Exception:  # noqa: BLE001 — one bad round never ends the loop

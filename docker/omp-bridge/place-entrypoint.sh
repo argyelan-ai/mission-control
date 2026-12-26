@@ -116,6 +116,26 @@ export OMP_PROFILE="${OMP_PROFILE:-mc-agent}"
 export OMP_HOME="${OMP_HOME:-${HOME}/.omp}"
 export OMP_ENV_FILE="${OMP_HOME}/omp.env"
 mkdir -p "$OMP_HOME"
+# The chat's model and its runtime's values, fresh at every start (P6): a
+# start from off keeps the environment of the container as it was made, and
+# a model change must not cost a renewal. MC answers through the guard; no
+# answer in a few seconds: the values of the last start, else the
+# environment. Data only: fixed names, values checked there and taken here
+# by name, never sourced; an empty number is "not set for this runtime".
+take() {
+    if [ -n "$2" ]; then export "$1=$2"; else unset "$1"; fi
+}
+settings=$(python3 "$BRIDGE_DIR/place_settings.py" --last "$OMP_HOME/place-settings.json") || settings=''
+while IFS= read -r line; do
+    case "$line" in
+        OPENAI_MODEL=?*) take OPENAI_MODEL "${line#*=}" ;;
+        OMP_CONTEXT_WINDOW=*) take OMP_CONTEXT_WINDOW "${line#*=}" ;;
+        OMP_MAX_TOKENS=*) take OMP_MAX_TOKENS "${line#*=}" ;;
+        OMP_THINKING_BUDGET=*) take OMP_THINKING_BUDGET "${line#*=}" ;;
+    esac
+done <<SETTINGS
+$settings
+SETTINGS
 "$BRIDGE_DIR/render-omp-config.sh" --no-bootstrap
 set -a
 # shellcheck disable=SC1090
