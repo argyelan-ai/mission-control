@@ -95,11 +95,12 @@ class _LiveSource:
 
         async with database.async_session_maker() as db:
             chat = await chat_record.get_chat(db, user, self._chat_id)
-            if chat is None or chat.archived_at is not None or chat.legacy_agent_id is None:
+            if chat is None or chat.archived_at is not None or chat.place_id is not None:
+                # A chat with a place: its journal holds all of it, the half-written
+                # answer too; today's readers know no place (ADR-121). Watching is its
+                # own lease (P6 step 4).
                 return
-            if chat.place_id is not None:
-                # Its journal holds all of it, the half-written answer too; today's
-                # readers know no place (ADR-121). Watching is its own lease (P6 step 4).
+            if chat.legacy_agent_id is None:
                 return
             agent = await db.get(Agent, chat.legacy_agent_id)
         if agent is None:

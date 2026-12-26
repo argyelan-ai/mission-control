@@ -371,7 +371,7 @@ async def hand_over(chat_id: uuid.UUID, *, all_the_same: bool = False) -> dict[s
                 raise CannotMove("chat_gone")
             if chat.deleted_at is not None:
                 raise CannotMove("chat_deleted")
-            if chat.legacy_agent_id is None:
+            if chat.legacy_agent_id is None and chat.place_id is None:  # a place chat outlives its agent
                 raise CannotMove("no_agent")
             if chat.core_since is not None:
                 return None

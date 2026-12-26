@@ -297,7 +297,11 @@ async def _put_back(chat_id: uuid.UUID, message_id: str, before: dict[str, Any])
 
 async def _files(session: AsyncSession, agent: Any, ids: list[uuid.UUID]) -> list[ReferenceFile]:
     """The named files, in their order, of this place only. From now on they
-    belong to a message (``reference_cleanup.delete_unsent_chat_files``)."""
+    belong to a message (``reference_cleanup.delete_unsent_chat_files``).
+    A program of no agent (a place chat whose agent is gone) has none: its
+    ``id`` is NULL, and ``agent_id == NULL`` would be every file of no agent."""
+    if ids and getattr(agent, "id", None) is None:
+        raise Refused("attachment_unknown")
     rows = {
         r.id: r for r in (await session.exec(select(ReferenceFile).where(
             ReferenceFile.id.in_(ids), ReferenceFile.agent_id == agent.id,

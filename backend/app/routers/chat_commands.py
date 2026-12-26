@@ -505,8 +505,10 @@ async def store_attachment(place: Place, file: UploadFile, session: AsyncSession
     file belongs to the agent, not to a chat."""
     if not chat_input.can_receive_input(place.agent):
         raise _no("unsupported")
-    if chat_attachment_shelf.shelf_of(place.agent) is None:
-        raise _no("attachments_unsupported")  # said now, not only when the message is sent
+    if chat_attachment_shelf.shelf_of(place.agent) is None or getattr(place.agent, "id", None) is None:
+        # Said now, not only when the message is sent. A place chat whose agent
+        # is gone has nobody its files could be filed under (they are by agent).
+        raise _no("attachments_unsupported")
     contents = await file.read()
     if not contents:
         raise _no("empty_file")

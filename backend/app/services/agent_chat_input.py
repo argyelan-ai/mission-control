@@ -1029,6 +1029,10 @@ async def send_text(agent, text: str, *, origin: str | None = None,
         await chat_messages.refuse_paused(agent, chat_id)
 
     kind = _target_kind(agent)
+    if getattr(agent, "place_id", None) is not None and kind not in _ACP_KINDS:
+        # A place runs only its chat daemon: no pane, no container of an
+        # agent, nothing below but the headless branch may reach it (ADR-121).
+        raise InputNotSupportedError()
     slug = agent.slug
     chat_target: str | None = None
     if chat_id and kind not in _ACP_KINDS:

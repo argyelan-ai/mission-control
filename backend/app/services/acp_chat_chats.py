@@ -228,8 +228,8 @@ async def follow_viewed_chat(session: AsyncSession, chat: Any) -> None:
             chat is None
             or chat.agent_default
             or chat.archived_at is not None
-            or chat.legacy_agent_id is None
             or getattr(chat, "place_id", None) is not None  # its journal has it (ADR-121)
+            or chat.legacy_agent_id is None
             or not getattr(settings, "chat_record_enabled", False)
         ):
             return
@@ -320,6 +320,7 @@ class OmpChatDriver:
     async def is_busy(self, agent: Any, chat: Any) -> bool | None:
         if chat.agent_default:
             return await self._default().is_busy(agent, chat)
+        _not_in_a_place(agent)  # before the daemon is asked: its door is held elsewhere
         if agent is None or not further_chats_supported(agent):
             return False  # nothing of this chat runs on a daemon
         try:

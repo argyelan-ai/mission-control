@@ -184,11 +184,12 @@ async def overview(session: AsyncSession, user: Any) -> list[dict[str, Any]]:
         if not waiting:
             begun += [(chat_id, t["id"], t["messageId"]) for t in doc["turn"]["turns"] if t["messageId"]]
         # "Waiting for you" says no step, so the file is not even opened.
-        if not waiting and turns and agent_id and isinstance(native, str):
+        if not waiting and turns and (agent_id or place_id) and isinstance(native, str):
             asked.append((row, turns, native))
     if asked:
         files = await chat_journals.open_files_for(
-            session, [(uuid.UUID(r["chatId"]), uuid.UUID(r["agentId"]), native, places.get(uuid.UUID(r["chatId"])))
+            session, [(uuid.UUID(r["chatId"]), uuid.UUID(r["agentId"]) if r["agentId"] else None, native,
+                       places.get(uuid.UUID(r["chatId"])))
                       for r, _t, native in asked])
         jobs = [(row, turns, files[uuid.UUID(row["chatId"])]) for row, turns, _n in asked if uuid.UUID(row["chatId"]) in files]
         gate = asyncio.Semaphore(_AT_ONCE)

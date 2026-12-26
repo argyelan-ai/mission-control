@@ -720,7 +720,8 @@ async def create_chat(session: AsyncSession, user: Any, agent: Any, *, title: st
     now = utcnow()
     chat = Chat(
         id=chat_id or uuid.uuid4(),
-        title=((title or "").strip() or getattr(agent, "name", None) or "Chat")[:200],
+        # A place chat outlives its agent: a name only MC knows it wrote ("Chat").
+        title=((title or "").strip() or (None if place else getattr(agent, "name", None)) or "Chat")[:200],
         owner_user_id=owner,
         harness=harness,
         runtime_id=getattr(agent, "runtime_id", None),
@@ -1079,10 +1080,12 @@ async def delete_chats_of_agent(session: AsyncSession, agent_id: uuid.UUID) -> i
     """The agent is being deleted: every chat of it, the default one too,
     goes into the normal soft delete (restorable until the purge) instead of
     staying behind without an owner. Returns how many were deleted. Does not
-    commit."""
+    commit. A chat with a place of its own is not the agent's: it was only
+    begun on it, and it stays and works without it (its link becomes NULL,
+    ADR-121)."""
     chats = (
         await session.exec(
-            select(Chat).where(Chat.legacy_agent_id == agent_id, Chat.deleted_at.is_(None))
+            select(Chat).where(Chat.legacy_agent_id == agent_id, Chat.deleted_at.is_(None), Chat.place_id.is_(None))
         )
     ).all()
     now = utcnow()

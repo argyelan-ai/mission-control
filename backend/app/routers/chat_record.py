@@ -263,7 +263,7 @@ async def get_record_history(
         if row is None or row.chat_id != chat.id:
             raise HTTPException(status_code=404, detail={"reason": "session_not_found"})
     if before is None and not kinds and session_id is None:
-        if chat.legacy_agent_id is not None:
+        if chat.legacy_agent_id is not None and chat.place_id is None:
             # A sealed place's sessions live in its own volume: copy them
             # over before the follow reads them (ADR-110 7a).
             from app.models.agent import Agent
@@ -614,6 +614,8 @@ async def _stop_chat_process(session: AsyncSession, chat) -> None:
     reached runs nothing, so the delete goes through either way."""
     from app.services.chat_place import program_of
 
+    if chat.place_id is not None:
+        return  # no agent runs it; its place is stopped and removed with it (P6 step 4)
     supported, stop = _chat_stoppers().get(chat.harness or "", (None, None))
     if stop is None or not chat.legacy_agent_id:
         return

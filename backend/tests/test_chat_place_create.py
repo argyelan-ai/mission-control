@@ -69,6 +69,7 @@ async def test_a_new_chat_of_the_core_gets_a_place_of_its_own(client, switches, 
     assert place is not None and place.state == "off"
     assert chat.core_since is not None and chat.runtime_id == runtime.id and chat.workspace_path is None
     assert asked == [], "nobody asks the agent's program: the chat does not run there"
+    assert chat.title == "Chat", "a name only MC knows it gave: the agent's would look given by hand once it is gone"
 
 
 @pytest.fixture(params=["harness", "no_runtime", "far_runtime", "not_core"])
