@@ -41,7 +41,9 @@ from app.services.chat_core import home, shadow, values, words
 from app.services.chat_core.journal import parse_ts
 from app.services.chat_core.signal import mark_changed
 from app.services.chat_core.state import MAX_ATTACHMENTS
-from app.services.chat_place import Place, Refused, confirms_ids, outcome_said, program_for, reaching, ready
+from app.services.chat_place import (
+    Place, Refused, confirms_ids, outcome_said, program_for, reaching, ready, waited_too_long,
+)
 from app.services.chat_record_import import agent_snapshot
 from app.services.reference_cleanup import CHAT_DRAFT, CHAT_SENT
 from app.services.reference_ingest import serialize_reference
@@ -1035,6 +1037,8 @@ async def take_back(place: Place, message_id: str) -> dict[str, Any]:
     if place.agent is None or headless_chat_kind(place.agent) is None:
         return await _take_back_without_program(place, message_id, row)
     async with reaching(place, wake=False) as outcome:
+        if waited_too_long(outcome):
+            raise Refused("agent_unreachable")  # nobody can say: not withdrawn
         if not ready(outcome):
             return await _take_back_asleep(place, message_id, row, outcome)
         return await _take_back_from_program(place, message_id, row)
@@ -1157,6 +1161,8 @@ async def dismiss(place: Place, message_id: str) -> None:
     if not runs:
         return await _dismiss(place, message_id, row, sent, runs)
     async with reaching(place, wake=False) as outcome:
+        if waited_too_long(outcome):
+            raise Refused("agent_unreachable")
         return await _dismiss(place, message_id, row, sent, ready(outcome))
 
 

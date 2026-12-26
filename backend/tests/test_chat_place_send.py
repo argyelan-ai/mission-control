@@ -681,3 +681,80 @@ async def test_a_file_that_is_no_picture_goes_out(rig, tmp_path, monkeypatch):
     monkeypatch.setattr(chat_attachment_shelf, "_put", lambda shelf, ref: True)
     r = await rig.send("see", files=[str(ref.id)])
     assert r.status_code == 200 and r.json()["delivery"]["state"] == "queued", r.text
+
+
+# ── a wait for the place's lock ends ─────────────────────────────────────
+
+
+async def test_a_send_that_waits_too_long_stays_with_mc(rig, monkeypatch):
+    """No queue among waiters (``place_locks``): a wait has an end, and the
+    message is the worker's then."""
+    await rig.send("wake up")
+    monkeypatch.setattr(places, "REQUEST_WAIT_S", 0.3)
+    mid = str(uuid.uuid4())
+    async with rig.manager._locks.place(rig.place):
+        r = await asyncio.wait_for(rig.send("later", mid), 5)
+        assert r.status_code == 200, r.text
+        assert r.json()["place"] == {"status": "deferred", "reason": "lock_wait"}
+        assert r.json()["delivery"]["state"] == "accepted" and rig.daemon.prompts(mid) == []
+        for path, body in (("open", {}), ("requests/req:el-0123456789ab/answer", {"action": "decline"}),
+                           ("mode", {"mode": "default"})):
+            said = await asyncio.wait_for(rig.client.post(f"{rig.url}/{path}", json=body, headers=rig.auth), 5)
+            assert said.status_code == 409 and said.json()["detail"]["reason"] == "place_deferred", (path, said.text)
+        back = await asyncio.wait_for(rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth), 5)
+        assert back.status_code == 503 and back.json()["detail"]["reason"] == "agent_unreachable", back.text
+        seen = await asyncio.wait_for(rig.client.post(f"{rig.url}/messages/{mid}/dismiss", headers=rig.auth), 5)
+        assert seen.status_code == 503 and seen.json()["detail"]["reason"] == "agent_unreachable", seen.text
+    await rig.manager.hand_over_waiting()
+    assert rig.daemon.prompts(mid) == [mid] and (await _row(rig.chat.id, mid)).state == "queued"
+
+
+async def _post_and_leave(rig, path: str, body: dict, leave: asyncio.Event) -> list[dict]:
+    """A request whose browser goes away once ``leave`` is set."""
+    import json
+
+    from app.main import app
+
+    raw = json.dumps(body).encode()
+    sent = {"body": False}
+
+    async def receive():
+        if not sent["body"]:
+            sent["body"] = True
+            return {"type": "http.request", "body": raw, "more_body": False}
+        if leave.is_set():
+            return {"type": "http.disconnect"}
+        await leave.wait()
+        return {"type": "http.disconnect"}
+
+    said: list[dict] = []
+
+    async def send(message):
+        said.append(message)
+
+    headers = [(k.lower().encode(), v.encode()) for k, v in {**rig.auth, "content-type": "application/json"}.items()]
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+             "path": path, "raw_path": path.encode(), "query_string": b"", "headers": headers,
+             "client": ("127.0.0.1", 1), "server": ("test", 80), "root_path": ""}
+    await app(scope, receive, send)
+    return said
+
+
+async def test_a_send_given_up_by_its_browser_stops_waiting(rig):
+    await rig.send("wake up")
+    mid, leave = str(uuid.uuid4()), asyncio.Event()
+    async with rig.manager._locks.place(rig.place):
+        call = asyncio.create_task(_post_and_leave(
+            rig, f"{rig.url}/messages", {"messageId": mid, "text": "later", "attachments": []}, leave))
+        for _ in range(200):
+            if await _row(rig.chat.id, mid) is not None:
+                break
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.3)
+        assert not call.done(), "it waits for the place"
+        leave.set()
+        said = await asyncio.wait_for(call, 2)  # long before REQUEST_WAIT_S
+        assert said and said[0]["status"] == 200
+        assert (await _row(rig.chat.id, mid)).state is None and rig.daemon.prompts(mid) == []
+    await rig.manager.hand_over_waiting()
+    assert rig.daemon.prompts(mid) == [mid]

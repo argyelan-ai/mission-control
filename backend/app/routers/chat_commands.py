@@ -18,6 +18,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
@@ -35,7 +36,7 @@ from app.services import agent_chat_input as chat_input
 from app.services import chat_attachment_shelf, chat_messages, chat_record, chat_stops
 from app.services.acp_chat_transport import AcpChatUnreachableError, headless_chat_kind, transport_for
 from app.services.chat_core import home, read
-from app.services.chat_place import Place, Refused, place_of, reaching, ready, refusal
+from app.services.chat_place import Place, Refused, place_of, reaching, ready, refusal, waited_too_long
 from app.services.chat_reset_audit import CHAT_SESSION_RESET_EVENT, actor_label, actor_of
 from app.services.claude_chat_runner import MAX_WARM_CHATS, ClaudeChatRunnerError
 from app.services.reference_cleanup import CHAT_DRAFT
@@ -108,6 +109,32 @@ async def _said_as_a_code(place: Place | None = None) -> AsyncIterator[None]:
         raise _no("agent_unreachable") from exc
 
 
+def _given_up(request: Request) -> Callable[[], Any]:
+    """Whether the request's browser has gone, for a wait for the place
+    (``place_locks``). It listens on the request's own channel from the first
+    question on; ``request.is_disconnected`` cannot tell behind MC's
+    middleware (it asks under a cancelled scope, and that ends at the
+    middleware's first await). The body is read before any dependency, and
+    once the answer is out the channel says ``http.disconnect``, so the
+    listener ends with the request."""
+    listening: asyncio.Future | None = None
+
+    async def listen() -> None:
+        try:
+            while (await request.receive()).get("type") != "http.disconnect":
+                pass
+        except Exception:  # noqa: BLE001 — a channel that breaks is gone too
+            pass
+
+    async def gone() -> bool:
+        nonlocal listening
+        if listening is None:
+            listening = asyncio.ensure_future(listen())
+        return listening.done()
+
+    return gone
+
+
 async def acting_on(
     chat_id: uuid.UUID,
     request: Request,
@@ -123,7 +150,7 @@ async def acting_on(
     async with _said_as_a_code():
         place = await place_of(session, current_user, chat_id)
     await release_session(session, route=request.url.path)
-    return place
+    return replace(place, gone=_given_up(request))
 
 
 async def holding_the_words(
@@ -139,7 +166,7 @@ async def holding_the_words(
     async with _said_as_a_code():
         place = await place_of(session, current_user, chat_id, program=False)
     await release_session(session, route=request.url.path)
-    return place
+    return replace(place, gone=_given_up(request))
 
 
 class MessageBody(BaseModel):
@@ -341,6 +368,8 @@ async def open_now(place: Place = Depends(acting_on)) -> dict[str, Any]:
     pause (``state.notOpen.nextTry``): the next try comes now. How it went
     says the state. 409 ``nothing_to_open``: no try is waited for."""
     async with _said_as_a_code(place), reaching(place, wake=False) as outcome:
+        if waited_too_long(outcome):
+            raise refusal(outcome)
         if not ready(outcome):
             raise Refused("nothing_to_open")  # its program does not run: no try is waited for
         try:
@@ -373,6 +402,8 @@ async def answer(key: str, body: AnswerBody, place: Place = Depends(acting_on)) 
     if body.content is not None and len(json.dumps(body.content, ensure_ascii=False).encode()) > _MAX_ANSWER_BYTES:
         raise _no("bad_answer")
     async with _said_as_a_code(place), reaching(place, wake=False) as outcome:
+        if waited_too_long(outcome):
+            raise refusal(outcome)
         if not ready(outcome):
             raise Refused("conflict")  # its program does not run: no request is open
         try:

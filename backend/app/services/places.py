@@ -44,7 +44,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.config import settings
 from app.models.chat_place import ChatPlace
 from app.services import docker_gateway, place_guard_client, place_tokens
-from app.services.place_locks import MemoryLocks, PgLocks, locks_for  # noqa: F401  (re-exported)
+from app.services.place_locks import Gone, MemoryLocks, PgLocks, locks_for  # noqa: F401  (re-exported)
 from app.services.place_template import Template, check_place_inspect, place_env
 
 logger = logging.getLogger("mc.places")
@@ -52,6 +52,10 @@ logger = logging.getLogger("mc.places")
 QUIET_PAUSE_S = 10 * 60
 QUIET_OFF_S = 2 * 60 * 60
 PLACE_LIMIT = 6  # on and paused together (ADR-121 §2, D3)
+#: The longest a command waits for its place's lock (a start of another
+#: included); then it hears ``deferred``/``lock_wait``, and a message stays
+#: with MC. There is no queue among those who wait (``place_locks``).
+REQUEST_WAIT_S = 30.0
 HOLDS = ("starting", "on", "paused")
 READY_TRIES = 2
 READY_WAIT_S = 30.0
@@ -193,6 +197,10 @@ def _real_dir(path: Path) -> None:
 
 
 # ── the manager ──────────────────────────────────────────────────────────────
+
+
+def _waits(wait: bool, gone: Gone | None) -> dict:
+    return {"within": REQUEST_WAIT_S, "gone": gone} if wait else {}
 
 
 class PlaceManager:
@@ -426,29 +434,32 @@ class PlaceManager:
             return outcome
 
     @asynccontextmanager
-    async def holding(self, place_id: uuid.UUID, *, wait: bool = True) -> AsyncIterator[Outcome]:
+    async def holding(self, place_id: uuid.UUID, *, wait: bool = True, gone: Gone | None = None) -> AsyncIterator[Outcome]:
         """The place ready and its lock held while the caller sends (P6).
-        ``wait=False``: ``refused``/``locked`` at once when another holds it."""
+        ``wait=False``: ``refused``/``locked`` at once when another holds it.
+        Else it waits :data:`REQUEST_WAIT_S` at most, and only while somebody
+        waits for the answer (``gone``): then ``deferred``/``lock_wait``."""
         if not self._enabled():
             yield Outcome("disabled")
             return
-        async with self._locks.place(place_id, wait=wait) as got:
+        async with self._locks.place(place_id, wait=wait, **_waits(wait, gone)) as got:
             if not got:
-                yield Outcome("refused", "locked")
+                yield Outcome("deferred", "lock_wait") if wait else Outcome("refused", "locked")
                 return
             yield await self._ensure_on_locked(place_id)
 
     @asynccontextmanager
-    async def looking(self, place_id: uuid.UUID, *, wait: bool = True) -> AsyncIterator[Outcome]:
+    async def looking(self, place_id: uuid.UUID, *, wait: bool = True, gone: Gone | None = None) -> AsyncIterator[Outcome]:
         """Its lock, and ``ready`` only when it is on; never starts or
         unpauses it (``asleep``). Under the lock nobody pauses or stops it,
-        so the row says what is true. For what only asks or stops (P6)."""
+        so the row says what is true. For what only asks or stops (P6).
+        Waits as :meth:`holding` does."""
         if not self._enabled():
             yield Outcome("disabled")
             return
-        async with self._locks.place(place_id, wait=wait) as got:
+        async with self._locks.place(place_id, wait=wait, **_waits(wait, gone)) as got:
             if not got:
-                yield Outcome("refused", "locked")
+                yield Outcome("deferred", "lock_wait") if wait else Outcome("refused", "locked")
                 return
             row = await self._row(place_id)
             yield Outcome("gone") if row is None else Outcome("ready") if row.state == "on" else Outcome("asleep")

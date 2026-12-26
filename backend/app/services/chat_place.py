@@ -67,6 +67,9 @@ class Place:
     further: str | None
     #: The chat's own place (ADR-121); ``None``: it runs in its agent's container.
     place_id: uuid.UUID | None = None
+    #: ``True`` once nobody waits for the answer any more (the request's
+    #: browser has gone): a wait for the place ends then.
+    gone: Any = None
 
     @property
     def chat_kw(self) -> dict[str, str]:
@@ -170,14 +173,16 @@ async def reaching(place: Place, *, wake: bool, wait: bool = True) -> AsyncItera
     it is only looked at and never woken (``asleep``). The block is a hand
     over, never a whole answer: the turn keeps the place on by itself
     (the daemon says it is busy). ``wait=False``: ``refused``/``locked`` at
-    once while another holds it. Never nested: a lock is held once."""
+    once while another holds it; else ``deferred``/``lock_wait`` after
+    ``places.REQUEST_WAIT_S``, or once ``place.gone`` says nobody waits for
+    the answer. Never nested: a lock is held once."""
     if place.place_id is None:
         yield None
         return
     from app.services import places
 
     manager = places.manager()
-    opened = manager.holding(place.place_id, wait=wait) if wake else manager.looking(place.place_id, wait=wait)
+    opened = (manager.holding if wake else manager.looking)(place.place_id, wait=wait, gone=place.gone)
     async with opened as outcome:
         if outcome.status != "ready":
             yield outcome
@@ -189,6 +194,12 @@ async def reaching(place: Place, *, wake: bool, wait: bool = True) -> AsyncItera
 def ready(outcome: Any) -> bool:
     """The program can be reached: an agent's, or a place that is held ready."""
     return outcome is None or outcome.status == "ready"
+
+
+def waited_too_long(outcome: Any) -> bool:
+    """Its lock was not had in time (or the request was given up): nothing
+    is known about the place, and nothing was done."""
+    return outcome is not None and outcome.status == "deferred" and outcome.reason == "lock_wait"
 
 
 def refusal(outcome: Any) -> Refused:

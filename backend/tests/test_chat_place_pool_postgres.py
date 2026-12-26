@@ -1,6 +1,7 @@
 """ADR-121, P6, on real Postgres: a command that waits for its place holds
-no connection of the pool. More sends wait for one place than the pool has
-connections, and another request still gets its answer at once."""
+no connection of the pool, neither its request's nor one for the lock. More
+sends wait for one place than the pool has connections, and another request
+still gets its answer at once."""
 from __future__ import annotations
 
 import asyncio
@@ -35,7 +36,8 @@ async def small():
 async def test_sends_that_wait_for_their_place_hold_no_connection(tmp_path, monkeypatch, make_agent, client, small):
     from app.main import app
 
-    rig = await make_rig(tmp_path, monkeypatch, make_agent, client, locks=PgLocks(test_engine))
+    # The locks on the same small pool, as in production (one engine).
+    rig = await make_rig(tmp_path, monkeypatch, make_agent, client, locks=PgLocks(small))
 
     async def on_the_small_pool(request: Request):
         session = AsyncSession(small, expire_on_commit=False)
