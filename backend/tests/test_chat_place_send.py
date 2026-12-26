@@ -747,6 +747,15 @@ async def test_a_tried_message_lost_to_places_switched_off_is_not_taken_back_for
     assert (await _row(rig.chat.id, mid)).state == chat_messages.DISMISSED
 
 
+async def test_a_tried_message_lost_to_a_silent_place_is_not_taken_back_for_certain(rig):
+    """Its daemon got it and fell silent: it may have run."""
+    mid = await _tried_and_asleep(rig)
+    await chat_messages.lose_to_silence(rig.place, [mid])
+    assert ((await _row(rig.chat.id, mid)).state, (await _row(rig.chat.id, mid)).reason) == ("lost", "place_silent")
+    back = await rig.client.delete(f"{rig.url}/messages/{mid}", headers=rig.auth)
+    assert back.status_code == 409 and back.json()["detail"]["reason"] == "outcome_unknown", back.text
+
+
 async def test_a_tried_message_its_daemon_refused_for_certain_is_taken_back(rig):
     """The reason counts: a certain "no" is ``lost`` with ``handed_at`` too."""
     mid = str(uuid.uuid4())

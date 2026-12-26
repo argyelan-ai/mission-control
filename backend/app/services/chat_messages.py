@@ -460,10 +460,11 @@ def _broke_off(state: str | None, reason: str | None) -> bool:
 
 
 #: Why MC gives up a message of a chat's own place without its daemon's word
-#: (:func:`_lose`): the place is off or does not start, or a file of it cannot
-#: go any more. Every other ``lost`` is the daemon's word, or a certain "no".
-_GIVEN_UP = frozenset({"place_off", "place_failed", "attachment_unknown", "attachment_not_delivered",
-                       "attachments_unsupported", "images_unsupported"})
+#: (:func:`_lose`): the place is off, does not start or does not answer, or a
+#: file of it cannot go any more. Every other ``lost`` is the daemon's word,
+#: or a certain "no".
+_GIVEN_UP = frozenset({"place_off", "place_failed", "place_silent", "attachment_unknown",
+                       "attachment_not_delivered", "attachments_unsupported", "images_unsupported"})
 
 
 def _surely_never_ran(row: ChatSentMessage) -> bool:
@@ -895,6 +896,30 @@ async def _lose_waiting(chat_id: uuid.UUID, reason: str) -> None:
         ids = [r.message_id for r in await _waiting_rows(db, chat_id) if r.new_chat_id is None]
     for message_id in ids:
         await _lose(chat_id, message_id, reason)
+
+
+async def waiting_with_mc(place_id: uuid.UUID) -> dict[str, str]:
+    """What waits with MC for the chat of ``place_id``, never taken by its
+    daemon: row id -> message id."""
+    async with database.async_session_maker() as db:
+        chat = (await db.exec(select(Chat).where(Chat.place_id == place_id))).first()
+        if chat is None:
+            return {}
+        return {str(r.id): r.message_id for r in await _waiting_rows(db, chat.id) if r.new_chat_id is None}
+
+
+async def lose_to_silence(place_id: uuid.UUID, message_ids: list[str]) -> None:
+    """Its place was silent twice while these waited (``PlaceManager._silenced``):
+    lost (``place_silent``), they can be sent again."""
+    if not message_ids:
+        return
+    async with database.async_session_maker() as db:
+        chat = (await db.exec(select(Chat).where(Chat.place_id == place_id))).first()
+    if chat is None:
+        return
+    for message_id in message_ids:
+        await _lose(chat.id, message_id, "place_silent")
+    logger.warning("chat %s: %d message(s) lost to a place that does not answer", chat.id, len(message_ids))
 
 
 async def hand_over_waiting(*, on: bool = True) -> None:

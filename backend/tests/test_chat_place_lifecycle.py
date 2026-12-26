@@ -441,3 +441,158 @@ async def test_a_chat_restored_while_the_thirty_day_purge_runs_keeps_its_place(r
         kept = await s.get(Chat, rig.chat.id)
         assert kept.deleted_at is None and kept.purged_at is None
     assert (await row(rig.place)) is not None
+
+
+# ── a daemon that does not answer ────────────────────────────────────────
+
+
+def _silent(rig, on: bool = True) -> None:
+    """Its daemon stops answering MC, the container still runs."""
+    name = rig.manager.name(rig.place)
+    (rig.states.silent.add if on else rig.states.silent.discard)(name)
+    rig.daemon.down = {"state", "prompt"} if on else set()
+
+
+async def _ticks(rig, minutes: list[float]) -> None:
+    for step in minutes:
+        rig.clock.forward(step * 60)
+        await rig.manager.quiet_tick()
+
+
+async def test_a_silent_daemon_goes_off_after_ten_observed_minutes_even_watched(rig):
+    await _on(rig)
+    _silent(rig)
+    await _look(rig)  # an open chat window
+    await _ticks(rig, [0, 4, 4])
+    assert (await row(rig.place)).state == "on", "three asks over 8 minutes: not yet"
+    await _look(rig)
+    await _ticks(rig, [3])
+    assert (await row(rig.place)).state == "off", "neither the watcher nor the silence keeps it on"
+    assert rig.manager.name(rig.place) in rig.docker.containers, "stopped, its programs stay"
+
+
+async def test_a_mac_that_slept_for_an_hour_is_no_hour_of_silence(rig):
+    await _on(rig)
+    _silent(rig)
+    await _ticks(rig, [0, 60, 1, 1])
+    assert (await row(rig.place)).state == "on"
+    await _ticks(rig, [4, 4])
+    assert (await row(rig.place)).state == "off", "ten observed minutes after the sleep"
+
+
+async def test_too_few_asks_are_no_silence(rig):
+    await _on(rig)
+    _silent(rig)
+    await _ticks(rig, [0, 5, 5])
+    assert (await row(rig.place)).state == "off"
+    await _on_again(rig)
+    await _ticks(rig, [0, 11])
+    assert (await row(rig.place)).state == "on", "two asks are no observation"
+
+
+async def _on_again(rig) -> None:
+    _silent(rig, False)
+    await rig.manager.ensure_on(rig.place)
+    assert (await row(rig.place)).state == "on"
+    _silent(rig)
+
+
+async def test_docker_that_does_not_answer_is_no_silent_daemon(rig, monkeypatch):
+    await _on(rig)
+    _silent(rig)
+
+    async def no_docker(place_id):
+        raise places._Fail("docker")
+
+    monkeypatch.setattr(rig.manager, "_inspect", no_docker)
+    await _ticks(rig, [0, 4, 4, 4, 4])
+    assert (await row(rig.place)).state == "on"
+
+
+async def test_a_redis_that_does_not_answer_counts_nothing(rig, monkeypatch):
+    await _on(rig)
+    _silent(rig)
+
+    async def no_redis():
+        raise ConnectionError("no redis")
+
+    monkeypatch.setattr(rig.manager, "_redis", no_redis)
+    await _ticks(rig, [0, 4, 4, 4, 4])
+    assert (await row(rig.place)).state == "on"
+
+
+async def test_any_answer_clears_the_silence(rig):
+    await _on(rig)
+    _silent(rig)
+    await _ticks(rig, [0, 4, 4])
+    _silent(rig, False)
+    await _ticks(rig, [1])  # it answered
+    _silent(rig)
+    await _ticks(rig, [1, 4])
+    assert (await row(rig.place)).state == "on", "counted again from its answer"
+
+
+async def test_an_unpause_or_a_start_clears_the_silence(rig):
+    await _on(rig)
+    _silent(rig)
+    await _ticks(rig, [0, 4, 4])
+    key = rig.manager._silent_key(rig.place)
+    assert await rig.redis.exists(key)
+    await rig.manager._set(rig.place, state="paused")
+    rig.docker.containers[rig.manager.name(rig.place)]["State"]["Status"] = "paused"
+    await rig.manager.ensure_on(rig.place)
+    assert not await rig.redis.exists(key), "unpaused"
+    await _ticks(rig, [4, 4])
+    assert await rig.redis.exists(key)
+    _silent(rig, False)
+    await rig.manager.turn_off(rig.place, operator=True)
+    await rig.manager.ensure_on(rig.place)
+    assert not await rig.redis.exists(key), "started"
+
+
+async def test_what_waits_heals_once_then_is_lost_and_nothing_starts_again(rig):
+    """First silence: what waits with MC stays, MC's round starts the place
+    and hands it over. Silent again while the same message still waits: it
+    is lost (``place_silent``), and nothing starts the place again."""
+    await _on(rig)
+    _silent(rig)
+    mid = str(uuid.uuid4())
+    r = await rig.send(mid=mid)
+    assert r.status_code == 200 and (await _row(rig.chat.id, mid)).state is None, r.text
+    await _ticks(rig, [0, 4, 4, 4])
+    assert (await row(rig.place)).state == "off"
+    assert (await _row(rig.chat.id, mid)).state is None, "the first time it stays with MC"
+
+    rig.states.silent.discard(rig.manager.name(rig.place))  # it comes up again, then hangs on the message
+    starts = len(_woken(rig))
+    await rig.manager.hand_over_waiting()
+    assert len(_woken(rig)) == starts + 1 and (await row(rig.place)).state == "on", "healing: started again"
+    assert (await _row(rig.chat.id, mid)).state is None, "its daemon did not take it"
+
+    _silent(rig)
+    await _ticks(rig, [0, 4, 4, 4])
+    gone = await _row(rig.chat.id, mid)
+    assert (gone.state, gone.reason) == ("lost", "place_silent")
+    assert (await row(rig.place)).state == "off"
+    for _ in range(3):
+        await rig.manager.hand_over_waiting()
+        await _ticks(rig, [4])
+    assert len(_woken(rig)) == starts + 1, "no endless start again"
+
+
+async def test_a_message_its_daemon_took_in_between_is_not_lost_to_the_next_silence(rig):
+    await _on(rig)
+    _silent(rig)
+    first = str(uuid.uuid4())
+    assert (await rig.send(mid=first)).status_code == 200
+    await _ticks(rig, [0, 4, 4, 4])
+    assert (await row(rig.place)).state == "off"
+    _silent(rig, False)
+    await rig.manager.hand_over_waiting()
+    assert (await _row(rig.chat.id, first)).state == "queued", "healed: its daemon took it"
+    second = str(uuid.uuid4())
+    _silent(rig)
+    assert (await rig.send(mid=second)).status_code == 200
+    await _ticks(rig, [0, 4, 4, 4])
+    assert (await _row(rig.chat.id, first)).state == "queued"
+    assert (await _row(rig.chat.id, second)).state is None, "new at this silence: it heals once too"

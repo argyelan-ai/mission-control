@@ -102,6 +102,13 @@ Measured:
   thinking cap (a place-token route through the guard, values checked by
   name; no answer within seconds: last start's values, else the container's
   environment). A running turn is never cut: "wait and try again".
+- **A daemon that does not answer is turned off (P6).** Counted only while
+  MC asks and its container runs: three asks or more in a row, over ten
+  minutes, no gap above five (Docker or Redis that do not answer count
+  nothing); any answer, a start or an unpause clears it. Neither a watcher
+  nor MC's round keeps it on. The first time, what waits stays with MC and
+  the round starts the place again; what still waits at the next silence is
+  lost (`place_silent`), so the place is not started again for it.
 
 ### 3. What the operator sees [O]
 

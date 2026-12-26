@@ -94,6 +94,9 @@ bytes: the message sent is refused with `images_unsupported`, one that waited is
 off, a chat that has a place refuses to send with `place_off`, and nothing is stored; an id the server has
 already is answered as a duplicate, as everywhere. What waited when they were switched off is `lost` with `place_off`
 within a minute (MC's round), and can be taken back; so is what waits for a place that is gone (`place_failed`).
+A place whose daemon does not answer for ten observed minutes is turned off; what waits stays with MC the first time
+and goes out when MC's round starts the place again. What still waits when it is silent a second time is `lost` with
+`place_silent`, and can be sent again.
 One of them that MC had begun to hand over may have run (its note of the answer may be lost): it is taken back only
 with `outcome_unknown` and its text, never for certain, and it can be sent again (its daemon answers a repeat of a
 message it ran as a duplicate). The same holds for one MC gave up because its file cannot go any more.
@@ -125,7 +128,7 @@ Takes a message back that the agent does not have.
   sends this too, and a request that arrives late cannot surprise anybody.
 - **200** also for a `lost` message while the program is away, or when no program can run the chat any more (its agent is
   gone or has another harness): the server gives back what it has. Not for one of a chat's own place that MC had begun
-  to hand over and then lost by itself (`place_off`, `place_failed`, a file that cannot go): that one is
+  to hand over and then lost by itself (`place_off`, `place_failed`, `place_silent`, a file that cannot go): that one is
   `outcome_unknown`.
 - **409** `outcome_unknown`, when nobody knows whether the agent got the message: no program can run the chat any more, or
   the one that runs does not know the id and that proves nothing (one before it kept no ids). Also for a message of a chat

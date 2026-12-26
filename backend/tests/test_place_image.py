@@ -141,7 +141,7 @@ class Start:
         (tmp / "tcp").write_text("   0: 0100007F:46A0 00000000:0000 0A 0 0\n")
         self._stub(self.bin / "socat", socat)
         self._stub(self.bin / "omp", "")
-        self._stub(self.bin / "python3", f'case "$1" in *place_check.py) exit {checked};; *place_settings.py) {settings};; esac\n{daemon}')
+        self._stub(self.bin / "python3", f'case "$1" in *place_check.py) exit {checked};; *place_settings.py) {settings}; exit $?;; esac\n{daemon}')
         # What render-omp-config.sh reads, as it saw it.
         self._stub(self.bridge / "render-omp-config.sh",
                    'echo "OMP_MODEL_SELECTOR=from-render" > "$OMP_ENV_FILE"\n'
