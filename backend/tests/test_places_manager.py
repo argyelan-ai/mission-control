@@ -836,3 +836,20 @@ async def test_a_daemon_that_answers_after_all_keeps_its_place_on(rig):
     assert (await row(pid)).state == "on" and docker.status(manager.name(pid)) == "running"
     daemon.silent.add(manager.name(pid))
     assert (await manager.turn_off(pid, silent=True)).status == "done"
+
+
+async def test_a_place_whose_container_ended_waits_for_the_disk_too(rig):
+    """Its row still says on until MC's round looks: starting it again is a
+    start like any other."""
+    manager, docker, daemon, guard, clock, runtime = rig
+    (pid,) = await _on(manager, runtime)
+    name = manager.name(pid)
+    manager._disk = lambda _path: place_disk.HOST_LOW
+    docker.containers[name]["State"]["Status"] = "exited"
+    before = len(docker.calls)
+    assert (await manager.ensure_on(pid)) == places.Outcome("waiting", place_disk.HOST_LOW)
+    del docker.containers[name]
+    assert (await manager.ensure_on(pid)) == places.Outcome("waiting", place_disk.HOST_LOW)
+    assert not {"run", "start"} & {c[0] for c in docker.calls[before:]}
+    manager._disk = lambda _path: None
+    assert (await manager.ensure_on(pid)).status == "ready"

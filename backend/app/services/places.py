@@ -733,11 +733,12 @@ class PlaceManager:
                     if unpaused:
                         await self._heard(place_id)  # frozen was no silence
                     return Outcome("ready")
-            elif row.state != "starting":
+            if row.state != "starting":  # also one that ended by itself: a start like any other
                 problem = await self._start_disk_problem(place_id)
                 if problem is not None:
                     return (Outcome("deferred", "disk_unknown") if problem == place_disk.UNKNOWN
                             else Outcome("waiting", problem))
+            if row.state not in ("on", "paused", "starting"):  # those hold their slot
                 waiting = await self._reserve(place_id)
                 if waiting is not None:
                     return waiting
