@@ -73,3 +73,20 @@ async def test_the_very_first_place_of_an_installation_starts(tmp_path, monkeypa
     assert not manager._root.exists()
     pid = await make_place(await make_runtime())
     assert (await manager.ensure_on(pid)).status == "ready"
+
+
+async def test_the_disk_is_asked_off_the_event_loop_and_an_error_is_unknown(tmp_path):
+    import threading
+
+    from app.services.places import PlaceManager
+    from tests.place_fakes import build
+
+    asked: list[int] = []
+
+    def slow(_path):
+        asked.append(threading.get_ident())
+        raise OSError("disk gone")
+
+    manager, *_ = build(tmp_path, disk=slow)
+    assert await PlaceManager.disk_problem(manager) == place_disk.UNKNOWN
+    assert len(asked) == 1 and asked[0] != threading.get_ident()

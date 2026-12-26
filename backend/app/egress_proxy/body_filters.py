@@ -16,6 +16,14 @@ text and tool calls only:
   ``image_url``, ``input_audio``, ``file`` and every other part type are
   refused, so the runtime never fetches an address for the workload.
 
+``openai.text_and_images`` shares that parser and additionally accepts
+``image_url`` parts in ``user`` and ``tool`` messages. A picture is embedded
+data only (``data:image/(png|jpeg|webp|gif);base64,…``): the bytes are decoded
+once, checked against the signature of the named type, bounded in size and
+count, and rebuilt as the checked text. An address (http, https, file, another
+data type or parameters) is refused, so the model server never fetches an
+address for the workload.
+
 The key list was fixed against what the omp harness's OpenAI-completions
 provider sends (sampling scalars, tools, the thinking switches for Qwen-style
 templates) plus the one key MC's own omp model config adds
@@ -26,7 +34,9 @@ here (ADR-114, Consequences).
 """
 from __future__ import annotations
 
+import base64
 import re
+import struct
 import unicodedata
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -41,6 +51,30 @@ MAX_TOOL_CALLS = 128
 MAX_PARTS = 256
 MAX_STOP = 4
 MAX_STOP_LENGTH = 256
+# Embedded pictures: at most 8 MiB decoded for one picture. A request carries
+# the whole conversation, so the count is a wide bound (a tight one would stop
+# a chat for good at its next picture); what bounds the size is the profile's
+# max_request_body (16 MiB). No regular expression runs over base64 text.
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+# A small compressed picture can declare enormous dimensions; a shared model
+# server that decodes it allocates width × height × channels. 50 M pixels is
+# far above a normal picture and bounds that allocation, and 16,384 per side
+# stops an extreme aspect ratio from slipping under the pixel product.
+MAX_IMAGE_PIXELS = 50_000_000
+MAX_IMAGE_SIDE = 16_384
+MAX_IMAGES = 100
+# All pictures of one request together, or a hundred small files of the size
+# above would still add up. Forty phone photos fit (a chat resends its history).
+MAX_REQUEST_PIXELS = 500_000_000
+IMAGE_ROLES = frozenset({"user", "tool"})
+IMAGE_DETAILS = frozenset({"auto", "low", "high"})
+_IMAGE_DATA_HEADERS = {
+    "data:image/png;base64": "png",
+    "data:image/jpeg;base64": "jpeg",
+    "data:image/webp;base64": "webp",
+    "data:image/gif;base64": "gif",
+}
+_MAX_IMAGE_B64 = ((MAX_IMAGE_BYTES + 2) // 3) * 4
 MAX_SCHEMA_DEPTH = 32
 MAX_SCHEMA_NODES = 2000
 # JSON-schema keywords that point at another document. Only document-local
@@ -130,17 +164,195 @@ def _list(v: Any, limit: int) -> list:
     return v
 
 
-def _content(v: Any) -> Any:
+@dataclass
+class _ContentRules:
+    allow_images: bool
+    images: int = 0
+    pixels: int = 0
+
+
+def _image_signature_ok(kind: str, data: bytes) -> bool:
+    if kind == "png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if kind == "jpeg":
+        return data.startswith(b"\xff\xd8\xff")
+    if kind == "gif":
+        return data[:6] in (b"GIF87a", b"GIF89a")
+    return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+
+
+def _gif_size(data: bytes) -> tuple[int, int] | None:
+    """The logical screen, and only when every frame lies inside it: a decoder
+    enlarges the picture for a frame that does not. Anything between the blocks
+    is refused, as a decoder skips it and finds the frame behind it."""
+    n = len(data)
+    if n < 13 or data[:6] not in (b"GIF87a", b"GIF89a"):
+        return None
+    width, height, flags = struct.unpack_from("<HHB", data, 6)
+    i = 13 + (3 << ((flags & 7) + 1) if flags & 0x80 else 0)
+    frames = 0
+    while i < n and data[i] != 0x3B:
+        if data[i] == 0x21:  # an extension: its label, then its blocks
+            i += 2
+        elif data[i] == 0x2C and i + 10 <= n:
+            left, top, w, h, local = struct.unpack_from("<HHHHB", data, i + 1)
+            if left + w > width or top + h > height:
+                return None
+            frames += 1
+            i += 11 + (3 << ((local & 7) + 1) if local & 0x80 else 0)  # with the code size
+        else:
+            return None
+        while i < n and data[i]:
+            i += data[i] + 1
+        i += 1
+    return (width, height) if frames else None
+
+
+def _webp_size(data: bytes) -> tuple[int, int] | None:
+    if len(data) < 16 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return None
+    fourcc = data[12:16]
+    if fourcc == b"VP8 ":
+        if len(data) < 30 or data[23:26] != b"\x9d\x01\x2a":
+            return None
+        width, height = struct.unpack_from("<HH", data, 26)
+        return width & 0x3FFF, height & 0x3FFF
+    if fourcc == b"VP8L":
+        if len(data) < 25 or data[20] != 0x2F:
+            return None
+        bits = struct.unpack_from("<I", data, 21)[0]
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if fourcc == b"VP8X":
+        if len(data) < 30:
+            return None
+        return (int.from_bytes(data[24:27], "little") + 1,
+                int.from_bytes(data[27:30], "little") + 1)
+    return None
+
+
+def _jpeg_size(data: bytes) -> tuple[int, int] | None:
+    n = len(data)
+    if n < 4 or data[:2] != b"\xff\xd8":
+        return None
+    i = 2
+    while i < n:
+        if data[i] != 0xFF:
+            return None
+        while i < n and data[i] == 0xFF:
+            i += 1
+        if i >= n:
+            return None
+        marker = data[i]
+        i += 1
+        if marker in (0xD8, 0xD9, 0xDA):
+            return None
+        if marker == 0x01 or 0xD0 <= marker <= 0xD7:
+            continue
+        if i + 2 > n:
+            return None
+        length = struct.unpack_from(">H", data, i)[0]
+        if length < 2:
+            return None
+        end = i + length
+        if end > n:
+            return None
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            if length < 7:
+                return None
+            height = struct.unpack_from(">H", data, i + 3)[0]
+            width = struct.unpack_from(">H", data, i + 5)[0]
+            return width, height
+        i = end
+    return None
+
+
+def _image_size(kind: str, data: bytes) -> tuple[int, int] | None:
+    if kind == "png":
+        if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        if data[12:16] != b"IHDR" or struct.unpack_from(">I", data, 8)[0] != 13:
+            return None
+        width, height = struct.unpack_from(">II", data, 16)
+    elif kind == "gif":
+        size = _gif_size(data)
+        if size is None:
+            return None
+        width, height = size
+    elif kind == "webp":
+        size = _webp_size(data)
+        if size is None:
+            return None
+        width, height = size
+    elif kind == "jpeg":
+        size = _jpeg_size(data)
+        if size is None:
+            return None
+        width, height = size
+    else:
+        return None
+    if width <= 0 or height <= 0:
+        return None
+    return width, height
+
+
+def _check_image_url(url: str) -> tuple[str, int]:
+    """The address as it came, and the picture's pixels."""
+    header, comma, payload = url.partition(",")
+    kind = _IMAGE_DATA_HEADERS.get(header) if comma else None
+    if kind is None or not payload or len(payload) > _MAX_IMAGE_B64:
+        raise BodyRefused(codes.BODY_CONTENT_REFUSED)
+    try:
+        data = base64.b64decode(payload, validate=True)
+    except ValueError:
+        raise BodyRefused(codes.BODY_CONTENT_REFUSED) from None
+    if not data or len(data) > MAX_IMAGE_BYTES or not _image_signature_ok(kind, data):
+        raise BodyRefused(codes.BODY_CONTENT_REFUSED)
+    size = _image_size(kind, data)
+    if size is None:
+        raise BodyRefused(codes.BODY_CONTENT_REFUSED)
+    width, height = size
+    if width > MAX_IMAGE_SIDE or height > MAX_IMAGE_SIDE or width * height > MAX_IMAGE_PIXELS:
+        raise BodyRefused(codes.BODY_CONTENT_REFUSED)
+    return url, width * height
+
+
+def _image_part(part: dict, *, role: str, rules: _ContentRules) -> dict:
+    if role not in IMAGE_ROLES:
+        raise BodyRefused(codes.BODY_CONTENT_REFUSED)
+    rules.images += 1
+    if rules.images > MAX_IMAGES:
+        raise BodyRefused(codes.BODY_CONTENT_REFUSED)
+    _only_keys(part, {"type", "image_url"})
+    image = _object(part.get("image_url"))
+    _only_keys(image, {"url", "detail"})
+    url, pixels = _check_image_url(_string(image.get("url")))
+    rules.pixels += pixels
+    if rules.pixels > MAX_REQUEST_PIXELS:
+        raise BodyRefused(codes.BODY_CONTENT_REFUSED)
+    out_image: dict[str, Any] = {"url": url}
+    if "detail" in image:
+        detail = image["detail"]
+        if not isinstance(detail, str) or detail not in IMAGE_DETAILS:
+            raise _invalid()
+        out_image["detail"] = detail
+    return {"type": "image_url", "image_url": out_image}
+
+
+def _content(v: Any, *, role: str, rules: _ContentRules) -> Any:
     if v is None or isinstance(v, str):
         return v
     parts = _list(v, MAX_PARTS)
     out = []
     for part in parts:
         part = _object(part)
-        if part.get("type") != "text":
+        kind = part.get("type")
+        if kind == "text":
+            _only_keys(part, {"type", "text"})
+            out.append({"type": "text", "text": _string(part.get("text"))})
+        elif kind == "image_url" and rules.allow_images:
+            out.append(_image_part(part, role=role, rules=rules))
+        else:
             raise BodyRefused(codes.BODY_CONTENT_REFUSED)
-        _only_keys(part, {"type", "text"})
-        out.append({"type": "text", "text": _string(part.get("text"))})
     return out
 
 
@@ -160,7 +372,7 @@ def _tool_call(v: Any) -> dict:
     return {"id": call_id, "type": "function", "function": {"name": name, "arguments": _string(fn.get("arguments"))}}
 
 
-def _message(v: Any) -> dict:
+def _message(v: Any, rules: _ContentRules) -> dict:
     msg = _object(v)
     _only_keys(msg, MESSAGE_KEYS)
     role = msg.get("role")
@@ -171,7 +383,7 @@ def _message(v: Any) -> dict:
         if key == "role":
             out[key] = role
         elif key == "content":
-            out[key] = _content(value)
+            out[key] = _content(value, role=role, rules=rules)
         elif key == "name":
             if not TOOL_NAME_RE.fullmatch(_string(value)):
                 raise _invalid()
@@ -281,12 +493,12 @@ def _stop(v: Any) -> Any:
     return [_stop_string(s) for s in items]
 
 
-def _value(key: str, value: Any) -> Any:
+def _value(key: str, value: Any, rules: _ContentRules) -> Any:
     if key == "messages":
         items = _list(value, MAX_MESSAGES)
         if not items:
             raise _invalid()
-        return [_message(m) for m in items]
+        return [_message(m, rules) for m in items]
     if key == "tools":
         return [_tool(t) for t in _list(value, MAX_TOOLS)]
     if key == "tool_choice":
@@ -340,6 +552,19 @@ def openai_text_only(body: bytes, *, model: str) -> bytes:
 
 
 def _openai_text_only(body: bytes, *, model: str) -> FilteredBody:
+    return _openai_chat(body, model=model, allow_images=False)
+
+
+def openai_text_and_images(body: bytes, *, model: str) -> bytes:
+    """Client bytes → the re-serialised body the guard forwards."""
+    return _openai_text_and_images(body, model=model).body
+
+
+def _openai_text_and_images(body: bytes, *, model: str) -> FilteredBody:
+    return _openai_chat(body, model=model, allow_images=True)
+
+
+def _openai_chat(body: bytes, *, model: str, allow_images: bool) -> FilteredBody:
     try:
         doc = loads_strict(body, max_depth=MAX_DEPTH)
     except StrictJsonError as exc:
@@ -350,13 +575,14 @@ def _openai_text_only(body: bytes, *, model: str) -> FilteredBody:
         raise _invalid()
     if "messages" not in doc:
         raise _invalid()
+    rules = _ContentRules(allow_images=allow_images)
     out: dict[str, Any] = {"model": model}
     for key, value in doc.items():
         if key == "model":
             continue
         if key not in TOP_LEVEL_KEYS:
             raise BodyRefused(codes.BODY_UNKNOWN_KEY)
-        out[key] = _value(key, value)
+        out[key] = _value(key, value, rules)
     return FilteredBody(body=dumps_canonical(out), stream=out.get("stream") is True)
 
 
@@ -527,6 +753,7 @@ BodyFilter = Callable[..., FilteredBody]
 
 BODY_FILTERS: dict[str, BodyFilter] = {
     "openai.text_only": _openai_text_only,
+    "openai.text_and_images": _openai_text_and_images,
     "mc.heartbeat": _mc_heartbeat,
     "mc.native_session": _mc_native_session,
     "mc.switch_result": _mc_switch_result,

@@ -10,7 +10,7 @@ the place's token (``GET …/agent/me/place/settings``), and the container's
 environment is only the fallback.
 
 The answer is data: a fixed list of names, each value checked (a model name
-of safe characters, whole numbers in a range), never sourced or evaluated.
+of safe characters, whole numbers in a range, one of two input lists), never sourced or evaluated.
 One ``NAME=value`` line per value on stdout, which the entrypoint reads the
 same way. MC does not answer in ``TIMEOUT_S`` (one deadline for the whole
 question), or its answer is broken in any way: the values of the last start
@@ -42,6 +42,8 @@ NUMBERS = {
     "maxTokens": ("OMP_MAX_TOKENS", 1, 10_000_000),
     "thinkingBudget": ("OMP_THINKING_BUDGET", 0, 10_000_000),
 }
+#: What the model takes, in the two forms MC says it (``build_runtime_env``).
+INPUTS = ("text", "text,image")
 
 
 def checked(doc: object) -> dict[str, str]:
@@ -61,6 +63,8 @@ def checked(doc: object) -> dict[str, str]:
             out[name] = ""
         elif isinstance(value, int) and not isinstance(value, bool) and low <= value <= high:
             out[name] = str(value)
+    if doc.get("modelInput") in INPUTS:
+        out["OMP_MODEL_INPUT"] = doc["modelInput"]
     return out
 
 
@@ -116,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError):
             last = None
         # Back to the answer's shape, so that it is checked the same way.
-        found = checked({"model": last.get("OPENAI_MODEL"),
+        found = checked({"model": last.get("OPENAI_MODEL"), "modelInput": last.get("OMP_MODEL_INPUT"),
                          **{f: _int(last[n]) for f, (n, _l, _h) in NUMBERS.items() if n in last}}
                         ) if isinstance(last, dict) else {}
         _note(source="last" if found else "environment", reason="mc_did_not_answer")

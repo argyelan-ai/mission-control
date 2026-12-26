@@ -132,6 +132,7 @@ while IFS= read -r line; do
         OMP_CONTEXT_WINDOW=*) take OMP_CONTEXT_WINDOW "${line#*=}" ;;
         OMP_MAX_TOKENS=*) take OMP_MAX_TOKENS "${line#*=}" ;;
         OMP_THINKING_BUDGET=*) take OMP_THINKING_BUDGET "${line#*=}" ;;
+        OMP_MODEL_INPUT=?*) take OMP_MODEL_INPUT "${line#*=}" ;;
     esac
 done <<SETTINGS
 $settings

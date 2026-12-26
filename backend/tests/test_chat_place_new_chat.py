@@ -204,27 +204,58 @@ async def test_a_certain_no_leaves_it_a_draft_of_the_place_and_it_goes_again(rig
     assert _shelf(rig, chat.place_id, file_id).is_dir()
 
 
-async def test_a_picture_is_refused_at_the_upload_when_the_chat_will_get_a_place(rig, monkeypatch):
-    for body, mime in ((b"png", "image/png"), (_png(), "application/octet-stream")):
-        r = await _upload(rig, "p.png", body, mime)
-        assert r.status_code == 409 and r.json()["detail"]["reason"] == "images_unsupported", r.text
+async def test_a_picture_is_taken_at_the_upload_when_the_chat_will_get_a_place(rig, monkeypatch):
+    png = _png()
+    first = await _upload(rig, "p.png", png, "image/png")
+    assert first.status_code == 201, first.text
+    second = await _upload(rig, "p.bin", png, "application/octet-stream")
+    assert second.status_code == 201, second.text
     async with _db() as s:
         from sqlmodel import select
 
-        assert (await s.exec(select(ReferenceFile))).all() == [], "nothing is stored"
+        refs = (await s.exec(select(ReferenceFile).order_by(ReferenceFile.original_name))).all()
+    assert [(r.original_name, r.mime, r.agent_id, r.place_id) for r in refs] == [
+        ("p.bin", "application/octet-stream", rig.agent.id, None),
+        ("p.png", "image/png", rig.agent.id, None),
+    ]
     state = (await rig.client.get(f"{rig.new}/state", headers=rig.auth)).json()
-    assert "image" not in state["capabilities"]["attachments"] and "file" in state["capabilities"]["attachments"]
+    assert "image" in state["capabilities"]["attachments"] and "file" in state["capabilities"]["attachments"]
+    file_id = first.json()["id"]
+    chat = await _create(rig)
+    sent = await _send(rig, chat, files=[file_id])
+    assert sent.status_code == 200, sent.text
+    ref = await _ref(file_id)
+    assert (ref.place_id, ref.agent_id, ref.uploaded_by) == (chat.place_id, None, CHAT_SENT)
+    assert (_shelf(rig, chat.place_id, file_id) / "p.png").read_bytes() == png
+    prompt = next(p for op, p in rig.daemon.ops if op == "prompt")
+    assert f"/workspace/attachments/{file_id}/p.png" in str(prompt) and "image/png" in str(prompt)
     monkeypatch.setattr(settings, "places_per_chat", False)
-    r = await _upload(rig, "p.png", b"png", "image/png")
+    r = await _upload(rig, "p.png", png, "image/png")
     assert r.status_code == 201, "with places off, the agent's chat takes it as before"
     state = (await rig.client.get(f"{rig.new}/state", headers=rig.auth)).json()
     assert "image" in state["capabilities"]["attachments"]
 
 
-async def test_an_open_place_chat_says_it_takes_no_picture(rig):
+async def test_an_open_place_chat_says_it_takes_pictures(rig):
     got = await rig.client.get(f"{rig.url}/entries", headers=rig.auth)
     assert got.status_code == 200, got.text
-    assert "image" not in got.json()["state"]["capabilities"]["attachments"]
+    attachments = got.json()["state"]["capabilities"]["attachments"]
+    assert "image" in attachments and "file" in attachments
+
+
+async def test_a_picture_of_one_chat_never_lands_in_anothers_folder(rig):
+    png = _png()
+    up = await _upload(rig, "p.png", png, "image/png")
+    file_id = up.json()["id"]
+    first = await _create(rig)
+    assert (await _send(rig, first, files=[file_id])).status_code == 200
+    second = await _create(rig)
+    assert second.place_id is not None and second.place_id != first.place_id
+    other = await _send(rig, second, files=[file_id])
+    assert other.status_code == 422 and other.json()["detail"]["reason"] == "attachment_unknown", other.text
+    assert (_shelf(rig, first.place_id, file_id) / "p.png").read_bytes() == png
+    assert not _shelf(rig, second.place_id, file_id).exists()
+    assert (await _ref(file_id)).place_id == first.place_id
 
 
 async def test_what_the_view_asks_before_is_answered_as_for_a_place_chat(rig, monkeypatch):

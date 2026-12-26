@@ -76,7 +76,7 @@ LIVE = ("running", "paused", "restarting")  # Docker's words for a container tha
 STOP_WAIT_S = 10
 WATCH_S = 60
 PLACE_UID = 999  # the image's agent user (docker/omp-bridge/Dockerfile, measured)
-_RUNTIME_ENV_KEYS = ("OMP_CONTEXT_WINDOW", "OMP_MAX_TOKENS", "OMP_THINKING_BUDGET")
+_RUNTIME_ENV_KEYS = ("OMP_CONTEXT_WINDOW", "OMP_MAX_TOKENS", "OMP_THINKING_BUDGET", "OMP_MODEL_INPUT")
 #: A place's container is ``PREFIX + <place id>``; the chat path builds it
 #: from this and the chat's ``place_id`` only (``chat_place``).
 PREFIX = "mc-place-"
@@ -91,7 +91,7 @@ def _model_of(chat: Any, runtime: Any) -> str:
 async def settings_of(s: AsyncSession, place_id: uuid.UUID) -> dict[str, Any] | None:
     """What a place runs with, asked by its entrypoint at every start
     (``place_settings.py``): the chat's model, and its runtime's window,
-    output and thinking cap, as its start would put them into its
+    output and thinking cap and whether it sees pictures, as its start would put them into its
     environment (:meth:`PlaceManager._environment`). ``None``: it cannot be
     described (no chat, no runtime)."""
     from app.models.chat_record import Chat
@@ -108,11 +108,13 @@ async def settings_of(s: AsyncSession, place_id: uuid.UUID) -> dict[str, Any] | 
         return int(value) if value.isascii() and value.isdigit() else None
 
     return {"model": _model_of(chat, runtime), "contextWindow": number("OMP_CONTEXT_WINDOW"),
-            "maxTokens": number("OMP_MAX_TOKENS"), "thinkingBudget": number("OMP_THINKING_BUDGET")}
+            "maxTokens": number("OMP_MAX_TOKENS"), "thinkingBudget": number("OMP_THINKING_BUDGET"),
+            "modelInput": found.get("OMP_MODEL_INPUT", "text")}
 
 
 async def _runtime_values(s: AsyncSession, runtime: Any) -> dict[str, str]:
-    """The window, output and thinking cap MC gives omp for ``runtime``
+    """The window, output and thinking cap, and what the model takes
+    (text, pictures), as MC gives them to omp for ``runtime``
     (``build_runtime_env``, as for an omp agent: a place runs omp, whatever
     harness the runtime's protocol would suggest). Only the set ones."""
     from types import SimpleNamespace
@@ -731,11 +733,12 @@ class PlaceManager:
                     if unpaused:
                         await self._heard(place_id)  # frozen was no silence
                     return Outcome("ready")
-            elif row.state != "starting":
+            if row.state != "starting":  # also one that ended by itself: a start like any other
                 problem = await self._start_disk_problem(place_id)
                 if problem is not None:
                     return (Outcome("deferred", "disk_unknown") if problem == place_disk.UNKNOWN
                             else Outcome("waiting", problem))
+            if row.state not in ("on", "paused", "starting"):  # those hold their slot
                 waiting = await self._reserve(place_id)
                 if waiting is not None:
                     return waiting

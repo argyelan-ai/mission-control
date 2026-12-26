@@ -75,10 +75,8 @@ when the file is attached. Nothing is stored or sent then. The type in the line 
 - **409** `message_id_conflict` · `message_withdrawn` · `queue_full`; **422** `empty` · `too_long` · `bad_text` ·
   `attachment_unknown` · `install_blocked` · `session_command_blocked`.
 
-A chat with a place of its own (ADR-121) is the same, with three differences. The message is stored first; then
-the place is started or woken, and only then are its files copied into its folder. A picture is refused with
-`images_unsupported` before anything is stored, when it is attached and when it is sent (the place's way out takes no
-picture yet). When the place is not ready, the answer is **200** with the message stored and
+A chat with a place of its own (ADR-121) is the same, with these differences. The message is stored first; then
+the place is started or woken, and only then are its files copied into its folder. When the place is not ready, the answer is **200** with the message stored and
 `"place": {"status": "waiting" | "deferred" | "failed" | "disabled", "reason"?, "working"?}` beside the delivery:
 `waiting` (all places are working; `working` says how many) and `deferred` (MC or Docker cannot start it now, its daemon
 does not answer: `daemon_unreachable`, or an earlier message of the chat went to the place and nobody knows yet whether it
@@ -89,8 +87,7 @@ place can take it; after `failed` and `disabled` it is `lost` (`place_failed`, `
 Whoever reaches the place sends everything that waited before, oldest first, so a later message never overtakes an
 earlier one: only a certain "no" for an earlier one (it is `lost` then) lets the next one go. A place whose daemon
 keeps no message ids gets only the message that is sent, and only when nothing earlier waits (`earlier_unproven`):
-an earlier one may have reached it already, and would run twice. A picture is refused at the hand over too, by its
-bytes: the message sent is refused with `images_unsupported`, one that waited is `lost` with it. With places switched
+an earlier one may have reached it already, and would run twice. With places switched
 off, a chat that has a place refuses to send with `place_off`, and nothing is stored; an id the server has
 already is answered as a duplicate, as everywhere. What waited when they were switched off is `lost` with `place_off`
 within a minute (MC's round), and can be taken back; so is what waits for a place that is gone (`place_failed`).
@@ -168,14 +165,12 @@ One file as `multipart/form-data`, field `file`, before the message is sent.
 
 `capabilities.attachmentLimits` has the size of one file and the number per message. A file that no message has named
 within 24 hours goes; its id is `attachment_unknown` then. `state.queue` and the message's entry carry
-`attachments: [{id, name, size, mime}]`. A chat with a place of its own does not list `image` in
-`capabilities.attachments`.
+`attachments: [{id, name, size, mime}]`.
 
 **Before the chat exists** (the New chat view, `…/chat-record/new-chat/{agent}/…` with `state`, `commands`, `files`
 and `attachments`): an upload is filed by the agent. While places are on, the chat its first message makes can get a
 place of its own (`place.own` of the create). Then these routes answer as that chat will before its place has started:
-no `image` in `capabilities.attachments` and a picture is refused at the upload with `images_unsupported`, the settings
-are only what there is to choose from (the place begins no chat the way the agent's last one began), `commands` is an
+the settings are only what there is to choose from (the place begins no chat the way the agent's last one began), `commands` is an
 empty list (the place runs the same program without the agent's own skills and MCP servers), and `files` is **404**
 `no_workspace`. The first message of such a chat takes over the files it names that are drafts of that agent and that
 no message of the agent's chats names: from then on they are the place's. Of two chats that name one draft at once,
@@ -416,7 +411,6 @@ A test compares this table with the code (`backend/app/services/chat_place.py`, 
 | 409 | `conflict` | answer | "already answered" |
 | 409 | `attachments_unsupported` | attachments, send, again: this chat's place has no folder MC can put a file in (a sealed place) | remove the files; the words can go alone |
 | 409 | `attachment_not_delivered` | send, again: the file is there, but its copy cannot be made in the agent's folder (a full disk, something of the agent's at its name) | keep the files, change or try later |
-| 409 | `images_unsupported` | attachments, send, again: a chat with a place of its own takes no picture yet | remove the picture; the words and other files can go |
 | 409 | `place_off` | send, mode, effort: places are switched off, and this chat has one (`again` marks the message `lost` with `place_off` instead) | nothing is stored; read the chat, or continue in a new one |
 | 409 | `place_waiting` | mode, effort; `working` is beside it | all places are working: try again when one is done (a message waits by itself instead) |
 | 409 | `place_deferred` | mode, effort; also cancel, open and answer when the place was busy with another command for too long (the wait for it ends after 30 s, or when the client has gone) | MC or Docker cannot start the place now, or it is busy: try again in a moment |

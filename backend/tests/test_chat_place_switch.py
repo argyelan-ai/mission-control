@@ -387,13 +387,32 @@ async def test_the_place_asks_for_its_model_and_window_with_its_own_token(rig):
     assert r.status_code == 200, r.text
     got = r.json()
     assert got["model"] == MODEL_ID and got["contextWindow"] == 131072
-    assert isinstance(got["maxTokens"], int) and set(got) == {"model", "contextWindow", "maxTokens", "thinkingBudget"}
+    assert isinstance(got["maxTokens"], int) and set(got) == {"model", "contextWindow", "maxTokens", "thinkingBudget", "modelInput"}
     async with _db() as s:
         chat = await s.get(Chat, rig.chat.id)
         chat.model = "model-b"
         s.add(chat)
         await s.commit()
     assert (await rig.client.get(SETTINGS, headers={"Authorization": f"Bearer {token}"})).json()["model"] == "model-b"
+
+
+async def test_the_place_is_told_whether_its_model_sees_pictures(rig):
+    """Without this omp in the place counts the model as text only, and an
+    attached picture reaches nobody."""
+    token = await _token(rig)
+
+    async def asked() -> str:
+        return (await rig.client.get(SETTINGS, headers={"Authorization": f"Bearer {token}"})).json()["modelInput"]
+
+    assert await asked() == "text"
+    async with _db() as s:
+        rt = await s.get(type(rig.runtime), rig.runtime.id)
+        rt.supports_vision = True
+        s.add(rt)
+        await s.commit()
+        env = await rig.manager._environment(s, await s.get(ChatPlace, rig.place), MODEL_ID)
+    assert await asked() == "text,image"
+    assert env["OMP_MODEL_INPUT"] == "text,image", "the fallback of its start says the same"
 
 
 async def test_a_runtime_without_a_window_says_null_not_an_old_value(rig):
