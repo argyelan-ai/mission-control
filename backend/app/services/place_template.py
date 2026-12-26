@@ -37,6 +37,13 @@ FORWARDER = "http://127.0.0.1:18080"
 NO_PROXY = "127.0.0.1,localhost"
 
 
+#: The most pictures omp sends with one request; it drops the oldest beyond it.
+#: A chat resends its history, and the guard refuses a request with too many
+#: pictures or pixels (``body_filters``): above its limits a chat would be
+#: refused for good, its plain words too. omp's own default here is 200.
+IMAGE_BUDGET = 40
+
+
 def place_env(model_id: str, extra: Mapping[str, str] | None = None) -> dict[str, str]:
     """The container's environment. The proxy variables are here and not only
     in the entrypoint: a ``docker exec`` does not see what PID 1 exported."""
@@ -48,6 +55,7 @@ def place_env(model_id: str, extra: Mapping[str, str] | None = None) -> dict[str
         "MC_AGENT_TOKEN": PLACEHOLDER_TOKEN,
         "OPENAI_API_KEY": PLACEHOLDER_TOKEN,
         "OMP_DRIVER": "acp",
+        "OMP_IMAGE_COUNT_BUDGET": str(IMAGE_BUDGET),
         "OMP_DEFAULT_CWD": WORK_TARGET,
         "AGENT_NAME": "place",
         "HTTPS_PROXY": FORWARDER, "HTTP_PROXY": FORWARDER,
