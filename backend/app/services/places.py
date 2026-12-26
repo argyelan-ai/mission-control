@@ -320,9 +320,15 @@ class PlaceManager:
         except Exception:  # noqa: BLE001 — no answer = watched
             return True
 
-    async def watch(self, place_id: uuid.UUID, seconds: int = WATCH_S) -> bool:
-        """An open live stream of the place's chat: renew while it is open."""
-        async with self._locks.place(place_id):
+    async def watch(self, place_id: uuid.UUID, seconds: int = WATCH_S, *, wait: bool = True) -> bool:
+        """An open live stream of the place's chat: renew while it is open.
+        Under its lock, so it never slips in between the check and the stop of
+        a pause or a turn off. Never starts or unpauses it: looking wakes
+        nothing. ``wait=False``: ``False`` at once while another holds the
+        lock (the stream renews it again a moment later)."""
+        async with self._locks.place(place_id, wait=wait) as got:
+            if not got:
+                return False
             try:
                 await (await self._redis()).set(self._watch_key(place_id), "1", ex=seconds)
             except Exception:  # noqa: BLE001
@@ -692,9 +698,14 @@ class PlaceManager:
             _remove_tree(self.key_file(place_id).parent)
 
     async def delete(self, place_id: uuid.UUID) -> Outcome:
-        """The chat is gone: container, token, row and omp folder go. Work and
-        Files stay for the cleanup, which asks first (P7). An install is
-        ended before the lock is waited for."""
+        """The chat is purged: container, omp folder, key, pictures, the files
+        filed by the place (Files), token and row go; the row last, so one
+        that broke off half way is still there for the next round
+        (``chat_messages.settle_places_of_deleted``), and every step can be
+        done again. The work folder stays for the cleanup, which asks first
+        (P7). An install is ended before the lock is waited for."""
+        from app.services import chat_media
+
         try:
             await self.installs.end(place_id, "deleted")
         except docker_gateway.DockerDeferred:
@@ -706,6 +717,11 @@ class PlaceManager:
                 return Outcome("deferred")
             except _Fail as exc:
                 return Outcome("refused", exc.reason)
+            _remove_tree(self.folder(place_id) / "omp")
+            _remove_tree(self.key_file(place_id).parent)
+            pictures = chat_media._agent_dir(str(place_id))  # the place's own key (chat_media.context_for)
+            if pictures is not None:
+                _remove_tree(pictures)
             async with self._locks.all(), self._sessions() as s:  # never half gone in a list
                 # Held before its files are read: an upload or a take over that
                 # files one by it waits (``reference_ingest.hold_place``), and
@@ -718,8 +734,6 @@ class PlaceManager:
                     await reference_cleanup.delete_references_for(s, place_id=place_id)
                     await place_tokens.remove(s, row)
                     await reference_cleanup.remove_files(s)
-            _remove_tree(self.folder(place_id) / "omp")
-            _remove_tree(self.key_file(place_id).parent)
         try:
             await self._send_list()
         except _Fail:
@@ -847,6 +861,14 @@ class PlaceManager:
 
         await chat_messages.hand_over_waiting(on=self._enabled())
 
+    async def settle_chats(self) -> None:
+        """What a delete or a purge of a chat left undone (P6), also with
+        places switched off: a deleted chat's place goes off, a purged one's
+        goes."""
+        from app.services import chat_messages
+
+        await chat_messages.settle_places_of_deleted()
+
     @asynccontextmanager
     async def settling(self, place_id: uuid.UUID) -> AsyncIterator[bool]:
         """Its lock alone, never waited for, also with places switched off:
@@ -856,7 +878,7 @@ class PlaceManager:
 
     async def run_forever(self, interval: float) -> None:  # pragma: no cover - worker loop
         while True:
-            for step in (self.reconcile, self.quiet_tick, self.hand_over_waiting):
+            for step in (self.reconcile, self.quiet_tick, self.hand_over_waiting, self.settle_chats):
                 try:
                     await step()
                 except Exception:  # noqa: BLE001 — one bad round never ends the loop

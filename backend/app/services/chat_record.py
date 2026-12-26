@@ -1229,9 +1229,14 @@ async def purge_expired(session: AsyncSession, *, now: datetime | None = None, d
     ).all()
     for chat in rows:
         # One commit per chat: never hold the locks of several chats.
+        place_id = chat.place_id
         await purge_chat(session, chat)
         await session.commit()
         await reference_cleanup.remove_files(session)
+        if place_id is not None:
+            from app.services import chat_messages
+
+            await chat_messages.delete_place(place_id)  # one that breaks off: MC's round
     # The pictures of a deleted agent leave when its chats can no longer come
     # back (marked on the agent's delete). Never blocks the purge.
     try:

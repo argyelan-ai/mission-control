@@ -94,11 +94,11 @@ async def rig(tmp_path, monkeypatch, make_agent, client):
     return await make_rig(tmp_path, monkeypatch, make_agent, client)
 
 
-async def make_rig(tmp_path, monkeypatch, make_agent, client, locks=None):
+async def make_rig(tmp_path, monkeypatch, make_agent, client, locks=None, redis=None):
     for key, value in (("chat_record_enabled", True), ("chat_core_mode", "on"), ("places_per_chat", True)):
         monkeypatch.setattr(settings, key, value, raising=False)
     monkeypatch.setattr(database, "async_session_maker", _db)
-    manager, docker, _daemon, _guard, _clock = build(tmp_path, locks=locks, enabled=lambda: settings.places_per_chat)
+    manager, docker, states, guard, clock = build(tmp_path, locks=locks, redis=redis, enabled=lambda: settings.places_per_chat)
     monkeypatch.setattr(places, "manager", lambda: manager)
     monkeypatch.setattr(places, "place_root", lambda: tmp_path / "places")
     daemon = ChatDaemon()
@@ -117,11 +117,12 @@ async def make_rig(tmp_path, monkeypatch, make_agent, client, locks=None):
                     core_since=utcnow(), next_seq=1, pinned=False, agent_default=False)
         s.add(chat)
         await s.commit()
-    _u, auth = await _user("admin")
+    user, auth = await _user("admin")
     url = f"/api/v1/chat-record/chats/{chat.id}"
     rig = type("Rig", (), {})()
     rig.manager, rig.docker, rig.daemon, rig.agent, rig.chat, rig.place, rig.auth, rig.url, rig.client = (
         manager, docker, daemon, agent, chat, place.id, auth, url, client)
+    rig.states, rig.guard, rig.clock, rig.user, rig.runtime = states, guard, clock, user, runtime
     rig.send = lambda text="hi", mid=None, files=(): client.post(
         f"{url}/messages", json={"messageId": mid or str(uuid.uuid4()), "text": text, "attachments": list(files)},
         headers=auth)

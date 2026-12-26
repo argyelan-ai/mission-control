@@ -931,6 +931,80 @@ async def hand_over_waiting(*, on: bool = True) -> None:
             logger.warning("chat %s: what waits was not handed over to its place", chat.id, exc_info=True)
 
 
+async def end_place_of_deleted(chat: Chat) -> bool:
+    """A deleted chat must not keep working where nobody can see it: its
+    turn is stopped, what waits with MC is ``lost`` (``place_off``: one that
+    was tried may have run, :func:`_surely_never_ran`), and its place is
+    turned off. Files, folders and the chat stay, so a restore goes on from
+    there; the next message starts it again. Under the place's lock, never
+    waited for: ``False`` when another holds it or the place does not go off
+    yet (a turn still ends), and MC's round tries again
+    (:func:`settle_places_of_deleted`). Never raises."""
+    from app.services import places
+
+    place = Place(chat, program_for(chat), None, chat.place_id)
+    manager = places.manager()
+    try:
+        async with reaching(place, wake=False, wait=False) as outcome:
+            if outcome.status == "refused":
+                return False  # another holds it right now
+            if outcome.status == "disabled":
+                async with manager.settling(chat.place_id) as got:
+                    if not got:
+                        return False
+                    await _lose_waiting(chat.id, "place_off")
+            else:
+                if ready(outcome):
+                    transport = transport_for(place.agent, **place.chat_kw)
+                    with contextlib.suppress(AcpChatUnreachableError):
+                        await transport.queue_clear()
+                        await transport.cancel()
+                await _lose_waiting(chat.id, "place_off")
+        done = await manager.turn_off(chat.place_id, operator=True, wait=False)
+    except Exception:  # noqa: BLE001 — never blocks the delete; the round tries again
+        logger.warning("chat %s: its place was not turned off after its delete", chat.id, exc_info=True)
+        return False
+    return done.status in ("done", "gone")
+
+
+async def settle_places_of_deleted() -> None:
+    """MC's round: what a delete or a purge of a chat with a place of its own
+    did not finish. A deleted chat's place that still holds memory is turned
+    off (:func:`end_place_of_deleted`); a place whose chat is purged, or that
+    no chat names any more, goes with everything of it
+    (``PlaceManager.delete``)."""
+    from app.models.chat_place import ChatPlace
+    from app.services import places
+
+    async with database.async_session_maker() as db:
+        deleted = (await db.exec(select(Chat).join(ChatPlace, ChatPlace.id == Chat.place_id).where(
+            Chat.deleted_at.is_not(None), Chat.purged_at.is_(None),
+            ChatPlace.state.in_((*places.HOLDS, "failed"))))).all()
+        purged = (await db.exec(select(ChatPlace.id).where(or_(
+            ChatPlace.id.in_(select(Chat.place_id).where(Chat.purged_at.is_not(None))),
+            ~exists().where(Chat.place_id == ChatPlace.id))))).all()
+    for chat in deleted:
+        await end_place_of_deleted(chat)
+    for place_id in purged:
+        await delete_place(place_id)
+
+
+async def delete_place(place_id: uuid.UUID) -> bool:
+    """The purge of its chat: the place goes with its row, token, files and
+    pictures (``PlaceManager.delete``). ``False`` when it broke off (Docker
+    deferred or refused, an error): MC's round finishes it. Never raises."""
+    from app.services import places
+
+    try:
+        done = await places.manager().delete(place_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("place %s: not deleted after the purge of its chat", place_id, exc_info=True)
+        return False
+    if done.status != "done":
+        logger.warning("place %s: not deleted after the purge of its chat (%s)", place_id, done.status)
+    return done.status == "done"
+
+
 async def _take_back_asleep(place: Place, message_id: str, row: ChatSentMessage | None, outcome: Any) -> dict[str, Any]:
     """Its place does not run. Under its lock that is certain, and so is
     this: a message that MC has and never tried to hand over (``handed_at``),

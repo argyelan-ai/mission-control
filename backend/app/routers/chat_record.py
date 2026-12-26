@@ -582,16 +582,25 @@ async def delete_record_chat(
     days later). ``purge=true`` on a chat already deleted removes its record
     at once (not offered in the UI); on a chat not deleted it is 409
     ``not_deleted``. The agent's default chat: 409 ``default_chat``. The
-    harness's own transcript files are never touched."""
+    harness's own transcript files are never touched. A chat with a place of
+    its own (ADR-121): the delete turns its place off, files and folders stay
+    for a restore; the purge takes the place with its token, files and
+    pictures (MC's round finishes either when it broke off)."""
     _require_enabled()
     chat = await chat_record.get_chat(session, current_user, chat_id, include_deleted=True)
     if chat is None or chat.purged_at is not None:
         raise HTTPException(status_code=404, detail="Chat not found")
     try:
         if purge:
+            place_id = chat.place_id
             await chat_record.purge_chat(session, chat)
             await session.commit()
             await reference_cleanup.remove_files(session)
+            if place_id is not None:
+                from app.services import chat_messages
+
+                # After the commit: one that breaks off is finished by MC's round.
+                await chat_messages.delete_place(place_id)
             return {"id": str(chat_id), "purged": True}
         if chat.deleted_at is None and not chat.agent_default:
             await _stop_chat_process(session, chat)
@@ -638,7 +647,10 @@ async def _stop_chat_process(session: AsyncSession, chat) -> None:
     from app.services.chat_place import program_of
 
     if chat.place_id is not None:
-        return  # no agent runs it; its place is stopped and removed with it (P6 step 4)
+        from app.services import chat_messages
+
+        await chat_messages.end_place_of_deleted(chat)  # its place goes off; files stay for a restore
+        return
     supported, stop = _chat_stoppers().get(chat.harness or "", (None, None))
     if stop is None or not chat.legacy_agent_id:
         return

@@ -1,0 +1,292 @@
+"""ADR-121, P6 step 4: the life of a chat's own place around its chat. The
+open live stream holds the place's watch lease and wakes nothing; deleting
+the chat turns its place off and keeps its files, and the purge takes the
+place with everything of it, finished by MC's round when it broke off. The
+real place manager runs against the stand-ins of ``place_fakes``."""
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import timedelta
+
+import fakeredis.aioredis
+import pytest
+from sqlmodel import select
+
+from app.config import settings
+from app.models.chat_place import ChatPlace
+from app.models.chat_record import Chat
+from app.models.reference_file import ReferenceFile
+from app.services import chat_messages, chat_record, place_tokens, places
+from app.services.chat_core import stream
+from app.utils import utcnow
+from tests.place_fakes import row
+from tests.test_chat_core_write import _db
+from tests.test_chat_place_send import _row, _stored_with, make_rig
+
+
+@pytest.fixture
+async def redis():
+    r = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    yield r
+    await r.aclose()
+
+
+@pytest.fixture
+async def rig(tmp_path, monkeypatch, make_agent, client, redis):
+    monkeypatch.setattr(settings, "chat_media_root", str(tmp_path / "media"), raising=False)
+    rig = await make_rig(tmp_path, monkeypatch, make_agent, client, redis=redis)
+    rig.redis = redis
+    return rig
+
+
+async def _on(rig) -> None:
+    r = await rig.send()
+    assert r.status_code == 200, r.text
+    assert (await row(rig.place)).state == "on"
+
+
+async def _look(rig) -> None:
+    """What the open stream does at its start and at every ping."""
+    source = stream._LiveSource(rig.chat.id)
+    await source.keep(rig.user)
+    await source.close()
+
+
+def _woken(rig) -> list[list[str]]:
+    return [c for c in rig.docker.calls if c[0] in ("run", "start", "unpause")]
+
+
+# ── the open stream holds the watch lease ────────────────────────────────
+
+
+async def test_an_open_stream_keeps_its_place_from_the_quiet_clock(rig):
+    await _on(rig)
+    await _look(rig)
+    rig.clock.forward(places.QUIET_PAUSE_S + 1)
+    await rig.manager.quiet_tick()
+    assert (await row(rig.place)).state == "on", "watched: not paused"
+    await rig.redis.flushall()  # the stream ended, its lease ran out
+    rig.clock.forward(places.QUIET_PAUSE_S + 1)
+    await rig.manager.quiet_tick()
+    assert (await row(rig.place)).state == "paused"
+
+
+async def test_a_watched_paused_place_is_never_turned_off(rig):
+    await _on(rig)
+    rig.clock.forward(places.QUIET_PAUSE_S + 1)
+    await rig.manager.quiet_tick()
+    assert (await row(rig.place)).state == "paused"
+    rig.clock.forward(places.QUIET_OFF_S + 1)
+    await _look(rig)
+    await rig.manager.quiet_tick()
+    assert (await row(rig.place)).state == "paused"
+
+
+async def test_looking_wakes_nothing(rig):
+    await _look(rig)  # never started
+    assert (await row(rig.place)).state == "off" and rig.docker.calls == []
+    await rig.redis.flushall()
+    await _on(rig)
+    rig.clock.forward(places.QUIET_PAUSE_S + 1)
+    await rig.manager.quiet_tick()
+    before = len(_woken(rig))
+    await _look(rig)
+    assert (await row(rig.place)).state == "paused" and len(_woken(rig)) == before
+    assert await rig.manager.watched(rig.place)
+
+
+async def test_the_stream_never_waits_for_the_places_lock(rig):
+    """A stream must not stand still behind a start: it renews at the next look."""
+    async with rig.manager._locks.place(rig.place, wait=True):
+        await asyncio.wait_for(_look(rig), 2)
+        assert not await rig.manager.watched(rig.place)
+    await _look(rig)
+    assert await rig.manager.watched(rig.place)
+
+
+async def test_a_look_missed_leaves_the_lease_standing():
+    """It renews at every ping: one ping missed, and the lease still lasts."""
+    assert 2 * settings.sse_ping_interval < places.WATCH_S
+
+
+async def test_a_deleted_chat_and_places_switched_off_hold_no_lease(rig, monkeypatch):
+    monkeypatch.setattr(settings, "places_per_chat", False)
+    await _look(rig)
+    assert not await rig.manager.watched(rig.place)
+    monkeypatch.setattr(settings, "places_per_chat", True)
+    async with _db() as s:
+        chat = await s.get(Chat, rig.chat.id)
+        chat.deleted_at = utcnow()
+        s.add(chat)
+        await s.commit()
+    await _look(rig)
+    assert not await rig.manager.watched(rig.place)
+
+
+# ── delete: the place goes off, its files stay ───────────────────────────
+
+
+async def _file_of_the_place(rig) -> ReferenceFile:
+    async with _db() as s:
+        ref = ReferenceFile(place_id=rig.place, original_name="notes.txt", rel_path=f"{uuid.uuid4().hex}.txt",
+                            mime="text/plain", size=5, uploaded_by="place")
+        s.add(ref)
+        await s.commit()
+    return ref
+
+
+async def test_deleting_the_chat_turns_its_place_off_and_keeps_its_files(rig):
+    await _on(rig)
+    work = rig.manager.folder(rig.place) / "work" / "kept.txt"
+    work.write_text("mine")
+    ref = await _file_of_the_place(rig)
+    waiting = str(uuid.uuid4())
+    await _stored_with(rig, waiting)
+    r = await rig.client.delete(rig.url, headers=rig.auth)
+    assert r.status_code == 200, r.text
+    assert (await row(rig.place)).state == "off"
+    assert rig.docker.status(rig.manager.name(rig.place)) == "exited", "stopped, never removed"
+    assert work.read_text() == "mine"
+    async with _db() as s:
+        assert await s.get(ReferenceFile, ref.id) is not None
+        assert await place_tokens.token_of(s, rig.place)
+    stored = await _row(rig.chat.id, waiting)
+    assert (stored.state, stored.reason) == ("lost", "place_off"), "never goes out by itself after a restore"
+    # Restored, it goes on where it was: the next message starts its place.
+    back = await rig.client.post(f"{rig.url}/restore", headers=rig.auth)
+    assert back.status_code == 200, back.text
+    mid = str(uuid.uuid4())
+    sent = await rig.send("again", mid)
+    assert sent.status_code == 200 and sent.json()["delivery"]["state"] == "queued", sent.text
+    assert (await row(rig.place)).state == "on" and rig.daemon.prompts(waiting) == []
+
+
+async def test_deleting_during_a_turn_stops_it_and_the_round_turns_it_off(rig):
+    await _on(rig)
+    name = rig.manager.name(rig.place)
+    rig.states.states[name] = {"ok": True, "busy": True}  # the turn takes a moment to end
+    r = await rig.client.delete(rig.url, headers=rig.auth)
+    assert r.status_code == 200, r.text
+    ops = [op for op, _ in rig.daemon.ops]
+    assert "queue_clear" in ops and "cancel" in ops
+    assert (await row(rig.place)).state == "on", "a running turn is never stopped by docker"
+    await rig.manager.settle_chats()
+    assert (await row(rig.place)).state == "on"
+    rig.states.states.pop(name)  # it ended
+    await rig.manager.settle_chats()
+    assert (await row(rig.place)).state == "off"
+
+
+async def test_a_delete_while_another_holds_the_place_is_finished_by_the_round(rig):
+    await _on(rig)
+    async with rig.manager._locks.place(rig.place, wait=True):
+        r = await asyncio.wait_for(rig.client.delete(rig.url, headers=rig.auth), 5)
+        assert r.status_code == 200, r.text
+        assert (await row(rig.place)).state == "on"
+    await rig.manager.settle_chats()
+    assert (await row(rig.place)).state == "off"
+
+
+async def test_a_delete_with_places_switched_off_loses_what_waits(rig, monkeypatch):
+    waiting = str(uuid.uuid4())
+    await _stored_with(rig, waiting)
+    monkeypatch.setattr(settings, "places_per_chat", False)
+    r = await rig.client.delete(rig.url, headers=rig.auth)
+    assert r.status_code == 200, r.text
+    assert ((await _row(rig.chat.id, waiting)).state, (await _row(rig.chat.id, waiting)).reason) == ("lost", "place_off")
+
+
+async def test_the_round_leaves_the_places_of_live_chats_alone(rig):
+    await _on(rig)
+    await rig.manager.settle_chats()
+    assert (await row(rig.place)).state == "on"
+
+
+# ── purge: the place goes with everything of it ──────────────────────────
+
+
+async def _deleted(rig) -> None:
+    r = await rig.client.delete(rig.url, headers=rig.auth)
+    assert r.status_code == 200, r.text
+
+
+def _pictures(rig):
+    folder = rig.tmp / "media" / str(rig.place)
+    folder.mkdir(parents=True)
+    (folder / "a.png").write_bytes(b"x")
+    return folder
+
+
+async def _gone(rig) -> None:
+    async with _db() as s:
+        assert await s.get(ChatPlace, rig.place) is None
+        assert await place_tokens.token_of(s, rig.place) is None
+        assert (await s.exec(select(ReferenceFile).where(ReferenceFile.place_id == rig.place))).first() is None
+    assert rig.manager.name(rig.place) not in rig.docker.containers
+    assert not (rig.manager.folder(rig.place) / "omp").exists()
+
+
+@pytest.fixture
+def tmp(rig, tmp_path):
+    rig.tmp = tmp_path
+    return tmp_path
+
+
+async def test_a_purge_takes_the_place_with_everything_of_it(rig, tmp):
+    await _on(rig)
+    work = rig.manager.folder(rig.place) / "work" / "kept.txt"
+    work.write_text("mine")
+    await _file_of_the_place(rig)
+    pictures = _pictures(rig)
+    await _deleted(rig)
+    r = await rig.client.delete(f"{rig.url}?purge=true", headers=rig.auth)
+    assert r.status_code == 200 and r.json()["purged"] is True, r.text
+    await _gone(rig)
+    assert not pictures.exists()
+    assert work.read_text() == "mine", "the work folder is the cleanup's, which asks first (P7)"
+
+
+async def test_a_purge_that_broke_off_is_finished_by_the_round(rig, tmp):
+    await _on(rig)
+    pictures = _pictures(rig)
+    await _deleted(rig)
+    rig.docker.drained = True  # an update of MC: Docker waits
+    r = await rig.client.delete(f"{rig.url}?purge=true", headers=rig.auth)
+    assert r.status_code == 200 and r.json()["purged"] is True, r.text
+    assert (await row(rig.place)) is not None and pictures.exists(), "nothing went half"
+    await rig.manager.settle_chats()
+    assert (await row(rig.place)) is not None
+    rig.docker.drained = False
+    await rig.manager.settle_chats()
+    await _gone(rig)
+    assert not pictures.exists()
+
+
+async def test_a_place_no_chat_names_any_more_goes_in_the_round(rig, tmp):
+    """The purge dropped the chat entirely and MC stopped before the place went."""
+    await _on(rig)
+    async with _db() as s:
+        await s.delete(await s.get(Chat, rig.chat.id))
+        await s.commit()
+    await rig.manager.settle_chats()
+    await _gone(rig)
+
+
+async def test_the_purge_after_thirty_days_takes_the_place_too(rig, tmp):
+    await _on(rig)
+    async with _db() as s:
+        chat = await s.get(Chat, rig.chat.id)
+        chat.deleted_at = utcnow() - timedelta(days=chat_record.PURGE_AFTER_DAYS + 1)
+        s.add(chat)
+        await s.commit()
+    async with _db() as s:
+        assert await chat_record.purge_expired(s) == 1
+    await _gone(rig)
+
+
+async def test_deleting_a_place_twice_is_the_same(rig, tmp):
+    await _on(rig)
+    assert await chat_messages.delete_place(rig.place)
+    assert await chat_messages.delete_place(rig.place)
+    await _gone(rig)
