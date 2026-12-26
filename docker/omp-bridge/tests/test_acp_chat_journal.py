@@ -470,16 +470,28 @@ def test_a_folder_that_cannot_be_made_costs_the_journal_not_the_chat(tmp_path):
     sess.close()
 
 
-def test_without_the_extension_the_chat_goes_on_and_the_journal_says_so(tmp_path):
+def test_without_the_extension_the_chat_goes_on_and_the_journal_says_so(tmp_path, monkeypatch):
     class NoReports(FakeClient):
         _report_hook = "/x/mc-chat-ext.mjs"  # loaded, but silent
 
     turns = [{"chunks": ["a"]}, {"chunks": ["b"]}]
     sess = start(tmp_path, NoReports(session_result=SESSION_RESULT, turns=turns))
+    waited = []
+    real_sleep = time.sleep
+
+    def sleeps(seconds):
+        # Only the wait for the extension's report counts: how long a turn
+        # takes depends on the machine, that it waits does not.
+        if sys._getframe(1).f_code.co_name == "wait_for_reports":
+            waited.append(seconds)
+        real_sleep(seconds)
+
+    monkeypatch.setattr(time, "sleep", sleeps)
     run(sess, "one")
-    began = time.monotonic()
+    assert waited, "the first turn waits for the report"
+    waited.clear()
     run(sess, "two")
-    assert time.monotonic() - began < acp_chat.NATIVE_ID_WAIT_S, "waited for once, not every time"
+    assert waited == [], "waited for once, not every time"
     said = [x for x in lines(tmp_path, "state") if "native_ids" in x]
     assert [(x["native_ids"], x["native_ids_reason"]) for x in said] == [("missing", "no_report")]
     assert sess.state()["journal"]["nativeIds"] == "missing"

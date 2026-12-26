@@ -434,6 +434,9 @@ def test_a_cancelled_try_may_be_tried_again_after_the_next_answer(bench):
     assert _started(bench, 1)
     bench.mode("ok")
     assert sess.prompt("A second question", origin=OPERATOR)["ok"] and sess.wait_idle(5)
+    # The second try waits for the cancelled one to be reaped, then starts: for
+    # a moment after that none "runs", so `wait_done` alone could return early.
+    assert _started(bench, 2)
     assert bench.maker.wait_done(5)
     assert len(bench.calls()) == 2 and bench.title(sess) == "Fixing the importer"
 
