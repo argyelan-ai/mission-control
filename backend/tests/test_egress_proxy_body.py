@@ -421,19 +421,39 @@ REFUSED_BODIES = [
 ]
 
 
-@pytest.mark.parametrize("body", ACCEPTED_BODIES)
-def test_text_and_images_accepts_valid_bodies(body):
+def _cases(rows):
+    """The rows of a table as a fixture's params: one value per row."""
+    return [pytest.param(row.values, id=row.id) for row in rows]
+
+
+@pytest.fixture(params=ACCEPTED_BODIES)
+def good_body(request):
+    return request.param
+
+
+def test_text_and_images_accepts_valid_bodies(good_body):
+    body = good_body
     assert _filter_images(body) == {"model": "m", **body}
 
 
-@pytest.mark.parametrize("body,code", REFUSED_BODIES)
-def test_text_and_images_refuses_invalid_bodies(body, code):
+@pytest.fixture(params=_cases(REFUSED_BODIES))
+def bad_body(request):
+    return request.param
+
+
+def test_text_and_images_refuses_invalid_bodies(bad_body):
+    body, code = bad_body
     assert _refused_images(body) == code
 
 
-@pytest.mark.parametrize("url", [PNG_URL, JPEG_URL, GIF89_URL, WEBP_URL])
-def test_the_text_only_rule_refuses_a_picture_the_other_rule_takes(url):
+@pytest.fixture(params=[PNG_URL, JPEG_URL, GIF89_URL, WEBP_URL])
+def picture_url(request):
+    return request.param
+
+
+def test_the_text_only_rule_refuses_a_picture_the_other_rule_takes(picture_url):
     """The sealed profile's rule: sharing the parser gave it nothing."""
+    url = picture_url
     body = _image_body(url)
     assert _filter_images(body)["messages"][0]["content"][0]["type"] == "image_url"
     with pytest.raises(BodyRefused) as exc:
@@ -491,8 +511,13 @@ IMAGE_FORM_SAMPLES = [
 ]
 
 
-@pytest.mark.parametrize("kind,raw,size", IMAGE_FORM_SAMPLES)
-def test_image_size_reads_true_size_and_filter_accepts(kind, raw, size):
+@pytest.fixture(params=_cases(IMAGE_FORM_SAMPLES))
+def sized_picture(request):
+    return request.param
+
+
+def test_image_size_reads_true_size_and_filter_accepts(sized_picture):
+    kind, raw, size = sized_picture
     assert _image_size(kind, raw) == size
     url = _data_url(kind, raw)
     assert _filter_images(_image_body(url))["messages"][0]["content"][0]["image_url"]["url"] == url
@@ -501,15 +526,20 @@ def test_image_size_reads_true_size_and_filter_accepts(kind, raw, size):
 PIXEL_LIMIT_OVER = (8000, 8000)
 
 
-@pytest.mark.parametrize("kind,raw", [
+@pytest.fixture(params=_cases([
     pytest.param("png", _png(*PIXEL_LIMIT_OVER), id="png"),
     pytest.param("gif", _gif(*PIXEL_LIMIT_OVER), id="gif"),
     pytest.param("jpeg", _jpeg(*PIXEL_LIMIT_OVER), id="jpeg"),
     pytest.param("webp", _webp_vp8(*PIXEL_LIMIT_OVER), id="webp-vp8"),
     pytest.param("webp", _webp_vp8l(*PIXEL_LIMIT_OVER), id="webp-vp8l"),
     pytest.param("webp", _webp_vp8x(*PIXEL_LIMIT_OVER), id="webp-vp8x"),
-])
-def test_image_over_pixel_limit_is_refused(kind, raw):
+]))
+def too_many_pixels(request):
+    return request.param
+
+
+def test_image_over_pixel_limit_is_refused(too_many_pixels):
+    kind, raw = too_many_pixels
     assert PIXEL_LIMIT_OVER[0] * PIXEL_LIMIT_OVER[1] > MAX_IMAGE_PIXELS
     assert _image_size(kind, raw) == PIXEL_LIMIT_OVER
     assert _refused_images(_image_body(_data_url(kind, raw))) == codes.BODY_CONTENT_REFUSED
@@ -518,13 +548,18 @@ def test_image_over_pixel_limit_is_refused(kind, raw):
 SIDE_LIMIT_OVER = (MAX_IMAGE_SIDE + 1, 1)
 
 
-@pytest.mark.parametrize("kind,raw", [
+@pytest.fixture(params=_cases([
     pytest.param("png", _png(*SIDE_LIMIT_OVER), id="png"),
     pytest.param("gif", _gif(*SIDE_LIMIT_OVER), id="gif"),
     pytest.param("jpeg", _jpeg(*SIDE_LIMIT_OVER), id="jpeg"),
     pytest.param("webp", _webp_vp8x(*SIDE_LIMIT_OVER), id="webp-vp8x"),
-])
-def test_image_over_side_limit_is_refused(kind, raw):
+]))
+def too_long_side(request):
+    return request.param
+
+
+def test_image_over_side_limit_is_refused(too_long_side):
+    kind, raw = too_long_side
     assert _image_size(kind, raw) == SIDE_LIMIT_OVER
     assert _refused_images(_image_body(_data_url(kind, raw))) == codes.BODY_CONTENT_REFUSED
 
@@ -548,8 +583,13 @@ TRUNCATED_HEADERS = [
 ]
 
 
-@pytest.mark.parametrize("kind,raw,header_len", TRUNCATED_HEADERS)
-def test_truncated_header_is_refused_at_every_byte(kind, raw, header_len):
+@pytest.fixture(params=_cases(TRUNCATED_HEADERS))
+def cut_header(request):
+    return request.param
+
+
+def test_truncated_header_is_refused_at_every_byte(cut_header):
+    kind, raw, header_len = cut_header
     assert _image_size(kind, raw[:header_len]) is not None
     for n in range(header_len):
         prefix = raw[:n]
@@ -572,20 +612,30 @@ def test_jpeg_skips_fill_bytes_and_standalone_markers():
     assert _image_size("jpeg", raw) == (3, 2)
 
 
-@pytest.mark.parametrize("length", [0, 1])
-def test_jpeg_segment_length_below_two_is_refused(length):
+@pytest.fixture(params=[0, 1])
+def bad_length(request):
+    return request.param
+
+
+def test_jpeg_segment_length_below_two_is_refused(bad_length):
+    length = bad_length
     raw = b"\xff\xd8\xff\xe0" + struct.pack(">H", length) + b"\x00" * 16
     assert _image_size("jpeg", raw) is None
     assert _refused_images(_image_body(_data_url("jpeg", raw))) == codes.BODY_CONTENT_REFUSED
 
 
-@pytest.mark.parametrize("kind,raw", [
+@pytest.fixture(params=_cases([
     pytest.param("png", _png(0, 2), id="png"),
     pytest.param("gif", _gif(0, 2), id="gif"),
     pytest.param("jpeg", _jpeg(0, 2), id="jpeg"),
     pytest.param("webp", _webp_vp8(0, 2), id="webp-vp8"),
-])
-def test_zero_width_is_refused(kind, raw):
+]))
+def no_width(request):
+    return request.param
+
+
+def test_zero_width_is_refused(no_width):
+    kind, raw = no_width
     assert _image_size(kind, raw) is None
     assert _refused_images(_image_body(_data_url(kind, raw))) == codes.BODY_CONTENT_REFUSED
 
