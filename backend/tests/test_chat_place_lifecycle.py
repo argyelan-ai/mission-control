@@ -188,6 +188,103 @@ async def test_a_delete_while_another_holds_the_place_is_finished_by_the_round(r
     assert (await row(rig.place)).state == "off"
 
 
+async def _deleted_while_held(rig) -> None:
+    """Deleted while another holds the place: it stays on for the round."""
+    async with rig.manager._locks.place(rig.place, wait=True):
+        r = await asyncio.wait_for(rig.client.delete(rig.url, headers=rig.auth), 5)
+        assert r.status_code == 200, r.text
+    assert (await row(rig.place)).state == "on"
+
+
+async def test_a_chat_restored_and_written_to_after_the_rounds_list_keeps_its_turn(rig, monkeypatch):
+    await _on(rig)
+    await _deleted_while_held(rig)
+    real, mid = chat_messages.end_place_of_deleted, str(uuid.uuid4())
+
+    async def restored_first(chat):
+        back = await rig.client.post(f"{rig.url}/restore", headers=rig.auth)
+        assert back.status_code == 200, back.text
+        sent = await rig.send("after the restore", mid)
+        assert sent.status_code == 200 and sent.json()["delivery"]["state"] == "queued", sent.text
+        return await real(chat)
+
+    monkeypatch.setattr(chat_messages, "end_place_of_deleted", restored_first)
+    await rig.manager.settle_chats()
+    assert [op for op, _ in rig.daemon.ops if op in ("queue_clear", "cancel")] == [], "its turn goes on"
+    assert (await _row(rig.chat.id, mid)).state == "queued"
+    assert (await row(rig.place)).state == "on"
+
+
+async def test_a_chat_restored_under_the_places_lock_loses_only_what_came_before_its_delete(rig, monkeypatch):
+    """Restored in the very moment its end asks (a restore takes no place
+    lock): what MC took after the delete stays, and the place stays on."""
+    await _on(rig)
+    older = str(uuid.uuid4())
+    await _stored_with(rig, older)
+    await _deleted_while_held(rig)
+    real, newer = chat_messages._deleted_at, str(uuid.uuid4())
+    asked = []
+
+    async def restored_meanwhile(chat_id):
+        at = await real(chat_id)
+        if not asked:
+            asked.append(at)
+            async with _db() as s:
+                await chat_record.restore_chat(s, await s.get(Chat, chat_id))
+                await s.commit()
+            await _stored_with(rig, newer)
+        return at
+
+    monkeypatch.setattr(chat_messages, "_deleted_at", restored_meanwhile)
+    await rig.manager.settle_chats()
+    assert asked and asked[0] is not None
+    gone = await _row(rig.chat.id, older)
+    assert (gone.state, gone.reason) == ("lost", "place_off"), "taken before the delete"
+    assert (await _row(rig.chat.id, newer)).state is None, "taken after it: it stays"
+    assert (await row(rig.place)).state == "on", "restored: the turn off asks again and keeps it"
+
+
+async def _deleted_in_the_db(rig) -> Chat:
+    async with _db() as s:
+        chat = await s.get(Chat, rig.chat.id)
+        await chat_record.delete_chat(s, chat)
+        await s.commit()
+        return chat
+
+
+async def test_with_places_off_a_chat_restored_before_its_end_loses_nothing(rig, monkeypatch):
+    waiting = str(uuid.uuid4())
+    await _stored_with(rig, waiting)
+    chat = await _deleted_in_the_db(rig)
+    async with _db() as s:
+        await chat_record.restore_chat(s, await s.get(Chat, chat.id))
+        await s.commit()
+    monkeypatch.setattr(settings, "places_per_chat", False)
+    assert await chat_messages.end_place_of_deleted(chat) is True
+    assert (await _row(rig.chat.id, waiting)).state is None
+
+
+async def test_with_places_off_a_chat_restored_in_the_moment_keeps_what_came_after(rig, monkeypatch):
+    older, newer = str(uuid.uuid4()), str(uuid.uuid4())
+    await _stored_with(rig, older)
+    chat = await _deleted_in_the_db(rig)
+    real = chat_messages._deleted_at
+
+    async def restored_meanwhile(chat_id):
+        at = await real(chat_id)
+        async with _db() as s:
+            await chat_record.restore_chat(s, await s.get(Chat, chat_id))
+            await s.commit()
+        await _stored_with(rig, newer)
+        return at
+
+    monkeypatch.setattr(chat_messages, "_deleted_at", restored_meanwhile)
+    monkeypatch.setattr(settings, "places_per_chat", False)
+    await chat_messages.end_place_of_deleted(chat)
+    assert ((await _row(rig.chat.id, older)).state, (await _row(rig.chat.id, older)).reason) == ("lost", "place_off")
+    assert (await _row(rig.chat.id, newer)).state is None
+
+
 async def test_a_delete_with_places_switched_off_loses_what_waits(rig, monkeypatch):
     waiting = str(uuid.uuid4())
     await _stored_with(rig, waiting)
@@ -210,7 +307,8 @@ async def test_a_delete_never_waits_to_turn_the_place_off(rig, monkeypatch):
     monkeypatch.setattr(rig.manager, "turn_off", turn_off)
     r = await rig.client.delete(rig.url, headers=rig.auth)
     assert r.status_code == 200, r.text
-    assert asked == [{"operator": True, "wait": False}]
+    assert [(kw["operator"], kw["wait"]) for kw in asked] == [(True, False)]
+    assert asked[0]["unless"] is not None, "it asks again under the place's lock"
 
 
 async def test_the_round_asks_only_for_places_that_still_hold_memory(rig, monkeypatch):
@@ -591,6 +689,65 @@ async def test_what_waits_heals_once_then_is_lost_and_nothing_starts_again(rig):
         await rig.manager.hand_over_waiting()
         await _ticks(rig, [4])
     assert len(_woken(rig)) == starts + 1, "no endless start again"
+
+
+async def test_a_silence_whose_turn_off_is_refused_promised_no_start_and_loses_nothing(rig, monkeypatch):
+    """Silent, the turn off refused twice (Docker says no), then done:
+    nothing is lost, the place is started once, and only then is it lost."""
+    await _on(rig)
+    _silent(rig)
+    mid = str(uuid.uuid4())
+    assert (await rig.send(mid=mid)).status_code == 200
+    stop, refusals = rig.manager._stop, []
+
+    async def docker_says_no(place_id):
+        if len(refusals) < 2:
+            refusals.append(place_id)
+            return False
+        return await stop(place_id)
+
+    monkeypatch.setattr(rig.manager, "_stop", docker_says_no)
+    await _ticks(rig, [0, 4, 4, 4])
+    assert len(refusals) == 1 and (await row(rig.place)).state == "on"
+    await _ticks(rig, [1])
+    assert len(refusals) == 2 and (await row(rig.place)).state == "on"
+    assert (await _row(rig.chat.id, mid)).state is None, "the place was never started again"
+    assert not await rig.redis.exists(rig.manager._silenced_key(rig.place)), "a refused turn off counts no silence"
+    await _ticks(rig, [1])
+    assert (await row(rig.place)).state == "off"
+    assert (await _row(rig.chat.id, mid)).state is None, "the first silence that turned it off: it stays"
+
+    rig.states.silent.discard(rig.manager.name(rig.place))
+    starts = len(_woken(rig))
+    await rig.manager.hand_over_waiting()
+    assert len(_woken(rig)) == starts + 1, "one start again"
+    _silent(rig)
+    await _ticks(rig, [0, 4, 4, 4])
+    gone = await _row(rig.chat.id, mid)
+    assert (gone.state, gone.reason) == ("lost", "place_silent")
+
+
+async def test_what_waited_is_lost_only_once_the_place_was_started_again(rig, monkeypatch):
+    """A start that MC could not note (Redis) is no start known: the next
+    silence heals once more instead of losing."""
+    await _on(rig)
+    _silent(rig)
+    mid = str(uuid.uuid4())
+    assert (await rig.send(mid=mid)).status_code == 200
+    await _ticks(rig, [0, 4, 4, 4])
+    assert (await row(rig.place)).state == "off"
+
+    async def not_noted(place_id):
+        return None
+
+    monkeypatch.setattr(rig.manager, "_was_started", not_noted)
+    rig.states.silent.discard(rig.manager.name(rig.place))
+    await rig.manager.hand_over_waiting()
+    assert (await row(rig.place)).state == "on"
+    _silent(rig)
+    await _ticks(rig, [0, 4, 4, 4])
+    assert (await row(rig.place)).state == "off"
+    assert (await _row(rig.chat.id, mid)).state is None, "not known to have started: it heals once more"
 
 
 async def test_a_message_its_daemon_took_in_between_is_not_lost_to_the_next_silence(rig):

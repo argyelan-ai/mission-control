@@ -891,9 +891,12 @@ async def _lose(chat_id: uuid.UUID, message_id: str, reason: str) -> None:
         await db.commit()
 
 
-async def _lose_waiting(chat_id: uuid.UUID, reason: str) -> None:
+async def _lose_waiting(chat_id: uuid.UUID, reason: str, *, until: datetime | None = None) -> None:
+    """``until``: only what MC took by then (a deleted chat's, not what it
+    took after a restore)."""
     async with database.async_session_maker() as db:
-        ids = [r.message_id for r in await _waiting_rows(db, chat_id) if r.new_chat_id is None]
+        ids = [r.message_id for r in await _waiting_rows(db, chat_id)
+               if r.new_chat_id is None and (until is None or _utc(r.accepted_at) <= _utc(until))]
     for message_id in ids:
         await _lose(chat_id, message_id, reason)
 
@@ -956,6 +959,11 @@ async def hand_over_waiting(*, on: bool = True) -> None:
             logger.warning("chat %s: what waits was not handed over to its place", chat.id, exc_info=True)
 
 
+async def _deleted_at(chat_id: uuid.UUID) -> datetime | None:
+    async with database.async_session_maker() as db:
+        return (await db.exec(select(Chat.deleted_at).where(Chat.id == chat_id))).first()
+
+
 async def end_place_of_deleted(chat: Chat) -> bool:
     """A deleted chat must not keep working where nobody can see it: its
     turn is stopped, what waits with MC is ``lost`` (``place_off``: one that
@@ -964,11 +972,18 @@ async def end_place_of_deleted(chat: Chat) -> bool:
     there; the next message starts it again. Under the place's lock, never
     waited for: ``False`` when another holds it or the place does not go off
     yet (a turn still ends), and MC's round tries again
-    (:func:`settle_places_of_deleted`). Never raises."""
+    (:func:`settle_places_of_deleted`). Asked again under that lock whether
+    the chat is still deleted (the round's list, or the delete's commit, is
+    older): one restored meanwhile is left alone, and of what waits only
+    what MC took before the delete is lost. Never raises."""
     from app.services import places
 
     place = Place(chat, program_for(chat), None, chat.place_id)
     manager = places.manager()
+
+    async def restored() -> bool:
+        return await _deleted_at(chat.id) is None
+
     try:
         async with reaching(place, wake=False, wait=False) as outcome:
             if outcome.status == "refused":
@@ -977,19 +992,23 @@ async def end_place_of_deleted(chat: Chat) -> bool:
                 async with manager.settling(chat.place_id) as got:
                     if not got:
                         return False
-                    await _lose_waiting(chat.id, "place_off")
+                    if (at := await _deleted_at(chat.id)) is None:
+                        return True  # restored meanwhile: nothing of it ends
+                    await _lose_waiting(chat.id, "place_off", until=at)
             else:
+                if (at := await _deleted_at(chat.id)) is None:
+                    return True
                 if ready(outcome):
                     transport = transport_for(place.agent, **place.chat_kw)
                     with contextlib.suppress(AcpChatUnreachableError):
                         await transport.queue_clear()
                         await transport.cancel()
-                await _lose_waiting(chat.id, "place_off")
-        done = await manager.turn_off(chat.place_id, operator=True, wait=False)
+                await _lose_waiting(chat.id, "place_off", until=at)
+        done = await manager.turn_off(chat.place_id, operator=True, wait=False, unless=restored)
     except Exception:  # noqa: BLE001 — never blocks the delete; the round tries again
         logger.warning("chat %s: its place was not turned off after its delete", chat.id, exc_info=True)
         return False
-    return done.status in ("done", "gone")
+    return done.status in ("done", "gone") or done.reason == "kept"
 
 
 async def settle_places_of_deleted() -> None:

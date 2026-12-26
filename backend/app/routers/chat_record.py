@@ -602,12 +602,19 @@ async def delete_record_chat(
                 # After the commit: one that breaks off is finished by MC's round.
                 await chat_messages.delete_place(place_id)
             return {"id": str(chat_id), "purged": True}
-        if chat.deleted_at is None and not chat.agent_default:
+        ending = chat.deleted_at is None and chat.place_id is not None
+        if chat.deleted_at is None and not chat.agent_default and chat.place_id is None:
             await _stop_chat_process(session, chat)
         await chat_record.delete_chat(session, chat)
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
+    if ending:
+        from app.services import chat_messages
+
+        # After the commit: it asks under the place's lock whether the chat is
+        # still deleted, and one that breaks off is finished by MC's round.
+        await chat_messages.end_place_of_deleted(chat)
     return await chat_record.chat_view(session, chat)
 
 
@@ -643,14 +650,11 @@ async def _stop_chat_process(session: AsyncSession, chat) -> None:
     ``MAX_WORKING_CHATS``), an omp chat's queue is cleared and its running
     prompt cancelled on the agent's chat daemon. The session files stay, so
     a restore resumes the chat. Best effort: a container that cannot be
-    reached runs nothing, so the delete goes through either way."""
+    reached runs nothing, so the delete goes through either way. A chat
+    with a place of its own is not stopped here: its place goes off after
+    the delete's commit (:func:`chat_messages.end_place_of_deleted`)."""
     from app.services.chat_place import program_of
 
-    if chat.place_id is not None:
-        from app.services import chat_messages
-
-        await chat_messages.end_place_of_deleted(chat)  # its place goes off; files stay for a restore
-        return
     supported, stop = _chat_stoppers().get(chat.harness or "", (None, None))
     if stop is None or not chat.legacy_agent_id:
         return

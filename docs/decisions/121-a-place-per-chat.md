@@ -108,7 +108,9 @@ Measured:
   nothing); any answer, a start or an unpause clears it. Neither a watcher
   nor MC's round keeps it on. The first time, what waits stays with MC and
   the round starts the place again; what still waits at the next silence is
-  lost (`place_silent`), so the place is not started again for it.
+  lost (`place_silent`), so the place is not started again for it. A silence
+  counts only once it has turned the place off, and loses only after the
+  place was really started again since the last one.
 
 ### 3. What the operator sees [O]
 

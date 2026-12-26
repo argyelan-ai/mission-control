@@ -439,12 +439,22 @@ class PlaceManager:
     def _silenced_key(self, place_id: uuid.UUID) -> str:
         return f"mc:place:silenced:{place_id}"
 
+    def _started_key(self, place_id: uuid.UUID) -> str:
+        """Set by a real start (:meth:`_start_locked`), cleared by a silence
+        that turned the place off: whether it was started since then."""
+        return f"mc:place:started:{place_id}"
+
     async def _silenced(self, place_id: uuid.UUID) -> None:
         """Off: its daemon has not answered for ``SILENT_S``. What waits with
         MC stays the first time, and MC's round starts the place again and
         hands it over (the ids make a second hand over safe). What waited at
         the last silence and still waits now, never taken by the daemon in
-        between, is lost (``place_silent``): no endless start again."""
+        between, is lost (``place_silent``): no endless start again. A
+        silence counts only once it has turned the place off, and what it
+        remembered is lost only once the place was really started again
+        since: a turn off that is refused (an install, Docker, the lock)
+        promised no start, so the next tick tries again and loses nothing
+        more."""
         from app.services import chat_messages
 
         async with self.settling(place_id) as got:
@@ -454,21 +464,29 @@ class PlaceManager:
             try:
                 redis = await self._redis()
                 before = set(await redis.smembers(self._silenced_key(place_id)))
+                started = bool(await redis.exists(self._started_key(place_id)))
             except Exception:  # noqa: BLE001 — not known: it heals once more
-                redis, before = None, set()
-            lost = {row_id: message_id for row_id, message_id in waiting.items() if row_id in before}
+                redis, before, started = None, set(), False
+            lost = {row_id: message_id for row_id, message_id in waiting.items()
+                    if started and row_id in before}
             await chat_messages.lose_to_silence(place_id, list(lost.values()))
-            if redis is not None:
-                try:
-                    await redis.delete(self._silenced_key(place_id))
-                    if rest := set(waiting) - set(lost):
-                        await redis.sadd(self._silenced_key(place_id), *rest)
-                        await redis.expire(self._silenced_key(place_id), 86400)
-                except Exception:  # noqa: BLE001
-                    pass
         outcome = await self.turn_off(place_id, wait=False, silent=True)
+        if outcome.status == "done" and redis is not None:
+            try:
+                await redis.delete(self._silenced_key(place_id), self._started_key(place_id))
+                if rest := set(waiting) - set(lost):
+                    await redis.sadd(self._silenced_key(place_id), *rest)
+                    await redis.expire(self._silenced_key(place_id), 86400)
+            except Exception:  # noqa: BLE001
+                pass
         logger.warning("place_silent place=%s off=%s kept=%d lost=%d", place_id, outcome.status,
                        len(waiting) - len(lost), len(lost))
+
+    async def _was_started(self, place_id: uuid.UUID) -> None:
+        try:
+            await (await self._redis()).set(self._started_key(place_id), "1", ex=86400)
+        except Exception:  # noqa: BLE001 — not known: the next silence heals once more
+            pass
 
     # -- docker -----------------------------------------------------------
 
@@ -708,6 +726,7 @@ class PlaceManager:
         else:
             raise _Fail("not_ready")
         await self._set(place_id, state=then, image=image_id, last_used_at=self._clock())
+        await self._was_started(place_id)
         logger.info("place_started place=%s seconds=%.1f renewed=%s from=%s",
                     place_id, self._mono() - began, renewed, previous)
         return Outcome("ready", "renewed" if renewed else None)
@@ -772,14 +791,16 @@ class PlaceManager:
         return await self.turn_off(place_id, wait=False, switched=True)
 
     async def turn_off(self, place_id: uuid.UUID, *, operator: bool = False, wait: bool = True,
-                       quiet: float | None = None, switched: bool = False, silent: bool = False) -> Outcome:
+                       quiet: float | None = None, switched: bool = False, silent: bool = False,
+                       unless: Callable[[], Awaitable[bool]] | None = None) -> Outcome:
         """Stop the container; programs, folders and chat stay. ``operator``:
         the operator's "Turn off now" skips the watching check, never a running
         turn — but a daemon that does not answer cannot keep its place on.
         ``switched``: its chat's model changed; an open chat window does not
         keep the old one on, a running turn or install does. ``silent``: its
         daemon has not answered for ``SILENT_S``; neither a watcher nor that
-        silence keeps it on, an answer now or an install does."""
+        silence keeps it on, an answer now or an install does. ``unless``:
+        asked under the lock; yes keeps it as it is (``kept``)."""
         async with self._locks.place(place_id, wait=wait) as got:
             if not got:
                 return Outcome("refused", "locked")
@@ -788,6 +809,8 @@ class PlaceManager:
                 return Outcome("gone")
             if row.state == "off":
                 return Outcome("done")
+            if unless is not None and await unless():
+                return Outcome("refused", "kept")
             if quiet is not None and self._quiet_for(row) < quiet:
                 return Outcome("refused", "used")
             if row.state == "on":

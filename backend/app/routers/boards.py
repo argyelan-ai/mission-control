@@ -319,20 +319,17 @@ async def delete_project(
         delete(PlannerMessage).where(PlannerMessage.project_id == project_id)
     )
 
-    # Reference files (ADR-053): delete the project references (rows + files) too.
-    from app.services.reference_cleanup import delete_references_for, remove_files
-    await delete_references_for(session, project_id=project_id)
-
     # Collect task IDs for cascading delete
     task_ids_result = await session.exec(
         select(Task.id).where(Task.project_id == project_id)
     )
     task_ids = list(task_ids_result.all())
 
-    # Task references of the project's tasks (ADR-053) — the tasks themselves
-    # are deleted below via bulk SQL, without passing the task delete endpoint.
-    from app.services.reference_cleanup import delete_references_for_tasks
-    await delete_references_for_tasks(session, task_ids)
+    # Reference files (ADR-053): the project's own and those of its tasks
+    # (rows + files), in one pass - the tasks themselves are deleted below via
+    # bulk SQL, without passing the task delete endpoint.
+    from app.services.reference_cleanup import delete_references_for_tasks, remove_files
+    await delete_references_for_tasks(session, task_ids, project_id=project_id)
 
     if task_ids:
         # 1) Resolve parent references (self-FK)
