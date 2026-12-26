@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import Text, and_, cast, column, delete, exists, func, or_, table, update
+from sqlalchemy import and_, column, delete, exists, func, or_, table, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -652,16 +652,16 @@ async def _take_over_drafts(db: AsyncSession, place: Place, ids: list[uuid.UUID]
         return  # never by a NULL owner: ``== None`` would be every file of nobody
     if (await db.exec(select(ChatSentMessage.message_id).where(ChatSentMessage.chat_id == place.chat.id).limit(1))).first():
         return  # not the first message: what it names is the place's already, or nobody's
+    from app.services.reference_ingest import hold_place
+
+    if not await hold_place(db, place.place_id):
+        raise Refused("chat_gone")  # its place is being deleted: nothing is taken over
     agents_chats = select(Chat.id).where(Chat.legacy_agent_id == agent_id)
     for file_id in sorted(set(ids)):
         ref = await _draft_of(db, agent_id, file_id)
         if ref is None:
             continue
-        named = await db.exec(select(ChatSentMessage.message_id).where(
-            ChatSentMessage.chat_id.in_(agents_chats),
-            cast(ChatSentMessage.attachments, Text).contains(str(file_id)),
-        ).limit(1))
-        if named.first() is not None:
+        if await chat_attachments.names(db, file_id, ChatSentMessage.chat_id.in_(agents_chats)):
             continue
         ref.agent_id, ref.place_id = None, place.place_id
         db.add(ref)

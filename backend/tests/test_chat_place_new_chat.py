@@ -155,6 +155,24 @@ async def test_only_a_draft_of_its_own_agent_named_by_no_message_and_only_by_the
     assert (await _ref(later.json()["id"])).agent_id == rig.agent.id
 
 
+async def test_a_name_with_the_drafts_id_in_another_chat_never_holds_the_draft_back(rig):
+    """Only a message that names the draft by its id keeps it with the agent."""
+    up = await _upload(rig)
+    file_id = up.json()["id"]
+    async with _db() as s:
+        agents = Chat(title="a", harness="omp", legacy_agent_id=rig.agent.id, next_seq=1, pinned=False, agent_default=False)
+        s.add(agents)
+        await s.flush()
+        s.add(ChatSentMessage(chat_id=agents.id, message_id="m-2", text="x", state="lost", reason="refused",
+                              origin="operator", accepted_at=utcnow(), asked_at=utcnow(),
+                              attachments=[{"id": str(uuid.uuid4()), "name": f"{file_id}.txt"}]))
+        await s.commit()
+    chat = await _create(rig)
+    sent = await _send(rig, chat, files=[file_id])
+    assert sent.status_code == 200, sent.text
+    assert (await _ref(file_id)).place_id == chat.place_id
+
+
 async def test_a_refusal_before_it_is_stored_leaves_the_file_and_the_next_try_takes_it(rig, monkeypatch):
     up = await _upload(rig)
     file_id = up.json()["id"]

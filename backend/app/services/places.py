@@ -707,7 +707,10 @@ class PlaceManager:
             except _Fail as exc:
                 return Outcome("refused", exc.reason)
             async with self._locks.all(), self._sessions() as s:  # never half gone in a list
-                row = await s.get(ChatPlace, place_id)
+                # Held before its files are read: an upload or a take over that
+                # files one by it waits (``reference_ingest.hold_place``), and
+                # then finds it gone, so no file is left with neither owner.
+                row = (await s.exec(select(ChatPlace).where(ChatPlace.id == place_id).with_for_update())).first()
                 if row is not None:
                     from app.services import reference_cleanup
 

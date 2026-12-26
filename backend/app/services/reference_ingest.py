@@ -61,6 +61,25 @@ class ReferenceIngestError(Exception):
     written for the operator (HTTP detail / Slack reply), not for the log."""
 
 
+class ReferenceOwnerGoneError(ReferenceIngestError):
+    """The place the file was to be filed by is gone (ADR-121): its chat was
+    purged while the file came in. Nothing was written."""
+
+
+async def hold_place(session: AsyncSession, place_id) -> bool:
+    """The place's row, held until the commit so that it is not deleted
+    meanwhile (``FOR KEY SHARE``: what a foreign key to it takes, so its
+    delete waits, ``PlaceManager.delete``). Taken before any file lock or
+    file row lock: the delete takes them in that order too. ``False``: it is
+    gone."""
+    from app.models.chat_place import ChatPlace
+
+    query = select(ChatPlace.id).where(ChatPlace.id == place_id)
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        query = query.with_for_update(read=True, key_share=True)
+    return (await session.exec(query)).first() is not None
+
+
 class ReferenceTooLargeError(ReferenceIngestError):
     """The file exceeds ``max_bytes``.
 
@@ -195,6 +214,9 @@ async def store_reference(
             raise ReferenceIngestError(
                 f"Limit reached: max {max_files} references per target."
             )
+
+    if place_id is not None and not await hold_place(session, place_id):
+        raise ReferenceOwnerGoneError("The chat of this place is gone.")
 
     # Traversal guard on the RAW name, before basename (memory.py pitfall 6).
     raw_name = filename or "file"

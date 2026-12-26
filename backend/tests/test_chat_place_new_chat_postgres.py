@@ -11,7 +11,7 @@ from app.services import chat_messages
 from app.services.place_locks import PgLocks
 from tests.conftest import test_engine
 from tests.test_chat_place_new_chat import *  # noqa: F403 — the same tests, here with these locks
-from tests.test_chat_place_new_chat import _create, _ref, _send, _upload, new_chat_rig
+from tests.test_chat_place_new_chat import CHATS, _create, _ref, _send, _upload, new_chat_rig
 from tests.test_fs_index_postgres import pytestmark  # noqa: F401  only on the Postgres lane
 
 
@@ -48,3 +48,61 @@ async def test_two_chats_naming_one_draft_at_once_one_gets_it(rig, monkeypatch):
     ref = await _ref(file_id)
     assert (ref.place_id, ref.agent_id) == (won.place_id, None)
     assert [r is not None for r in arrived] == [True, False], "the second found it taken"
+
+
+async def _deleted_while(rig, place_id, meanwhile):
+    """The place is deleted; right after it has read the place's files, ``meanwhile``
+    runs and gets half a second (a lock it waits for is held that long)."""
+    from app.services import reference_cleanup
+
+    read, results = reference_cleanup.delete_references_for, []
+
+    async def then_meanwhile(s, **owner):
+        gone = await read(s, **owner)
+        task = asyncio.create_task(meanwhile())
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(task), 0.5)
+        results.append(task)
+        return gone
+
+    reference_cleanup.delete_references_for = then_meanwhile
+    try:
+        assert (await rig.manager.delete(place_id)).status == "done"
+    finally:
+        reference_cleanup.delete_references_for = read
+    return await results[0]
+
+
+async def _nobodys() -> list:
+    from sqlmodel import select
+
+    from app.models.reference_file import ReferenceFile
+    from tests.test_chat_core_write import _db
+
+    async with _db() as s:
+        return list((await s.exec(select(ReferenceFile).where(
+            ReferenceFile.agent_id.is_(None), ReferenceFile.place_id.is_(None),
+            ReferenceFile.task_id.is_(None), ReferenceFile.project_id.is_(None)))).all())
+
+
+async def test_an_upload_while_its_place_is_deleted_answers_chat_gone_and_leaves_nothing(rig):
+    from pathlib import Path
+
+    from app.services.reference_ingest import references_root
+
+    chat = await _create(rig)
+    up = await _deleted_while(rig, chat.place_id, lambda: rig.client.post(
+        f"{CHATS}/{chat.id}/attachments", files={"file": ("late.txt", b"late", "text/plain")}, headers=rig.auth))
+    assert up.status_code == 404 and up.json()["detail"]["reason"] == "chat_gone", up.text
+    assert await _nobodys() == []
+    assert not list(Path(references_root()).rglob("*late.txt")), "nothing on disk"
+
+
+async def test_a_take_over_while_its_place_is_deleted_answers_chat_gone_and_the_draft_stays(rig):
+    up = await _upload(rig)
+    file_id = up.json()["id"]
+    chat = await _create(rig)
+    sent = await _deleted_while(rig, chat.place_id, lambda: _send(rig, chat, files=[file_id]))
+    assert sent.status_code == 404 and sent.json()["detail"]["reason"] == "chat_gone", sent.text
+    assert await _nobodys() == []
+    assert (await _ref(file_id)).agent_id == rig.agent.id, "still the agent's draft"

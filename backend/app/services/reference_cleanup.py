@@ -56,8 +56,25 @@ async def delete_references_for(
         cond = ReferenceFile.place_id == place_id
     else:
         cond = ReferenceFile.agent_id == agent_id
-    refs = (await session.exec(select(ReferenceFile).where(cond))).all()
-    return await delete_reference_rows(session, refs)
+    return await delete_reference_rows(session, await _owned(session, cond))
+
+
+async def _owned(session: AsyncSession, cond) -> list[ReferenceFile]:
+    """The rows of one owner, each locked and asked again once it is held: a
+    first message of a chat with a place of its own may take a draft over
+    meanwhile (``chat_messages._take_over_drafts``), and then it is the
+    place's. Row by row in the order of their ids, as every file row lock is
+    taken, and before the file locks of :func:`delete_reference_rows`, as
+    ``chat_attachments._sent_by_chat`` does: no two of these wait for each
+    other."""
+    ids = (await session.exec(select(ReferenceFile.id).where(cond))).all()
+    out = []
+    for file_id in sorted(ids):
+        ref = (await session.exec(select(ReferenceFile).where(ReferenceFile.id == file_id, cond)
+                                  .with_for_update().execution_options(populate_existing=True))).first()
+        if ref is not None:
+            out.append(ref)
+    return out
 
 
 async def delete_references_for_tasks(

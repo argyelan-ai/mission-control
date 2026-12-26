@@ -40,7 +40,12 @@ from app.services.chat_place import Place, Refused, place_of, reaching, ready, r
 from app.services.chat_reset_audit import CHAT_SESSION_RESET_EVENT, actor_label, actor_of
 from app.services.claude_chat_runner import MAX_WARM_CHATS, ClaudeChatRunnerError
 from app.services.reference_cleanup import CHAT_DRAFT
-from app.services.reference_ingest import ReferenceIngestError, ReferenceTooLargeError, store_reference
+from app.services.reference_ingest import (
+    ReferenceIngestError,
+    ReferenceOwnerGoneError,
+    ReferenceTooLargeError,
+    store_reference,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -561,6 +566,8 @@ async def store_attachment(
             **({"place_id": place.place_id} if place.place_id is not None else {"agent_id": place.agent.id}),
             uploaded_by=CHAT_DRAFT, allowed_mimes=None, max_files=None,
         )
+    except ReferenceOwnerGoneError as exc:
+        raise _no("chat_gone") from exc  # its place went while the file came: nothing was written
     except ReferenceTooLargeError as exc:
         raise _no("too_large") from exc
     except ReferenceIngestError as exc:
